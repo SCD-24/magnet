@@ -4,6 +4,7 @@ import pg from 'pg';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { registerAdmin } from './admin.js';
 import { registerPrincipals } from './principals.js';
 
 const SERVICE_NAME = 'agent-registry';
@@ -36,6 +37,12 @@ function cleanupThenThrow(
   };
 }
 
+/** Mount every agent-registry gRPC service (Principals + AgentAdmin). */
+function registerAll(router: Parameters<typeof registerPrincipals>[0], pool: pg.Pool): void {
+  registerPrincipals(router, pool);
+  registerAdmin(router, pool);
+}
+
 async function startRpc(
   config: Config,
   logger: ReturnType<typeof createLogger>,
@@ -47,7 +54,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: (router) => registerPrincipals(router, pool),
+    routes: (router) => registerAll(router, pool),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   return {

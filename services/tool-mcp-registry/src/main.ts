@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { ToolAdmin } from '@magnet/guard-proto';
 import pg from 'pg';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { createMcpAdmin } from './mcp-admin.js';
+import { createMcpIntrospector } from './mcp-introspector.js';
+import { createToolsAdmin } from './tools-admin.js';
 import { registerToolRisk } from './tool-risk.js';
 
 const SERVICE_NAME = 'tool-mcp-registry';
@@ -37,6 +41,21 @@ function cleanupThenThrow(
   };
 }
 
+function registerRoutes(
+  router: Parameters<typeof registerToolRisk>[0],
+  config: StartConfig,
+  pool: pg.Pool,
+  logger: ReturnType<typeof createLogger>,
+): void {
+  registerToolRisk(router, pool, logger);
+  const tls = tlsOf(config);
+  const introspect = createMcpIntrospector(config.CONNECTOR_RUNNER_GRPC_URL, tls);
+  router.service(ToolAdmin, {
+    ...createToolsAdmin(pool, logger),
+    ...createMcpAdmin(pool, logger, introspect),
+  });
+}
+
 async function startRpc(
   config: StartConfig,
   grpcPort: number,
@@ -49,7 +68,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: grpcPort,
     logger,
-    routes: (router) => registerToolRisk(router, pool, logger),
+    routes: (router) => registerRoutes(router, config, pool, logger),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   return {
@@ -64,7 +83,7 @@ async function startRpc(
 }
 
 /**
- * Start tool-mcp-registry. The gRPC ToolRisk server runs only when
+ * Start tool-mcp-registry. The gRPC ToolRisk and ToolAdmin services run only when
  * DATABASE_URL and GRPC_PORT are configured.
  * @param config - parsed service configuration.
  * @returns the running service handle.

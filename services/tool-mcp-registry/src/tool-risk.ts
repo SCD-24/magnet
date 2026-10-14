@@ -2,7 +2,14 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { RiskClass, ToolRisk } from '@magnet/guard-proto';
-import type { GetToolRiskRequest, ToolRiskInfo } from '@magnet/guard-proto';
+import type {
+  GetToolRiskRequest,
+  GetToolRisksRequest,
+  GetToolRisksResponseSchema,
+  ToolRiskInfo,
+  ToolRiskResultSchema,
+} from '@magnet/guard-proto';
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import type pg from 'pg';
 import { z } from 'zod';
 
@@ -27,6 +34,13 @@ const MAX_INT4 = 2147483647;
 const REF_RE = new RegExp(
   `^(?<toolId>[^@\\s]+)@(?<version>[1-9][0-9]{0,${MAX_VERSION_DIGITS - 1}}):(?<action>[^\\s:]+)$`,
 );
+
+const MAX_BATCH_REFS = 64;
+
+const batchSchema = z.object({
+  userId: z.string().regex(ULID_RE),
+  toolRefs: z.array(z.string()).max(MAX_BATCH_REFS),
+});
 
 const requestSchema = z.object({ userId: z.string().regex(ULID_RE), toolRef: z.string() });
 
@@ -62,7 +76,11 @@ interface VersionRow {
   schema: unknown;
   risk_classes: unknown;
   redteam_status: string;
+  status: string;
 }
+
+type RiskInfo = Omit<ToolRiskInfo, '$typeName'>;
+type ResultInit = MessageInitShape<typeof ToolRiskResultSchema>;
 
 async function findVersion(
   pool: pg.Pool,
@@ -71,7 +89,7 @@ async function findVersion(
 ): Promise<VersionRow | undefined> {
   return withUserContext(pool, userId, async (client) => {
     const res = await client.query<VersionRow>(
-      'SELECT schema, risk_classes, redteam_status FROM tools.tool_version WHERE tool_id = $1 AND version = $2',
+      'SELECT schema, risk_classes, redteam_status, status FROM tools.tool_version WHERE tool_id = $1 AND version = $2',
       [ref.toolId, Number(ref.version)],
     );
     return res.rows[0];
@@ -94,8 +112,20 @@ function riskOf(row: VersionRow, action: string): RiskClass {
   return risk;
 }
 
+function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
+  if (row.status !== 'approved') {
+    throw new ConnectError('tool_version_not_approved', Code.FailedPrecondition);
+  }
+  if (row.redteam_status !== 'passed') {
+    throw new ConnectError('tool version has not passed red-team', Code.FailedPrecondition);
+  }
+  const riskClass = riskOf(row, ref.action);
+  return { ...ref, riskClass, allowedDomains: allowedDomains(row.schema) };
+}
+
 /**
  * Build the GetToolRisk handler over a pool.
+ * Versions whose status is not 'approved' fail with FAILED_PRECONDITION 'tool_version_not_approved'.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
  */
@@ -111,15 +141,88 @@ export function createGetToolRisk(
     const ref = parseToolRef(parsedReq.data.toolRef);
     const row = await findVersion(pool, parsedReq.data.userId, ref);
     if (row === undefined) throw new ConnectError('unknown tool version', Code.NotFound);
-    if (row.redteam_status !== 'passed') {
-      throw new ConnectError('tool version has not passed red-team', Code.FailedPrecondition);
-    }
-    const riskClass = riskOf(row, ref.action);
+    const info = resolveInfo(row, ref);
     logger.info(
-      { toolId: ref.toolId, version: ref.version, action: ref.action, riskClass },
+      { toolId: ref.toolId, version: ref.version, action: ref.action, riskClass: info.riskClass },
       'tool risk served',
     );
-    return { ...ref, riskClass, allowedDomains: allowedDomains(row.schema) };
+    return info;
+  };
+}
+
+function tryParse(ref: string): ParsedToolRef | ConnectError {
+  try {
+    return parseToolRef(ref);
+  } catch (e) {
+    return ConnectError.from(e);
+  }
+}
+
+interface BatchRow extends VersionRow {
+  idx: number;
+}
+
+/** One query over all parseable refs; returns rows keyed by the ref's index in `refs`. */
+async function findVersions(
+  pool: pg.Pool,
+  userId: string,
+  refs: (ParsedToolRef | ConnectError)[],
+): Promise<Map<number, VersionRow>> {
+  const valid = refs.flatMap((r, i) => (r instanceof ConnectError ? [] : [{ r, i }]));
+  if (valid.length === 0) return new Map();
+  const rows = await withUserContext(pool, userId, async (client) => {
+    const res = await client.query<BatchRow>(
+      'SELECT u.idx, v.schema, v.risk_classes, v.redteam_status, v.status ' +
+        'FROM unnest($1::text[], $2::int[], $3::int[]) AS u(tool_id, version, idx) ' +
+        'JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version',
+      [valid.map((v) => v.r.toolId), valid.map((v) => Number(v.r.version)), valid.map((v) => v.i)],
+    );
+    return res.rows;
+  });
+  return new Map(rows.map((row) => [Number(row.idx), row]));
+}
+
+function lookupResult(
+  toolRef: string,
+  ref: ParsedToolRef | ConnectError,
+  row: VersionRow | undefined,
+): ResultInit {
+  try {
+    if (ref instanceof ConnectError) throw ref;
+    if (row === undefined) throw new ConnectError('unknown tool version', Code.NotFound);
+    return { toolRef, result: { case: 'info', value: resolveInfo(row, ref) } };
+  } catch (e) {
+    const err = ConnectError.from(e);
+    return {
+      toolRef,
+      result: { case: 'error', value: { code: err.code, message: err.rawMessage } },
+    };
+  }
+}
+
+/**
+ * Build the GetToolRisks handler: resolves up to 64 refs with one SQL query and
+ * returns one result per ref, in request order; each ref succeeds or fails independently.
+ * @param pool - pg pool; queries run under RLS for the request's user_id.
+ * @param logger - structured logger.
+ */
+export function createGetToolRisks(
+  pool: pg.Pool,
+  logger: ToolRiskLogger,
+): (
+  req: Pick<GetToolRisksRequest, 'userId' | 'toolRefs'>,
+) => Promise<MessageInitShape<typeof GetToolRisksResponseSchema>> {
+  return async (req) => {
+    const parsed = batchSchema.safeParse(req);
+    if (!parsed.success)
+      throw new ConnectError('invalid user_id or tool_refs', Code.InvalidArgument);
+    const { userId, toolRefs } = parsed.data;
+    const refs = toolRefs.map(tryParse);
+    const rows = await findVersions(pool, userId, refs);
+    logger.info({ count: toolRefs.length }, 'tool risks served');
+    return {
+      results: toolRefs.map((t, i) => lookupResult(t, refs[i] as ParsedToolRef, rows.get(i))),
+    };
   };
 }
 
@@ -134,5 +237,8 @@ export function registerToolRisk(
   pool: pg.Pool,
   logger: ToolRiskLogger,
 ): void {
-  router.service(ToolRisk, { getToolRisk: createGetToolRisk(pool, logger) });
+  router.service(ToolRisk, {
+    getToolRisk: createGetToolRisk(pool, logger),
+    getToolRisks: createGetToolRisks(pool, logger),
+  });
 }

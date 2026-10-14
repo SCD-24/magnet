@@ -1,0 +1,96 @@
+import type { ConnectRouter, HandlerContext, ServiceImpl } from '@connectrpc/connect';
+import { withUserContext } from '@magnet/db';
+import { AgentAdmin } from '@magnet/guard-proto';
+import { requireCaller, spiffeId } from '@magnet/service-kit';
+import type pg from 'pg';
+import { z } from 'zod';
+import {
+  approveAgentRequestTx,
+  createAgentRequestTx,
+  listAgentRequestsTx,
+  rejectAgentRequestTx,
+} from './agent-requests.js';
+import { createAgentTx, getAgentTx, listAgentsTx, renameHandleTx, toAgent } from './agents.js';
+import { parseInput, ulidSchema } from './common.js';
+import {
+  createDefinitionVersionTx,
+  deployDefinitionTx,
+  getDefinitionTx,
+  recordEvalResultTx,
+  rollbackDeploymentTx,
+} from './definitions.js';
+import { resolveHandle } from './handles.js';
+
+const ids = (...services: string[]): readonly string[] => services.map(spiffeId);
+const PLATFORM = ids('platform-api');
+
+/** Allowed caller SPIFFE IDs per AgentAdmin RPC (documented in the README). */
+export const ALLOWED_CALLERS = {
+  createAgent: PLATFORM,
+  getAgent: PLATFORM,
+  listAgents: PLATFORM,
+  renameHandle: PLATFORM,
+  resolveHandle: ids('channel-gateway', 'platform-api'),
+  createDefinitionVersion: PLATFORM,
+  getDefinition: ids('platform-api', 'agent-runtime', 'task-scheduler'),
+  deployDefinition: PLATFORM,
+  rollbackDeployment: PLATFORM,
+  recordEvalResult: ids('evals-analytics'),
+  createAgentRequest: ids('policy-guard'),
+  listAgentRequests: PLATFORM,
+  approveAgentRequest: PLATFORM,
+  rejectAgentRequest: PLATFORM,
+} as const;
+
+const userOnly = z.object({ userId: ulidSchema });
+
+/** Wrap a transactional handler with the caller check and the acting user's RLS context. */
+function scopedFor(pool: pg.Pool) {
+  return <R extends { userId: string }, T>(
+      allowed: readonly string[],
+      run: (client: pg.PoolClient, req: R) => Promise<T>,
+    ) =>
+    (req: R, ctx: HandlerContext): Promise<T> => {
+      requireCaller(ctx, allowed);
+      const { userId } = parseInput(userOnly, req);
+      return withUserContext(pool, userId, (c) => run(c, req));
+    };
+}
+
+/**
+ * Build the AgentAdmin handlers backed by Postgres (RLS-scoped per acting user).
+ * @param pool - pg pool.
+ * @returns the AgentAdmin service implementation.
+ */
+export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmin> {
+  const scoped = scopedFor(pool);
+  const a = ALLOWED_CALLERS;
+  return {
+    createAgent: scoped(a.createAgent, async (c, r) => toAgent(await createAgentTx(c, r))),
+    getAgent: scoped(a.getAgent, getAgentTx),
+    listAgents: scoped(a.listAgents, listAgentsTx),
+    renameHandle: scoped(a.renameHandle, renameHandleTx),
+    resolveHandle: (req, ctx) => {
+      requireCaller(ctx, a.resolveHandle);
+      return resolveHandle(pool, req.handle);
+    },
+    createDefinitionVersion: scoped(a.createDefinitionVersion, createDefinitionVersionTx),
+    getDefinition: scoped(a.getDefinition, getDefinitionTx),
+    deployDefinition: scoped(a.deployDefinition, deployDefinitionTx),
+    rollbackDeployment: scoped(a.rollbackDeployment, rollbackDeploymentTx),
+    recordEvalResult: scoped(a.recordEvalResult, recordEvalResultTx),
+    createAgentRequest: scoped(a.createAgentRequest, createAgentRequestTx),
+    listAgentRequests: scoped(a.listAgentRequests, listAgentRequestsTx),
+    approveAgentRequest: scoped(a.approveAgentRequest, approveAgentRequestTx),
+    rejectAgentRequest: scoped(a.rejectAgentRequest, rejectAgentRequestTx),
+  };
+}
+
+/**
+ * Register the AgentAdmin service on a Connect router.
+ * @param router - router to register on.
+ * @param pool - pg pool backing the handlers.
+ */
+export function registerAdmin(router: ConnectRouter, pool: pg.Pool): void {
+  router.service(AgentAdmin, createAdminHandlers(pool));
+}

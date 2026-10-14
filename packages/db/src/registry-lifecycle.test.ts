@@ -54,9 +54,10 @@ describe.skipIf(!url)('registry lifecycle (integration)', () => {
       await client.query(`INSERT INTO registry."user" (id, username) VALUES ($1, 'lifecycle-a')`, [
         A,
       ]);
-      await client.query(`INSERT INTO registry.agent (id, owner_id, handle) VALUES ($1, $1, 'lc-a')`, [
-        A,
-      ]);
+      await client.query(
+        `INSERT INTO registry.agent (id, owner_id, handle) VALUES ($1, $1, 'lc-a')`,
+        [A],
+      );
       await client.query(
         `INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, '{}')`,
         [A],
@@ -65,24 +66,24 @@ describe.skipIf(!url)('registry lifecycle (integration)', () => {
         `INSERT INTO registry.handle (handle, agent_id, owner_id, state) VALUES ('lc-a', $1, $1, 'active')`,
         [A],
       );
-      expect(
-        await rejects(client, `UPDATE registry.agent_definition SET spec = '{"x":1}'`),
-      ).toBe(true);
+      expect(await rejects(client, `UPDATE registry.agent_definition SET spec = '{"x":1}'`)).toBe(
+        true,
+      );
       expect(await rejects(client, 'DELETE FROM registry.agent_definition')).toBe(true);
 
       await asRole(client, 'tools_owner', A);
-      await client.query(`INSERT INTO tools.tool (id, owner_id, kind, version) VALUES ($1, $2, 'http', 1)`, [
-        toolId,
-        A,
-      ]);
+      await client.query(
+        `INSERT INTO tools.tool (id, owner_id, kind, version) VALUES ($1, $2, 'http', 1)`,
+        [toolId, A],
+      );
       await client.query(
         `INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status)
          VALUES ($1, 1, $2, '{}', '{}', 'pending', 'pending')`,
         [toolId, A],
       );
-      expect(
-        await rejects(client, `UPDATE tools.tool_version SET redteam_status = 'passed'`),
-      ).toBe(false);
+      expect(await rejects(client, `UPDATE tools.tool_version SET redteam_status = 'passed'`)).toBe(
+        false,
+      );
       expect(await rejects(client, `UPDATE tools.tool_version SET schema = '{"x":1}'`)).toBe(true);
 
       await asRole(client, 'rls_probe', B);

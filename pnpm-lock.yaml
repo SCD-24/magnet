@@ -168,9 +168,15 @@ importers:
       '@magnet/service-kit':
         specifier: workspace:*
         version: link:../../packages/service-kit
+      ajv:
+        specifier: ^8.17.1
+        version: 8.20.0
       pg:
         specifier: ^8.13.1
         version: 8.23.1
+      ulid:
+        specifier: ^2.3.0
+        version: 2.4.0
       zod:
         specifier: ^3.24.1
         version: 3.25.76
@@ -290,6 +296,9 @@ importers:
       '@connectrpc/connect':
         specifier: ^2.0.0
         version: 2.2.0(@bufbuild/protobuf@2.16.0)
+      '@connectrpc/connect-node':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@magnet/db':
         specifier: workspace:^
         version: link:../../packages/db
@@ -306,9 +315,6 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
     devDependencies:
-      '@connectrpc/connect-node':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1
@@ -4297,6 +4303,10 @@ packages:
   uglify-js@3.19.3:
     resolution: {integrity: sha512-v3Xu+yuwBXisp6QYTcH4UbH+xYJXqnq2m/LtQVWKWzYc1iehYnLixoQDN9FH6/j9/oybfd6W9Ghwkl8+UMKTKQ==}
     engines: {node: '>=0.8.0'}
+    hasBin: true
+
+  ulid@2.4.0:
+    resolution: {integrity: sha512-fIRiVTJNcSRmXKPZtGzFQv9WRrZ3M9eoptl/teFJvjOzmpU+/K/JH6HZ8deBfb5vMEpicJcLn7JmvdknlMq7Zg==}
     hasBin: true
 
   unbox-primitive@1.1.0:
@@ -9165,6 +9175,8 @@ snapshots:
 
   uglify-js@3.19.3:
     optional: true
+
+  ulid@2.4.0: {}
 
   unbox-primitive@1.1.0:
     dependencies:

@@ -18,6 +18,10 @@ CREATE POLICY tenant_isolation ON registry.handle
 DROP POLICY IF EXISTS handle_public_read ON registry.handle;
 CREATE POLICY handle_public_read ON registry.handle
   FOR SELECT USING (true);
+-- An expired reservation frees the name for anyone, so any tenant may delete it.
+DROP POLICY IF EXISTS handle_expired_delete ON registry.handle;
+CREATE POLICY handle_expired_delete ON registry.handle
+  FOR DELETE USING (state = 'reserved' AND expires_at <= now());
 
 INSERT INTO registry.handle (handle, agent_id, owner_id, state)
 SELECT a.handle, a.id, a.owner_id, 'active'

@@ -1452,6 +1452,7 @@ dependencies = [
  "base64 0.22.1",
  "egress-proxy",
  "exec-token",
+ "futures-util",
  "guard-proto",
  "hex",
  "prost-types",

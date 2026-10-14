@@ -17,7 +17,9 @@
     "@magnet/db": "workspace:^",
     "@magnet/guard-proto": "workspace:^",
     "@magnet/service-kit": "workspace:*",
+    "ajv": "^8.17.1",
     "pg": "^8.13.1",
+    "ulid": "^2.3.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {

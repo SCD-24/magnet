@@ -14,6 +14,8 @@ export const configSchema = z
     PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
     GRPC_PORT: z.coerce.number().int().min(0).default(DEFAULT_GRPC_PORT),
     DATABASE_URL: z.string().optional(),
+    // connector-runner McpIntrospection endpoint; unset -> MCP RPCs fail Unavailable.
+    CONNECTOR_RUNNER_GRPC_URL: z.string().min(1).optional(),
     GRPC_TLS_CERT: z.string().min(1).optional(),
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),
