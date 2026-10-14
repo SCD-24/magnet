@@ -1,0 +1,3 @@
+# connector-runner
+
+`@magnet/connector-runner` is a separate, untrusted TypeScript service outside every agent VM that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token, holds no secrets (every outbound call goes through the Egress Proxy), performs MCP tools/list introspection for the Tool & MCP Registry, and tags its outputs untrusted (see the Connector Runner section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4100. Commands: `pnpm --filter @magnet/connector-runner dev | test | lint | typecheck | build | start`.

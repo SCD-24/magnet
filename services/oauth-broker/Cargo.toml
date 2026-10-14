@@ -1,0 +1,16 @@
+[package]
+name = "oauth-broker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+service-kit.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+axum.workspace = true
+
+[lints]
+workspace = true

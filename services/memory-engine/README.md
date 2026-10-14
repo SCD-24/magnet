@@ -1,0 +1,3 @@
+# memory-engine
+
+`@magnet/memory-engine` is the Memory & Context Engine: a trusted service that builds the context for each model call (user profile plus top-k agent-private and team memories within a token budget), consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API; all queries are tenant-scoped (see the Memory & Context Engine section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4080. Commands: `pnpm --filter @magnet/memory-engine dev | test | lint | typecheck | build | start`.

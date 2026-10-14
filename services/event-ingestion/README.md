@@ -1,0 +1,3 @@
+# event-ingestion
+
+`@magnet/event-ingestion` (Event Ingestion API) is the write-only entry point that turns inbound user messages, connector webhooks and system signals into durable events on the Event Log: webhooks pass per-source signature verification, only verified identities of the owning user are recorded as instructions (trust=user), everything else is untrusted content, and it serves no reads (see the Event Ingestion API section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4010. Commands: `pnpm --filter @magnet/event-ingestion dev | test | lint | typecheck | build | start`.

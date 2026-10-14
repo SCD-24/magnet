@@ -1,0 +1,3 @@
+# task-scheduler
+
+`@magnet/task-scheduler` starts work the user did not directly address: it reads crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, fires schedules, matches webhook events from the Event Log against event filters, and runs opt-in proactive scans within a per-agent daily budget. Every firing appends trigger.fired and starts a Temporal task workflow; proactive tasks run with mode=proactive (read-only, enforced by the Policy Guard) (see the Task Scheduler section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4050. Commands: `pnpm --filter @magnet/task-scheduler dev | test | lint | typecheck | build | start`.
