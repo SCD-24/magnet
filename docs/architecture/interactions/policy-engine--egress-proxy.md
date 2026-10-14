@@ -7,16 +7,76 @@
 
 ## Contract
 
-_TODO (agent-owned): request/response shapes and invariants._
+### Execution Token
+
+PASETO `v4.public` (Ed25519) minted by the guard after ALLOW; the executor presents it in the `X-Execution-Token` header.
+
+| Claim | Meaning |
+|---|---|
+| `jti` | Unique id; replay key. |
+| `iss` | `policy-guard`. |
+| `aud` | `egress-proxy`. |
+| `sub` | `agent_id`. |
+| `uid` | `user_id` resolved by the guard. |
+| `tid` | `task_id`. |
+| `ah` | Action Hash (see [agent-worker--policy-engine.md](agent-worker--policy-engine.md)). |
+| `bh` | SHA-256 of the outbound request body (writes). |
+| `dst` | {scheme, host, port, method, path_prefix}. |
+| `cred` | Credential handle. |
+| `iat` | Issued-at time. |
+| `exp` | At most 60 s after `iat`. |
+| `n` | Max uses (default 1). |
+
+### Proxy verification
+
+All must pass:
+
+1. `kid` resolves in the current key set and the signature is valid.
+2. `aud` = `egress-proxy`.
+3. `exp` has not passed (≤5 s skew).
+4. The request matches `dst` (scheme/host/port/method exact; path starts with `path_prefix`).
+5. For writes, SHA-256 of the body = `bh`.
+6. `jti` used fewer than `n` times (replay cache in memory per replica; the load balancer consistent-hashes on `jti`).
+7. `cred` is resolved only if it belongs to `uid`.
+
+### 403 reason codes
+
+`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`.
+
+### Invariants
+
+- The proxy strips caller-supplied `Authorization`; credentials are injected only by the proxy.
+- Secrets are never echoed.
+- Token contents are never logged.
+- Tokenless requests may only GET/HEAD the read-only allowlist, with no credentials.
+- The proxy fails closed when it has no valid key set.
 
 ## Auth
 
-_TODO (agent-owned): how this interaction is authenticated._
+- Per request: Ed25519 signature checked against the guard's published keys.
+- Key distribution: the guard pushes the public key set over mTLS gRPC (`PublishKeys`); only the guard's workload identity is accepted as publisher.
 
 ## Flow
 
-_TODO (agent-owned): the sequence of the interaction._
+### Request path
+
+1. The guard allows, mints a token bound to `ah`/`dst`/`bh`/`cred` with a short `exp`, and dispatches the action plus token to the executor (Connector Runner, Code Tool Sandbox or Agent VM).
+2. The executor sends the request via the proxy with `X-Execution-Token`.
+3. The proxy verifies; failure = 403 + reason code.
+4. The proxy strips `Authorization`, resolves `cred` (owned by `uid`), injects it, and forwards.
+5. The response is returned without secrets.
+
+### Key rotation
+
+1. Publish the new key via `PublishKeys` at least 2× max `exp` (≥120 s) before use.
+2. Switch the signing `kid`.
+3. Keep the old key until all its tokens expire, then remove it.
+4. A proxy with no valid key set rejects all token-bearing requests and allows only tokenless allowlisted reads.
 
 ## Code
 
-_TODO (agent-owned): entry points on both sides._
+No source exists yet. All entry points below are **planned**.
+
+- (planned) `proto/guard/v1/*.proto` – PublishKeys RPC and key-set message.
+- (planned) `services/policy-guard/src/token/` – minting, key generation, rotation, PublishKeys push.
+- (planned) `services/egress-proxy/src/token/verify.rs` – verification, destination/body checks, jti replay cache.
