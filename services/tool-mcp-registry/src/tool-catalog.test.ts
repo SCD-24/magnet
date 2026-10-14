@@ -200,7 +200,7 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     expect(tools[0]?.modelName).not.toBe(tools[1]?.modelName);
   });
 
-  it('does not expose another user\'s tools (RLS)', async () => {
+  it("does not expose another user's tools (RLS)", async () => {
     const toolId = await register('Private');
     const refs = [{ toolId, version: 1, actions: ['fetch'] }];
     expect((await describeTools({ userId: other, refs }, runtime)).tools).toEqual([]);

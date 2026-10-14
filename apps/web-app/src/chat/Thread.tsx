@@ -1,4 +1,6 @@
 import type { Agent } from '../api';
+import { ApprovalCard } from './ApprovalCard';
+import { IDLE, type Approvals } from './approvals';
 import type { Turn } from './chatState';
 import { formatHandle } from './handle';
 
@@ -6,12 +8,18 @@ import { formatHandle } from './handle';
 export interface ThreadProps {
   turns: Turn[];
   agents: Agent[];
+  approvals?: Approvals;
 }
 
 function authorOf(turn: Turn, agents: Agent[]): string {
   if (turn.role === 'user') return 'You';
   const agent = agents.find((candidate) => candidate.id === turn.agentId);
   return agent ? formatHandle(agent.handle) : 'Agent';
+}
+
+function handleOf(agentId: string, agents: Agent[]): string {
+  const agent = agents.find((candidate) => candidate.id === agentId);
+  return agent ? formatHandle(agent.handle) : 'the agent';
 }
 
 function TurnItem({ turn, agents }: { turn: Turn; agents: Agent[] }) {
@@ -35,12 +43,22 @@ function TurnItem({ turn, agents }: { turn: Turn; agents: Agent[] }) {
  * @param props - turns and the agents used to label them.
  * @returns the thread.
  */
-export function Thread({ turns, agents }: ThreadProps) {
+export function Thread({ turns, agents, approvals }: ThreadProps) {
   return (
     <div className="thread">
       <ol className="thread-list" aria-label="Conversation">
         {turns.map((turn) => (
           <TurnItem key={turn.id} turn={turn} agents={agents} />
+        ))}
+        {approvals?.state.approvals.map((approval) => (
+          <ApprovalCard
+            key={approval.id}
+            approval={approval}
+            ui={approvals.state.ui[approval.id] ?? IDLE}
+            handle={handleOf(approval.agentId, agents)}
+            onDecide={(approve, always) => approvals.decide(approval, approve, always)}
+            onVerify={() => approvals.verify(approval)}
+          />
         ))}
       </ol>
     </div>

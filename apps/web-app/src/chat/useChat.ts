@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useReducer, useState, type Dispatch } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
 import { ApiError, describeApiError, type Agent, type Api, type ApiEvent } from '../api';
+import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
+import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals';
 import { chatReducer, initialChatState, type ChatAction, type ChatState } from './chatState';
 
 /** Dependencies of a conversation. */
@@ -9,8 +11,12 @@ export interface ChatDeps {
   api: Api;
   stream: StreamFactory;
   newId: () => string;
+  /** Starts the step-up re-authentication for an approval. */
+  stepUp: (state: StepUpState) => Promise<void>;
   /** Called when the backend or stream reports the session is no longer valid. */
   onUnauthorized: () => void;
+  /** Step-up state returned by the redirect: reopens that thread and marks the card verified. */
+  resume?: StepUpState;
 }
 
 /** What useChat returns. */
@@ -18,6 +24,7 @@ export interface Chat {
   state: ChatState;
   posting: boolean;
   send: (text: string) => void;
+  approvals: Approvals;
 }
 
 interface StreamArgs {
@@ -26,6 +33,9 @@ interface StreamArgs {
   threadId: string;
   dispatch: Dispatch<ChatAction>;
   onUnauthorized: () => void;
+  refreshApprovals: () => void;
+  /** True when reopening an existing thread whose history must be loaded. */
+  resumed: boolean;
 }
 
 function isUnauthorized(error: unknown): boolean {
@@ -66,38 +76,53 @@ function singleFlight(run: () => Promise<void>, isActive: () => boolean): () => 
   return () => void loop();
 }
 
-function useStreamEvents({ stream, api, threadId, dispatch, onUnauthorized }: StreamArgs) {
+function useStreamEvents(args: StreamArgs) {
+  const { stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed } = args;
   useEffect(() => {
     let active = true;
     const isActive = (): boolean => active;
-    const feed = (event: ApiEvent): void => dispatch({ type: 'event', event, threadId });
+    const feed = (event: ApiEvent): void => {
+      if (event.type.startsWith(APPROVAL_EVENT_PREFIX)) refreshApprovals();
+      dispatch({ type: 'event', event, threadId });
+    };
     const guard = (error: unknown): void => {
       // A stale catch-up (thread switched or effect torn down) must not sign the user out.
       if (active && isUnauthorized(error)) onUnauthorized();
     };
-    const catchUp = singleFlight(
-      () => pageThrough(api, threadId, feed, isActive).catch(guard),
-      isActive,
-    );
+    const catchUp = singleFlight(() => {
+      refreshApprovals();
+      return pageThrough(api, threadId, feed, isActive).catch(guard);
+    }, isActive);
+    if (resumed) catchUp();
     const close = stream({ onEvent: feed, onAuthError: onUnauthorized, onReconnect: catchUp });
     return () => {
       active = false;
       close();
     };
-  }, [stream, api, threadId, dispatch, onUnauthorized]);
+  }, [stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed]);
 }
 
-/**
- * Drives one conversation (one fresh thread) with one agent.
- * @param deps - agent, backend, stream, id generator and unauthorized handler.
- * @returns state plus a send function.
- */
-export function useChat({ agent, api, stream, newId, onUnauthorized }: ChatDeps): Chat {
-  const [threadId] = useState(newId);
-  const [state, dispatch] = useReducer(chatReducer, initialChatState);
-  const [posting, setPosting] = useState(false);
-  useStreamEvents({ stream, api, threadId, dispatch, onUnauthorized });
-  const send = useCallback(
+function useMarkVerified(resume: StepUpState | undefined, approvals: Approvals): void {
+  const done = useRef(false);
+  const { markVerified, state } = approvals;
+  useEffect(() => {
+    if (!resume || done.current) return;
+    if (!state.approvals.some((approval) => approval.id === resume.approvalId)) return;
+    done.current = true;
+    markVerified(resume.approvalId);
+  }, [resume, state.approvals, markVerified]);
+}
+
+interface SendArgs {
+  deps: ChatDeps;
+  threadId: string;
+  dispatch: Dispatch<ChatAction>;
+  setPosting: (posting: boolean) => void;
+}
+
+function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send'] {
+  const { agent, api, newId, onUnauthorized } = deps;
+  return useCallback(
     (text: string) => {
       dispatch({ type: 'sent', turn: { id: `user-${newId()}`, role: 'user', text } });
       setPosting(true);
@@ -110,7 +135,25 @@ export function useChat({ agent, api, stream, newId, onUnauthorized }: ChatDeps)
         )
         .finally(() => setPosting(false));
     },
-    [api, agent.id, newId, threadId, onUnauthorized],
+    [api, agent.id, newId, threadId, onUnauthorized, dispatch, setPosting],
   );
-  return { state, posting, send };
+}
+
+/**
+ * Drives one conversation (one fresh thread, or the thread reopened after step-up) with one agent.
+ * @param deps - agent, backend, stream, id generator and unauthorized handler.
+ * @returns state plus a send function.
+ */
+export function useChat(deps: ChatDeps): Chat {
+  const { api, stream, newId, stepUp, onUnauthorized, resume } = deps;
+  const [threadId] = useState(() => resume?.threadId ?? newId());
+  const [state, dispatch] = useReducer(chatReducer, initialChatState);
+  const [posting, setPosting] = useState(false);
+  const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
+  const refreshApprovals = approvals.refresh;
+  const resumed = resume !== undefined;
+  useStreamEvents({ stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed });
+  useMarkVerified(resume, approvals);
+  const send = useSend({ deps, threadId, dispatch, setPosting });
+  return { state, posting, send, approvals };
 }

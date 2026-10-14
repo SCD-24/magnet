@@ -4,7 +4,7 @@ import { ulid } from 'ulid';
 import './theme.css';
 import './app.css';
 import { App } from './App';
-import { CALLBACK_PATH, createAuth, type AuthClient } from './auth';
+import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
 import { createApi } from './api';
 import { getEnv, type Env } from './env';
 import { openStream, type StreamFactory } from './stream';
@@ -21,13 +21,21 @@ function streamFor(env: Env, auth: AuthClient): StreamFactory {
     });
 }
 
-/** Completes a pending OIDC callback; returns a user-facing error when it failed. */
-async function handleCallback(auth: AuthClient): Promise<string | undefined> {
-  if (window.location.pathname !== CALLBACK_PATH) return undefined;
-  let signInError: string | undefined;
-  await auth.completeSignIn().catch(() => (signInError = SIGN_IN_FAILED));
+interface CallbackResult {
+  signInError?: string;
+  resume?: StepUpState;
+}
+
+/** Completes a pending OIDC callback; returns a user-facing error or the step-up state. */
+async function handleCallback(auth: AuthClient): Promise<CallbackResult> {
+  if (window.location.pathname !== CALLBACK_PATH) return {};
+  const result: CallbackResult = {};
+  await auth
+    .completeSignIn()
+    .then((state) => (result.resume = state))
+    .catch(() => (result.signInError = SIGN_IN_FAILED));
   window.history.replaceState({}, '', '/');
-  return signInError;
+  return result;
 }
 
 async function bootstrap(container: HTMLElement): Promise<void> {
@@ -37,7 +45,7 @@ async function bootstrap(container: HTMLElement): Promise<void> {
     clientId: env.oidcClientId,
     origin: window.location.origin,
   });
-  const signInError = await handleCallback(auth);
+  const { signInError, resume } = await handleCallback(auth);
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
   const api = createApi({ apiUrl, ingestionUrl, getToken: auth.getToken });
   createRoot(container).render(
@@ -48,6 +56,7 @@ async function bootstrap(container: HTMLElement): Promise<void> {
         stream={streamFor(env, auth)}
         newId={ulid}
         signInError={signInError}
+        resume={resume}
       />
     </StrictMode>,
   );

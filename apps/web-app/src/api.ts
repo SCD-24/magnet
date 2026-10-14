@@ -1,21 +1,35 @@
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
-const HTTP_FORBIDDEN = 403;
+/** HTTP status for a forbidden request. */
+export const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 
 /** Categories of API failure. */
-export type ApiCode = 'unauthorized' | 'not_provisioned' | 'validation' | 'too_large' | 'unknown';
+export type ApiCode =
+  | 'unauthorized'
+  | 'not_provisioned'
+  | 'validation'
+  | 'too_large'
+  | 'step_up_required'
+  | 'conflict'
+  | 'not_found'
+  | 'unknown';
 
 /** Error raised for any non-2xx response. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: ApiCode;
+  /** Server error string (e.g. 'already_decided'), kept for conflicts. */
+  readonly reason: string;
 
-  constructor(status: number, code: ApiCode) {
+  constructor(status: number, code: ApiCode, reason = '') {
     super(`request failed (${status}, ${code})`);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -77,12 +91,66 @@ export interface EventsQuery {
   limit?: number;
 }
 
+/** Lifecycle state of an approval. */
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'consumed';
+
+/** Action an agent wants to perform. */
+export interface ApprovalAction {
+  toolRef: string;
+  destination: string;
+  arguments: Record<string, unknown>;
+}
+
+/** Approval as returned by GET /v1/approvals. */
+export interface Approval {
+  id: string;
+  taskId: string;
+  agentId: string;
+  threadId: string;
+  action: ApprovalAction;
+  riskClass: string;
+  actionHash: string;
+  status: ApprovalStatus;
+  expiresAt: string;
+  decidedAt: string | null;
+}
+
+/** Page of approvals. */
+export interface ApprovalsPage {
+  approvals: Approval[];
+  nextAfter: string | null;
+}
+
+/** Filters of GET /v1/approvals. */
+export interface ApprovalsQuery {
+  threadId?: string;
+  status?: ApprovalStatus;
+  after?: string;
+  limit?: number;
+}
+
+/** Body of POST /v1/approvals/:id/decision. */
+export interface DecisionInput {
+  approve: boolean;
+  actionHash: string;
+  alwaysAllow?: boolean;
+}
+
+/** Result of a decision. */
+export interface DecisionResult {
+  approved: boolean;
+  ruleId: string | null;
+  ruleError?: string;
+}
+
 /** Backend access used by the UI. */
 export interface Api {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
   postMessage(input: PostMessageInput): Promise<{ eventId: string }>;
+  listApprovals(query?: ApprovalsQuery): Promise<ApprovalsPage>;
+  decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
 }
 
 /** Where to reach the backends and how to get the bearer token. */
@@ -95,6 +163,9 @@ export interface ApiConfig {
 function codeFor(status: number, error: unknown): ApiCode {
   if (status === HTTP_UNAUTHORIZED) return 'unauthorized';
   if (status === HTTP_FORBIDDEN && error === 'user_not_provisioned') return 'not_provisioned';
+  if (status === HTTP_FORBIDDEN && error === 'step_up_required') return 'step_up_required';
+  if (status === HTTP_CONFLICT) return 'conflict';
+  if (status === HTTP_NOT_FOUND) return 'not_found';
   if (status === HTTP_BAD_REQUEST) return 'validation';
   if (status === HTTP_TOO_LARGE) return 'too_large';
   return 'unknown';
@@ -102,7 +173,8 @@ function codeFor(status: number, error: unknown): ApiCode {
 
 async function toError(res: Response): Promise<ApiError> {
   const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-  return new ApiError(res.status, codeFor(res.status, body?.error));
+  const reason = typeof body?.error === 'string' ? body.error : '';
+  return new ApiError(res.status, codeFor(res.status, body?.error), reason);
 }
 
 async function send<T>(config: ApiConfig, url: string, body?: unknown): Promise<T> {
@@ -120,7 +192,7 @@ async function send<T>(config: ApiConfig, url: string, body?: unknown): Promise<
   return (await res.json()) as T;
 }
 
-function withQuery(base: string, params: AgentsQuery | EventsQuery): string {
+function withQuery(base: string, params: object): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
@@ -148,6 +220,13 @@ export function createApi(config: ApiConfig): Api {
     postMessage: (input) => {
       return send<{ eventId: string }>(config, `${ingestionUrl}/v1/messages`, input);
     },
+    listApprovals: (query = {}) => {
+      return send<ApprovalsPage>(config, withQuery(`${apiUrl}/v1/approvals`, query));
+    },
+    decideApproval: (id, input) => {
+      const path = `/v1/approvals/${encodeURIComponent(id)}/decision`;
+      return send<DecisionResult>(config, `${apiUrl}${path}`, input);
+    },
   };
 }
 
@@ -156,6 +235,9 @@ const ERROR_TEXT: Record<ApiCode, string> = {
   not_provisioned: 'Your account is not set up yet.',
   validation: 'That message was rejected. Check it and try again.',
   too_large: 'That message is too long.',
+  step_up_required: 'Confirm it is you to continue.',
+  conflict: 'That request was already handled.',
+  not_found: 'That request no longer exists.',
   unknown: 'Could not send your message.',
 };
 

@@ -1,0 +1,225 @@
+import { useState } from 'react';
+import type { Approval } from '../api';
+import type { CardUi } from './approvals';
+
+/** Rows of arguments shown before the rest collapses. */
+export const MAX_ARGUMENT_ROWS = 12;
+const MS_PER_MINUTE = 60000;
+const MINUTES_PER_HOUR = 60;
+const HOURS_PER_DAY = 24;
+const JSON_INDENT = 2;
+const RULE_ERROR_NOTE =
+  "Approved once. Always allow couldn't be saved, so you'll be asked again next time.";
+const EXPIRED_TEXT = 'This request expired. Ask the agent to try again.';
+
+const RISK_WORDS: Record<string, string> = {
+  read: 'Reads data',
+  write_reversible: 'Changes data (can be undone)',
+  write_irreversible: 'Changes data (cannot be undone)',
+  spend: 'Spends money',
+};
+
+/** Props of ApprovalCard. */
+export interface ApprovalCardProps {
+  approval: Approval;
+  ui: CardUi;
+  /** Agent handle including the leading @. */
+  handle: string;
+  onDecide: (approve: boolean, alwaysAllow: boolean) => void;
+  onVerify: () => void;
+  /** Current time in ms; injectable for tests. */
+  now?: number;
+}
+
+function formatExpiry(expiresAt: string, now: number): string {
+  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const minutes = Math.round((Date.parse(expiresAt) - now) / MS_PER_MINUTE);
+  if (Math.abs(minutes) < MINUTES_PER_HOUR) return formatter.format(minutes, 'minute');
+  const hours = Math.round(minutes / MINUTES_PER_HOUR);
+  if (Math.abs(hours) < HOURS_PER_DAY) return formatter.format(hours, 'hour');
+  return formatter.format(Math.round(hours / HOURS_PER_DAY), 'day');
+}
+
+function ArgumentValue({ value }: { value: unknown }) {
+  if (value !== null && typeof value === 'object') {
+    return <pre className="approval-pre">{JSON.stringify(value, null, JSON_INDENT)}</pre>;
+  }
+  return <>{String(value)}</>;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function Arguments({ args }: { args: unknown }) {
+  if (!isPlainObject(args)) {
+    return <pre className="approval-pre">{JSON.stringify(args, null, JSON_INDENT)}</pre>;
+  }
+  return <ArgumentRows args={args} />;
+}
+
+function ArgumentRows({ args }: { args: Record<string, unknown> }) {
+  const [open, setOpen] = useState(false);
+  const entries = Object.entries(args);
+  const shown = open ? entries : entries.slice(0, MAX_ARGUMENT_ROWS);
+  return (
+    <>
+      <dl className="approval-args">
+        {shown.map(([key, value]) => (
+          <div key={key} className="approval-arg">
+            <dt>{key}</dt>
+            <dd>
+              <ArgumentValue value={value} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {!open && entries.length > MAX_ARGUMENT_ROWS && (
+        <button type="button" className="button" onClick={() => setOpen(true)}>
+          Show all arguments
+        </button>
+      )}
+    </>
+  );
+}
+
+function statusText(ui: CardUi): string {
+  if (ui.phase === 'step_up_required') return "Confirm it's you to approve this action";
+  if (ui.phase === 'verified') return 'Verified. You can approve now.';
+  if (ui.phase === 'error') return ui.reason ?? '';
+  if (ui.phase !== 'resolved') return '';
+  if (ui.outcome === 'approved') return 'Approved';
+  if (ui.outcome === 'denied') return 'Denied';
+  return ui.outcome === 'expired' ? EXPIRED_TEXT : 'Already decided';
+}
+
+interface ActionsProps {
+  ui: CardUi;
+  handle: string;
+  onDecide: ApprovalCardProps['onDecide'];
+  onVerify: () => void;
+}
+
+interface ChoiceProps {
+  busy: boolean;
+  onClick: () => void;
+}
+
+function ApproveButton({ busy, onClick }: ChoiceProps) {
+  return (
+    <button type="button" className="button button-primary" disabled={busy} onClick={onClick}>
+      {busy ? 'Approving…' : 'Approve'}
+    </button>
+  );
+}
+
+function DenyButton({ busy, onClick }: ChoiceProps) {
+  return (
+    <button type="button" className="button button-deny" disabled={busy} onClick={onClick}>
+      Deny
+    </button>
+  );
+}
+
+interface AlwaysProps {
+  handle: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function AlwaysAllow({ handle, checked, disabled, onChange }: AlwaysProps) {
+  return (
+    <label className="approval-always">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      Always allow this for {handle}
+    </label>
+  );
+}
+
+interface DecideProps {
+  busy: boolean;
+  handle: string;
+  onDecide: ApprovalCardProps['onDecide'];
+}
+
+function DecideControls({ busy, handle, onDecide }: DecideProps) {
+  const [always, setAlways] = useState(false);
+  return (
+    <div className="approval-actions">
+      <ApproveButton busy={busy} onClick={() => onDecide(true, always)} />
+      <DenyButton busy={busy} onClick={() => onDecide(false, false)} />
+      <AlwaysAllow handle={handle} checked={always} disabled={busy} onChange={setAlways} />
+    </div>
+  );
+}
+
+function Actions({ ui, handle, onDecide, onVerify }: ActionsProps) {
+  if (ui.phase === 'resolved') return null;
+  if (ui.phase === 'step_up_required') {
+    return (
+      <button type="button" className="button button-primary" onClick={onVerify}>
+        Verify and approve
+      </button>
+    );
+  }
+  return <DecideControls busy={ui.phase === 'submitting'} handle={handle} onDecide={onDecide} />;
+}
+
+interface DetailsProps {
+  approval: Approval;
+  handle: string;
+  now: number;
+}
+
+function Details({ approval, handle, now }: DetailsProps) {
+  const { action } = approval;
+  return (
+    <>
+      <p className="approval-row">
+        {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
+      </p>
+      <Arguments args={action.arguments} />
+      <p className="approval-row approval-meta">
+        Risk: {RISK_WORDS[approval.riskClass] ?? 'Unknown'}. Expires{' '}
+        {formatExpiry(approval.expiresAt, now)}.
+      </p>
+    </>
+  );
+}
+
+/**
+ * One pending approval: what the agent wants to do and the controls to decide.
+ * @param props - approval, card state, agent handle and callbacks.
+ * @returns the card as a list item.
+ */
+export function ApprovalCard({
+  approval,
+  ui,
+  handle,
+  onDecide,
+  onVerify,
+  now = Date.now(),
+}: ApprovalCardProps) {
+  const pending = ui.phase !== 'resolved';
+  return (
+    <li>
+      <article className={`approval${pending ? ' approval-pending' : ''}`}>
+        <h3 className="approval-title">Needs your approval</h3>
+        <Details approval={approval} handle={handle} now={now} />
+        <div aria-live="polite" className="approval-row approval-status">
+          {statusText(ui)}
+          {ui.outcome === 'approved' && ui.ruleError && (
+            <span className="approval-note"> {RULE_ERROR_NOTE}</span>
+          )}
+        </div>
+        <Actions ui={ui} handle={handle} onDecide={onDecide} onVerify={onVerify} />
+      </article>
+    </li>
+  );
+}

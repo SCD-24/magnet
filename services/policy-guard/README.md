@@ -6,12 +6,12 @@ It serves `/healthz` (default port 4200) and the mTLS `guard.v1.PolicyGuard` gRP
 
 ## RPCs
 
-| RPC | Caller (SVID) | Notes |
-| --- | --- | --- |
-| `ProposeAction` | `/agent/<id>` | Evaluates one action; ASK creates an approval and `approval.requested`. |
-| `ProposeActions` | `/agent/<id>` | Batch form of `ProposeAction`. |
-| `DecideApproval` | `/platform-api` only | Validates the user's OIDC token itself (JWKS), checks the echoed action hash, expiry and step-up (`write_irreversible`/`spend` need the step-up `acr` and a fresh `auth_time`), records the decision idempotently, appends `approval.decided` and signals the task workflow `approvalResolved` over Temporal gRPC. A repeat of the same decision succeeds and re-signals. |
-| `ConvertApprovalToRule` | `/platform-api` only | Turns an approved action into a standing `allow` rule; never for always-ask actions. Idempotent per approval. |
+| RPC                     | Caller (SVID)        | Notes                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ProposeAction`         | `/agent/<id>`        | Evaluates one action; ASK creates an approval and `approval.requested`.                                                                                                                                                                                                                                                                                                   |
+| `ProposeActions`        | `/agent/<id>`        | Batch form of `ProposeAction`.                                                                                                                                                                                                                                                                                                                                            |
+| `DecideApproval`        | `/platform-api` only | Validates the user's OIDC token itself (JWKS), checks the echoed action hash, expiry and step-up (`write_irreversible`/`spend` need the step-up `acr` and a fresh `auth_time`), records the decision idempotently, appends `approval.decided` and signals the task workflow `approvalResolved` over Temporal gRPC. A repeat of the same decision succeeds and re-signals. |
+| `ConvertApprovalToRule` | `/platform-api` only | Turns an approved action into a standing `allow` rule; never for always-ask actions. Idempotent per approval.                                                                                                                                                                                                                                                             |
 
 Stable `FailedPrecondition` messages: `approval_expired`, `already_decided`, `action_hash_mismatch`, `step_up_required`, `not_approved`, `not_convertible`. `Unauthenticated` = bad token, `PermissionDenied` = disallowed caller or unknown user, `NotFound` = approval not visible to the user.
 

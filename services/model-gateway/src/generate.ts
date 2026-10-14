@@ -149,7 +149,11 @@ function toOutBlocks(content: Reply['content']): { block: ContentBlock['block'] 
   for (const b of content) {
     if (b.type === 'text') out.push({ block: { case: 'text', value: b.text ?? '' } });
     else if (b.type === 'tool_use') {
-      const value = { id: b.id ?? '', name: b.name ?? '', inputJson: JSON.stringify(b.input ?? {}) };
+      const value = {
+        id: b.id ?? '',
+        name: b.name ?? '',
+        inputJson: JSON.stringify(b.input ?? {}),
+      };
       out.push({ block: { case: 'toolUse', value } as ContentBlock['block'] });
     }
   }

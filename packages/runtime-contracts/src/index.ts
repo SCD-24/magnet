@@ -20,7 +20,7 @@ export const EVENT_TYPES = {
 /** Temporal signal the guard sends to a task workflow when an approval resolves. */
 export const APPROVAL_RESOLVED_SIGNAL = 'approvalResolved';
 /** Max time a workflow waits for approvals; matches the guard's APPROVAL_TTL_SECS (86400). */
-export const APPROVAL_WAIT_MS = 24 * 60 * 60 * 1000;
+export const APPROVAL_WAIT_MS = 86_400_000;
 /** Max approval wait rounds per task. */
 export const MAX_APPROVAL_WAITS = 8;
 
@@ -80,12 +80,7 @@ export interface StepState {
 
 /** A JSON value (what survives JSON.stringify / Temporal's JSON converter unchanged). */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 /** Zod schema of JsonValue; rejects bigint, undefined, functions and non-finite numbers. */
 export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
@@ -101,7 +96,12 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 
 const modelBlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
-  z.object({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: jsonValueSchema }),
+  z.object({
+    type: z.literal('tool_use'),
+    id: z.string(),
+    name: z.string(),
+    input: jsonValueSchema,
+  }),
   z.object({
     type: z.literal('tool_result'),
     toolUseId: z.string(),
@@ -205,11 +205,7 @@ export interface RuntimeActivities {
     status: string;
     error?: string;
   }): Promise<void>;
-  buildContext(input: {
-    userId: string;
-    agentId: string;
-    threadId: string;
-  }): Promise<{
+  buildContext(input: { userId: string; agentId: string; threadId: string }): Promise<{
     context: RunContext;
     instructions: string;
     modelClass: string;

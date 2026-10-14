@@ -19,6 +19,13 @@ describe('chatReducer', () => {
     expect(apply(created, once)).toBe(once);
   });
 
+  it('ignores approval events entirely', () => {
+    for (const type of ['approval.requested', 'approval.decided']) {
+      const event = { id: type, type, payload: { threadId: THREAD, taskId: 'T1' } };
+      expect(apply(event)).toBe(initialChatState);
+    }
+  });
+
   it('counts sends awaiting their task.created', () => {
     const turn = { id: 'u', role: 'user' as const, text: 'x' };
     const twice = [1, 2].reduce((s) => chatReducer(s, { type: 'sent', turn }), initialChatState);

@@ -147,14 +147,22 @@ describe('Generate', () => {
         role: MessageRole.USER,
         text: '',
         blocks: [
-          { block: { case: 'toolResult', value: { toolUseId: 'tu1', content: 'ok', isError: true } } },
+          {
+            block: {
+              case: 'toolResult',
+              value: { toolUseId: 'tu1', content: 'ok', isError: true },
+            },
+          },
         ],
       },
     ];
     await handler(req({ messages } as unknown as Partial<GenerateRequest>));
     expect((create.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({
       messages: [
-        { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'x', input: { a: 1 } }] },
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'tu1', name: 'x', input: { a: 1 } }],
+        },
         {
           role: 'user',
           content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'ok', is_error: true }],
@@ -181,7 +189,9 @@ describe('Generate', () => {
       { messages: [badUse] },
     ];
     for (const c of cases) {
-      const e = await handler(req(c as unknown as Partial<GenerateRequest>)).catch((x: unknown) => x);
+      const e = await handler(req(c as unknown as Partial<GenerateRequest>)).catch(
+        (x: unknown) => x,
+      );
       expect(ConnectError.from(e).code).toBe(Code.InvalidArgument);
     }
   });

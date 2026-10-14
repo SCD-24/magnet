@@ -69,11 +69,14 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
       );
       await c.query(
         'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, $2)',
-        [id, JSON.stringify({
-          instructions: 'be nice',
-          model_class: 'coordinator',
-          tools: [{ tool_id: 'tool-x', version: 2, actions: ['read', 'write'] }],
-        })],
+        [
+          id,
+          JSON.stringify({
+            instructions: 'be nice',
+            model_class: 'coordinator',
+            tools: [{ tool_id: 'tool-x', version: 2, actions: ['read', 'write'] }],
+          }),
+        ],
       );
     });
   }

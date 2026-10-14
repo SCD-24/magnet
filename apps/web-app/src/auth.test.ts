@@ -1,8 +1,9 @@
-import { createAuth } from './auth';
+import { createAuth, STEP_UP_ACR } from './auth';
 
 const settingsSeen: unknown[] = [];
 const signinRedirect = jest.fn();
 const getUser = jest.fn();
+const signinRedirectCallback = jest.fn();
 const loadedHandlers: Array<(user: unknown) => void> = [];
 
 jest.mock('oidc-client-ts', () => ({
@@ -15,6 +16,7 @@ jest.mock('oidc-client-ts', () => ({
     };
     signinRedirect = signinRedirect;
     getUser = getUser;
+    signinRedirectCallback = signinRedirectCallback;
     constructor(settings: unknown) {
       settingsSeen.push(settings);
     }
@@ -33,6 +35,24 @@ describe('createAuth', () => {
     });
     await auth.signIn();
     expect(signinRedirect).toHaveBeenCalled();
+  });
+
+  it('steps up with acr_values, max_age 0 and the return state', async () => {
+    const auth = createAuth({ issuer: 'i', clientId: 'c', origin: 'o' });
+    const state = { approvalId: 'AP1', threadId: 'T1' };
+    await auth.stepUp(state);
+    expect(signinRedirect).toHaveBeenLastCalledWith({ acr_values: STEP_UP_ACR, max_age: 0, state });
+    expect(STEP_UP_ACR).toBe('stepup');
+  });
+
+  it('returns the carried state from completeSignIn', async () => {
+    const auth = createAuth({ issuer: 'i', clientId: 'c', origin: 'o' });
+    const state = { approvalId: 'AP1', threadId: 'T1' };
+    signinRedirectCallback.mockResolvedValueOnce({ access_token: 't', expired: false, state });
+    await expect(auth.completeSignIn()).resolves.toEqual(state);
+    expect(auth.getToken()).toBe('t');
+    signinRedirectCallback.mockResolvedValueOnce({ access_token: 'u', expired: false });
+    await expect(auth.completeSignIn()).resolves.toBeUndefined();
   });
 
   it('exposes the access token of a non-expired user only', async () => {

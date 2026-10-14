@@ -6,12 +6,19 @@
  * With test-file arguments (repo-relative): runs each owning package's
  * `test` script scoped to its files, so `pnpm test -- path/to/x.test.ts` works.
  */
+/* global process, URL */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
-const files = process.argv.slice(2).filter((arg) => arg !== '--');
+/** argv index of the first user argument (after node and the script path). */
+const FIRST_ARG_INDEX = 2;
+/** Length of the `tests/` prefix and the `.rs` suffix stripped to name a Rust test target. */
+const TESTS_PREFIX_LEN = 'tests/'.length;
+const RS_SUFFIX_LEN = '.rs'.length;
+
+const files = process.argv.slice(FIRST_ARG_INDEX).filter((arg) => arg !== '--');
 
 /**
  * Find the nearest directory above a file that holds a package.json.
@@ -85,7 +92,9 @@ function crateDirOf(file) {
  */
 function cargoTest(crateDir, file) {
   const rel = relative(crateDir, resolve(root, file));
-  const target = /^tests\/[^/]+\.rs$/.test(rel) ? ['--test', rel.slice(6, -3)] : [];
+  const target = /^tests\/[^/]+\.rs$/.test(rel)
+    ? ['--test', rel.slice(TESTS_PREFIX_LEN, rel.length - RS_SUFFIX_LEN)]
+    : [];
   return run('cargo', ['test', '--manifest-path', join(crateDir, 'Cargo.toml'), ...target], root);
 }
 

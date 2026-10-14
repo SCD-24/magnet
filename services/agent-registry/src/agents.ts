@@ -205,7 +205,9 @@ function toToolRefs(tools: ToolSpecRow[] | null): ToolRef[] {
   return tools.map((t) => ({
     toolId: typeof t.tool_id === 'string' ? t.tool_id : '',
     version: typeof t.version === 'number' ? t.version : 0,
-    actions: Array.isArray(t.actions) ? t.actions.filter((a): a is string => typeof a === 'string') : [],
+    actions: Array.isArray(t.actions)
+      ? t.actions.filter((a): a is string => typeof a === 'string')
+      : [],
   }));
 }
 

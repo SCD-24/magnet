@@ -55,7 +55,9 @@ describe('approval contracts', () => {
     };
     const parsed = stepStateSchema.parse(JSON.parse(JSON.stringify(state)));
     expect(parsed).toEqual(state);
-    expect(stepStateSchema.safeParse({ messages: [{ role: 'bot', blocks: [] }], pending: [] }).success).toBe(false);
+    expect(
+      stepStateSchema.safeParse({ messages: [{ role: 'bot', blocks: [] }], pending: [] }).success,
+    ).toBe(false);
   });
 
   it('rejects tool inputs that are not JSON values', () => {

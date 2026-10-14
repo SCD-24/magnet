@@ -69,7 +69,9 @@ describe('platform.v1 tool use', () => {
       messages: [
         {
           blocks: [
-            { block: { case: 'toolUse', value: { id: 'tu1', name: 'mail__send', inputJson: '{}' } } },
+            {
+              block: { case: 'toolUse', value: { id: 'tu1', name: 'mail__send', inputJson: '{}' } },
+            },
           ],
         },
       ],
@@ -90,7 +92,9 @@ describe('platform.v1 tool use', () => {
   });
 
   it('adds tools to the platform Agent', () => {
-    const agent = create(PlatformAgentSchema, { tools: [{ toolId: 't', version: 1, actions: ['a'] }] });
+    const agent = create(PlatformAgentSchema, {
+      tools: [{ toolId: 't', version: 1, actions: ['a'] }],
+    });
     expect(agent.tools[0]?.toolId).toBe('t');
   });
 });

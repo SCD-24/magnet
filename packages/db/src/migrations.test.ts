@@ -281,7 +281,9 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       await c.query(insert, [fixture('2'), B]);
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE platform_api_reader');
-      const res = await c.query<{ id: string }>('SELECT id, status, decided_at FROM policy.approval');
+      const res = await c.query<{ id: string }>(
+        'SELECT id, status, decided_at FROM policy.approval',
+      );
       expect(res.rows.map((r) => r.id)).toEqual([fixture('1')]);
       await expectDenied(
         c,
