@@ -117,7 +117,8 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
 pub async fn consume_approval(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(
         "UPDATE policy.approval SET consumed_at = now(), status = 'consumed' \
-         WHERE id = $1::text AND status = 'approved' AND consumed_at IS NULL",
+         WHERE id = $1::text AND status = 'approved' AND consumed_at IS NULL \
+         AND expires_at > now()",
     )
     .bind(approval_id)
     .execute(&mut **tx)

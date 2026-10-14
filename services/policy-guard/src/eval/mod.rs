@@ -240,7 +240,6 @@ pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision
     let judged = match judge {
         JudgeResult::Allow => base,
         JudgeResult::Block => Decision::block(STAGE_JUDGE, "judge_block"),
-        _ if ctx.approved => base,
         JudgeResult::Ask => Decision::ask(STAGE_JUDGE, "judge_ask"),
         JudgeResult::Unavailable => Decision::ask(STAGE_JUDGE, "judge_unavailable"),
     };

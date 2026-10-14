@@ -6,7 +6,7 @@ use tonic::Status;
 
 use super::convert::{is_ulid, store_err, unrecorded_block};
 use super::Deps;
-use crate::eval::{action_hash, canonical_arguments, HashInput};
+use crate::eval::{action_hash, canonical_arguments, Decision, HashInput};
 use crate::store::TaskPrincipal;
 
 /// A validated proposal bound to its task lookup and recomputed hash.
@@ -29,17 +29,17 @@ fn validate_ids(req: &ActionRequest) -> Result<(), Status> {
     }
 }
 
-fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<ActionOutcome> {
+fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<Decision> {
     if tp.owner_agent_id.as_deref() != Some(req.agent_id.as_str()) {
-        return Some(unrecorded_block("task", "task_owner_mismatch"));
+        return Some(Decision::block("task", "task_owner_mismatch"));
     }
     let pinned = tp.definition_version.map(|v| v.to_string());
     match pinned {
-        None => Some(unrecorded_block(
+        None => Some(Decision::block(
             "definition_version",
             "definition_version_unset",
         )),
-        Some(v) if v != req.definition_version => Some(unrecorded_block(
+        Some(v) if v != req.definition_version => Some(Decision::block(
             "definition_version",
             "definition_version_mismatch",
         )),
@@ -77,9 +77,6 @@ pub async fn handle(d: &Deps, caller: &str, req: ActionRequest) -> Result<Action
     let Some(tp) = found.map_err(|e| store_err(&e))? else {
         return Ok(unrecorded_block("task", "task_unknown"));
     };
-    if let Some(blocked) = task_checks(&tp, &req) {
-        return Ok(blocked);
-    }
     let (args, hash) = hash_request(&tp, &req)?;
     let call = Call {
         d,
@@ -88,6 +85,10 @@ pub async fn handle(d: &Deps, caller: &str, req: ActionRequest) -> Result<Action
         args,
         hash,
     };
+    // The task is resolved (uid known), so these blocks are persisted like any decision.
+    if let Some(blocked) = task_checks(&tp, &req) {
+        return call.record_block(&blocked).await;
+    }
     let prior = d.store.latest_decision(&tp.user_id, &req.request_id).await;
     match prior.map_err(|e| store_err(&e))? {
         Some(row) => call.resume(row).await,

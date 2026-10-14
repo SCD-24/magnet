@@ -2,10 +2,11 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use exec_token::SigningKey;
+use exec_token::{SigningKey, MAX_TOKEN_TTL_SECS};
 use guard_proto::guard::v1::{KeySet, PublicKey};
 use serde_json::Value;
 
@@ -17,6 +18,9 @@ const PKCS8_ED25519_PREFIX: [u8; 16] = [
 ];
 /// Length of an Ed25519 seed.
 const SEED_LEN: usize = 32;
+/// Permission bits that must not be set on a private key file (group and other).
+#[cfg(unix)]
+const GROUP_OTHER_MODE_MASK: u32 = 0o077;
 
 /// Failure loading signing keys.
 #[derive(Debug)]
@@ -65,11 +69,32 @@ fn window(path: &Path) -> Result<(u64, u64), KeyError> {
     ))
 }
 
+#[cfg(unix)]
+fn check_private(path: &Path) -> Result<(), KeyError> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = std::fs::metadata(path).map_err(|e| KeyError(format!("{}: {e}", path.display())))?;
+    let mode = meta.permissions().mode();
+    if mode & GROUP_OTHER_MODE_MASK != 0 {
+        return Err(KeyError(format!(
+            "{}: private key grants group/other access (mode {:o})",
+            path.display(),
+            mode & 0o777
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn check_private(_: &Path) -> Result<(), KeyError> {
+    Ok(())
+}
+
 fn load_key(pem_path: &Path) -> Result<LoadedKey, KeyError> {
     let kid = pem_path
         .file_stem()
         .and_then(std::ffi::OsStr::to_str)
         .ok_or_else(|| KeyError("bad file name".into()))?;
+    check_private(pem_path)?;
     let pem = std::fs::read_to_string(pem_path).map_err(|e| KeyError(format!("{kid}: {e}")))?;
     let seed = parse_pem(&pem)?;
     let signing = SigningKey::from_secret_bytes(kid, &seed)
@@ -102,13 +127,15 @@ impl Keyring {
         Ok(Self { keys })
     }
 
-    /// The newest key whose `not_before` is at least [`ROTATION_LEAD_SECS`] old and unexpired.
+    /// The newest key whose `not_before` is at least [`ROTATION_LEAD_SECS`] old and which
+    /// stays valid for a whole token lifetime ([`MAX_TOKEN_TTL_SECS`]).
     #[must_use]
     pub fn active(&self, now: u64) -> Option<&LoadedKey> {
         let cutoff = now.saturating_sub(ROTATION_LEAD_SECS);
+        let needed_until = now.saturating_add(MAX_TOKEN_TTL_SECS);
         self.keys
             .iter()
-            .filter(|k| k.not_before <= cutoff && now < k.not_after)
+            .filter(|k| k.not_before <= cutoff && k.not_after >= needed_until)
             .max_by_key(|k| k.not_before)
     }
 
@@ -131,6 +158,34 @@ impl Keyring {
             })
             .collect();
         KeySet { keys }
+    }
+}
+
+/// A keyring that can be swapped atomically when the key directory is reloaded.
+#[derive(Clone)]
+pub struct SharedKeyring(Arc<RwLock<Arc<Keyring>>>);
+
+impl SharedKeyring {
+    /// Wraps an initial keyring.
+    #[must_use]
+    pub fn new(ring: Keyring) -> Self {
+        Self(Arc::new(RwLock::new(Arc::new(ring))))
+    }
+
+    /// The current keyring.
+    #[must_use]
+    pub fn current(&self) -> Arc<Keyring> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Reloads `dir`; on failure the previous keyring stays in place.
+    pub fn reload(&self, dir: &Path) -> Result<(), KeyError> {
+        let ring = Arc::new(Keyring::load_dir(dir)?);
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = ring;
+        Ok(())
     }
 }
 
@@ -167,6 +222,56 @@ mod tests {
     fn no_active_key_when_all_too_new_or_expired() {
         let ring = Keyring::new(vec![key("a", 1, 990, 5000), key("b", 2, 0, 900)]);
         assert!(ring.active(1000).is_none());
+    }
+
+    #[test]
+    fn active_key_must_outlive_a_token() {
+        let now = 10_000;
+        let short = Keyring::new(vec![key("k", 1, 0, now + MAX_TOKEN_TTL_SECS - 1)]);
+        assert!(short.active(now).is_none());
+        let enough = Keyring::new(vec![key("k", 1, 0, now + MAX_TOKEN_TTL_SECS)]);
+        assert!(enough.active(now).is_some());
+    }
+
+    fn pem_text(seed: u8) -> String {
+        let mut der = PKCS8_ED25519_PREFIX.to_vec();
+        der.extend_from_slice(&[seed; 32]);
+        format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            STANDARD.encode(der)
+        )
+    }
+
+    fn key_dir(mode: u32) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("guard-keys-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pem = dir.join("k1.pem");
+        std::fs::write(&pem, pem_text(7)).unwrap();
+        std::fs::set_permissions(&pem, std::fs::Permissions::from_mode(mode)).unwrap();
+        std::fs::write(dir.join("k1.json"), r#"{"not_before":0,"not_after":99}"#).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn group_or_other_readable_key_refused() {
+        let dir = key_dir(0o644);
+        let err = Keyring::load_dir(&dir).err().unwrap();
+        assert!(err.0.contains("k1.pem"), "{}", err.0);
+        assert!(!err.0.contains("BEGIN"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn owner_only_key_loads_and_reload_failure_keeps_previous() {
+        let dir = key_dir(0o600);
+        let shared = SharedKeyring::new(Keyring::load_dir(&dir).unwrap());
+        assert_eq!(shared.current().key_set(0).keys.len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(shared.reload(&dir).is_err());
+        assert_eq!(shared.current().key_set(0).keys.len(), 1);
     }
 
     #[test]

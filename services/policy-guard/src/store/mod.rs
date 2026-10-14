@@ -11,7 +11,9 @@ use sqlx::{PgPool, Row};
 pub use approvals::{
     consume_approval, insert_approval, insert_token, ApprovalRow, NewApproval, NewToken,
 };
-pub use decisions::{insert_decision, insert_event, DecisionRow, NewDecision};
+pub use decisions::{
+    insert_decision, insert_event, latest_decision_in, lock_request, DecisionRow, NewDecision,
+};
 
 /// An open transaction scoped to one user.
 pub type Tx = sqlx::Transaction<'static, sqlx::Postgres>;

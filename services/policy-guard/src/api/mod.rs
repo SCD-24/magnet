@@ -23,7 +23,7 @@ pub use propose::handle as propose_action;
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk};
 use crate::store::Store;
-use crate::token::Keyring;
+use crate::token::SharedKeyring;
 
 /// Everything the handlers depend on.
 pub struct Deps {
@@ -38,7 +38,7 @@ pub struct Deps {
     /// Intent judge.
     pub judge: Arc<dyn IntentJudge>,
     /// Signing keys.
-    pub keyring: Arc<Keyring>,
+    pub keyring: SharedKeyring,
     /// Seconds a new approval stays valid.
     pub approval_ttl_secs: i64,
 }

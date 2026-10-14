@@ -255,6 +255,19 @@ fn non_canonical_arguments_rejected() {
 }
 
 #[test]
+fn approval_does_not_satisfy_judge_ask_or_unavailable() {
+    let mut c = Case::new();
+    c.approved = true;
+    for judge in [JudgeResult::Ask, JudgeResult::Unavailable] {
+        assert_eq!(c.eval(judge).outcome, Outcome::Ask);
+        assert_eq!(c.eval(judge).stage, STAGE_JUDGE);
+    }
+    assert_eq!(c.eval(JudgeResult::Block).outcome, Outcome::Block);
+    c.taint = vec!["web".into()];
+    assert_eq!(c.eval(JudgeResult::Allow).stage, STAGE_TAINT);
+}
+
+#[test]
 fn glob_matching() {
     use super::matcher::glob_match;
     assert!(glob_match("mail@*", "mail@1:send"));

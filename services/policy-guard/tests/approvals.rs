@@ -135,6 +135,71 @@ async fn approved_retry_after_new_deny_rule_blocks() {
     seed.cleanup().await;
 }
 
+async fn count(seed: &Seed, sql: &str, bind: &str) -> i64 {
+    let mut tx = seed.tx().await;
+    let (n,): (i64,) = sqlx::query_as(sql)
+        .bind(bind)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    n
+}
+
+#[tokio::test]
+async fn approved_retry_with_failing_judge_still_asks() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (req, _) = ask(&h, &seed).await;
+    seed.set_approval_status(&req.request_id, "approved").await;
+    h.judge
+        .down
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(outcome_of(&h, &seed, &req).await, Outcome::Ask);
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn expired_approved_approval_is_not_consumed_or_dispatched() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (req, approval_id) = ask(&h, &seed).await;
+    seed.set_approval_status(&req.request_id, "approved").await;
+    seed.expire_approval(&req.request_id).await;
+    assert_eq!(outcome_of(&h, &seed, &req).await, Outcome::Expired);
+    let mut tx = seed.tx().await;
+    assert!(
+        !policy_guard::store::consume_approval(&mut tx, &approval_id)
+            .await
+            .unwrap()
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn concurrent_first_time_asks_create_one_approval() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let req = seed.request();
+    let (a, b) = tokio::join!(
+        propose_action(&h.deps, &seed.agent, req.clone()),
+        propose_action(&h.deps, &seed.agent, req.clone())
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!((a.outcome(), b.outcome()), (Outcome::Ask, Outcome::Ask));
+    assert_ne!(a.approval_id, "");
+    assert_eq!(a.approval_id, b.approval_id);
+    let sql = "SELECT count(*) FROM policy.approval WHERE request_id = $1::text";
+    assert_eq!(count(&seed, sql, &req.request_id).await, 1);
+    seed.cleanup().await;
+}
+
 #[tokio::test]
 async fn non_tool_call_kind_is_blocked() {
     let Some((seed, h)) = setup().await else {

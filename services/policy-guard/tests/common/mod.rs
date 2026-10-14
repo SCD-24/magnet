@@ -1,7 +1,7 @@
 //! Shared fakes and database seeding for the integration tests.
 #![allow(dead_code)]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -14,7 +14,7 @@ use guard_proto::guard::v1::{
 use policy_guard::api::Deps;
 use policy_guard::clients::{ClientError, Executor, IntentJudge, Principals, ToolRisk};
 use policy_guard::store::Store;
-use policy_guard::token::{Keyring, LoadedKey};
+use policy_guard::token::{Keyring, LoadedKey, SharedKeyring};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
@@ -88,12 +88,18 @@ impl Executor for FakeExec {
     }
 }
 
-/// Fake judge that always allows.
-pub struct FakeJudge;
+/// Fake judge that allows unless `down` is set.
+#[derive(Default)]
+pub struct FakeJudge {
+    pub down: AtomicBool,
+}
 
 #[async_trait]
 impl IntentJudge for FakeJudge {
     async fn judge(&self, _: JudgeRequest) -> Result<JudgeVerdict, ClientError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(ClientError::Unavailable("judge down".into()));
+        }
         Ok(JudgeVerdict::Allow)
     }
 }
@@ -103,6 +109,7 @@ pub struct Harness {
     pub deps: Deps,
     pub principals: Arc<FakePrincipals>,
     pub exec: Arc<FakeExec>,
+    pub judge: Arc<FakeJudge>,
 }
 
 impl Harness {
@@ -112,6 +119,7 @@ impl Harness {
             outage: Mutex::new(false),
         });
         let exec = Arc::new(FakeExec::default());
+        let judge = Arc::new(FakeJudge::default());
         let key = SigningKey::from_secret_bytes("test", &[5u8; 32]).unwrap();
         let ring = Keyring::new(vec![LoadedKey {
             signing: key,
@@ -123,14 +131,15 @@ impl Harness {
             principals: principals.clone(),
             tool_risk: Arc::new(FakeRisk),
             executor: exec.clone(),
-            judge: Arc::new(FakeJudge),
-            keyring: Arc::new(ring),
+            judge: judge.clone(),
+            keyring: SharedKeyring::new(ring),
             approval_ttl_secs: 3600,
         };
         Self {
             deps,
             principals,
             exec,
+            judge,
         }
     }
 

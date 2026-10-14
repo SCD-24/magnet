@@ -53,26 +53,44 @@ impl Store {
         request_id: &str,
     ) -> Result<Option<DecisionRow>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
-        let row = sqlx::query(
-            "SELECT id::text AS id, action_hash, outcome, stage, reason \
-             FROM policy.policy_decision WHERE request_id = $1::text \
-             ORDER BY decided_at DESC, id DESC LIMIT 1",
-        )
-        .bind(request_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let row = latest_decision_in(&mut tx, request_id).await?;
         tx.rollback().await?;
-        row.map(|r| {
-            Ok(DecisionRow {
-                id: r.try_get("id")?,
-                action_hash: r.try_get("action_hash")?,
-                outcome: r.try_get("outcome")?,
-                stage: r.try_get("stage")?,
-                reason: r.try_get("reason")?,
-            })
-        })
-        .transpose()
+        Ok(row)
     }
+}
+
+/// The latest decision for `request_id`, read inside `tx`.
+pub async fn latest_decision_in(
+    tx: &mut Tx,
+    request_id: &str,
+) -> Result<Option<DecisionRow>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id::text AS id, action_hash, outcome, stage, reason \
+         FROM policy.policy_decision WHERE request_id = $1::text \
+         ORDER BY decided_at DESC, id DESC LIMIT 1",
+    )
+    .bind(request_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|r| {
+        Ok(DecisionRow {
+            id: r.try_get("id")?,
+            action_hash: r.try_get("action_hash")?,
+            outcome: r.try_get("outcome")?,
+            stage: r.try_get("stage")?,
+            reason: r.try_get("reason")?,
+        })
+    })
+    .transpose()
+}
+
+/// Serializes first-time recording per request id until the transaction ends.
+pub async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(request_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 /// Inserts a decision row.

@@ -10,7 +10,7 @@ use policy_guard::config::{
     TLS_ENV_PREFIX,
 };
 use policy_guard::store::Store;
-use policy_guard::token::{run_push_loop, Keyring};
+use policy_guard::token::{run_push_loop, Keyring, SharedKeyring};
 use service_kit::mtls::MtlsConfig;
 
 /// Service name reported by the health endpoint.
@@ -30,7 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let cfg = Config::from_env()?;
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
-    let keyring = Arc::new(Keyring::load_dir(&cfg.signing_key_dir)?);
+    let keyring = SharedKeyring::new(Keyring::load_dir(&cfg.signing_key_dir)?);
 
     let deps = Arc::new(Deps {
         store: Store::connect(&cfg.database_url).await?,
@@ -45,6 +45,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(run_push_loop(
         keys_client,
         keyring,
+        cfg.signing_key_dir.clone(),
         KEY_PUSH_INTERVAL,
         (KEY_PUSH_BACKOFF_MIN, KEY_PUSH_BACKOFF_MAX),
     ));

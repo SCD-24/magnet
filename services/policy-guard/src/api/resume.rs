@@ -72,6 +72,25 @@ impl Call<'_> {
         }
     }
 
+    /// The approval could not be consumed: expired meanwhile, or another call consumed it.
+    pub(super) async fn consume_lost(&self) -> Result<ActionOutcome, Status> {
+        let found = self
+            .d
+            .store
+            .approval_for_request(&self.tp.user_id, &self.req.request_id)
+            .await;
+        let recorded = self.recorded().await?;
+        match found.map_err(|e| store_err(&e))? {
+            Some(ap) if ap.status != "consumed" && ap.expired => Ok(action_outcome(
+                &recorded.decision_id,
+                PbOutcome::Expired,
+                (STAGE_APPROVAL, "approval_expired"),
+                &ap.id,
+            )),
+            _ => Ok(recorded),
+        }
+    }
+
     async fn resume_approved(
         &self,
         prior: &DecisionRow,

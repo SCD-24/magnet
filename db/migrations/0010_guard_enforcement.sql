@@ -8,6 +8,9 @@ CREATE INDEX IF NOT EXISTS policy_decision_request_id_idx
 
 ALTER TABLE policy.approval ADD COLUMN IF NOT EXISTS request_id public.ulid;
 ALTER TABLE policy.approval ADD COLUMN IF NOT EXISTS consumed_at timestamptz;
+-- At most one approval per request: backstop for the guard's per-request advisory lock.
+CREATE UNIQUE INDEX IF NOT EXISTS approval_one_per_request
+  ON policy.approval (request_id) WHERE request_id IS NOT NULL;
 DO $$
 BEGIN
   IF NOT EXISTS (

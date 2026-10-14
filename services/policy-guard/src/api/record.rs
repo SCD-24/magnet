@@ -93,6 +93,10 @@ impl Call<'_> {
             .begin(&self.tp.user_id)
             .await
             .map_err(|e| store_err(&e))?;
+        if let Some(prior) = self.claim_request(&mut tx).await? {
+            drop(tx);
+            return Box::pin(self.resume(prior)).await;
+        }
         self.persist_ask(&mut tx, &id, &approval_id, ev)
             .await
             .map_err(|e| store_err(&e))?;
@@ -103,6 +107,17 @@ impl Call<'_> {
             (&d.stage, &d.reason),
             &approval_id,
         ))
+    }
+
+    /// Serializes first-time recording per request; returns a decision a racer already made.
+    async fn claim_request(&self, tx: &mut Tx) -> Result<Option<store::DecisionRow>, Status> {
+        let rid = &self.req.request_id;
+        store::lock_request(tx, rid)
+            .await
+            .map_err(|e| store_err(&e))?;
+        store::latest_decision_in(tx, rid)
+            .await
+            .map_err(|e| store_err(&e))
     }
 
     async fn persist_ask(
@@ -163,7 +178,7 @@ impl Call<'_> {
 
     fn mint(&self, jti: &str, now: u64, read: bool) -> Result<Minted, Status> {
         let claims = self.claims(jti, now, read)?;
-        token::mint(&self.d.keyring, &claims, now).map_err(|e| {
+        token::mint(&self.d.keyring.current(), &claims, now).map_err(|e| {
             tracing::error!(error = ?e, "token mint failed");
             Status::unavailable("signing_unavailable")
         })
@@ -187,7 +202,8 @@ impl Call<'_> {
                 .await
                 .map_err(|e| store_err(&e))?
             {
-                return self.recorded().await;
+                drop(tx);
+                return self.consume_lost().await;
             }
         }
         match self
@@ -223,7 +239,8 @@ impl Call<'_> {
         store::insert_token(tx, &row).await
     }
 
-    /// The decision already recorded for this request (another call won the race).
+    /// The decision already recorded for this request (another call won the race);
+    /// `request_id_reused` when it was made for a different action.
     pub(super) async fn recorded(&self) -> Result<ActionOutcome, Status> {
         let found = self
             .d
@@ -233,6 +250,9 @@ impl Call<'_> {
         let row = found
             .map_err(|e| store_err(&e))?
             .ok_or_else(|| Status::internal("decision_missing"))?;
+        if row.action_hash != self.hash {
+            return Err(Status::failed_precondition("request_id_reused"));
+        }
         Ok(from_row(&row, ""))
     }
 
