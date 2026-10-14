@@ -72,6 +72,7 @@ graph TD
     evals-analytics -->|SQL (read-only)| interaction-history
     evals-analytics -->|SQL (read-only)| operational-store
     evals-analytics -->|gRPC (red-team results gate registrations)| tool-mcp-registry
+    event-ingestion -->|gRPC (resolve OIDC subject to user_id)| agent-registry
     event-ingestion -->|SQL append| event-log
     event-ingestion -->|JWKS token validation| identity-provider
     memory-engine -->|SQL (read)| interaction-history
@@ -190,6 +191,7 @@ graph TD
 - [evals-analytics → interaction-history](interactions/evals-analytics--interaction-history.md) via `SQL (read-only)`
 - [evals-analytics → operational-store](interactions/evals-analytics--operational-store.md) via `SQL (read-only)`
 - [evals-analytics → tool-mcp-registry](interactions/evals-analytics--tool-mcp-registry.md) via `gRPC (red-team results gate registrations)`
+- [event-ingestion → agent-registry](interactions/event-ingestion--agent-registry.md) via `gRPC (resolve OIDC subject to user_id)`
 - [event-ingestion → event-log](interactions/event-ingestion--event-log.md) via `SQL append`
 - [event-ingestion → identity-provider](interactions/event-ingestion--identity-provider.md) via `JWKS token validation`
 - [memory-engine → interaction-history](interactions/memory-engine--interaction-history.md) via `SQL (read)`

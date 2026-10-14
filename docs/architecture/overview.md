@@ -55,7 +55,7 @@ Third-party apps (email, calendar, docs, etc.) the agent acts on and receives we
 
 Write-only entry point (deployment unit: own TypeScript service) that turns inbound user messages, connector webhooks and system signals into durable events on the Event Log. Webhooks must pass per-source signature verification. Only messages from verified identities of the owning user (OIDC token, or a channel identity linked in the Identity Provider) are recorded as instructions (trust=user). Everything else - such as email from strangers addressed to a handle, or webhook payloads - is recorded as untrusted content that can inform a task but never command it. It serves no reads; reads go through the Platform API. It writes to the single event table owned by the Event Log.
 
-**Tech:** Node.js, TypeScript
+**Tech:** Node.js, TypeScript, jose, Connect (gRPC)
 <!-- generated:end comp:event-ingestion -->
 
 <!-- generated:start comp:event-log -->
@@ -156,7 +156,7 @@ A trusted TypeScript service that starts work the user did not directly address.
 
 The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent. It also shows the shared task board, approval cards with the exact action, per-agent memory (view, edit, delete), the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view.
 
-**Tech:** TypeScript, React, PWA
+**Tech:** TypeScript, React, PWA, oidc-client-ts, Vite, Jest
 <!-- generated:end comp:web-app -->
 
 
@@ -243,7 +243,7 @@ Self-hostable OIDC provider for user authentication, including step-up (WebAuthn
 
 Authenticated read/write API for the web and mobile apps (deployment unit: own TypeScript service). It serves the task board, memory (via the Memory & Context Engine, the only memory writer), agent CRUD and deploys (via Agent Registry), tool, MCP and policy-rule registration (via Tool & MCP Registry and Policy Guard), approval decisions (forwarded to Policy Guard, which alone writes approvals; high-risk decisions need step-up auth), presigned artifact URLs, and the VM take-over stream proxy. Every query is scoped to the caller's user_id.
 
-**Tech:** TypeScript, Node.js, Zod, OpenTelemetry
+**Tech:** TypeScript, Node.js, Zod, OpenTelemetry, ws, jose
 <!-- generated:end comp:platform-api -->
 
 <!-- generated:start comp:temporal -->

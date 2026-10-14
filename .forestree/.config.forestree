@@ -20,7 +20,10 @@
               "techs": [
                 "TypeScript",
                 "React",
-                "PWA"
+                "PWA",
+                "oidc-client-ts",
+                "Vite",
+                "Jest"
               ]
             },
             "h": 200,
@@ -122,7 +125,9 @@
             "data": {
               "techs": [
                 "Node.js",
-                "TypeScript"
+                "TypeScript",
+                "jose",
+                "Connect (gRPC)"
               ]
             },
             "h": 200,
@@ -145,6 +150,11 @@
                   "desc": "Inbound webhook; per-source signature verification (HMAC/JWS) required, unsigned or invalid requests rejected; payload is untrusted content, never an instruction",
                   "method": "POST",
                   "path": "/api/webhooks/:source"
+                },
+                {
+                  "desc": "Chat messages posted by the Web App (apps/web-app/src/api.ts postMessage)",
+                  "method": "POST",
+                  "path": "/v1/messages"
                 }
               ]
             },
@@ -155,6 +165,24 @@
             "w": 440,
             "x": 90,
             "y": 90
+          },
+          {
+            "data": {
+              "events": [
+                {
+                  "desc": "User message: {threadId, text, targetAgentId?, mentions}",
+                  "direction": "emits",
+                  "name": "message.received"
+                }
+              ]
+            },
+            "h": 200,
+            "id": "widget-events-event-ingestion",
+            "title": "Events",
+            "type": "events",
+            "w": 350,
+            "x": 0,
+            "y": 0
           }
         ]
       },
@@ -232,6 +260,39 @@
             "w": 350,
             "x": 60,
             "y": 60
+          },
+          {
+            "data": {
+              "events": [
+                {
+                  "desc": "",
+                  "direction": "consumes",
+                  "name": "message.received"
+                },
+                {
+                  "desc": "",
+                  "direction": "emits",
+                  "name": "task.created"
+                },
+                {
+                  "desc": "",
+                  "direction": "emits",
+                  "name": "task.completed"
+                },
+                {
+                  "desc": "",
+                  "direction": "emits",
+                  "name": "task.failed"
+                }
+              ]
+            },
+            "h": 200,
+            "id": "widget-events-agent-orchestrator",
+            "title": "Events",
+            "type": "events",
+            "w": 350,
+            "x": 0,
+            "y": 0
           }
         ]
       },
@@ -413,6 +474,29 @@
             "w": 350,
             "x": 60,
             "y": 60
+          },
+          {
+            "data": {
+              "events": [
+                {
+                  "desc": "Model I/O summary, no content",
+                  "direction": "emits",
+                  "name": "step.model_call"
+                },
+                {
+                  "desc": "{taskId, threadId, text}",
+                  "direction": "emits",
+                  "name": "agent.reply"
+                }
+              ]
+            },
+            "h": 200,
+            "id": "widget-events-agent-worker",
+            "title": "Events",
+            "type": "events",
+            "w": 350,
+            "x": 0,
+            "y": 0
           }
         ]
       },
@@ -2266,7 +2350,9 @@
                 "TypeScript",
                 "Node.js",
                 "Zod",
-                "OpenTelemetry"
+                "OpenTelemetry",
+                "ws",
+                "jose"
               ]
             },
             "h": 200,
@@ -2344,6 +2430,31 @@
                   "desc": "WebSocket/SSE stream of agent replies and task updates (user-scoped)",
                   "method": "GET",
                   "path": "/api/stream"
+                },
+                {
+                  "desc": "Signed-in user's profile and default agent (used by the web app's getMe)",
+                  "method": "GET",
+                  "path": "/v1/me"
+                },
+                {
+                  "desc": "Paginated thread events; the web app pages through it to catch up on events missed during a reconnect.",
+                  "method": "GET",
+                  "path": "/v1/threads/:id/events"
+                },
+                {
+                  "desc": "Paginated list of the caller's agents",
+                  "method": "GET",
+                  "path": "/v1/agents"
+                },
+                {
+                  "desc": "Paginated thread events from the Event Log",
+                  "method": "GET",
+                  "path": "/v1/threads/{threadId}/events"
+                },
+                {
+                  "desc": "WebSocket: auth frame then user-scoped live events",
+                  "method": "GET",
+                  "path": "/v1/stream"
                 }
               ]
             },
@@ -2862,6 +2973,11 @@
       "from": "policy-engine",
       "protocol": "JWKS token validation (approval decisions, step-up acr/auth_time)",
       "to": "identity-provider"
+    },
+    {
+      "from": "event-ingestion",
+      "protocol": "gRPC (resolve OIDC subject to user_id)",
+      "to": "agent-registry"
     }
   ],
   "definitions": [
