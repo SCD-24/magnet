@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
-import { ActionKind, ActionRequestSchema, Outcome } from './index.js';
+import {
+  ActionBatchSchema,
+  ActionKind,
+  ActionRequestSchema,
+  AgentAdmin,
+  GetToolRisksRequestSchema,
+  McpIntrospection,
+  Outcome,
+  ToolAdmin,
+} from './index.js';
 
 describe('guard.v1', () => {
   it('round-trips an ActionRequest', () => {
@@ -20,5 +29,18 @@ describe('guard.v1', () => {
     expect(ActionKind.UNSPECIFIED).toBe(0);
     expect(Outcome.ALLOW).toBe(1);
     expect(Outcome.EXPIRED).toBe(5);
+  });
+
+  it('exports the batch messages', () => {
+    expect(GetToolRisksRequestSchema.typeName).toBe('guard.v1.GetToolRisksRequest');
+    expect(ActionBatchSchema.typeName).toBe('guard.v1.ActionBatch');
+  });
+});
+
+describe('registry.v1', () => {
+  it('exports the admin services', () => {
+    expect(AgentAdmin.typeName).toBe('registry.v1.AgentAdmin');
+    expect(ToolAdmin.typeName).toBe('registry.v1.ToolAdmin');
+    expect(McpIntrospection.typeName).toBe('registry.v1.McpIntrospection');
   });
 });

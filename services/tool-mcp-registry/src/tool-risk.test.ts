@@ -100,12 +100,8 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   });
 
   afterAll(async () => {
-    await withUserContext(pool, owner, async (c) => {
-      await c.query('DELETE FROM tools.tool_version WHERE tool_id = ANY($1)', [
-        [globalTool, ownTool, badTool],
-      ]);
-      await c.query('DELETE FROM tools.tool WHERE id = ANY($1)', [[globalTool, ownTool, badTool]]);
-    });
+    // tool_version rows are immutable (0011 trigger blocks DELETE); ids are unique per run,
+    // so seeded rows are left in place rather than deleted.
     await pool.end();
   });
 

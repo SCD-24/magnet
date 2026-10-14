@@ -1,7 +1,9 @@
 import { createSecureServer, createServer } from 'node:http2';
 import type { Http2Server, Http2Session } from 'node:http2';
 import type { AddressInfo } from 'node:net';
-import type { ConnectRouter } from '@connectrpc/connect';
+import type { TLSSocket } from 'node:tls';
+import { Code, ConnectError, createContextKey, createContextValues } from '@connectrpc/connect';
+import type { ConnectRouter, ContextValues, HandlerContext } from '@connectrpc/connect';
 import { connectNodeAdapter } from '@connectrpc/connect-node';
 import type { Logger } from './logger.js';
 
@@ -30,12 +32,78 @@ export interface GrpcServer {
   close(): Promise<void>;
 }
 
+/** SPIFFE trust domain; matches services/policy-guard/src/config.rs. */
+const TRUST_DOMAIN = 'magnet.local';
+const SPIFFE_PREFIX = 'spiffe://';
+const URI_SAN_PREFIX = 'URI:';
+
+/** Context key holding the verified peer SPIFFE ID (undefined without a client cert). */
+export const peerSpiffeId = createContextKey<string | undefined>(undefined);
+
+/**
+ * Build the SPIFFE ID for a service in the Magnet trust domain.
+ * @param service - service name.
+ * @returns the SPIFFE URI.
+ */
+export function spiffeId(service: string): string {
+  return `${SPIFFE_PREFIX}${TRUST_DOMAIN}/${service}`;
+}
+
+/**
+ * SAN entries split on top-level commas only. Node renders a value containing a comma
+ * as a JSON-quoted string (e.g. `URI:"a,b"`), so commas inside quotes are not separators.
+ */
+const SAN_ENTRY = /(?:[^,"]|"(?:[^"\\]|\\.)*")+/g;
+
+/** Decode a SAN value, unquoting a JSON-quoted one. */
+function sanValue(raw: string): string | undefined {
+  if (!raw.startsWith('"')) return raw;
+  try {
+    return JSON.parse(raw) as string;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * First spiffe:// URI SAN in a `subjectaltname` string, if any. Exported for tests.
+ * @param san - Node's `subjectaltname` rendering.
+ * @returns the SPIFFE URI or undefined.
+ */
+export function firstSpiffeUri(san: string | undefined): string | undefined {
+  return (san?.match(SAN_ENTRY) ?? [])
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith(URI_SAN_PREFIX))
+    .map((s) => sanValue(s.slice(URI_SAN_PREFIX.length)))
+    .find((u) => u?.startsWith(SPIFFE_PREFIX));
+}
+
+function peerContext(req: { socket: unknown }): ContextValues {
+  const cert = (req.socket as TLSSocket).getPeerCertificate?.();
+  const id = firstSpiffeUri(cert?.subjectaltname);
+  return createContextValues().set(peerSpiffeId, id);
+}
+
+/**
+ * Require the calling peer's SPIFFE ID to be in `allowed`.
+ * Without a peer identity this is a no-op outside production and a denial in production.
+ * @param ctx - handler context.
+ * @param allowed - permitted SPIFFE IDs.
+ * @throws ConnectError PermissionDenied when the caller is not allowed.
+ */
+export function requireCaller(ctx: HandlerContext, allowed: readonly string[]): void {
+  const peer = ctx.values.get(peerSpiffeId);
+  if (peer === undefined ? process.env.NODE_ENV !== 'production' : allowed.includes(peer)) return;
+  throw new ConnectError('caller_not_allowed', Code.PermissionDenied);
+}
+
 function createHttp2(options: GrpcServerOptions): Http2Server {
   const handler = connectNodeAdapter({
     routes: options.routes,
     grpc: true,
     grpcWeb: false,
     connect: false,
+    contextValues: peerContext,
   });
   const { tls } = options;
   if (tls === undefined) {

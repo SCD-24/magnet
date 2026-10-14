@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
-    ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
+    ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
     DecideApprovalRequest, DecideApprovalResponse,
 };
 use service_kit::mtls::peer_spiffe_id;
@@ -75,6 +75,13 @@ impl PolicyGuard for Guard {
             .to_string();
         let out = propose::handle(&self.deps, &caller, request.into_inner()).await?;
         Ok(Response::new(out))
+    }
+
+    async fn propose_actions(
+        &self,
+        _request: Request<ActionBatch>,
+    ) -> Result<Response<ActionBatchOutcome>, Status> {
+        Err(Status::unimplemented("ProposeActions"))
     }
 
     async fn decide_approval(
