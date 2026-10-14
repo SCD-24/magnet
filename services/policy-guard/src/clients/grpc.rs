@@ -7,8 +7,9 @@ use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
 use guard_proto::guard::v1::principals_client::PrincipalsClient;
 use guard_proto::guard::v1::tool_risk_client::ToolRiskClient;
 use guard_proto::guard::v1::{
-    AgentPrincipal, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest, JudgeRequest,
-    JudgeVerdict, KeySet, ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
+    AgentPrincipal, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest,
+    GetToolRisksRequest, GetToolRisksResponse, JudgeRequest, JudgeVerdict, KeySet,
+    ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
 };
 use service_kit::mtls::MtlsConfig;
 use tonic::transport::{Channel, Endpoint};
@@ -70,6 +71,16 @@ impl ToolRisk for GrpcClients {
     async fn get_tool_risk(&self, req: GetToolRiskRequest) -> Result<ToolRiskInfo, ClientError> {
         let mut c = ToolRiskClient::new(self.channel.clone());
         let res = c.get_tool_risk(req).await;
+        res.map(tonic::Response::into_inner)
+            .map_err(|s| map_status(&s))
+    }
+
+    async fn get_tool_risks(
+        &self,
+        req: GetToolRisksRequest,
+    ) -> Result<GetToolRisksResponse, ClientError> {
+        let mut c = ToolRiskClient::new(self.channel.clone());
+        let res = c.get_tool_risks(req).await;
         res.map(tonic::Response::into_inner)
             .map_err(|s| map_status(&s))
     }

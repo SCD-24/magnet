@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package registry.v1;
+
+// ToolAdmin is hosted by the tool/MCP registry; platform-api is the caller.
+// user_id is the acting user, resolved by platform-api from the OIDC token.
+// Schemas are JSON bytes. List RPCs take page_size (max 100, default 50) and page_token
+// and return next_page_token.
+service ToolAdmin {
+  rpc RegisterTool(RegisterToolRequest) returns (ToolVersion);
+  rpc PublishToolVersion(PublishToolVersionRequest) returns (ToolVersion);
+  rpc GetTool(GetToolRequest) returns (ToolVersion);
+  // ListTools returns the catalogue plus the user's own tools.
+  rpc ListTools(ListToolsRequest) returns (ListToolsResponse);
+  rpc RegisterMcpServer(RegisterMcpServerRequest) returns (McpServer);
+  rpc RefreshMcpServer(RefreshMcpServerRequest) returns (McpServer);
+  rpc ApproveMcpServerChange(ApproveMcpServerChangeRequest) returns (McpServer);
+  rpc RecordRedteamResult(RecordRedteamResultRequest) returns (RecordRedteamResultResponse);
+  rpc RevokeConnectionTools(RevokeConnectionToolsRequest) returns (RevokeConnectionToolsResponse);
+}
+
+message RegisterToolRequest {
+  string user_id = 1;
+  // http | code | prompt.
+  string kind = 2;
+  string name = 3;
+  string description = 4;
+  bytes schema_json = 5;
+  map<string, string> risk_classes = 6;
+  string oauth_connection_id = 7;
+}
+
+message PublishToolVersionRequest {
+  string user_id = 1;
+  string tool_id = 2;
+  string description = 3;
+  bytes schema_json = 4;
+  map<string, string> risk_classes = 5;
+}
+
+message GetToolRequest {
+  string user_id = 1;
+  string tool_id = 2;
+  // 0 = latest.
+  int32 version = 3;
+}
+
+message ListToolsRequest {
+  string user_id = 1;
+  // Max 100, default 50.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListToolsResponse {
+  repeated ToolVersion tools = 1;
+  string next_page_token = 2;
+}
+
+message RegisterMcpServerRequest {
+  string user_id = 1;
+  string url = 2;
+  string auth_method = 3;
+  string credential_handle = 4;
+  // Keyed '<mcp tool name>:<action>' or '<mcp tool name>'.
+  map<string, string> risk_classes = 5;
+}
+
+message RefreshMcpServerRequest {
+  string user_id = 1;
+  string server_id = 2;
+}
+
+message ApproveMcpServerChangeRequest {
+  string user_id = 1;
+  string server_id = 2;
+  map<string, string> risk_classes = 3;
+}
+
+message RecordRedteamResultRequest {
+  string tool_id = 1;
+  int32 version = 2;
+  // Empty for catalogue tools.
+  string user_id = 3;
+  bool passed = 4;
+  string report_ref = 5;
+}
+
+// RecordRedteamResultResponse is an empty acknowledgement.
+message RecordRedteamResultResponse {}
+
+message RevokeConnectionToolsRequest {
+  string user_id = 1;
+  string oauth_connection_id = 2;
+}
+
+message RevokeConnectionToolsResponse {
+  repeated string revoked_tool_ids = 1;
+}
+
+message McpServer {
+  string id = 1;
+  string url = 2;
+  string status = 3;
+  string approval_status = 4;
+  string schema_hash = 5;
+  repeated ToolVersion tools = 6;
+}
+
+message ToolVersion {
+  string tool_id = 1;
+  int32 version = 2;
+  string kind = 3;
+  string name = 4;
+  string description = 5;
+  bytes schema_json = 6;
+  map<string, string> risk_classes = 7;
+  string status = 8;
+  string lint_status = 9;
+  string redteam_status = 10;
+  repeated string lint_findings = 11;
+}

@@ -5,6 +5,7 @@ use serde_json::Value;
 use tonic::Status;
 
 use super::convert::{is_ulid, store_err, unrecorded_block};
+use super::decide::Prefetched;
 use super::Deps;
 use crate::eval::{action_hash, canonical_arguments, Decision, HashInput};
 use crate::store::TaskPrincipal;
@@ -14,11 +15,12 @@ pub(super) struct Call<'a> {
     pub d: &'a Deps,
     pub tp: &'a TaskPrincipal,
     pub req: &'a ActionRequest,
+    pub pre: Option<&'a Prefetched>,
     pub args: Value,
     pub hash: [u8; 32],
 }
 
-fn validate_ids(req: &ActionRequest) -> Result<(), Status> {
+pub(super) fn validate_ids(req: &ActionRequest) -> Result<(), Status> {
     if [&req.request_id, &req.task_id, &req.agent_id]
         .iter()
         .all(|s| is_ulid(s))
@@ -77,16 +79,27 @@ pub async fn handle(d: &Deps, caller: &str, req: ActionRequest) -> Result<Action
     let Some(tp) = found.map_err(|e| store_err(&e))? else {
         return Ok(unrecorded_block("task", "task_unknown"));
     };
-    let (args, hash) = hash_request(&tp, &req)?;
+    process(d, &tp, &req, None).await
+}
+
+/// Runs one validated proposal against its resolved task, with optional batch-wide lookups.
+pub(super) async fn process(
+    d: &Deps,
+    tp: &TaskPrincipal,
+    req: &ActionRequest,
+    pre: Option<&Prefetched>,
+) -> Result<ActionOutcome, Status> {
+    let (args, hash) = hash_request(tp, req)?;
     let call = Call {
         d,
-        tp: &tp,
-        req: &req,
+        tp,
+        req,
+        pre,
         args,
         hash,
     };
     // The task is resolved (uid known), so these blocks are persisted like any decision.
-    if let Some(blocked) = task_checks(&tp, &req) {
+    if let Some(blocked) = task_checks(tp, req) {
         return call.record_block(&blocked).await;
     }
     let prior = d.store.latest_decision(&tp.user_id, &req.request_id).await;

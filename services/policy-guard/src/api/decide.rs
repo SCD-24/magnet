@@ -1,8 +1,11 @@
 //! Gathering facts from dependencies and running the pure evaluation.
 
+use std::collections::HashMap;
+
 use guard_proto::guard::v1::{
-    ActionKind, GetAgentPrincipalRequest, GetToolRiskRequest, Grant as PbGrant,
-    GrantMode as PbGrantMode, JudgeRequest, JudgeVerdict, ListGrantsRequest, RiskClass as PbRisk,
+    ActionKind, AgentPrincipal, GetAgentPrincipalRequest, GetToolRiskRequest, Grant as PbGrant,
+    GrantMode as PbGrantMode, JudgeRequest, JudgeVerdict, ListGrantsRequest, LookupError,
+    RiskClass as PbRisk, ToolRiskInfo,
 };
 use serde_json::Value;
 use tonic::Status;
@@ -31,6 +34,16 @@ pub(super) struct Evaluated {
 enum Early {
     Done(Decision),
     Fail(Status),
+}
+
+/// Lookups made once per batch and shared by its actions.
+pub(super) struct Prefetched {
+    /// The agent principal (or why it could not be resolved).
+    pub principal: Result<AgentPrincipal, ClientError>,
+    /// The agent's grants (or why they could not be listed).
+    pub grants: Result<Vec<PbGrant>, ClientError>,
+    /// Risk lookups by `tool_ref`.
+    pub risks: HashMap<String, Result<ToolRiskInfo, LookupError>>,
 }
 
 struct Facts {
@@ -96,28 +109,47 @@ impl Call<'_> {
         }
     }
 
-    async fn facts(&self) -> Result<Facts, Early> {
+    async fn principal_and_grants(&self) -> Result<Vec<PbGrant>, Early> {
         let (user_id, agent_id) = (self.tp.user_id.clone(), self.req.agent_id.clone());
-        let principal = self
-            .d
-            .principals
-            .get_agent_principal(GetAgentPrincipalRequest {
+        let principal = if let Some(p) = self.pre {
+            p.principal.clone()
+        } else {
+            let req = GetAgentPrincipalRequest {
                 user_id: user_id.clone(),
                 agent_id: agent_id.clone(),
-            });
-        if dep(principal.await, "principal_not_found")?.status != STATUS_ACTIVE {
+            };
+            self.d.principals.get_agent_principal(req).await
+        };
+        if dep(principal, "principal_not_found")?.status != STATUS_ACTIVE {
             return Err(Early::Done(Decision::block("agent", "agent_not_active")));
         }
-        let grants = self.d.principals.list_grants(ListGrantsRequest {
-            user_id: user_id.clone(),
-            agent_id,
-        });
-        let grants = dep(grants.await, "grants_not_found")?.grants;
+        let grants = if let Some(p) = self.pre {
+            p.grants.clone()
+        } else {
+            let req = ListGrantsRequest { user_id, agent_id };
+            self.d.principals.list_grants(req).await.map(|r| r.grants)
+        };
+        dep(grants, "grants_not_found")
+    }
+
+    async fn tool_info(&self) -> Result<ToolRiskInfo, Early> {
+        let unknown = || Early::Done(Decision::block(STAGE_DEPENDENCY, "tool_unknown"));
+        if let Some(p) = self.pre {
+            return match p.risks.get(&self.req.tool_ref) {
+                Some(Ok(info)) => Ok(info.clone()),
+                _ => Err(unknown()),
+            };
+        }
         let info = self.d.tool_risk.get_tool_risk(GetToolRiskRequest {
-            user_id,
+            user_id: self.tp.user_id.clone(),
             tool_ref: self.req.tool_ref.clone(),
         });
-        let info = dep(info.await, "tool_unknown")?;
+        dep(info.await, "tool_unknown")
+    }
+
+    async fn facts(&self) -> Result<Facts, Early> {
+        let grants = self.principal_and_grants().await?;
+        let info = self.tool_info().await?;
         let risk = risk_of(info.risk_class())
             .ok_or_else(|| Early::Done(Decision::block(STAGE_DEPENDENCY, "risk_class_unknown")))?;
         Ok(Facts {

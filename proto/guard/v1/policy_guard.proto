@@ -6,6 +6,9 @@ package guard.v1;
 service PolicyGuard {
   // ProposeAction evaluates an agent action and returns the outcome.
   rpc ProposeAction(ActionRequest) returns (ActionOutcome);
+  // ProposeActions evaluates a batch; each action is decided independently with its own
+  // request_id idempotency.
+  rpc ProposeActions(ActionBatch) returns (ActionBatchOutcome);
   // DecideApproval records a user decision on an approval.
   rpc DecideApproval(DecideApprovalRequest) returns (DecideApprovalResponse);
   // ConvertApprovalToRule turns an approved action into a standing rule.
@@ -56,6 +59,33 @@ message ActionRequest {
   repeated string taint = 10;
   // UNTRUSTED (LLM-written): never authority.
   string justification = 11;
+}
+
+// ActionBatch groups actions of one task and agent.
+message ActionBatch {
+  // 1..32 actions; same task_id and agent_id; unique request_ids.
+  repeated ActionRequest actions = 1;
+}
+
+// ActionBatchOutcome holds one result per action, in input order.
+message ActionBatchOutcome {
+  repeated ActionResult results = 1;
+}
+
+// ActionResult is the per-action result.
+message ActionResult {
+  string request_id = 1;
+  oneof result {
+    ActionOutcome outcome = 2;
+    ActionError error = 3;
+  }
+}
+
+// ActionError is a per-action failure.
+message ActionError {
+  // gRPC status code.
+  int32 code = 1;
+  string message = 2;
 }
 
 // ActionOutcome is the guard's answer to ProposeAction.

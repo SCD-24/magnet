@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/policy_guard.proto.
  */
 export const file_guard_v1_policy_guard: GenFile = /*@__PURE__*/
-  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIoECCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkijAEKDUFjdGlvbk91dGNvbWUSEwoLZGVjaXNpb25faWQYASABKAkSIgoHb3V0Y29tZRgCIAEoDjIRLmd1YXJkLnYxLk91dGNvbWUSDQoFc3RhZ2UYAyABKAkSDgoGcmVhc29uGAQgASgJEhMKC2FwcHJvdmFsX2lkGAUgASgJEg4KBnJlc3VsdBgGIAEoDCJrChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkiPwoWRGVjaWRlQXBwcm92YWxSZXNwb25zZRITCgthcHByb3ZhbF9pZBgBIAEoCRIQCghhcHByb3ZlZBgCIAEoCCJMChxDb252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0EhMKC2FwcHJvdmFsX2lkGAEgASgJEhcKD3VzZXJfb2lkY190b2tlbhgCIAEoCSIwCh1Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXNwb25zZRIPCgdydWxlX2lkGAEgASgJKuoBCgpBY3Rpb25LaW5kEhsKF0FDVElPTl9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVQUNUSU9OX0tJTkRfVE9PTF9DQUxMEAESGAoUQUNUSU9OX0tJTkRfREVMRUdBVEUQAhIXChNBQ1RJT05fS0lORF9NRVNTQUdFEAMSHgoaQUNUSU9OX0tJTkRfUkVRVUVTVF9SRVZJRVcQBBIXChNBQ1RJT05fS0lORF9IQU5ET0ZGEAUSGQoVQUNUSU9OX0tJTkRfQlJPQURDQVNUEAYSHQoZQUNUSU9OX0tJTkRfQUdFTlRfUkVRVUVTVBAHKoABCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIRCg1PVVRDT01FX0FMTE9XEAESDwoLT1VUQ09NRV9BU0sQAhIRCg1PVVRDT01FX0JMT0NLEAMSEAoMT1VUQ09NRV9ERU5ZEAQSEwoPT1VUQ09NRV9FWFBJUkVEEAUyjwIKC1BvbGljeUd1YXJkEkEKDVByb3Bvc2VBY3Rpb24SFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0GhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZRJTCg5EZWNpZGVBcHByb3ZhbBIfLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVxdWVzdBogLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USaAoVQ29udmVydEFwcHJvdmFsVG9SdWxlEiYuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVxdWVzdBonLmd1YXJkLnYxLkNvbnZlcnRBcHByb3ZhbFRvUnVsZVJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIoECCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkiNwoLQWN0aW9uQmF0Y2gSKAoHYWN0aW9ucxgBIAMoCzIXLmd1YXJkLnYxLkFjdGlvblJlcXVlc3QiPQoSQWN0aW9uQmF0Y2hPdXRjb21lEicKB3Jlc3VsdHMYASADKAsyFi5ndWFyZC52MS5BY3Rpb25SZXN1bHQigAEKDEFjdGlvblJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEioKB291dGNvbWUYAiABKAsyFy5ndWFyZC52MS5BY3Rpb25PdXRjb21lSAASJgoFZXJyb3IYAyABKAsyFS5ndWFyZC52MS5BY3Rpb25FcnJvckgAQggKBnJlc3VsdCIsCgtBY3Rpb25FcnJvchIMCgRjb2RlGAEgASgFEg8KB21lc3NhZ2UYAiABKAkijAEKDUFjdGlvbk91dGNvbWUSEwoLZGVjaXNpb25faWQYASABKAkSIgoHb3V0Y29tZRgCIAEoDjIRLmd1YXJkLnYxLk91dGNvbWUSDQoFc3RhZ2UYAyABKAkSDgoGcmVhc29uGAQgASgJEhMKC2FwcHJvdmFsX2lkGAUgASgJEg4KBnJlc3VsdBgGIAEoDCJrChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkiPwoWRGVjaWRlQXBwcm92YWxSZXNwb25zZRITCgthcHByb3ZhbF9pZBgBIAEoCRIQCghhcHByb3ZlZBgCIAEoCCJMChxDb252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0EhMKC2FwcHJvdmFsX2lkGAEgASgJEhcKD3VzZXJfb2lkY190b2tlbhgCIAEoCSIwCh1Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXNwb25zZRIPCgdydWxlX2lkGAEgASgJKuoBCgpBY3Rpb25LaW5kEhsKF0FDVElPTl9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVQUNUSU9OX0tJTkRfVE9PTF9DQUxMEAESGAoUQUNUSU9OX0tJTkRfREVMRUdBVEUQAhIXChNBQ1RJT05fS0lORF9NRVNTQUdFEAMSHgoaQUNUSU9OX0tJTkRfUkVRVUVTVF9SRVZJRVcQBBIXChNBQ1RJT05fS0lORF9IQU5ET0ZGEAUSGQoVQUNUSU9OX0tJTkRfQlJPQURDQVNUEAYSHQoZQUNUSU9OX0tJTkRfQUdFTlRfUkVRVUVTVBAHKoABCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIRCg1PVVRDT01FX0FMTE9XEAESDwoLT1VUQ09NRV9BU0sQAhIRCg1PVVRDT01FX0JMT0NLEAMSEAoMT1VUQ09NRV9ERU5ZEAQSEwoPT1VUQ09NRV9FWFBJUkVEEAUy1gIKC1BvbGljeUd1YXJkEkEKDVByb3Bvc2VBY3Rpb24SFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0GhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZRJFCg5Qcm9wb3NlQWN0aW9ucxIVLmd1YXJkLnYxLkFjdGlvbkJhdGNoGhwuZ3VhcmQudjEuQWN0aW9uQmF0Y2hPdXRjb21lElMKDkRlY2lkZUFwcHJvdmFsEh8uZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJoChVDb252ZXJ0QXBwcm92YWxUb1J1bGUSJi5ndWFyZC52MS5Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0GicuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * ActionRequest is an agent-proposed action.
@@ -96,6 +96,108 @@ export const ActionRequestSchema: GenMessage<ActionRequest> = /*@__PURE__*/
   messageDesc(file_guard_v1_policy_guard, 0);
 
 /**
+ * ActionBatch groups actions of one task and agent.
+ *
+ * @generated from message guard.v1.ActionBatch
+ */
+export type ActionBatch = Message<"guard.v1.ActionBatch"> & {
+  /**
+   * 1..32 actions; same task_id and agent_id; unique request_ids.
+   *
+   * @generated from field: repeated guard.v1.ActionRequest actions = 1;
+   */
+  actions: ActionRequest[];
+};
+
+/**
+ * Describes the message guard.v1.ActionBatch.
+ * Use `create(ActionBatchSchema)` to create a new message.
+ */
+export const ActionBatchSchema: GenMessage<ActionBatch> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 1);
+
+/**
+ * ActionBatchOutcome holds one result per action, in input order.
+ *
+ * @generated from message guard.v1.ActionBatchOutcome
+ */
+export type ActionBatchOutcome = Message<"guard.v1.ActionBatchOutcome"> & {
+  /**
+   * @generated from field: repeated guard.v1.ActionResult results = 1;
+   */
+  results: ActionResult[];
+};
+
+/**
+ * Describes the message guard.v1.ActionBatchOutcome.
+ * Use `create(ActionBatchOutcomeSchema)` to create a new message.
+ */
+export const ActionBatchOutcomeSchema: GenMessage<ActionBatchOutcome> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 2);
+
+/**
+ * ActionResult is the per-action result.
+ *
+ * @generated from message guard.v1.ActionResult
+ */
+export type ActionResult = Message<"guard.v1.ActionResult"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from oneof guard.v1.ActionResult.result
+   */
+  result: {
+    /**
+     * @generated from field: guard.v1.ActionOutcome outcome = 2;
+     */
+    value: ActionOutcome;
+    case: "outcome";
+  } | {
+    /**
+     * @generated from field: guard.v1.ActionError error = 3;
+     */
+    value: ActionError;
+    case: "error";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message guard.v1.ActionResult.
+ * Use `create(ActionResultSchema)` to create a new message.
+ */
+export const ActionResultSchema: GenMessage<ActionResult> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 3);
+
+/**
+ * ActionError is a per-action failure.
+ *
+ * @generated from message guard.v1.ActionError
+ */
+export type ActionError = Message<"guard.v1.ActionError"> & {
+  /**
+   * gRPC status code.
+   *
+   * @generated from field: int32 code = 1;
+   */
+  code: number;
+
+  /**
+   * @generated from field: string message = 2;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message guard.v1.ActionError.
+ * Use `create(ActionErrorSchema)` to create a new message.
+ */
+export const ActionErrorSchema: GenMessage<ActionError> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 4);
+
+/**
  * ActionOutcome is the guard's answer to ProposeAction.
  *
  * @generated from message guard.v1.ActionOutcome
@@ -141,7 +243,7 @@ export type ActionOutcome = Message<"guard.v1.ActionOutcome"> & {
  * Use `create(ActionOutcomeSchema)` to create a new message.
  */
 export const ActionOutcomeSchema: GenMessage<ActionOutcome> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 1);
+  messageDesc(file_guard_v1_policy_guard, 5);
 
 /**
  * DecideApprovalRequest carries a user decision.
@@ -181,7 +283,7 @@ export type DecideApprovalRequest = Message<"guard.v1.DecideApprovalRequest"> & 
  * Use `create(DecideApprovalRequestSchema)` to create a new message.
  */
 export const DecideApprovalRequestSchema: GenMessage<DecideApprovalRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 2);
+  messageDesc(file_guard_v1_policy_guard, 6);
 
 /**
  * DecideApprovalResponse reports the recorded decision.
@@ -205,7 +307,7 @@ export type DecideApprovalResponse = Message<"guard.v1.DecideApprovalResponse"> 
  * Use `create(DecideApprovalResponseSchema)` to create a new message.
  */
 export const DecideApprovalResponseSchema: GenMessage<DecideApprovalResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 3);
+  messageDesc(file_guard_v1_policy_guard, 7);
 
 /**
  * ConvertApprovalToRuleRequest requests a standing rule.
@@ -229,7 +331,7 @@ export type ConvertApprovalToRuleRequest = Message<"guard.v1.ConvertApprovalToRu
  * Use `create(ConvertApprovalToRuleRequestSchema)` to create a new message.
  */
 export const ConvertApprovalToRuleRequestSchema: GenMessage<ConvertApprovalToRuleRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 4);
+  messageDesc(file_guard_v1_policy_guard, 8);
 
 /**
  * ConvertApprovalToRuleResponse returns the created rule.
@@ -248,7 +350,7 @@ export type ConvertApprovalToRuleResponse = Message<"guard.v1.ConvertApprovalToR
  * Use `create(ConvertApprovalToRuleResponseSchema)` to create a new message.
  */
 export const ConvertApprovalToRuleResponseSchema: GenMessage<ConvertApprovalToRuleResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 5);
+  messageDesc(file_guard_v1_policy_guard, 9);
 
 /**
  * ActionKind is the kind of action proposed.
@@ -365,6 +467,17 @@ export const PolicyGuard: GenService<{
     methodKind: "unary";
     input: typeof ActionRequestSchema;
     output: typeof ActionOutcomeSchema;
+  },
+  /**
+   * ProposeActions evaluates a batch; each action is decided independently with its own
+   * request_id idempotency.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.ProposeActions
+   */
+  proposeActions: {
+    methodKind: "unary";
+    input: typeof ActionBatchSchema;
+    output: typeof ActionBatchOutcomeSchema;
   },
   /**
    * DecideApproval records a user decision on an approval.

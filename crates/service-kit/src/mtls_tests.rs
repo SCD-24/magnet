@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
-    ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
-    DecideApprovalRequest, DecideApprovalResponse,
+    ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest,
+    ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
 };
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
@@ -32,6 +32,12 @@ impl PolicyGuard for Probe {
         let id = peer_spiffe_id(&request)?;
         *self.0.lock().unwrap() = Some(id);
         Ok(Response::new(ActionOutcome::default()))
+    }
+    async fn propose_actions(
+        &self,
+        _: Request<ActionBatch>,
+    ) -> Result<Response<ActionBatchOutcome>, Status> {
+        Err(Status::unimplemented("x"))
     }
     async fn decide_approval(
         &self,

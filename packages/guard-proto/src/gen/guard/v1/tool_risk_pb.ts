@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/tool_risk.proto.
  */
 export const file_guard_v1_tool_risk: GenFile = /*@__PURE__*/
-  fileDesc("ChhndWFyZC92MS90b29sX3Jpc2sucHJvdG8SCGd1YXJkLnYxIjcKEkdldFRvb2xSaXNrUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHRvb2xfcmVmGAIgASgJIoIBCgxUb29sUmlza0luZm8SDwoHdG9vbF9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg4KBmFjdGlvbhgDIAEoCRInCgpyaXNrX2NsYXNzGAQgASgOMhMuZ3VhcmQudjEuUmlza0NsYXNzEhcKD2FsbG93ZWRfZG9tYWlucxgFIAMoCSqWAQoJUmlza0NsYXNzEhoKFlJJU0tfQ0xBU1NfVU5TUEVDSUZJRUQQABITCg9SSVNLX0NMQVNTX1JFQUQQARIfChtSSVNLX0NMQVNTX1dSSVRFX1JFVkVSU0lCTEUQAhIhCh1SSVNLX0NMQVNTX1dSSVRFX0lSUkVWRVJTSUJMRRADEhQKEFJJU0tfQ0xBU1NfU1BFTkQQBDJPCghUb29sUmlzaxJDCgtHZXRUb29sUmlzaxIcLmd1YXJkLnYxLkdldFRvb2xSaXNrUmVxdWVzdBoWLmd1YXJkLnYxLlRvb2xSaXNrSW5mb2IGcHJvdG8z");
+  fileDesc("ChhndWFyZC92MS90b29sX3Jpc2sucHJvdG8SCGd1YXJkLnYxIjcKEkdldFRvb2xSaXNrUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHRvb2xfcmVmGAIgASgJIjkKE0dldFRvb2xSaXNrc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgl0b29sX3JlZnMYAiADKAkiQQoUR2V0VG9vbFJpc2tzUmVzcG9uc2USKQoHcmVzdWx0cxgBIAMoCzIYLmd1YXJkLnYxLlRvb2xSaXNrUmVzdWx0InwKDlRvb2xSaXNrUmVzdWx0EhAKCHRvb2xfcmVmGAEgASgJEiYKBGluZm8YAiABKAsyFi5ndWFyZC52MS5Ub29sUmlza0luZm9IABImCgVlcnJvchgDIAEoCzIVLmd1YXJkLnYxLkxvb2t1cEVycm9ySABCCAoGcmVzdWx0IiwKC0xvb2t1cEVycm9yEgwKBGNvZGUYASABKAUSDwoHbWVzc2FnZRgCIAEoCSKCAQoMVG9vbFJpc2tJbmZvEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIOCgZhY3Rpb24YAyABKAkSJwoKcmlza19jbGFzcxgEIAEoDjITLmd1YXJkLnYxLlJpc2tDbGFzcxIXCg9hbGxvd2VkX2RvbWFpbnMYBSADKAkqlgEKCVJpc2tDbGFzcxIaChZSSVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASEwoPUklTS19DTEFTU19SRUFEEAESHwobUklTS19DTEFTU19XUklURV9SRVZFUlNJQkxFEAISIQodUklTS19DTEFTU19XUklURV9JUlJFVkVSU0lCTEUQAxIUChBSSVNLX0NMQVNTX1NQRU5EEAQyngEKCFRvb2xSaXNrEkMKC0dldFRvb2xSaXNrEhwuZ3VhcmQudjEuR2V0VG9vbFJpc2tSZXF1ZXN0GhYuZ3VhcmQudjEuVG9vbFJpc2tJbmZvEk0KDEdldFRvb2xSaXNrcxIdLmd1YXJkLnYxLkdldFRvb2xSaXNrc1JlcXVlc3QaHi5ndWFyZC52MS5HZXRUb29sUmlza3NSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * GetToolRiskRequest names the tool action.
@@ -37,6 +37,113 @@ export type GetToolRiskRequest = Message<"guard.v1.GetToolRiskRequest"> & {
  */
 export const GetToolRiskRequestSchema: GenMessage<GetToolRiskRequest> = /*@__PURE__*/
   messageDesc(file_guard_v1_tool_risk, 0);
+
+/**
+ * GetToolRisksRequest names several tool actions.
+ *
+ * @generated from message guard.v1.GetToolRisksRequest
+ */
+export type GetToolRisksRequest = Message<"guard.v1.GetToolRisksRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * Format: '<tool_id>@<version>:<action>'. At most 64 refs.
+   *
+   * @generated from field: repeated string tool_refs = 2;
+   */
+  toolRefs: string[];
+};
+
+/**
+ * Describes the message guard.v1.GetToolRisksRequest.
+ * Use `create(GetToolRisksRequestSchema)` to create a new message.
+ */
+export const GetToolRisksRequestSchema: GenMessage<GetToolRisksRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 1);
+
+/**
+ * GetToolRisksResponse holds one result per requested ref, in request order.
+ *
+ * @generated from message guard.v1.GetToolRisksResponse
+ */
+export type GetToolRisksResponse = Message<"guard.v1.GetToolRisksResponse"> & {
+  /**
+   * @generated from field: repeated guard.v1.ToolRiskResult results = 1;
+   */
+  results: ToolRiskResult[];
+};
+
+/**
+ * Describes the message guard.v1.GetToolRisksResponse.
+ * Use `create(GetToolRisksResponseSchema)` to create a new message.
+ */
+export const GetToolRisksResponseSchema: GenMessage<GetToolRisksResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 2);
+
+/**
+ * ToolRiskResult is the per-ref lookup result.
+ *
+ * @generated from message guard.v1.ToolRiskResult
+ */
+export type ToolRiskResult = Message<"guard.v1.ToolRiskResult"> & {
+  /**
+   * @generated from field: string tool_ref = 1;
+   */
+  toolRef: string;
+
+  /**
+   * @generated from oneof guard.v1.ToolRiskResult.result
+   */
+  result: {
+    /**
+     * @generated from field: guard.v1.ToolRiskInfo info = 2;
+     */
+    value: ToolRiskInfo;
+    case: "info";
+  } | {
+    /**
+     * @generated from field: guard.v1.LookupError error = 3;
+     */
+    value: LookupError;
+    case: "error";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message guard.v1.ToolRiskResult.
+ * Use `create(ToolRiskResultSchema)` to create a new message.
+ */
+export const ToolRiskResultSchema: GenMessage<ToolRiskResult> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 3);
+
+/**
+ * LookupError is a per-ref failure.
+ *
+ * @generated from message guard.v1.LookupError
+ */
+export type LookupError = Message<"guard.v1.LookupError"> & {
+  /**
+   * gRPC status code: NOT_FOUND, FAILED_PRECONDITION or INVALID_ARGUMENT.
+   *
+   * @generated from field: int32 code = 1;
+   */
+  code: number;
+
+  /**
+   * @generated from field: string message = 2;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message guard.v1.LookupError.
+ * Use `create(LookupErrorSchema)` to create a new message.
+ */
+export const LookupErrorSchema: GenMessage<LookupError> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 4);
 
 /**
  * ToolRiskInfo is the registry's risk metadata for a tool action.
@@ -77,7 +184,7 @@ export type ToolRiskInfo = Message<"guard.v1.ToolRiskInfo"> & {
  * Use `create(ToolRiskInfoSchema)` to create a new message.
  */
 export const ToolRiskInfoSchema: GenMessage<ToolRiskInfo> = /*@__PURE__*/
-  messageDesc(file_guard_v1_tool_risk, 1);
+  messageDesc(file_guard_v1_tool_risk, 5);
 
 /**
  * RiskClass classifies the side effects of a tool action.
@@ -133,6 +240,16 @@ export const ToolRisk: GenService<{
     methodKind: "unary";
     input: typeof GetToolRiskRequestSchema;
     output: typeof ToolRiskInfoSchema;
+  },
+  /**
+   * GetToolRisks resolves many tool refs in one call; each ref succeeds or fails independently.
+   *
+   * @generated from rpc guard.v1.ToolRisk.GetToolRisks
+   */
+  getToolRisks: {
+    methodKind: "unary";
+    input: typeof GetToolRisksRequestSchema;
+    output: typeof GetToolRisksResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_guard_v1_tool_risk, 0);

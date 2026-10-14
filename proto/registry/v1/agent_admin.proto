@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+package registry.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// AgentAdmin is hosted by the agent registry; platform-api is the caller.
+// user_id is the acting user, resolved by platform-api from the OIDC token.
+// Specs are JSON bytes. Every list RPC takes page_size (max 100, default 50) and
+// page_token, and returns next_page_token (empty on the last page).
+// Request message names follow '<Rpc>Request'; the rpc CreateAgentRequest therefore
+// takes CreateAgentRequestRequest (buf.yaml excepts the standard-name rules).
+service AgentAdmin {
+  rpc CreateAgent(CreateAgentInput) returns (Agent);
+  rpc GetAgent(GetAgentRequest) returns (Agent);
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  rpc RenameHandle(RenameHandleRequest) returns (Agent);
+  rpc ResolveHandle(ResolveHandleRequest) returns (ResolvedHandle);
+  rpc CreateDefinitionVersion(CreateDefinitionVersionRequest) returns (Definition);
+  rpc GetDefinition(GetDefinitionRequest) returns (Definition);
+  rpc DeployDefinition(DeployDefinitionRequest) returns (Deployment);
+  rpc RollbackDeployment(RollbackDeploymentRequest) returns (Deployment);
+  rpc RecordEvalResult(RecordEvalResultRequest) returns (RecordEvalResultResponse);
+  rpc CreateAgentRequest(CreateAgentRequestRequest) returns (AgentRequest);
+  rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
+  rpc ApproveAgentRequest(ApproveAgentRequestRequest) returns (Agent);
+  rpc RejectAgentRequest(RejectAgentRequestRequest) returns (AgentRequest);
+}
+
+// CreateAgentInput is the CreateAgent request.
+message CreateAgentInput {
+  string user_id = 1;
+  string handle = 2;
+  bytes spec_json = 3;
+}
+
+message GetAgentRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+message ListAgentsRequest {
+  string user_id = 1;
+  // Max 100, default 50.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+  string next_page_token = 2;
+}
+
+message RenameHandleRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string new_handle = 3;
+}
+
+message ResolveHandleRequest {
+  string handle = 1;
+}
+
+// ResolvedHandle is the agent a handle points at (possibly via a redirect).
+message ResolvedHandle {
+  string agent_id = 1;
+  string canonical_handle = 2;
+  bool redirected = 3;
+}
+
+message CreateDefinitionVersionRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  bytes spec_json = 3;
+}
+
+message GetDefinitionRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // 0 = the active version.
+  int32 version = 3;
+}
+
+message DeployDefinitionRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  int32 version = 3;
+  bool acknowledge_unevaluated = 4;
+}
+
+message RollbackDeploymentRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+message RecordEvalResultRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  int32 version = 3;
+  bool passed = 4;
+  string report_ref = 5;
+}
+
+// RecordEvalResultResponse is an empty acknowledgement.
+message RecordEvalResultResponse {}
+
+// CreateAgentRequestRequest is the CreateAgentRequest rpc request: an agent asks for a new agent.
+message CreateAgentRequestRequest {
+  string user_id = 1;
+  string requested_by_agent_id = 2;
+  bytes proposed_spec_json = 3;
+  string reason = 4;
+}
+
+message ListAgentRequestsRequest {
+  string user_id = 1;
+  string status = 2;
+  // Max 100, default 50.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListAgentRequestsResponse {
+  repeated AgentRequest requests = 1;
+  string next_page_token = 2;
+}
+
+message ApproveAgentRequestRequest {
+  string user_id = 1;
+  string request_id = 2;
+  string handle = 3;
+}
+
+message RejectAgentRequestRequest {
+  string user_id = 1;
+  string request_id = 2;
+}
+
+message Agent {
+  string id = 1;
+  string owner_id = 2;
+  string handle = 3;
+  string status = 4;
+  int32 active_definition_version = 5;
+}
+
+message Definition {
+  string agent_id = 1;
+  int32 version = 2;
+  bytes spec_json = 3;
+  bool risky = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message Deployment {
+  string id = 1;
+  string agent_id = 2;
+  int32 version = 3;
+  string kind = 4;
+  int32 previous_version = 5;
+  string eval_status = 6;
+}
+
+message AgentRequest {
+  string id = 1;
+  string user_id = 2;
+  string requested_by_agent_id = 3;
+  bytes proposed_spec_json = 4;
+  string reason = 5;
+  string status = 6;
+  string created_agent_id = 7;
+}

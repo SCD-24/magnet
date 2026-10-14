@@ -7,6 +7,8 @@ service ToolRisk {
   // GetToolRisk returns the risk metadata of a tool action.
   // An unknown tool_ref is answered with gRPC NOT_FOUND.
   rpc GetToolRisk(GetToolRiskRequest) returns (ToolRiskInfo);
+  // GetToolRisks resolves many tool refs in one call; each ref succeeds or fails independently.
+  rpc GetToolRisks(GetToolRisksRequest) returns (GetToolRisksResponse);
 }
 
 // RiskClass classifies the side effects of a tool action.
@@ -23,6 +25,34 @@ message GetToolRiskRequest {
   string user_id = 1;
   // Format: '<tool_id>@<version>:<action>'.
   string tool_ref = 2;
+}
+
+// GetToolRisksRequest names several tool actions.
+message GetToolRisksRequest {
+  string user_id = 1;
+  // Format: '<tool_id>@<version>:<action>'. At most 64 refs.
+  repeated string tool_refs = 2;
+}
+
+// GetToolRisksResponse holds one result per requested ref, in request order.
+message GetToolRisksResponse {
+  repeated ToolRiskResult results = 1;
+}
+
+// ToolRiskResult is the per-ref lookup result.
+message ToolRiskResult {
+  string tool_ref = 1;
+  oneof result {
+    ToolRiskInfo info = 2;
+    LookupError error = 3;
+  }
+}
+
+// LookupError is a per-ref failure.
+message LookupError {
+  // gRPC status code: NOT_FOUND, FAILED_PRECONDITION or INVALID_ARGUMENT.
+  int32 code = 1;
+  string message = 2;
 }
 
 // ToolRiskInfo is the registry's risk metadata for a tool action.
