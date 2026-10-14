@@ -1,6 +1,8 @@
 //! Shared fakes and database seeding for the integration tests.
 #![allow(dead_code)]
 
+pub mod stub;
+
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,7 +17,10 @@ use guard_proto::guard::v1::{
     ToolRiskResult,
 };
 use policy_guard::api::Deps;
-use policy_guard::clients::{ClientError, Executor, IntentJudge, Principals, ToolRisk};
+use policy_guard::clients::{
+    ClientError, Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals,
+};
+use policy_guard::oidc::{Identity, OidcError, StepUp, TokenVerifier};
 use policy_guard::store::Store;
 use policy_guard::token::{Keyring, LoadedKey, SharedKeyring};
 use sqlx::postgres::PgPoolOptions;
@@ -74,6 +79,8 @@ impl Principals for FakePrincipals {
 #[derive(Default)]
 pub struct FakeRisk {
     pub read: AtomicBool,
+    /// Report `write_irreversible` instead of `write_reversible`.
+    pub irreversible: AtomicBool,
     /// Refs answered with `NOT_FOUND`.
     pub unknown: Mutex<HashSet<String>>,
     pub outage: AtomicBool,
@@ -86,6 +93,8 @@ impl FakeRisk {
         let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
         let class = if self.read.load(Ordering::SeqCst) {
             RiskClass::Read
+        } else if self.irreversible.load(Ordering::SeqCst) {
+            RiskClass::WriteIrreversible
         } else {
             RiskClass::WriteReversible
         };
@@ -167,6 +176,73 @@ impl IntentJudge for FakeJudge {
     }
 }
 
+/// Fake `IdP`: token `bad` is invalid; `<sub>` or `<sub>:stepup` yields that subject.
+pub struct FakeOidc;
+
+#[async_trait]
+impl TokenVerifier for FakeOidc {
+    async fn verify(&self, token: &str) -> Result<Identity, OidcError> {
+        if token == "bad" {
+            return Err(OidcError::Invalid);
+        }
+        let (sub, stepup) = match token.strip_suffix(":stepup") {
+            Some(s) => (s, true),
+            None => (token, false),
+        };
+        let now = i64::try_from(policy_guard::token::unix_now()).unwrap();
+        Ok(Identity {
+            issuer: "https://idp.test".into(),
+            subject: sub.into(),
+            acr: stepup.then(|| "stepup".to_string()),
+            auth_time: Some(now),
+        })
+    }
+}
+
+/// Fake user directory keyed by subject.
+#[derive(Default)]
+pub struct FakeUsers {
+    pub users: Mutex<std::collections::HashMap<String, String>>,
+}
+
+impl FakeUsers {
+    pub fn link(&self, subject: &str, user_id: &str) {
+        self.users
+            .lock()
+            .unwrap()
+            .insert(subject.into(), user_id.into());
+    }
+}
+
+#[async_trait]
+impl UserDirectory for FakeUsers {
+    async fn resolve_user(&self, _: &str, subject: &str) -> Result<String, ClientError> {
+        let found = self.users.lock().unwrap().get(subject).cloned();
+        found.ok_or(ClientError::NotFound)
+    }
+}
+
+/// Fake Temporal recording `(task_id, approval_id, approved)` signals.
+#[derive(Default)]
+pub struct FakeSignals {
+    pub sent: Mutex<Vec<(String, String, bool)>>,
+    pub fail: AtomicBool,
+}
+
+#[async_trait]
+impl WorkflowSignals for FakeSignals {
+    async fn signal_approval(&self, task: &str, approval: &str, ok: bool) -> Result<(), ClientError> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(ClientError::Unavailable("temporal down".into()));
+        }
+        self.sent
+            .lock()
+            .unwrap()
+            .push((task.into(), approval.into(), ok));
+        Ok(())
+    }
+}
+
 /// Deps plus handles on the fakes.
 pub struct Harness {
     pub deps: Deps,
@@ -174,6 +250,8 @@ pub struct Harness {
     pub risk: Arc<FakeRisk>,
     pub exec: Arc<FakeExec>,
     pub judge: Arc<FakeJudge>,
+    pub users: Arc<FakeUsers>,
+    pub signals: Arc<FakeSignals>,
 }
 
 impl Harness {
@@ -187,6 +265,8 @@ impl Harness {
         let risk = Arc::new(FakeRisk::default());
         let exec = Arc::new(FakeExec::default());
         let judge = Arc::new(FakeJudge::default());
+        let users = Arc::new(FakeUsers::default());
+        let signals = Arc::new(FakeSignals::default());
         let key = SigningKey::from_secret_bytes("test", &[5u8; 32]).unwrap();
         let ring = Keyring::new(vec![LoadedKey {
             signing: key,
@@ -201,6 +281,13 @@ impl Harness {
             judge: judge.clone(),
             keyring: SharedKeyring::new(ring),
             approval_ttl_secs: 3600,
+            oidc: Arc::new(FakeOidc),
+            step_up: StepUp {
+                acr: "stepup".into(),
+                max_age_secs: 300,
+            },
+            users: users.clone(),
+            signals: signals.clone(),
         };
         Self {
             deps,
@@ -208,6 +295,8 @@ impl Harness {
             risk,
             exec,
             judge,
+            users,
+            signals,
         }
     }
 
@@ -306,6 +395,23 @@ impl Seed {
         .await;
     }
 
+    /// A user-scope `ask` rule matching every action.
+    pub async fn add_rule(&self, mode: &str, always_ask: bool) {
+        let mut tx = self.tx().await;
+        sqlx::query(
+            "INSERT INTO policy.policy_rule (id, user_id, scope, conditions, mode, always_ask) \
+             VALUES ($1::text, (SELECT current_setting('app.user_id')), 'user', '{}'::jsonb, \
+             $2, $3)",
+        )
+        .bind(ulid())
+        .bind(mode)
+        .bind(always_ask)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
     pub async fn add_deny_rule(&self) {
         self.exec(
             "INSERT INTO policy.policy_rule (id, user_id, scope, conditions, mode, always_ask) \
@@ -358,4 +464,9 @@ pub fn lazy_store() -> Store {
         .connect_lazy("postgres://unused@127.0.0.1:1/none")
         .unwrap();
     Store::from_pool(pool)
+}
+
+/// A fresh ULID.
+pub fn new_id() -> String {
+    ulid()
 }

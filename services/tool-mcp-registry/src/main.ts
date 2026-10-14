@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { ToolAdmin } from '@magnet/guard-proto';
+import { ToolAdmin, ToolCatalog } from '@magnet/guard-proto';
 import pg from 'pg';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createMcpAdmin } from './mcp-admin.js';
 import { createMcpIntrospector } from './mcp-introspector.js';
+import { createDescribeTools } from './tool-catalog.js';
 import { createToolsAdmin } from './tools-admin.js';
 import { registerToolRisk } from './tool-risk.js';
 
@@ -50,6 +51,7 @@ function registerRoutes(
   registerToolRisk(router, pool, logger);
   const tls = tlsOf(config);
   const introspect = createMcpIntrospector(config.CONNECTOR_RUNNER_GRPC_URL, tls);
+  router.service(ToolCatalog, { describeTools: createDescribeTools(pool, logger) });
   router.service(ToolAdmin, {
     ...createToolsAdmin(pool, logger),
     ...createMcpAdmin(pool, logger, introspect),

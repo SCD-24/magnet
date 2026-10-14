@@ -62,12 +62,44 @@ function groupByPackage(list) {
   return groups;
 }
 
+/**
+ * Find the nearest directory above a file that holds a Cargo.toml (a Rust crate).
+ * @param {string} file - repo-relative file path.
+ * @returns {string | undefined} absolute crate directory, if any.
+ */
+function crateDirOf(file) {
+  let dir = dirname(resolve(root, file));
+  while (dir !== root) {
+    if (existsSync(join(dir, 'Cargo.toml'))) return dir;
+    dir = dirname(dir);
+  }
+  return undefined;
+}
+
+/**
+ * Run a Rust test file: `tests/<name>.rs` runs that integration test, any other
+ * file runs the crate's whole test suite.
+ * @param {string} crateDir - absolute crate directory.
+ * @param {string} file - repo-relative test file.
+ * @returns {number} exit status.
+ */
+function cargoTest(crateDir, file) {
+  const rel = relative(crateDir, resolve(root, file));
+  const target = /^tests\/[^/]+\.rs$/.test(rel) ? ['--test', rel.slice(6, -3)] : [];
+  return run('cargo', ['test', '--manifest-path', join(crateDir, 'Cargo.toml'), ...target], root);
+}
+
 let status = 0;
 if (files.length === 0) {
   status = pnpm(['-r', '--if-present', 'test'], root);
   status = run('cargo', ['test', '--workspace'], root) || status;
 } else {
-  for (const [dir, scoped] of groupByPackage(files)) {
+  const rustFiles = files.filter((file) => file.endsWith('.rs') && crateDirOf(file));
+  for (const file of rustFiles) {
+    status = cargoTest(crateDirOf(file) ?? root, file) || status;
+  }
+  const jsFiles = files.filter((file) => !rustFiles.includes(file));
+  for (const [dir, scoped] of groupByPackage(jsFiles)) {
     status = pnpm(['run', 'test', ...scoped], dir) || status;
   }
 }

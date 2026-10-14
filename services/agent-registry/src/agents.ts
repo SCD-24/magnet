@@ -185,11 +185,34 @@ interface RuntimeAgentRow {
   definition_version: number | null;
   instructions: string | null;
   model_class: string | null;
+  tools: ToolSpecRow[] | null;
+}
+
+interface ToolSpecRow {
+  tool_id?: unknown;
+  version?: unknown;
+  actions?: unknown;
+}
+
+interface ToolRef {
+  toolId: string;
+  version: number;
+  actions: string[];
+}
+
+function toToolRefs(tools: ToolSpecRow[] | null): ToolRef[] {
+  if (!Array.isArray(tools)) return [];
+  return tools.map((t) => ({
+    toolId: typeof t.tool_id === 'string' ? t.tool_id : '',
+    version: typeof t.version === 'number' ? t.version : 0,
+    actions: Array.isArray(t.actions) ? t.actions.filter((a): a is string => typeof a === 'string') : [],
+  }));
 }
 
 const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   a.active_definition_version AS definition_version,
-  d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class
+  d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class,
+  CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools' ELSE '[]'::jsonb END AS tools
   FROM registry.agent a
   LEFT JOIN registry.agent_definition d
     ON d.agent_id = a.id AND d.version = a.active_definition_version`;
@@ -207,6 +230,7 @@ function toRuntimeAgent(row: RuntimeAgentRow): {
   definitionVersion: string;
   instructions: string;
   modelClass: string;
+  tools: ToolRef[];
 } {
   return {
     id: row.id,
@@ -215,6 +239,7 @@ function toRuntimeAgent(row: RuntimeAgentRow): {
     definitionVersion: row.definition_version === null ? '' : String(row.definition_version),
     instructions: row.instructions ?? '',
     modelClass: row.model_class ?? '',
+    tools: toToolRefs(row.tools),
   };
 }
 

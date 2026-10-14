@@ -10,9 +10,10 @@ const KEY = 'sk-ant-secret';
 const okReply = {
   content: [
     { type: 'text', text: 'Hello' },
-    { type: 'tool_use' },
+    { type: 'thinking' },
     { type: 'text', text: ' world' },
   ],
+  stop_reason: 'end_turn',
   usage: { input_tokens: 7, output_tokens: 3 },
 };
 
@@ -52,7 +53,17 @@ describe('Generate', () => {
     const create = vi.fn(async () => okReply);
     const { handler, lines } = setup(create);
     const res = await handler(req());
-    expect(res).toEqual({ text: 'Hello world', model: 'big', inputTokens: 7, outputTokens: 3 });
+    expect(res).toEqual({
+      text: 'Hello world',
+      model: 'big',
+      inputTokens: 7,
+      outputTokens: 3,
+      blocks: [
+        { block: { case: 'text', value: 'Hello' } },
+        { block: { case: 'text', value: ' world' } },
+      ],
+      stopReason: 'end_turn',
+    });
     expect(create).toHaveBeenCalledWith({
       model: 'big',
       system: 'sys',
@@ -94,6 +105,83 @@ describe('Generate', () => {
     const again = setup(vi.fn().mockRejectedValue(httpErr(401)));
     const e = await again.handler(req()).catch((x: unknown) => x);
     expect(ConnectError.from(e).code).toBe(Code.Unavailable);
+  });
+
+  it('maps tools and returns tool_use blocks with stop_reason', async () => {
+    const create = vi.fn(async () => ({
+      content: [{ type: 'tool_use', id: 'tu1', name: 'fs_read', input: { path: '/a' } }],
+      stop_reason: 'tool_use',
+      usage: { input_tokens: 1, output_tokens: 2 },
+    }));
+    const { handler, lines } = setup(create);
+    const tools = [{ name: 'fs_read', description: 'd', inputSchemaJson: '{"type":"object"}' }];
+    const res = await handler(req({ tools } as Partial<GenerateRequest>));
+    expect((create.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({
+      tools: [{ name: 'fs_read', description: 'd', input_schema: { type: 'object' } }],
+    });
+    expect(res.stopReason).toBe('tool_use');
+    expect(res.text).toBe('');
+    expect(res.blocks).toEqual([
+      {
+        block: {
+          case: 'toolUse',
+          value: { id: 'tu1', name: 'fs_read', inputJson: '{"path":"/a"}' },
+        },
+      },
+    ]);
+    expect(lines.join('')).not.toMatch(/\/a/);
+  });
+
+  it('maps tool_use and tool_result blocks into array content', async () => {
+    const create = vi.fn(async () => okReply);
+    const { handler } = setup(create);
+    const messages = [
+      {
+        role: MessageRole.ASSISTANT,
+        text: 'ignored',
+        blocks: [
+          { block: { case: 'toolUse', value: { id: 'tu1', name: 'x', inputJson: '{"a":1}' } } },
+        ],
+      },
+      {
+        role: MessageRole.USER,
+        text: '',
+        blocks: [
+          { block: { case: 'toolResult', value: { toolUseId: 'tu1', content: 'ok', isError: true } } },
+        ],
+      },
+    ];
+    await handler(req({ messages } as unknown as Partial<GenerateRequest>));
+    expect((create.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({
+      messages: [
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'x', input: { a: 1 } }] },
+        {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'ok', is_error: true }],
+        },
+      ],
+    });
+  });
+
+  it('rejects bad tool schema, bad tool name, too many tools, bad input_json', async () => {
+    const { handler } = setup(vi.fn());
+    const tool = (name: string, s = '{}') => ({ name, description: '', inputSchemaJson: s });
+    const many = Array.from({ length: 65 }, (_, i) => tool(`t${i}`));
+    const badUse = {
+      role: MessageRole.USER,
+      text: '',
+      blocks: [{ block: { case: 'toolUse', value: { id: 'i', name: 'n', inputJson: '{' } } }],
+    };
+    const cases = [
+      { tools: [tool('ok', '{nope')] },
+      { tools: [tool('bad name')] },
+      { tools: many },
+      { messages: [badUse] },
+    ];
+    for (const c of cases) {
+      const e = await handler(req(c as unknown as Partial<GenerateRequest>)).catch((x: unknown) => x);
+      expect(ConnectError.from(e).code).toBe(Code.InvalidArgument);
+    }
   });
 
   it('rejects bad ids, unspecified class and empty messages', async () => {

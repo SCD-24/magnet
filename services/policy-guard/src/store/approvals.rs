@@ -41,6 +41,29 @@ pub struct ApprovalRow {
     pub action_hash: Vec<u8>,
 }
 
+/// An approval as shown to a decision.
+#[derive(Debug, Clone)]
+pub struct ApprovalDetail {
+    /// Approval id.
+    pub id: String,
+    /// Task the approval belongs to.
+    pub task_id: String,
+    /// Proposing agent.
+    pub agent_id: String,
+    /// Request id.
+    pub request_id: String,
+    /// Status (`pending` when unset).
+    pub status: String,
+    /// True when `expires_at` has passed.
+    pub expired: bool,
+    /// Hash stored on the approval.
+    pub action_hash: Vec<u8>,
+    /// Risk class name.
+    pub risk_class: String,
+    /// Action snapshot.
+    pub action: Value,
+}
+
 /// An execution token row to persist.
 #[derive(Debug, Clone, Copy)]
 pub struct NewToken<'a> {
@@ -63,6 +86,41 @@ pub struct NewToken<'a> {
 }
 
 impl Store {
+    /// The user's approval `approval_id`; `None` when absent or owned by another user.
+    pub async fn get_approval(
+        &self,
+        user_id: &str,
+        approval_id: &str,
+    ) -> Result<Option<ApprovalDetail>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let row = sqlx::query(
+            "SELECT id::text AS id, COALESCE(task_id::text, '') AS task_id, \
+             COALESCE(agent_id::text, '') AS agent_id, COALESCE(request_id::text, '') AS rid, \
+             COALESCE(status, 'pending') AS status, \
+             (expires_at IS NOT NULL AND expires_at <= now()) AS expired, action_hash, \
+             risk_class, COALESCE(action, '{}'::jsonb) AS action \
+             FROM policy.approval WHERE id = $1::text",
+        )
+        .bind(approval_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        row.map(|r| {
+            Ok(ApprovalDetail {
+                id: r.try_get("id")?,
+                task_id: r.try_get("task_id")?,
+                agent_id: r.try_get("agent_id")?,
+                request_id: r.try_get("rid")?,
+                status: r.try_get("status")?,
+                expired: r.try_get("expired")?,
+                action_hash: r.try_get("action_hash")?,
+                risk_class: r.try_get("risk_class")?,
+                action: r.try_get("action")?,
+            })
+        })
+        .transpose()
+    }
+
     /// The approval linked to `request_id`, if any.
     pub async fn approval_for_request(
         &self,
@@ -111,6 +169,41 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Records a decision on a pending, unexpired approval; false when it was not pending
+/// (already decided, expired or consumed).
+pub async fn decide_approval(
+    tx: &mut Tx,
+    approval_id: &str,
+    approve: bool,
+    decided_by: &str,
+) -> Result<bool, sqlx::Error> {
+    let status = if approve { "approved" } else { "denied" };
+    let res = sqlx::query(
+        "UPDATE policy.approval SET status = $2, decided_by = $3, decided_at = now() \
+         WHERE id = $1::text AND COALESCE(status, 'pending') = 'pending' \
+         AND expires_at > now()",
+    )
+    .bind(approval_id)
+    .bind(status)
+    .bind(decided_by)
+    .execute(&mut **tx)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
+/// Marks a pending approval whose deadline passed as expired; false when nothing changed.
+pub async fn mark_expired(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
+        "UPDATE policy.approval SET status = 'expired' \
+         WHERE id = $1::text AND COALESCE(status, 'pending') = 'pending' \
+         AND expires_at <= now()",
+    )
+    .bind(approval_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(res.rows_affected() == 1)
 }
 
 /// Consumes an approved approval; false when another call already did.

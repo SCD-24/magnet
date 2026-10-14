@@ -227,3 +227,71 @@ async fn registry_outage_is_unavailable() {
     assert_eq!(h.dispatches(), 0);
     seed.cleanup().await;
 }
+
+#[tokio::test]
+async fn get_approval_is_tenant_scoped() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (_, approval_id) = ask(&h, &seed).await;
+    let store = &h.deps.store;
+    let mine = store.get_approval(&seed.user, &approval_id).await.unwrap();
+    assert_eq!(mine.unwrap().status, "pending");
+    let other = store.get_approval(&"0".repeat(26), &approval_id).await;
+    assert!(other.unwrap().is_none());
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn decide_is_single_shot_and_respects_expiry() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (_, first) = ask(&h, &seed).await;
+    let mut tx = h.deps.store.begin(&seed.user).await.unwrap();
+    assert!(policy_guard::store::decide_approval(&mut tx, &first, true, &seed.user)
+        .await
+        .unwrap());
+    assert!(!policy_guard::store::decide_approval(&mut tx, &first, false, &seed.user)
+        .await
+        .unwrap());
+    tx.commit().await.unwrap();
+    let (req, second) = ask(&h, &seed).await;
+    seed.expire_approval(&req.request_id).await;
+    let mut tx = h.deps.store.begin(&seed.user).await.unwrap();
+    assert!(!policy_guard::store::decide_approval(&mut tx, &second, true, &seed.user)
+        .await
+        .unwrap());
+    assert!(policy_guard::store::mark_expired(&mut tx, &second).await.unwrap());
+    assert!(!policy_guard::store::mark_expired(&mut tx, &second).await.unwrap());
+    tx.commit().await.unwrap();
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn rule_from_approval_is_idempotent() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (_, approval_id) = ask(&h, &seed).await;
+    let conditions = serde_json::json!({"tool_ref": "mail@1:send"});
+    let mut ids = Vec::new();
+    for rule_id in [common::new_id(), common::new_id()] {
+        let rule = policy_guard::store::NewRule {
+            id: &rule_id,
+            user_id: &seed.user,
+            tool_id: "mail",
+            conditions: &conditions,
+            approval_id: &approval_id,
+        };
+        let mut tx = h.deps.store.begin(&seed.user).await.unwrap();
+        ids.push(
+            policy_guard::store::insert_rule_from_approval(&mut tx, &rule)
+                .await
+                .unwrap(),
+        );
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(ids[0], ids[1]);
+    seed.cleanup().await;
+}

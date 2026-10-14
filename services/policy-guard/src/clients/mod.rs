@@ -1,8 +1,13 @@
 //! Outbound dependencies, each behind a trait so tests can inject fakes.
 
 mod grpc;
+mod temporal;
 
 pub use grpc::GrpcClients;
+pub use temporal::{
+    signal_request, workflow_id_for, Retry, TemporalSignals, DEFAULT_RETRY,
+    SIGNAL_APPROVAL_RESOLVED,
+};
 
 use async_trait::async_trait;
 use guard_proto::guard::v1::{
@@ -70,6 +75,26 @@ pub trait Executor: Send + Sync {
 pub trait IntentJudge: Send + Sync {
     /// Judges an action against the task intent.
     async fn judge(&self, req: JudgeRequest) -> Result<JudgeVerdict, ClientError>;
+}
+
+/// Maps OIDC identities to users (hosted by the Agent Registry).
+#[async_trait]
+pub trait UserDirectory: Send + Sync {
+    /// Resolves an existing user by OIDC issuer and subject.
+    async fn resolve_user(&self, issuer: &str, subject: &str) -> Result<String, ClientError>;
+}
+
+/// Delivers approval outcomes to the task workflow.
+#[async_trait]
+pub trait WorkflowSignals: Send + Sync {
+    /// Signals `approvalResolved` to the workflow of `task_id`. A workflow that no longer
+    /// exists counts as delivered.
+    async fn signal_approval(
+        &self,
+        task_id: &str,
+        approval_id: &str,
+        approved: bool,
+    ) -> Result<(), ClientError>;
 }
 
 /// Egress proxy key distribution.
