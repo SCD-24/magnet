@@ -25,10 +25,86 @@ const agents = {
   getAgent: vi.fn().mockResolvedValue({ instructions: 'be nice', modelClass: 'triage' }),
 };
 
+const tools = { describeTools: vi.fn().mockResolvedValue({ tools: [] }) };
+
+const described = {
+  modelName: 'm',
+  toolId: 'T1',
+  version: 2,
+  action: 'send',
+  toolRef: 'T1@2#send',
+  description: 'd',
+  inputSchemaJson: '{"type":"object"}',
+  destination: 'dest',
+  credentialHandle: 'h',
+};
+const REFS = [{ toolId: 'T1', version: 2, actions: ['send'] }];
+
+function withAgent(extra: object): typeof agents {
+  return {
+    getAgent: vi.fn().mockResolvedValue({ instructions: 'i', modelClass: 'triage', ...extra }),
+  };
+}
+
+describe('buildContext tools', () => {
+  it('maps described tools and version', async () => {
+    const { pool } = fakePool();
+    const t = { describeTools: vi.fn().mockResolvedValue({ tools: [described] }) };
+    const a = withAgent({ tools: REFS, definitionVersion: 'v3' });
+    const acts = createRuntimeActivities({ pool, memory, agents: a, tools: t });
+    const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+    expect(t.describeTools).toHaveBeenCalledWith({ userId: USER, refs: REFS });
+    expect(out.definitionVersion).toBe('v3');
+    expect(out.tools).toEqual([
+      {
+        modelName: 'm',
+        toolRef: 'T1@2#send',
+        toolId: 'T1',
+        version: 2,
+        action: 'send',
+        description: 'd',
+        inputSchema: { type: 'object' },
+        destination: 'dest',
+        credentialHandle: 'h',
+      },
+    ]);
+  });
+
+  it('skips the RPC when there are no refs', async () => {
+    const { pool } = fakePool();
+    const t = { describeTools: vi.fn() };
+    const a = withAgent({ tools: [] });
+    const acts = createRuntimeActivities({ pool, memory, agents: a, tools: t });
+    const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+    expect(t.describeTools).not.toHaveBeenCalled();
+    expect(out.tools).toEqual([]);
+  });
+
+  it('drops tools with an unparsable schema', async () => {
+    const { pool } = fakePool();
+    const bad = { ...described, inputSchemaJson: '{nope' };
+    const t = { describeTools: vi.fn().mockResolvedValue({ tools: [bad, described] }) };
+    const a = withAgent({ tools: REFS });
+    const acts = createRuntimeActivities({ pool, memory, agents: a, tools: t });
+    const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+    expect(out.tools).toHaveLength(1);
+  });
+
+  it('propagates describeTools errors', async () => {
+    const { pool } = fakePool();
+    const t = { describeTools: vi.fn().mockRejectedValue(new Error('down')) };
+    const a = withAgent({ tools: REFS });
+    const acts = createRuntimeActivities({ pool, memory, agents: a, tools: t });
+    await expect(
+      acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK }),
+    ).rejects.toThrow('down');
+  });
+});
+
 describe('runtime activities (stubbed)', () => {
   it('buildContext merges memory and agent', async () => {
     const { pool } = fakePool();
-    const acts = createRuntimeActivities({ pool, memory, agents });
+    const acts = createRuntimeActivities({ pool, memory, agents, tools });
     const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
     expect(out.instructions).toBe('be nice');
     expect(out.modelClass).toBe('triage');
@@ -38,7 +114,7 @@ describe('runtime activities (stubbed)', () => {
 
   it('setTaskStatus updates under user context', async () => {
     const { pool, query } = fakePool();
-    const acts = createRuntimeActivities({ pool, memory, agents });
+    const acts = createRuntimeActivities({ pool, memory, agents, tools });
     await acts.setTaskStatus({ userId: USER, taskId: TASK, status: 'running' });
     expect(query).toHaveBeenCalledWith('UPDATE runtime.task SET status = $1 WHERE id = $2', [
       'running',
@@ -48,7 +124,7 @@ describe('runtime activities (stubbed)', () => {
 
   it('appendTaskEvent inserts and returns the id', async () => {
     const { pool, query } = fakePool();
-    const acts = createRuntimeActivities({ pool, memory, agents, newId: () => EVENT });
+    const acts = createRuntimeActivities({ pool, memory, agents, tools, newId: () => EVENT });
     const out = await acts.appendTaskEvent({
       taskId: TASK,
       userId: USER,
@@ -67,7 +143,7 @@ describe('runtime activities (stubbed)', () => {
 
   it('rejects non-task event types', async () => {
     const { pool } = fakePool();
-    const acts = createRuntimeActivities({ pool, memory, agents });
+    const acts = createRuntimeActivities({ pool, memory, agents, tools });
     await expect(
       acts.appendTaskEvent({
         taskId: TASK,
@@ -83,7 +159,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('runtime activities (database)', (
   it('updates status and appends an event', async () => {
     const pool = createPool(process.env['DATABASE_URL'] ?? '');
     try {
-      const acts = createRuntimeActivities({ pool, memory, agents });
+      const acts = createRuntimeActivities({ pool, memory, agents, tools });
       await acts.setTaskStatus({ userId: USER, taskId: TASK, status: 'running' });
       const out = await acts.appendTaskEvent({
         taskId: TASK,

@@ -34,6 +34,15 @@ describe('configSchema', () => {
     expect(configSchema.parse(env).GUARD_TLS_CA).toBe('a');
   });
 
+  it('accepts URL + CA + DIR without static cert/key', () => {
+    const env = { GUARD_URL: 'u', GUARD_TLS_CA: 'a', GUARD_TLS_DIR: '/d' };
+    expect(configSchema.parse(env).GUARD_TLS_DIR).toBe('/d');
+  });
+
+  it('rejects DIR without URL and CA', () => {
+    expect(configSchema.safeParse({ GUARD_TLS_DIR: '/d' }).success).toBe(false);
+  });
+
   it('rejects a partial TLS set', () => {
     expect(configSchema.safeParse({ GUARD_TLS_CERT: 'c' }).success).toBe(false);
   });

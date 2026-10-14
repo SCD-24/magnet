@@ -1,11 +1,31 @@
 import { withUserContext } from '@magnet/db';
-import type { RuntimeActivities } from '@magnet/runtime-contracts';
+import type { AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 
 const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
 const TASK_EVENT_PREFIX = 'task.';
+
+/** A tool reference pinned on an agent. */
+export interface ToolRef {
+  toolId: string;
+  version: number;
+  actions: string[];
+}
+
+/** One tool description returned by the tool catalog. */
+export interface DescribedTool {
+  modelName: string;
+  toolId: string;
+  version: number;
+  action: string;
+  toolRef: string;
+  description: string;
+  inputSchemaJson: string;
+  destination: string;
+  credentialHandle: string;
+}
 
 /** Dependencies of the runtime activities. */
 export interface RuntimeActivityDeps {
@@ -17,12 +37,51 @@ export interface RuntimeActivityDeps {
     }>;
   };
   agents: {
-    getAgent(req: {
-      userId: string;
-      agentId: string;
-    }): Promise<{ instructions: string; modelClass: string; definitionVersion?: string }>;
+    getAgent(req: { userId: string; agentId: string }): Promise<{
+      instructions: string;
+      modelClass: string;
+      definitionVersion?: string;
+      tools?: ToolRef[];
+    }>;
+  };
+  tools: {
+    describeTools(req: { userId: string; refs: ToolRef[] }): Promise<{ tools: DescribedTool[] }>;
   };
   newId?: () => string;
+}
+
+function toAgentTool(t: DescribedTool): AgentTool | undefined {
+  try {
+    const inputSchema: unknown = JSON.parse(t.inputSchemaJson);
+    return {
+      modelName: t.modelName,
+      toolRef: t.toolRef,
+      toolId: t.toolId,
+      version: t.version,
+      action: t.action,
+      description: t.description,
+      inputSchema,
+      destination: t.destination,
+      credentialHandle: t.credentialHandle,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveTools(
+  deps: RuntimeActivityDeps,
+  userId: string,
+  refs: ToolRef[],
+): Promise<AgentTool[]> {
+  if (refs.length === 0) return [];
+  const { tools } = await deps.tools.describeTools({ userId, refs });
+  const mapped = tools.map(toAgentTool).filter((t): t is AgentTool => t !== undefined);
+  const dropped = tools.length - mapped.length;
+  if (dropped > 0) {
+    console.warn(`buildContext: dropped ${String(dropped)} tool(s) with invalid schema`);
+  }
+  return mapped;
 }
 
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
@@ -35,7 +94,7 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       context: { turns: ctx.turns, memoryItems: ctx.memoryItems },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
-      tools: [],
+      tools: await resolveTools(deps, userId, agent.tools ?? []),
       definitionVersion: agent.definitionVersion ?? '',
     };
   };
@@ -63,7 +122,7 @@ function appendTaskEventActivity(
 
 /**
  * Create the activities served on the agent-runtime task queue.
- * @param deps - pool, memory and agent clients, optional id generator.
+ * @param deps - pool, memory, agent and tool-catalog clients, optional id generator.
  * @returns the activity implementations.
  */
 export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActivities {

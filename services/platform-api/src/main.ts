@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
-import { Agents, UserDirectory } from '@magnet/guard-proto';
+import { Agents, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
 import {
   createBearerVerifier,
   createGrpcClient,
@@ -24,7 +25,15 @@ function assertProduction(config: Config): void {
   }
 }
 
-type FullDeps = { db: string; issuer: string; audience: string; registry: string; origin: string };
+type GuardDeps = { url: string; cert: string; key: string; ca: string };
+type FullDeps = {
+  db: string;
+  issuer: string;
+  audience: string;
+  registry: string;
+  origin: string;
+  guard?: GuardDeps;
+};
 type Logger = ReturnType<typeof createLogger>;
 
 function buildFull(logger: Logger, deps: FullDeps) {
@@ -32,7 +41,18 @@ function buildFull(logger: Logger, deps: FullDeps) {
   const verifier = createBearerVerifier({ issuer: deps.issuer, audience: deps.audience });
   const userDirectory = createGrpcClient(UserDirectory, { baseUrl: deps.registry });
   const agents = createGrpcClient(Agents, { baseUrl: deps.registry });
-  const handler = createRoutes({ verifier, userDirectory, agents, pool, webOrigin: deps.origin });
+  const guard =
+    deps.guard &&
+    createGrpcClient(PolicyGuard, {
+      baseUrl: deps.guard.url,
+      tls: {
+        cert: readFileSync(deps.guard.cert),
+        key: readFileSync(deps.guard.key),
+        ca: readFileSync(deps.guard.ca),
+      },
+    });
+  const webOrigin = deps.origin;
+  const handler = createRoutes({ verifier, userDirectory, agents, pool, webOrigin, guard });
   const stream = createStream({ verifier, userDirectory, pool, logger, databaseUrl: deps.db });
   return { pool, handler, stream };
 }
@@ -87,7 +107,9 @@ export function start(config: Config): Promise<HttpServer> {
     };
     return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   }
-  return startFull(config, logger, { db, issuer, audience, registry, origin });
+  const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
+  const guard = url && cert && key && ca ? { url, cert, key, ca } : undefined;
+  return startFull(config, logger, { db, issuer, audience, registry, origin, guard });
 }
 
 const entry = process.argv[1];

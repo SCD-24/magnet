@@ -1,0 +1,210 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { ConnectError, Code } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import { withUserContext } from '@magnet/db';
+import type { PolicyGuard } from '@magnet/guard-proto';
+import { BodyTooLargeError, readJsonBody, sendJson } from '@magnet/service-kit';
+import type pg from 'pg';
+import { z } from 'zod';
+
+/** Dependencies of the approvals endpoints. */
+export interface ApprovalsDeps {
+  pool: pg.Pool;
+  guard?: Client<typeof PolicyGuard> | undefined;
+}
+
+/** Match for the decision path. */
+export const DECISION_PATH = /^\/v1\/approvals\/([^/]+)\/decision$/;
+/** Path of the approvals list. */
+export const APPROVALS_PATH = '/v1/approvals';
+
+const HTTP_OK = 200;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
+const MAX_BODY_BYTES = 4096;
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 200;
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const STATUSES = new Set(['pending', 'approved', 'denied', 'expired', 'consumed']);
+const CONFLICTS = new Set(['approval_expired', 'already_decided', 'action_hash_mismatch']);
+
+/** Upper bound on an action hash string (hex SHA-256 is 64). */
+const MAX_ACTION_HASH_LEN = 256;
+
+const decisionBody = z.object({
+  approve: z.boolean(),
+  actionHash: z.string().min(1).max(MAX_ACTION_HASH_LEN),
+  alwaysAllow: z.boolean().optional(),
+});
+
+interface ApprovalRow {
+  id: string;
+  task_id: string;
+  agent_id: string;
+  thread_id: string | null;
+  action: { tool_ref?: string; destination?: string; arguments?: unknown } | null;
+  risk_class: string;
+  action_hash: string;
+  status: string;
+  expires_at: Date;
+  decided_at: Date | null;
+}
+
+const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS thread_id, a.action,
+    a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at
+  FROM policy.approval a
+  LEFT JOIN LATERAL (
+    SELECT ev.payload FROM event_log.event ev
+    WHERE ev.task_id = a.task_id AND ev.type = 'task.created'
+    ORDER BY ev.id LIMIT 1
+  ) e ON true
+  WHERE a.status = $1 AND ($2::text IS NULL OR e.payload->>'threadId' = $2)
+    AND ($3::text IS NULL OR a.id > $3)
+  ORDER BY a.id LIMIT $4`;
+
+function toApproval(r: ApprovalRow): Record<string, unknown> {
+  const action = {
+    toolRef: r.action?.tool_ref ?? null,
+    destination: r.action?.destination ?? null,
+    arguments: r.action?.arguments ?? null,
+  };
+  return {
+    id: r.id,
+    taskId: r.task_id,
+    agentId: r.agent_id,
+    threadId: r.thread_id,
+    action,
+    riskClass: r.risk_class,
+    actionHash: r.action_hash,
+    status: r.status,
+    expiresAt: r.expires_at,
+    decidedAt: r.decided_at,
+  };
+}
+
+function parseLimit(raw: string | null): number | undefined {
+  if (raw === null) return DEFAULT_LIMIT;
+  if (!/^\d+$/.test(raw) || Number(raw) < 1) return undefined;
+  return Math.min(Number(raw), MAX_LIMIT);
+}
+
+function bad(res: ServerResponse, error: string): void {
+  sendJson(res, HTTP_BAD_REQUEST, { error });
+}
+
+/**
+ * List the caller's approvals (RLS-scoped), filtered by status and optional thread.
+ * @param deps - pool.
+ * @param userId - tenant ULID.
+ * @param q - query string.
+ * @param res - response.
+ */
+export async function listApprovals(
+  deps: ApprovalsDeps,
+  userId: string,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  const status = q.get('status') ?? 'pending';
+  const threadId = q.get('threadId');
+  const after = q.get('after');
+  const limit = parseLimit(q.get('limit'));
+  if (!STATUSES.has(status)) return bad(res, 'invalid_status');
+  if (threadId !== null && !ULID.test(threadId)) return bad(res, 'invalid_thread_id');
+  if (after !== null && !ULID.test(after)) return bad(res, 'invalid_after');
+  if (limit === undefined) return bad(res, 'invalid_limit');
+  const out = await withUserContext(deps.pool, userId, (c) =>
+    c.query<ApprovalRow>(LIST_SQL, [status, threadId, after, limit]),
+  );
+  const last = out.rows[out.rows.length - 1];
+  const nextAfter = out.rows.length === limit && last !== undefined ? last.id : null;
+  sendJson(res, HTTP_OK, { approvals: out.rows.map(toApproval), nextAfter });
+}
+
+type Failure = { status: number; error: string };
+const UNAVAILABLE: Failure = { status: HTTP_BAD_GATEWAY, error: 'guard_unavailable' };
+const BY_CODE = new Map<Code, Failure>([
+  [Code.Unauthenticated, { status: HTTP_UNAUTHORIZED, error: 'unauthorized' }],
+  [Code.PermissionDenied, { status: HTTP_FORBIDDEN, error: 'forbidden' }],
+  [Code.NotFound, { status: HTTP_NOT_FOUND, error: 'not_found' }],
+  [Code.InvalidArgument, { status: HTTP_BAD_REQUEST, error: 'invalid_request' }],
+]);
+
+function guardFailure(err: unknown): Failure {
+  if (!(err instanceof ConnectError)) return UNAVAILABLE;
+  if (err.code === Code.FailedPrecondition) return preconditionFailure(err.rawMessage);
+  return BY_CODE.get(err.code) ?? UNAVAILABLE;
+}
+
+function preconditionFailure(reason: string): Failure {
+  if (reason === 'step_up_required') return { status: HTTP_FORBIDDEN, error: reason };
+  if (CONFLICTS.has(reason)) return { status: HTTP_CONFLICT, error: reason };
+  return UNAVAILABLE;
+}
+
+/** Conversion refusals (not_convertible, not_approved, ...) keep the guard's own reason. */
+function ruleFailure(err: unknown): string {
+  if (err instanceof ConnectError && err.code === Code.FailedPrecondition) return err.rawMessage;
+  return guardFailure(err).error;
+}
+
+async function convert(
+  guard: Client<typeof PolicyGuard>,
+  approvalId: string,
+  userOidcToken: string,
+): Promise<{ ruleId: string | null; ruleError?: string }> {
+  try {
+    const r = await guard.convertApprovalToRule({ approvalId, userOidcToken });
+    return { ruleId: r.ruleId };
+  } catch (err) {
+    return { ruleId: null, ruleError: ruleFailure(err) };
+  }
+}
+
+async function readBody(req: IncomingMessage): Promise<z.infer<typeof decisionBody> | undefined> {
+  let raw: unknown;
+  try {
+    raw = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err;
+    return undefined;
+  }
+  const parsed = decisionBody.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Record a user's decision on an approval via Policy Guard; optionally convert to a rule.
+ * @param deps - guard client.
+ * @param approvalId - approval id from the path.
+ * @param req - request (bearer is forwarded to the guard unchanged).
+ * @param res - response.
+ */
+export async function decideApproval(
+  deps: ApprovalsDeps,
+  approvalId: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const body = await readBody(req);
+  if (body === undefined) return bad(res, 'invalid_body');
+  const { guard } = deps;
+  if (guard === undefined) return sendJson(res, HTTP_BAD_GATEWAY, { error: 'guard_unavailable' });
+  const userOidcToken = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  try {
+    const { approve, actionHash } = body;
+    const d = await guard.decideApproval({ approvalId, approve, actionHash, userOidcToken });
+    const rule =
+      d.approved && body.alwaysAllow === true
+        ? await convert(guard, approvalId, userOidcToken)
+        : { ruleId: null };
+    sendJson(res, HTTP_OK, { approved: d.approved, ...rule });
+  } catch (err) {
+    const { status, error } = guardFailure(err);
+    sendJson(res, status, { error });
+  }
+}

@@ -1,5 +1,31 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { configSchema } from './config.js';
 import { start } from './main.js';
+
+describe('guard config', () => {
+  const all = { GUARD_URL: 'u', GUARD_TLS_CERT: 'c', GUARD_TLS_KEY: 'k', GUARD_TLS_CA: 'a' };
+
+  it('accepts none or all guard settings, rejects a partial set', () => {
+    expect(configSchema.safeParse({}).success).toBe(true);
+    expect(configSchema.safeParse(all).success).toBe(true);
+    expect(configSchema.safeParse({ GUARD_URL: 'u' }).success).toBe(false);
+  });
+
+  it('requires guard settings in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const base = {
+      PORT: 0,
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: 'postgres://x',
+      OIDC_ISSUER: 'i',
+      OIDC_AUDIENCE: 'a',
+      REGISTRY_URL: 'http://r',
+      WEB_ORIGIN: 'https://w',
+    };
+    expect(() => start(base)).toThrow(/GUARD_URL/);
+    vi.unstubAllEnvs();
+  });
+});
 
 describe('production config', () => {
   afterEach(() => vi.unstubAllEnvs());

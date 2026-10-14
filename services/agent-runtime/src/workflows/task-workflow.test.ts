@@ -22,7 +22,19 @@ const input = {
   userText: 'hello',
 };
 
+interface StepControl {
+  impl: (i: { resume?: unknown }) => Promise<unknown>;
+  inputs: { resume?: unknown }[];
+}
+
+interface Handle {
+  signal(name: string, arg: unknown): Promise<void>;
+  result(): Promise<unknown>;
+}
+
 interface Harness {
+  step: StepControl;
+  start(): Promise<Handle>;
   calls: string[];
   events: { type: string; payload: unknown }[];
   run(failStep: boolean): Promise<unknown>;
@@ -66,10 +78,13 @@ async function startHarness(): Promise<Harness> {
   const events: { type: string; payload: unknown }[] = [];
   let failStep = false;
   let runs = 0;
+  const replied = (): Promise<unknown> => Promise.resolve({ kind: 'replied', replyEventId: 'R' });
+  const step: StepControl = { impl: replied, inputs: [] };
   const workerActs = {
-    runAgentStep: () => {
+    runAgentStep: (i: { resume?: unknown }) => {
       calls.push('runAgentStep');
-      return failStep ? Promise.reject(new Error('boom')) : Promise.resolve({ kind: 'replied', replyEventId: 'R' });
+      step.inputs.push(i);
+      return failStep ? Promise.reject(new Error('boom')) : step.impl(i);
     },
   };
   const workflowsPath = fileURLToPath(new URL('./task-workflow.ts', import.meta.url));
@@ -86,6 +101,16 @@ async function startHarness(): Promise<Harness> {
   ])) as { run(): Promise<void>; shutdown(): void }[];
   const running = Promise.all([w1?.run(), w2?.run()]);
   return {
+    step,
+    start: async () => {
+      failStep = false;
+      runs += 1;
+      return env.workflowClient.start('taskWorkflow', {
+        taskQueue: 'agent-runtime',
+        workflowId: `wf-${String(runs)}`,
+        args: [input],
+      });
+    },
     calls,
     events,
     run: (fail) => {
@@ -117,7 +142,70 @@ describe.skipIf(!enabled)('taskWorkflow', () => {
   beforeEach(() => {
     h.calls.length = 0;
     h.events.length = 0;
+    h.step.inputs.length = 0;
+    h.step.impl = () => Promise.resolve({ kind: 'replied', replyEventId: 'R' });
   });
+
+  const STATE = { messages: [], pending: [] };
+  const awaiting = (ids: string[]): Promise<unknown> =>
+    Promise.resolve({ kind: 'awaiting_approval', approvalIds: ids, state: STATE });
+  const awaitThenReply =
+    (ids: string[]) =>
+    (i: { resume?: unknown }): Promise<unknown> =>
+      i.resume === undefined
+        ? awaiting(ids)
+        : Promise.resolve({ kind: 'replied', replyEventId: 'R' });
+
+  it(
+    'resumes with state after the approval signal',
+    async () => {
+      h.step.impl = awaitThenReply(['AP']);
+      const handle = await h.start();
+      await handle.signal('approvalResolved', { approvalId: 'AP', approved: true });
+      expect(await handle.result()).toEqual({ replyEventId: 'R' });
+      expect(h.step.inputs[1]?.resume).toEqual(STATE);
+      expect(h.calls).toContain('status:awaiting_approval');
+      expect(h.calls.at(-2)).toBe('status:done');
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'resumes after the wait timeout without a signal',
+    async () => {
+      h.step.impl = awaitThenReply(['AP']);
+      const handle = await h.start();
+      expect(await handle.result()).toEqual({ replyEventId: 'R' });
+      expect(h.step.inputs).toHaveLength(2);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'fails with task.failed after too many waits',
+    async () => {
+      h.step.impl = () => awaiting(['AP']);
+      const handle = await h.start();
+      await expect(handle.result()).rejects.toThrow();
+      expect(h.step.inputs).toHaveLength(9);
+      expect(h.events.at(-1)?.type).toBe('task.failed');
+      expect(h.events.at(-1)?.payload).toMatchObject({ error: 'too_many_approval_waits' });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'ignores duplicate signals',
+    async () => {
+      h.step.impl = awaitThenReply(['AP']);
+      const handle = await h.start();
+      await handle.signal('approvalResolved', { approvalId: 'AP', approved: true });
+      await handle.signal('approvalResolved', { approvalId: 'AP', approved: false });
+      expect(await handle.result()).toEqual({ replyEventId: 'R' });
+      expect(h.step.inputs).toHaveLength(2);
+    },
+    SERVER_TIMEOUT_MS,
+  );
 
   it(
     'runs the happy path in order',

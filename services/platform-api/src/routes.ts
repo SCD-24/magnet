@@ -1,8 +1,9 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import type { Client } from '@connectrpc/connect';
 import { AuthError, applyCors, createBearerVerifier, sendJson } from '@magnet/service-kit';
-import type { Agents, UserDirectory } from '@magnet/guard-proto';
+import type { Agents, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
 import type pg from 'pg';
+import { APPROVALS_PATH, DECISION_PATH, decideApproval, listApprovals } from './approvals.js';
 import { listThreadEvents } from './events.js';
 
 /** Bearer verifier used by routes and the stream. */
@@ -15,6 +16,8 @@ export interface RoutesDeps {
   agents: Client<typeof Agents>;
   pool: pg.Pool;
   webOrigin: string;
+  /** Policy Guard client; absent in dev, approval decisions then answer 502. */
+  guard?: Client<typeof PolicyGuard> | undefined;
 }
 
 interface Caller {
@@ -98,17 +101,23 @@ async function threadEvents(
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
-  const known = path === '/v1/me' || path === '/v1/agents' || EVENTS_PATH.test(path);
+  if (req.method === 'POST') return DECISION_PATH.test(path);
+  const known =
+    path === '/v1/me' || path === '/v1/agents' || path === APPROVALS_PATH || EVENTS_PATH.test(path);
   return req.method === 'GET' && known;
 }
 
 async function dispatch(
   deps: RoutesDeps,
   c: Caller,
+  req: IncomingMessage,
   path: string,
-  q: URLSearchParams,
   res: ServerResponse,
 ): Promise<void> {
+  const q = new URL(req.url ?? '/', BASE).searchParams;
+  const decision = DECISION_PATH.exec(path);
+  if (decision !== null) return decideApproval(deps, decision[1] ?? '', req, res);
+  if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
   if (path === '/v1/me') {
     const { userId, username, defaultAgentId } = c;
     return sendJson(res, HTTP_OK, { userId, username, defaultAgentId: defaultAgentId || null });
@@ -134,6 +143,6 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
       if (!(err instanceof AuthError)) throw err;
       return sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
     }
-    await dispatch(deps, caller, url.pathname, url.searchParams, res);
+    await dispatch(deps, caller, req, url.pathname, res);
   };
 }

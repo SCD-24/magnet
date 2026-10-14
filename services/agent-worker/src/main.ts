@@ -5,7 +5,10 @@ import { ModelGateway } from '@magnet/guard-proto';
 import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
+import { readFileSync } from 'node:fs';
 import type pg from 'pg';
+import { createAgentGuardClients } from './guard/client.js';
+import type { GuardClient } from './guard/client.js';
 import { createActivities } from './activities/index.js';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
@@ -21,6 +24,16 @@ export interface Running {
 /** Called when the worker dies after startup. */
 export type FatalHandler = (err: unknown) => void;
 
+function guardResolver(config: Config): ((agentId: string) => GuardClient) | undefined {
+  const { GUARD_URL, GUARD_TLS_CA, GUARD_TLS_DIR } = config;
+  if (!GUARD_URL || !GUARD_TLS_CA || !GUARD_TLS_DIR) return undefined;
+  return createAgentGuardClients({
+    url: GUARD_URL,
+    ca: readFileSync(GUARD_TLS_CA),
+    dir: GUARD_TLS_DIR,
+  });
+}
+
 async function createWorker(
   config: Config,
   pool: pg.Pool,
@@ -34,6 +47,7 @@ async function createWorker(
     activities: createActivities({
       model: createGrpcClient(ModelGateway, { baseUrl: gateway }),
       pool,
+      guardClientFor: guardResolver(config),
     }),
   });
 }

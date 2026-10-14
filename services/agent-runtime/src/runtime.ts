@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPool } from '@magnet/db';
-import { Agents, MemoryContext } from '@magnet/guard-proto';
+import { Agents, MemoryContext, ToolCatalog } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE } from '@magnet/runtime-contracts';
 import type { RuntimeActivities } from '@magnet/runtime-contracts';
 import { createGrpcClient } from '@magnet/service-kit';
@@ -23,6 +23,10 @@ export type RuntimeConfig = Config & {
   DATABASE_URL: string;
   REGISTRY_URL: string;
   MEMORY_ENGINE_URL: string;
+  TOOL_REGISTRY_URL: string;
+  RUNTIME_TLS_CERT: string;
+  RUNTIME_TLS_KEY: string;
+  RUNTIME_TLS_CA: string;
 };
 
 /**
@@ -33,7 +37,11 @@ export function isRuntimeConfigured(config: Config): config is RuntimeConfig {
   return (
     config.DATABASE_URL !== undefined &&
     config.REGISTRY_URL !== undefined &&
-    config.MEMORY_ENGINE_URL !== undefined
+    config.MEMORY_ENGINE_URL !== undefined &&
+    config.TOOL_REGISTRY_URL !== undefined &&
+    config.RUNTIME_TLS_CERT !== undefined &&
+    config.RUNTIME_TLS_KEY !== undefined &&
+    config.RUNTIME_TLS_CA !== undefined
   );
 }
 
@@ -75,6 +83,22 @@ async function connectClient(
 }
 
 /**
+ * Tool catalog client over mTLS as the agent-runtime workload.
+ * @param config - configuration with the tool registry URL and TLS files set.
+ * @returns the ToolCatalog client.
+ */
+function toolCatalogClient(config: RuntimeConfig) {
+  return createGrpcClient(ToolCatalog, {
+    baseUrl: config.TOOL_REGISTRY_URL,
+    tls: {
+      cert: readFileSync(config.RUNTIME_TLS_CERT),
+      key: readFileSync(config.RUNTIME_TLS_KEY),
+      ca: readFileSync(config.RUNTIME_TLS_CA),
+    },
+  });
+}
+
+/**
  * Start the Temporal worker and the message subscriber.
  * @param config - configuration with all runtime keys set.
  * @param logger - service logger.
@@ -84,9 +108,10 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
   const pool = createPool(config.DATABASE_URL);
   const agents = createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL });
   const memory = createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL });
+  const tools = toolCatalogClient(config);
   const { connection, worker } = await startWorker(
     config,
-    createRuntimeActivities({ pool, memory, agents }),
+    createRuntimeActivities({ pool, memory, agents, tools }),
   );
   const { clientConn, temporal } = await connectClient(config);
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
