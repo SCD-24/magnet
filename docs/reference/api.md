@@ -38,7 +38,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/api/tools` | Register an HTTP, code or prompt tool version |
 | **POST** | `/api/mcp-servers` | Register a remote MCP server |
 | **POST** | `/api/rules` | Create a policy rule (forwarded to Policy Guard) |
-| **POST** | `/api/approvals/:id/decision` | Approve or deny (forwarded to Policy Guard; step-up for high risk) |
+| **POST** | `/v1/approvals/:id/decision` | Approve or deny (forwarded to Policy Guard; step-up for high risk) |
 | **GET** | `/api/agents/:id/vm/stream` | VM take-over view (WebRTC/noVNC proxy) |
 | **GET** | `/api/stream` | WebSocket/SSE stream of agent replies and task updates (user-scoped) |
 | **GET** | `/v1/me` | Signed-in user's profile and default agent (used by the web app's getMe) |
@@ -46,4 +46,5 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/agents` | Paginated list of the caller's agents |
 | **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |
 | **GET** | `/v1/stream` | WebSocket: auth frame then user-scoped live events |
+| **GET** | `/v1/approvals` | List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user |
 <!-- generated:end comp:platform-api -->

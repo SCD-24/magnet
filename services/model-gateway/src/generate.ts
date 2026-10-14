@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { MessageRole, ModelGateway, TaskClass } from '@magnet/guard-proto';
-import type { GenerateRequest } from '@magnet/guard-proto';
+import type { ChatMessage, ContentBlock, GenerateRequest } from '@magnet/guard-proto';
 import type { Vault } from './vault.js';
 
 /** max_tokens used when the request leaves it 0. */
@@ -18,6 +18,19 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_RATE_LIMITED = 429;
 const HTTP_SERVER_ERROR_MIN = 500;
 
+/** Max tools accepted per request. */
+export const MAX_TOOLS = 64;
+const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/** Request-side content block (Anthropic shape). */
+export type ParamBlock =
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error: boolean };
+
+/** Anthropic tool input schema: a JSON-schema object with type 'object'. */
+export type ToolSchema = { type: 'object'; [k: string]: unknown };
+
 /** Minimal slice of the Anthropic SDK client used here. */
 export interface MessagesClient {
   messages: {
@@ -25,9 +38,17 @@ export interface MessagesClient {
       model: string;
       system: string;
       max_tokens: number;
-      messages: { role: 'user' | 'assistant'; content: string }[];
+      messages: { role: 'user' | 'assistant'; content: string | ParamBlock[] }[];
+      tools?: { name: string; description: string; input_schema: ToolSchema }[];
     }): Promise<{
-      content: { type: string; text?: string }[];
+      content: {
+        type: string;
+        text?: string;
+        id?: string;
+        name?: string;
+        input?: unknown;
+      }[];
+      stop_reason?: string | null;
       usage: { input_tokens: number; output_tokens: number };
     }>;
   };
@@ -61,17 +82,82 @@ export function modelFor(taskClass: TaskClass, models: GenerateDeps['models']): 
   throw invalid('task_class must be COORDINATOR or TRIAGE');
 }
 
+function parseJson(raw: string, what: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw invalid(`${what} is not valid JSON`);
+  }
+}
+
+function toParamBlock(b: ContentBlock): ParamBlock {
+  const v = b.block;
+  if (v.case === 'text') return { type: 'text', text: v.value };
+  if (v.case === 'toolUse') {
+    const input = parseJson(v.value.inputJson, 'tool_use input_json');
+    return { type: 'tool_use', id: v.value.id, name: v.value.name, input };
+  }
+  if (v.case === 'toolResult') {
+    const { toolUseId, content, isError } = v.value;
+    return { type: 'tool_result', tool_use_id: toolUseId, content, is_error: isError };
+  }
+  throw invalid('content block must be text, tool_use or tool_result');
+}
+
+function toMessage(m: ChatMessage): Params['messages'][number] {
+  let role: 'user' | 'assistant';
+  if (m.role === MessageRole.USER) role = 'user';
+  else if (m.role === MessageRole.ASSISTANT) role = 'assistant';
+  else throw invalid('message role must be USER or ASSISTANT');
+  const blocks = m.blocks ?? [];
+  return { role, content: blocks.length > 0 ? blocks.map(toParamBlock) : m.text };
+}
+
+function toTools(req: GenerateRequest): NonNullable<Params['tools']> {
+  const tools = req.tools ?? [];
+  if (tools.length > MAX_TOOLS) throw invalid(`at most ${MAX_TOOLS} tools allowed`);
+  return tools.map((t) => {
+    if (!TOOL_NAME.test(t.name)) throw invalid('tool name must match [a-zA-Z0-9_-]{1,64}');
+    const parsed = parseJson(t.inputSchemaJson, 'tool input_schema_json');
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      (parsed as { type?: unknown }).type !== 'object'
+    ) {
+      throw invalid("tool input_schema_json must be a JSON object with type 'object'");
+    }
+    const input_schema = parsed as ToolSchema;
+    return { name: t.name, description: t.description, input_schema };
+  });
+}
+
 function buildParams(req: GenerateRequest, model: string): Params {
   if (!ULID.test(req.userId)) throw invalid('user_id must be a ULID');
   if (!ULID.test(req.agentId)) throw invalid('agent_id must be a ULID');
   if (req.messages.length === 0) throw invalid('messages must not be empty');
-  const messages = req.messages.map((m) => {
-    if (m.role === MessageRole.USER) return { role: 'user' as const, content: m.text };
-    if (m.role === MessageRole.ASSISTANT) return { role: 'assistant' as const, content: m.text };
-    throw invalid('message role must be USER or ASSISTANT');
-  });
+  const messages = req.messages.map(toMessage);
+  const tools = toTools(req);
   const max_tokens = req.maxTokens > 0 ? req.maxTokens : DEFAULT_MAX_TOKENS;
-  return { model, system: req.system, messages, max_tokens };
+  const params: Params = { model, system: req.system, messages, max_tokens };
+  if (tools.length > 0) params.tools = tools;
+  return params;
+}
+
+function toOutBlocks(content: Reply['content']): { block: ContentBlock['block'] }[] {
+  const out: { block: ContentBlock['block'] }[] = [];
+  for (const b of content) {
+    if (b.type === 'text') out.push({ block: { case: 'text', value: b.text ?? '' } });
+    else if (b.type === 'tool_use') {
+      const value = {
+        id: b.id ?? '',
+        name: b.name ?? '',
+        inputJson: JSON.stringify(b.input ?? {}),
+      };
+      out.push({ block: { case: 'toolUse', value } as ContentBlock['block'] });
+    }
+  }
+  return out;
 }
 
 function statusOf(err: unknown): number | undefined {
@@ -125,6 +211,8 @@ export function createGenerate(deps: GenerateDeps) {
     const reply = await callProvider(deps, buildParams(req, model));
     const text = reply.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('');
     const { input_tokens: inputTokens, output_tokens: outputTokens } = reply.usage;
+    const blocks = toOutBlocks(reply.content);
+    const stopReason = reply.stop_reason ?? '';
     deps.logger.info(
       {
         userId: req.userId,
@@ -133,10 +221,13 @@ export function createGenerate(deps: GenerateDeps) {
         model,
         inputTokens,
         outputTokens,
+        blockCount: blocks.length,
+        toolCount: req.tools?.length ?? 0,
+        stopReason,
       },
       'generate complete',
     );
-    return { text, model, inputTokens, outputTokens };
+    return { text, model, inputTokens, outputTokens, blocks, stopReason };
   };
 }
 

@@ -47,8 +47,12 @@ function invalid(message: string): ConnectError {
 /** String values of the schema's optional `action_descriptions` map. */
 function actionDescriptions(schema: Record<string, unknown>): string[] {
   const raw = schema.action_descriptions;
-  if (typeof raw !== 'object' || raw === null) return [];
-  return Object.values(raw).filter((d): d is string => typeof d === 'string');
+  const legacy = typeof raw !== 'object' || raw === null ? [] : Object.values(raw);
+  const acts = schema.actions;
+  const isMap = typeof acts === 'object' && acts !== null && !Array.isArray(acts);
+  const defs: unknown[] = isMap ? Object.values(acts) : [];
+  const inline = defs.map((d) => (d as { description?: unknown } | null)?.description);
+  return [...legacy, ...inline].filter((d): d is string => typeof d === 'string');
 }
 
 function prepare(

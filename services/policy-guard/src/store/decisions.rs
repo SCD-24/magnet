@@ -59,6 +59,26 @@ impl Store {
     }
 }
 
+impl Store {
+    /// True when an always-ask rule produced the ASK recorded for `request_id`.
+    pub async fn asked_by_always_ask(
+        &self,
+        user_id: &str,
+        request_id: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let (hit,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM policy.policy_decision WHERE request_id = $1::text \
+             AND outcome = 'ask' AND stage = 'always_ask')",
+        )
+        .bind(request_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        Ok(hit)
+    }
+}
+
 /// The latest decision for `request_id`, read inside `tx`.
 pub async fn latest_decision_in(
     tx: &mut Tx,

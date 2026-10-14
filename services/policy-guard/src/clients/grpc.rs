@@ -11,11 +11,15 @@ use guard_proto::guard::v1::{
     GetToolRisksRequest, GetToolRisksResponse, JudgeRequest, JudgeVerdict, KeySet,
     ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
 };
+use guard_proto::platform::v1::user_directory_client::UserDirectoryClient;
+use guard_proto::platform::v1::ResolveUserRequest;
 use service_kit::mtls::MtlsConfig;
 use tonic::transport::{Channel, Endpoint};
 use tonic::Code;
 
-use super::{ClientError, Executor, IntentJudge, KeyDistribution, Principals, ToolRisk};
+use super::{
+    ClientError, Executor, IntentJudge, KeyDistribution, Principals, ToolRisk, UserDirectory,
+};
 use crate::eval::parse_destination;
 
 /// Lazily connecting mTLS channel to one dependency.
@@ -112,6 +116,20 @@ impl KeyDistribution for GrpcClients {
         let mut c = KeyDistributionClient::new(self.channel.clone());
         let res = c.publish_keys(keys).await;
         res.map(|r| r.into_inner().accepted)
+            .map_err(|s| map_status(&s))
+    }
+}
+
+#[async_trait]
+impl UserDirectory for GrpcClients {
+    async fn resolve_user(&self, issuer: &str, subject: &str) -> Result<String, ClientError> {
+        let mut c = UserDirectoryClient::new(self.channel.clone());
+        let req = ResolveUserRequest {
+            issuer: issuer.to_string(),
+            subject: subject.to_string(),
+        };
+        let res = c.resolve_user(req).await;
+        res.map(|r| r.into_inner().user_id)
             .map_err(|s| map_status(&s))
     }
 }

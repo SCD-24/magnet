@@ -4,14 +4,15 @@
 
 ## Config
 
-| Variable                       | Notes                                                    |
-| ------------------------------ | -------------------------------------------------------- |
-| `PORT`                         | default 4000                                             |
-| `LOG_LEVEL`                    | default `info`                                           |
-| `DATABASE_URL`                 | Postgres URL (dev login role `magnet_platform_api`)      |
-| `OIDC_ISSUER`, `OIDC_AUDIENCE` | bearer-token verification                                |
-| `REGISTRY_URL`                 | agent-registry gRPC base URL (`UserDirectory`, `Agents`) |
-| `WEB_ORIGIN`                   | the single CORS-allowed origin                           |
+| Variable                                                       | Notes                                                                                                                                                                                                                       |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                                         | default 4000                                                                                                                                                                                                                |
+| `LOG_LEVEL`                                                    | default `info`                                                                                                                                                                                                              |
+| `DATABASE_URL`                                                 | Postgres URL (dev login role `magnet_platform_api`)                                                                                                                                                                         |
+| `OIDC_ISSUER`, `OIDC_AUDIENCE`                                 | bearer-token verification                                                                                                                                                                                                   |
+| `REGISTRY_URL`                                                 | agent-registry gRPC base URL (`UserDirectory`, `Agents`)                                                                                                                                                                    |
+| `WEB_ORIGIN`                                                   | the single CORS-allowed origin                                                                                                                                                                                              |
+| `GUARD_URL`, `GUARD_TLS_CERT`, `GUARD_TLS_KEY`, `GUARD_TLS_CA` | policy-guard gRPC base URL and mTLS files; set all four or none (required in production). The client cert's SAN must be `spiffe://magnet.local/platform-api` - the guard refuses any other workload for approval decisions. |
 
 The last five are optional in dev/test (when any is unset only `/healthz` is served, with a warning) and required when `NODE_ENV=production`.
 
@@ -22,6 +23,8 @@ Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401 {"error"
 - `GET /v1/me` → `{userId, username, defaultAgentId|null}`
 - `GET /v1/agents?pageToken&limit` → `{agents:[{id,handle,status,modelClass}], nextPageToken}` (limit default 50, max 100)
 - `GET /v1/threads/:threadId/events?after&limit` → `{events, nextAfter}`; `threadId` and `after` must be ULIDs (else 400); limit default 50, max 200; `nextAfter` is the last id when the page is full, else null. Rows are RLS-scoped to the caller.
+- `GET /v1/approvals?status&threadId&after&limit` → `{approvals:[{id,taskId,agentId,threadId,action:{toolRef,destination,arguments},riskClass,actionHash,status,expiresAt,decidedAt}], nextAfter}`; status defaults to `pending`; RLS-scoped to the caller.
+- `POST /v1/approvals/:id/decision` body `{approve, actionHash, alwaysAllow?}` (max 4 KiB) → `{approved, ruleId, ruleError?}`. Forwarded to policy-guard `DecideApproval` (and `ConvertApprovalToRule` when `alwaysAllow`) with the caller's bearer token; the guard verifies it. Errors: 401, 403 `forbidden`, 403 `step_up_required`, 404, 400, 409 `approval_expired`/`already_decided`/`action_hash_mismatch`, 502 `guard_unavailable`.
 
 ## WebSocket `/v1/stream`
 

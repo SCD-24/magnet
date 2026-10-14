@@ -1,10 +1,19 @@
-import { proxyActivities } from '@temporalio/workflow';
-import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE, EVENT_TYPES } from '@magnet/runtime-contracts';
+import { ApplicationFailure, proxyActivities } from '@temporalio/workflow';
+import {
+  AGENT_RUNTIME_QUEUE,
+  AGENT_WORKER_QUEUE,
+  EVENT_TYPES,
+  MAX_APPROVAL_WAITS,
+} from '@magnet/runtime-contracts';
 import type {
+  RunAgentStepInput,
   RuntimeActivities,
+  StepState,
   TaskWorkflowInput,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
+import { installApprovalHandler } from './approval-wait.js';
+import type { ApprovalWaiter } from './approval-wait.js';
 
 const RUNTIME_MAX_ATTEMPTS = 5;
 const WORKER_MAX_ATTEMPTS = 3;
@@ -21,28 +30,55 @@ const worker = proxyActivities<WorkerActivities>({
   retry: { maximumAttempts: WORKER_MAX_ATTEMPTS },
 });
 
-async function runStep(input: TaskWorkflowInput): Promise<{ replyEventId: string }> {
+async function awaitApprovals(
+  input: TaskWorkflowInput,
+  ids: string[],
+  approvals: ApprovalWaiter,
+): Promise<void> {
+  const { taskId, userId } = input;
+  await runtime.setTaskStatus({ userId, taskId, status: 'awaiting_approval' });
+  await approvals.waitForApprovals(ids);
+  await runtime.setTaskStatus({ userId, taskId, status: 'running' });
+}
+
+/** Run the step, suspending on approvals until it replies; returns the reply event id. */
+async function stepUntilReply(
+  input: TaskWorkflowInput,
+  base: RunAgentStepInput,
+  approvals: ApprovalWaiter,
+): Promise<string> {
+  let resume: StepState | undefined;
+  for (let waits = 0; ; waits += 1) {
+    const result = await worker.runAgentStep(resume === undefined ? base : { ...base, resume });
+    if (result.kind === 'replied') return result.replyEventId;
+    // A plain Error would only fail the workflow task (retried forever); this fails the workflow.
+    if (waits >= MAX_APPROVAL_WAITS) {
+      throw ApplicationFailure.nonRetryable('too_many_approval_waits');
+    }
+    await awaitApprovals(input, result.approvalIds, approvals);
+    resume = result.state;
+  }
+}
+
+async function runStep(
+  input: TaskWorkflowInput,
+  approvals: ApprovalWaiter,
+): Promise<{ replyEventId: string }> {
   const { taskId, userId, ownerAgentId, threadId, userText } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
   const built = await runtime.buildContext({ userId, agentId: ownerAgentId, threadId });
-  const reply = await worker.runAgentStep({
-    taskId,
-    userId,
-    agentId: ownerAgentId,
-    threadId,
-    userText,
-    instructions: built.instructions,
-    modelClass: built.modelClass,
-    context: built.context,
-  });
+  const { instructions, modelClass, context, tools, definitionVersion } = built;
+  const base = { taskId, userId, agentId: ownerAgentId, threadId, userText };
+  const step = { ...base, instructions, modelClass, context, tools, definitionVersion };
+  const replyEventId = await stepUntilReply(input, step, approvals);
   await runtime.setTaskStatus({ userId, taskId, status: 'done' });
   await runtime.appendTaskEvent({
     taskId,
     userId,
     type: EVENT_TYPES.taskCompleted,
-    payload: { taskId, threadId, replyEventId: reply.replyEventId },
+    payload: { taskId, threadId, replyEventId },
   });
-  return reply;
+  return { replyEventId };
 }
 
 async function recordFailure(input: TaskWorkflowInput, error: string): Promise<void> {
@@ -62,8 +98,9 @@ async function recordFailure(input: TaskWorkflowInput, error: string): Promise<v
  * @returns the id of the agent.reply event.
  */
 export async function taskWorkflow(input: TaskWorkflowInput): Promise<{ replyEventId: string }> {
+  const approvals = installApprovalHandler();
   try {
-    return await runStep(input);
+    return await runStep(input, approvals);
   } catch (error) {
     await recordFailure(input, error instanceof Error ? error.message : String(error));
     throw error;

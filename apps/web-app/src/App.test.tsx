@@ -15,6 +15,8 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
     getThreadEvents: jest.fn(),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
+    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+    decideApproval: jest.fn(),
   };
 }
 
@@ -25,17 +27,32 @@ function makeAuth(token: string | null) {
     signIn: jest.fn().mockResolvedValue(undefined),
     signOut: jest.fn().mockResolvedValue(undefined),
     completeSignIn: jest.fn(),
+    stepUp: jest.fn().mockResolvedValue(undefined),
     onChange: jest.fn(() => () => undefined),
   };
 }
 
-function renderApp(api: ReturnType<typeof makeApi>, auth = makeAuth('tok'), signInError?: string) {
+function renderApp(
+  api: ReturnType<typeof makeApi>,
+  auth = makeAuth('tok'),
+  signInError?: string,
+  resume?: { approvalId: string; threadId: string; agentId?: string },
+) {
   const stream = jest.fn((h: StreamHandlers) => {
     handlers = h;
     return () => undefined;
   });
   const newId = () => `ID${(counter += 1)}`;
-  render(<App auth={auth} api={api} stream={stream} newId={newId} signInError={signInError} />);
+  render(
+    <App
+      auth={auth}
+      api={api}
+      stream={stream}
+      newId={newId}
+      signInError={signInError}
+      resume={resume}
+    />,
+  );
   return { auth, stream };
 }
 
@@ -228,6 +245,40 @@ describe('App', () => {
     renderApp(api);
     await typeAndEnter('big');
     expect(await screen.findByText('Error: That message is too long.')).toBeInTheDocument();
+  });
+
+  it('reopens the step-up thread and marks its approval verified', async () => {
+    const api = makeApi([ATLAS]);
+    const approval = {
+      id: 'AP1',
+      agentId: 'A1',
+      actionHash: 'h',
+      riskClass: 'spend',
+      expiresAt: '2030-01-01T00:00:00Z',
+      action: { toolRef: 'pay', destination: 'bank', arguments: { amount: 5 } },
+    };
+    api.listApprovals.mockResolvedValue({ approvals: [approval], nextAfter: null });
+    api.getThreadEvents.mockResolvedValue({
+      events: [{ id: 'R1', type: 'agent.reply', payload: { threadId: 'TH9', text: 'old reply' } }],
+      nextAfter: null,
+    });
+    renderApp(api, makeAuth('tok'), undefined, { approvalId: 'AP1', threadId: 'TH9' });
+    expect(await screen.findByText('Verified. You can approve now.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    expect(await screen.findByText('old reply')).toBeInTheDocument();
+    expect(api.listApprovals).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'TH9' }));
+    expect(api.getThreadEvents).toHaveBeenCalledWith('TH9', { after: undefined });
+  });
+
+  it('reopens the step-up thread with the approval agent, not the default', async () => {
+    const api = makeApi([ATLAS, BOLT]);
+    renderApp(api, makeAuth('tok'), undefined, {
+      approvalId: 'AP1',
+      threadId: 'TH9',
+      agentId: 'A2',
+    });
+    expect(await screen.findByLabelText('Conversation with @bolt')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Conversation with @atlas')).not.toBeInTheDocument();
   });
 
   it('starts a new thread when another agent is selected', async () => {

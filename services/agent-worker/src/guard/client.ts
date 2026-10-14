@@ -2,7 +2,9 @@ import { create } from '@bufbuild/protobuf';
 import { createClient } from '@connectrpc/connect';
 import type { Transport } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
-import { Context } from '@temporalio/activity';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ApplicationFailure, Context } from '@temporalio/activity';
 import { ActionKind, ActionRequestSchema, PolicyGuard } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import { canonicalize } from './jcs.js';
@@ -40,6 +42,65 @@ export interface GuardClient {
   proposeAction(input: ProposeInput): Promise<ActionOutcome>;
 }
 
+/** Max per-agent Guard clients kept in the LRU cache. */
+export const MAX_CACHED_GUARD_CLIENTS = 64;
+const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+/** Options for {@link createAgentGuardClients}. */
+export interface AgentGuardOptions {
+  url: string;
+  ca: string | Buffer;
+  /** Directory holding `<agentId>.crt` and `<agentId>.key`. */
+  dir: string;
+  maxCached?: number;
+  /** Test seam: builds a client from loaded TLS material. */
+  create?: (options: GuardClientOptions) => GuardClient;
+}
+
+function loadAgentTls(dir: string, agentId: string, ca: string | Buffer): GuardTls {
+  try {
+    return {
+      cert: readFileSync(join(dir, `${agentId}.crt`)),
+      key: readFileSync(join(dir, `${agentId}.key`)),
+      ca,
+    };
+  } catch {
+    throw ApplicationFailure.nonRetryable(
+      `Guard SVID for agent ${agentId} is missing or unreadable`,
+      'MissingAgentSvid',
+    );
+  }
+}
+
+/**
+ * Build a per-agent Guard client resolver (mTLS identity = the agent's SVID).
+ * @param options - Guard URL, CA, SVID directory.
+ * @returns guardClientFor(agentId), caching clients in a bounded LRU.
+ */
+export function createAgentGuardClients(
+  options: AgentGuardOptions,
+): (agentId: string) => GuardClient {
+  const max = options.maxCached ?? MAX_CACHED_GUARD_CLIENTS;
+  const make = options.create ?? createGuardClient;
+  const cache = new Map<string, GuardClient>();
+  return (agentId) => {
+    if (!ULID_PATTERN.test(agentId)) {
+      throw ApplicationFailure.nonRetryable('invalid agent id', 'InvalidAgentId');
+    }
+    const hit = cache.get(agentId);
+    if (hit !== undefined) {
+      cache.delete(agentId);
+      cache.set(agentId, hit);
+      return hit;
+    }
+    const tls = loadAgentTls(options.dir, agentId, options.ca);
+    const client = make({ url: options.url, tls });
+    cache.set(agentId, client);
+    if (cache.size > max) cache.delete(cache.keys().next().value as string);
+    return client;
+  };
+}
+
 /** Temporal activity id when inside an activity, else undefined. */
 function activityId(): string | undefined {
   try {
@@ -50,7 +111,8 @@ function activityId(): string | undefined {
 }
 
 function resolveRequestId(supplied: string | undefined): string {
-  const id = activityId() ?? supplied;
+  // An explicit id wins: one activity may propose several actions (and resume must reuse ids).
+  const id = supplied !== undefined && supplied !== '' ? supplied : activityId();
   if (id === undefined || id === '') throw new Error('requestId is required outside an activity');
   return id;
 }

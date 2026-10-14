@@ -115,6 +115,7 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
 }
 
 function applyOnce(state: ChatState, event: ApiEvent, threadId: string): ChatState {
+  if (event.type.startsWith('approval.')) return state;
   if (state.seen.includes(event.id)) return state;
   return applyEvent({ ...state, seen: [...state.seen, event.id] }, event, threadId);
 }

@@ -2419,7 +2419,7 @@
                 {
                   "desc": "Approve or deny (forwarded to Policy Guard; step-up for high risk)",
                   "method": "POST",
-                  "path": "/api/approvals/:id/decision"
+                  "path": "/v1/approvals/:id/decision"
                 },
                 {
                   "desc": "VM take-over view (WebRTC/noVNC proxy)",
@@ -2455,6 +2455,11 @@
                   "desc": "WebSocket: auth frame then user-scoped live events",
                   "method": "GET",
                   "path": "/v1/stream"
+                },
+                {
+                  "desc": "List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user",
+                  "method": "GET",
+                  "path": "/v1/approvals"
                 }
               ]
             },

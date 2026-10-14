@@ -16,7 +16,9 @@ Events are written with source `agent-worker` and trust `untrusted`; the databas
 
 ## Config
 
-`PORT` (4040), `LOG_LEVEL`, `TEMPORAL_ADDRESS` (`localhost:7233`), `TEMPORAL_NAMESPACE` (`default`), `DATABASE_URL` (role `magnet_agent_worker`), `MODEL_GATEWAY_URL`. The last two are required when `NODE_ENV=production`; if unset in dev the service serves `/healthz` only. `GUARD_URL`, `GUARD_TLS_CERT`, `GUARD_TLS_KEY`, `GUARD_TLS_CA` (Guard endpoint and mTLS file paths, used by the `propose` dev CLI) must be set together or not at all.
+`PORT` (4040), `LOG_LEVEL`, `TEMPORAL_ADDRESS` (`localhost:7233`), `TEMPORAL_NAMESPACE` (`default`), `DATABASE_URL` (role `magnet_agent_worker`), `MODEL_GATEWAY_URL`. The last two are required when `NODE_ENV=production`; if unset in dev the service serves `/healthz` only. `GUARD_URL`, `GUARD_TLS_CERT`, `GUARD_TLS_KEY`, `GUARD_TLS_CA` (Guard endpoint and mTLS file paths, used by the `propose` dev CLI) are used by the `propose` dev CLI. `GUARD_TLS_DIR` (optional) is a directory of per-agent SVIDs `<agentId>.crt|.key`; activities need `GUARD_URL` + `GUARD_TLS_CA` + `GUARD_TLS_DIR` and present the acting agent's SVID to the Guard (missing files fail non-retryably). Either all of the static set or `GUARD_URL`+`GUARD_TLS_CA`+`GUARD_TLS_DIR` must be set, or none.
+
+Mint a dev SVID: `node scripts/dev-agent-svid.mjs <agentUlid> --ca-cert ca.crt --ca-key ca.key --out "$GUARD_TLS_DIR"` (SAN `spiffe://magnet.local/agent/<ulid>`, needs `openssl`).
 
 ## Dev CLI: propose an action
 

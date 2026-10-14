@@ -1,5 +1,5 @@
 import type { Api } from './api';
-import type { AuthClient } from './auth';
+import type { AuthClient, StepUpState } from './auth';
 import { ChatView } from './chat/ChatView';
 import type { StreamFactory } from './stream';
 import { useSession, type Session } from './useSession';
@@ -12,6 +12,8 @@ export interface AppProps {
   newId: () => string;
   /** Shown on the sign-in prompt, e.g. after a failed redirect callback. */
   signInError?: string;
+  /** Step-up state returned by a completed redirect callback. */
+  resume?: StepUpState;
 }
 
 const NO_AGENTS =
@@ -35,7 +37,7 @@ function SignedOut({ auth, signInError }: Pick<AppProps, 'auth' | 'signInError'>
 
 type BodyProps = AppProps & { session: Session; onUnauthorized: () => void };
 
-function Ready({ session, api, stream, newId, onUnauthorized }: BodyProps) {
+function Ready({ session, auth, api, stream, newId, onUnauthorized, resume }: BodyProps) {
   if (session.agents.length === 0) return <p className="notice">{NO_AGENTS}</p>;
   return (
     <ChatView
@@ -43,7 +45,9 @@ function Ready({ session, api, stream, newId, onUnauthorized }: BodyProps) {
       api={api}
       stream={stream}
       newId={newId}
+      stepUp={auth.stepUp}
       onUnauthorized={onUnauthorized}
+      resume={resume}
     />
   );
 }

@@ -3,7 +3,23 @@ import { z } from 'zod';
 /** Default HTTP port for agent-runtime. */
 export const DEFAULT_PORT = 4030;
 
-const RUNTIME_KEYS = ['DATABASE_URL', 'REGISTRY_URL', 'MEMORY_ENGINE_URL'] as const;
+const RUNTIME_KEYS = [
+  'DATABASE_URL',
+  'REGISTRY_URL',
+  'MEMORY_ENGINE_URL',
+  'TOOL_REGISTRY_URL',
+  'RUNTIME_TLS_CERT',
+  'RUNTIME_TLS_KEY',
+  'RUNTIME_TLS_CA',
+] as const;
+
+/** Keys for the tool-registry connection (URL plus mTLS material, SAN spiffe://magnet.local/agent-runtime). */
+const TOOL_REGISTRY_KEYS = [
+  'TOOL_REGISTRY_URL',
+  'RUNTIME_TLS_CERT',
+  'RUNTIME_TLS_KEY',
+  'RUNTIME_TLS_CA',
+] as const;
 
 /** Environment schema for agent-runtime. */
 export const configSchema = z
@@ -16,6 +32,10 @@ export const configSchema = z
     DATABASE_URL: z.string().min(1).optional(),
     REGISTRY_URL: z.string().min(1).optional(),
     MEMORY_ENGINE_URL: z.string().min(1).optional(),
+    TOOL_REGISTRY_URL: z.string().min(1).optional(),
+    RUNTIME_TLS_CERT: z.string().min(1).optional(),
+    RUNTIME_TLS_KEY: z.string().min(1).optional(),
+    RUNTIME_TLS_CA: z.string().min(1).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== 'production') return;
@@ -24,7 +44,17 @@ export const configSchema = z
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });
       }
     }
-  });
+  })
+  .refine(
+    (env) => {
+      const set = TOOL_REGISTRY_KEYS.filter((key) => env[key] !== undefined).length;
+      return set === 0 || set === TOOL_REGISTRY_KEYS.length;
+    },
+    {
+      message:
+        'TOOL_REGISTRY_URL, RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA must be set together or not at all',
+    },
+  );
 
 /** Parsed agent-runtime configuration. */
 export type Config = z.output<typeof configSchema>;

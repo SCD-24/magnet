@@ -6,7 +6,11 @@ import { ActionKind, ActionOutcomeSchema, Outcome, PolicyGuard } from '@magnet/g
 import type { ActionRequest } from '@magnet/guard-proto';
 import { createLogger, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
-import { createGuardClient } from './client.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createAgentGuardClients, createGuardClient } from './client.js';
+import type { GuardClient } from './client.js';
 import type { ProposeInput } from './client.js';
 import { canonicalize } from './jcs.js';
 
@@ -50,6 +54,52 @@ const input: ProposeInput = {
   taint: ['web'],
   justification: 'because',
 };
+
+describe('createAgentGuardClients', () => {
+  const A = '01HZ0000000000000000000000';
+  const B = '01HZ0000000000000000000001';
+  const C = '01HZ0000000000000000000002';
+  function setup(max?: number) {
+    const dir = mkdtempSync(join(tmpdir(), 'svid-test-'));
+    for (const id of [A, B, C]) {
+      writeFileSync(join(dir, `${id}.crt`), `crt-${id}`);
+      writeFileSync(join(dir, `${id}.key`), `key-${id}`);
+    }
+    const made: string[] = [];
+    const create = (o: { tls?: { cert: string | Buffer } }): GuardClient => {
+      made.push(String(o.tls?.cert));
+      return { proposeAction: () => Promise.reject(new Error('unused')) };
+    };
+    const f = createAgentGuardClients({ url: 'https://g', ca: 'ca', dir, maxCached: max, create });
+    return { f, made, dir };
+  }
+
+  it('loads per-agent cert and caches the client', () => {
+    const { f, made } = setup();
+    expect(f(A)).toBe(f(A));
+    expect(made).toEqual([`crt-${A}`]);
+  });
+
+  it('evicts least recently used beyond the bound', () => {
+    const { f, made } = setup(2);
+    f(A);
+    f(B);
+    f(A);
+    f(C);
+    f(B);
+    expect(made).toEqual([`crt-${A}`, `crt-${B}`, `crt-${C}`, `crt-${B}`]);
+  });
+
+  it('throws non-retryably when files are missing', () => {
+    const { f } = setup();
+    expect(() => f('01HZ0000000000000000000009')).toThrow(/missing/);
+  });
+
+  it('rejects non-ULID ids (path traversal)', () => {
+    const { f } = setup();
+    expect(() => f('../etc/passwd')).toThrow(/invalid agent id/);
+  });
+});
 
 describe('createGuardClient', () => {
   it('sends mapped fields, TOOL_CALL kind and JCS argument bytes', async () => {

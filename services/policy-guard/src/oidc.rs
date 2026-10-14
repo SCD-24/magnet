@@ -1,0 +1,191 @@
+//! OIDC token validation against the Identity Provider's JWKS, and the step-up check.
+//!
+//! The guard validates the user's token itself; it never trusts a caller's assertion of the
+//! acting user. Tokens are never logged.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use jsonwebtoken::jwk::JwkSet;
+use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+
+#[cfg(test)]
+mod tests;
+
+/// Signature algorithms accepted for user tokens.
+const ACCEPTED_ALGS: [Algorithm; 2] = [Algorithm::RS256, Algorithm::ES256];
+/// Allowed clock skew when checking `exp`, seconds.
+const CLOCK_LEEWAY_SECS: u64 = 5;
+/// Timeout of one JWKS fetch.
+const JWKS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A validated user identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    /// Token issuer.
+    pub issuer: String,
+    /// Token subject.
+    pub subject: String,
+    /// Authentication context class reference.
+    pub acr: Option<String>,
+    /// Time of the last interactive authentication, unix seconds.
+    pub auth_time: Option<i64>,
+}
+
+/// Why a token could not be validated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OidcError {
+    /// The token is malformed, expired, foreign or badly signed.
+    Invalid,
+    /// The JWKS could not be fetched.
+    Unavailable,
+}
+
+/// Validates user OIDC tokens.
+#[async_trait]
+pub trait TokenVerifier: Send + Sync {
+    /// Validates `token` and returns the identity it carries.
+    async fn verify(&self, token: &str) -> Result<Identity, OidcError>;
+}
+
+/// Step-up requirements for risky approvals.
+#[derive(Debug, Clone)]
+pub struct StepUp {
+    /// `acr` value that counts as step-up.
+    pub acr: String,
+    /// Maximum age of `auth_time`, seconds.
+    pub max_age_secs: i64,
+}
+
+/// True when `id` authenticated at the step-up level within the allowed age at `now`.
+#[must_use]
+pub fn step_up_satisfied(id: &Identity, policy: &StepUp, now: i64) -> bool {
+    let acr_ok = id.acr.as_deref() == Some(policy.acr.as_str());
+    let fresh = id
+        .auth_time
+        .is_some_and(|t| now.saturating_sub(t) <= policy.max_age_secs);
+    acr_ok && fresh
+}
+
+/// Identity Provider settings.
+#[derive(Debug, Clone)]
+pub struct OidcConfig {
+    /// Expected `iss`.
+    pub issuer: String,
+    /// Expected `aud`.
+    pub audience: String,
+    /// Optional JWKS endpoint override; discovered from the issuer when `None`.
+    pub jwks_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Discovery {
+    jwks_uri: String,
+}
+
+#[derive(Deserialize)]
+struct Claims {
+    iss: String,
+    sub: String,
+    acr: Option<String>,
+    auth_time: Option<i64>,
+}
+
+/// Verifier that fetches signing keys from the identity provider's JWKS endpoint, refetching on unknown `kid`.
+pub struct JwksVerifier {
+    cfg: OidcConfig,
+    http: reqwest::Client,
+    keys: Mutex<HashMap<String, DecodingKey>>,
+}
+
+impl JwksVerifier {
+    /// Creates a verifier; no network access happens until the first token.
+    pub fn new(cfg: OidcConfig) -> Result<Self, reqwest::Error> {
+        let http = reqwest::Client::builder().timeout(JWKS_TIMEOUT).build()?;
+        Ok(Self {
+            cfg,
+            http,
+            keys: Mutex::new(HashMap::new()),
+        })
+    }
+
+    fn cached(&self, kid: &str) -> Option<DecodingKey> {
+        self.keys.lock().ok()?.get(kid).cloned()
+    }
+
+    async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T, OidcError> {
+        let fetched = self.http.get(url).send().await;
+        let resp = fetched
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|_| OidcError::Unavailable)?;
+        resp.json().await.map_err(|_| OidcError::Unavailable)
+    }
+
+    async fn jwks_uri(&self) -> Result<String, OidcError> {
+        if let Some(u) = &self.cfg.jwks_url {
+            return Ok(u.clone());
+        }
+        let issuer = self.cfg.issuer.trim_end_matches('/');
+        let doc: Discovery = self
+            .get_json(&format!("{issuer}/.well-known/openid-configuration"))
+            .await?;
+        Ok(doc.jwks_uri)
+    }
+
+    async fn refresh(&self) -> Result<(), OidcError> {
+        let uri = self.jwks_uri().await?;
+        let set: JwkSet = self.get_json(&uri).await?;
+        let map = set
+            .keys
+            .iter()
+            .filter_map(|j| Some((j.common.key_id.clone()?, DecodingKey::from_jwk(j).ok()?)))
+            .collect();
+        *self.keys.lock().map_err(|_| OidcError::Unavailable)? = map;
+        Ok(())
+    }
+
+    async fn key_for(&self, kid: &str) -> Result<DecodingKey, OidcError> {
+        if let Some(k) = self.cached(kid) {
+            return Ok(k);
+        }
+        self.refresh().await?;
+        self.cached(kid).ok_or(OidcError::Invalid)
+    }
+
+    fn validation(&self, alg: Algorithm) -> Validation {
+        let mut v = Validation::new(alg);
+        v.leeway = CLOCK_LEEWAY_SECS;
+        v.set_issuer(&[&self.cfg.issuer]);
+        v.set_audience(&[&self.cfg.audience]);
+        v.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        v
+    }
+}
+
+#[async_trait]
+impl TokenVerifier for JwksVerifier {
+    async fn verify(&self, token: &str) -> Result<Identity, OidcError> {
+        let header = decode_header(token).map_err(|_| OidcError::Invalid)?;
+        if !ACCEPTED_ALGS.contains(&header.alg) {
+            return Err(OidcError::Invalid);
+        }
+        let kid = header.kid.ok_or(OidcError::Invalid)?;
+        let key = self.key_for(&kid).await?;
+        let data = decode::<Claims>(token, &key, &self.validation(header.alg))
+            .map_err(|_| OidcError::Invalid)?;
+        let c = data.claims;
+        if c.sub.is_empty() {
+            return Err(OidcError::Invalid);
+        }
+        Ok(Identity {
+            issuer: c.iss,
+            subject: c.sub,
+            acr: c.acr,
+            auth_time: c.auth_time,
+        })
+    }
+}

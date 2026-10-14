@@ -70,6 +70,8 @@ pnpm --filter @magnet/platform-api dev
 5. Seed an agent for that user. `DATABASE_URL` must be a role that may `SET ROLE registry_owner`, i.e. the migrator URL used for `pnpm db:migrate` (the `DATABASE_URL` in `.env`, not a per-service one): `pnpm --filter @magnet/agent-registry seed:agent --username <u> --suffix <s>`.
 6. Reload the app, pick the agent and send a message.
 
+   Step-up auth: the `magnet` realm maps `acr` values `basic` (LoA 1) and `stepup` (LoA 2) via `acr.loa.map`. A normal login (password) yields `acr` `1`/`basic` and no WebAuthn prompt. Starting the authorization request with `acr_values=stepup` forces WebAuthn re-authentication (max age 300 s) and the access token then carries `acr=stepup` and a fresh `auth_time`. A user without a credential is asked to enrol one via the `webauthn-register` required action on that first step-up (or in the Keycloak account console). The guard's `STEP_UP_ACR` default `stepup` must equal this value.
+
 ## Adding a service
 
 Copy `services/platform-api` to `services/<name>`, rename the package in `package.json`, change the service name in `src/main.ts` and the default port in `src/config.ts`, then run `pnpm install`.

@@ -11,7 +11,28 @@ export const RISK_CLASS_NAMES: readonly string[] = [
 
 const ACTION_RE = /^[^\s:@]+$/;
 
-const schemaObject = z.object({ actions: z.array(z.string()).optional() }).passthrough();
+/** `actions` is either a list of names or a map name -> {description, input_schema, ...}. */
+const schemaObject = z
+  .object({ actions: z.union([z.array(z.string()), z.record(z.unknown())]).optional() })
+  .passthrough();
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Problems with one action definition from the `actions` map. */
+function actionDefProblems(action: string, def: unknown): string[] {
+  if (!isObj(def)) return [`action definition for ${action} must be an object`];
+  const out: string[] = [];
+  if (def.description !== undefined && typeof def.description !== 'string') {
+    out.push(`description for ${action} must be a string`);
+  }
+  const input = def.input_schema;
+  if (input !== undefined && !(isObj(input) && input.type === 'object')) {
+    out.push(`input_schema for ${action} must be a JSON object with type 'object'`);
+  }
+  return out;
+}
 
 /**
  * Parse tool schema JSON bytes into an object.
@@ -29,6 +50,10 @@ export function parseSchemaJson(bytes: Uint8Array | string): Record<string, unkn
   const parsed = schemaObject.safeParse(value);
   if (!parsed.success) throw new ConnectError('invalid schema_json', Code.InvalidArgument);
   return parsed.data;
+}
+
+function mapKeys(map: Record<string, unknown> | undefined): string[] | undefined {
+  return map === undefined ? undefined : Object.keys(map);
 }
 
 /**
@@ -51,7 +76,11 @@ export function validateRiskClasses(
       problems.push(`invalid risk class for ${action}`);
     }
   }
-  const declared = Array.isArray(schema.actions) ? (schema.actions as string[]) : undefined;
+  const map = isObj(schema.actions) ? schema.actions : undefined;
+  if (map !== undefined) {
+    for (const [a, def] of Object.entries(map)) problems.push(...actionDefProblems(a, def));
+  }
+  const declared = Array.isArray(schema.actions) ? (schema.actions as string[]) : mapKeys(map);
   if (declared !== undefined) {
     for (const a of declared) if (!given.includes(a)) problems.push(`missing risk class for ${a}`);
     for (const a of given) if (!declared.includes(a)) problems.push(`unknown action: ${a}`);

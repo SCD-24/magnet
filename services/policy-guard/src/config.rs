@@ -8,8 +8,14 @@ use std::time::Duration;
 pub const TLS_ENV_PREFIX: &str = "GUARD";
 /// SPIFFE URI of the guard's own SVID.
 pub const GUARD_SPIFFE_ID: &str = "spiffe://magnet.local/policy-guard";
+/// Workload path of the only service allowed to call the approval RPCs.
+pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
 /// Default lifetime of a pending approval in seconds.
 pub const APPROVAL_TTL_SECS: i64 = 86_400;
+/// Default `acr` value that counts as a step-up authentication.
+pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
+/// Default maximum age of `auth_time` for a step-up, in seconds.
+pub const DEFAULT_STEP_UP_MAX_AGE_SECS: i64 = 300;
 /// Interval between periodic key pushes.
 pub const KEY_PUSH_INTERVAL: Duration = Duration::from_secs(60);
 /// First retry delay after a failed key push.
@@ -17,13 +23,13 @@ pub const KEY_PUSH_BACKOFF_MIN: Duration = Duration::from_secs(1);
 /// Largest retry delay after failed key pushes.
 pub const KEY_PUSH_BACKOFF_MAX: Duration = Duration::from_secs(30);
 
-/// A required environment variable is missing.
+/// A required environment variable is missing or malformed.
 #[derive(Debug)]
 pub struct ConfigError(pub String);
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "missing environment variable {}", self.0)
+        write!(f, "missing or invalid environment variable {}", self.0)
     }
 }
 
@@ -36,6 +42,8 @@ pub struct Config {
     pub database_url: String,
     /// Agent Registry gRPC URL.
     pub principals_url: String,
+    /// `UserDirectory` gRPC URL.
+    pub user_directory_url: String,
     /// Tool registry gRPC URL.
     pub tool_risk_url: String,
     /// Connector runner gRPC URL.
@@ -46,23 +54,123 @@ pub struct Config {
     pub egress_keys_url: String,
     /// Directory holding signing key PEMs and sidecar json files.
     pub signing_key_dir: PathBuf,
-}
-
-fn required(key: &str) -> Result<String, ConfigError> {
-    std::env::var(key).map_err(|_| ConfigError(key.to_string()))
+    /// Expected OIDC `iss`.
+    pub oidc_issuer: String,
+    /// Expected OIDC `aud`.
+    pub oidc_audience: String,
+    /// Optional JWKS endpoint override (otherwise discovered from the issuer).
+    pub oidc_jwks_url: Option<String>,
+    /// `acr` value that counts as step-up.
+    pub step_up_acr: String,
+    /// Maximum `auth_time` age for step-up, seconds.
+    pub step_up_max_age_secs: i64,
+    /// Temporal frontend address (`host:port`, scheme optional).
+    pub temporal_address: String,
+    /// Temporal namespace.
+    pub temporal_namespace: String,
 }
 
 impl Config {
     /// Reads the configuration from the environment.
     pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|k| std::env::var(k).ok())
+    }
+
+    /// Reads the configuration through `get` (an environment lookup).
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let req = |k: &str| get(k).ok_or_else(|| ConfigError(k.to_string()));
+        let or = |k: &str, d: &str| get(k).unwrap_or_else(|| d.to_string());
+        let max_age = match get("STEP_UP_MAX_AGE_SECS") {
+            Some(v) => v
+                .parse()
+                .map_err(|_| ConfigError("STEP_UP_MAX_AGE_SECS".to_string()))?,
+            None => DEFAULT_STEP_UP_MAX_AGE_SECS,
+        };
         Ok(Self {
-            database_url: required("DATABASE_URL")?,
-            principals_url: required("PRINCIPALS_URL")?,
-            tool_risk_url: required("TOOL_RISK_URL")?,
-            executor_url: required("EXECUTOR_URL")?,
-            intent_judge_url: required("INTENT_JUDGE_URL")?,
-            egress_keys_url: required("EGRESS_KEYS_URL")?,
-            signing_key_dir: PathBuf::from(required("GUARD_SIGNING_KEY_DIR")?),
+            database_url: req("DATABASE_URL")?,
+            user_directory_url: req("USER_DIRECTORY_URL")?,
+            principals_url: req("PRINCIPALS_URL")?,
+            tool_risk_url: req("TOOL_RISK_URL")?,
+            executor_url: req("EXECUTOR_URL")?,
+            intent_judge_url: req("INTENT_JUDGE_URL")?,
+            egress_keys_url: req("EGRESS_KEYS_URL")?,
+            signing_key_dir: PathBuf::from(req("GUARD_SIGNING_KEY_DIR")?),
+            oidc_issuer: req("OIDC_ISSUER")?,
+            oidc_audience: req("OIDC_AUDIENCE")?,
+            oidc_jwks_url: get("OIDC_JWKS_URL"),
+            step_up_acr: or("STEP_UP_ACR", DEFAULT_STEP_UP_ACR),
+            step_up_max_age_secs: max_age,
+            temporal_address: req("TEMPORAL_ADDRESS")?,
+            temporal_namespace: req("TEMPORAL_NAMESPACE")?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn env(extra: &[(&str, &str)]) -> HashMap<String, String> {
+        let base = [
+            ("DATABASE_URL", "postgres://x"),
+            ("PRINCIPALS_URL", "https://registry:1"),
+            ("TOOL_RISK_URL", "https://tools:1"),
+            ("EXECUTOR_URL", "https://exec:1"),
+            ("INTENT_JUDGE_URL", "https://judge:1"),
+            ("EGRESS_KEYS_URL", "https://egress:1"),
+            ("GUARD_SIGNING_KEY_DIR", "/keys"),
+            ("OIDC_ISSUER", "https://idp"),
+            ("OIDC_AUDIENCE", "magnet"),
+            ("USER_DIRECTORY_URL", "https://dir:1"),
+            ("TEMPORAL_ADDRESS", "temporal:7233"),
+            ("TEMPORAL_NAMESPACE", "default"),
+        ];
+        base.iter()
+            .chain(extra.iter())
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    fn parse(vars: &HashMap<String, String>) -> Result<Config, ConfigError> {
+        Config::from_lookup(|k| vars.get(k).cloned())
+    }
+
+    #[test]
+    fn defaults_apply_when_optional_vars_are_unset() {
+        let cfg = parse(&env(&[])).unwrap();
+        assert_eq!(cfg.oidc_jwks_url, None);
+        assert_eq!(cfg.temporal_address, "temporal:7233");
+        assert_eq!(cfg.step_up_acr, DEFAULT_STEP_UP_ACR);
+        assert_eq!(cfg.step_up_max_age_secs, 300);
+    }
+
+    #[test]
+    fn overrides_are_read() {
+        let cfg = parse(&env(&[
+            ("OIDC_JWKS_URL", "https://idp/jwks"),
+            ("TEMPORAL_NAMESPACE", "prod"),
+            ("STEP_UP_MAX_AGE_SECS", "60"),
+        ]))
+        .unwrap();
+        assert_eq!(cfg.oidc_jwks_url.as_deref(), Some("https://idp/jwks"));
+        assert_eq!(cfg.temporal_namespace, "prod");
+        assert_eq!(cfg.step_up_max_age_secs, 60);
+    }
+
+    #[test]
+    fn missing_or_malformed_values_are_errors() {
+        for key in [
+            "USER_DIRECTORY_URL",
+            "TEMPORAL_ADDRESS",
+            "TEMPORAL_NAMESPACE",
+        ] {
+            let mut vars = env(&[]);
+            vars.remove(key);
+            assert_eq!(parse(&vars).unwrap_err().0, key);
+        }
+        let bad = env(&[("STEP_UP_MAX_AGE_SECS", "soon")]);
+        assert_eq!(parse(&bad).unwrap_err().0, "STEP_UP_MAX_AGE_SECS");
     }
 }

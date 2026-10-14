@@ -50,7 +50,31 @@ describe('api', () => {
     expect(JSON.parse(init.body)).toEqual({ threadId: 'T', text: 'hi', targetAgentId: 'A' });
   });
 
+  it('lists approvals with filters and posts decisions', async () => {
+    reply(200, { approvals: [], nextAfter: null });
+    reply(200, { approved: true, ruleId: null });
+    await api.listApprovals({ threadId: 'T', status: 'pending', after: 'A1', limit: 5 });
+    await api.decideApproval('AP1', { approve: true, actionHash: 'h', alwaysAllow: true });
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api/v1/approvals?threadId=T&status=pending&after=A1&limit=5',
+    );
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('http://api/v1/approvals/AP1/decision');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ approve: true, actionHash: 'h', alwaysAllow: true });
+  });
+
+  it('keeps the reason of a conflict', async () => {
+    reply(409, { error: 'already_decided' });
+    const input = { approve: false, actionHash: 'h' };
+    const error = await api.decideApproval('X', input).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'conflict', reason: 'already_decided' });
+  });
+
   it.each([
+    [403, { error: 'step_up_required' }, 'step_up_required'],
+    [409, { error: 'approval_expired' }, 'conflict'],
+    [404, { error: 'not_found' }, 'not_found'],
     [401, {}, 'unauthorized'],
     [403, { error: 'user_not_provisioned' }, 'not_provisioned'],
     [403, { error: 'other' }, 'unknown'],

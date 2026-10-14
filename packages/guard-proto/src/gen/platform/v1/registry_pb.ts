@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/registry.proto.
  */
 export const file_platform_v1_registry: GenFile = /*@__PURE__*/
-  fileDesc("ChpwbGF0Zm9ybS92MS9yZWdpc3RyeS5wcm90bxILcGxhdGZvcm0udjEiUAoRRW5zdXJlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkSGgoScHJlZmVycmVkX3VzZXJuYW1lGAMgASgJImIKEkVuc3VyZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhgKEGRlZmF1bHRfYWdlbnRfaWQYAyABKAkSDwoHY3JlYXRlZBgEIAEoCCI1ChJSZXNvbHZlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkiJgoTUmVzb2x2ZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJInoKBUFnZW50EgoKAmlkGAEgASgJEg4KBmhhbmRsZRgCIAEoCRIOCgZzdGF0dXMYAyABKAkSGgoSZGVmaW5pdGlvbl92ZXJzaW9uGAQgASgJEhQKDGluc3RydWN0aW9ucxgFIAEoCRITCgttb2RlbF9jbGFzcxgGIAEoCSJLChFMaXN0QWdlbnRzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlEKEkxpc3RBZ2VudHNSZXNwb25zZRIiCgZhZ2VudHMYASADKAsyEi5wbGF0Zm9ybS52MS5BZ2VudBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiNAoPR2V0QWdlbnRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkiNwoUUmVzb2x2ZUhhbmRsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIOCgZoYW5kbGUYAiABKAkiKQoWR2V0RGVmYXVsdEFnZW50UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJMrABCg1Vc2VyRGlyZWN0b3J5Ek0KCkVuc3VyZVVzZXISHi5wbGF0Zm9ybS52MS5FbnN1cmVVc2VyUmVxdWVzdBofLnBsYXRmb3JtLnYxLkVuc3VyZVVzZXJSZXNwb25zZRJQCgtSZXNvbHZlVXNlchIfLnBsYXRmb3JtLnYxLlJlc29sdmVVc2VyUmVxdWVzdBogLnBsYXRmb3JtLnYxLlJlc29sdmVVc2VyUmVzcG9uc2UyqQIKBkFnZW50cxJNCgpMaXN0QWdlbnRzEh4ucGxhdGZvcm0udjEuTGlzdEFnZW50c1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5MaXN0QWdlbnRzUmVzcG9uc2USPAoIR2V0QWdlbnQSHC5wbGF0Zm9ybS52MS5HZXRBZ2VudFJlcXVlc3QaEi5wbGF0Zm9ybS52MS5BZ2VudBJGCg1SZXNvbHZlSGFuZGxlEiEucGxhdGZvcm0udjEuUmVzb2x2ZUhhbmRsZVJlcXVlc3QaEi5wbGF0Zm9ybS52MS5BZ2VudBJKCg9HZXREZWZhdWx0QWdlbnQSIy5wbGF0Zm9ybS52MS5HZXREZWZhdWx0QWdlbnRSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnRiBnByb3RvMw");
+  fileDesc("ChpwbGF0Zm9ybS92MS9yZWdpc3RyeS5wcm90bxILcGxhdGZvcm0udjEiUAoRRW5zdXJlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkSGgoScHJlZmVycmVkX3VzZXJuYW1lGAMgASgJImIKEkVuc3VyZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhgKEGRlZmF1bHRfYWdlbnRfaWQYAyABKAkSDwoHY3JlYXRlZBgEIAEoCCI1ChJSZXNvbHZlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkiJgoTUmVzb2x2ZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJIqQBCgVBZ2VudBIKCgJpZBgBIAEoCRIOCgZoYW5kbGUYAiABKAkSDgoGc3RhdHVzGAMgASgJEhoKEmRlZmluaXRpb25fdmVyc2lvbhgEIAEoCRIUCgxpbnN0cnVjdGlvbnMYBSABKAkSEwoLbW9kZWxfY2xhc3MYBiABKAkSKAoFdG9vbHMYByADKAsyGS5wbGF0Zm9ybS52MS5BZ2VudFRvb2xSZWYiQQoMQWdlbnRUb29sUmVmEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRIPCgdhY3Rpb25zGAMgAygJIksKEUxpc3RBZ2VudHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJcGFnZV9zaXplGAIgASgFEhIKCnBhZ2VfdG9rZW4YAyABKAkiUQoSTGlzdEFnZW50c1Jlc3BvbnNlEiIKBmFnZW50cxgBIAMoCzISLnBsYXRmb3JtLnYxLkFnZW50EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSI0Cg9HZXRBZ2VudFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSI3ChRSZXNvbHZlSGFuZGxlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg4KBmhhbmRsZRgCIAEoCSIpChZHZXREZWZhdWx0QWdlbnRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkysAEKDVVzZXJEaXJlY3RvcnkSTQoKRW5zdXJlVXNlchIeLnBsYXRmb3JtLnYxLkVuc3VyZVVzZXJSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuRW5zdXJlVXNlclJlc3BvbnNlElAKC1Jlc29sdmVVc2VyEh8ucGxhdGZvcm0udjEuUmVzb2x2ZVVzZXJSZXF1ZXN0GiAucGxhdGZvcm0udjEuUmVzb2x2ZVVzZXJSZXNwb25zZTKpAgoGQWdlbnRzEk0KCkxpc3RBZ2VudHMSHi5wbGF0Zm9ybS52MS5MaXN0QWdlbnRzUmVxdWVzdBofLnBsYXRmb3JtLnYxLkxpc3RBZ2VudHNSZXNwb25zZRI8CghHZXRBZ2VudBIcLnBsYXRmb3JtLnYxLkdldEFnZW50UmVxdWVzdBoSLnBsYXRmb3JtLnYxLkFnZW50EkYKDVJlc29sdmVIYW5kbGUSIS5wbGF0Zm9ybS52MS5SZXNvbHZlSGFuZGxlUmVxdWVzdBoSLnBsYXRmb3JtLnYxLkFnZW50EkoKD0dldERlZmF1bHRBZ2VudBIjLnBsYXRmb3JtLnYxLkdldERlZmF1bHRBZ2VudFJlcXVlc3QaEi5wbGF0Zm9ybS52MS5BZ2VudGIGcHJvdG8z");
 
 /**
  * EnsureUserRequest identifies the OIDC identity.
@@ -157,6 +157,13 @@ export type Agent = Message<"platform.v1.Agent"> & {
    * @generated from field: string model_class = 6;
    */
   modelClass: string;
+
+  /**
+   * Tools the agent may use.
+   *
+   * @generated from field: repeated platform.v1.AgentToolRef tools = 7;
+   */
+  tools: AgentToolRef[];
 };
 
 /**
@@ -165,6 +172,35 @@ export type Agent = Message<"platform.v1.Agent"> & {
  */
 export const AgentSchema: GenMessage<Agent> = /*@__PURE__*/
   messageDesc(file_platform_v1_registry, 4);
+
+/**
+ * AgentToolRef pins a tool version and the actions an agent may use.
+ *
+ * @generated from message platform.v1.AgentToolRef
+ */
+export type AgentToolRef = Message<"platform.v1.AgentToolRef"> & {
+  /**
+   * @generated from field: string tool_id = 1;
+   */
+  toolId: string;
+
+  /**
+   * @generated from field: int32 version = 2;
+   */
+  version: number;
+
+  /**
+   * @generated from field: repeated string actions = 3;
+   */
+  actions: string[];
+};
+
+/**
+ * Describes the message platform.v1.AgentToolRef.
+ * Use `create(AgentToolRefSchema)` to create a new message.
+ */
+export const AgentToolRefSchema: GenMessage<AgentToolRef> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 5);
 
 /**
  * ListAgentsRequest pages through a user's agents.
@@ -193,7 +229,7 @@ export type ListAgentsRequest = Message<"platform.v1.ListAgentsRequest"> & {
  * Use `create(ListAgentsRequestSchema)` to create a new message.
  */
 export const ListAgentsRequestSchema: GenMessage<ListAgentsRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_registry, 5);
+  messageDesc(file_platform_v1_registry, 6);
 
 /**
  * ListAgentsResponse is one page of agents.
@@ -217,7 +253,7 @@ export type ListAgentsResponse = Message<"platform.v1.ListAgentsResponse"> & {
  * Use `create(ListAgentsResponseSchema)` to create a new message.
  */
 export const ListAgentsResponseSchema: GenMessage<ListAgentsResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_registry, 6);
+  messageDesc(file_platform_v1_registry, 7);
 
 /**
  * GetAgentRequest identifies the agent.
@@ -241,7 +277,7 @@ export type GetAgentRequest = Message<"platform.v1.GetAgentRequest"> & {
  * Use `create(GetAgentRequestSchema)` to create a new message.
  */
 export const GetAgentRequestSchema: GenMessage<GetAgentRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_registry, 7);
+  messageDesc(file_platform_v1_registry, 8);
 
 /**
  * ResolveHandleRequest identifies the handle.
@@ -265,7 +301,7 @@ export type ResolveHandleRequest = Message<"platform.v1.ResolveHandleRequest"> &
  * Use `create(ResolveHandleRequestSchema)` to create a new message.
  */
 export const ResolveHandleRequestSchema: GenMessage<ResolveHandleRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_registry, 8);
+  messageDesc(file_platform_v1_registry, 9);
 
 /**
  * GetDefaultAgentRequest identifies the user.
@@ -284,7 +320,7 @@ export type GetDefaultAgentRequest = Message<"platform.v1.GetDefaultAgentRequest
  * Use `create(GetDefaultAgentRequestSchema)` to create a new message.
  */
 export const GetDefaultAgentRequestSchema: GenMessage<GetDefaultAgentRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_registry, 9);
+  messageDesc(file_platform_v1_registry, 10);
 
 /**
  * UserDirectory is hosted by agent-registry; maps OIDC identities to users.

@@ -221,6 +221,81 @@ body {
   resize: vertical;
 }
 
+.approval {
+  min-width: 0;
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-turn);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.approval-pending {
+  --approval-edge-width: 3px;
+  border-left: var(--approval-edge-width) solid var(--color-warning);
+}
+
+.approval-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-medium);
+}
+
+.approval-row {
+  margin: 0 0 var(--space-2);
+}
+
+.approval-meta,
+.approval-status {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.approval-args {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.approval-arg {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.approval-arg dt {
+  color: var(--color-text-2);
+}
+
+.approval-arg dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.approval-pre {
+  margin: 0;
+  font-family: var(--font-family);
+  white-space: pre-wrap;
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.button-deny {
+  color: var(--color-destructive);
+}
+
+.approval-always {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
 @media (max-width: 720px) {
   .chat {
     grid-template-columns: 1fr;

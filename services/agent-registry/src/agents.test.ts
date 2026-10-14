@@ -69,7 +69,14 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
       );
       await c.query(
         'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, $2)',
-        [id, JSON.stringify({ instructions: 'be nice', model_class: 'coordinator' })],
+        [
+          id,
+          JSON.stringify({
+            instructions: 'be nice',
+            model_class: 'coordinator',
+            tools: [{ tool_id: 'tool-x', version: 2, actions: ['read', 'write'] }],
+          }),
+        ],
       );
     });
   }
@@ -98,6 +105,10 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect(got.instructions).toBe('be nice');
     expect(got.modelClass).toBe('coordinator');
     expect(got.definitionVersion).toBe('1');
+    expect(got.tools).toHaveLength(1);
+    expect(got.tools[0]?.toolId).toBe('tool-x');
+    expect(got.tools[0]?.version).toBe(2);
+    expect(got.tools[0]?.actions).toEqual(['read', 'write']);
     const byHandle = await client.resolveHandle({ userId: userA, handle: handles[2] ?? '' });
     expect(byHandle.id).toBe(agents[2]);
     const def = await client.getDefaultAgent({ userId: userA });
@@ -114,6 +125,7 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
   it('paginates ordered by handle', async () => {
     const p1 = await client.listAgents({ userId: userA, pageSize: 2 });
     expect(p1.agents.map((a) => a.handle)).toEqual(handles.slice(0, 2));
+    expect(p1.agents.every((a) => a.tools[0]?.toolId === 'tool-x')).toBe(true);
     expect(p1.nextPageToken).not.toBe('');
     const p2 = await client.listAgents({ userId: userA, pageSize: 2, pageToken: p1.nextPageToken });
     expect(p2.agents.map((a) => a.handle)).toEqual(handles.slice(2));

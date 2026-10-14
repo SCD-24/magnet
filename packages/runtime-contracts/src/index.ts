@@ -13,7 +13,16 @@ export const EVENT_TYPES = {
   taskFailed: 'task.failed',
   stepModelCall: 'step.model_call',
   agentReply: 'agent.reply',
+  approvalRequested: 'approval.requested',
+  approvalDecided: 'approval.decided',
 } as const;
+
+/** Temporal signal the guard sends to a task workflow when an approval resolves. */
+export const APPROVAL_RESOLVED_SIGNAL = 'approvalResolved';
+/** Max time a workflow waits for approvals; matches the guard's APPROVAL_TTL_SECS (86400). */
+export const APPROVAL_WAIT_MS = 86_400_000;
+/** Max approval wait rounds per task. */
+export const MAX_APPROVAL_WAITS = 8;
 
 /** Union of all event type strings. */
 export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
@@ -33,6 +42,106 @@ export const messageReceivedSchema = z.object({
 
 /** Payload of message.received. */
 export type MessageReceivedPayload = z.infer<typeof messageReceivedSchema>;
+
+/** Zod schema of the approvalResolved signal payload (JSON, json/plain). */
+export const approvalResolvedSignalSchema = z.object({
+  approvalId: z.string(),
+  approved: z.boolean(),
+});
+
+/** Payload of the approvalResolved signal. */
+export type ApprovalResolvedSignal = z.infer<typeof approvalResolvedSignalSchema>;
+
+/** One content block of a model message (mirrors the proto ContentBlock). */
+export type ModelBlock =
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; toolUseId: string; content: string; isError: boolean };
+
+/** One model conversation turn. */
+export interface ModelMessage {
+  role: 'user' | 'assistant';
+  blocks: ModelBlock[];
+}
+
+/** A tool call awaiting an approval decision. */
+export interface PendingToolUse {
+  toolUseId: string;
+  modelName: string;
+  input: unknown;
+  requestId: string;
+}
+
+/** JSON-serialisable state of a step suspended on approvals. */
+export interface StepState {
+  messages: ModelMessage[];
+  pending: PendingToolUse[];
+}
+
+/** A JSON value (what survives JSON.stringify / Temporal's JSON converter unchanged). */
+export type JsonValue =
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+/** Zod schema of JsonValue; rejects bigint, undefined, functions and non-finite numbers. */
+export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number().finite(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(jsonValueSchema),
+  ]),
+);
+
+const modelBlockSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('text'), text: z.string() }),
+  z.object({
+    type: z.literal('tool_use'),
+    id: z.string(),
+    name: z.string(),
+    input: jsonValueSchema,
+  }),
+  z.object({
+    type: z.literal('tool_result'),
+    toolUseId: z.string(),
+    content: z.string(),
+    isError: z.boolean(),
+  }),
+]);
+
+/** Zod schema of StepState. */
+export const stepStateSchema = z.object({
+  messages: z.array(
+    z.object({ role: z.enum(['user', 'assistant']), blocks: z.array(modelBlockSchema) }),
+  ),
+  pending: z.array(
+    z.object({
+      toolUseId: z.string(),
+      modelName: z.string(),
+      input: jsonValueSchema,
+      requestId: z.string(),
+    }),
+  ),
+});
+
+/** A tool exposed to the model for an agent. */
+export interface AgentTool {
+  modelName: string;
+  toolRef: string;
+  toolId: string;
+  version: number;
+  action: string;
+  description: string;
+  inputSchema: unknown;
+  destination: string;
+  credentialHandle: string;
+}
+
+/** Result of a runAgentStep activity. */
+export type StepResult =
+  | { kind: 'replied'; replyEventId: string }
+  | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState };
 
 /** Payload of task.created. */
 export interface TaskCreatedPayload {
@@ -96,11 +205,13 @@ export interface RuntimeActivities {
     status: string;
     error?: string;
   }): Promise<void>;
-  buildContext(input: {
-    userId: string;
-    agentId: string;
-    threadId: string;
-  }): Promise<{ context: RunContext; instructions: string; modelClass: string }>;
+  buildContext(input: { userId: string; agentId: string; threadId: string }): Promise<{
+    context: RunContext;
+    instructions: string;
+    modelClass: string;
+    tools: AgentTool[];
+    definitionVersion: string;
+  }>;
   appendTaskEvent(input: {
     taskId: string;
     userId: string;
@@ -119,11 +230,15 @@ export interface RunAgentStepInput {
   instructions: string;
   modelClass: string;
   context: RunContext;
+  tools: AgentTool[];
+  definitionVersion: string;
+  /** Present when resuming a step suspended on approvals. */
+  resume?: StepState;
 }
 
 /** Activities implemented by agent-worker. */
 export interface WorkerActivities {
-  runAgentStep(input: RunAgentStepInput): Promise<{ replyEventId: string }>;
+  runAgentStep(input: RunAgentStepInput): Promise<StepResult>;
 }
 
 /** Deterministic workflow id for a task. */

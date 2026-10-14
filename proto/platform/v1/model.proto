@@ -22,10 +22,52 @@ enum MessageRole {
   MESSAGE_ROLE_ASSISTANT = 2;
 }
 
+// ToolSpec advertises one callable tool to the model.
+message ToolSpec {
+  // Model-facing tool name (provider-safe charset).
+  string name = 1;
+  // What the tool does, shown to the model.
+  string description = 2;
+  // JSON Schema of the tool input, serialised as JSON.
+  string input_schema_json = 3;
+}
+
+// ToolUse is a model request to call a tool.
+message ToolUse {
+  // Provider-assigned call id, echoed back in ToolResult.tool_use_id.
+  string id = 1;
+  // Name of the ToolSpec being called.
+  string name = 2;
+  // Call arguments serialised as JSON.
+  string input_json = 3;
+}
+
+// ToolResult is the outcome of a ToolUse, sent back to the model.
+message ToolResult {
+  // Id of the ToolUse this answers.
+  string tool_use_id = 1;
+  // Result content (text).
+  string content = 2;
+  // True when the tool call failed or was denied.
+  bool is_error = 3;
+}
+
+// ContentBlock is one piece of message content.
+message ContentBlock {
+  oneof block {
+    string text = 1;
+    ToolUse tool_use = 2;
+    ToolResult tool_result = 3;
+  }
+}
+
 // ChatMessage is one conversation turn.
 message ChatMessage {
   MessageRole role = 1;
+  // Plain text; used when blocks is empty.
   string text = 2;
+  // Structured content; takes precedence over text when non-empty.
+  repeated ContentBlock blocks = 3;
 }
 
 // GenerateRequest is a completion request.
@@ -37,6 +79,8 @@ message GenerateRequest {
   string system = 5;
   repeated ChatMessage messages = 6;
   int32 max_tokens = 7;
+  // Tools the model may call.
+  repeated ToolSpec tools = 8;
 }
 
 // GenerateResponse is the completion and its usage.
@@ -45,4 +89,8 @@ message GenerateResponse {
   string model = 2;
   int32 input_tokens = 3;
   int32 output_tokens = 4;
+  // Structured output blocks (text and tool_use).
+  repeated ContentBlock blocks = 5;
+  // Why generation stopped: 'end_turn' | 'tool_use' | 'max_tokens'.
+  string stop_reason = 6;
 }

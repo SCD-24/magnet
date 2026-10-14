@@ -5,10 +5,12 @@ use std::sync::Arc;
 
 use policy_guard::api::{Deps, Guard};
 use policy_guard::clients::GrpcClients;
+use policy_guard::clients::TemporalSignals;
 use policy_guard::config::{
     Config, APPROVAL_TTL_SECS, KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL,
     TLS_ENV_PREFIX,
 };
+use policy_guard::oidc::{JwksVerifier, OidcConfig, StepUp};
 use policy_guard::store::Store;
 use policy_guard::token::{run_push_loop, Keyring, SharedKeyring};
 use service_kit::mtls::MtlsConfig;
@@ -40,6 +42,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         judge: Arc::new(GrpcClients::connect(&cfg.intent_judge_url, &tls)?),
         keyring: keyring.clone(),
         approval_ttl_secs: APPROVAL_TTL_SECS,
+        oidc: Arc::new(JwksVerifier::new(OidcConfig {
+            issuer: cfg.oidc_issuer.clone(),
+            audience: cfg.oidc_audience.clone(),
+            jwks_url: cfg.oidc_jwks_url.clone(),
+        })?),
+        step_up: StepUp {
+            acr: cfg.step_up_acr.clone(),
+            max_age_secs: cfg.step_up_max_age_secs,
+        },
+        users: Arc::new(GrpcClients::connect(&cfg.user_directory_url, &tls)?),
+        signals: Arc::new(TemporalSignals::connect(
+            &cfg.temporal_address,
+            &cfg.temporal_namespace,
+        )?),
     });
     let keys_client = Arc::new(GrpcClients::connect(&cfg.egress_keys_url, &tls)?);
     tokio::spawn(run_push_loop(

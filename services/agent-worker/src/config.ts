@@ -4,7 +4,13 @@ import { z } from 'zod';
 export const DEFAULT_PORT = 4040;
 
 /** Environment keys for the Guard connection (URL plus mTLS material). */
-const GUARD_KEYS = ['GUARD_URL', 'GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA'] as const;
+const GUARD_KEYS = [
+  'GUARD_URL',
+  'GUARD_TLS_CERT',
+  'GUARD_TLS_KEY',
+  'GUARD_TLS_CA',
+  'GUARD_TLS_DIR',
+] as const;
 
 /** Environment schema for agent-worker. */
 export const configSchema = z
@@ -20,6 +26,7 @@ export const configSchema = z
     GUARD_TLS_CERT: z.string().min(1).optional(),
     GUARD_TLS_KEY: z.string().min(1).optional(),
     GUARD_TLS_CA: z.string().min(1).optional(),
+    GUARD_TLS_DIR: z.string().min(1).optional(),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV !== 'production') return;
@@ -35,12 +42,15 @@ export const configSchema = z
   })
   .refine(
     (env) => {
-      const set = GUARD_KEYS.filter((key) => env[key] !== undefined).length;
-      return set === 0 || set === GUARD_KEYS.length;
+      if (GUARD_KEYS.every((key) => env[key] === undefined)) return true;
+      const staticPair = env.GUARD_TLS_CERT !== undefined && env.GUARD_TLS_KEY !== undefined;
+      const noStatic = env.GUARD_TLS_CERT === undefined && env.GUARD_TLS_KEY === undefined;
+      const base = env.GUARD_URL !== undefined && env.GUARD_TLS_CA !== undefined;
+      return base && (staticPair || noStatic) && (staticPair || env.GUARD_TLS_DIR !== undefined);
     },
     {
       message:
-        'GUARD_URL, GUARD_TLS_CERT, GUARD_TLS_KEY and GUARD_TLS_CA must be set together or not at all',
+        'GUARD_URL and GUARD_TLS_CA must be set with GUARD_TLS_DIR and/or both GUARD_TLS_CERT and GUARD_TLS_KEY',
     },
   );
 

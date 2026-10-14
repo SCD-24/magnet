@@ -37,6 +37,18 @@ describe('validateRiskClasses', () => {
   it('rejects inherited property names as classes', () => {
     expect(validateRiskClasses({}, { x: 'constructor' })).toEqual(['invalid risk class for x']);
   });
+
+  it('validates per-action definitions in an actions map', () => {
+    const ok = { actions: { a: { description: 'd', input_schema: { type: 'object' } } } };
+    expect(validateRiskClasses(ok, { a: 'read' })).toEqual([]);
+    const bad = { actions: { a: { description: 1, input_schema: { type: 'string' } }, b: 'x' } };
+    expect(validateRiskClasses(bad, { a: 'read', b: 'read' })).toEqual([
+      'description for a must be a string',
+      "input_schema for a must be a JSON object with type 'object'",
+      'action definition for b must be an object',
+    ]);
+    expect(validateRiskClasses(ok, { a: 'read', z: 'read' })).toEqual(['unknown action: z']);
+  });
 });
 
 describe('parseAndValidate', () => {

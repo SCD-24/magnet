@@ -1,4 +1,5 @@
-//! Generated Rust bindings for the `guard.v1` protobuf package.
+//! Generated Rust bindings for the `guard.v1` protobuf package, plus client-only
+//! `platform.v1` (registry) and a Temporal workflow-service subset.
 
 /// Generated protobuf modules.
 // Generated code: tonic's trait signatures return `Result<_, tonic::Status>`, which trips
@@ -8,5 +9,36 @@ pub mod guard {
     /// Version 1 of the guard API.
     pub mod v1 {
         tonic::include_proto!("guard.v1");
+    }
+}
+
+/// Client-only bindings of the platform API.
+#[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
+pub mod platform {
+    /// Version 1 of the platform API (registry: `UserDirectory`).
+    pub mod v1 {
+        tonic::include_proto!("platform.v1");
+    }
+}
+
+/// Minimal hand-written subset of the Temporal API (client only).
+#[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
+pub mod temporal {
+    /// Temporal API packages.
+    pub mod api {
+        /// Common messages.
+        pub mod common {
+            /// Version 1.
+            pub mod v1 {
+                tonic::include_proto!("temporal.api.common.v1");
+            }
+        }
+        /// Workflow service.
+        pub mod workflowservice {
+            /// Version 1.
+            pub mod v1 {
+                tonic::include_proto!("temporal.api.workflowservice.v1");
+            }
+        }
     }
 }
