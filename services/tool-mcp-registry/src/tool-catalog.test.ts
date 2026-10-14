@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
@@ -8,6 +9,12 @@ import { MAX_ACTIONS_PER_REF, MAX_REFS, createDescribeTools, modelName } from '.
 import { createToolsAdmin } from './tools-admin.js';
 
 const logger = { info: () => undefined };
+type RefInit = { toolId: string; version: number; actions: string[] };
+/** Wrap the handler so tests can pass plain request objects (no `$typeName`). */
+const loose =
+  (fn: ReturnType<typeof createDescribeTools>) =>
+  (req: { userId: string; refs: RefInit[] }, ctx: HandlerContext) =>
+    fn(req as unknown as Parameters<typeof fn>[0], ctx);
 const ctxOf = (peer: string): HandlerContext =>
   ({ values: createContextValues().set(peerSpiffeId, peer) }) as unknown as HandlerContext;
 const runtime = ctxOf(spiffeId('agent-runtime'));
@@ -36,8 +43,20 @@ describe('modelName', () => {
   });
 });
 
+describe('modelName collision chains', () => {
+  it('keeps names distinct when a suffixed name is already taken', () => {
+    const h = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 8);
+    const used = new Set<string>();
+    const a2 = modelName('foo__bar', 'A@2:bar', used);
+    const b = modelName(`foo__bar_${h('A@1:bar')}`, 'B@1:bar', used);
+    const a1 = modelName('foo__bar', 'A@1:bar', used);
+    expect(new Set([a2, b, a1]).size).toBe(3);
+    for (const n of [a2, b, a1]) expect(n).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+  });
+});
+
 describe('DescribeTools validation (no DB)', () => {
-  const describeTools = createDescribeTools(undefined as unknown as pg.Pool, logger);
+  const describeTools = loose(createDescribeTools(undefined as unknown as pg.Pool, logger));
   const user = newUlid();
 
   it('refuses callers other than agent-runtime', async () => {
@@ -51,7 +70,7 @@ describe('DescribeTools validation (no DB)', () => {
     expect(await codeOf(describeTools({ userId: 'x', refs: [] }, runtime))).toBe(
       Code.InvalidArgument,
     );
-    const many = Array.from({ length: MAX_REFS + 1 }, () => ({
+    const many = Array.from({ length: MAX_REFS + 1 }, (): RefInit => ({
       toolId: 't',
       version: 1,
       actions: [],
@@ -73,7 +92,7 @@ describe('DescribeTools validation (no DB)', () => {
 describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () => {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   const admin = createToolsAdmin(pool, logger);
-  const describeTools = createDescribeTools(pool, logger);
+  const describeTools = loose(createDescribeTools(pool, logger));
   const user = newUlid();
   const other = newUlid();
   const noPeer = { values: createContextValues() } as unknown as HandlerContext;
@@ -131,6 +150,45 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     });
     expect(JSON.parse(fetch?.inputSchemaJson as string)).toEqual(schema.actions.fetch.input_schema);
     expect(new Set(tools.map((t) => t.modelName)).size).toBe(2);
+  });
+
+  it('describes legacy list-form actions permissively', async () => {
+    const tv = await admin.registerTool(
+      {
+        userId: user,
+        kind: 'http',
+        name: 'Lister',
+        description: 'List tool',
+        schemaJson: enc({ actions: ['fetch'] }),
+        riskClasses: { fetch: 'read' },
+        oauthConnectionId: '',
+      },
+      noPeer,
+    );
+    const refs = [{ toolId: tv.toolId as string, version: 1, actions: ['fetch', 'nope'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools).toHaveLength(1);
+    expect(tools[0]?.description).toBe('List tool');
+    expect(JSON.parse(tools[0]?.inputSchemaJson as string)).toEqual({ type: 'object' });
+  });
+
+  it('falls back to an object schema when the legacy input_schema is not object-typed', async () => {
+    const tv = await admin.registerTool(
+      {
+        userId: user,
+        kind: 'http',
+        name: 'ArrayIn',
+        description: 'Array schema tool',
+        schemaJson: enc({ actions: ['fetch'], input_schema: { type: 'array' } }),
+        riskClasses: { fetch: 'read' },
+        oauthConnectionId: '',
+      },
+      noPeer,
+    );
+    const refs = [{ toolId: tv.toolId as string, version: 1, actions: ['fetch'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools).toHaveLength(1);
+    expect(JSON.parse(tools[0]?.inputSchemaJson as string)).toEqual({ type: 'object' });
   });
 
   it('keeps model names unique across tools with the same name', async () => {

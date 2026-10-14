@@ -32,12 +32,14 @@ struct Actor {
 enum State {
     Pending,
     Decided(bool),
+    Consumed,
     Expired,
 }
 
 fn state_of(ap: &ApprovalDetail) -> State {
     match ap.status.as_str() {
-        "approved" | "consumed" => State::Decided(true),
+        "approved" => State::Decided(true),
+        "consumed" => State::Consumed,
         "denied" => State::Decided(false),
         "expired" => State::Expired,
         _ if ap.expired => State::Expired,
@@ -105,11 +107,15 @@ fn require_step_up(actor: &Actor, ap: &ApprovalDetail) -> Result<(), Status> {
 }
 
 /// `Ok(true)` when the decision still has to be recorded, `Ok(false)` when it already is.
+/// Past its deadline every decision fails, even a repeat of one made in time.
 fn needs_decision(ap: &ApprovalDetail, approve: bool) -> Result<bool, Status> {
+    if ap.expired && ap.status != "consumed" {
+        return Err(failed("approval_expired"));
+    }
     match state_of(ap) {
         State::Pending => Ok(true),
         State::Decided(was) if was == approve => Ok(false),
-        State::Decided(_) => Err(failed("already_decided")),
+        State::Decided(_) | State::Consumed => Err(failed("already_decided")),
         State::Expired => Err(failed("approval_expired")),
     }
 }
@@ -177,80 +183,89 @@ async fn record(
     tx.commit().await.map_err(|e| store_err(&e))
 }
 
+/// Expiry and status checks; an expired approval is also marked `expired`.
+async fn pending(
+    d: &Deps,
+    actor: &Actor,
+    ap: &ApprovalDetail,
+    approve: bool,
+) -> Result<bool, Status> {
+    let state = needs_decision(ap, approve);
+    if state.is_err() {
+        sweep(d, actor, ap).await;
+    }
+    state
+}
+
 async fn settle(
     d: &Deps,
     actor: &Actor,
     ap: &ApprovalDetail,
     approve: bool,
 ) -> Result<(), Status> {
-    let pending = match needs_decision(ap, approve) {
-        Ok(p) => p,
-        Err(e) => {
-            sweep(d, actor, ap).await;
-            return Err(e);
-        }
-    };
-    if !pending {
-        return Ok(());
-    }
     if approve {
         require_step_up(actor, ap)?;
     }
     record(d, actor, ap, approve).await
 }
 
-async fn signal(d: &Deps, ap: &ApprovalDetail, approve: bool) -> Result<(), Status> {
+/// The decision is already committed, so a failed signal is only logged.
+async fn signal(d: &Deps, ap: &ApprovalDetail, approve: bool) {
     let sent = d.signals.signal_approval(&ap.task_id, &ap.id, approve).await;
-    sent.map_err(|e| {
-        tracing::error!(error = %e, approval_id = %ap.id, "approval signal failed");
-        Status::unavailable("signal_failed")
-    })
+    if let Err(e) = sent {
+        tracing::warn!(
+            error = %e, approval_id = %ap.id, task_id = %ap.task_id,
+            "approval signal failed after commit"
+        );
+    }
 }
 
 /// Records a user decision on an approval and signals the task workflow.
 ///
 /// A repeat of the same decision is accepted and re-signals (signals are deduplicated by the
-/// approval id), so a lost signal can be recovered by retrying.
+/// approval id). A signal failure after commit is logged, not reported.
 pub async fn decide(
     d: &Deps,
     req: DecideApprovalRequest,
 ) -> Result<DecideApprovalResponse, Status> {
     require_ulid(&req.approval_id)?;
+    if req.action_hash.trim().is_empty() {
+        return Err(Status::invalid_argument("action_hash_required"));
+    }
     let actor = authenticate(d, &req.user_oidc_token).await?;
     let ap = load(d, &actor, &req.approval_id).await?;
+    let needs = pending(d, &actor, &ap, req.approve).await?;
     check_hash(&ap, &req.action_hash)?;
-    settle(d, &actor, &ap, req.approve).await?;
-    signal(d, &ap, req.approve).await?;
+    if needs {
+        settle(d, &actor, &ap, req.approve).await?;
+    }
+    signal(d, &ap, req.approve).await;
     Ok(DecideApprovalResponse {
         approval_id: ap.id,
         approved: req.approve,
     })
 }
 
-/// Tool id and match conditions of the standing rule for an approved action.
-fn rule_spec(ap: &ApprovalDetail) -> Option<(String, Value)> {
+/// Match conditions of the standing rule for an approved action.
+fn rule_conditions(ap: &ApprovalDetail) -> Option<Value> {
     let tool_ref = ap.action.get("tool_ref")?.as_str()?;
     let dest = ap.action.get("destination")?.as_str()?;
     let host = parse_destination(dest, "GET")?.host;
-    let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref).to_string();
-    Some((
-        tool_id,
-        json!({"tool_ref": tool_ref, "destination_host": host}),
-    ))
+    Some(json!({"tool_ref": tool_ref, "destination_host": host}))
 }
 
 async fn create_rule(
     d: &Deps,
     actor: &Actor,
     ap: &ApprovalDetail,
-    spec: (String, Value),
+    conditions: &Value,
 ) -> Result<String, Status> {
     let id = new_ulid();
     let rule = NewRule {
         id: &id,
         user_id: &actor.user_id,
-        tool_id: &spec.0,
-        conditions: &spec.1,
+        agent_id: &ap.agent_id,
+        conditions,
         approval_id: &ap.id,
     };
     let mut tx = d
@@ -272,7 +287,7 @@ pub async fn convert(
     require_ulid(&req.approval_id)?;
     let actor = authenticate(d, &req.user_oidc_token).await?;
     let ap = load(d, &actor, &req.approval_id).await?;
-    if !matches!(state_of(&ap), State::Decided(true)) {
+    if !matches!(state_of(&ap), State::Decided(true) | State::Consumed) {
         return Err(failed("not_approved"));
     }
     require_step_up(&actor, &ap)?;
@@ -281,9 +296,9 @@ pub async fn convert(
         .asked_by_always_ask(&actor.user_id, &ap.request_id)
         .await
         .map_err(|e| store_err(&e))?;
-    let spec = rule_spec(&ap)
+    let conditions = rule_conditions(&ap)
         .filter(|_| !always)
         .ok_or_else(|| failed("not_convertible"))?;
-    let rule_id = create_rule(d, &actor, &ap, spec).await?;
+    let rule_id = create_rule(d, &actor, &ap, &conditions).await?;
     Ok(ConvertApprovalToRuleResponse { rule_id })
 }

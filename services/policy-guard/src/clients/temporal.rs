@@ -78,9 +78,14 @@ pub struct TemporalSignals {
 }
 
 impl TemporalSignals {
-    /// Builds a lazy channel to the Temporal frontend at `url` (plain gRPC).
-    pub fn connect(url: &str, namespace: &str) -> Result<Self, ClientError> {
-        let channel = Endpoint::from_shared(url.to_string())
+    /// Builds a lazy channel to the Temporal frontend at `address` (`host:port` or a URL).
+    pub fn connect(address: &str, namespace: &str) -> Result<Self, ClientError> {
+        let url = if address.contains("://") {
+            address.to_string()
+        } else {
+            format!("http://{address}")
+        };
+        let channel = Endpoint::from_shared(url)
             .map_err(|e| ClientError::Unavailable(e.to_string()))?
             .connect_lazy();
         Ok(Self {

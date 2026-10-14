@@ -61,18 +61,28 @@ async fn serve(keys: &[&Key]) -> (Arc<Stub>, String) {
         hits: AtomicUsize::new(0),
     });
     let state = stub.clone();
-    let app = axum::Router::new().route(
-        "/jwks",
-        axum::routing::get(move || {
-            let s = state.clone();
-            async move {
-                s.hits.fetch_add(1, Ordering::SeqCst);
-                axum::Json(s.body.lock().unwrap().clone())
-            }
-        }),
-    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/jwks", listener.local_addr().unwrap());
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let url = format!("{base}/jwks");
+    let discovery = json!({"issuer": base, "jwks_uri": url});
+    let app = axum::Router::new()
+        .route(
+            "/jwks",
+            axum::routing::get(move || {
+                let s = state.clone();
+                async move {
+                    s.hits.fetch_add(1, Ordering::SeqCst);
+                    axum::Json(s.body.lock().unwrap().clone())
+                }
+            }),
+        )
+        .route(
+            "/.well-known/openid-configuration",
+            axum::routing::get(move || {
+                let d = discovery.clone();
+                async move { axum::Json(d) }
+            }),
+        );
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (stub, url)
 }
@@ -81,9 +91,41 @@ fn verifier(url: String) -> JwksVerifier {
     JwksVerifier::new(OidcConfig {
         issuer: ISS.into(),
         audience: AUD.into(),
-        jwks_url: url,
+        jwks_url: Some(url),
     })
     .unwrap()
+}
+
+#[tokio::test]
+async fn jwks_is_discovered_from_the_issuer() {
+    let key = Key::new("k1");
+    let (_, url) = serve(&[&key]).await;
+    let base = url.trim_end_matches("/jwks").to_string();
+    let v = JwksVerifier::new(OidcConfig {
+        issuer: base.clone(),
+        audience: AUD.into(),
+        jwks_url: None,
+    })
+    .unwrap();
+    let id = v
+        .verify(&key.sign(&claims(&base, AUD, now() + 600)))
+        .await
+        .unwrap();
+    assert_eq!(id.subject, "user-1");
+}
+
+#[tokio::test]
+async fn empty_or_missing_sub_is_invalid() {
+    let key = Key::new("k1");
+    let (_, url) = serve(&[&key]).await;
+    let v = verifier(url);
+    let mut empty = claims(ISS, AUD, now() + 600);
+    empty["sub"] = json!("");
+    let mut missing = claims(ISS, AUD, now() + 600);
+    missing.as_object_mut().unwrap().remove("sub");
+    for bad in [empty, missing] {
+        assert_eq!(v.verify(&key.sign(&bad)).await, Err(OidcError::Invalid));
+    }
 }
 
 #[tokio::test]

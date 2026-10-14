@@ -28,6 +28,9 @@ export type ParamBlock =
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error: boolean };
 
+/** Anthropic tool input schema: a JSON-schema object with type 'object'. */
+export type ToolSchema = { type: 'object'; [k: string]: unknown };
+
 /** Minimal slice of the Anthropic SDK client used here. */
 export interface MessagesClient {
   messages: {
@@ -36,7 +39,7 @@ export interface MessagesClient {
       system: string;
       max_tokens: number;
       messages: { role: 'user' | 'assistant'; content: string | ParamBlock[] }[];
-      tools?: { name: string; description: string; input_schema: unknown }[];
+      tools?: { name: string; description: string; input_schema: ToolSchema }[];
     }): Promise<{
       content: {
         type: string;
@@ -115,7 +118,16 @@ function toTools(req: GenerateRequest): NonNullable<Params['tools']> {
   if (tools.length > MAX_TOOLS) throw invalid(`at most ${MAX_TOOLS} tools allowed`);
   return tools.map((t) => {
     if (!TOOL_NAME.test(t.name)) throw invalid('tool name must match [a-zA-Z0-9_-]{1,64}');
-    const input_schema = parseJson(t.inputSchemaJson, 'tool input_schema_json');
+    const parsed = parseJson(t.inputSchemaJson, 'tool input_schema_json');
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      (parsed as { type?: unknown }).type !== 'object'
+    ) {
+      throw invalid("tool input_schema_json must be a JSON object with type 'object'");
+    }
+    const input_schema = parsed as ToolSchema;
     return { name: t.name, description: t.description, input_schema };
   });
 }

@@ -53,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         users: Arc::new(GrpcClients::connect(&cfg.user_directory_url, &tls)?),
         signals: Arc::new(TemporalSignals::connect(
-            &cfg.temporal_url,
+            &cfg.temporal_address,
             &cfg.temporal_namespace,
         )?),
     });

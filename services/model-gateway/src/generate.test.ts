@@ -174,7 +174,9 @@ describe('Generate', () => {
     };
     const cases = [
       { tools: [tool('ok', '{nope')] },
-      { tools: [tool('bad name')] },
+      { tools: [tool('ok', '{}')] },
+      { tools: [tool('ok', '[]')] },
+      { tools: [tool('bad name', '{"type":"object"}')] },
       { tools: many },
       { messages: [badUse] },
     ];

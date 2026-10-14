@@ -56,8 +56,8 @@ pub struct NewRule<'a> {
     pub id: &'a str,
     /// Owning user.
     pub user_id: &'a str,
-    /// Tool id the rule is scoped to.
-    pub tool_id: &'a str,
+    /// Agent the rule is scoped to (the approval's agent).
+    pub agent_id: &'a str,
     /// Match conditions.
     pub conditions: &'a Value,
     /// The approval this rule was converted from.
@@ -84,12 +84,12 @@ pub async fn insert_rule_from_approval(
     }
     sqlx::query(
         "INSERT INTO policy.policy_rule (id, user_id, scope, scope_ref, conditions, mode, \
-         always_ask, created_from_approval_id) VALUES ($1::text, $2::text, 'tool', $3, $4, \
+         always_ask, created_from_approval_id) VALUES ($1::text, $2::text, 'agent', $3, $4, \
          'allow', false, $5::text)",
     )
     .bind(r.id)
     .bind(r.user_id)
-    .bind(r.tool_id)
+    .bind(r.agent_id)
     .bind(r.conditions)
     .bind(r.approval_id)
     .execute(&mut **tx)

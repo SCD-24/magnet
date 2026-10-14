@@ -280,7 +280,7 @@ async fn rule_from_approval_is_idempotent() {
         let rule = policy_guard::store::NewRule {
             id: &rule_id,
             user_id: &seed.user,
-            tool_id: "mail",
+            agent_id: &seed.agent,
             conditions: &conditions,
             approval_id: &approval_id,
         };

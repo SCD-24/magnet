@@ -38,6 +38,7 @@ interface CatalogRow {
   tool_id: string;
   version: number;
   name: string | null;
+  description: string | null;
   schema: unknown;
 }
 
@@ -73,12 +74,21 @@ export function modelName(raw: string, salt: string, used: Set<string>): string 
     name = `${name.slice(0, MAX_MODEL_NAME - HASH_CHARS - 1)}_${hashOf(raw)}`;
   }
   if (name === '') name = '_';
-  if (used.has(name)) {
-    const head = name.slice(0, MAX_MODEL_NAME - HASH_CHARS - 1);
-    name = `${head}_${hashOf(salt)}`;
-  }
+  if (used.has(name)) name = uniqueName(name, salt, used);
   used.add(name);
   return name;
+}
+
+/** Suffix a colliding name with a hash of `salt`, then a counter, until unused. */
+function uniqueName(name: string, salt: string, used: Set<string>): string {
+  const head = name.slice(0, MAX_MODEL_NAME - HASH_CHARS - 1);
+  const hashed = `${head}_${hashOf(salt)}`;
+  let candidate = hashed;
+  for (let i = 2; used.has(candidate); i++) {
+    const suffix = `_${i}`;
+    candidate = `${hashed.slice(0, MAX_MODEL_NAME - suffix.length)}${suffix}`;
+  }
+  return candidate;
 }
 
 /** Validate sizes and ids; returns refs that are well-formed enough to query. */
@@ -109,7 +119,7 @@ async function fetchRows(pool: pg.Pool, userId: string, wants: Want[]): Promise<
   if (wants.length === 0) return [];
   return withUserContext(pool, userId, async (c) => {
     const res = await c.query<CatalogRow>(
-      `SELECT v.tool_id, v.version, t.name, v.schema
+      `SELECT v.tool_id, v.version, t.name, v.description, v.schema
        FROM unnest($1::text[], $2::int[]) AS u(tool_id, version)
        JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version
        JOIN tools.tool t ON t.id = v.tool_id
@@ -143,14 +153,30 @@ function describeAction(row: CatalogRow, action: string, def: Obj, used: Set<str
 }
 
 function describeRow(row: CatalogRow, want: Want, used: Set<string>): ToolDescriptionInit[] {
-  const actions = isObj(row.schema) && isObj(row.schema.actions) ? row.schema.actions : {};
+  const schema = isObj(row.schema) ? row.schema : {};
   const out: ToolDescriptionInit[] = [];
   for (const action of want.actions) {
-    const def = Object.hasOwn(actions, action) ? actions[action] : undefined;
-    if (BAD_ACTION.test(action) || action === '' || !isObj(def)) continue;
-    out.push(describeAction(row, action, def, used));
+    if (BAD_ACTION.test(action) || action === '') continue;
+    const def = actionDef(row, schema, action);
+    if (def !== undefined) out.push(describeAction(row, action, def, used));
   }
   return out;
+}
+
+/** Map-form definition, or a synthesized one for legacy list-form `actions`. */
+function actionDef(row: CatalogRow, schema: Obj, action: string): Obj | undefined {
+  const { actions } = schema;
+  if (Array.isArray(actions)) {
+    if (!actions.includes(action)) return undefined;
+    const description = row.description ?? row.name ?? row.tool_id;
+    const input = schema.input_schema;
+    // Only an object-typed schema is a valid model tool schema; anything else falls back.
+    const valid = isObj(input) && input.type === 'object';
+    return { description, ...(valid ? { input_schema: input } : {}) };
+  }
+  if (!isObj(actions) || !Object.hasOwn(actions, action)) return undefined;
+  const def = actions[action];
+  return isObj(def) ? def : undefined;
 }
 
 /**

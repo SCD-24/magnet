@@ -213,17 +213,88 @@ async fn repeat_is_idempotent_and_conflict_is_rejected() {
 }
 
 #[tokio::test]
-async fn signal_failure_is_reported_and_retry_recovers() {
+async fn signal_failure_after_commit_is_not_an_error() {
     let Some(c) = setup(GrantMode::Approve).await else {
         return;
     };
     let (_, id, hash) = c.ask().await;
     c.h.signals.fail.store(true, Ordering::SeqCst);
-    let err = c.decide((&id, &hash), true, USER_TOKEN).await.unwrap_err();
-    assert_eq!(err.code(), Code::Unavailable);
+    assert!(c.decide((&id, &hash), true, USER_TOKEN).await.unwrap().approved);
+    assert_eq!(c.signals().len(), 0);
     c.h.signals.fail.store(false, Ordering::SeqCst);
     c.decide((&id, &hash), true, USER_TOKEN).await.unwrap();
     assert_eq!(c.signals().len(), 1);
+    c.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn consumed_approval_cannot_be_decided_again() {
+    let Some(c) = setup(GrantMode::Approve).await else {
+        return;
+    };
+    let (req, id, hash) = c.ask().await;
+    c.decide((&id, &hash), true, USER_TOKEN).await.unwrap();
+    assert_eq!(c.propose(&req).await.outcome(), Outcome::Allow);
+    let err = c.decide((&id, &hash), true, USER_TOKEN).await.unwrap_err();
+    assert_eq!(fail_reason(&err), "already_decided");
+    assert_eq!(c.signals().len(), 1);
+    c.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn empty_hash_is_rejected_before_token_verification() {
+    let Some(c) = setup(GrantMode::Approve).await else {
+        return;
+    };
+    let (_, id, _) = c.ask().await;
+    let err = c.decide((&id, ""), true, "bad").await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+    c.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn repeat_decision_after_expiry_fails() {
+    let Some(c) = setup(GrantMode::Approve).await else {
+        return;
+    };
+    let (req, id, hash) = c.ask().await;
+    c.decide((&id, &hash), true, USER_TOKEN).await.unwrap();
+    c.seed.expire_approval(&req.request_id).await;
+    let err = c.decide((&id, &hash), true, USER_TOKEN).await.unwrap_err();
+    assert_eq!(fail_reason(&err), "approval_expired");
+    assert_eq!(c.signals().len(), 1);
+    c.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn expiry_is_checked_before_the_hash() {
+    let Some(c) = setup(GrantMode::Approve).await else {
+        return;
+    };
+    let (req, id, _) = c.ask().await;
+    c.seed.expire_approval(&req.request_id).await;
+    let wrong = "00".repeat(32);
+    let err = c.decide((&id, &wrong), true, USER_TOKEN).await.unwrap_err();
+    assert_eq!(fail_reason(&err), "approval_expired");
+    let st = "SELECT status FROM policy.approval WHERE id = $1::text";
+    assert_eq!(c.scalar(st, &id).await, "expired");
+    c.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn converted_rule_does_not_allow_another_agent() {
+    let Some(c) = setup(GrantMode::Allow).await else {
+        return;
+    };
+    c.seed.add_rule("ask", false).await;
+    let (_, id, hash) = c.ask().await;
+    c.decide((&id, &hash), true, USER_TOKEN).await.unwrap();
+    c.convert(&id, USER_TOKEN).await.unwrap();
+    let other = c.seed.sibling().await;
+    let out = propose_action(&c.h.deps, &other.agent, other.request())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
     c.seed.cleanup().await;
 }
 

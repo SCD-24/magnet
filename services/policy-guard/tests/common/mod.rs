@@ -342,20 +342,36 @@ impl Seed {
             agent: ulid(),
             task: ulid(),
         };
-        let mut tx = s.tx().await;
+        s.insert_task().await;
+        s
+    }
+
+    /// Another agent and task of the same user.
+    pub async fn sibling(&self) -> Self {
+        let s = Self {
+            pool: self.pool.clone(),
+            user: self.user.clone(),
+            agent: ulid(),
+            task: ulid(),
+        };
+        s.insert_task().await;
+        s
+    }
+
+    async fn insert_task(&self) {
+        let mut tx = self.tx().await;
         sqlx::query(
             "INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, \
              definition_version) VALUES ($1::text, $2::text, $3::text, 'normal', 0, $4)",
         )
-        .bind(&s.task)
-        .bind(&s.agent)
-        .bind(&s.user)
+        .bind(&self.task)
+        .bind(&self.agent)
+        .bind(&self.user)
         .bind(DEF_VERSION)
         .execute(&mut *tx)
         .await
         .unwrap();
         tx.commit().await.unwrap();
-        s
     }
 
     pub async fn tx(&self) -> sqlx::Transaction<'static, sqlx::Postgres> {

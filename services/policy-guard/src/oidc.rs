@@ -10,6 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 #[cfg(test)]
@@ -77,8 +78,13 @@ pub struct OidcConfig {
     pub issuer: String,
     /// Expected `aud`.
     pub audience: String,
-    /// JWKS endpoint.
-    pub jwks_url: String,
+    /// Optional JWKS endpoint override; discovered from the issuer when `None`.
+    pub jwks_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Discovery {
+    jwks_uri: String,
 }
 
 #[derive(Deserialize)]
@@ -111,12 +117,28 @@ impl JwksVerifier {
         self.keys.lock().ok()?.get(kid).cloned()
     }
 
-    async fn refresh(&self) -> Result<(), OidcError> {
-        let fetched = self.http.get(&self.cfg.jwks_url).send().await;
+    async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T, OidcError> {
+        let fetched = self.http.get(url).send().await;
         let resp = fetched
             .and_then(reqwest::Response::error_for_status)
             .map_err(|_| OidcError::Unavailable)?;
-        let set: JwkSet = resp.json().await.map_err(|_| OidcError::Unavailable)?;
+        resp.json().await.map_err(|_| OidcError::Unavailable)
+    }
+
+    async fn jwks_uri(&self) -> Result<String, OidcError> {
+        if let Some(u) = &self.cfg.jwks_url {
+            return Ok(u.clone());
+        }
+        let issuer = self.cfg.issuer.trim_end_matches('/');
+        let doc: Discovery = self
+            .get_json(&format!("{issuer}/.well-known/openid-configuration"))
+            .await?;
+        Ok(doc.jwks_uri)
+    }
+
+    async fn refresh(&self) -> Result<(), OidcError> {
+        let uri = self.jwks_uri().await?;
+        let set: JwkSet = self.get_json(&uri).await?;
         let map = set
             .keys
             .iter()
@@ -156,6 +178,9 @@ impl TokenVerifier for JwksVerifier {
         let data = decode::<Claims>(token, &key, &self.validation(header.alg))
             .map_err(|_| OidcError::Invalid)?;
         let c = data.claims;
+        if c.sub.is_empty() {
+            return Err(OidcError::Invalid);
+        }
         Ok(Identity {
             issuer: c.iss,
             subject: c.sub,
