@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/executor.proto.
  */
 export const file_guard_v1_executor: GenFile = /*@__PURE__*/
-  fileDesc("ChdndWFyZC92MS9leGVjdXRvci5wcm90bxIIZ3VhcmQudjEi2wEKDkV4ZWN1dGVSZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIPCgd1c2VyX2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAkiMQoPRXhlY3V0ZVJlc3BvbnNlEg4KBnJlc3VsdBgBIAEoDBIOCgZzdGF0dXMYAiABKAkySgoIRXhlY3V0b3ISPgoHRXhlY3V0ZRIYLmd1YXJkLnYxLkV4ZWN1dGVSZXF1ZXN0GhkuZ3VhcmQudjEuRXhlY3V0ZVJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChdndWFyZC92MS9leGVjdXRvci5wcm90bxIIZ3VhcmQudjEi6wEKDkV4ZWN1dGVSZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIPCgd1c2VyX2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAkSDgoGbWV0aG9kGAsgASgJIjEKD0V4ZWN1dGVSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSDgoGc3RhdHVzGAIgASgJMkoKCEV4ZWN1dG9yEj4KB0V4ZWN1dGUSGC5ndWFyZC52MS5FeGVjdXRlUmVxdWVzdBoZLmd1YXJkLnYxLkV4ZWN1dGVSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * ExecuteRequest is an allowed action to execute.
@@ -75,6 +75,13 @@ export type ExecuteRequest = Message<"guard.v1.ExecuteRequest"> & {
    * @generated from field: string execution_token = 10;
    */
   executionToken: string;
+
+  /**
+   * HTTP method the execution token is bound to (GET for read, POST otherwise).
+   *
+   * @generated from field: string method = 11;
+   */
+  method: string;
 };
 
 /**
