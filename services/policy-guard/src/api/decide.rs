@@ -1,0 +1,185 @@
+//! Gathering facts from dependencies and running the pure evaluation.
+
+use guard_proto::guard::v1::{
+    ActionKind, GetAgentPrincipalRequest, GetToolRiskRequest, Grant as PbGrant,
+    GrantMode as PbGrantMode, JudgeRequest, JudgeVerdict, ListGrantsRequest, RiskClass as PbRisk,
+};
+use serde_json::Value;
+use tonic::Status;
+
+use super::convert::{client_err, store_err};
+use super::propose::Call;
+use crate::clients::ClientError;
+use crate::eval::{
+    self, parse_destination, AgentMode, Decision, EvalCtx, Grant, GrantMode, JudgeResult,
+    RiskClass, Stage,
+};
+
+/// Stage name for failures of a dependency lookup.
+const STAGE_DEPENDENCY: &str = "dependency";
+/// Longest argument summary sent to the judge.
+const JUDGE_SUMMARY_MAX: usize = 2000;
+/// Agent status that may act.
+const STATUS_ACTIVE: &str = "active";
+
+/// An evaluated decision plus the risk class it was made under.
+pub(super) struct Evaluated {
+    pub decision: Decision,
+    pub risk: Option<RiskClass>,
+}
+
+enum Early {
+    Done(Decision),
+    Fail(Status),
+}
+
+struct Facts {
+    risk: RiskClass,
+    domains: Vec<String>,
+    grant: Option<Grant>,
+}
+
+fn dep<T>(r: Result<T, ClientError>, reason: &str) -> Result<T, Early> {
+    r.map_err(|e| match e {
+        ClientError::Unavailable(_) => Early::Fail(client_err(&e)),
+        _ => Early::Done(Decision::block(STAGE_DEPENDENCY, reason)),
+    })
+}
+
+fn risk_of(r: PbRisk) -> Option<RiskClass> {
+    match r {
+        PbRisk::Read => Some(RiskClass::Read),
+        PbRisk::WriteReversible => Some(RiskClass::WriteReversible),
+        PbRisk::WriteIrreversible => Some(RiskClass::WriteIrreversible),
+        PbRisk::Spend => Some(RiskClass::Spend),
+        PbRisk::Unspecified => None,
+    }
+}
+
+fn grant_of(g: &PbGrant) -> Grant {
+    let mode = match g.mode() {
+        PbGrantMode::Allow => GrantMode::Allow,
+        PbGrantMode::Approve => GrantMode::Approve,
+        PbGrantMode::Deny | PbGrantMode::Unspecified => GrantMode::Deny,
+    };
+    Grant {
+        mode,
+        limits: serde_json::from_slice(&g.limits_json).unwrap_or(Value::Null),
+    }
+}
+
+fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
+    let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
+    let exact = grants.iter().find(|g| g.tool_id == tool_id);
+    exact
+        .or_else(|| grants.iter().find(|g| g.tool_id.is_empty()))
+        .map(grant_of)
+}
+
+impl Call<'_> {
+    /// Evaluates the proposal, consulting dependencies; `approved` marks a satisfied approval.
+    pub(super) async fn decide(&self, approved: bool) -> Result<Evaluated, Status> {
+        if self.req.kind != ActionKind::ToolCall as i32 {
+            let decision = Decision::block("kind", "kind_not_supported");
+            return Ok(Evaluated {
+                decision,
+                risk: None,
+            });
+        }
+        match self.facts().await {
+            Ok(facts) => self.run(facts, approved).await,
+            Err(Early::Done(decision)) => Ok(Evaluated {
+                decision,
+                risk: None,
+            }),
+            Err(Early::Fail(status)) => Err(status),
+        }
+    }
+
+    async fn facts(&self) -> Result<Facts, Early> {
+        let (user_id, agent_id) = (self.tp.user_id.clone(), self.req.agent_id.clone());
+        let principal = self
+            .d
+            .principals
+            .get_agent_principal(GetAgentPrincipalRequest {
+                user_id: user_id.clone(),
+                agent_id: agent_id.clone(),
+            });
+        if dep(principal.await, "principal_not_found")?.status != STATUS_ACTIVE {
+            return Err(Early::Done(Decision::block("agent", "agent_not_active")));
+        }
+        let grants = self.d.principals.list_grants(ListGrantsRequest {
+            user_id: user_id.clone(),
+            agent_id,
+        });
+        let grants = dep(grants.await, "grants_not_found")?.grants;
+        let info = self.d.tool_risk.get_tool_risk(GetToolRiskRequest {
+            user_id,
+            tool_ref: self.req.tool_ref.clone(),
+        });
+        let info = dep(info.await, "tool_unknown")?;
+        let risk = risk_of(info.risk_class())
+            .ok_or_else(|| Early::Done(Decision::block(STAGE_DEPENDENCY, "risk_class_unknown")))?;
+        Ok(Facts {
+            risk,
+            domains: info.allowed_domains,
+            grant: pick_grant(&grants, &self.req.tool_ref),
+        })
+    }
+
+    async fn run(&self, facts: Facts, approved: bool) -> Result<Evaluated, Status> {
+        let rules = self.d.store.load_rules(&self.tp.user_id).await;
+        let rules = rules.map_err(|e| store_err(&e))?;
+        let host = parse_destination(&self.req.destination, "GET").map(|d| d.host);
+        let ctx = EvalCtx {
+            agent_id: &self.req.agent_id,
+            tool_ref: &self.req.tool_ref,
+            host: host.as_deref(),
+            arguments: &self.args,
+            taint: &self.req.taint,
+            justification: &self.req.justification,
+            mode: if self.tp.mode == "proactive" {
+                AgentMode::Proactive
+            } else {
+                AgentMode::Normal
+            },
+            risk: facts.risk,
+            allowed_domains: &facts.domains,
+            grant: facts.grant.as_ref(),
+            rules: &rules,
+            approved,
+        };
+        let decision = match eval::run_stages(&ctx) {
+            Stage::Done(d) => d,
+            Stage::NeedsJudge(base) => eval::finish(&ctx, base, self.judge().await),
+        };
+        Ok(Evaluated {
+            decision,
+            risk: Some(facts.risk),
+        })
+    }
+
+    async fn judge(&self) -> JudgeResult {
+        let mut summary = format!(
+            "{} -> {}\nargs: {}",
+            self.req.tool_ref, self.req.destination, self.args
+        );
+        summary.truncate(summary.floor_char_boundary(JUDGE_SUMMARY_MAX));
+        let req = JudgeRequest {
+            task_id: self.req.task_id.clone(),
+            agent_id: self.req.agent_id.clone(),
+            user_id: self.tp.user_id.clone(),
+            tool_ref: self.req.tool_ref.clone(),
+            action_summary: summary,
+            destination: self.req.destination.clone(),
+            justification: self.req.justification.clone(),
+            taint: self.req.taint.clone(),
+        };
+        match self.d.judge.judge(req).await {
+            Ok(JudgeVerdict::Allow) => JudgeResult::Allow,
+            Ok(JudgeVerdict::Ask) => JudgeResult::Ask,
+            Ok(JudgeVerdict::Block) => JudgeResult::Block,
+            Ok(JudgeVerdict::Unspecified) | Err(_) => JudgeResult::Unavailable,
+        }
+    }
+}

@@ -1,0 +1,267 @@
+//! Persisting decisions and approvals, minting the token and dispatching.
+
+use exec_token::{body_hash, Claims, AUDIENCE_EGRESS_PROXY, MAX_TOKEN_TTL_SECS};
+use guard_proto::guard::v1::{ActionOutcome, ExecuteRequest, Outcome as PbOutcome};
+use serde_json::json;
+use tonic::Status;
+
+use super::convert::{
+    action_outcome, client_err, from_row, new_ulid, outcome_str, pb_outcome, risk_name, store_err,
+};
+use super::decide::Evaluated;
+use super::propose::Call;
+use crate::eval::{parse_destination, Decision, RiskClass};
+use crate::store::{self, is_unique_violation, NewApproval, NewDecision, NewToken, Tx};
+use crate::token::{self, Minted};
+
+/// Issuer claim of execution tokens.
+const TOKEN_ISSUER: &str = "policy-guard";
+/// Event type of a recorded decision.
+const EVENT_DECISION: &str = "policy.decision";
+/// Event type of a new approval request.
+const EVENT_APPROVAL: &str = "approval.requested";
+
+impl Call<'_> {
+    /// Persists `ev` (and dispatches on ALLOW). `approval_id` is the approval to consume.
+    pub(super) async fn record(
+        &self,
+        ev: &Evaluated,
+        approval_id: Option<&str>,
+    ) -> Result<ActionOutcome, Status> {
+        match ev.decision.outcome {
+            crate::eval::Outcome::Allow => self.commit_allow(ev, approval_id).await,
+            crate::eval::Outcome::Ask => self.record_ask(ev).await,
+            crate::eval::Outcome::Block => self.record_block(&ev.decision).await,
+        }
+    }
+
+    async fn persist_decision(
+        &self,
+        tx: &mut Tx,
+        id: &str,
+        d: &Decision,
+    ) -> Result<(), sqlx::Error> {
+        let (user, agent, task) = (&self.tp.user_id, &self.req.agent_id, &self.req.task_id);
+        let new = NewDecision {
+            id,
+            user_id: user,
+            agent_id: agent,
+            task_id: task,
+            request_id: &self.req.request_id,
+            action_hash: &self.hash,
+            outcome: outcome_str(d.outcome),
+            stage: &d.stage,
+            reason: &d.reason,
+            tool_ref: &self.req.tool_ref,
+        };
+        store::insert_decision(tx, &new).await?;
+        let payload = json!({
+            "decision_id": id, "request_id": self.req.request_id,
+            "outcome": outcome_str(d.outcome), "stage": d.stage, "reason": d.reason,
+            "action_hash": hex::encode(self.hash), "tool_ref": self.req.tool_ref,
+        });
+        let ids = (new_ulid(), user, agent, task);
+        store::insert_event(tx, (&ids.0, ids.1, ids.2, ids.3), EVENT_DECISION, &payload).await
+    }
+
+    pub(super) async fn record_block(&self, d: &Decision) -> Result<ActionOutcome, Status> {
+        let id = new_ulid();
+        let mut tx = self
+            .d
+            .store
+            .begin(&self.tp.user_id)
+            .await
+            .map_err(|e| store_err(&e))?;
+        self.persist_decision(&mut tx, &id, d)
+            .await
+            .map_err(|e| store_err(&e))?;
+        tx.commit().await.map_err(|e| store_err(&e))?;
+        Ok(action_outcome(
+            &id,
+            pb_outcome(d.outcome),
+            (&d.stage, &d.reason),
+            "",
+        ))
+    }
+
+    async fn record_ask(&self, ev: &Evaluated) -> Result<ActionOutcome, Status> {
+        let (id, approval_id) = (new_ulid(), new_ulid());
+        let d = &ev.decision;
+        let mut tx = self
+            .d
+            .store
+            .begin(&self.tp.user_id)
+            .await
+            .map_err(|e| store_err(&e))?;
+        self.persist_ask(&mut tx, &id, &approval_id, ev)
+            .await
+            .map_err(|e| store_err(&e))?;
+        tx.commit().await.map_err(|e| store_err(&e))?;
+        Ok(action_outcome(
+            &id,
+            PbOutcome::Ask,
+            (&d.stage, &d.reason),
+            &approval_id,
+        ))
+    }
+
+    async fn persist_ask(
+        &self,
+        tx: &mut Tx,
+        id: &str,
+        approval_id: &str,
+        ev: &Evaluated,
+    ) -> Result<(), sqlx::Error> {
+        self.persist_decision(tx, id, &ev.decision).await?;
+        let action = json!({
+            "kind": "TOOL_CALL", "tool_ref": self.req.tool_ref,
+            "destination": self.req.destination, "credential_handle": self.req.credential_handle,
+            "arguments": self.args,
+        });
+        let approval = NewApproval {
+            id: approval_id,
+            user_id: &self.tp.user_id,
+            agent_id: &self.req.agent_id,
+            task_id: &self.req.task_id,
+            request_id: &self.req.request_id,
+            action_hash: &self.hash,
+            risk_class: risk_name(ev.risk),
+            action: &action,
+            ttl_secs: self.d.approval_ttl_secs,
+        };
+        store::insert_approval(tx, &approval).await?;
+        let payload = json!({"approval_id": approval_id, "decision_id": id, "request_id": self.req.request_id});
+        let ids = (
+            new_ulid(),
+            &self.tp.user_id,
+            &self.req.agent_id,
+            &self.req.task_id,
+        );
+        store::insert_event(tx, (&ids.0, ids.1, ids.2, ids.3), EVENT_APPROVAL, &payload).await
+    }
+
+    fn claims(&self, jti: &str, now: u64, read: bool) -> Result<Claims, Status> {
+        let method = if read { "GET" } else { "POST" };
+        let dst = parse_destination(&self.req.destination, method)
+            .ok_or_else(|| Status::internal("destination_invalid"))?;
+        Ok(Claims {
+            jti: jti.to_string(),
+            iss: TOKEN_ISSUER.to_string(),
+            aud: AUDIENCE_EGRESS_PROXY.to_string(),
+            sub: self.req.agent_id.clone(),
+            uid: self.tp.user_id.clone(),
+            tid: self.req.task_id.clone(),
+            ah: hex::encode(self.hash),
+            bh: (!read).then(|| body_hash(&self.req.arguments)),
+            dst,
+            cred: self.req.credential_handle.clone(),
+            iat: now,
+            exp: now + MAX_TOKEN_TTL_SECS,
+            n: 1,
+        })
+    }
+
+    fn mint(&self, jti: &str, now: u64, read: bool) -> Result<Minted, Status> {
+        let claims = self.claims(jti, now, read)?;
+        token::mint(&self.d.keyring, &claims, now).map_err(|e| {
+            tracing::error!(error = ?e, "token mint failed");
+            Status::unavailable("signing_unavailable")
+        })
+    }
+
+    async fn commit_allow(
+        &self,
+        ev: &Evaluated,
+        approval_id: Option<&str>,
+    ) -> Result<ActionOutcome, Status> {
+        let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
+        let minted = self.mint(&jti, now, ev.risk == Some(RiskClass::Read))?;
+        let mut tx = self
+            .d
+            .store
+            .begin(&self.tp.user_id)
+            .await
+            .map_err(|e| store_err(&e))?;
+        if let Some(a) = approval_id {
+            if !store::consume_approval(&mut tx, a)
+                .await
+                .map_err(|e| store_err(&e))?
+            {
+                return self.recorded().await;
+            }
+        }
+        match self
+            .persist_allow(&mut tx, (&did, &jti, &minted.kid), now, &ev.decision)
+            .await
+        {
+            Ok(()) => tx.commit().await.map_err(|e| store_err(&e))?,
+            Err(e) if is_unique_violation(&e) => return self.recorded().await,
+            Err(e) => return Err(store_err(&e)),
+        }
+        self.dispatch(&did, &minted, &ev.decision).await
+    }
+
+    async fn persist_allow(
+        &self,
+        tx: &mut Tx,
+        (did, jti, kid): (&str, &str, &str),
+        now: u64,
+        d: &Decision,
+    ) -> Result<(), sqlx::Error> {
+        self.persist_decision(tx, did, d).await?;
+        let exp = i64::try_from(now + MAX_TOKEN_TTL_SECS).unwrap_or(i64::MAX);
+        let row = NewToken {
+            jti,
+            user_id: &self.tp.user_id,
+            agent_id: &self.req.agent_id,
+            action_hash: &self.hash,
+            destination: &self.req.destination,
+            credential_handle: &self.req.credential_handle,
+            exp,
+            kid,
+        };
+        store::insert_token(tx, &row).await
+    }
+
+    /// The decision already recorded for this request (another call won the race).
+    pub(super) async fn recorded(&self) -> Result<ActionOutcome, Status> {
+        let found = self
+            .d
+            .store
+            .latest_decision(&self.tp.user_id, &self.req.request_id)
+            .await;
+        let row = found
+            .map_err(|e| store_err(&e))?
+            .ok_or_else(|| Status::internal("decision_missing"))?;
+        Ok(from_row(&row, ""))
+    }
+
+    async fn dispatch(
+        &self,
+        did: &str,
+        minted: &Minted,
+        d: &Decision,
+    ) -> Result<ActionOutcome, Status> {
+        let exec = ExecuteRequest {
+            decision_id: did.to_string(),
+            request_id: self.req.request_id.clone(),
+            task_id: self.req.task_id.clone(),
+            agent_id: self.req.agent_id.clone(),
+            user_id: self.tp.user_id.clone(),
+            tool_ref: self.req.tool_ref.clone(),
+            arguments: self.req.arguments.clone(),
+            destination: self.req.destination.clone(),
+            credential_handle: self.req.credential_handle.clone(),
+            execution_token: minted.token.clone(),
+        };
+        let result = self
+            .d
+            .executor
+            .execute(exec)
+            .await
+            .map_err(|e| client_err(&e))?;
+        let mut out = action_outcome(did, PbOutcome::Allow, (&d.stage, &d.reason), "");
+        out.result = result;
+        Ok(out)
+    }
+}

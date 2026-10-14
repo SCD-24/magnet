@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use pasetors::keys::{AsymmetricKeyPair, AsymmetricPublicKey, Generate};
+use pasetors::keys::{AsymmetricKeyPair, AsymmetricPublicKey, AsymmetricSecretKey, Generate};
 use pasetors::version4::V4;
 
 /// Length of a raw Ed25519 public key.
@@ -27,6 +27,20 @@ impl SigningKey {
             kid: kid.to_string(),
             ed25519,
         }
+    }
+
+    /// Builds a signing key from a 32-byte Ed25519 seed (deterministic).
+    ///
+    /// Returns `None` if the derived key pair is rejected by the PASETO library.
+    #[must_use]
+    pub fn from_secret_bytes(kid: &str, seed: &[u8; 32]) -> Option<Self> {
+        let pair = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(*seed));
+        let secret = AsymmetricSecretKey::<V4>::from(&pair.sk[..]).ok()?;
+        let public = AsymmetricPublicKey::<V4>::from(&pair.pk[..]).ok()?;
+        Some(Self {
+            kid: kid.to_string(),
+            ed25519: AsymmetricKeyPair { public, secret },
+        })
     }
 
     /// Raw 32-byte public key, for publishing to verifiers.
@@ -82,5 +96,49 @@ impl KeySet {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod seed_tests {
+    use super::*;
+    use crate::claims::{Claims, Destination, AUDIENCE_EGRESS_PROXY};
+    use crate::token::{mint, verify};
+
+    fn claims() -> Claims {
+        Claims {
+            jti: "j".into(),
+            iss: "policy-guard".into(),
+            aud: AUDIENCE_EGRESS_PROXY.into(),
+            sub: "a".into(),
+            uid: "u".into(),
+            tid: "t".into(),
+            ah: "h".into(),
+            bh: None,
+            dst: Destination {
+                scheme: "https".into(),
+                host: "h".into(),
+                port: 443,
+                method: "GET".into(),
+                path_prefix: "/".into(),
+            },
+            cred: String::new(),
+            iat: 1000,
+            exp: 1030,
+            n: 1,
+        }
+    }
+
+    #[test]
+    fn seed_is_deterministic_and_signs() {
+        let a = SigningKey::from_secret_bytes("k", &[7u8; 32]).unwrap();
+        let b = SigningKey::from_secret_bytes("k", &[7u8; 32]).unwrap();
+        let c = SigningKey::from_secret_bytes("k", &[8u8; 32]).unwrap();
+        assert_eq!(a.public_key_bytes(), b.public_key_bytes());
+        assert_ne!(a.public_key_bytes(), c.public_key_bytes());
+        let mut set = KeySet::new();
+        assert!(set.insert("k", &a.public_key_bytes(), 0, u64::MAX));
+        let token = mint(&a, &claims()).unwrap();
+        assert!(verify(&token, &set, 1000).is_ok());
     }
 }
