@@ -1,15 +1,18 @@
 //! Shared fakes and database seeding for the integration tests.
 #![allow(dead_code)]
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use exec_token::SigningKey;
+use guard_proto::guard::v1::tool_risk_result::Result as RiskResult;
 use guard_proto::guard::v1::{
     ActionKind, ActionRequest, AgentPrincipal, ExecuteRequest, GetAgentPrincipalRequest,
-    GetToolRiskRequest, Grant, GrantMode, JudgeRequest, JudgeVerdict, ListGrantsRequest,
-    ListGrantsResponse, RiskClass, ToolRiskInfo,
+    GetToolRiskRequest, GetToolRisksRequest, GetToolRisksResponse, Grant, GrantMode, JudgeRequest,
+    JudgeVerdict, ListGrantsRequest, ListGrantsResponse, LookupError, RiskClass, ToolRiskInfo,
+    ToolRiskResult,
 };
 use policy_guard::api::Deps;
 use policy_guard::clients::{ClientError, Executor, IntentJudge, Principals, ToolRisk};
@@ -27,6 +30,9 @@ pub const DEF_VERSION: i32 = 3;
 pub struct FakePrincipals {
     pub grant_mode: Mutex<GrantMode>,
     pub outage: Mutex<bool>,
+    /// Extra per-tool grants returned besides the `mail` grant.
+    pub extra_grants: Mutex<Vec<(String, GrantMode)>>,
+    pub list_grants_calls: AtomicUsize,
 }
 
 #[async_trait]
@@ -47,30 +53,84 @@ impl Principals for FakePrincipals {
     }
 
     async fn list_grants(&self, _: ListGrantsRequest) -> Result<ListGrantsResponse, ClientError> {
+        self.list_grants_calls.fetch_add(1, Ordering::SeqCst);
         let mode = *self.grant_mode.lock().unwrap();
+        let mut grants = vec![("mail".to_string(), mode)];
+        grants.extend(self.extra_grants.lock().unwrap().iter().cloned());
         Ok(ListGrantsResponse {
-            grants: vec![Grant {
-                tool_id: "mail".into(),
-                mode: mode as i32,
-                limits_json: b"{}".to_vec(),
-            }],
+            grants: grants
+                .into_iter()
+                .map(|(tool_id, mode)| Grant {
+                    tool_id,
+                    mode: mode as i32,
+                    limits_json: b"{}".to_vec(),
+                })
+                .collect(),
         })
     }
 }
 
-/// Fake tool registry.
-pub struct FakeRisk;
+/// Fake tool registry; reports a read tool when `read` is set.
+#[derive(Default)]
+pub struct FakeRisk {
+    pub read: AtomicBool,
+    /// Refs answered with `NOT_FOUND`.
+    pub unknown: Mutex<HashSet<String>>,
+    pub outage: AtomicBool,
+    pub single_calls: AtomicUsize,
+    pub batch_calls: AtomicUsize,
+}
+
+impl FakeRisk {
+    fn risk_info(&self, tool_ref: &str) -> ToolRiskInfo {
+        let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
+        let class = if self.read.load(Ordering::SeqCst) {
+            RiskClass::Read
+        } else {
+            RiskClass::WriteReversible
+        };
+        ToolRiskInfo {
+            tool_id: tool_id.into(),
+            version: "1".into(),
+            action: "send".into(),
+            risk_class: class as i32,
+            allowed_domains: vec!["api.example.com".into()],
+        }
+    }
+}
 
 #[async_trait]
 impl ToolRisk for FakeRisk {
-    async fn get_tool_risk(&self, _: GetToolRiskRequest) -> Result<ToolRiskInfo, ClientError> {
-        Ok(ToolRiskInfo {
-            tool_id: "mail".into(),
-            version: "1".into(),
-            action: "send".into(),
-            risk_class: RiskClass::WriteReversible as i32,
-            allowed_domains: vec!["api.example.com".into()],
-        })
+    async fn get_tool_risk(&self, req: GetToolRiskRequest) -> Result<ToolRiskInfo, ClientError> {
+        self.single_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(self.risk_info(&req.tool_ref))
+    }
+
+    async fn get_tool_risks(
+        &self,
+        req: GetToolRisksRequest,
+    ) -> Result<GetToolRisksResponse, ClientError> {
+        self.batch_calls.fetch_add(1, Ordering::SeqCst);
+        if self.outage.load(Ordering::SeqCst) {
+            return Err(ClientError::Unavailable("registry down".into()));
+        }
+        let unknown = self.unknown.lock().unwrap();
+        let results = req
+            .tool_refs
+            .iter()
+            .map(|r| ToolRiskResult {
+                tool_ref: r.clone(),
+                result: Some(if unknown.contains(r) {
+                    RiskResult::Error(LookupError {
+                        code: tonic::Code::NotFound as i32,
+                        message: "unknown".into(),
+                    })
+                } else {
+                    RiskResult::Info(self.risk_info(r))
+                }),
+            })
+            .collect();
+        Ok(GetToolRisksResponse { results })
     }
 }
 
@@ -78,11 +138,14 @@ impl ToolRisk for FakeRisk {
 #[derive(Default)]
 pub struct FakeExec {
     pub calls: AtomicUsize,
+    /// Last request received.
+    pub last: Mutex<Option<ExecuteRequest>>,
 }
 
 #[async_trait]
 impl Executor for FakeExec {
-    async fn execute(&self, _: ExecuteRequest) -> Result<Vec<u8>, ClientError> {
+    async fn execute(&self, req: ExecuteRequest) -> Result<Vec<u8>, ClientError> {
+        *self.last.lock().unwrap() = Some(req);
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(b"{\"ok\":true}".to_vec())
     }
@@ -108,6 +171,7 @@ impl IntentJudge for FakeJudge {
 pub struct Harness {
     pub deps: Deps,
     pub principals: Arc<FakePrincipals>,
+    pub risk: Arc<FakeRisk>,
     pub exec: Arc<FakeExec>,
     pub judge: Arc<FakeJudge>,
 }
@@ -117,7 +181,10 @@ impl Harness {
         let principals = Arc::new(FakePrincipals {
             grant_mode: Mutex::new(GrantMode::Allow),
             outage: Mutex::new(false),
+            extra_grants: Mutex::new(vec![]),
+            list_grants_calls: AtomicUsize::new(0),
         });
+        let risk = Arc::new(FakeRisk::default());
         let exec = Arc::new(FakeExec::default());
         let judge = Arc::new(FakeJudge::default());
         let key = SigningKey::from_secret_bytes("test", &[5u8; 32]).unwrap();
@@ -129,7 +196,7 @@ impl Harness {
         let deps = Deps {
             store,
             principals: principals.clone(),
-            tool_risk: Arc::new(FakeRisk),
+            tool_risk: risk.clone(),
             executor: exec.clone(),
             judge: judge.clone(),
             keyring: SharedKeyring::new(ring),
@@ -138,6 +205,7 @@ impl Harness {
         Self {
             deps,
             principals,
+            risk,
             exec,
             judge,
         }

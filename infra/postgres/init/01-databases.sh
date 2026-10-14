@@ -27,7 +27,7 @@ CREATE ROLE keycloak LOGIN PASSWORD :'keycloak_pw';
 -- createrole_self_grant (PG16) so it can SET to them for ALTER ... OWNER TO.
 CREATE ROLE magnet LOGIN CREATEROLE PASSWORD :'magnet_pw';
 ALTER ROLE magnet SET createrole_self_grant = 'set, inherit';
--- Per-service dev roles; 0011 grants each the matching NOLOGIN privilege role.
+-- Per-service dev roles; 0012 grants each the matching NOLOGIN privilege role.
 CREATE ROLE magnet_event_ingestion LOGIN PASSWORD :'event_ingestion_pw';
 CREATE ROLE magnet_platform_api LOGIN PASSWORD :'platform_api_pw';
 CREATE ROLE magnet_runtime LOGIN PASSWORD :'runtime_pw';

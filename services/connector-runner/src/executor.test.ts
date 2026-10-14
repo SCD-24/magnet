@@ -89,7 +89,13 @@ function callExecute(port: number, fields: Record<string, unknown>) {
   );
 }
 
-const base = { ...ids, toolRef: 'echo@1:run', arguments: enc('{"a":1}'), executionToken: TOKEN };
+const base = {
+  ...ids,
+  toolRef: 'echo@1:run',
+  arguments: enc('{"a":1}'),
+  executionToken: TOKEN,
+  method: 'POST',
+};
 
 describe('Executor.Execute', () => {
   it('passes parsed arguments to the connector and returns its result', async () => {
@@ -130,6 +136,29 @@ describe('Executor.Execute', () => {
     const res = await client.execute(base);
     expect(res.code).toBe(Code.FailedPrecondition);
     expect(res.message).toBe('no_connector');
+  });
+
+  it('passes method and byte-identical raw arguments', async () => {
+    let seen: ConnectorInput | undefined;
+    const echo: Connector = {
+      execute: (input) => {
+        seen = input;
+        return Promise.resolve({});
+      },
+    };
+    const client = await clientFor(new Map([['echo', echo]]));
+    const raw = enc('{ "b":  2,\n "a":1 }');
+    await client.execute({ ...base, arguments: raw, method: 'GET' });
+    expect(seen?.method).toBe('GET');
+    expect(Array.from(seen?.rawArguments ?? [])).toEqual(Array.from(raw));
+    expect(seen?.arguments).toEqual({ a: 1, b: 2 });
+  });
+
+  it.each(['', 'PUT', 'get'])('rejects invalid method %j', async (method) => {
+    const echo: Connector = { execute: () => Promise.resolve({}) };
+    const client = await clientFor(new Map([['echo', echo]]));
+    const res = await client.execute({ ...base, method });
+    expect(res.code).toBe(Code.InvalidArgument);
   });
 
   it('rejects a missing token with InvalidArgument', async () => {

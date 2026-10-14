@@ -23,6 +23,32 @@ async fn allow_dispatches_once_and_replay_does_not() {
     seed.cleanup().await;
 }
 
+/// Proposes the default request and returns the request the executor received.
+async fn dispatched(read: bool) -> Option<(guard_proto::guard::v1::ExecuteRequest, Vec<u8>)> {
+    let pool = connect().await?;
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    h.risk.read.store(read, std::sync::atomic::Ordering::SeqCst);
+    let req = seed.request();
+    propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    let sent = h.exec.last.lock().unwrap().clone().unwrap();
+    seed.cleanup().await;
+    Some((sent, req.arguments))
+}
+
+#[tokio::test]
+async fn dispatch_carries_bound_method_and_unchanged_arguments() {
+    for (read, method) in [(false, "POST"), (true, "GET")] {
+        let Some((sent, args)) = dispatched(read).await else {
+            return;
+        };
+        assert_eq!(sent.method, method);
+        assert_eq!(sent.arguments, args);
+    }
+}
+
 #[tokio::test]
 async fn same_request_id_different_args_rejected() {
     let Some(pool) = connect().await else { return };

@@ -267,4 +267,25 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       expect((await c.query(resolve, ['iss', 'nobody'])).rows[0]).toEqual({ id: null });
     });
   });
+
+  it('grants registry_service the AgentAdmin tables from 0011_registry_lifecycle', async () => {
+    // has_table_privilege is true if ANY listed privilege is held, so check one at a time.
+    const needed: [string, string[]][] = [
+      ['registry.handle', ['SELECT', 'INSERT', 'UPDATE', 'DELETE']],
+      ['registry.deployment', ['SELECT', 'INSERT']],
+      ['registry.definition_eval', ['SELECT', 'INSERT', 'UPDATE']],
+      ['registry.agent_request', ['SELECT', 'INSERT', 'UPDATE']],
+    ];
+    await inTx(async (c) => {
+      for (const [table, privileges] of needed) {
+        for (const privilege of privileges) {
+          const res = await c.query<{ ok: boolean }>(
+            "SELECT has_table_privilege('registry_service', $1, $2) AS ok",
+            [table, privilege],
+          );
+          expect({ table, privilege, ok: res.rows[0]?.ok }).toEqual({ table, privilege, ok: true });
+        }
+      }
+    });
+  });
 });

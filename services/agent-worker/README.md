@@ -1,6 +1,6 @@
 # agent-worker
 
-`@magnet/agent-worker` is the Agent Instances & Ephemeral Workers component: untrusted TypeScript running as Temporal activity workers that execute each user-defined agent's steps (see the Agent Instances & Ephemeral Workers section of `docs/architecture/overview.md`). Commands: `pnpm --filter @magnet/agent-worker dev | test | lint | typecheck | build | start`.
+`@magnet/agent-worker` is the Agent Instances & Ephemeral Workers component: untrusted TypeScript running as Temporal activity workers that execute each user-defined agent's steps (see the Agent Instances & Ephemeral Workers section of `docs/architecture/overview.md`). Commands: `pnpm --filter @magnet/agent-worker dev | test | lint | typecheck | build | start | propose`.
 
 ## Activity contract
 
@@ -16,4 +16,13 @@ Events are written with source `agent-worker` and trust `untrusted`; the databas
 
 ## Config
 
-`PORT` (4040), `LOG_LEVEL`, `TEMPORAL_ADDRESS` (`localhost:7233`), `TEMPORAL_NAMESPACE` (`default`), `DATABASE_URL` (role `magnet_agent_worker`), `MODEL_GATEWAY_URL`. The last two are required when `NODE_ENV=production`; if unset in dev the service serves `/healthz` only.
+`PORT` (4040), `LOG_LEVEL`, `TEMPORAL_ADDRESS` (`localhost:7233`), `TEMPORAL_NAMESPACE` (`default`), `DATABASE_URL` (role `magnet_agent_worker`), `MODEL_GATEWAY_URL`. The last two are required when `NODE_ENV=production`; if unset in dev the service serves `/healthz` only. `GUARD_URL`, `GUARD_TLS_CERT`, `GUARD_TLS_KEY`, `GUARD_TLS_CA` (Guard endpoint and mTLS file paths, used by the `propose` dev CLI) must be set together or not at all.
+
+## Dev CLI: propose an action
+
+```sh
+pnpm --filter @magnet/agent-worker propose -- --task T --agent A --definition-version V \
+  --tool-ref TOOL --destination DEST --credential HANDLE --args '{"k":"v"}' [--request-id ID]
+```
+
+`--request-id` defaults to a fresh ULID. The CLI prints the outcome, stage, reason, approval id and the executor result (labelled UNTRUSTED). Required env vars: `GUARD_URL`, and `GUARD_TLS_CERT`, `GUARD_TLS_KEY`, `GUARD_TLS_CA` (file paths to the mTLS material).

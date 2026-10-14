@@ -1,0 +1,111 @@
+import { createServer } from 'node:http';
+import type { IncomingHttpHeaders, Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { egressFetch } from '../egress-client.js';
+import type { ConnectorInput } from '../executor.js';
+import { createHttpConnector } from './http.js';
+
+const TOKEN = 'tok-1';
+const DEST = 'http://api.example.test/v1/items?x=1';
+const STATUS_FORBIDDEN = 403;
+const STATUS_OK = 200;
+const CLOSED_PORT = 1;
+
+let server: Server | undefined;
+let seen: { url?: string; method?: string; headers: IncomingHttpHeaders; body: Buffer };
+
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+async function stub(status: number, body: string): Promise<number> {
+  server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      seen = {
+        url: req.url,
+        method: req.method,
+        headers: req.headers,
+        body: Buffer.concat(chunks),
+      };
+      res.statusCode = status;
+      res.end(body);
+    });
+  });
+  await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
+  return (server.address() as AddressInfo).port;
+}
+
+function inputFor(port: number, method: 'GET' | 'POST', raw = ''): ConnectorInput {
+  return {
+    toolRef: 'http@1:call',
+    action: 'call',
+    arguments: {},
+    rawArguments: new TextEncoder().encode(raw),
+    method,
+    destination: DEST,
+    credentialHandle: '',
+    executionToken: TOKEN,
+    egressFetch: (url, init) => egressFetch(`http://127.0.0.1:${port}`, TOKEN, url, init),
+  };
+}
+
+async function rejection(p: Promise<unknown>): Promise<ConnectError> {
+  try {
+    await p;
+  } catch (e) {
+    return ConnectError.from(e);
+  }
+  throw new Error('expected rejection');
+}
+
+describe('http connector', () => {
+  it('POSTs the raw argument bytes to the destination via the proxy', async () => {
+    const port = await stub(STATUS_OK, 'pong');
+    const raw = '{ "b":  2,\n"a":1 }';
+    const out = await createHttpConnector().execute(inputFor(port, 'POST', raw));
+    expect(out).toEqual({ status: STATUS_OK, body: 'pong' });
+    expect(seen.url).toBe(DEST);
+    expect(seen.method).toBe('POST');
+    expect(seen.body.toString()).toBe(raw);
+    expect(seen.headers['content-type']).toBe('application/json');
+    expect(seen.headers['x-execution-token']).toBe(TOKEN);
+  });
+
+  it('GETs without a body', async () => {
+    const port = await stub(STATUS_OK, 'x');
+    await createHttpConnector().execute(inputFor(port, 'GET', '{"ignored":1}'));
+    expect(seen.method).toBe('GET');
+    expect(seen.body.length).toBe(0);
+  });
+
+  it('maps a 403 reason to PermissionDenied', async () => {
+    const port = await stub(STATUS_FORBIDDEN, '{"reason":"host_not_allowed"}');
+    const err = await rejection(createHttpConnector().execute(inputFor(port, 'GET')));
+    expect(err.code).toBe(Code.PermissionDenied);
+    expect(err.rawMessage).toBe('egress_host_not_allowed');
+  });
+
+  it('maps an unparseable 403 to egress_denied', async () => {
+    const port = await stub(STATUS_FORBIDDEN, 'nope');
+    const err = await rejection(createHttpConnector().execute(inputFor(port, 'GET')));
+    expect(err.code).toBe(Code.PermissionDenied);
+    expect(err.rawMessage).toBe('egress_denied');
+  });
+
+  it('passes other statuses through as data', async () => {
+    const port = await stub(500, 'boom');
+    const out = await createHttpConnector().execute(inputFor(port, 'GET'));
+    expect(out).toEqual({ status: 500, body: 'boom' });
+  });
+
+  it('maps a refused proxy connection to Unavailable', async () => {
+    const err = await rejection(createHttpConnector().execute(inputFor(CLOSED_PORT, 'GET')));
+    expect(err.code).toBe(Code.Unavailable);
+    expect(err.rawMessage).toBe('egress_unavailable');
+  });
+});

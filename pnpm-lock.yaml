@@ -186,6 +186,9 @@ importers:
       '@magnet/service-kit':
         specifier: workspace:*
         version: link:../../packages/service-kit
+      ajv:
+        specifier: ^8.17.1
+        version: 8.20.0
       pg:
         specifier: ^8.13.1
         version: 8.23.1
@@ -251,6 +254,9 @@ importers:
 
   services/agent-worker:
     dependencies:
+      '@bufbuild/protobuf':
+        specifier: ^2.2.3
+        version: 2.16.0
       '@connectrpc/connect':
         specifier: ^2.0.0
         version: 2.2.0(@bufbuild/protobuf@2.16.0)
@@ -460,6 +466,9 @@ importers:
       '@connectrpc/connect':
         specifier: ^2.0.0
         version: 2.2.0(@bufbuild/protobuf@2.16.0)
+      '@connectrpc/connect-node':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@magnet/db':
         specifier: workspace:^
         version: link:../../packages/db
@@ -476,9 +485,6 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
     devDependencies:
-      '@connectrpc/connect-node':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1

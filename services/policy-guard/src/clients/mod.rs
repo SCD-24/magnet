@@ -6,8 +6,9 @@ pub use grpc::GrpcClients;
 
 use async_trait::async_trait;
 use guard_proto::guard::v1::{
-    AgentPrincipal, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest, JudgeRequest,
-    JudgeVerdict, KeySet, ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
+    AgentPrincipal, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest,
+    GetToolRisksRequest, GetToolRisksResponse, JudgeRequest, JudgeVerdict, KeySet,
+    ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
 };
 
 /// Failure of an outbound call.
@@ -50,6 +51,11 @@ pub trait Principals: Send + Sync {
 pub trait ToolRisk: Send + Sync {
     /// Returns risk metadata for a tool action.
     async fn get_tool_risk(&self, req: GetToolRiskRequest) -> Result<ToolRiskInfo, ClientError>;
+    /// Returns risk metadata for many tool actions; each ref succeeds or fails independently.
+    async fn get_tool_risks(
+        &self,
+        req: GetToolRisksRequest,
+    ) -> Result<GetToolRisksResponse, ClientError>;
 }
 
 /// Connector runner dispatch.

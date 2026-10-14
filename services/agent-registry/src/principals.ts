@@ -1,8 +1,8 @@
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { GrantMode, Principals } from '@magnet/guard-proto';
-import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { AgentPrincipalSchema, Grant, ListGrantsResponseSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -64,13 +64,13 @@ function toGrant(row: GrantRow): Grant {
 }
 
 type PrincipalRequest = { userId: string; agentId: string };
+type PrincipalInit = MessageInitShape<typeof AgentPrincipalSchema>;
+type GrantsInit = MessageInitShape<typeof ListGrantsResponseSchema>;
 
 /** Principals RPC handler implementations. */
 export interface PrincipalsHandlers {
-  getAgentPrincipal: (
-    req: PrincipalRequest,
-  ) => Promise<MessageInitShape<typeof AgentPrincipalSchema>>;
-  listGrants: (req: PrincipalRequest) => Promise<MessageInitShape<typeof ListGrantsResponseSchema>>;
+  getAgentPrincipal: (req: PrincipalRequest) => Promise<PrincipalInit>;
+  listGrants: (req: PrincipalRequest) => Promise<GrantsInit>;
 }
 
 /**

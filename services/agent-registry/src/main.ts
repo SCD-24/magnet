@@ -5,6 +5,7 @@ import type { ConnectRouter } from '@connectrpc/connect';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { registerAdmin } from './admin.js';
 import { registerAgents } from './agents.js';
 import { registerPrincipals } from './principals.js';
 import { registerUsers } from './users.js';
@@ -39,11 +40,13 @@ function cleanupThenThrow(
   };
 }
 
+/** Mount every agent-registry gRPC service (Principals, UserDirectory, Agents, AgentAdmin). */
 function registryRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
   return (router) => {
     registerPrincipals(router, pool);
     registerUsers(router, pool);
     registerAgents(router, pool);
+    registerAdmin(router, pool);
   };
 }
 

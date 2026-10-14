@@ -62,11 +62,17 @@ GRANT INSERT, SELECT ON history.interaction_turn TO agent_worker_writer;
 GRANT SELECT ON history.interaction_turn TO memory_engine_reader;
 GRANT SELECT ON memory.memory_item TO memory_engine_reader;
 
--- runtime (subscription_cursor grants live in 0012, which creates the table).
+-- runtime (subscription_cursor grants live in 0013, which creates the table).
 GRANT SELECT, INSERT, UPDATE ON runtime.task TO runtime_service;
 
--- registry (EXECUTE on registry functions is granted in 0013).
+-- registry (EXECUTE on registry functions is granted in 0014).
 GRANT SELECT, INSERT, UPDATE ON registry.agent, registry.agent_definition, registry."user"
+  TO registry_service;
+-- AgentAdmin: handles (expired reservations are deleted on claim), deployments, evals
+-- (0011_registry_lifecycle) and agent requests.
+GRANT SELECT, INSERT, UPDATE, DELETE ON registry.handle TO registry_service;
+GRANT SELECT, INSERT ON registry.deployment TO registry_service;
+GRANT SELECT, INSERT, UPDATE ON registry.definition_eval, registry.agent_request
   TO registry_service;
 
 -- Dev service roles inherit the NOLOGIN roles, only where they exist.

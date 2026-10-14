@@ -3,6 +3,7 @@
 // `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
+mod batch;
 mod convert;
 mod decide;
 mod propose;
@@ -13,12 +14,13 @@ use std::sync::Arc;
 
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
-    ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
-    DecideApprovalRequest, DecideApprovalResponse,
+    ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest,
+    ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
 };
 use service_kit::mtls::peer_spiffe_id;
 use tonic::{Request, Response, Status};
 
+pub use batch::handle as propose_actions;
 pub use propose::handle as propose_action;
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk};
@@ -62,18 +64,32 @@ impl Guard {
     }
 }
 
+/// The agent id of the calling SVID.
+fn caller_of<T>(request: &Request<T>) -> Result<String, Status> {
+    let peer = peer_spiffe_id(request)?;
+    let id = peer
+        .agent_id()
+        .map_err(|e| Status::permission_denied(e.to_string()))?;
+    Ok(id.to_string())
+}
+
 #[tonic::async_trait]
 impl PolicyGuard for Guard {
     async fn propose_action(
         &self,
         request: Request<ActionRequest>,
     ) -> Result<Response<ActionOutcome>, Status> {
-        let peer = peer_spiffe_id(&request)?;
-        let caller = peer
-            .agent_id()
-            .map_err(|e| Status::permission_denied(e.to_string()))?
-            .to_string();
+        let caller = caller_of(&request)?;
         let out = propose::handle(&self.deps, &caller, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn propose_actions(
+        &self,
+        request: Request<ActionBatch>,
+    ) -> Result<Response<ActionBatchOutcome>, Status> {
+        let caller = caller_of(&request)?;
+        let out = batch::handle(&self.deps, &caller, request.into_inner()).await?;
         Ok(Response::new(out))
     }
 

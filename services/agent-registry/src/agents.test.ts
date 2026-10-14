@@ -90,19 +90,8 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     );
   });
 
-  afterAll(async () => {
-    for (const [u, ids] of [
-      [userA, agents],
-      [userB, [otherAgent]],
-    ] as const) {
-      await withUserContext(pool, u, async (c) => {
-        await c.query('UPDATE registry."user" SET default_agent_id = NULL WHERE id = $1', [u]);
-        await c.query('DELETE FROM registry.agent_definition WHERE agent_id = ANY($1)', [ids]);
-        await c.query('DELETE FROM registry.agent WHERE id = ANY($1)', [ids]);
-        await c.query('DELETE FROM registry."user" WHERE id = $1', [u]);
-      });
-    }
-  });
+  // No cleanup: 0011_registry_lifecycle makes agent_definition rows undeletable, so the
+  // agents cannot be deleted either. Ids are unique per run, as in the other DB tests.
 
   it('gets, resolves and defaults with definition fields', async () => {
     const got = await client.getAgent({ userId: userA, agentId: agents[1] ?? '' });

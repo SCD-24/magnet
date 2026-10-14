@@ -1,0 +1,71 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { describe, expect, it } from 'vitest';
+import { isRisky, parseSpec, validateSpec } from './validate.js';
+import type { AgentSpec } from './validate.js';
+
+const base: AgentSpec = {
+  name: 'a',
+  instructions: 'do x',
+  model: { provider: 'p', id: 'm1' },
+  tools: [{ tool_id: 't1', version: 1, actions: ['send'] }],
+};
+
+function codeOf(fn: () => unknown): Code | undefined {
+  try {
+    fn();
+    return undefined;
+  } catch (e) {
+    return ConnectError.from(e).code;
+  }
+}
+
+describe('validateSpec', () => {
+  it('accepts a valid spec', () => {
+    expect(validateSpec(base)).toEqual(base);
+  });
+  it('rejects missing fields, wrong types and unknown keys', () => {
+    expect(codeOf(() => validateSpec({ name: 'a' }))).toBe(Code.InvalidArgument);
+    expect(codeOf(() => validateSpec({ ...base, model: 'm' }))).toBe(Code.InvalidArgument);
+    expect(codeOf(() => validateSpec({ ...base, extra: 1 }))).toBe(Code.InvalidArgument);
+  });
+  it('rejects a tool with no actions or version 0', () => {
+    const tools = [{ tool_id: 't1', version: 0, actions: [] }];
+    expect(codeOf(() => validateSpec({ ...base, tools }))).toBe(Code.InvalidArgument);
+  });
+  it('rejects duplicate tool_id', () => {
+    const tools = [base.tools[0], { tool_id: 't1', version: 2, actions: ['x'] }];
+    expect(codeOf(() => validateSpec({ ...base, tools }))).toBe(Code.InvalidArgument);
+  });
+  it('rejects a name over 80 chars', () => {
+    expect(codeOf(() => validateSpec({ ...base, name: 'n'.repeat(81) }))).toBe(
+      Code.InvalidArgument,
+    );
+  });
+  it('rejects malformed JSON bytes', () => {
+    expect(codeOf(() => parseSpec(new TextEncoder().encode('{nope')))).toBe(Code.InvalidArgument);
+  });
+});
+
+describe('isRisky', () => {
+  const tool = (version: number, actions: string[]) => [{ tool_id: 't1', version, actions }];
+  it('first version is not risky', () => {
+    expect(isRisky(undefined, base)).toBe(false);
+  });
+  it('instruction, description or name only change is not risky', () => {
+    expect(isRisky(base, { ...base, instructions: 'other', description: 'd', name: 'b' })).toBe(
+      false,
+    );
+  });
+  it('tool change is risky', () => {
+    expect(isRisky(base, { ...base, tools: [] })).toBe(true);
+  });
+  it('tool version change is risky', () => {
+    expect(isRisky(base, { ...base, tools: tool(2, ['send']) })).toBe(true);
+  });
+  it('action change is risky', () => {
+    expect(isRisky(base, { ...base, tools: tool(1, ['send', 'delete']) })).toBe(true);
+  });
+  it('model change is risky', () => {
+    expect(isRisky(base, { ...base, model: { provider: 'p', id: 'm2' } })).toBe(true);
+  });
+});
