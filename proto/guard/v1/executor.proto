@@ -24,6 +24,8 @@ message ExecuteRequest {
   string credential_handle = 9;
   // Signed execution token presented to the egress proxy; never logged.
   string execution_token = 10;
+  // HTTP method the execution token is bound to (GET for read, POST otherwise).
+  string method = 11;
 }
 
 // ExecuteResponse is the executor's answer.

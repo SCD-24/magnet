@@ -70,9 +70,10 @@ impl Principals for FakePrincipals {
     }
 }
 
-/// Fake tool registry.
+/// Fake tool registry; reports a read tool when `read` is set.
 #[derive(Default)]
 pub struct FakeRisk {
+    pub read: AtomicBool,
     /// Refs answered with `NOT_FOUND`.
     pub unknown: Mutex<HashSet<String>>,
     pub outage: AtomicBool,
@@ -80,14 +81,21 @@ pub struct FakeRisk {
     pub batch_calls: AtomicUsize,
 }
 
-fn risk_info(tool_ref: &str) -> ToolRiskInfo {
-    let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
-    ToolRiskInfo {
-        tool_id: tool_id.into(),
-        version: "1".into(),
-        action: "send".into(),
-        risk_class: RiskClass::WriteReversible as i32,
-        allowed_domains: vec!["api.example.com".into()],
+impl FakeRisk {
+    fn risk_info(&self, tool_ref: &str) -> ToolRiskInfo {
+        let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
+        let class = if self.read.load(Ordering::SeqCst) {
+            RiskClass::Read
+        } else {
+            RiskClass::WriteReversible
+        };
+        ToolRiskInfo {
+            tool_id: tool_id.into(),
+            version: "1".into(),
+            action: "send".into(),
+            risk_class: class as i32,
+            allowed_domains: vec!["api.example.com".into()],
+        }
     }
 }
 
@@ -95,7 +103,7 @@ fn risk_info(tool_ref: &str) -> ToolRiskInfo {
 impl ToolRisk for FakeRisk {
     async fn get_tool_risk(&self, req: GetToolRiskRequest) -> Result<ToolRiskInfo, ClientError> {
         self.single_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(risk_info(&req.tool_ref))
+        Ok(self.risk_info(&req.tool_ref))
     }
 
     async fn get_tool_risks(
@@ -118,7 +126,7 @@ impl ToolRisk for FakeRisk {
                         message: "unknown".into(),
                     })
                 } else {
-                    RiskResult::Info(risk_info(r))
+                    RiskResult::Info(self.risk_info(r))
                 }),
             })
             .collect();
@@ -130,11 +138,14 @@ impl ToolRisk for FakeRisk {
 #[derive(Default)]
 pub struct FakeExec {
     pub calls: AtomicUsize,
+    /// Last request received.
+    pub last: Mutex<Option<ExecuteRequest>>,
 }
 
 #[async_trait]
 impl Executor for FakeExec {
-    async fn execute(&self, _: ExecuteRequest) -> Result<Vec<u8>, ClientError> {
+    async fn execute(&self, req: ExecuteRequest) -> Result<Vec<u8>, ClientError> {
+        *self.last.lock().unwrap() = Some(req);
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(b"{\"ok\":true}".to_vec())
     }

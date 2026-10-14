@@ -155,8 +155,8 @@ impl Call<'_> {
         store::insert_event(tx, (&ids.0, ids.1, ids.2, ids.3), EVENT_APPROVAL, &payload).await
     }
 
-    fn claims(&self, jti: &str, now: u64, read: bool) -> Result<Claims, Status> {
-        let method = if read { "GET" } else { "POST" };
+    fn claims(&self, jti: &str, now: u64, method: &str) -> Result<Claims, Status> {
+        let read = method == "GET";
         let dst = parse_destination(&self.req.destination, method)
             .ok_or_else(|| Status::internal("destination_invalid"))?;
         Ok(Claims {
@@ -176,8 +176,8 @@ impl Call<'_> {
         })
     }
 
-    fn mint(&self, jti: &str, now: u64, read: bool) -> Result<Minted, Status> {
-        let claims = self.claims(jti, now, read)?;
+    fn mint(&self, jti: &str, now: u64, method: &str) -> Result<Minted, Status> {
+        let claims = self.claims(jti, now, method)?;
         token::mint(&self.d.keyring.current(), &claims, now).map_err(|e| {
             tracing::error!(error = ?e, "token mint failed");
             Status::unavailable("signing_unavailable")
@@ -190,7 +190,12 @@ impl Call<'_> {
         approval_id: Option<&str>,
     ) -> Result<ActionOutcome, Status> {
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
-        let minted = self.mint(&jti, now, ev.risk == Some(RiskClass::Read))?;
+        let method = if ev.risk == Some(RiskClass::Read) {
+            "GET"
+        } else {
+            "POST"
+        };
+        let minted = self.mint(&jti, now, method)?;
         let mut tx = self
             .d
             .store
@@ -219,7 +224,7 @@ impl Call<'_> {
             }
             Err(e) => return Err(store_err(&e)),
         }
-        self.dispatch(&did, &minted, &ev.decision).await
+        self.dispatch(&did, (&minted, method), &ev.decision).await
     }
 
     async fn persist_allow(
@@ -264,7 +269,7 @@ impl Call<'_> {
     async fn dispatch(
         &self,
         did: &str,
-        minted: &Minted,
+        (minted, method): (&Minted, &str),
         d: &Decision,
     ) -> Result<ActionOutcome, Status> {
         let exec = ExecuteRequest {
@@ -278,6 +283,7 @@ impl Call<'_> {
             destination: self.req.destination.clone(),
             credential_handle: self.req.credential_handle.clone(),
             execution_token: minted.token.clone(),
+            method: method.to_string(),
         };
         let result = self
             .d
