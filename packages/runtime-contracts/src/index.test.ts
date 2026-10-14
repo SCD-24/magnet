@@ -25,9 +25,9 @@ describe('messageReceivedSchema', () => {
 
   it('rejects empty, oversize and bad ids', () => {
     expect(messageReceivedSchema.safeParse({ threadId: ULID, text: '   ' }).success).toBe(false);
-    expect(messageReceivedSchema.safeParse({ threadId: ULID, text: 'a'.repeat(8001) }).success).toBe(
-      false,
-    );
+    expect(
+      messageReceivedSchema.safeParse({ threadId: ULID, text: 'a'.repeat(8001) }).success,
+    ).toBe(false);
     expect(messageReceivedSchema.safeParse({ threadId: 'nope', text: 'x' }).success).toBe(false);
     expect(
       messageReceivedSchema.safeParse({ threadId: ULID, text: 'x', targetAgentId: 'bad' }).success,

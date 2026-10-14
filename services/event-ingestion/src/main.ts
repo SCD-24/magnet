@@ -1,19 +1,88 @@
 import { pathToFileURL } from 'node:url';
-import { createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
-import type { HealthServer } from '@magnet/service-kit';
+import type { RequestListener } from 'node:http';
+import type { Logger } from '@magnet/service-kit';
+import { createPool } from '@magnet/db';
+import { UserDirectory } from '@magnet/guard-proto';
+import {
+  createBearerVerifier,
+  createGrpcClient,
+  createLogger,
+  loadConfig,
+  sendJson,
+  startHttpServer,
+} from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { createMessagesHandler } from './messages.js';
 
 const SERVICE_NAME = 'event-ingestion';
+const HTTP_NOT_FOUND = 404;
+
+/** Handle to the running server. */
+export interface Running {
+  port: number;
+  close(): Promise<void>;
+}
+
+const notFound: RequestListener = (_req, res) => {
+  sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
+};
+
+type RequiredKeys =
+  'DATABASE_URL' | 'OIDC_ISSUER' | 'OIDC_AUDIENCE' | 'REGISTRY_URL' | 'WEB_ORIGIN';
+type FullConfig = Config & Required<Pick<Config, RequiredKeys>>;
+
+function isFull(config: Config): config is FullConfig {
+  return [
+    config.DATABASE_URL,
+    config.OIDC_ISSUER,
+    config.OIDC_AUDIENCE,
+    config.REGISTRY_URL,
+    config.WEB_ORIGIN,
+  ].every((v) => v !== undefined);
+}
+
+function buildHandler(config: FullConfig, logger: Logger, pool: ReturnType<typeof createPool>) {
+  return createMessagesHandler({
+    verifier: createBearerVerifier({ issuer: config.OIDC_ISSUER, audience: config.OIDC_AUDIENCE }),
+    users: createGrpcClient(UserDirectory, { baseUrl: config.REGISTRY_URL }),
+    pool,
+    webOrigin: config.WEB_ORIGIN,
+    logger,
+  });
+}
+
+async function startFull(config: FullConfig, logger: Logger): Promise<Running> {
+  const pool = createPool(config.DATABASE_URL);
+  const handler = buildHandler(config, logger, pool);
+  const http = await startHttpServer({
+    service: SERVICE_NAME,
+    port: config.PORT,
+    logger,
+    handler,
+  }).catch(async (err: unknown) => {
+    await pool.end();
+    throw err;
+  });
+  return {
+    port: http.port,
+    close: async () => {
+      await http.close();
+      await pool.end();
+    },
+  };
+}
 
 /**
- * Start event-ingestion.
+ * Start event-ingestion: /healthz plus POST /v1/messages when fully configured.
  * @param config - parsed service configuration.
- * @returns the running health server handle.
+ * @returns the running server handle.
  */
-export function start(config: Config): Promise<HealthServer> {
+export async function start(config: Config): Promise<Running> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  return startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  if (isFull(config)) return startFull(config, logger);
+  logger.warn('database/OIDC/registry not configured; POST /v1/messages disabled');
+  return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler: notFound });
 }
 
 const entry = process.argv[1];

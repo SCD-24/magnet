@@ -77,6 +77,7 @@ export interface TaskWorkflowInput {
   threadId: string;
   sourceEventId: string;
   mode: string;
+  userText: string;
 }
 
 /** Conversation context returned by buildContext. */
@@ -87,12 +88,17 @@ export interface RunContext {
 
 /** Activities implemented by agent-runtime. */
 export interface RuntimeActivities {
-  setTaskStatus(input: { taskId: string; status: string; error?: string }): Promise<void>;
+  setTaskStatus(input: {
+    userId: string;
+    taskId: string;
+    status: string;
+    error?: string;
+  }): Promise<void>;
   buildContext(input: {
     userId: string;
     agentId: string;
     threadId: string;
-  }): Promise<RunContext>;
+  }): Promise<{ context: RunContext; instructions: string; modelClass: string }>;
   appendTaskEvent(input: {
     taskId: string;
     userId: string;

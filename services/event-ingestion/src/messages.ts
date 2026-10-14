@@ -1,0 +1,149 @@
+import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { withUserContext } from '@magnet/db';
+import { EVENT_TYPES, messageReceivedSchema } from '@magnet/runtime-contracts';
+import {
+  AuthError,
+  BodyTooLargeError,
+  applyCors,
+  readJsonBody,
+  sendJson,
+} from '@magnet/service-kit';
+import type { BearerVerifier, Logger } from '@magnet/service-kit';
+import type pg from 'pg';
+import { ulid } from 'ulid';
+
+/** Maximum accepted request body size in bytes. */
+export const MAX_BODY_BYTES = 65_536; // 64 KiB
+/** Maximum number of mentions recorded per message. */
+export const MAX_MENTIONS = 10;
+
+const HTTP_ACCEPTED = 202;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const BEARER_PATTERN = /^Bearer\s+\S+/i;
+const MENTION_PATTERN = /@([a-z0-9-]+)/g;
+const bodySchema = messageReceivedSchema.omit({ mentions: true });
+
+const INSERT_SQL = `INSERT INTO event_log.event
+  (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+  VALUES ($1, NULL, NULL, $2, $3::jsonb, now(), $4, 'web-app', 'user')`;
+
+/** Dependencies of the messages handler. */
+export interface MessagesDeps {
+  verifier: BearerVerifier;
+  users: { resolveUser(req: { issuer: string; subject: string }): Promise<{ userId: string }> };
+  pool: pg.Pool;
+  webOrigin: string;
+  logger: Logger;
+}
+
+/**
+ * Extract unique @mentions from text.
+ * @param text - trimmed message text.
+ * @returns up to MAX_MENTIONS distinct mention names.
+ */
+export function extractMentions(text: string): string[] {
+  const found = [...text.matchAll(MENTION_PATTERN)].map((m) => m[1] as string);
+  return [...new Set(found)].slice(0, MAX_MENTIONS);
+}
+
+async function resolveUserId(deps: MessagesDeps, req: IncomingMessage): Promise<string | null> {
+  const identity = await deps.verifier.verify(req.headers.authorization);
+  try {
+    const { userId } = await deps.users.resolveUser({
+      issuer: identity.issuer,
+      subject: identity.subject,
+    });
+    return userId;
+  } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.NotFound) return null;
+    throw err;
+  }
+}
+
+async function parseBody(req: IncomingMessage, res: ServerResponse) {
+  let raw: unknown;
+  try {
+    raw = await readJsonBody(req, MAX_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      sendJson(res, HTTP_PAYLOAD_TOO_LARGE, { error: 'payload_too_large' });
+    } else if (err instanceof SyntaxError) {
+      sendJson(res, HTTP_BAD_REQUEST, { error: 'invalid_json' });
+    } else {
+      throw err;
+    }
+    return undefined;
+  }
+  const parsed = bodySchema.safeParse(raw);
+  if (!parsed.success) {
+    const fields = parsed.error.flatten().fieldErrors;
+    sendJson(res, HTTP_BAD_REQUEST, { error: 'invalid_body', fields });
+    return undefined;
+  }
+  return parsed.data;
+}
+
+async function insertEvent(
+  pool: pg.Pool,
+  userId: string,
+  body: NonNullable<Awaited<ReturnType<typeof parseBody>>>,
+): Promise<string> {
+  const eventId = ulid();
+  const payload = { ...body, text: body.text.trim(), mentions: extractMentions(body.text.trim()) };
+  await withUserContext(pool, userId, async (client) => {
+    await client.query(INSERT_SQL, [
+      eventId,
+      EVENT_TYPES.messageReceived,
+      JSON.stringify(payload),
+      userId,
+    ]);
+  });
+  return eventId;
+}
+
+async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: ServerResponse) {
+  if (!BEARER_PATTERN.test(req.headers.authorization ?? '')) {
+    sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
+    return undefined;
+  }
+  try {
+    const userId = await resolveUserId(deps, req);
+    if (userId === null) sendJson(res, HTTP_FORBIDDEN, { error: 'user_not_provisioned' });
+    return userId ?? undefined;
+  } catch (err) {
+    if (!(err instanceof AuthError)) throw err;
+    sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
+    return undefined;
+  }
+}
+
+/**
+ * Create the request listener serving POST /v1/messages.
+ * @param deps - verifier, user directory client, pool, allowed web origin and logger.
+ * @returns a RequestListener.
+ */
+export function createMessagesHandler(deps: MessagesDeps): RequestListener {
+  return async (req, res) => {
+    if (applyCors(req, res, deps.webOrigin)) return;
+    const path = (req.url ?? '').split('?')[0];
+    if (req.method !== 'POST' || path !== '/v1/messages') {
+      sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
+      return;
+    }
+    const userId = await authenticate(deps, req, res);
+    if (userId === undefined) return;
+    const body = await parseBody(req, res);
+    if (body === undefined) return;
+    const eventId = await insertEvent(deps.pool, userId, body);
+    deps.logger.info(
+      { event: 'message.accepted', eventId, userId, threadId: body.threadId },
+      'message accepted',
+    );
+    sendJson(res, HTTP_ACCEPTED, { eventId });
+  };
+}

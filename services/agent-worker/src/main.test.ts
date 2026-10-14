@@ -3,7 +3,12 @@ import { start } from './main.js';
 
 describe('agent-worker', () => {
   it('serves /healthz and 404s unknown paths', async () => {
-    const handle = await start({ PORT: 0, LOG_LEVEL: 'silent' });
+    const handle = await start({
+      PORT: 0,
+      LOG_LEVEL: 'silent',
+      TEMPORAL_ADDRESS: 'localhost:7233',
+      TEMPORAL_NAMESPACE: 'default',
+    });
     try {
       const ok = await fetch(`http://127.0.0.1:${handle.port}/healthz`);
       expect(ok.status).toBe(200);

@@ -1,24 +1,121 @@
 import { pathToFileURL } from 'node:url';
-import { createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
+import { NativeConnection, Worker } from '@temporalio/worker';
+import { createPool } from '@magnet/db';
+import { ModelGateway } from '@magnet/guard-proto';
+import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
+import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
+import type pg from 'pg';
+import { createActivities } from './activities/index.js';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 
 const SERVICE_NAME = 'agent-worker';
 
+/** Handle of the running service. */
+export interface Running {
+  health: HealthServer;
+  stop(): Promise<void>;
+}
+
+/** Called when the worker dies after startup. */
+export type FatalHandler = (err: unknown) => void;
+
+async function createWorker(
+  config: Config,
+  pool: pg.Pool,
+  gateway: string,
+  connection: NativeConnection,
+): Promise<Worker> {
+  return Worker.create({
+    connection,
+    namespace: config.TEMPORAL_NAMESPACE,
+    taskQueue: AGENT_WORKER_QUEUE,
+    activities: createActivities({
+      model: createGrpcClient(ModelGateway, { baseUrl: gateway }),
+      pool,
+    }),
+  });
+}
+
+async function startWorker(
+  config: Config,
+  url: string,
+  gateway: string,
+  onFatal: FatalHandler,
+): Promise<() => Promise<void>> {
+  const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
+  const pool = createPool(url);
+  let connection: NativeConnection | undefined;
+  let worker: Worker;
+  try {
+    connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
+    worker = await createWorker(config, pool, gateway, connection);
+  } catch (err) {
+    await connection?.close().catch(() => undefined);
+    await pool.end().catch(() => undefined);
+    throw err;
+  }
+  return runWorker(worker, pool, connection, logger, onFatal);
+}
+
+function runWorker(
+  worker: Worker,
+  pool: pg.Pool,
+  conn: NativeConnection,
+  logger: ReturnType<typeof createLogger>,
+  onFatal: FatalHandler,
+): () => Promise<void> {
+  const done = worker.run().catch((err: unknown) => {
+    logger.error({ err }, 'worker run failed');
+    onFatal(err);
+  });
+  return async () => {
+    worker.shutdown();
+    await done;
+    await pool.end();
+    await conn.close();
+  };
+}
+
 /**
- * Start agent-worker.
+ * Start agent-worker: the health server and, when configured, the Temporal worker.
  * @param config - parsed service configuration.
+ * @param onFatal - invoked if the worker run fails after startup.
  * @returns the running health server handle.
  */
-export function start(config: Config): Promise<HealthServer> {
+export async function start(
+  config: Config,
+  onFatal: FatalHandler = () => undefined,
+): Promise<HealthServer> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  return startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  if (config.DATABASE_URL === undefined || config.MODEL_GATEWAY_URL === undefined) {
+    logger.warn('DATABASE_URL or MODEL_GATEWAY_URL unset; serving health only');
+    return health;
+  }
+  let stopWorker: () => Promise<void>;
+  try {
+    stopWorker = await startWorker(config, config.DATABASE_URL, config.MODEL_GATEWAY_URL, onFatal);
+  } catch (err) {
+    await health.close();
+    throw err;
+  }
+  return {
+    ...health,
+    close: async () => {
+      await stopWorker();
+      await health.close();
+    },
+  };
 }
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadConfig(configSchema));
+  const config = loadConfig(configSchema);
+  const server = await start(config, () => {
+    process.exit(1);
+  });
   const shutdown = (): void => {
     void server.close().then(() => process.exit(0));
   };
