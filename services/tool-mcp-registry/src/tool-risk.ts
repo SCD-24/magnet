@@ -22,20 +22,20 @@ export interface ToolRiskLogger {
 }
 
 const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-const MAX_VERSION_DIGITS = 9;
-const NAME_PATTERN = '[A-Za-z0-9_.-]+';
+const MAX_VERSION_DIGITS = 10;
+const MAX_INT4 = 2147483647;
 const REF_RE = new RegExp(
-  `^(?<toolId>${NAME_PATTERN})@(?<version>[1-9][0-9]{0,${MAX_VERSION_DIGITS - 1}}):(?<action>${NAME_PATTERN})$`,
+  `^(?<toolId>[^@\\s]+)@(?<version>[1-9][0-9]{0,${MAX_VERSION_DIGITS - 1}}):(?<action>[^\\s:]+)$`,
 );
 
 const requestSchema = z.object({ userId: z.string().regex(ULID_RE), toolRef: z.string() });
 
-const RISK_BY_NAME: Record<string, RiskClass> = {
-  read: RiskClass.READ,
-  'write-reversible': RiskClass.WRITE_REVERSIBLE,
-  'write-irreversible': RiskClass.WRITE_IRREVERSIBLE,
-  spend: RiskClass.SPEND,
-};
+const RISK_BY_NAME: ReadonlyMap<string, RiskClass> = new Map([
+  ['read', RiskClass.READ],
+  ['write-reversible', RiskClass.WRITE_REVERSIBLE],
+  ['write-irreversible', RiskClass.WRITE_IRREVERSIBLE],
+  ['spend', RiskClass.SPEND],
+]);
 
 /** A parsed tool reference. */
 export interface ParsedToolRef {
@@ -45,13 +45,16 @@ export interface ParsedToolRef {
 }
 
 /**
- * Parse '<tool_id>@<version>:<action>' strictly.
+ * Parse '<tool_id>@<version>:<action>' strictly: tool_id has no '@' or whitespace,
+ * version is a decimal int4 (1..2147483647), action has no whitespace or ':'.
  * @param ref - raw tool_ref.
  * @throws ConnectError InvalidArgument when malformed.
  */
 export function parseToolRef(ref: string): ParsedToolRef {
   const g = REF_RE.exec(ref)?.groups;
-  if (g === undefined) throw new ConnectError('malformed tool_ref', Code.InvalidArgument);
+  if (g === undefined || Number(g.version) > MAX_INT4) {
+    throw new ConnectError('malformed tool_ref', Code.InvalidArgument);
+  }
   return { toolId: g.toolId as string, version: g.version as string, action: g.action as string };
 }
 
@@ -82,9 +85,12 @@ function allowedDomains(schema: unknown): string[] {
 
 function riskOf(row: VersionRow, action: string): RiskClass {
   const classes = z.record(z.string()).safeParse(row.risk_classes);
-  const name = classes.success ? classes.data[action] : undefined;
-  const risk = name === undefined ? undefined : RISK_BY_NAME[name];
-  if (risk === undefined) throw new ConnectError('unknown action', Code.NotFound);
+  const own = classes.success && Object.hasOwn(classes.data, action);
+  const name = own ? classes.data[action] : undefined;
+  if (name === undefined) throw new ConnectError('unknown action', Code.NotFound);
+  const risk = RISK_BY_NAME.get(name);
+  // A registered action whose class string is not a known risk class is corrupt data.
+  if (risk === undefined) throw new ConnectError('invalid_risk_class', Code.FailedPrecondition);
   return risk;
 }
 

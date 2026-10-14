@@ -60,3 +60,9 @@ ALTER FUNCTION policy.task_principal(public.ulid) OWNER TO runtime_owner;
 REVOKE CREATE ON SCHEMA policy FROM runtime_owner;
 REVOKE EXECUTE ON FUNCTION policy.task_principal(public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION policy.task_principal(public.ulid) TO policy_owner;
+
+-- Agent Registry (role registry_owner) serves ListGrants from policy."grant"
+-- (owned by policy_owner, FORCE RLS, tenant_isolation). It needs schema USAGE
+-- and SELECT; rows stay filtered to the caller's app.user_id by RLS.
+GRANT USAGE ON SCHEMA policy TO registry_owner;
+GRANT SELECT ON policy."grant" TO registry_owner;

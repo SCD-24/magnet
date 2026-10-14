@@ -32,6 +32,16 @@ describe('parseToolRef (no DB)', () => {
     },
   );
 
+  it('parses tool ids with / . - and int4 versions only', () => {
+    expect(parseToolRef('mcp/github@1000000000:read')).toEqual({
+      toolId: 'mcp/github',
+      version: '1000000000',
+      action: 'read',
+    });
+    expect(() => parseToolRef('x@2147483648:read')).toThrow(ConnectError);
+    expect(parseToolRef('x@2147483647:read').version).toBe('2147483647');
+  });
+
   it('maps malformed refs and bad user ids to InvalidArgument without touching the DB', async () => {
     const handler = createGetToolRisk(undefined as unknown as pg.Pool, logger);
     expect(await codeOf(handler({ userId: ulid(), toolRef: 'bad' }))).toBe(Code.InvalidArgument);
@@ -49,6 +59,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   const run = randomBytes(4).toString('hex');
   const globalTool = `t-global-${run}`;
   const ownTool = `t-own-${run}`;
+  const badTool = `t-bad-${run}`;
   const classes = { fetch: 'read', send: 'spend' };
   const schema = { allowed_domains: ['example.com'] };
 
@@ -57,6 +68,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     user: string | null,
     version: number,
     redteam: string,
+    riskClasses: Record<string, string> = classes,
   ): Promise<void> {
     await withUserContext(pool, owner, async (c) => {
       await c.query(
@@ -65,7 +77,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       );
       await c.query(
         'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-        [id, version, user, schema, classes, 'passed', redteam],
+        [id, version, user, schema, riskClasses, 'passed', redteam],
       );
     });
   }
@@ -74,14 +86,25 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     await seed(globalTool, null, 1, 'passed');
     await seed(globalTool, null, 2, 'failed');
     await seed(ownTool, owner, 1, 'passed');
+    await seed(badTool, null, 1, 'passed', { fetch: 'constructor', send: '__proto__', x: 'nope' });
+  });
+
+  it('rejects inherited or unknown risk class strings without crashing', async () => {
+    for (const action of ['fetch', 'send', 'x']) {
+      const p = handler({ userId: owner, toolRef: `${badTool}@1:${action}` });
+      expect(await codeOf(p)).toBe(Code.FailedPrecondition);
+    }
+    expect(await codeOf(handler({ userId: owner, toolRef: `${badTool}@1:constructor` }))).toBe(
+      Code.NotFound,
+    );
   });
 
   afterAll(async () => {
     await withUserContext(pool, owner, async (c) => {
       await c.query('DELETE FROM tools.tool_version WHERE tool_id = ANY($1)', [
-        [globalTool, ownTool],
+        [globalTool, ownTool, badTool],
       ]);
-      await c.query('DELETE FROM tools.tool WHERE id = ANY($1)', [[globalTool, ownTool]]);
+      await c.query('DELETE FROM tools.tool WHERE id = ANY($1)', [[globalTool, ownTool, badTool]]);
     });
     await pool.end();
   });

@@ -75,6 +75,31 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
     }
   });
 
+  it('registry_owner can read only its own user grants', async () => {
+    await migrate(url);
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    const ins = `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id) VALUES ($1, 't', 'allow', $2)`;
+    try {
+      await c.query('BEGIN');
+      await c.query('SET LOCAL ROLE policy_owner');
+      await c.query("SELECT set_config('app.user_id', $1, true)", [U]);
+      await c.query(ins, [T, U]);
+      await c.query("SELECT set_config('app.user_id', $1, true)", [OTHER]);
+      await c.query(ins, [R, OTHER]);
+      await c.query('RESET ROLE');
+      await c.query("SELECT set_config('app.user_id', $1, true)", [U]);
+      await c.query('SET LOCAL ROLE registry_owner');
+      const res = await c.query('SELECT agent_id FROM policy."grant"');
+      const agents = res.rows.map((r: { agent_id: string }) => r.agent_id);
+      expect(agents).toContain(T);
+      expect(agents).not.toContain(R);
+    } finally {
+      await c.query('ROLLBACK');
+      await c.end();
+    }
+  });
+
   it('withUserContext sets app.user_id and rolls back on throw', async () => {
     const pool = new pg.Pool({ connectionString: url });
     try {

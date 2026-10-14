@@ -110,6 +110,21 @@ describe('Executor.Execute', () => {
     expect(lines.join('')).not.toContain(TOKEN);
   });
 
+  it('never logs the token when it is smuggled into the action', async () => {
+    lines.length = 0;
+    const echo: Connector = { execute: () => Promise.resolve({}) };
+    const client = await clientFor(new Map([['echo', echo]]));
+    const res = await client.execute({ ...base, toolRef: `echo@1:${TOKEN}` });
+    expect(res.code).toBe(0);
+    expect(lines.join('')).not.toContain(TOKEN);
+  });
+
+  it('rejects ULIDs whose first char exceeds 7', async () => {
+    const client = await clientFor(new Map());
+    const res = await client.execute({ ...base, decisionId: 'Z'.repeat(26) });
+    expect(res.code).toBe(Code.InvalidArgument);
+  });
+
   it('rejects unknown tools with FailedPrecondition', async () => {
     const client = await clientFor(new Map());
     const res = await client.execute(base);
@@ -136,13 +151,18 @@ describe('egressFetch', () => {
     await new Promise<void>((r) => http?.listen(0, '127.0.0.1', r));
     const port = (http.address() as AddressInfo).port;
     const res = await egressFetch(`http://127.0.0.1:${port}`, TOKEN, 'http://example.test/x?y=1', {
-      headers: { AUTHORIZATION: 'Bearer leak', 'X-Other': 'v' },
+      headers: {
+        AUTHORIZATION: 'Bearer leak',
+        'Proxy-AuthoriZation': 'Basic leak',
+        'X-Other': 'v',
+      },
     });
     expect(res.status).toBe(200);
     expect(res.body.toString()).toBe('hi');
     expect(url).toBe('http://example.test/x?y=1');
     expect(headers['x-execution-token']).toBe(TOKEN);
     expect(headers.authorization).toBeUndefined();
+    expect(headers['proxy-authorization']).toBeUndefined();
     expect(headers.host).toBe('example.test');
     expect(headers['x-other']).toBe('v');
   });

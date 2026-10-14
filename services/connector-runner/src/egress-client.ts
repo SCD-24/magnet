@@ -17,13 +17,17 @@ export interface EgressResponse {
   body: Buffer;
 }
 
+const STRIPPED_HEADERS = new Set([
+  'authorization',
+  'proxy-authorization',
+  EXECUTION_TOKEN_HEADER,
+  'host',
+]);
+
 function cleanHeaders(headers: Record<string, string> | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers ?? {})) {
-    const lower = name.toLowerCase();
-    if (lower !== 'authorization' && lower !== EXECUTION_TOKEN_HEADER && lower !== 'host') {
-      out[name] = value;
-    }
+    if (!STRIPPED_HEADERS.has(name.toLowerCase())) out[name] = value;
   }
   return out;
 }

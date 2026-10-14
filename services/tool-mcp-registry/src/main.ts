@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
@@ -17,23 +18,40 @@ export interface Running {
 /** Config accepted by start: only PORT and LOG_LEVEL are required. */
 export type StartConfig = Pick<Config, 'PORT' | 'LOG_LEVEL'> & Partial<Config>;
 
-/**
- * Start tool-mcp-registry. The gRPC ToolRisk server runs only when
- * DATABASE_URL and GRPC_PORT are configured.
- * @param config - parsed service configuration.
- * @returns the running service handle.
- */
-export async function start(config: StartConfig): Promise<Running> {
-  const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
-  if (config.DATABASE_URL === undefined || config.GRPC_PORT === undefined) return health;
-  const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+type Tls = NonNullable<Parameters<typeof startGrpcServer>[0]['tls']>;
+
+function tlsOf(config: StartConfig): Tls | undefined {
+  const { GRPC_TLS_CERT: cert, GRPC_TLS_KEY: key, GRPC_TLS_CA: ca } = config;
+  if (cert === undefined || key === undefined || ca === undefined) return undefined;
+  return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
+}
+
+function cleanupThenThrow(
+  health: { close(): Promise<void> },
+  pool: pg.Pool,
+): (err: unknown) => Promise<never> {
+  return async (err) => {
+    await health.close();
+    await pool.end();
+    throw err;
+  };
+}
+
+async function startRpc(
+  config: StartConfig,
+  grpcPort: number,
+  logger: ReturnType<typeof createLogger>,
+  health: Awaited<ReturnType<typeof startHealthServer>>,
+  pool: pg.Pool,
+): Promise<Running> {
+  const tls = tlsOf(config);
   const grpc = await startGrpcServer({
     service: SERVICE_NAME,
-    port: config.GRPC_PORT,
+    port: grpcPort,
     logger,
     routes: (router) => registerToolRisk(router, pool, logger),
-  });
+    ...(tls === undefined ? {} : { tls }),
+  }).catch(cleanupThenThrow(health, pool));
   return {
     port: health.port,
     grpcPort: grpc.port,
@@ -43,6 +61,24 @@ export async function start(config: StartConfig): Promise<Running> {
       await pool.end();
     },
   };
+}
+
+/**
+ * Start tool-mcp-registry. The gRPC ToolRisk server runs only when
+ * DATABASE_URL and GRPC_PORT are configured.
+ * @param config - parsed service configuration.
+ * @returns the running service handle.
+ * @throws Error when DATABASE_URL is unset and NODE_ENV is production.
+ */
+export async function start(config: StartConfig): Promise<Running> {
+  if (config.DATABASE_URL === undefined && process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL is required when NODE_ENV is production');
+  }
+  const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
+  const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  if (config.DATABASE_URL === undefined || config.GRPC_PORT === undefined) return health;
+  const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+  return startRpc(config, config.GRPC_PORT, logger, health, pool);
 }
 
 const entry = process.argv[1];

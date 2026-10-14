@@ -3,9 +3,12 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use egress_proxy::credentials::{CredentialStore, NoCredentials, VaultStore};
 use egress_proxy::keys::{KeyPublisher, KeyState};
+use egress_proxy::proxy::{self, ProxyState, ALLOWLIST_ENV, DEFAULT_PROXY_PORT};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
+use tokio::net::TcpListener;
 
 /// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "egress-proxy";
@@ -27,6 +30,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
     let state = Arc::new(KeyState::new());
 
+    let proxy_port = service_kit::env_or("PORT_PROXY", DEFAULT_PROXY_PORT);
+    let allow_raw = std::env::var(ALLOWLIST_ENV).unwrap_or_default();
+    let proxy_state = Arc::new(ProxyState::new(
+        state.clone(),
+        credential_store(),
+        ProxyState::parse_allowlist(&allow_raw),
+    ));
+    let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], proxy_port))).await?;
+    tokio::spawn(proxy::serve(listener, proxy_state));
+
     let health_addr = SocketAddr::from(([0, 0, 0, 0], port));
     let grpc_addr = SocketAddr::from(([0, 0, 0, 0], grpc_port));
     let health = tokio::spawn(service_kit::serve(
@@ -41,6 +54,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     grpc.await?;
     health.await??;
     Ok(())
+}
+
+fn credential_store() -> Arc<dyn CredentialStore> {
+    if let Some(vault) = VaultStore::from_env() {
+        return Arc::new(vault);
+    }
+    tracing::warn!("VAULT_ADDR/VAULT_TOKEN unset: credential lookups will fail closed");
+    Arc::new(NoCredentials)
 }
 
 async fn shutdown() {

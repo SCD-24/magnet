@@ -33,7 +33,7 @@ export interface ExecutorOptions {
   egressProxyUrl: string;
 }
 
-const ULID = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+const ULID = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const requestSchema = z.object({
   executionToken: z.string().min(1),
   toolRef: z.string().min(1),
@@ -78,7 +78,7 @@ function findConnector(
 ): Connector {
   const connector = connectors.get(toolId);
   if (connector === undefined) {
-    logger.warn({ toolId, decisionId }, 'no connector');
+    logger.warn({ decisionId }, 'no connector');
     throw new ConnectError('no_connector', Code.FailedPrecondition);
   }
   return connector;
@@ -107,7 +107,7 @@ export function createExecuteHandler(
       egressFetch: (url, init) =>
         egressFetch(options.egressProxyUrl, req.executionToken, url, init),
     });
-    options.logger.info({ toolId, action, decisionId: req.decisionId }, 'executed');
+    options.logger.info({ toolId, decisionId: req.decisionId }, 'executed');
     return create(ExecuteResponseSchema, { result: toBytes(out), status: STATUS_OK });
   };
 }
