@@ -15,6 +15,8 @@ const input: RunAgentStepInput = {
   userText: 'hi',
   instructions: 'be nice',
   modelClass: 'coordinator',
+  tools: [],
+  definitionVersion: '',
   context: {
     turns: [
       { role: 'user', text: 'a', createdAt: 'x' },
@@ -92,7 +94,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('runAgentStep (integration)', () =
     expect(await count(userId, eventsSql, taskId)).toBe(2);
 
     const second = await acts.runAgentStep(step);
-    expect(second.replyEventId).toBe(first.replyEventId);
+    expect(second).toEqual(first);
     expect(generate).toHaveBeenCalledTimes(1);
     expect(await count(userId, eventsSql, taskId)).toBe(2);
   });

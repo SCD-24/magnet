@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APPROVAL_RESOLVED_SIGNAL,
+  APPROVAL_WAIT_MS,
+  EVENT_TYPES,
+  MAX_APPROVAL_WAITS,
+  approvalResolvedSignalSchema,
+  stepStateSchema,
   messageReceivedSchema,
   workflowIdFor,
   type TaskCompletedPayload,
@@ -12,6 +18,55 @@ describe('workflowIdFor', () => {
   it('is deterministic and prefixed', () => {
     expect(workflowIdFor('abc')).toBe('task-abc');
     expect(workflowIdFor('abc')).toBe(workflowIdFor('abc'));
+  });
+});
+
+describe('approval contracts', () => {
+  it('exposes constants', () => {
+    expect(EVENT_TYPES.approvalRequested).toBe('approval.requested');
+    expect(EVENT_TYPES.approvalDecided).toBe('approval.decided');
+    expect(APPROVAL_RESOLVED_SIGNAL).toBe('approvalResolved');
+    expect(APPROVAL_WAIT_MS).toBe(86_400_000);
+    expect(MAX_APPROVAL_WAITS).toBe(8);
+  });
+
+  it('parses the signal payload', () => {
+    expect(approvalResolvedSignalSchema.parse({ approvalId: 'a', approved: true })).toEqual({
+      approvalId: 'a',
+      approved: true,
+    });
+    expect(approvalResolvedSignalSchema.safeParse({ approvalId: 'a' }).success).toBe(false);
+  });
+
+  it('round-trips StepState through JSON', () => {
+    const state = {
+      messages: [
+        { role: 'user', blocks: [{ type: 'text', text: 'hi' }] },
+        {
+          role: 'assistant',
+          blocks: [{ type: 'tool_use', id: 't1', name: 'x', input: { a: 1 } }],
+        },
+        {
+          role: 'user',
+          blocks: [{ type: 'tool_result', toolUseId: 't1', content: 'ok', isError: false }],
+        },
+      ],
+      pending: [{ toolUseId: 't1', modelName: 'x', input: { a: 1 }, requestId: 'r' }],
+    };
+    const parsed = stepStateSchema.parse(JSON.parse(JSON.stringify(state)));
+    expect(parsed).toEqual(state);
+    expect(stepStateSchema.safeParse({ messages: [{ role: 'bot', blocks: [] }], pending: [] }).success).toBe(false);
+  });
+
+  it('rejects tool inputs that are not JSON values', () => {
+    const pending = (input: unknown) => ({
+      messages: [],
+      pending: [{ toolUseId: 't', modelName: 'm', input, requestId: 'r' }],
+    });
+    expect(stepStateSchema.safeParse(pending({ a: [1, 'x', null, true] })).success).toBe(true);
+    expect(stepStateSchema.safeParse(pending(1n)).success).toBe(false);
+    expect(stepStateSchema.safeParse(pending({ a: undefined })).success).toBe(false);
+    expect(stepStateSchema.safeParse(pending(Number.NaN)).success).toBe(false);
   });
 });
 

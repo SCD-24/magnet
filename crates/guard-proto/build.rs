@@ -1,4 +1,4 @@
-//! Compiles the `guard.v1` protos.
+//! Compiles the `guard.v1` protos plus the client-only `platform.v1` registry and Temporal subset.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let protoc_path = protoc_bin_vendored::protoc_bin_path()?;
@@ -13,6 +13,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/guard/v1/intent_judge.proto",
     ];
     tonic_build::configure().compile_protos(&proto_files, &["../../proto"])?;
+    // Client-only: the guard calls UserDirectory.ResolveUser and Temporal SignalWorkflowExecution.
+    let client_files = [
+        "../../proto/platform/v1/registry.proto",
+        "../../proto/vendor/temporal/api/common/v1/message.proto",
+        "../../proto/vendor/temporal/api/workflowservice/v1/signal.proto",
+    ];
+    tonic_build::configure()
+        .build_server(false)
+        .compile_protos(&client_files, &["../../proto/vendor", "../../proto"])?;
     println!("cargo:rerun-if-changed=../../proto");
     Ok(())
 }

@@ -1,0 +1,30 @@
+// Hand-written minimal subset of temporalio/api
+// temporal/api/workflowservice/v1/{service,request_response}.proto.
+// Field numbers copied from upstream temporalio/api tag v1.37.0 (Temporal server 1.25.x,
+// see docker-compose.yml). Field numbers are stable across upstream releases; re-check on upgrade.
+// Unused upstream fields (control = 7, header = 8, ...) are omitted, never renumbered.
+// Not part of buf lint/generate.
+syntax = "proto3";
+
+package temporal.api.workflowservice.v1;
+
+import "temporal/api/common/v1/message.proto";
+
+// WorkflowService is the Temporal frontend API (signal subset).
+service WorkflowService {
+  // SignalWorkflowExecution delivers a signal to a running workflow.
+  rpc SignalWorkflowExecution(SignalWorkflowExecutionRequest) returns (SignalWorkflowExecutionResponse);
+}
+
+// SignalWorkflowExecutionRequest targets one workflow execution.
+message SignalWorkflowExecutionRequest {
+  string namespace = 1;
+  temporal.api.common.v1.WorkflowExecution workflow_execution = 2;
+  string signal_name = 3;
+  temporal.api.common.v1.Payloads input = 4;
+  string identity = 5;
+  string request_id = 6;
+}
+
+// SignalWorkflowExecutionResponse is empty.
+message SignalWorkflowExecutionResponse {}

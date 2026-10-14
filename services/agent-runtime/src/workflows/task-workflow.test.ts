@@ -44,6 +44,8 @@ function recordingActivities(
         context: { turns: [], memoryItems: [] },
         instructions: 'i',
         modelClass: 'triage',
+        tools: [],
+        definitionVersion: '',
       });
     },
     appendTaskEvent: (i) => {
@@ -67,7 +69,7 @@ async function startHarness(): Promise<Harness> {
   const workerActs = {
     runAgentStep: () => {
       calls.push('runAgentStep');
-      return failStep ? Promise.reject(new Error('boom')) : Promise.resolve({ replyEventId: 'R' });
+      return failStep ? Promise.reject(new Error('boom')) : Promise.resolve({ kind: 'replied', replyEventId: 'R' });
     },
   };
   const workflowsPath = fileURLToPath(new URL('./task-workflow.ts', import.meta.url));

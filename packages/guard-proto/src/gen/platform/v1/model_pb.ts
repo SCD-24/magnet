@@ -10,7 +10,149 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/model.proto.
  */
 export const file_platform_v1_model: GenFile = /*@__PURE__*/
-  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEiQwoLQ2hhdE1lc3NhZ2USJgoEcm9sZRgBIAEoDjIYLnBsYXRmb3JtLnYxLk1lc3NhZ2VSb2xlEgwKBHRleHQYAiABKAkiwQEKD0dlbmVyYXRlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSKgoKdGFza19jbGFzcxgEIAEoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcxIOCgZzeXN0ZW0YBSABKAkSKgoIbWVzc2FnZXMYBiADKAsyGC5wbGF0Zm9ybS52MS5DaGF0TWVzc2FnZRISCgptYXhfdG9rZW5zGAcgASgFIlwKEEdlbmVyYXRlUmVzcG9uc2USDAoEdGV4dBgBIAEoCRINCgVtb2RlbBgCIAEoCRIUCgxpbnB1dF90b2tlbnMYAyABKAUSFQoNb3V0cHV0X3Rva2VucxgEIAEoBSpaCglUYXNrQ2xhc3MSGgoWVEFTS19DTEFTU19VTlNQRUNJRklFRBAAEhoKFlRBU0tfQ0xBU1NfQ09PUkRJTkFUT1IQARIVChFUQVNLX0NMQVNTX1RSSUFHRRACKl4KC01lc3NhZ2VSb2xlEhwKGE1FU1NBR0VfUk9MRV9VTlNQRUNJRklFRBAAEhUKEU1FU1NBR0VfUk9MRV9VU0VSEAESGgoWTUVTU0FHRV9ST0xFX0FTU0lTVEFOVBACMlcKDE1vZGVsR2F0ZXdheRJHCghHZW5lcmF0ZRIcLnBsYXRmb3JtLnYxLkdlbmVyYXRlUmVxdWVzdBodLnBsYXRmb3JtLnYxLkdlbmVyYXRlUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEiSAoIVG9vbFNwZWMSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCSI3CgdUb29sVXNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKaW5wdXRfanNvbhgDIAEoCSJECgpUb29sUmVzdWx0EhMKC3Rvb2xfdXNlX2lkGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSEAoIaXNfZXJyb3IYAyABKAgigQEKDENvbnRlbnRCbG9jaxIOCgR0ZXh0GAEgASgJSAASKAoIdG9vbF91c2UYAiABKAsyFC5wbGF0Zm9ybS52MS5Ub29sVXNlSAASLgoLdG9vbF9yZXN1bHQYAyABKAsyFy5wbGF0Zm9ybS52MS5Ub29sUmVzdWx0SABCBwoFYmxvY2sibgoLQ2hhdE1lc3NhZ2USJgoEcm9sZRgBIAEoDjIYLnBsYXRmb3JtLnYxLk1lc3NhZ2VSb2xlEgwKBHRleHQYAiABKAkSKQoGYmxvY2tzGAMgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrIucBCg9HZW5lcmF0ZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEioKCnRhc2tfY2xhc3MYBCABKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSDgoGc3lzdGVtGAUgASgJEioKCG1lc3NhZ2VzGAYgAygLMhgucGxhdGZvcm0udjEuQ2hhdE1lc3NhZ2USEgoKbWF4X3Rva2VucxgHIAEoBRIkCgV0b29scxgIIAMoCzIVLnBsYXRmb3JtLnYxLlRvb2xTcGVjIpwBChBHZW5lcmF0ZVJlc3BvbnNlEgwKBHRleHQYASABKAkSDQoFbW9kZWwYAiABKAkSFAoMaW5wdXRfdG9rZW5zGAMgASgFEhUKDW91dHB1dF90b2tlbnMYBCABKAUSKQoGYmxvY2tzGAUgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrEhMKC3N0b3BfcmVhc29uGAYgASgJKloKCVRhc2tDbGFzcxIaChZUQVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASGgoWVEFTS19DTEFTU19DT09SRElOQVRPUhABEhUKEVRBU0tfQ0xBU1NfVFJJQUdFEAIqXgoLTWVzc2FnZVJvbGUSHAoYTUVTU0FHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFQoRTUVTU0FHRV9ST0xFX1VTRVIQARIaChZNRVNTQUdFX1JPTEVfQVNTSVNUQU5UEAIyVwoMTW9kZWxHYXRld2F5EkcKCEdlbmVyYXRlEhwucGxhdGZvcm0udjEuR2VuZXJhdGVSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2VuZXJhdGVSZXNwb25zZWIGcHJvdG8z");
+
+/**
+ * ToolSpec advertises one callable tool to the model.
+ *
+ * @generated from message platform.v1.ToolSpec
+ */
+export type ToolSpec = Message<"platform.v1.ToolSpec"> & {
+  /**
+   * Model-facing tool name (provider-safe charset).
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * What the tool does, shown to the model.
+   *
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * JSON Schema of the tool input, serialised as JSON.
+   *
+   * @generated from field: string input_schema_json = 3;
+   */
+  inputSchemaJson: string;
+};
+
+/**
+ * Describes the message platform.v1.ToolSpec.
+ * Use `create(ToolSpecSchema)` to create a new message.
+ */
+export const ToolSpecSchema: GenMessage<ToolSpec> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 0);
+
+/**
+ * ToolUse is a model request to call a tool.
+ *
+ * @generated from message platform.v1.ToolUse
+ */
+export type ToolUse = Message<"platform.v1.ToolUse"> & {
+  /**
+   * Provider-assigned call id, echoed back in ToolResult.tool_use_id.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Name of the ToolSpec being called.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Call arguments serialised as JSON.
+   *
+   * @generated from field: string input_json = 3;
+   */
+  inputJson: string;
+};
+
+/**
+ * Describes the message platform.v1.ToolUse.
+ * Use `create(ToolUseSchema)` to create a new message.
+ */
+export const ToolUseSchema: GenMessage<ToolUse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 1);
+
+/**
+ * ToolResult is the outcome of a ToolUse, sent back to the model.
+ *
+ * @generated from message platform.v1.ToolResult
+ */
+export type ToolResult = Message<"platform.v1.ToolResult"> & {
+  /**
+   * Id of the ToolUse this answers.
+   *
+   * @generated from field: string tool_use_id = 1;
+   */
+  toolUseId: string;
+
+  /**
+   * Result content (text).
+   *
+   * @generated from field: string content = 2;
+   */
+  content: string;
+
+  /**
+   * True when the tool call failed or was denied.
+   *
+   * @generated from field: bool is_error = 3;
+   */
+  isError: boolean;
+};
+
+/**
+ * Describes the message platform.v1.ToolResult.
+ * Use `create(ToolResultSchema)` to create a new message.
+ */
+export const ToolResultSchema: GenMessage<ToolResult> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 2);
+
+/**
+ * ContentBlock is one piece of message content.
+ *
+ * @generated from message platform.v1.ContentBlock
+ */
+export type ContentBlock = Message<"platform.v1.ContentBlock"> & {
+  /**
+   * @generated from oneof platform.v1.ContentBlock.block
+   */
+  block: {
+    /**
+     * @generated from field: string text = 1;
+     */
+    value: string;
+    case: "text";
+  } | {
+    /**
+     * @generated from field: platform.v1.ToolUse tool_use = 2;
+     */
+    value: ToolUse;
+    case: "toolUse";
+  } | {
+    /**
+     * @generated from field: platform.v1.ToolResult tool_result = 3;
+     */
+    value: ToolResult;
+    case: "toolResult";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message platform.v1.ContentBlock.
+ * Use `create(ContentBlockSchema)` to create a new message.
+ */
+export const ContentBlockSchema: GenMessage<ContentBlock> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 3);
 
 /**
  * ChatMessage is one conversation turn.
@@ -24,9 +166,18 @@ export type ChatMessage = Message<"platform.v1.ChatMessage"> & {
   role: MessageRole;
 
   /**
+   * Plain text; used when blocks is empty.
+   *
    * @generated from field: string text = 2;
    */
   text: string;
+
+  /**
+   * Structured content; takes precedence over text when non-empty.
+   *
+   * @generated from field: repeated platform.v1.ContentBlock blocks = 3;
+   */
+  blocks: ContentBlock[];
 };
 
 /**
@@ -34,7 +185,7 @@ export type ChatMessage = Message<"platform.v1.ChatMessage"> & {
  * Use `create(ChatMessageSchema)` to create a new message.
  */
 export const ChatMessageSchema: GenMessage<ChatMessage> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 0);
+  messageDesc(file_platform_v1_model, 4);
 
 /**
  * GenerateRequest is a completion request.
@@ -76,6 +227,13 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
    * @generated from field: int32 max_tokens = 7;
    */
   maxTokens: number;
+
+  /**
+   * Tools the model may call.
+   *
+   * @generated from field: repeated platform.v1.ToolSpec tools = 8;
+   */
+  tools: ToolSpec[];
 };
 
 /**
@@ -83,7 +241,7 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
  * Use `create(GenerateRequestSchema)` to create a new message.
  */
 export const GenerateRequestSchema: GenMessage<GenerateRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 1);
+  messageDesc(file_platform_v1_model, 5);
 
 /**
  * GenerateResponse is the completion and its usage.
@@ -110,6 +268,20 @@ export type GenerateResponse = Message<"platform.v1.GenerateResponse"> & {
    * @generated from field: int32 output_tokens = 4;
    */
   outputTokens: number;
+
+  /**
+   * Structured output blocks (text and tool_use).
+   *
+   * @generated from field: repeated platform.v1.ContentBlock blocks = 5;
+   */
+  blocks: ContentBlock[];
+
+  /**
+   * Why generation stopped: 'end_turn' | 'tool_use' | 'max_tokens'.
+   *
+   * @generated from field: string stop_reason = 6;
+   */
+  stopReason: string;
 };
 
 /**
@@ -117,7 +289,7 @@ export type GenerateResponse = Message<"platform.v1.GenerateResponse"> & {
  * Use `create(GenerateResponseSchema)` to create a new message.
  */
 export const GenerateResponseSchema: GenMessage<GenerateResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 2);
+  messageDesc(file_platform_v1_model, 6);
 
 /**
  * TaskClass selects the model tier.

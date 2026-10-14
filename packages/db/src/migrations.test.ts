@@ -268,6 +268,30 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
     });
   });
 
+  it('lets platform_api_reader read only its own approvals, read-only (0015)', async () => {
+    const url = dbUrl;
+    await migrate(url);
+    expect(await migrate(url)).toEqual([]);
+    const insert = `INSERT INTO policy.approval (id, user_id, status, action_hash, risk_class)
+      VALUES ($1, $2, 'pending', '\\x00', 'low')`;
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query(insert, [fixture('1'), A]);
+      await asTenant(c, B);
+      await c.query(insert, [fixture('2'), B]);
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE platform_api_reader');
+      const res = await c.query<{ id: string }>('SELECT id, status, decided_at FROM policy.approval');
+      expect(res.rows.map((r) => r.id)).toEqual([fixture('1')]);
+      await expectDenied(
+        c,
+        "UPDATE policy.approval SET status = 'approved' WHERE id = $1",
+        [fixture('1')],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+    });
+  });
+
   it('grants registry_service the AgentAdmin tables from 0011_registry_lifecycle', async () => {
     // has_table_privilege is true if ANY listed privilege is held, so check one at a time.
     const needed: [string, string[]][] = [

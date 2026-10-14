@@ -135,13 +135,13 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
       const existing = await withUserContext(deps.pool, input.userId, (c) =>
         findAgentTurn(c, input.taskId),
       );
-      if (existing !== undefined) return { replyEventId: existing };
+      if (existing !== undefined) return { kind: 'replied', replyEventId: existing };
       const result = await deps.model.generate(buildGenerateRequest(input));
       const ids = { userTurnId: newId(), replyId: newId(), callId: ulid() };
       const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>
         persist(c, input, result, ids),
       );
-      return { replyEventId };
+      return { kind: 'replied', replyEventId };
     },
   };
 }

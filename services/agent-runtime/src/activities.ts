@@ -20,7 +20,7 @@ export interface RuntimeActivityDeps {
     getAgent(req: {
       userId: string;
       agentId: string;
-    }): Promise<{ instructions: string; modelClass: string }>;
+    }): Promise<{ instructions: string; modelClass: string; definitionVersion?: string }>;
   };
   newId?: () => string;
 }
@@ -35,6 +35,8 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       context: { turns: ctx.turns, memoryItems: ctx.memoryItems },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
+      tools: [],
+      definitionVersion: agent.definitionVersion ?? '',
     };
   };
 }

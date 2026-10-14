@@ -6,10 +6,16 @@ import {
   ActionRequestSchema,
   AgentAdmin,
   GetToolRisksRequestSchema,
+  ContentBlockSchema,
+  DescribeToolsRequestSchema,
+  GenerateRequestSchema,
+  GenerateResponseSchema,
   McpIntrospection,
   Outcome,
   ToolAdmin,
+  ToolCatalog,
 } from './index.js';
+import { AgentSchema as PlatformAgentSchema } from './gen/platform/v1/registry_pb.js';
 
 describe('guard.v1', () => {
   it('round-trips an ActionRequest', () => {
@@ -42,5 +48,49 @@ describe('registry.v1', () => {
     expect(AgentAdmin.typeName).toBe('registry.v1.AgentAdmin');
     expect(ToolAdmin.typeName).toBe('registry.v1.ToolAdmin');
     expect(McpIntrospection.typeName).toBe('registry.v1.McpIntrospection');
+    expect(ToolCatalog.typeName).toBe('registry.v1.ToolCatalog');
+  });
+
+  it('round-trips a DescribeToolsRequest', () => {
+    const msg = create(DescribeToolsRequestSchema, {
+      userId: 'u1',
+      refs: [{ toolId: 't1', version: 2, actions: ['send'] }],
+    });
+    const out = fromBinary(DescribeToolsRequestSchema, toBinary(DescribeToolsRequestSchema, msg));
+    expect(out.refs[0]?.actions).toEqual(['send']);
+    expect(out.refs[0]?.version).toBe(2);
+  });
+});
+
+describe('platform.v1 tool use', () => {
+  it('round-trips tools and content blocks', () => {
+    const req = create(GenerateRequestSchema, {
+      tools: [{ name: 'mail__send', description: 'd', inputSchemaJson: '{}' }],
+      messages: [
+        {
+          blocks: [
+            { block: { case: 'toolUse', value: { id: 'tu1', name: 'mail__send', inputJson: '{}' } } },
+          ],
+        },
+      ],
+    });
+    const out = fromBinary(GenerateRequestSchema, toBinary(GenerateRequestSchema, req));
+    expect(out.tools[0]?.name).toBe('mail__send');
+    expect(out.messages[0]?.blocks[0]?.block.case).toBe('toolUse');
+  });
+
+  it('carries stop_reason and blocks on GenerateResponse', () => {
+    const res = create(GenerateResponseSchema, {
+      stopReason: 'tool_use',
+      blocks: [create(ContentBlockSchema, { block: { case: 'text', value: 'hi' } })],
+    });
+    const out = fromBinary(GenerateResponseSchema, toBinary(GenerateResponseSchema, res));
+    expect(out.stopReason).toBe('tool_use');
+    expect(out.blocks).toHaveLength(1);
+  });
+
+  it('adds tools to the platform Agent', () => {
+    const agent = create(PlatformAgentSchema, { tools: [{ toolId: 't', version: 1, actions: ['a'] }] });
+    expect(agent.tools[0]?.toolId).toBe('t');
   });
 });

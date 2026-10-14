@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package registry.v1;
+
+// ToolCatalog resolves tool references into model-ready tool descriptions.
+service ToolCatalog {
+  // DescribeTools expands refs into one description per (tool, action).
+  rpc DescribeTools(DescribeToolsRequest) returns (DescribeToolsResponse);
+}
+
+// DescribeToolsRequest lists the tool refs to describe for a user.
+message DescribeToolsRequest {
+  string user_id = 1;
+  repeated ToolRef refs = 2;
+}
+
+// ToolRef selects a pinned tool version and the actions to expose.
+message ToolRef {
+  string tool_id = 1;
+  int32 version = 2;
+  repeated string actions = 3;
+}
+
+// DescribeToolsResponse carries the descriptions.
+message DescribeToolsResponse {
+  repeated ToolDescription tools = 1;
+}
+
+// ToolDescription is one callable (tool, version, action).
+message ToolDescription {
+  // Model-facing name, matches ^[a-zA-Z0-9_-]{1,64}$.
+  string model_name = 1;
+  string tool_id = 2;
+  int32 version = 3;
+  string action = 4;
+  // Guard tool_ref: '<tool_id>@<version>:<action>' (see parseToolRef in
+  // tool-mcp-registry tool-risk.ts). tool_id has no '@' or whitespace; version is a
+  // positive decimal without leading zeros; action has no whitespace or ':'.
+  string tool_ref = 5;
+  string description = 6;
+  // JSON Schema of the input, serialised as JSON.
+  string input_schema_json = 7;
+  // Destination URL/host the executor will call.
+  string destination = 8;
+  // Opaque handle of the credential the executor resolves.
+  string credential_handle = 9;
+}

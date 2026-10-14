@@ -34,7 +34,12 @@ async function runStep(input: TaskWorkflowInput): Promise<{ replyEventId: string
     instructions: built.instructions,
     modelClass: built.modelClass,
     context: built.context,
+    tools: built.tools,
+    definitionVersion: built.definitionVersion,
   });
+  if (reply.kind !== 'replied') {
+    throw new Error('approval waits are not supported yet');
+  }
   await runtime.setTaskStatus({ userId, taskId, status: 'done' });
   await runtime.appendTaskEvent({
     taskId,
@@ -42,7 +47,7 @@ async function runStep(input: TaskWorkflowInput): Promise<{ replyEventId: string
     type: EVENT_TYPES.taskCompleted,
     payload: { taskId, threadId, replyEventId: reply.replyEventId },
   });
-  return reply;
+  return { replyEventId: reply.replyEventId };
 }
 
 async function recordFailure(input: TaskWorkflowInput, error: string): Promise<void> {

@@ -58,6 +58,15 @@ message Agent {
   string instructions = 5;
   // Model class (e.g. coordinator, triage).
   string model_class = 6;
+  // Tools the agent may use.
+  repeated AgentToolRef tools = 7;
+}
+
+// AgentToolRef pins a tool version and the actions an agent may use.
+message AgentToolRef {
+  string tool_id = 1;
+  int32 version = 2;
+  repeated string actions = 3;
 }
 
 // ListAgentsRequest pages through a user's agents.

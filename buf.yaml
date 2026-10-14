@@ -1,6 +1,8 @@
 version: v2
 modules:
   - path: proto
+    excludes:
+      - proto/vendor
 lint:
   use:
     - STANDARD
