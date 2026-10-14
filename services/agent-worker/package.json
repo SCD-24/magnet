@@ -7,13 +7,19 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "dev": "tsx watch --conditions=development src/main.ts",
+    "propose": "tsx --conditions=development src/dev/propose.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "^2.2.3",
+    "@connectrpc/connect": "^2.0.0",
+    "@connectrpc/connect-node": "^2.0.0",
+    "@magnet/guard-proto": "workspace:*",
     "@magnet/service-kit": "workspace:*",
     "@temporalio/activity": "^1.11.0",
+    "ulid": "^3.0.2",
     "zod": "^3.24.1"
   }
 }

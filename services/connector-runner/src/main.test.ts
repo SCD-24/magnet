@@ -7,6 +7,7 @@ describe('connector-runner', () => {
       PORT: 0,
       GRPC_PORT: 0,
       EGRESS_PROXY_URL: 'http://127.0.0.1:1',
+      HTTP_TOOL_IDS: ['http'],
       LOG_LEVEL: 'silent',
     });
     try {

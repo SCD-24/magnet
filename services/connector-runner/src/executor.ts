@@ -12,6 +12,10 @@ export interface ConnectorInput {
   toolRef: string;
   action: string;
   arguments: unknown;
+  /** Raw argument bytes exactly as received (the bytes the Guard hashed). */
+  rawArguments: Uint8Array;
+  /** HTTP method the execution token was signed for. */
+  method: 'GET' | 'POST';
   destination: string;
   credentialHandle: string;
   executionToken: string;
@@ -56,6 +60,11 @@ function parseToolRef(toolRef: string): { toolId: string; action: string } {
   return { toolId: groups.toolId as string, action: groups.action as string };
 }
 
+function parseMethod(method: string): 'GET' | 'POST' {
+  if (method === 'GET' || method === 'POST') return method;
+  throw invalid('invalid method');
+}
+
 function parseArguments(bytes: Uint8Array): unknown {
   if (bytes.length === 0) return {};
   try {
@@ -96,11 +105,14 @@ export function createExecuteHandler(
   return async (req) => {
     if (!requestSchema.safeParse(req).success) throw invalid('invalid execute request');
     const { toolId, action } = parseToolRef(req.toolRef);
+    const method = parseMethod(req.method);
     const connector = findConnector(connectors, toolId, req.decisionId, options.logger);
     const out = await connector.execute({
       toolRef: req.toolRef,
       action,
       arguments: parseArguments(req.arguments),
+      rawArguments: req.arguments,
+      method,
       destination: req.destination,
       credentialHandle: req.credentialHandle,
       executionToken: req.executionToken,

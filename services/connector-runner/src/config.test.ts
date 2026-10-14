@@ -6,6 +6,15 @@ describe('connector-runner config', () => {
     expect(configSchema.parse({}).EGRESS_PROXY_URL).toBe('http://127.0.0.1:4212');
   });
 
+  it('defaults HTTP_TOOL_IDS to http and parses comma-separated lists', () => {
+    expect(configSchema.parse({}).HTTP_TOOL_IDS).toEqual(['http']);
+    expect(configSchema.parse({ HTTP_TOOL_IDS: ' a, b ,,c' }).HTTP_TOOL_IDS).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+  });
+
   it('rejects an https EGRESS_PROXY_URL', () => {
     expect(configSchema.safeParse({ EGRESS_PROXY_URL: 'https://127.0.0.1:4212' }).success).toBe(
       false,
