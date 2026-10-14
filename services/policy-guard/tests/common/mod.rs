@@ -58,17 +58,25 @@ impl Principals for FakePrincipals {
     }
 }
 
-/// Fake tool registry.
-pub struct FakeRisk;
+/// Fake tool registry; reports a read tool when `read` is set.
+#[derive(Default)]
+pub struct FakeRisk {
+    pub read: AtomicBool,
+}
 
 #[async_trait]
 impl ToolRisk for FakeRisk {
     async fn get_tool_risk(&self, _: GetToolRiskRequest) -> Result<ToolRiskInfo, ClientError> {
+        let class = if self.read.load(Ordering::SeqCst) {
+            RiskClass::Read
+        } else {
+            RiskClass::WriteReversible
+        };
         Ok(ToolRiskInfo {
             tool_id: "mail".into(),
             version: "1".into(),
             action: "send".into(),
-            risk_class: RiskClass::WriteReversible as i32,
+            risk_class: class as i32,
             allowed_domains: vec!["api.example.com".into()],
         })
     }
@@ -78,11 +86,14 @@ impl ToolRisk for FakeRisk {
 #[derive(Default)]
 pub struct FakeExec {
     pub calls: AtomicUsize,
+    /// Last request received.
+    pub last: Mutex<Option<ExecuteRequest>>,
 }
 
 #[async_trait]
 impl Executor for FakeExec {
-    async fn execute(&self, _: ExecuteRequest) -> Result<Vec<u8>, ClientError> {
+    async fn execute(&self, req: ExecuteRequest) -> Result<Vec<u8>, ClientError> {
+        *self.last.lock().unwrap() = Some(req);
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(b"{\"ok\":true}".to_vec())
     }
@@ -109,6 +120,7 @@ pub struct Harness {
     pub deps: Deps,
     pub principals: Arc<FakePrincipals>,
     pub exec: Arc<FakeExec>,
+    pub risk: Arc<FakeRisk>,
     pub judge: Arc<FakeJudge>,
 }
 
@@ -120,6 +132,7 @@ impl Harness {
         });
         let exec = Arc::new(FakeExec::default());
         let judge = Arc::new(FakeJudge::default());
+        let risk = Arc::new(FakeRisk::default());
         let key = SigningKey::from_secret_bytes("test", &[5u8; 32]).unwrap();
         let ring = Keyring::new(vec![LoadedKey {
             signing: key,
@@ -129,7 +142,7 @@ impl Harness {
         let deps = Deps {
             store,
             principals: principals.clone(),
-            tool_risk: Arc::new(FakeRisk),
+            tool_risk: risk.clone(),
             executor: exec.clone(),
             judge: judge.clone(),
             keyring: SharedKeyring::new(ring),
@@ -139,6 +152,7 @@ impl Harness {
             deps,
             principals,
             exec,
+            risk,
             judge,
         }
     }

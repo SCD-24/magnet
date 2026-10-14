@@ -7,6 +7,9 @@ export const DEFAULT_GRPC_PORT = 4121;
 /** Default egress proxy URL (egress-proxy PORT_PROXY default). */
 export const DEFAULT_EGRESS_PROXY_URL = 'http://127.0.0.1:4212';
 
+/** Default tool_id mapped to the HTTP connector. */
+export const DEFAULT_HTTP_TOOL_IDS = 'http';
+
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
 /** Environment schema for connector-runner. */
@@ -21,6 +24,15 @@ export const configSchema = z
         message: 'EGRESS_PROXY_URL must use http: (https proxies are unsupported)',
       })
       .default(DEFAULT_EGRESS_PROXY_URL),
+    HTTP_TOOL_IDS: z
+      .string()
+      .default(DEFAULT_HTTP_TOOL_IDS)
+      .transform((v) =>
+        v
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0),
+      ),
     GRPC_TLS_CERT: z.string().min(1).optional(),
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),
