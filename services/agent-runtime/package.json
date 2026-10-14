@@ -12,8 +12,20 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@connectrpc/connect": "^2.0.0",
+    "@connectrpc/connect-node": "^2.0.0",
+    "@magnet/db": "workspace:^",
+    "@magnet/guard-proto": "workspace:^",
+    "@magnet/runtime-contracts": "workspace:^",
     "@magnet/service-kit": "workspace:*",
-    "@temporalio/workflow": "^1.11.0",
+    "@temporalio/client": "1.24.0",
+    "@temporalio/worker": "1.24.0",
+    "@temporalio/workflow": "1.24.0",
+    "pg": "^8.13.1",
+    "ulid": "^3.0.2",
     "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10"
   }
 }

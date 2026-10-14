@@ -2,7 +2,8 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { GrantMode, Principals } from '@magnet/guard-proto';
-import type { AgentPrincipal, Grant, ListGrantsResponse } from '@magnet/guard-proto';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import type { AgentPrincipalSchema, Grant, ListGrantsResponseSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
 
@@ -68,8 +69,8 @@ function toGrant(row: GrantRow): Grant {
  * @returns handler implementations for the Principals service.
  */
 export function createPrincipalsHandlers(pool: pg.Pool): {
-  getAgentPrincipal: (req: { userId: string; agentId: string }) => Promise<Partial<AgentPrincipal>>;
-  listGrants: (req: { userId: string; agentId: string }) => Promise<Partial<ListGrantsResponse>>;
+  getAgentPrincipal: (req: { userId: string; agentId: string }) => Promise<MessageInitShape<typeof AgentPrincipalSchema>>;
+  listGrants: (req: { userId: string; agentId: string }) => Promise<MessageInitShape<typeof ListGrantsResponseSchema>>;
 } {
   return {
     async getAgentPrincipal(req) {

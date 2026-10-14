@@ -6,3 +6,9 @@ export type { HealthServer, HealthServerOptions } from './health.js';
 /** Start a gRPC (HTTP/2) server; mTLS when configured, h2c only outside production. */
 export { startGrpcServer } from './grpc.js';
 export type { GrpcServer, GrpcServerOptions, GrpcTlsOptions } from './grpc.js';
+/** HTTP server with /healthz plus JSON/CORS helpers. */
+export { startHttpServer, readJsonBody, sendJson, applyCors, BodyTooLargeError } from './http.js';
+export type { HttpServer, HttpServerOptions } from './http.js';
+/** Typed gRPC client over HTTP/2 with optional mTLS. */
+export { createGrpcClient } from './grpc-client.js';
+export type { GrpcClientOptions } from './grpc-client.js';

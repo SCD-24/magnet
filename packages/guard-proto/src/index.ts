@@ -5,3 +5,6 @@ export * from './gen/guard/v1/principals_pb.js';
 export * from './gen/guard/v1/tool_risk_pb.js';
 export * from './gen/guard/v1/executor_pb.js';
 export * from './gen/guard/v1/intent_judge_pb.js';
+export * from './gen/platform/v1/registry_pb.js';
+export * from './gen/platform/v1/model_pb.js';
+export * from './gen/platform/v1/memory_pb.js';

@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package platform.v1;
+
+// UserDirectory is hosted by agent-registry; maps OIDC identities to users.
+service UserDirectory {
+  // EnsureUser creates the user (and default agent) on first login.
+  rpc EnsureUser(EnsureUserRequest) returns (EnsureUserResponse);
+  // ResolveUser looks up an existing user by OIDC identity.
+  rpc ResolveUser(ResolveUserRequest) returns (ResolveUserResponse);
+}
+
+// Agents is hosted by agent-registry.
+service Agents {
+  // ListAgents lists the agents of a user, paginated.
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  // GetAgent fetches one agent owned by the user.
+  rpc GetAgent(GetAgentRequest) returns (Agent);
+  // ResolveHandle resolves an @handle to an agent owned by the user.
+  rpc ResolveHandle(ResolveHandleRequest) returns (Agent);
+  // GetDefaultAgent returns the user's default agent.
+  rpc GetDefaultAgent(GetDefaultAgentRequest) returns (Agent);
+}
+
+// EnsureUserRequest identifies the OIDC identity.
+message EnsureUserRequest {
+  string issuer = 1;
+  string subject = 2;
+  string preferred_username = 3;
+}
+
+// EnsureUserResponse describes the user.
+message EnsureUserResponse {
+  string user_id = 1;
+  string username = 2;
+  string default_agent_id = 3;
+  // True when the user was created by this call.
+  bool created = 4;
+}
+
+// ResolveUserRequest identifies the OIDC identity.
+message ResolveUserRequest {
+  string issuer = 1;
+  string subject = 2;
+}
+
+// ResolveUserResponse carries the user id.
+message ResolveUserResponse {
+  string user_id = 1;
+}
+
+// Agent is the registry's runtime view of an agent.
+message Agent {
+  string id = 1;
+  string handle = 2;
+  string status = 3;
+  string definition_version = 4;
+  string instructions = 5;
+  // Model class (e.g. coordinator, triage).
+  string model_class = 6;
+}
+
+// ListAgentsRequest pages through a user's agents.
+message ListAgentsRequest {
+  string user_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+// ListAgentsResponse is one page of agents.
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+  string next_page_token = 2;
+}
+
+// GetAgentRequest identifies the agent.
+message GetAgentRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+// ResolveHandleRequest identifies the handle.
+message ResolveHandleRequest {
+  string user_id = 1;
+  string handle = 2;
+}
+
+// GetDefaultAgentRequest identifies the user.
+message GetDefaultAgentRequest {
+  string user_id = 1;
+}
