@@ -44,12 +44,14 @@ export interface TaskCreatedPayload {
 /** Payload of task.completed. */
 export interface TaskCompletedPayload {
   taskId: string;
+  threadId: string;
   replyEventId: string;
 }
 
 /** Payload of task.failed. */
 export interface TaskFailedPayload {
   taskId: string;
+  threadId: string;
   error: string;
 }
 

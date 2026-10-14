@@ -1,0 +1,51 @@
+import type { ApiEvent } from '../api';
+import { chatReducer, initialChatState } from './chatState';
+
+const THREAD = 'th';
+
+function apply(event: ApiEvent, state = initialChatState) {
+  return chatReducer(state, { type: 'event', event, threadId: THREAD });
+}
+
+describe('chatReducer', () => {
+  it('ignores an event id it has already applied', () => {
+    const created: ApiEvent = {
+      id: 'C1',
+      type: 'task.created',
+      payload: { taskId: 'T1', threadId: THREAD },
+    };
+    const once = apply(created);
+    expect(once.pending).toEqual(['T1']);
+    expect(apply(created, once)).toBe(once);
+  });
+
+  it('counts sends awaiting their task.created', () => {
+    const turn = { id: 'u', role: 'user' as const, text: 'x' };
+    const twice = [1, 2].reduce((s) => chatReducer(s, { type: 'sent', turn }), initialChatState);
+    expect(twice.awaiting).toBe(2);
+    const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
+    const one = apply(created, twice);
+    expect(one.awaiting).toBe(1);
+    expect(one.working).toBe(true);
+    const foreign = { id: 'C0', type: 'task.created', payload: { taskId: 'T0' } };
+    expect(apply(foreign).awaiting).toBe(0);
+  });
+
+  it('attaches a failure to its task as an error turn', () => {
+    const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
+    const failed = { id: 'F1', type: 'task.failed', payload: { taskId: 'T1', error: 'bad' } };
+    const next = apply(failed, apply(created));
+    expect(next.turns).toEqual([{ id: 'task-error-T1', role: 'error', text: 'Error: bad' }]);
+  });
+
+  it('ignores a task.failed of another thread', () => {
+    const payload = { taskId: 'T1', threadId: 'other', error: 'bad' };
+    expect(apply({ id: 'F1', type: 'task.failed', payload }).closed).toEqual({});
+  });
+
+  it('applies a task.completed that arrived before task.created', () => {
+    const done = apply({ id: 'D1', type: 'task.completed', payload: { taskId: 'T1' } });
+    const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
+    expect(apply(created, done).working).toBe(false);
+  });
+});

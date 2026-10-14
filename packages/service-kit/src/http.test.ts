@@ -49,7 +49,10 @@ describe('startHttpServer', () => {
   });
 
   it('maps an oversized body to 413', async () => {
-    const res = await fetch(`${await boot()}/x`, { method: 'POST', body: JSON.stringify({ a: 'x'.repeat(64) }) });
+    const res = await fetch(`${await boot()}/x`, {
+      method: 'POST',
+      body: JSON.stringify({ a: 'x'.repeat(64) }),
+    });
     expect(res.status).toBe(HTTP_TOO_LARGE);
   });
 
@@ -68,7 +71,10 @@ describe('startHttpServer', () => {
   });
 
   it('answers CORS preflight for the configured origin', async () => {
-    const res = await fetch(`${await boot()}/x`, { method: 'OPTIONS', headers: { origin: ORIGIN } });
+    const res = await fetch(`${await boot()}/x`, {
+      method: 'OPTIONS',
+      headers: { origin: ORIGIN },
+    });
     expect(res.status).toBe(HTTP_NO_CONTENT);
     expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
   });

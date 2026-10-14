@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { messageReceivedSchema, workflowIdFor } from './index.js';
+import {
+  messageReceivedSchema,
+  workflowIdFor,
+  type TaskCompletedPayload,
+  type TaskFailedPayload,
+} from './index.js';
 
 const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -7,6 +12,15 @@ describe('workflowIdFor', () => {
   it('is deterministic and prefixed', () => {
     expect(workflowIdFor('abc')).toBe('task-abc');
     expect(workflowIdFor('abc')).toBe(workflowIdFor('abc'));
+  });
+});
+
+describe('task payloads', () => {
+  it('carry the threadId so the thread events feed can select them', () => {
+    const done: TaskCompletedPayload = { taskId: 't', threadId: 'th', replyEventId: 'r' };
+    const failed: TaskFailedPayload = { taskId: 't', threadId: 'th', error: 'e' };
+    expect(done.threadId).toBe('th');
+    expect(failed.threadId).toBe('th');
   });
 });
 

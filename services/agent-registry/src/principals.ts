@@ -69,8 +69,14 @@ function toGrant(row: GrantRow): Grant {
  * @returns handler implementations for the Principals service.
  */
 export function createPrincipalsHandlers(pool: pg.Pool): {
-  getAgentPrincipal: (req: { userId: string; agentId: string }) => Promise<MessageInitShape<typeof AgentPrincipalSchema>>;
-  listGrants: (req: { userId: string; agentId: string }) => Promise<MessageInitShape<typeof ListGrantsResponseSchema>>;
+  getAgentPrincipal: (req: {
+    userId: string;
+    agentId: string;
+  }) => Promise<MessageInitShape<typeof AgentPrincipalSchema>>;
+  listGrants: (req: {
+    userId: string;
+    agentId: string;
+  }) => Promise<MessageInitShape<typeof ListGrantsResponseSchema>>;
 } {
   return {
     async getAgentPrincipal(req) {

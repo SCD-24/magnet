@@ -1,9 +1,244 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { App } from './App';
+import { ApiError, type Agent, type ApiEvent } from './api';
+import type { StreamHandlers } from './stream';
+
+const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
+const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active' };
+
+let handlers: StreamHandlers;
+let counter = 0;
+
+function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
+  return {
+    getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 'sam', defaultAgentId }),
+    listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
+    getThreadEvents: jest.fn(),
+    postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
+  };
+}
+
+function makeAuth(token: string | null) {
+  return {
+    load: jest.fn().mockResolvedValue(token),
+    getToken: () => token,
+    signIn: jest.fn().mockResolvedValue(undefined),
+    signOut: jest.fn().mockResolvedValue(undefined),
+    completeSignIn: jest.fn(),
+    onChange: jest.fn(() => () => undefined),
+  };
+}
+
+function renderApp(api: ReturnType<typeof makeApi>, auth = makeAuth('tok'), signInError?: string) {
+  const stream = jest.fn((h: StreamHandlers) => {
+    handlers = h;
+    return () => undefined;
+  });
+  const newId = () => `ID${(counter += 1)}`;
+  render(<App auth={auth} api={api} stream={stream} newId={newId} signInError={signInError} />);
+  return { auth, stream };
+}
+
+function emit(event: ApiEvent): void {
+  act(() => handlers.onEvent(event));
+}
+
+async function sendAndGetThread(api: ReturnType<typeof makeApi>): Promise<string> {
+  renderApp(api);
+  await typeAndEnter('first');
+  return api.postMessage.mock.calls[0][0].threadId;
+}
+
+async function typeAndEnter(text: string): Promise<HTMLElement> {
+  const box = await screen.findByLabelText('Message');
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  return box;
+}
+
+const SIGN_IN_PROMPT = 'Sign in to talk to your agents';
 
 describe('App', () => {
-  it('renders the console heading', () => {
-    render(<App />);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Magnet Agent Console');
+  it('shows the callback failure message on the sign-in prompt', async () => {
+    renderApp(makeApi([]), makeAuth(null), 'Sign-in failed. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed. Try again.');
+    expect(screen.getByText(SIGN_IN_PROMPT)).toBeInTheDocument();
+  });
+
+  it('returns to the sign-in prompt when sending gets a 401', async () => {
+    const api = makeApi([ATLAS]);
+    api.postMessage.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
+    renderApp(api);
+    await typeAndEnter('hi');
+    expect(await screen.findByText(SIGN_IN_PROMPT)).toBeInTheDocument();
+  });
+
+  it('returns to the sign-in prompt when the stream reports auth failure', async () => {
+    renderApp(makeApi([ATLAS]));
+    await screen.findByLabelText('Message');
+    act(() => handlers.onAuthError());
+    expect(await screen.findByText(SIGN_IN_PROMPT)).toBeInTheDocument();
+  });
+
+  it('catches up missed events for the thread after a reconnect', async () => {
+    const api = makeApi([ATLAS]);
+    await sendAndGetThread(api);
+    const { threadId } = api.postMessage.mock.calls[0][0];
+    emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
+    emit({ id: 'Z9', type: 'agent.reply', payload: { threadId: 'other', text: 'stray' } });
+    const reply = { taskId: 'T1', threadId, agentId: 'A1', text: 'late reply' };
+    api.getThreadEvents
+      .mockResolvedValueOnce({ events: [], nextAfter: 'P1' })
+      .mockResolvedValueOnce({
+        events: [{ id: 'R1', type: 'agent.reply', payload: reply }],
+        nextAfter: null,
+      });
+    await act(async () => handlers.onReconnect());
+    expect(api.getThreadEvents).toHaveBeenNthCalledWith(1, threadId, { after: undefined });
+    expect(api.getThreadEvents).toHaveBeenNthCalledWith(2, threadId, { after: 'P1' });
+    expect(await screen.findByText('late reply')).toBeInTheDocument();
+  });
+
+  it('catches up a task.failed with its threadId and stops working', async () => {
+    const api = makeApi([ATLAS]);
+    const threadId = await sendAndGetThread(api);
+    emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
+    const failed = { taskId: 'T1', threadId, error: 'lost' };
+    api.getThreadEvents.mockResolvedValueOnce({
+      events: [{ id: 'F1', type: 'task.failed', payload: failed }],
+      nextAfter: null,
+    });
+    await act(async () => handlers.onReconnect());
+    expect(await screen.findByText('Error: lost')).toBeInTheDocument();
+    expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
+  });
+
+  it('keeps working until both sends made before the first task.created close', async () => {
+    const api = makeApi([ATLAS]);
+    const threadId = await sendAndGetThread(api);
+    await act(async () => undefined);
+    await typeAndEnter('second');
+    await act(async () => undefined);
+    emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
+    const first = { taskId: 'T1', threadId, agentId: 'A1', text: 'one' };
+    emit({ id: 'R1', type: 'agent.reply', payload: first });
+    expect(screen.getByText('@atlas is working…')).toBeInTheDocument();
+    emit({ id: 'C2', type: 'task.created', payload: { taskId: 'T2', threadId } });
+    const second = { taskId: 'T2', threadId, agentId: 'A1', text: 'two' };
+    emit({ id: 'R2', type: 'agent.reply', payload: second });
+    expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
+  });
+
+  it('shows a failure that arrived before its task.created', async () => {
+    const api = makeApi([ATLAS]);
+    const threadId = await sendAndGetThread(api);
+    emit({ id: 'F1', type: 'task.failed', payload: { taskId: 'T1', error: 'boom' } });
+    expect(screen.queryByText('Error: boom')).not.toBeInTheDocument();
+    emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
+    expect(screen.getByText('Error: boom')).toBeInTheDocument();
+    expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
+  });
+
+  it('keeps working when an older task fails while a newer one is pending', async () => {
+    const api = makeApi([ATLAS]);
+    const threadId = await sendAndGetThread(api);
+    emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
+    await act(async () => undefined);
+    await typeAndEnter('second');
+    emit({ id: 'C2', type: 'task.created', payload: { taskId: 'T2', threadId } });
+    emit({ id: 'F1', type: 'task.failed', payload: { taskId: 'T1', error: 'old' } });
+    expect(screen.getByText('@atlas is working…')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Error: old');
+    const reply = { taskId: 'T2', threadId, agentId: 'A1', text: 'done' };
+    emit({ id: 'R2', type: 'agent.reply', payload: reply });
+    expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
+  });
+  it('shows the sign-in prompt when signed out', async () => {
+    const { auth } = renderApp(makeApi([]), makeAuth(null));
+    expect(await screen.findByText('Sign in to talk to your agents')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(auth.signIn).toHaveBeenCalled();
+  });
+
+  it('explains how to create an agent when there are none', async () => {
+    const api = makeApi([]);
+    renderApp(api);
+    expect(await screen.findByText(/You have no agents yet/)).toHaveTextContent(
+      'pnpm --filter @magnet/agent-registry seed:agent',
+    );
+    expect(api.getMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the default agent first and marks the selection', async () => {
+    renderApp(makeApi([ATLAS, BOLT], 'A2'));
+    const nav = await screen.findByRole('navigation', { name: 'Agents' });
+    const buttons = nav.querySelectorAll('button');
+    expect(buttons[0]).toHaveTextContent('@bolt');
+    expect(buttons[0]).toHaveAttribute('aria-current', 'true');
+    expect(buttons[1]).not.toHaveAttribute('aria-current');
+  });
+
+  it('sends optimistically on Enter and renders the streamed reply once', async () => {
+    const api = makeApi([ATLAS]);
+    renderApp(api);
+    await typeAndEnter('hello there');
+    expect(screen.getByText('hello there')).toBeInTheDocument();
+    expect(screen.getByText('@atlas is working…')).toBeInTheDocument();
+    const body = api.postMessage.mock.calls[0][0];
+    expect(body).toMatchObject({ text: 'hello there', targetAgentId: 'A1' });
+    const reply = {
+      id: 'R1',
+      type: 'agent.reply',
+      payload: { taskId: 'T1', threadId: body.threadId, agentId: 'A1', text: 'hi human' },
+    };
+    emit({ id: 'C0', type: 'task.created', payload: { taskId: 'T1', threadId: body.threadId } });
+    emit(reply);
+    emit(reply);
+    expect(screen.getAllByText('hi human')).toHaveLength(1);
+    expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
+  });
+
+  it('does not send on Shift+Enter or for other threads', async () => {
+    const api = makeApi([ATLAS]);
+    renderApp(api);
+    const box = await screen.findByLabelText('Message');
+    fireEvent.change(box, { target: { value: 'draft' } });
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(api.postMessage).not.toHaveBeenCalled();
+    emit({ id: 'R9', type: 'agent.reply', payload: { threadId: 'other', text: 'stray' } });
+    expect(screen.queryByText('stray')).not.toBeInTheDocument();
+  });
+
+  it('shows the failure reason inline when the task fails', async () => {
+    const api = makeApi([ATLAS]);
+    renderApp(api);
+    await typeAndEnter('do it');
+    const { threadId } = api.postMessage.mock.calls[0][0];
+    const created = { taskId: 'T1', threadId, ownerAgentId: 'A1' };
+    emit({ id: 'C1', type: 'task.created', payload: created });
+    const failure = { taskId: 'T1', error: 'model unavailable' };
+    emit({ id: 'F1', type: 'task.failed', payload: failure });
+    expect(screen.getByText('Error: model unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
+  });
+
+  it('surfaces a rejected send', async () => {
+    const api = makeApi([ATLAS]);
+    api.postMessage.mockRejectedValueOnce(new ApiError(413, 'too_large'));
+    renderApp(api);
+    await typeAndEnter('big');
+    expect(await screen.findByText('Error: That message is too long.')).toBeInTheDocument();
+  });
+
+  it('starts a new thread when another agent is selected', async () => {
+    const api = makeApi([ATLAS, BOLT]);
+    renderApp(api);
+    await typeAndEnter('one');
+    fireEvent.click(screen.getByRole('button', { name: '@bolt' }));
+    expect(screen.queryByText('one')).not.toBeInTheDocument();
+    await typeAndEnter('two');
+    const [first, second] = api.postMessage.mock.calls.map((call) => call[0]);
+    expect(second.threadId).not.toBe(first.threadId);
+    expect(second.targetAgentId).toBe('A2');
   });
 });

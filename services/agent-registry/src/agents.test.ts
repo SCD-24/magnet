@@ -27,7 +27,10 @@ beforeAll(async () => {
     logger: createLogger('agent-registry-test', 'silent'),
     routes: (r) => registerAgents(r, pool),
   });
-  client = createClient(Agents, createGrpcTransport({ baseUrl: `http://127.0.0.1:${server.port}` }));
+  client = createClient(
+    Agents,
+    createGrpcTransport({ baseUrl: `http://127.0.0.1:${server.port}` }),
+  );
 });
 
 afterAll(async () => {
@@ -64,17 +67,20 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
         'INSERT INTO registry.agent (id, owner_id, handle, status, active_definition_version) VALUES ($1, $2, $3, $4, 1)',
         [id, user, handle, 'active'],
       );
-      await c.query('INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, $2)', [
-        id,
-        JSON.stringify({ instructions: 'be nice', model_class: 'coordinator' }),
-      ]);
+      await c.query(
+        'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, $2)',
+        [id, JSON.stringify({ instructions: 'be nice', model_class: 'coordinator' })],
+      );
     });
   }
 
   beforeAll(async () => {
     for (const u of [userA, userB]) {
       await withUserContext(pool, u, (c) =>
-        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [u, `u${u.toLowerCase()}`]),
+        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          u,
+          `u${u.toLowerCase()}`,
+        ]),
       );
     }
     for (const [i, id] of agents.entries()) await insert(userA, id, handles[i] ?? '');

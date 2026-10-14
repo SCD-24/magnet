@@ -30,10 +30,10 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 | agent-runtime     | 4030             |
 | agent-worker      | 4040             |
 | task-scheduler    | 4050             |
-| agent-registry    | 4060             |
+| agent-registry    | 4060 (gRPC 4101) |
 | tool-mcp-registry | 4070             |
-| memory-engine     | 4080             |
-| model-gateway     | 4090             |
+| memory-engine     | 4080 (gRPC 4103) |
+| model-gateway     | 4090 (gRPC 4102) |
 | connector-runner  | 4100             |
 | policy-guard      | 4200 (gRPC 4201) |
 | egress-proxy      | 4210 (gRPC 4211) |
@@ -49,6 +49,26 @@ pnpm lint
 pnpm test
 pnpm --filter @magnet/platform-api dev
 ```
+
+## Run the message path locally
+
+1. Start the dev stack and migrate: copy `.env.example` to `.env`, fill it in, then `pnpm infra:up` and `pnpm db:migrate` (needs `DATABASE_URL`, see Database migrations).
+2. Seed the model key in Vault: `vault kv put secret/llm/anthropic api_key=sk-ant-...` (see `services/model-gateway/README.md`).
+3. Start each service and the web app in its own shell with `pnpm --filter @magnet/<name> dev`, in the order below. `.env` is not loaded automatically: run `set -a; . ./.env; set +a` in each shell first. Every service reads its database URL from `DATABASE_URL`, so map the per-service key from `.env.example` when starting it, e.g. `DATABASE_URL=$EVENT_INGESTION_DATABASE_URL pnpm --filter @magnet/event-ingestion dev`. Env each service reads:
+   - agent-registry: `DATABASE_URL` (from `AGENT_REGISTRY_DATABASE_URL`), `PORT` (4060), `GRPC_PORT` (4101).
+   - model-gateway: `VAULT_ADDR`, `VAULT_TOKEN`, `ANTHROPIC_SECRET_PATH`, `ANTHROPIC_MODEL_FRONTIER`, `ANTHROPIC_MODEL_CHEAP`, `PORT` (4090), `GRPC_PORT` (4102).
+   - memory-engine: `DATABASE_URL` (from `MEMORY_ENGINE_DATABASE_URL`), `PORT` (4080), `GRPC_PORT` (4103).
+   - event-ingestion: `DATABASE_URL` (from `EVENT_INGESTION_DATABASE_URL`), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `WEB_ORIGIN`, `PORT` (4010).
+   - platform-api: `DATABASE_URL` (from `PLATFORM_API_DATABASE_URL`), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `WEB_ORIGIN`, `PORT` (4000).
+   - agent-runtime: `DATABASE_URL` (from `RUNTIME_DATABASE_URL`), `REGISTRY_URL`, `MEMORY_ENGINE_URL`, `TEMPORAL_ADDRESS` (default `localhost:7233`), `TEMPORAL_NAMESPACE`, `PORT` (4030).
+   - agent-worker: `DATABASE_URL` (from `AGENT_WORKER_DATABASE_URL`), `MODEL_GATEWAY_URL`, `TEMPORAL_ADDRESS` (default `localhost:7233`), `TEMPORAL_NAMESPACE`, `PORT` (4040).
+   - web (`@magnet/web-app`): `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID`, `VITE_PLATFORM_API_URL`, `VITE_PLATFORM_WS_URL`, `VITE_EVENT_INGESTION_URL`, read at dev/build start from the environment or `apps/web-app/.env.local`.
+
+   Example values: `OIDC_ISSUER=http://localhost:8080/realms/magnet`, `OIDC_AUDIENCE=magnet-api` (the audience mapper in `infra/keycloak/magnet-realm.json`), `WEB_ORIGIN=http://localhost:5173`, `REGISTRY_URL`, `MEMORY_ENGINE_URL` and `MODEL_GATEWAY_URL` = the plaintext HTTP/2 (h2c) gRPC base URLs of those services, `REGISTRY_URL=http://localhost:4101`, `MEMORY_ENGINE_URL=http://localhost:4103`, `MODEL_GATEWAY_URL=http://localhost:4102` (the default `GRPC_PORT` of each service; use `http://`, `https://` is only for mTLS), `VITE_OIDC_ISSUER=http://localhost:8080/realms/magnet`, `VITE_OIDC_CLIENT_ID=magnet-web`, `VITE_PLATFORM_API_URL=http://localhost:4000`, `VITE_PLATFORM_WS_URL=ws://localhost:4000`, `VITE_EVENT_INGESTION_URL=http://localhost:4010`.
+
+4. Open the web app at http://localhost:5173 and use **Sign in**, then Register a user in Keycloak (realm `magnet`, client `magnet-web`, self-registration enabled). The first login provisions the user.
+5. Seed an agent for that user. `DATABASE_URL` must be a role that may `SET ROLE registry_owner`, i.e. the migrator URL used for `pnpm db:migrate` (the `DATABASE_URL` in `.env`, not a per-service one): `pnpm --filter @magnet/agent-registry seed:agent --username <u> --suffix <s>`.
+6. Reload the app, pick the agent and send a message.
 
 ## Adding a service
 

@@ -128,6 +128,7 @@ describe.skipIf(!enabled)('taskWorkflow', () => {
         'status:done',
         'event:task.completed',
       ]);
+      expect(h.events.at(-1)?.payload).toMatchObject({ taskId: 'T', threadId: 'TH' });
     },
     SERVER_TIMEOUT_MS,
   );
@@ -138,6 +139,7 @@ describe.skipIf(!enabled)('taskWorkflow', () => {
       await expect(h.run(true)).rejects.toThrow();
       expect(h.calls).toContain('status:failed');
       expect(h.events.at(-1)?.type).toBe('task.failed');
+      expect(h.events.at(-1)?.payload).toMatchObject({ taskId: 'T', threadId: 'TH' });
     },
     SERVER_TIMEOUT_MS,
   );

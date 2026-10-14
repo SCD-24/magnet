@@ -41,7 +41,8 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
   }
   const username = values.get('username') ?? '';
   const suffix = values.get('suffix') ?? '';
-  if (!USERNAME_PATTERN.test(username)) throw new Error(`--username required ([a-z0-9-]); ${USAGE}`);
+  if (!USERNAME_PATTERN.test(username))
+    throw new Error(`--username required ([a-z0-9-]); ${USAGE}`);
   if (!SUFFIX_PATTERN.test(suffix)) throw new Error(`--suffix required ([a-z0-9-]); ${USAGE}`);
   const instructions = values.get('instructions') ?? DEFAULT_INSTRUCTIONS;
   if (instructions.trim() === '') throw new Error('--instructions must not be empty');

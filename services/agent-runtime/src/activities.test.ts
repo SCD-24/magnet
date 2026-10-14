@@ -52,10 +52,14 @@ describe('runtime activities (stubbed)', () => {
     const out = await acts.appendTaskEvent({
       taskId: TASK,
       userId: USER,
-      type: 'task.created',
-      payload: { a: 1 },
+      type: 'task.failed',
+      payload: { taskId: TASK, threadId: AGENT, error: 'boom' },
     });
     expect(out).toEqual({ eventId: EVENT });
+    const insert = query.mock.calls.find((c) =>
+      String(c[0]).includes('INSERT INTO event_log.event'),
+    );
+    expect(String(insert?.[1][3])).toContain(`"threadId":"${AGENT}"`);
     expect(query.mock.calls.some((c) => String(c[0]).includes('INSERT INTO event_log.event'))).toBe(
       true,
     );

@@ -121,7 +121,12 @@ async function inTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
 const asTenant = (c: pg.Client, user: string): Promise<unknown> =>
   c.query("SELECT set_config('app.user_id', $1, true)", [user]);
 
-async function expectDenied(c: pg.Client, sql: string, params: unknown[], code: string): Promise<void> {
+async function expectDenied(
+  c: pg.Client,
+  sql: string,
+  params: unknown[],
+  code: string,
+): Promise<void> {
   await c.query('SAVEPOINT denied');
   await expect(c.query(sql, params)).rejects.toMatchObject({ code });
   await c.query('ROLLBACK TO denied');
@@ -140,13 +145,33 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE agent_worker_writer');
       await c.query(EVENT_SQL, [fixture('1'), A, 'agent.reply', 'untrusted']);
-      await expectDenied(c, EVENT_SQL, [fixture('2'), A, 'message.received', 'untrusted'], PG_INSUFFICIENT_PRIVILEGE);
-      await expectDenied(c, EVENT_SQL, [fixture('7'), A, 'agent.reply', 'user'], PG_INSUFFICIENT_PRIVILEGE);
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('2'), A, 'message.received', 'untrusted'],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('7'), A, 'agent.reply', 'user'],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
       await c.query('RESET ROLE');
       await c.query('SET LOCAL ROLE runtime_service');
       await c.query(EVENT_SQL, [fixture('3'), A, 'task.created', null]);
-      await expectDenied(c, EVENT_SQL, [fixture('4'), A, 'agent.reply', null], PG_INSUFFICIENT_PRIVILEGE);
-      await expectDenied(c, EVENT_SQL, [fixture('8'), A, 'task.created', 'user'], PG_INSUFFICIENT_PRIVILEGE);
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('4'), A, 'agent.reply', null],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('8'), A, 'task.created', 'user'],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
       await c.query('RESET ROLE');
       await c.query('SET LOCAL ROLE event_ingestion_writer');
       await c.query(EVENT_SQL, [fixture('5'), A, 'message.received', 'user']);
@@ -182,7 +207,9 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
           if (body.id === eventId) resolve(body);
         });
       });
-      await withUserContext(pool, userId, (c) => c.query(EVENT_SQL, [eventId, userId, 'notify.test', null]));
+      await withUserContext(pool, userId, (c) =>
+        c.query(EVENT_SQL, [eventId, userId, 'notify.test', null]),
+      );
       expect(await got).toEqual({ id: eventId, user_id: userId });
     } finally {
       await listener.end();
@@ -216,7 +243,12 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       await c.query('RESET ROLE');
       await c.query('SET LOCAL ROLE memory_engine_reader');
       expect((await c.query('SELECT 1 FROM history.interaction_turn')).rowCount).toBe(2);
-      await expectDenied(c, TURN_SQL, [fixture('B'), A, 'user', fixture('C')], PG_INSUFFICIENT_PRIVILEGE);
+      await expectDenied(
+        c,
+        TURN_SQL,
+        [fixture('B'), A, 'user', fixture('C')],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
     });
   });
 

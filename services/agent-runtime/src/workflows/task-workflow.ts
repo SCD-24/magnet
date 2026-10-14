@@ -40,19 +40,19 @@ async function runStep(input: TaskWorkflowInput): Promise<{ replyEventId: string
     taskId,
     userId,
     type: EVENT_TYPES.taskCompleted,
-    payload: { taskId, replyEventId: reply.replyEventId },
+    payload: { taskId, threadId, replyEventId: reply.replyEventId },
   });
   return reply;
 }
 
 async function recordFailure(input: TaskWorkflowInput, error: string): Promise<void> {
-  const { taskId, userId } = input;
+  const { taskId, userId, threadId } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'failed', error });
   await runtime.appendTaskEvent({
     taskId,
     userId,
     type: EVENT_TYPES.taskFailed,
-    payload: { taskId, error },
+    payload: { taskId, threadId, error },
   });
 }
 

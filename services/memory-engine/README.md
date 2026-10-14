@@ -13,10 +13,10 @@ Under one `withUserContext(user_id)` transaction (RLS applies) it runs two param
 
 ## Config
 
-| Variable | Default | Notes |
-| --- | --- | --- |
-| `PORT` | 4080 | HTTP health port |
-| `GRPC_PORT` | 4103 | gRPC port |
-| `DATABASE_URL` | unset | Postgres URL (dev login role `magnet_memory_engine`); gRPC is disabled when unset |
-| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | unset | mTLS; set all three or none |
-| `LOG_LEVEL` | `info` | |
+| Variable                                         | Default | Notes                                                                             |
+| ------------------------------------------------ | ------- | --------------------------------------------------------------------------------- |
+| `PORT`                                           | 4080    | HTTP health port                                                                  |
+| `GRPC_PORT`                                      | 4103    | gRPC port                                                                         |
+| `DATABASE_URL`                                   | unset   | Postgres URL (dev login role `magnet_memory_engine`); gRPC is disabled when unset |
+| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | unset   | mTLS; set all three or none                                                       |
+| `LOG_LEVEL`                                      | `info`  |                                                                                   |
