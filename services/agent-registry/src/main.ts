@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
+import type { ConnectRouter } from '@connectrpc/connect';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { registerAgents } from './agents.js';
 import { registerPrincipals } from './principals.js';
+import { registerUsers } from './users.js';
 
 const SERVICE_NAME = 'agent-registry';
 
@@ -36,6 +39,14 @@ function cleanupThenThrow(
   };
 }
 
+function registryRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
+  return (router) => {
+    registerPrincipals(router, pool);
+    registerUsers(router, pool);
+    registerAgents(router, pool);
+  };
+}
+
 async function startRpc(
   config: Config,
   logger: ReturnType<typeof createLogger>,
@@ -47,7 +58,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: (router) => registerPrincipals(router, pool),
+    routes: registryRoutes(pool),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   return {

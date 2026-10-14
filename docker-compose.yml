@@ -65,7 +65,9 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.7
-    command: start-dev
+    command: start-dev --import-realm
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
     depends_on:
       postgres:
         condition: service_healthy
