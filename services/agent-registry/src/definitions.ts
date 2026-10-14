@@ -96,17 +96,19 @@ export async function createDefinitionVersionTx(
 ): Promise<DefinitionInit> {
   const { userId, agentId, specJson } = parseInput(createSchema, req);
   const spec = parseSpec(specJson);
-  await loadAgent(client, agentId, true);
-  const latest = await client.query<{ version: number; spec: AgentSpec }>(
-    'SELECT version, spec FROM registry.agent_definition WHERE agent_id = $1 ORDER BY version DESC LIMIT 1',
+  const agent = await loadAgent(client, agentId, true);
+  const latest = await client.query<{ version: number }>(
+    'SELECT max(version)::int AS version FROM registry.agent_definition WHERE agent_id = $1',
     [agentId],
   );
-  const prev = latest.rows[0];
-  const risky = isRisky(prev?.spec, spec);
+  const active = agent.active_definition_version;
+  const activeSpec =
+    active === null ? undefined : (await findDefinition(client, agentId, active)).spec;
+  const risky = isRisky(activeSpec, spec);
   const res = await client.query<DefinitionRow>(
     `INSERT INTO registry.agent_definition (agent_id, version, spec, created_at, created_by, risky)
      VALUES ($1, $2, $3, now(), $4, $5) RETURNING ${DEF_COLUMNS}`,
-    [agentId, (prev?.version ?? 0) + 1, JSON.stringify(spec), userId, risky],
+    [agentId, (latest.rows[0]?.version ?? 0) + 1, JSON.stringify(spec), userId, risky],
   );
   return toDefinition(res.rows[0] as DefinitionRow);
 }
@@ -135,7 +137,7 @@ async function latestDeployment(client: pg.PoolClient, agentId: string): Promise
     [agentId],
   );
   const row = res.rows[0];
-  if (row === undefined) throw new ConnectError('no deployments', Code.FailedPrecondition);
+  if (row === undefined) throw new ConnectError('nothing_to_roll_back', Code.FailedPrecondition);
   return row;
 }
 
@@ -150,16 +152,11 @@ async function evalStatusFor(
   );
   const evalRow = res.rows[0];
   if (evalRow?.passed === false) {
-    throw new ConnectError('definition failed its eval; cannot deploy', Code.FailedPrecondition);
+    throw new ConnectError('eval_failed', Code.FailedPrecondition);
   }
-  if (!def.risky) return evalRow === undefined ? 'not_required' : 'passed';
+  if (!def.risky) return 'not_required';
   if (evalRow !== undefined) return 'passed';
-  if (!acknowledge) {
-    throw new ConnectError(
-      'risky definition needs an eval or acknowledgement',
-      Code.FailedPrecondition,
-    );
-  }
+  if (!acknowledge) throw new ConnectError('eval_required', Code.FailedPrecondition);
   return 'acknowledged_unevaluated';
 }
 
@@ -219,7 +216,7 @@ export async function rollbackDeploymentTx(
   const agent = await loadAgent(client, agentId, true);
   const latest = await latestDeployment(client, agentId);
   if (latest.previous_version === null) {
-    throw new ConnectError('no previous version to roll back to', Code.FailedPrecondition);
+    throw new ConnectError('nothing_to_roll_back', Code.FailedPrecondition);
   }
   const dep = { agentId, ownerId: agent.owner_id, userId, version: latest.previous_version };
   return activate(client, dep, 'rollback', agent.active_definition_version, 'not_required');

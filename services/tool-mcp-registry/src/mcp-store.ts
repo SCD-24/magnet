@@ -152,7 +152,7 @@ export interface McpVersionInput {
 
 /**
  * Insert an approved MCP tool version (creating the tool row for version 1).
- * MCP versions are gated by the schema pin and approval, so red-team is recorded as passed.
+ * Red-team starts 'pending': a ref only resolves once a red-team pass is recorded.
  */
 export async function insertMcpVersion(c: pg.PoolClient, v: McpVersionInput): Promise<void> {
   if (v.version === 1) {
@@ -164,7 +164,7 @@ export async function insertMcpVersion(c: pg.PoolClient, v: McpVersionInput): Pr
   await c.query(
     `INSERT INTO tools.tool_version
        (tool_id, version, user_id, schema, risk_classes, description, lint_status, redteam_status, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'passed', 'passed', 'approved')`,
+     VALUES ($1, $2, $3, $4, $5, $6, 'passed', 'pending', 'approved')`,
     [v.toolId, v.version, v.userId, v.schema, v.classes, v.description],
   );
 }

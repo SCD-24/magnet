@@ -44,16 +44,25 @@ function invalid(message: string): ConnectError {
   return new ConnectError(message, Code.InvalidArgument);
 }
 
+/** String values of the schema's optional `action_descriptions` map. */
+function actionDescriptions(schema: Record<string, unknown>): string[] {
+  const raw = schema.action_descriptions;
+  if (typeof raw !== 'object' || raw === null) return [];
+  return Object.values(raw).filter((d): d is string => typeof d === 'string');
+}
+
 function prepare(
   description: string,
   schemaJson: Uint8Array,
   riskClasses: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
-  const findings = lintDescription(description);
+  const schema = parseAndValidate(schemaJson, riskClasses);
+  const findings = [description, ...actionDescriptions(schema)].flatMap(lintDescription);
   if (findings.length > 0) {
-    throw invalid(`description failed lint: ${formatFindings(findings).join('; ')}`);
+    const text = formatFindings(findings).join('; ');
+    throw new ConnectError(`description_lint_failed: ${text}`, Code.FailedPrecondition);
   }
-  return parseAndValidate(schemaJson, riskClasses);
+  return schema;
 }
 
 async function fetchVersion(
@@ -122,6 +131,17 @@ function createRegisterTool(pool: pg.Pool, logger: ToolRiskLogger) {
   };
 }
 
+/** A revoked latest version blocks publishing, so RevokeConnectionTools cannot be undone. */
+async function assertNotRevoked(c: pg.PoolClient, toolId: string): Promise<void> {
+  const res = await c.query<{ status: string }>(
+    'SELECT status FROM tools.tool_version WHERE tool_id = $1 ORDER BY version DESC LIMIT 1',
+    [toolId],
+  );
+  if (res.rows[0]?.status === 'revoked') {
+    throw new ConnectError('tool_revoked', Code.FailedPrecondition);
+  }
+}
+
 async function publish(
   c: pg.PoolClient,
   req: Req<PublishToolVersionRequest>,
@@ -135,6 +155,7 @@ async function publish(
   );
   const next = owned.rows[0]?.next;
   if (next === undefined) throw new ConnectError('unknown tool', Code.NotFound);
+  await assertNotRevoked(c, req.toolId);
   const v = { toolId: req.toolId, version: next, userId: req.userId, description: req.description };
   await insertVersion(c, v, schema, req.riskClasses);
   return fetchVersion(c, req.toolId, next);

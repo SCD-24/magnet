@@ -69,13 +69,33 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
   it('creates an agent with version 1 and lists/gets it', async () => {
     const id = await mkAgent();
     const got = await run(user, (c) => getAgentTx(c, req(id)));
-    expect(got).toMatchObject({ id, ownerId: user, activeDefinitionVersion: 0 });
+    expect(got).toMatchObject({ id, ownerId: user, activeDefinitionVersion: 1 });
+    const active = await run(user, (c) => getDefinitionTx(c, req(id, { version: 0 })));
+    expect(active).toMatchObject({ version: 1 });
     const list = await run(user, (c) =>
       listAgentsTx(c, { userId: user, pageSize: 1, pageToken: '' }),
     );
     expect(list.agents).toHaveLength(1);
     const def = await run(user, (c) => getDefinitionTx(c, req(id, { version: 1 })));
     expect(def).toMatchObject({ version: 1, risky: false });
+  });
+
+  it('rejects creating an agent for an unknown user', async () => {
+    const ghost = unique();
+    const err = await run(ghost, (c) =>
+      createAgentTx(c, { userId: ghost, handle: handleName(), specJson: bytes(spec) }),
+    ).catch((e: unknown) => e);
+    expect(ConnectError.from(err)).toMatchObject({
+      code: Code.FailedPrecondition,
+      rawMessage: 'user_unknown',
+    });
+  });
+
+  it('computes risk against the active version, not the latest', async () => {
+    const id = await mkAgent();
+    const m = (mid: string): object => ({ ...spec, model: { provider: 'p', id: mid } });
+    expect(await newVersion(id, m('m2'))).toMatchObject({ version: 2, risky: true });
+    expect(await newVersion(id, m('m1'))).toMatchObject({ version: 3, risky: false });
   });
 
   it('hides agents from other users', async () => {
@@ -106,7 +126,7 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
     expect(await deploy(v2.version)).toMatchObject({ evalStatus: 'not_required' });
     const v3 = await newVersion(id, { ...spec, model: { provider: 'p', id: 'm2' } });
     const blocked = await deploy(v3.version).catch((e: unknown) => e);
-    expect(ConnectError.from(blocked).code).toBe(Code.FailedPrecondition);
+    expect(ConnectError.from(blocked)).toMatchObject({ rawMessage: 'eval_required' });
     expect(await deploy(v3.version, true)).toMatchObject({
       evalStatus: 'acknowledged_unevaluated',
     });
@@ -115,7 +135,7 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
       recordEvalResultTx(c, req(id, { version: v4.version, passed: false, reportRef: 'r' })),
     );
     const failed = await deploy(v4.version, true).catch((e: unknown) => e);
-    expect(ConnectError.from(failed).code).toBe(Code.FailedPrecondition);
+    expect(ConnectError.from(failed)).toMatchObject({ rawMessage: 'eval_failed' });
     await run(user, (c) =>
       recordEvalResultTx(c, req(id, { version: v4.version, passed: true, reportRef: '' })),
     );

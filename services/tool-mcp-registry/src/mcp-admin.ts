@@ -26,7 +26,6 @@ import {
   saveApproved,
   savePinned,
   serverView,
-  setServerToolStatus,
 } from './mcp-store.js';
 import type { ServerRow } from './mcp-store.js';
 import type { ToolRiskLogger } from './tool-risk.js';
@@ -162,7 +161,26 @@ async function requireServer(c: pg.PoolClient, id: string, lock: boolean): Promi
   return row;
 }
 
-/** A changed schema marks the server and its tools pending; an identical one is a no-op. */
+async function revokeRemoved(
+  c: pg.PoolClient,
+  existing: Map<string, ToolVersionRow>,
+  tools: readonly McpToolInfo[],
+): Promise<void> {
+  const keep = new Set(tools.map((t) => t.name));
+  for (const [name, row] of existing) {
+    if (keep.has(name)) continue;
+    await c.query(
+      "UPDATE tools.tool_version SET status = 'revoked' WHERE tool_id = $1 AND status <> 'revoked'",
+      [row.tool_id],
+    );
+  }
+}
+
+/**
+ * A changed schema is saved as the pending pin and the server awaits re-approval; tools gone from
+ * the server are revoked now. Existing approved versions stay usable, and new versions only
+ * appear at approval. A differing change while one is pending is rejected; an identical one is a no-op.
+ */
 async function applyRefresh(
   c: pg.PoolClient,
   id: string,
@@ -171,11 +189,15 @@ async function applyRefresh(
 ): Promise<ServerInit> {
   const row = await requireServer(c, id, true);
   const pinned = parsePinned(row.pinned_tools);
-  const current = row.approval_status === 'approved' ? row.schema_hash : pinned.pending?.schemaHash;
-  if (current !== hash) {
+  const waiting = row.approval_status === 'pending_reapproval' ? pinned.pending : undefined;
+  if (waiting !== undefined && waiting.schemaHash !== hash) {
+    throw new ConnectError('reapproval_pending', Code.FailedPrecondition);
+  }
+  if (waiting === undefined && row.schema_hash !== hash) {
     await savePinned(c, id, { ...pinned, pending: { schemaHash: hash, tools: fresh } });
     await markPendingReapproval(c, id);
-    await setServerToolStatus(c, id, undefined, 'approved', 'pending_approval');
+    const existing = new Map((await latestVersions(c, id)).map((r) => [r.name ?? '', r]));
+    await revokeRemoved(c, existing, fresh);
   }
   return serverView(c, await requireServer(c, id, false));
 }
@@ -195,6 +217,7 @@ function createRefresh(pool: pg.Pool, introspect: McpIntrospector, logger: ToolR
       authMethod: server.auth_method ?? '',
       credentialHandle,
     });
+    assertTools(server.id, fresh);
     const hash = schemaHash(fresh);
     const view = await withUserContext(pool, userId, (c) =>
       applyRefresh(c, server.id, fresh, hash),
@@ -223,7 +246,7 @@ function isUnchanged(prev: ToolVersionRow | undefined, tool: McpToolInfo): prev 
   );
 }
 
-/** Unchanged tools with unchanged classes are re-approved in place; anything else gets a new version. */
+/** Unchanged tools with unchanged classes keep their version; anything else gets a new version. */
 async function applyTool(
   c: pg.PoolClient,
   server: { id: string; userId: string },
@@ -235,26 +258,10 @@ async function applyTool(
   const prevClasses = unchanged ? stringRecord(prev.risk_classes) : undefined;
   const classes = requiredClasses(tool, given ?? prevClasses);
   if (unchanged && canonicalJson(classes) === canonicalJson(prevClasses)) {
-    await setServerToolStatus(c, server.id, [prev.tool_id], 'pending_approval', 'approved');
     return;
   }
   const input = versionInput(server, tool, (prev?.version ?? 0) + 1, classes);
   await insertMcpVersion(c, { ...input, toolId: prev?.tool_id ?? input.toolId });
-}
-
-async function revokeRemoved(
-  c: pg.PoolClient,
-  existing: Map<string, ToolVersionRow>,
-  tools: readonly McpToolInfo[],
-): Promise<void> {
-  const keep = new Set(tools.map((t) => t.name));
-  for (const [name, row] of existing) {
-    if (keep.has(name)) continue;
-    await c.query(
-      "UPDATE tools.tool_version SET status = 'revoked' WHERE tool_id = $1 AND status <> 'revoked'",
-      [row.tool_id],
-    );
-  }
 }
 
 /** Lock the server row and return its pending change, or FailedPrecondition 'no_pending_change'. */

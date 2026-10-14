@@ -57,6 +57,7 @@ describe('createGetToolRisks (no DB)', () => {
     const many = Array.from({ length: 65 }, () => 'a@1:read');
     expect(await codeOf(batch({ userId: ulid(), toolRefs: many }))).toBe(Code.InvalidArgument);
     expect(await codeOf(batch({ userId: 'x', toolRefs: [] }))).toBe(Code.InvalidArgument);
+    expect(await codeOf(batch({ userId: ulid(), toolRefs: [] }))).toBe(Code.InvalidArgument);
     const res = await batch({ userId: ulid(), toolRefs: ['bad'] });
     expect(res.results?.[0]?.result?.case).toBe('error');
   });

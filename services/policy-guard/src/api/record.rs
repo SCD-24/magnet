@@ -211,7 +211,12 @@ impl Call<'_> {
             .await
         {
             Ok(()) => tx.commit().await.map_err(|e| store_err(&e))?,
-            Err(e) if is_unique_violation(&e) => return self.recorded().await,
+            Err(e) if is_unique_violation(&e) => {
+                // Release the connection before reading the winner's decision, so concurrent
+                // batch items cannot exhaust the pool while each holds a dead transaction.
+                drop(tx);
+                return self.recorded().await;
+            }
             Err(e) => return Err(store_err(&e)),
         }
         self.dispatch(&did, &minted, &ev.decision).await

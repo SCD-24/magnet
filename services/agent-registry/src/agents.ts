@@ -1,4 +1,5 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentSchema, ListAgentsResponseSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -64,6 +65,34 @@ export async function loadAgent(
   return row;
 }
 
+async function requireUser(client: pg.PoolClient, userId: string): Promise<void> {
+  const res = await client.query('SELECT 1 FROM registry."user" WHERE id = $1', [userId]);
+  if (res.rows.length === 0) throw new ConnectError('user_unknown', Code.FailedPrecondition);
+}
+
+async function insertInitialDefinition(
+  client: pg.PoolClient,
+  agentId: string,
+  userId: string,
+  spec: unknown,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO registry.agent_definition (agent_id, version, spec, created_at, created_by, risky)
+     VALUES ($1, $2, $3, now(), $4, false)`,
+    [agentId, INITIAL_VERSION, JSON.stringify(spec), userId],
+  );
+  await client.query('UPDATE registry.agent SET active_definition_version = $2 WHERE id = $1', [
+    agentId,
+    INITIAL_VERSION,
+  ]);
+  await client.query(
+    `INSERT INTO registry.deployment
+       (id, agent_id, owner_id, version, kind, previous_version, eval_status, deployed_by)
+     VALUES ($1, $2, $3, $4, 'deploy', NULL, 'not_required', $5)`,
+    [newId(), agentId, userId, INITIAL_VERSION, userId],
+  );
+}
+
 /**
  * Create an agent with its first definition inside the caller's transaction.
  * Shared by CreateAgent and ApproveAgentRequest.
@@ -80,6 +109,7 @@ export async function createAgentTx(
 ): Promise<AgentRow> {
   const handle = normalizeHandle(input.handle);
   const spec = parseSpec(input.specJson);
+  await requireUser(client, input.userId);
   const id = newId();
   await client.query('INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, $3)', [
     id,
@@ -88,11 +118,7 @@ export async function createAgentTx(
   ]);
   await claimHandle(client, handle, id, input.userId);
   await client.query('UPDATE registry.agent SET handle = $2 WHERE id = $1', [id, handle]);
-  await client.query(
-    `INSERT INTO registry.agent_definition (agent_id, version, spec, created_at, created_by, risky)
-     VALUES ($1, $2, $3, now(), $4, false)`,
-    [id, INITIAL_VERSION, JSON.stringify(spec), input.userId],
-  );
+  await insertInitialDefinition(client, id, input.userId, spec);
   return loadAgent(client, id);
 }
 

@@ -72,7 +72,10 @@ describe.skipIf(!hasDb)('agent requests (requires DATABASE_URL)', () => {
     const results = await Promise.allSettled([approve(), approve()]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
-    expect(ConnectError.from(rejected.reason).code).toBe(Code.FailedPrecondition);
+    expect(ConnectError.from(rejected.reason)).toMatchObject({
+      code: Code.FailedPrecondition,
+      rawMessage: 'request_not_pending',
+    });
     const rows = await run((c) =>
       c.query(
         'SELECT count(*)::int AS n FROM registry.agent WHERE id = (SELECT created_agent_id FROM registry.agent_request WHERE id = $1)',
@@ -89,6 +92,6 @@ describe.skipIf(!hasDb)('agent requests (requires DATABASE_URL)', () => {
     const err = await run((c) =>
       approveAgentRequestTx(c, { userId: user, requestId: id, handle: handleName() }),
     ).catch((e: unknown) => e);
-    expect(ConnectError.from(err).code).toBe(Code.FailedPrecondition);
+    expect(ConnectError.from(err).rawMessage).toBe('request_not_pending');
   });
 });

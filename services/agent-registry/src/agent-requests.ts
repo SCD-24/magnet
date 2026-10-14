@@ -63,7 +63,7 @@ async function lockPending(client: pg.PoolClient, requestId: string): Promise<Re
   const row = res.rows[0];
   if (row === undefined) throw notFound('agent request');
   if (row.status !== 'pending') {
-    throw new ConnectError(`request is already ${row.status}`, Code.FailedPrecondition);
+    throw new ConnectError('request_not_pending', Code.FailedPrecondition);
   }
   return row;
 }

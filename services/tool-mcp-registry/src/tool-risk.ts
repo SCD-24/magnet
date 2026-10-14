@@ -39,7 +39,7 @@ const MAX_BATCH_REFS = 64;
 
 const batchSchema = z.object({
   userId: z.string().regex(ULID_RE),
-  toolRefs: z.array(z.string()).max(MAX_BATCH_REFS),
+  toolRefs: z.array(z.string()).min(1).max(MAX_BATCH_REFS),
 });
 
 const requestSchema = z.object({ userId: z.string().regex(ULID_RE), toolRef: z.string() });

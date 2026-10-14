@@ -8,15 +8,15 @@ Callers are checked by SPIFFE ID (`requireCaller`; a no-op without TLS outside p
 
 ### `registry.v1.ToolAdmin` (platform-api unless noted)
 
-- `RegisterTool` — new user tool (`http`/`code`/`prompt`), version 1. The description is linted (`lint.ts`: injection phrases, hidden characters, markup, role impersonation, length) and risk classes are validated against the schema's `actions` (`tool-schema.ts`); failures are `InvalidArgument`. New versions start `pending_approval` / red-team `pending`.
+- `RegisterTool` — new user tool (`http`/`code`/`prompt`), version 1. The description is linted (`lint.ts`: injection phrases, hidden characters, markup, role impersonation, length) and risk classes are validated against the schema's `actions` (`tool-schema.ts`); lint findings are `FailedPrecondition description_lint_failed` (nothing stored), schema/risk-class failures are `InvalidArgument`. New versions start `pending_approval` / red-team `pending`.
 - `PublishToolVersion` — owner-only; appends the next immutable version (same validation).
 - `GetTool` — a version, or the latest when `version` is 0.
 - `ListTools` — latest version of every catalogue and own tool; `page_size` default 50, max 100, keyset `page_token`.
 - `RecordRedteamResult` — caller **evals-analytics**. A pass approves a `pending_approval` version; a failure un-approves an approved one. Empty `user_id` targets catalogue rows (updatable from any user context because the RLS policy has no `WITH CHECK`).
 - `RevokeConnectionTools` — caller **oauth-broker**. Marks every version of the user's tools bound to the OAuth connection `revoked`; returns the tool ids.
 - `RegisterMcpServer` — introspects the server via connector-runner (`CONNECTOR_RUNNER_GRPC_URL`; unset → `Unavailable introspection_unavailable`), pins the tools with a `schema_hash` and creates approved tool versions `mcp_<server ULID>_<sanitized name>`. `risk_classes` keys are `<tool>:<action>` or `<tool>` (action `call`); every tool needs a class.
-- `RefreshMcpServer` — re-introspects. Identical `schema_hash` is a no-op; a change sets `approval_status = pending_reapproval` and moves the server's tools to `pending_approval`.
-- `ApproveMcpServerChange` — applies the pending schema: changed tools get a new version (classes required), unchanged tools are re-approved, removed tools are revoked.
+- `RefreshMcpServer` — re-introspects. Identical `schema_hash` is a no-op; fresh tools are validated like register (sanitized-id collisions, description lint; failure changes nothing). A change saves the pending pin and sets `approval_status = pending_reapproval` in one transaction; existing approved versions (changed or unchanged tools) stay usable, tools removed from the server are revoked immediately, and new versions are NOT created yet, so refs to the not-yet-created new versions are `NOT_FOUND` until approval while existing approved refs keep resolving. A differing change while one is pending → `FAILED_PRECONDITION reapproval_pending`; the same hash as the pending pin returns unchanged.
+- `ApproveMcpServerChange` — applies the pending schema: changed/new tools get a new version (classes required, so risk classes come from this call), unchanged tools keep their version, removed tools stay revoked. MCP versions start with `redteam_status = pending` and only resolve once red-team passes.
 
 ### `guard.v1.ToolRisk` (policy-guard)
 
