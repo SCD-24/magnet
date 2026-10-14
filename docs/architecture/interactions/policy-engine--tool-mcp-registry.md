@@ -7,16 +7,29 @@
 
 ## Contract
 
-_TODO (agent-owned): request/response shapes and invariants._
+Service `guard.v1.ToolRisk` (`proto/guard/v1/tool_risk.proto`), hosted by the tool registry:
+
+```proto
+rpc GetToolRisk(GetToolRiskRequest) returns (ToolRiskInfo);
+```
+
+- Request `{user_id, tool_ref}`; `tool_ref` format is `<tool_id>@<version>:<action>`.
+- Response `{tool_id, version, action, risk_class (READ | WRITE_REVERSIBLE | WRITE_IRREVERSIBLE | SPEND), allowed_domains}`.
+- An unknown `tool_ref` is answered with gRPC `NOT_FOUND`.
+- Fail closed: `NOT_FOUND`, error or timeout → BLOCK.
 
 ## Auth
 
-_TODO (agent-owned): how this interaction is authenticated._
+- mTLS; the caller is `spiffe://magnet.local/policy-guard`.
 
 ## Flow
 
-_TODO (agent-owned): the sequence of the interaction._
+1. For a TOOL_CALL the guard calls `GetToolRisk` with the request's `tool_ref`.
+2. `risk_class` feeds the rule/mode evaluation; `allowed_domains` constrains `destination`.
+3. Registry unavailable or tool unknown → BLOCK.
 
 ## Code
 
-_TODO (agent-owned): entry points on both sides._
+- `proto/guard/v1/tool_risk.proto` – service and messages.
+- (planned) `services/policy-guard/src` – caller.
+- (planned) tool registry – `ToolRisk` server implementation.

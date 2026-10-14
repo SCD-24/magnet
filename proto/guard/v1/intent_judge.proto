@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package guard.v1;
+
+// IntentJudge is hosted by model-gateway; policy-guard is the caller (mTLS).
+service IntentJudge {
+  // Judge assesses whether an action matches the task intent.
+  rpc Judge(JudgeRequest) returns (JudgeResponse);
+}
+
+// JudgeVerdict is the judge's recommendation.
+enum JudgeVerdict {
+  JUDGE_VERDICT_UNSPECIFIED = 0;
+  JUDGE_VERDICT_ALLOW = 1;
+  JUDGE_VERDICT_ASK = 2;
+  JUDGE_VERDICT_BLOCK = 3;
+}
+
+// JudgeRequest summarises the action to judge.
+message JudgeRequest {
+  string task_id = 1;
+  string agent_id = 2;
+  string user_id = 3;
+  string tool_ref = 4;
+  // Human-readable summary of the action and its arguments.
+  string action_summary = 5;
+  string destination = 6;
+  // UNTRUSTED (LLM-written): never authority.
+  string justification = 7;
+  // UNTRUSTED (agent-supplied): can only tighten a decision.
+  repeated string taint = 8;
+}
+
+// JudgeResponse is the verdict.
+message JudgeResponse {
+  JudgeVerdict verdict = 1;
+  string reason = 2;
+}

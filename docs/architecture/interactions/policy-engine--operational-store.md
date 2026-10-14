@@ -7,16 +7,21 @@
 
 ## Contract
 
-_TODO (agent-owned): request/response shapes and invariants._
+- The guard is the sole writer of `approval`, `policy_rule`, `policy_decision` and `execution_token`.
+- The guard resolves the owning user and mode of a task through the `SECURITY DEFINER` function `policy.task_principal` (`db/migrations/0010_guard_enforcement.sql`); it does not read task tables directly.
+- `user_id` is never taken from the request.
 
 ## Auth
 
-_TODO (agent-owned): how this interaction is authenticated._
+- A dedicated database role for the guard, granted only what the guard needs; `DATABASE_URL` comes from the environment and is never logged.
 
 ## Flow
 
-_TODO (agent-owned): the sequence of the interaction._
+1. Look up the principal with `policy.task_principal(task_id)`.
+2. Persist the `policy_decision` (idempotent on `request_id`).
+3. On ASK write the `approval`; on ALLOW record the `execution_token` and consume the approval in one transaction.
 
 ## Code
 
-_TODO (agent-owned): entry points on both sides._
+- `db/migrations/0010_guard_enforcement.sql` – tables and `policy.task_principal`.
+- (planned) `services/policy-guard/src` – database access.
