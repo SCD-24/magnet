@@ -1,0 +1,3537 @@
+{
+  "components": [
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent. It also shows the shared task board, approval cards with the exact action, per-agent memory (view, edit, delete), the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view."
+            },
+            "h": 180,
+            "id": "widget-1791968689689-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "TypeScript",
+                "React",
+                "PWA"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689689-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "web-app",
+      "name": "Web App",
+      "type": "frontend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Normalises messages from web/mobile, Slack, Teams, email and SMS and parses @handle mentions: each mentioned agent gets a task (linked as a group), unaddressed messages go to the user's default agent. Delivers replies, approval prompts and batched notifications (results, blockers, approvals only) with per-agent quiet hours; an agent keeps the same context across channels."
+            },
+            "h": 180,
+            "id": "widget-1791968689689-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "routes": [
+                {
+                  "desc": "Inbound messages from Slack, Teams, email and SMS; normalised and @handle mentions parsed",
+                  "method": "POST",
+                  "path": "/channels/:channel/webhook"
+                },
+                {
+                  "desc": "Deliver reply/notification/approval prompt to a channel",
+                  "method": "POST",
+                  "path": "/internal/notify"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791968689689-2",
+            "title": "API Routing Schema",
+            "type": "endpoints",
+            "w": 440,
+            "x": 90,
+            "y": 90
+          },
+          {
+            "data": {
+              "techs": [
+                "Node.js",
+                "Slack API",
+                "Microsoft Teams Bot Framework",
+                "Email (inbound parse / SMTP)",
+                "SMS gateway",
+                "Web Push",
+                "OpenTelemetry",
+                "APNs",
+                "FCM"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970579849-2",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      },
+      "id": "channel-gateway",
+      "name": "Channel Gateway",
+      "type": "gateway"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Write-only entry point (deployment unit: own TypeScript service) that turns inbound user messages, connector webhooks and system signals into durable events on the Event Log. Webhooks must pass per-source signature verification. Only messages from verified identities of the owning user (OIDC token, or a channel identity linked in the Identity Provider) are recorded as instructions (trust=user). Everything else - such as email from strangers addressed to a handle, or webhook payloads - is recorded as untrusted content that can inform a task but never command it. It serves no reads; reads go through the Platform API. It writes to the single event table owned by the Event Log."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Node.js",
+                "TypeScript"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "routes": [
+                {
+                  "desc": "Submit a user message or system event",
+                  "method": "POST",
+                  "path": "/api/events"
+                },
+                {
+                  "desc": "Inbound webhook; per-source signature verification (HMAC/JWS) required, unsigned or invalid requests rejected; payload is untrusted content, never an instruction",
+                  "method": "POST",
+                  "path": "/api/webhooks/:source"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791968689690-2",
+            "title": "API Routing Schema",
+            "type": "endpoints",
+            "w": 440,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      },
+      "id": "event-ingestion",
+      "name": "Event Ingestion API",
+      "type": "gateway"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "A trusted TypeScript service that starts work the user did not directly address. It reads the crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, and fires schedules. It consumes webhook events from the Event Log and matches them against event filters, polling where a service has no push. It runs opt-in proactive scans within a per-agent daily budget. Every firing appends trigger.fired and starts a Temporal task workflow. Proactive tasks are started with mode=proactive, which the Policy Guard enforces as read-only; their output is suggestions, not actions."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Node.js",
+                "cron expressions",
+                "TypeScript",
+                "Temporal client"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "task-scheduler",
+      "name": "Task Scheduler",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "TypeScript",
+                "Node.js",
+                "Zod",
+                "Temporal TypeScript SDK",
+                "OpenTelemetry"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781052-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "agent-orchestrator",
+      "name": "Agent Runtime",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny → ask → allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation or handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data, and treats each agent as its own principal, authenticated by its SPIFFE identity."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Rust",
+                "Cedar",
+                "gRPC / protobuf (tonic)",
+                "OpenTelemetry"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781354-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "text": "Every side effect, including inter-agent primitives, flows Agent Instances -> Policy Guard -> Connector Runner / Code Tool Sandbox / Agent VMs, and all egress leaves through the Egress Proxy. Agents never call tools, reach the internet or read secrets directly. Hard rules and user rules are deterministic Cedar policies. The intent-check judge model can only tighten an outcome (require approval or block) and can never allow an action the rules would not allow."
+            },
+            "h": 200,
+            "id": "widget-1791970781747-2",
+            "title": "LLM output is not authority",
+            "type": "note",
+            "w": 350,
+            "x": 90,
+            "y": 90
+          },
+          {
+            "data": {
+              "text": "Everything an agent decides lives in TypeScript (runtime, workers, model gateway, connector runner); everything that enforces lives in Rust (Policy Guard, Egress Proxy, in-VM daemon, VM orchestrator). The contract between them is a small, versioned gRPC/protobuf interface that changes rarely, so a bug on the fast-moving TS side cannot bypass enforcement."
+            },
+            "h": 200,
+            "id": "widget-1791970781813-3",
+            "title": "TypeScript-Rust trust boundary",
+            "type": "note",
+            "w": 350,
+            "x": 120,
+            "y": 120
+          }
+        ]
+      },
+      "id": "policy-engine",
+      "name": "Policy Guard",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "A trusted TypeScript service (its own deployment unit, reached over gRPC). It builds the context for each model call from the user profile, plus the top-k agent-private and team memories for the goal within a token budget. It consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API. Every record carries user_id, scope, agent_id, source, trust, kind and confidence. Records from untrusted sources never become standing rules without user confirmation. All queries are tenant-scoped."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Node.js",
+                "Embeddings",
+                "TypeScript",
+                "gRPC",
+                "pgvector"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "memory-engine",
+      "name": "Memory & Context Engine",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "A single internal gRPC service (its own TypeScript deployment unit) in front of all model providers: Anthropic, OpenAI, and open-weight models via self-hostable vLLM. It routes by task class (frontier model for planner and coordinator, cheap model for triage, summarisation and proactive scans). It owns prompt caching, retries, rate limits, per-user and per-agent token budgets and cost metering, and runs user prompt tools with no network access. The Policy Guard's intent judge gets a reserved quota that agent load cannot starve."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "TypeScript",
+                "Node.js",
+                "Anthropic SDK",
+                "OpenAI SDK",
+                "vLLM (open-weight serving)",
+                "OpenTelemetry"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781161-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "model-gateway",
+      "name": "Model Gateway",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Untrusted TypeScript (it runs as Temporal activity workers, its own deployment unit). It executes each user-defined agent's steps under its pinned definition and its own SPIFFE identity. It loads context through the Memory & Context Engine, calls models through the Model Gateway, and proposes every action and inter-agent primitive (delegate, message, request_review, handoff, broadcast, agent_request) to the Policy Guard over the versioned gRPC contract. It has no direct path to tools, the internet, secrets, other agents or approvals. Agents may spawn ephemeral workers for parallel sub-steps; workers inherit a subset of the parent's grants and die with the task. Messages from other agents are semi-trusted input and never grant permissions. It writes conversation turns to Interaction History and step events to the Event Log."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "TypeScript",
+                "Node.js",
+                "Zod",
+                "MCP TypeScript SDK",
+                "Temporal activities (TS)",
+                "OpenTelemetry"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781110-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "agent-worker",
+      "name": "Agent Instances & Ephemeral Workers",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "One persistent microVM per agent (Firecracker or Kata, self-hostable; E2B or Modal as an optional managed adapter). Each has headless Chromium driven by Playwright over CDP, a shell, language runtimes and a persistent workspace volume. A Rust in-VM daemon exposes browser, shell and file tool endpoints, and accepts only Policy-Guard-forwarded actions carrying a valid Execution Token. The user reaches a noVNC/WebRTC take-over view through the Platform API to watch and to handle CAPTCHAs and 2FA. The VM holds no secrets and runs default-deny networking, with the Egress Proxy as the only route out. File transfers use task-scoped presigned URLs that Agent Runtime hands to the daemon; there is no direct storage access. Lifecycle: running → warm snapshot → hibernated → archived."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Firecracker",
+                "Rust (in-VM daemon, VM orchestrator)",
+                "Playwright (TypeScript)",
+                "Chromium",
+                "noVNC/WebRTC",
+                "E2B/Modal (MVP)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781486-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "text": "Each VM runs on an isolated network. It must never hold secrets or reach the control plane or databases directly; it is driven only by the Policy Guard over sandbox RPC to the Rust in-VM daemon, and its only route out is the Egress Proxy. Treat all output from it as untrusted."
+            },
+            "h": 200,
+            "id": "widget-1791970781872-2",
+            "title": "Isolation boundary",
+            "type": "note",
+            "w": 350,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      },
+      "id": "computer-runtime",
+      "name": "Agent VMs",
+      "type": "custom"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "The single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls, policy decisions, approvals, and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; there are no updates or deletes. It is the only audit source. Interaction History holds conversation transcripts for recall, Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. It is Postgres append-only in v1."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "PostgreSQL (outbox table + LISTEN/NOTIFY)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "agent_id",
+                  "notes": "Per-agent audit stream",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "type",
+                  "notes": "plan, model I/O, tool call, policy decision, approval, inter-agent message",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "payload",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "occurred_at",
+                  "notes": "Append-only; no updates or deletes",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "source",
+                  "notes": "channel, webhook source, scheduler, agent, guard",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "trust",
+                  "notes": "Only trust=user events may instruct an agent",
+                  "type": "ENUM(user, system, untrusted)"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791970579416-2",
+            "title": "event",
+            "type": "schema",
+            "w": 440,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      },
+      "id": "event-log",
+      "name": "Event Log",
+      "type": "queue"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases and triggers. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), and scheduling (trigger, Task Scheduler). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "PostgreSQL",
+                "Plain SQL migrations"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "text": "Operational State, Interaction History, Identity & Memory Store, Event Log and Semantic Index can share one PostgreSQL instance in v1, but keep separate schemas and ownership: only the Memory & Context Engine writes memory; the semantic index is derived and rebuildable."
+            },
+            "h": 200,
+            "id": "widget-1791968761461-3",
+            "title": "One Postgres, logically separate",
+            "type": "note",
+            "w": 350,
+            "x": 120,
+            "y": 120
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "owner_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "UNIQUE",
+                  "name": "handle",
+                  "notes": "@owner-handle, globally unique",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "active_definition_version",
+                  "notes": "-",
+                  "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "vm_id",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "status",
+                  "notes": "-",
+                  "type": "TEXT"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969981873-4",
+            "title": "agent",
+            "type": "schema",
+            "w": 440,
+            "x": 150,
+            "y": 150
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key (composite)",
+                  "name": "agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "Primary Key (composite)",
+                  "name": "version",
+                  "notes": "Immutable",
+                  "type": "INT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "spec",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "created_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "created_by",
+                  "notes": "-",
+                  "type": "TEXT"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969981929-5",
+            "title": "agent_definition",
+            "type": "schema",
+            "w": 440,
+            "x": 180,
+            "y": 180
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "owner_id",
+                  "notes": "null = catalogue",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "kind",
+                  "notes": "-",
+                  "type": "ENUM(builtin, http, code, prompt, mcp)"
+                },
+                {
+                  "flags": "-",
+                  "name": "version",
+                  "notes": "Immutable",
+                  "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "schema",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "risk_classes",
+                  "notes": "Per action: read, write-reversible, write-irreversible, spend",
+                  "type": "JSONB"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969981967-6",
+            "title": "tool",
+            "type": "schema",
+            "w": 440,
+            "x": 210,
+            "y": 210
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "owner_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "url",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "auth_method",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "pinned_tools",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "status",
+                  "notes": "-",
+                  "type": "TEXT"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969982009-7",
+            "title": "mcp_server",
+            "type": "schema",
+            "w": 440,
+            "x": 40,
+            "y": 40
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "NOT NULL",
+                  "name": "agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "tool_id",
+                  "notes": "tool_id or mcp_tool",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "mode",
+                  "notes": "-",
+                  "type": "ENUM(allow, approve, deny)"
+                },
+                {
+                  "flags": "-",
+                  "name": "limits",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969982061-8",
+            "title": "grant",
+            "type": "schema",
+            "w": 440,
+            "x": 70,
+            "y": 70
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "owner_agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "parent_task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "requested_by",
+                  "notes": "user or agent id",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "goal",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "status",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "workflow_id",
+                  "notes": "Temporal workflow",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "mode",
+                  "notes": "proactive = read-only, enforced by Policy Guard",
+                  "type": "ENUM(normal, proactive)"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "delegation_depth",
+                  "notes": "Loop guard; capped by Policy Guard",
+                  "type": "INT"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969982099-9",
+            "title": "task",
+            "type": "schema",
+            "w": 440,
+            "x": 100,
+            "y": 100
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "from_agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "to",
+                  "notes": "agent or topic",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "hop_count",
+                  "notes": "-",
+                  "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "body",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS. Written only after a Policy Guard allow",
+                  "type": "ULID"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969982137-10",
+            "title": "message",
+            "type": "schema",
+            "w": 440,
+            "x": 130,
+            "y": 130
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "action",
+                  "notes": "Exact action: recipient, amount, diff",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "status",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "expires_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "action_hash",
+                  "notes": "Canonical hash of the exact action; execution requires a match",
+                  "type": "BYTEA"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "risk_class",
+                  "notes": "Decides which channels may resolve it and whether step-up auth is needed",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "decided_by",
+                  "notes": "Verified identity + channel; written only by Policy Guard",
+                  "type": "TEXT"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969982194-11",
+            "title": "approval",
+            "type": "schema",
+            "w": 440,
+            "x": 160,
+            "y": 160
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "resource",
+                  "notes": "e.g. mailbox thread, calendar slot, repo branch",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "holder_agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "expires_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969982235-12",
+            "title": "lease",
+            "type": "schema",
+            "w": 440,
+            "x": 190,
+            "y": 190
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "UNIQUE, NOT NULL",
+                  "name": "username",
+                  "notes": "Prefix of every agent handle (@username-handle)",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "profile",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "default_agent_id",
+                  "notes": "Receives unaddressed messages (usually the coordinator)",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "plan",
+                  "notes": "-",
+                  "type": "TEXT"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791970579362-13",
+            "title": "user",
+            "type": "schema",
+            "w": 440,
+            "x": 220,
+            "y": 220
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key (composite)",
+                  "name": "task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "Primary Key (composite)",
+                  "name": "seq",
+                  "notes": "-",
+                  "type": "INT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "state",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "created_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971506186-13",
+            "title": "checkpoint",
+            "type": "schema",
+            "w": 440,
+            "x": 220,
+            "y": 220
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "scope",
+                  "notes": "-",
+                  "type": "ENUM(user, agent, tool)"
+                },
+                {
+                  "flags": "-",
+                  "name": "scope_ref",
+                  "notes": "agent_id or tool id when scoped",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "conditions",
+                  "notes": "Compiled to Cedar",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "mode",
+                  "notes": "Resolution: deny > ask > allow",
+                  "type": "ENUM(allow, ask, deny)"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "always_ask",
+                  "notes": "Cannot be overridden by any allow rule",
+                  "type": "BOOLEAN"
+                },
+                {
+                  "flags": "-",
+                  "name": "expires_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "created_from_approval_id",
+                  "notes": "Standing rule converted from an approval",
+                  "type": "ULID"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971506291-14",
+            "title": "policy_rule",
+            "type": "schema",
+            "w": 440,
+            "x": 50,
+            "y": 50
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "action_hash",
+                  "notes": "-",
+                  "type": "BYTEA"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "outcome",
+                  "notes": "-",
+                  "type": "ENUM(allow, ask, block)"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "stage",
+                  "notes": "always_ask | hard_rule | user_rule | mode | intent_judge",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "reason",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "decided_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971506369-15",
+            "title": "policy_decision",
+            "type": "schema",
+            "w": 440,
+            "x": 80,
+            "y": 80
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "jti",
+                  "notes": "Single-use; replay rejected",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "action_hash",
+                  "notes": "-",
+                  "type": "BYTEA"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "destination",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "credential_handle",
+                  "notes": "e.g. cred:amazon; resolved only by Egress Proxy",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "expires_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "used_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971506446-16",
+            "title": "execution_token",
+            "type": "schema",
+            "w": 440,
+            "x": 110,
+            "y": 110
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "requested_by_agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "proposed_spec",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "reason",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "status",
+                  "notes": "-",
+                  "type": "ENUM(pending, approved, rejected, expired)"
+                },
+                {
+                  "flags": "-",
+                  "name": "created_agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971506532-17",
+            "title": "agent_request",
+            "type": "schema",
+            "w": 440,
+            "x": 140,
+            "y": 140
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "definition_version",
+                  "notes": "Derived from the pinned definition on deploy",
+                  "type": "INT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "kind",
+                  "notes": "-",
+                  "type": "ENUM(schedule, event, proactive)"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "spec",
+                  "notes": "CRON_TZ expression or event filter",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "goal",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "next_fire_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971506612-18",
+            "title": "trigger",
+            "type": "schema",
+            "w": 440,
+            "x": 170,
+            "y": 170
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "provider",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "scopes",
+                  "notes": "Narrowest the user picked",
+                  "type": "TEXT[]"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "vault_ref",
+                  "notes": "Refresh token lives in Vault only",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "status",
+                  "notes": "Revocation removes its tools from the registry",
+                  "type": "ENUM(active, revoked)"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971523353-19",
+            "title": "oauth_connection",
+            "type": "schema",
+            "w": 440,
+            "x": 200,
+            "y": 200
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key (composite)",
+                  "name": "tool_id",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "Primary Key (composite)",
+                  "name": "version",
+                  "notes": "Immutable",
+                  "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "user_id",
+                  "notes": "null = catalogue; RLS otherwise",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "schema",
+                  "notes": "Pinned; MCP schema change needs re-approval",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "risk_classes",
+                  "notes": "Per action; platform may raise, never lower",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "lint_status",
+                  "notes": "Injection lint of descriptions",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "redteam_status",
+                  "notes": "Set by Evals & Analytics",
+                  "type": "TEXT"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971523422-20",
+            "title": "tool_version",
+            "type": "schema",
+            "w": 440,
+            "x": 30,
+            "y": 30
+          }
+        ]
+      },
+      "id": "operational-store",
+      "name": "Operational State",
+      "type": "database"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Every row carries user_id and is isolated by row-level security. It runs on Postgres in v1, with large transcripts offloaded to Files & Artifacts."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "PostgreSQL"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "interaction-history",
+      "name": "Interaction History",
+      "type": "database"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "PostgreSQL"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "scope",
+                  "notes": "-",
+                  "type": "ENUM(private, team, profile)"
+                },
+                {
+                  "flags": "-",
+                  "name": "agent_id",
+                  "notes": "Writing agent",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "source",
+                  "notes": "Origin of the content",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "trust",
+                  "notes": "Untrusted items never become standing rules without user confirmation",
+                  "type": "ENUM(trusted, untrusted)"
+                },
+                {
+                  "flags": "-",
+                  "name": "embedding",
+                  "notes": "-",
+                  "type": "VECTOR"
+                },
+                {
+                  "flags": "-",
+                  "name": "content",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "kind",
+                  "notes": "-",
+                  "type": "ENUM(profile, preference, fact, goal, experience, project)"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "confidence",
+                  "notes": "-",
+                  "type": "REAL"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "updated_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791969981821-3",
+            "title": "memory_item",
+            "type": "schema",
+            "w": 440,
+            "x": 120,
+            "y": 120
+          }
+        ]
+      },
+      "id": "memory-store",
+      "name": "Identity & Memory Store",
+      "type": "database"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Derived vector index over canonical memory records and history for retrieval; rebuildable from the canonical stores."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "pgvector"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "semantic-index",
+      "name": "Semantic Index",
+      "type": "database"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Object storage for file artifacts, the team-scoped shared workspace (each item with an owner and ACL), agent VM snapshots and full task transcripts."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Filesystem / S3-compatible object storage",
+                "S3-compatible (MinIO self-hosted)",
+                "Presigned URLs"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791968689690-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "artifact-store",
+      "name": "Files & Artifacts",
+      "type": "storage"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Holds all credentials (model provider keys, OAuth refresh tokens, API keys for user MCP servers and HTTP tools, browser login credentials) under per-user encryption keys. Secrets are referenced by handle (e.g. cred:amazon) and only injected at the Egress Proxy or Connector Runner after the action is decided; payments use tokenised methods, never raw card numbers."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "HashiCorp Vault",
+                "Cloud KMS (per-user keys)",
+                "HashiCorp Vault (self-hostable)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970579965-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "secrets-vault",
+      "name": "Secrets Vault",
+      "type": "storage"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Hosted model APIs (Anthropic, OpenAI and others) used as stateless, interchangeable backends behind the Model Gateway; open-weight models are self-hosted via vLLM."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
+      },
+      "id": "llm-providers",
+      "name": "Hosted LLM Providers",
+      "type": "custom"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Third-party apps (email, calendar, docs, etc.) the agent acts on and receives webhooks from."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
+      },
+      "id": "connected-apps",
+      "name": "Connected Applications",
+      "type": "custom"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Web search APIs used for research tasks."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
+      },
+      "id": "search-providers",
+      "name": "Search Providers",
+      "type": "custom"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed only after recorded tasks are replayed against it (evals); rollback re-pins the previous version."
+            },
+            "h": 180,
+            "id": "widget-1791969981143-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Node.js",
+                "JSON Schema",
+                "SPIFFE/SPIRE",
+                "Postgres"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791969981143-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "agent-registry",
+      "name": "Agent Registry",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Registers catalogue tools, user HTTP/code/prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend); lints descriptions for injection, introspects and pins MCP tool schemas, and requires re-approval on schema change. The injection red-team suite runs on every tool and MCP registration change; tool lists are served lazily per task (tool search)."
+            },
+            "h": 180,
+            "id": "widget-1791969981143-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Node.js",
+                "JSON Schema",
+                "OpenAPI",
+                "MCP"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791969981143-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "tool-mcp-registry",
+      "name": "Tool & MCP Registry",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "A separate TypeScript service, outside every agent VM and untrusted, that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token. It holds no secrets: every outbound call goes through the Egress Proxy, which injects the credential. It also performs MCP tools/list introspection for the Tool & MCP Registry. Its outputs are tagged untrusted before they reach agent context."
+            },
+            "h": 180,
+            "id": "widget-1791969981143-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "TypeScript",
+                "Node.js",
+                "MCP TypeScript SDK (Streamable HTTP client)",
+                "OpenTelemetry"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781222-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "connector-runner",
+      "name": "Connector Runner",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Runs each user code tool call (typed Python or TypeScript function) in its own short-lived isolated sandbox, never inside the agent VM; egress only via the Egress Proxy."
+            },
+            "h": 180,
+            "id": "widget-1791969981143-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Firecracker",
+                "Python",
+                "TypeScript",
+                "Hosted Python and TypeScript runtimes"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791969981143-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "code-tool-sandbox",
+      "name": "Code Tool Sandbox",
+      "type": "custom"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "The only route to the internet from Agent VMs, the Code Tool Sandbox and the Connector Runner, and the only component that injects credentials. It is a Rust deployment unit. Each request must carry a single-use Execution Token signed by the Policy Guard. The proxy verifies the signature, expiry, jti replay and the destination, then resolves the credential handle (e.g. cred:amazon) from the Secrets Vault and injects it. Requests without a token may reach only the per-agent read-only domain allowlist, with no credentials. It enforces domains and tokens only; recipient checks happen in the Policy Guard against structured arguments. It also forwards task-scoped presigned uploads and downloads to Files & Artifacts. It never exposes secrets to the caller."
+            },
+            "h": 180,
+            "id": "widget-1791969981143-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Rust",
+                "hyper",
+                "rustls",
+                "tokio",
+                "Ed25519 token verification"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781427-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "egress-proxy",
+      "name": "Egress Proxy",
+      "type": "gateway"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Runs OAuth consent flows at the narrowest scope the user picks, stores refresh tokens in the vault, mints short-lived access tokens per call, and revokes instantly on disconnect (removing the service's tools from the registry)."
+            },
+            "h": 180,
+            "id": "widget-1791969981143-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Node.js",
+                "OAuth 2.0",
+                "TypeScript"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791969981143-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "oauth-broker",
+      "name": "OAuth Broker",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Remote Streamable-HTTP MCP servers registered by users; the platform connects to them only from the connector runner through the egress proxy and never hosts their code."
+            },
+            "h": 180,
+            "id": "widget-1791969981143-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
+      },
+      "id": "user-mcp-servers",
+      "name": "User MCP Servers",
+      "type": "custom"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Native iOS and Android companions focused on approvals: chat with agents by @handle, reliable push and actionable approval notifications, background handling, and biometric confirmation for high-risk approvals."
+            },
+            "h": 180,
+            "id": "widget-1791970799908-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Swift (iOS)",
+                "Kotlin (Android)",
+                "APNs",
+                "FCM"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970799908-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "mobile-apps",
+      "name": "Mobile Apps",
+      "type": "frontend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "An offline tier, never in the live request path. It replays recorded tasks against new model or definition versions, but gates only risky definition changes (new tools, grants or models); instruction-only edits and brand-new agents deploy without replay. Replaying a user's logs requires that user's opt-in. It runs the injection red-team suite on every tool and MCP registration change, and produces per-agent dashboards from read-only replicas."
+            },
+            "h": 180,
+            "id": "widget-1791970799908-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Python",
+                "OpenTelemetry (trace read)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970799908-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "evals-analytics",
+      "name": "Evals & Analytics",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Authenticated read/write API for the web and mobile apps (deployment unit: own TypeScript service). It serves the task board, memory (via the Memory & Context Engine, the only memory writer), agent CRUD and deploys (via Agent Registry), tool, MCP and policy-rule registration (via Tool & MCP Registry and Policy Guard), approval decisions (forwarded to Policy Guard, which alone writes approvals; high-risk decisions need step-up auth), presigned artifact URLs, and the VM take-over stream proxy. Every query is scoped to the caller's user_id."
+            },
+            "h": 180,
+            "id": "widget-1791971426084-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "TypeScript",
+                "Node.js",
+                "Zod",
+                "OpenTelemetry"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791971426084-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "routes": [
+                {
+                  "desc": "Team task board (paginated, user-scoped)",
+                  "method": "GET",
+                  "path": "/api/tasks"
+                },
+                {
+                  "desc": "List the user's agents",
+                  "method": "GET",
+                  "path": "/api/agents"
+                },
+                {
+                  "desc": "Create an agent from a definition",
+                  "method": "POST",
+                  "path": "/api/agents"
+                },
+                {
+                  "desc": "Pin a definition version (risky changes are eval-gated)",
+                  "method": "POST",
+                  "path": "/api/agents/:id/deploy"
+                },
+                {
+                  "desc": "List memory records (paginated)",
+                  "method": "GET",
+                  "path": "/api/memory"
+                },
+                {
+                  "desc": "Correct a memory record (via Memory Engine)",
+                  "method": "PATCH",
+                  "path": "/api/memory/:id"
+                },
+                {
+                  "desc": "Delete a memory record (via Memory Engine)",
+                  "method": "DELETE",
+                  "path": "/api/memory/:id"
+                },
+                {
+                  "desc": "Register an HTTP, code or prompt tool version",
+                  "method": "POST",
+                  "path": "/api/tools"
+                },
+                {
+                  "desc": "Register a remote MCP server",
+                  "method": "POST",
+                  "path": "/api/mcp-servers"
+                },
+                {
+                  "desc": "Create a policy rule (forwarded to Policy Guard)",
+                  "method": "POST",
+                  "path": "/api/rules"
+                },
+                {
+                  "desc": "Approve or deny (forwarded to Policy Guard; step-up for high risk)",
+                  "method": "POST",
+                  "path": "/api/approvals/:id/decision"
+                },
+                {
+                  "desc": "VM take-over view (WebRTC/noVNC proxy)",
+                  "method": "GET",
+                  "path": "/api/agents/:id/vm/stream"
+                },
+                {
+                  "desc": "WebSocket/SSE stream of agent replies and task updates (user-scoped)",
+                  "method": "GET",
+                  "path": "/api/stream"
+                }
+              ]
+            },
+            "h": 240,
+            "id": "widget-1791971426084-2",
+            "title": "API Routing Schema",
+            "type": "endpoints",
+            "w": 440,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      },
+      "id": "platform-api",
+      "name": "Platform API",
+      "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Self-hosted durable workflow engine: one workflow per task, delegations as child workflows, approvals and waits as timers. Its history exists only to execute workflows; it is not the audit trail."
+            },
+            "h": 180,
+            "id": "widget-1791971426084-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Temporal Server",
+                "PostgreSQL persistence"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791971426084-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "temporal",
+      "name": "Temporal",
+      "type": "queue"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Self-hostable OIDC provider for user authentication, including step-up (WebAuthn) for high-risk approvals, and for verifying the channel identities linked to each user (Slack ID, email, phone)."
+            },
+            "h": 180,
+            "id": "widget-1791971426084-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "OIDC",
+                "Keycloak",
+                "WebAuthn"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791971426084-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "identity-provider",
+      "name": "Identity Provider",
+      "type": "gateway"
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Issues SPIFFE identities and workload certificates to every service and to each agent instance, so the guard, connector runner and proxy authenticate callers with mTLS."
+            },
+            "h": 180,
+            "id": "widget-1791971426084-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "SPIRE",
+                "SPIFFE",
+                "mTLS"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791971426084-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          }
+        ]
+      },
+      "id": "workload-identity",
+      "name": "Workload Identity",
+      "type": "backend"
+    }
+  ],
+  "connections": [
+    {
+      "from": "web-app",
+      "protocol": "HTTPS / WebSocket",
+      "to": "event-ingestion"
+    },
+    {
+      "from": "channel-gateway",
+      "protocol": "HTTPS",
+      "to": "event-ingestion"
+    },
+    {
+      "from": "connected-apps",
+      "protocol": "HTTPS webhooks",
+      "to": "event-ingestion"
+    },
+    {
+      "from": "event-ingestion",
+      "protocol": "SQL append",
+      "to": "event-log"
+    },
+    {
+      "from": "task-scheduler",
+      "protocol": "SQL",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "Subscribe / append",
+      "to": "event-log"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "Task dispatch",
+      "to": "agent-worker"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "HTTPS (replies, notifications, approval prompts)",
+      "to": "channel-gateway"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL",
+      "to": "interaction-history"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints)",
+      "to": "operational-store"
+    },
+    {
+      "from": "memory-engine",
+      "protocol": "SQL",
+      "to": "memory-store"
+    },
+    {
+      "from": "memory-engine",
+      "protocol": "SQL (vector search)",
+      "to": "semantic-index"
+    },
+    {
+      "from": "memory-engine",
+      "protocol": "SQL (read)",
+      "to": "interaction-history"
+    },
+    {
+      "from": "model-gateway",
+      "protocol": "HTTPS (authenticated)",
+      "to": "llm-providers"
+    },
+    {
+      "from": "model-gateway",
+      "protocol": "Credential read",
+      "to": "secrets-vault"
+    },
+    {
+      "from": "channel-gateway",
+      "protocol": "HTTPS (handle resolution)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC (load pinned definition)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "gRPC (grants & principals)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "gRPC (risk classes)",
+      "to": "tool-mcp-registry"
+    },
+    {
+      "from": "connector-runner",
+      "protocol": "HTTPS (proxied)",
+      "to": "egress-proxy"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "HTTPS (only egress)",
+      "to": "egress-proxy"
+    },
+    {
+      "from": "code-tool-sandbox",
+      "protocol": "HTTPS (proxied)",
+      "to": "egress-proxy"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "HTTPS",
+      "to": "connected-apps"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "HTTPS",
+      "to": "search-providers"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "MCP Streamable HTTP",
+      "to": "user-mcp-servers"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "Credential read (injection)",
+      "to": "secrets-vault"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "Token read / write",
+      "to": "secrets-vault"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "OAuth 2.0 (HTTPS)",
+      "to": "connected-apps"
+    },
+    {
+      "from": "connector-runner",
+      "protocol": "File / S3 API",
+      "to": "artifact-store"
+    },
+    {
+      "from": "tool-mcp-registry",
+      "protocol": "SQL",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-registry",
+      "protocol": "SQL",
+      "to": "operational-store"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "gRPC (revocation removes tools)",
+      "to": "tool-mcp-registry"
+    },
+    {
+      "from": "tool-mcp-registry",
+      "protocol": "gRPC (MCP tools/list introspection)",
+      "to": "connector-runner"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "gRPC / protobuf (action request; TS→Rust trust boundary)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "mobile-apps",
+      "protocol": "HTTPS / WebSocket",
+      "to": "event-ingestion"
+    },
+    {
+      "from": "evals-analytics",
+      "protocol": "SQL (read-only)",
+      "to": "operational-store"
+    },
+    {
+      "from": "evals-analytics",
+      "protocol": "SQL (read-only)",
+      "to": "event-log"
+    },
+    {
+      "from": "evals-analytics",
+      "protocol": "SQL (read-only)",
+      "to": "interaction-history"
+    },
+    {
+      "from": "evals-analytics",
+      "protocol": "gRPC (red-team results gate registrations)",
+      "to": "tool-mcp-registry"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution",
+      "to": "egress-proxy"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "gRPC (intent judge, dedicated quota; guard fails closed)",
+      "to": "model-gateway"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC (context build)",
+      "to": "memory-engine"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC (relevance / planning)",
+      "to": "model-gateway"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "gRPC (model calls)",
+      "to": "model-gateway"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "gRPC (retrieve / propose memory)",
+      "to": "memory-engine"
+    },
+    {
+      "from": "memory-engine",
+      "protocol": "gRPC (extraction / summarization)",
+      "to": "model-gateway"
+    },
+    {
+      "from": "web-app",
+      "protocol": "HTTPS / WebSocket (OIDC bearer)",
+      "to": "platform-api"
+    },
+    {
+      "from": "mobile-apps",
+      "protocol": "HTTPS / WebSocket (OIDC bearer)",
+      "to": "platform-api"
+    },
+    {
+      "from": "web-app",
+      "protocol": "OIDC (login, step-up)",
+      "to": "identity-provider"
+    },
+    {
+      "from": "mobile-apps",
+      "protocol": "OIDC (login, step-up)",
+      "to": "identity-provider"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "JWKS token validation",
+      "to": "identity-provider"
+    },
+    {
+      "from": "event-ingestion",
+      "protocol": "JWKS token validation",
+      "to": "identity-provider"
+    },
+    {
+      "from": "channel-gateway",
+      "protocol": "Linked channel identity lookup (is sender a verified user?)",
+      "to": "identity-provider"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (approval decisions, policy rules)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "channel-gateway",
+      "protocol": "gRPC (approval decisions; SMS/email limited to low-risk)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (agent CRUD, definitions, deploys)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (list / correct / delete memory)",
+      "to": "memory-engine"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (tool & MCP registration)",
+      "to": "tool-mcp-registry"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "SQL read (task board; RLS by user_id)",
+      "to": "operational-store"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "SQL read / LISTEN (live stream, user-scoped)",
+      "to": "event-log"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "WebRTC / noVNC (take-over view, user-authorized)",
+      "to": "computer-runtime"
+    },
+    {
+      "from": "task-scheduler",
+      "protocol": "gRPC (crons, event filters per pinned definition)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "task-scheduler",
+      "protocol": "SQL subscribe (webhook events) / append (trigger.fired)",
+      "to": "event-log"
+    },
+    {
+      "from": "task-scheduler",
+      "protocol": "Temporal client (start task workflow, mode normal | proactive)",
+      "to": "temporal"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "Temporal SDK (workflows, child workflows, timers)",
+      "to": "temporal"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "Temporal activities",
+      "to": "temporal"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)",
+      "to": "temporal"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "Presign (task-scoped URLs handed to the in-VM daemon)",
+      "to": "artifact-store"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "HTTPS (task-scoped presigned URLs only)",
+      "to": "artifact-store"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "SQL (tasks, checkpoints, leases; no write to approvals, grants or rules)",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL append (step events only; role-restricted)",
+      "to": "event-log"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "SQL (sole writer: approval, policy_rule, policy_decision, execution_token)",
+      "to": "operational-store"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "SQL append (decisions, approval.requested, guard-approved messages & broadcasts)",
+      "to": "event-log"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "gRPC (authorized action + Execution Token)",
+      "to": "connector-runner"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "Sandbox RPC (authorized action + Execution Token)",
+      "to": "code-tool-sandbox"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "Sandbox RPC over isolated network (authorized action + Execution Token)",
+      "to": "computer-runtime"
+    },
+    {
+      "from": "evals-analytics",
+      "protocol": "gRPC (eval results gate risky definition deploys only)",
+      "to": "agent-registry"
+    }
+  ],
+  "definitions": [
+    {
+      "description": "One user-defined, long-lived agent among the many a user owns. It is a pinned version of an Agent Definition plus a runtime instance with its own VM, service identity, Policy Guard principal, grants, private memory and audit stream. It outlives every reasoning session and model.",
+      "lifecycle": "It is created by the user, or by user approval of an Agent Request, and goes active once its VM and identity are provisioned. A deploy is an explicit change of its pinned definition version, and can be rolled back. It can be paused. Deleting it removes its private memory; its team contributions are kept only if the user chooses.",
+      "structure": "id (ULID, immutable), user_id, handle, active_definition_version, vm_id, status",
+      "term": "Agent"
+    },
+    {
+      "description": "A short-lived, disposable invocation of one or more model calls by an Agent Worker to advance one step of a Task.",
+      "lifecycle": "Started by the orchestrator for a task step; builds context, calls models, requests actions, writes a checkpoint, then ends. Never resumed - the next step starts a fresh session from the checkpoint.",
+      "structure": "",
+      "term": "Reasoning Session"
+    },
+    {
+      "description": "An immutable record of something meaningful happening - a user message, scheduled trigger, webhook, task transition or approval - appended to the Event Log. The common input to all three execution flows.",
+      "lifecycle": "",
+      "structure": "id, type, source, payload, occurred_at",
+      "term": "Event"
+    },
+    {
+      "description": "A durable unit of work owned by one agent, run as one Temporal workflow and shown on the team task board. It starts from a direct address, a schedule, an event trigger or a delegation.",
+      "lifecycle": "queued -> running -> (waiting_approval | paused) -> running ... -> done | failed | cancelled. Survives restarts; interrupted running tasks are re-queued from the last checkpoint.",
+      "structure": "id (ULID), user_id, owner_agent_id, parent_task_id, requested_by (user or agent), mode (normal | proactive), goal, status, workflow_id, checkpoints, linked events and approvals",
+      "term": "Task"
+    },
+    {
+      "description": "A persisted snapshot of a task's progress (completed steps, intermediate results) that lets work resume in a new reasoning session after interruption.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Checkpoint"
+    },
+    {
+      "description": "A canonical, inspectable and user-correctable fact, scoped as agent-private, team-shared or user-profile, that records which agent wrote it and from what source and trust level. It is distinct from interaction history and from task execution state.",
+      "lifecycle": "It is proposed by agents or consolidation and written only by the Memory & Context Engine. The user can correct or delete it, and a newer record can supersede it. Records from untrusted sources never become standing rules without user confirmation.",
+      "structure": "id, user_id, scope, agent_id, kind, content, source, trust, confidence, embedding, updated_at",
+      "term": "Memory Record"
+    },
+    {
+      "description": "A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve low-risk actions.",
+      "lifecycle": "pending → approved | denied | expired; the owning task waits in waiting_approval meanwhile. Once approved, the guard issues an Execution Token for the matching hash only.",
+      "structure": "",
+      "term": "Approval"
+    },
+    {
+      "description": "A user-defined boundary on agent-initiated work: which triggers may start tasks, what actions are allowed, spending/model budgets, and notification policy.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Proactivity Scope"
+    },
+    {
+      "description": "A platform user account and everything it owns: agents, tools, MCP servers, grants, rules, tasks, memory and audit. Every tenant-owned row carries user_id and is isolated by Postgres row-level security.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Tenant"
+    },
+    {
+      "description": "A globally unique, human-readable address for an Agent, made of the owner's username prefix and a user-chosen suffix (e.g. @glenn-research). Mention parsers in every channel resolve it to the agent ID. Only messages from verified identities of the owning user count as instructions; anything else addressed to a handle is untrusted content.",
+      "lifecycle": "It is assigned when the agent is created and can be renamed. An old handle stays reserved for 30 days and redirects to the agent.",
+      "structure": "",
+      "term": "Handle"
+    },
+    {
+      "description": "A per-agent permission on a tool, MCP tool or collaboration primitive, with mode allow, approve or deny and optional limits. Attaching a tool to a definition never implies a grant.",
+      "lifecycle": "",
+      "structure": "agent_id, user_id, tool_id or mcp_tool, mode, limits",
+      "term": "Grant"
+    },
+    {
+      "description": "A user-scoped rule the Policy Guard evaluates, such as a standing approval, a deny or an always-ask entry. The guard evaluates in this order: always-ask entries, then hard rules (risk class, scopes, domains, spend, rate), then user rules resolved deny → ask → allow across scopes, then the agent's mode (e.g. proactive is read-only), then the intent judge. Always-ask entries cannot be overridden by any rule.",
+      "lifecycle": "",
+      "structure": "id, user_id, scope (user / agent / tool), conditions, mode (allow / ask / deny), always_ask, expires_at",
+      "term": "Policy Rule"
+    },
+    {
+      "description": "A canonical hash of a proposed action: agent, tool, structured arguments and destination. Approvals and Execution Tokens bind to it, so an approved or authorized action cannot be swapped for a different one.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Action Hash"
+    },
+    {
+      "description": "A short-lived token, signed by the Policy Guard, that authorizes exactly one action. The Egress Proxy, Connector Runner and sandboxes verify it before they act, and the proxy injects a credential only when presented with a valid token.",
+      "lifecycle": "It is issued by the guard when the action is allowed, or after the matching approval. It is single-use: its jti is recorded on use and rejected on replay. It expires within seconds to minutes.",
+      "structure": "jti, agent_id, user_id, action_hash, destination, credential_handle, expires_at",
+      "term": "Execution Token"
+    },
+    {
+      "description": "One agent asking another to take on a goal. The Policy Guard checks it against can_delegate_to / accepts_tasks_from, hop limits and depth caps. It runs as a Temporal child workflow with its own task row under the target agent's own grants, never the requester's.",
+      "lifecycle": "requested → guard-checked → child task queued → running → done | failed | cancelled. The parent gets status events and the result.",
+      "structure": "",
+      "term": "Delegation"
+    },
+    {
+      "description": "A proposal filed by an agent to create a new persistent agent (a proposed definition plus a reason). Only the user's approval creates the agent and assigns its handle.",
+      "lifecycle": "pending → approved (agent created) | rejected | expired",
+      "structure": "",
+      "term": "Agent Request"
+    }
+  ],
+  "forestreeFormatVersion": true,
+  "globalRules": {
+    "custom": {
+      "accessibility": "",
+      "ai_agent": "",
+      "coding": "",
+      "documentation": "",
+      "error_handling": "",
+      "performance": "",
+      "security": "",
+      "testing": "",
+      "version_control": ""
+    },
+    "rules": {
+      "adr_decisions": {
+        "checked": false,
+        "value": ""
+      },
+      "alt_text": {
+        "checked": true,
+        "value": ""
+      },
+      "api_examples": {
+        "checked": false,
+        "value": ""
+      },
+      "ask_when_ambiguous": {
+        "checked": true,
+        "value": ""
+      },
+      "avoid_n_plus_one": {
+        "checked": true,
+        "value": ""
+      },
+      "bundle_budget": {
+        "checked": true,
+        "value": 250
+      },
+      "cache_expensive": {
+        "checked": false,
+        "value": ""
+      },
+      "changelog": {
+        "checked": false,
+        "value": ""
+      },
+      "cite_paths": {
+        "checked": true,
+        "value": ""
+      },
+      "commit_convention": {
+        "checked": true,
+        "value": "Conventional Commits (feat:, fix:, chore:)"
+      },
+      "commit_subject_len": {
+        "checked": true,
+        "value": 72
+      },
+      "contrast_target": {
+        "checked": true,
+        "value": "4.5:1 (WCAG AA)"
+      },
+      "dependency_audit": {
+        "checked": false,
+        "value": ""
+      },
+      "deterministic_tests": {
+        "checked": true,
+        "value": ""
+      },
+      "dry_principle": {
+        "checked": true,
+        "value": ""
+      },
+      "e2e_critical": {
+        "checked": false,
+        "value": ""
+      },
+      "fail_fast": {
+        "checked": false,
+        "value": ""
+      },
+      "fast_tests": {
+        "checked": true,
+        "value": ""
+      },
+      "focused_prs": {
+        "checked": true,
+        "value": ""
+      },
+      "formatter": {
+        "checked": true,
+        "value": "Prettier + ESLint (fix on save)"
+      },
+      "handle_errors": {
+        "checked": true,
+        "value": ""
+      },
+      "integration_tests": {
+        "checked": true,
+        "value": ""
+      },
+      "keyboard_nav": {
+        "checked": true,
+        "value": ""
+      },
+      "least_privilege": {
+        "checked": false,
+        "value": ""
+      },
+      "limit_function": {
+        "checked": true,
+        "value": 25
+      },
+      "max_file_length": {
+        "checked": true,
+        "value": 400
+      },
+      "max_nesting": {
+        "checked": true,
+        "value": 3
+      },
+      "min_coverage": {
+        "checked": true,
+        "value": 80
+      },
+      "mock_external": {
+        "checked": true,
+        "value": ""
+      },
+      "naming_conv": {
+        "checked": true,
+        "value": "camelCase for JS, PascalCase for classes"
+      },
+      "no_force_push": {
+        "checked": true,
+        "value": ""
+      },
+      "no_hardcoded_secrets": {
+        "checked": true,
+        "value": ""
+      },
+      "no_magic_numbers": {
+        "checked": true,
+        "value": ""
+      },
+      "no_secrets_in_logs": {
+        "checked": true,
+        "value": ""
+      },
+      "no_unrequested_commits": {
+        "checked": true,
+        "value": ""
+      },
+      "paginate_lists": {
+        "checked": true,
+        "value": ""
+      },
+      "parameterized_queries": {
+        "checked": true,
+        "value": ""
+      },
+      "plan_first": {
+        "checked": true,
+        "value": ""
+      },
+      "preserve_comments": {
+        "checked": true,
+        "value": ""
+      },
+      "profile_first": {
+        "checked": false,
+        "value": ""
+      },
+      "readme_current": {
+        "checked": true,
+        "value": ""
+      },
+      "rebase_policy": {
+        "checked": false,
+        "value": ""
+      },
+      "reduced_motion": {
+        "checked": false,
+        "value": ""
+      },
+      "regression_tests": {
+        "checked": true,
+        "value": ""
+      },
+      "require_docstrings": {
+        "checked": true,
+        "value": ""
+      },
+      "semantic_html": {
+        "checked": true,
+        "value": ""
+      },
+      "signed_commits": {
+        "checked": false,
+        "value": ""
+      },
+      "small_diffs": {
+        "checked": true,
+        "value": ""
+      },
+      "structured_logging": {
+        "checked": true,
+        "value": ""
+      },
+      "test_framework": {
+        "checked": true,
+        "value": "Jest for Frontend, Vitest for Backend Node"
+      },
+      "test_naming": {
+        "checked": false,
+        "value": ""
+      },
+      "update_docs": {
+        "checked": true,
+        "value": ""
+      },
+      "user_facing_messages": {
+        "checked": false,
+        "value": ""
+      },
+      "validate_input": {
+        "checked": true,
+        "value": ""
+      },
+      "verify_compilation": {
+        "checked": false,
+        "value": ""
+      }
+    }
+  },
+  "groups": [
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 176,
+      "id": "interaction-layer",
+      "members": [
+        "web-app",
+        "mobile-apps",
+        "channel-gateway",
+        "event-ingestion"
+      ],
+      "name": "Interaction Layer",
+      "w": 1030,
+      "x": 1010,
+      "y": 210
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "One OpenTelemetry trace spans user message -> channel gateway/router -> agent -> model call -> guard decision -> tool call -> delegated task. Every span carries agent_id and task_id, and trace context propagates across the Agent Bus and Temporal activities."
+            },
+            "h": 200,
+            "id": "widget-1791970580256-0",
+            "title": "Trace every hop",
+            "type": "note",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 326,
+      "id": "agent-control-plane",
+      "members": [
+        "agent-orchestrator",
+        "agent-registry",
+        "task-scheduler",
+        "platform-api",
+        "memory-engine",
+        "model-gateway",
+        "tool-mcp-registry"
+      ],
+      "name": "Trusted Control Plane (TypeScript)",
+      "w": 1030,
+      "x": 1010,
+      "y": 322.1724137931034
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 326,
+      "id": "agent-execution-plane",
+      "members": [
+        "agent-worker",
+        "connector-runner"
+      ],
+      "name": "Agent Execution (untrusted TypeScript)",
+      "w": 280,
+      "x": 610,
+      "y": 322.1724137931034
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 176,
+      "id": "persistent-state-memory",
+      "members": [
+        "operational-store",
+        "event-log",
+        "interaction-history",
+        "memory-store",
+        "semantic-index",
+        "artifact-store",
+        "secrets-vault"
+      ],
+      "name": "State",
+      "w": 1780,
+      "x": 610,
+      "y": 1110
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 488.08620689655163,
+      "id": "external-services",
+      "members": [
+        "llm-providers",
+        "connected-apps",
+        "search-providers",
+        "user-mcp-servers"
+      ],
+      "name": "External Services",
+      "w": 280,
+      "x": -440,
+      "y": 460.08620689655174
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 176,
+      "id": "offline-not-in-request-path",
+      "members": [
+        "evals-analytics"
+      ],
+      "name": "Offline (not in request path)",
+      "w": 280,
+      "x": 2660,
+      "y": 1110
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 326,
+      "id": "enforcement-credentials-rust",
+      "members": [
+        "policy-engine",
+        "egress-proxy",
+        "oauth-broker"
+      ],
+      "name": "Enforcement & Credentials (Rust)",
+      "w": 580,
+      "x": -90,
+      "y": 322.1724137931034
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 176,
+      "id": "isolated-sandboxes",
+      "members": [
+        "computer-runtime",
+        "code-tool-sandbox"
+      ],
+      "name": "Isolated Sandboxes",
+      "w": 580,
+      "x": -90,
+      "y": 772.1724137931034
+    },
+    {
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "Every service gets a SPIFFE identity from Workload Identity, and agent instances get a per-agent identity, so all internal gRPC uses mTLS. Those edges are implied and not drawn. Every dependency here and in State must stay self-hostable (Temporal, Keycloak, SPIRE, Vault, MinIO, Postgres). A managed service may be used only behind an adapter."
+            },
+            "h": 200,
+            "id": "widget-1791971616079-0",
+            "title": "Cross-cutting, self-hostable",
+            "type": "note",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 476,
+      "id": "platform-infrastructure",
+      "members": [
+        "temporal",
+        "identity-provider",
+        "workload-identity"
+      ],
+      "name": "Platform Infrastructure",
+      "w": 280,
+      "x": 2350,
+      "y": 460
+    }
+  ],
+  "projectName": "Forestree Agent Workspace",
+  "repoId": "be8c56cb-f640-480e-9875-af1b7ae40882",
+  "systemIntent": "A multi-user, hosted and self-hostable platform where each user runs a team of long-lived agents they define themselves. Every agent has a versioned declarative definition (role, instructions, model, tools, MCP servers, permissions, triggers), an immutable ID, a globally unique @handle the user can address in any channel, its own sandboxed VM and its own service identity. Agents collaborate by delegating, messaging, reviewing and handing off work, and keep working between conversations on schedules, events and a read-only proactive mode. Principles: (1) agents are persistent, model sessions are disposable; (2) state is durable - every task is a resumable, auditable, cancellable workflow; (3) LLM output is never authority - every side effect, including inter-agent primitives, passes through a Rust Policy Guard no agent can modify, and credentials are injected only by the Egress Proxy after the guard has signed the action; (4) tenants are isolated - every tenant-owned row carries user_id under row-level security; (5) memory is a separate system agents read and propose to; (6) intelligence is replaceable behind one Model Gateway; (7) human-in-the-loop by default with full audit. v1 deployment scope: multi-tenant hosted service built only from self-hostable dependencies (Postgres with pgvector, Temporal, HashiCorp Vault, S3-compatible object storage such as MinIO, an OIDC identity provider such as Keycloak, SPIRE, Firecracker/Kata VMs; managed sandboxes such as E2B are an optional adapter), so the same deployment runs on a single self-hosted cluster. Non-goals v1: own frontier model, local-machine control, cross-organisation shared agents, confidential VMs.",
+  "topologyLayout": {
+    "agent-bus": {
+      "x": 930,
+      "y": 792
+    },
+    "agent-orchestrator": {
+      "x": 533,
+      "y": 1317
+    },
+    "agent-registry": {
+      "x": 1031,
+      "y": 1031
+    },
+    "agent-worker": {
+      "x": 882,
+      "y": 1362
+    },
+    "artifact-store": {
+      "x": 490,
+      "y": 698
+    },
+    "channel-gateway": {
+      "x": 938,
+      "y": 358
+    },
+    "code-tool-sandbox": {
+      "x": 493,
+      "y": 954
+    },
+    "computer-runtime": {
+      "x": 889,
+      "y": 614
+    },
+    "connected-apps": {
+      "x": 664,
+      "y": 350
+    },
+    "connector-runner": {
+      "x": 576,
+      "y": 826
+    },
+    "egress-proxy": {
+      "x": 487,
+      "y": 570
+    },
+    "evals-analytics": {
+      "x": 1263,
+      "y": 1119
+    },
+    "event-ingestion": {
+      "x": 1505,
+      "y": 252
+    },
+    "event-log": {
+      "x": 1269,
+      "y": 1375
+    },
+    "identity-provider": {
+      "x": 1298,
+      "y": 636
+    },
+    "interaction-history": {
+      "x": 1357,
+      "y": 1503
+    },
+    "llm-providers": {
+      "x": 249,
+      "y": 1246
+    },
+    "memory-engine": {
+      "x": 1009,
+      "y": 1610
+    },
+    "memory-store": {
+      "x": 891,
+      "y": 1828
+    },
+    "mobile-apps": {
+      "x": 1441,
+      "y": 380
+    },
+    "model-gateway": {
+      "x": 426,
+      "y": 1445
+    },
+    "oauth-broker": {
+      "x": 882,
+      "y": 486
+    },
+    "operational-store": {
+      "x": 1017,
+      "y": 1174
+    },
+    "platform-api": {
+      "x": 1366,
+      "y": 889
+    },
+    "policy-engine": {
+      "x": 799,
+      "y": 1041
+    },
+    "search-providers": {
+      "x": 56,
+      "y": 689
+    },
+    "secrets-vault": {
+      "x": 432,
+      "y": 442
+    },
+    "semantic-index": {
+      "x": 659,
+      "y": 1795
+    },
+    "task-scheduler": {
+      "x": 1249,
+      "y": 1247
+    },
+    "temporal": {
+      "x": 785,
+      "y": 1169
+    },
+    "tool-executor": {
+      "x": 56,
+      "y": 601
+    },
+    "tool-mcp-registry": {
+      "x": 893,
+      "y": 742
+    },
+    "user-mcp-servers": {
+      "x": 106,
+      "y": 890
+    },
+    "web-app": {
+      "x": 1418,
+      "y": 508
+    },
+    "workload-identity": {
+      "x": 1663,
+      "y": 112
+    }
+  },
+  "version": "1.0.0"
+}
