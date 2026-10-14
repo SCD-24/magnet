@@ -291,7 +291,9 @@ name = "egress-proxy"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "exec-token",
  "guard-proto",
+ "prost-types",
  "service-kit",
  "tokio",
  "tokio-stream",

@@ -3,7 +3,7 @@ import { start } from './main.js';
 
 describe('agent-registry', () => {
   it('serves /healthz and 404s unknown paths', async () => {
-    const handle = await start({ PORT: 0, LOG_LEVEL: 'silent' });
+    const handle = await start({ PORT: 0, GRPC_PORT: 0, LOG_LEVEL: 'silent' });
     try {
       const ok = await fetch(`http://127.0.0.1:${handle.port}/healthz`);
       expect(ok.status).toBe(200);

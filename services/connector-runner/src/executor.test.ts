@@ -1,0 +1,149 @@
+import { createServer } from 'node:http';
+import type { IncomingHttpHeaders, Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { connect as h2connect } from 'node:http2';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
+import { Executor, ExecuteRequestSchema, ExecuteResponseSchema } from '@magnet/guard-proto';
+import { createLogger, startGrpcServer } from '@magnet/service-kit';
+import type { GrpcServer } from '@magnet/service-kit';
+import { egressFetch } from './egress-client.js';
+import { createExecuteHandler } from './executor.js';
+import type { Connector, ConnectorInput } from './executor.js';
+
+const TOKEN = 'tok-SECRET-123';
+const ID = '01HZ0000000000000000000000';
+const ids = { decisionId: ID, requestId: ID, taskId: ID, agentId: ID, userId: ID };
+const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+let grpc: GrpcServer | undefined;
+let http: Server | undefined;
+const lines: string[] = [];
+const logger = createLogger('t', 'debug', { write: (s: string) => void lines.push(s) });
+
+afterEach(async () => {
+  await grpc?.close();
+  http?.close();
+  grpc = undefined;
+  http = undefined;
+});
+
+async function clientFor(connectors: Map<string, Connector>) {
+  const execute = createExecuteHandler({
+    connectors,
+    logger,
+    egressProxyUrl: 'http://127.0.0.1:1',
+  });
+  grpc = await startGrpcServer({
+    service: 't',
+    port: 0,
+    host: '127.0.0.1',
+    logger,
+    routes: (r) => r.service(Executor, { execute }),
+  });
+  return { execute: (req: Record<string, unknown>) => callExecute(grpc?.port ?? 0, req) };
+}
+
+const GRPC_HEADER_BYTES = 5;
+
+/** Minimal gRPC unary client (connect-node is not a dependency of this package). */
+function callExecute(port: number, fields: Record<string, unknown>) {
+  const msg = toBinary(ExecuteRequestSchema, create(ExecuteRequestSchema, fields));
+  const frame = Buffer.alloc(GRPC_HEADER_BYTES + msg.length);
+  frame.writeUInt32BE(msg.length, 1);
+  frame.set(msg, GRPC_HEADER_BYTES);
+  const session = h2connect(`http://127.0.0.1:${port}`);
+  const req = session.request({
+    ':method': 'POST',
+    ':path': '/guard.v1.Executor/Execute',
+    'content-type': 'application/grpc',
+    te: 'trailers',
+  });
+  return new Promise<{ code: number; message: string; result: Uint8Array; status: string }>(
+    (resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let code = 0;
+      let message = '';
+      req.on('response', (h) => {
+        if (h['grpc-status'] !== undefined) code = Number(h['grpc-status']);
+        message = String(h['grpc-message'] ?? message);
+      });
+      req.on('trailers', (t) => {
+        code = Number(t['grpc-status'] ?? code);
+        message = String(t['grpc-message'] ?? message);
+      });
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('error', reject);
+      req.on('end', () => {
+        session.close();
+        const body = Buffer.concat(chunks);
+        const res =
+          body.length > GRPC_HEADER_BYTES
+            ? fromBinary(ExecuteResponseSchema, body.subarray(GRPC_HEADER_BYTES))
+            : create(ExecuteResponseSchema);
+        resolve({ code, message, result: res.result, status: res.status });
+      });
+      req.end(frame);
+    },
+  );
+}
+
+const base = { ...ids, toolRef: 'echo@1:run', arguments: enc('{"a":1}'), executionToken: TOKEN };
+
+describe('Executor.Execute', () => {
+  it('passes parsed arguments to the connector and returns its result', async () => {
+    let seen: ConnectorInput | undefined;
+    const echo: Connector = {
+      execute: (input) => {
+        seen = input;
+        return Promise.resolve({ ok: true });
+      },
+    };
+    const client = await clientFor(new Map([['echo', echo]]));
+    const res = await client.execute(base);
+    expect(seen?.arguments).toEqual({ a: 1 });
+    expect(res.code).toBe(0);
+    expect(seen?.action).toBe('run');
+    expect(JSON.parse(new TextDecoder().decode(res.result))).toEqual({ ok: true });
+    expect(res.status).toBe('ok');
+    expect(lines.join('')).not.toContain(TOKEN);
+  });
+
+  it('rejects unknown tools with FailedPrecondition', async () => {
+    const client = await clientFor(new Map());
+    const res = await client.execute(base);
+    expect(res.code).toBe(Code.FailedPrecondition);
+    expect(res.message).toBe('no_connector');
+  });
+
+  it('rejects a missing token with InvalidArgument', async () => {
+    const client = await clientFor(new Map());
+    const res = await client.execute({ ...base, executionToken: '' });
+    expect(res.code).toBe(Code.InvalidArgument);
+  });
+});
+
+describe('egressFetch', () => {
+  it('uses absolute-form via the proxy, sends the token and drops Authorization', async () => {
+    let url: string | undefined;
+    let headers: IncomingHttpHeaders = {};
+    http = createServer((req, res) => {
+      url = req.url;
+      headers = req.headers;
+      res.end('hi');
+    });
+    await new Promise<void>((r) => http?.listen(0, '127.0.0.1', r));
+    const port = (http.address() as AddressInfo).port;
+    const res = await egressFetch(`http://127.0.0.1:${port}`, TOKEN, 'http://example.test/x?y=1', {
+      headers: { AUTHORIZATION: 'Bearer leak', 'X-Other': 'v' },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.toString()).toBe('hi');
+    expect(url).toBe('http://example.test/x?y=1');
+    expect(headers['x-execution-token']).toBe(TOKEN);
+    expect(headers.authorization).toBeUndefined();
+    expect(headers.host).toBe('example.test');
+    expect(headers['x-other']).toBe('v');
+  });
+});

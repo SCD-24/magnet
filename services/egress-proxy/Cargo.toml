@@ -5,7 +5,9 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+exec-token.workspace = true
 guard-proto.workspace = true
+prost-types.workspace = true
 service-kit.workspace = true
 tokio.workspace = true
 tonic.workspace = true
@@ -15,6 +17,7 @@ tracing.workspace = true
 tower.workspace = true
 axum.workspace = true
 tokio-stream.workspace = true
+service-kit = { workspace = true, features = ["test-certs"] }
 
 [lints]
 workspace = true
