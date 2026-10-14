@@ -100,6 +100,7 @@ graph TD
     policy-engine -->|gRPC (authorized action + Execution Token)| connector-runner
     policy-engine -->|Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution| egress-proxy
     policy-engine -->|SQL append (decisions, approval.requested, guard-approved messages & broadcasts)| event-log
+    policy-engine -->|JWKS token validation (approval decisions, step-up acr/auth_time)| identity-provider
     policy-engine -->|gRPC (intent judge, dedicated quota; guard fails closed)| model-gateway
     policy-engine -->|SQL (sole writer: approval, policy_rule, policy_decision, execution_token)| operational-store
     policy-engine -->|Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)| temporal
@@ -217,6 +218,7 @@ graph TD
 - [policy-engine → connector-runner](interactions/policy-engine--connector-runner.md) via `gRPC (authorized action + Execution Token)`
 - [policy-engine → egress-proxy](interactions/policy-engine--egress-proxy.md) via `Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution`
 - [policy-engine → event-log](interactions/policy-engine--event-log.md) via `SQL append (decisions, approval.requested, guard-approved messages & broadcasts)`
+- [policy-engine → identity-provider](interactions/policy-engine--identity-provider.md) via `JWKS token validation (approval decisions, step-up acr/auth_time)`
 - [policy-engine → model-gateway](interactions/policy-engine--model-gateway.md) via `gRPC (intent judge, dedicated quota; guard fails closed)`
 - [policy-engine → operational-store](interactions/policy-engine--operational-store.md) via `SQL (sole writer: approval, policy_rule, policy_decision, execution_token)`
 - [policy-engine → temporal](interactions/policy-engine--temporal.md) via `Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)`

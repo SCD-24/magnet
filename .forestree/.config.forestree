@@ -2856,6 +2856,11 @@
       "from": "evals-analytics",
       "protocol": "gRPC (eval results gate risky definition deploys only)",
       "to": "agent-registry"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "JWKS token validation (approval decisions, step-up acr/auth_time)",
+      "to": "identity-provider"
     }
   ],
   "definitions": [
@@ -3529,8 +3534,8 @@
       "y": 508
     },
     "workload-identity": {
-      "x": 1663,
-      "y": 112
+      "x": 1706.295566502463,
+      "y": 417.615763546798
     }
   },
   "version": "1.0.0"
