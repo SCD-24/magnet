@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Root test entrypoint.
- * Without arguments: runs every workspace package's `test` script.
+ * Without arguments: runs every workspace package's `test` script, then
+ * `cargo test --workspace` for the Rust crates and services.
  * With test-file arguments (repo-relative): runs each owning package's
  * `test` script scoped to its files, so `pnpm test -- path/to/x.test.ts` works.
  */
@@ -32,7 +33,18 @@ function packageDirOf(file) {
  * @returns {number} exit status.
  */
 function pnpm(args, cwd) {
-  const result = spawnSync('pnpm', args, { cwd, stdio: 'inherit' });
+  return run('pnpm', args, cwd);
+}
+
+/**
+ * Run a command, inheriting stdio.
+ * @param {string} cmd - executable.
+ * @param {string[]} args - arguments.
+ * @param {string} cwd - working directory.
+ * @returns {number} exit status.
+ */
+function run(cmd, args, cwd) {
+  const result = spawnSync(cmd, args, { cwd, stdio: 'inherit' });
   return result.status ?? 1;
 }
 
@@ -53,6 +65,7 @@ function groupByPackage(list) {
 let status = 0;
 if (files.length === 0) {
   status = pnpm(['-r', '--if-present', 'test'], root);
+  status = run('cargo', ['test', '--workspace'], root) || status;
 } else {
   for (const [dir, scoped] of groupByPackage(files)) {
     status = pnpm(['run', 'test', ...scoped], dir) || status;

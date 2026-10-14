@@ -197,7 +197,7 @@ The only route to the internet from Agent VMs, the Code Tool Sandbox and the Con
 
 Runs OAuth consent flows at the narrowest scope the user picks, stores refresh tokens in the vault, mints short-lived access tokens per call, and revokes instantly on disconnect (removing the service's tools from the registry).
 
-**Tech:** Node.js, OAuth 2.0, TypeScript
+**Tech:** OAuth 2.0, Rust, tokio, axum
 <!-- generated:end comp:oauth-broker -->
 
 <!-- generated:start comp:tool-mcp-registry -->

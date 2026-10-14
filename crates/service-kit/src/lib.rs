@@ -14,8 +14,8 @@ pub const STATUS_OK: &str = "ok";
 
 /// Initialises JSON tracing with the given default level (overridden by `RUST_LOG`).
 pub fn init_tracing(service: &str, default_level: &str) {
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new(default_level));
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_level));
     let _ = tracing_subscriber::fmt()
         .json()
         .with_env_filter(filter)

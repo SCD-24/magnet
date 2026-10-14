@@ -7,11 +7,16 @@
     "node": ">=22"
   },
   "scripts": {
-    "lint": "prettier --check . && pnpm -r --if-present lint",
+    "lint": "node scripts/lint.mjs",
+    "lint:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
     "test": "node scripts/run-tests.mjs",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "proto:gen": "pnpm --filter @magnet/guard-proto gen",
+    "db:migrate": "pnpm --filter @magnet/db migrate",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

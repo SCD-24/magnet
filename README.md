@@ -13,12 +13,12 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 | Path            | Contents                                      |
 | --------------- | --------------------------------------------- |
 | `services/`     | TypeScript backend services                   |
-| `apps/`         | Frontend apps (arrives in a later wave)       |
+| `apps/`         | Frontend apps (`web-app` PWA)                 |
 | `packages/`     | Shared TypeScript packages                    |
-| `crates/`       | Rust services (arrives in a later wave)       |
-| `proto/`        | Protobuf contracts (arrives in a later wave)  |
-| `db/migrations` | Postgres migrations (arrives in a later wave) |
-| `infra/`        | Dev infrastructure (arrives in a later wave)  |
+| `crates/`       | Shared Rust crates (guard-proto, service-kit) |
+| `proto/`        | Protobuf contracts (`guard.v1`)               |
+| `db/migrations` | Postgres migrations                           |
+| `infra/`        | Dev infrastructure configs and compose test   |
 
 ## Ports
 
@@ -56,19 +56,19 @@ Copy `services/platform-api` to `services/<name>`, rename the package in `packag
 
 ## Dev infrastructure
 
-To be filled in a later wave.
+`docker-compose.yml` runs the dev-only stack: Postgres with pgvector, Temporal with its UI, Keycloak, Vault (dev mode), MinIO, and the SPIRE server and agent. Copy `.env.example` to `.env`, fill in every value, then run `pnpm infra:up`. Stop it with `pnpm infra:down`. Postgres creates the `temporal`, `temporal_visibility`, `keycloak` and `magnet` databases on first start via `infra/postgres/init`. The SPIRE agent needs a join token: follow the bootstrap steps in the header of `docker-compose.yml`. `pnpm --filter @magnet/infra test` checks the compose file statically: pinned tags, no literal secrets, and every variable listed in `.env.example`.
 
 ## Database migrations
 
-To be filled in a later wave.
+SQL migrations live in `db/migrations` and are applied in lexical order by `@magnet/db`. Each one runs in its own transaction and is recorded in `public.schema_migrations`. Set `DATABASE_URL` (locally `postgres://magnet:<MAGNET_DB_PASSWORD>@localhost:5432/magnet`; the `magnet` role is created by `infra/postgres/init`), then run `pnpm db:migrate`. Each schema is owned by a NOLOGIN role. Login roles and passwords are provisioned by deployment, never in SQL. Tenant tables use forced row-level security keyed on `current_setting('app.user_id')`. The `@magnet/db` integration tests run only when `DATABASE_URL` is set.
 
 ## Rust services
 
-To be filled in a later wave.
+The Cargo workspace (`Cargo.toml`) holds `crates/guard-proto`, `crates/service-kit` and four services under `services/`: `policy-guard`, `egress-proxy`, `oauth-broker` and `vm-daemon`. Each service reads `PORT`, `GRPC_PORT` and `LOG_LEVEL` from env. Run one with `cargo run -p policy-guard`. `pnpm lint` runs `cargo fmt --check` and `cargo clippy -D warnings`. `pnpm test` runs `cargo test --workspace`.
 
 ## Protobuf contract
 
-To be filled in a later wave.
+`proto/guard/v1` defines the Policy Guard contract: the `PolicyGuard` and `KeyDistribution` services and `DelegationStartInput`. It is linted by `buf lint` as part of `pnpm lint`. TypeScript code is generated into `packages/guard-proto/src/gen` and committed. Regenerate it with `pnpm proto:gen` after editing a `.proto`. Rust code is generated at build time by `crates/guard-proto/build.rs`.
 
 ## Documentation
 

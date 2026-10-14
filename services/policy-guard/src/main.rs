@@ -103,7 +103,10 @@ mod tests {
         let mut client = PolicyGuardClient::connect(format!("http://{addr}"))
             .await
             .unwrap();
-        let err = client.propose_action(ActionRequest::default()).await.unwrap_err();
+        let err = client
+            .propose_action(ActionRequest::default())
+            .await
+            .unwrap_err();
         assert_eq!(err.code(), tonic::Code::Unimplemented);
     }
 }
