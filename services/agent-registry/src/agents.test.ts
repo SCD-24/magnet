@@ -1,0 +1,122 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Code, ConnectError, createClient } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import { createGrpcTransport } from '@connectrpc/connect-node';
+import { Agents } from '@magnet/guard-proto';
+import { createLogger, startGrpcServer } from '@magnet/service-kit';
+import type { GrpcServer } from '@magnet/service-kit';
+import { withUserContext } from '@magnet/db';
+import pg from 'pg';
+import { registerAgents } from './agents.js';
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const TAIL_LEN = 25;
+const unique = (): string =>
+  '0' + Array.from({ length: TAIL_LEN }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join('');
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+let server: GrpcServer;
+let client: Client<typeof Agents>;
+
+beforeAll(async () => {
+  server = await startGrpcServer({
+    service: 'agent-registry-test',
+    port: 0,
+    host: '127.0.0.1',
+    logger: createLogger('agent-registry-test', 'silent'),
+    routes: (r) => registerAgents(r, pool),
+  });
+  client = createClient(
+    Agents,
+    createGrpcTransport({ baseUrl: `http://127.0.0.1:${server.port}` }),
+  );
+});
+
+afterAll(async () => {
+  await server.close();
+  await pool.end();
+});
+
+describe('Agents validation', () => {
+  it('rejects invalid ULIDs with InvalidArgument', async () => {
+    const calls = [
+      client.listAgents({ userId: 'bad' }),
+      client.getAgent({ userId: 'bad', agentId: unique() }),
+      client.getAgent({ userId: unique(), agentId: 'bad' }),
+      client.getDefaultAgent({ userId: 'bad' }),
+      client.resolveHandle({ userId: 'bad', handle: 'x' }),
+    ];
+    for (const call of calls) {
+      const err = await call.catch((e: unknown) => e);
+      expect(ConnectError.from(err).code).toBe(Code.InvalidArgument);
+    }
+  });
+});
+
+describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
+  const userA = unique();
+  const userB = unique();
+  const agents = [unique(), unique(), unique()];
+  const otherAgent = unique();
+  const handles = agents.map((_, i) => `h${userA.toLowerCase()}-${i}`);
+
+  async function insert(user: string, id: string, handle: string): Promise<void> {
+    await withUserContext(pool, user, async (c) => {
+      await c.query(
+        'INSERT INTO registry.agent (id, owner_id, handle, status, active_definition_version) VALUES ($1, $2, $3, $4, 1)',
+        [id, user, handle, 'active'],
+      );
+      await c.query(
+        'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, $2)',
+        [id, JSON.stringify({ instructions: 'be nice', model_class: 'coordinator' })],
+      );
+    });
+  }
+
+  beforeAll(async () => {
+    for (const u of [userA, userB]) {
+      await withUserContext(pool, u, (c) =>
+        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          u,
+          `u${u.toLowerCase()}`,
+        ]),
+      );
+    }
+    for (const [i, id] of agents.entries()) await insert(userA, id, handles[i] ?? '');
+    await insert(userB, otherAgent, `h${userB.toLowerCase()}`);
+    await withUserContext(pool, userA, (c) =>
+      c.query('UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2', [agents[0], userA]),
+    );
+  });
+
+  // No cleanup: 0011_registry_lifecycle makes agent_definition rows undeletable, so the
+  // agents cannot be deleted either. Ids are unique per run, as in the other DB tests.
+
+  it('gets, resolves and defaults with definition fields', async () => {
+    const got = await client.getAgent({ userId: userA, agentId: agents[1] ?? '' });
+    expect(got.instructions).toBe('be nice');
+    expect(got.modelClass).toBe('coordinator');
+    expect(got.definitionVersion).toBe('1');
+    const byHandle = await client.resolveHandle({ userId: userA, handle: handles[2] ?? '' });
+    expect(byHandle.id).toBe(agents[2]);
+    const def = await client.getDefaultAgent({ userId: userA });
+    expect(def.id).toBe(agents[0]);
+  });
+
+  it('returns NotFound for another user agent', async () => {
+    const err = await client
+      .getAgent({ userId: userA, agentId: otherAgent })
+      .catch((e: unknown) => e);
+    expect(ConnectError.from(err).code).toBe(Code.NotFound);
+  });
+
+  it('paginates ordered by handle', async () => {
+    const p1 = await client.listAgents({ userId: userA, pageSize: 2 });
+    expect(p1.agents.map((a) => a.handle)).toEqual(handles.slice(0, 2));
+    expect(p1.nextPageToken).not.toBe('');
+    const p2 = await client.listAgents({ userId: userA, pageSize: 2, pageToken: p1.nextPageToken });
+    expect(p2.agents.map((a) => a.handle)).toEqual(handles.slice(2));
+    expect(p2.nextPageToken).toBe('');
+  });
+});

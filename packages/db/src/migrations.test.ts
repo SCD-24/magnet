@@ -3,12 +3,16 @@ import { resolve } from 'node:path';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { migrate, migrationsDir } from './migrate.js';
+import { withUserContext } from './with-user-context.js';
 
 const files = readdirSync(migrationsDir)
   .filter((f) => f.endsWith('.sql'))
   .sort();
 const all = files.map((f) => readFileSync(resolve(migrationsDir, f), 'utf8')).join('\n');
 const tables = [...all.matchAll(/CREATE TABLE IF NOT EXISTS ([\w."]+)/g)].map((m) => m[1] ?? '');
+/** Tables that hold no tenant data and intentionally have no RLS. */
+const NO_RLS_TABLES = ['runtime.subscription_cursor'];
+const tenantTables = tables.filter((t) => !NO_RLS_TABLES.includes(t));
 const esc = (t: string): string => t.replace('.', '\\.');
 
 describe('migration SQL (static)', () => {
@@ -16,7 +20,7 @@ describe('migration SQL (static)', () => {
     expect(tables.length).toBeGreaterThanOrEqual(19);
   });
 
-  it.each(tables)('%s has RLS, policy, owner and tenant column', (table) => {
+  it.each(tenantTables)('%s has RLS, policy, owner and tenant column', (table) => {
     expect(all).toContain(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;`);
     expect(all).toContain(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`);
     expect(all).toMatch(new RegExp(`ALTER TABLE ${esc(table)} OWNER TO \\w+_owner;`));
@@ -78,5 +82,210 @@ describe.skipIf(!process.env['DATABASE_URL'])('migrations (integration)', () => 
     } finally {
       await client.end();
     }
+  });
+});
+
+const dbUrl = process.env['DATABASE_URL'] ?? '';
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const ULID_BODY_LENGTH = 25;
+const ULID_LENGTH = 26;
+const PG_UNIQUE_VIOLATION = '23505';
+const PG_INSUFFICIENT_PRIVILEGE = '42501';
+const A = '0'.repeat(ULID_BODY_LENGTH) + 'K';
+const B = '0'.repeat(ULID_BODY_LENGTH) + 'M';
+const fixture = (suffix: string): string => '0'.repeat(ULID_LENGTH - suffix.length) + suffix;
+
+/** A fresh valid ULID (first char 0 keeps it within 128 bits). */
+function randomUlid(): string {
+  let out = '0';
+  for (let i = 0; i < ULID_BODY_LENGTH; i += 1) {
+    out += CROCKFORD[Math.floor(Math.random() * CROCKFORD.length)];
+  }
+  return out;
+}
+
+/** Run `fn` on a migrated connection inside a transaction that is always rolled back. */
+async function inTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
+  await migrate(dbUrl);
+  const c = new pg.Client({ connectionString: dbUrl });
+  await c.connect();
+  try {
+    await c.query('BEGIN');
+    await fn(c);
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+}
+
+const asTenant = (c: pg.Client, user: string): Promise<unknown> =>
+  c.query("SELECT set_config('app.user_id', $1, true)", [user]);
+
+async function expectDenied(
+  c: pg.Client,
+  sql: string,
+  params: unknown[],
+  code: string,
+): Promise<void> {
+  await c.query('SAVEPOINT denied');
+  await expect(c.query(sql, params)).rejects.toMatchObject({ code });
+  await c.query('ROLLBACK TO denied');
+}
+
+const EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
+  VALUES ($1, $2, $3, now(), 'test', COALESCE($4, 'system'))`;
+const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, source_event_id)
+  VALUES ($1, $2, $2, 'normal', 0, $3)`;
+const TURN_SQL = `INSERT INTO history.interaction_turn (id, user_id, thread_id, role, content, task_id)
+  VALUES ($1, $2, $2, $3, 'x', $4)`;
+
+describe.skipIf(!dbUrl)('service roles, message path and identity link (integration)', () => {
+  it('restricts event types per writer role', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE agent_worker_writer');
+      await c.query(EVENT_SQL, [fixture('1'), A, 'agent.reply', 'untrusted']);
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('2'), A, 'message.received', 'untrusted'],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('7'), A, 'agent.reply', 'user'],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE runtime_service');
+      await c.query(EVENT_SQL, [fixture('3'), A, 'task.created', null]);
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('4'), A, 'agent.reply', null],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        EVENT_SQL,
+        [fixture('8'), A, 'task.created', 'user'],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE event_ingestion_writer');
+      await c.query(EVENT_SQL, [fixture('5'), A, 'message.received', 'user']);
+    });
+  });
+
+  it('lets runtime_service read across tenants but not platform_api_reader', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query(EVENT_SQL, [fixture('6'), A, 'message.received', 'user']);
+      await asTenant(c, B);
+      const read = 'SELECT id FROM event_log.event WHERE id = $1';
+      await c.query('SET LOCAL ROLE runtime_service');
+      expect((await c.query(read, [fixture('6')])).rowCount).toBe(1);
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE platform_api_reader');
+      expect((await c.query(read, [fixture('6')])).rowCount).toBe(0);
+    });
+  });
+
+  it('emits NOTIFY carrying only id and user_id', async () => {
+    const pool = new pg.Pool({ connectionString: dbUrl });
+    await migrate(dbUrl);
+    const listener = new pg.Client({ connectionString: dbUrl });
+    await listener.connect();
+    const eventId = randomUlid();
+    const userId = randomUlid();
+    try {
+      await listener.query('LISTEN event_log');
+      const got = new Promise<unknown>((resolve) => {
+        listener.on('notification', (m) => {
+          const body = JSON.parse(m.payload ?? '{}') as { id?: string };
+          if (body.id === eventId) resolve(body);
+        });
+      });
+      await withUserContext(pool, userId, (c) =>
+        c.query(EVENT_SQL, [eventId, userId, 'notify.test', null]),
+      );
+      expect(await got).toEqual({ id: eventId, user_id: userId });
+    } finally {
+      await listener.end();
+      await pool.end();
+    }
+  });
+
+  it('dedupes tasks by (source_event_id, owner_agent_id) and holds the cursor', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE runtime_service');
+      await c.query(TASK_SQL, [fixture('7'), A, fixture('8')]);
+      await expectDenied(c, TASK_SQL, [fixture('9'), A, fixture('8')], PG_UNIQUE_VIOLATION);
+      await c.query(TASK_SQL, [fixture('9'), A, fixture('A')]);
+      const cursor = `INSERT INTO runtime.subscription_cursor (name, last_event_id, updated_at)
+        VALUES ('t', $1, now())`;
+      await c.query(cursor, [fixture('8')]);
+      await c.query("UPDATE runtime.subscription_cursor SET last_event_id = $1 WHERE name = 't'", [
+        fixture('A'),
+      ]);
+    });
+  });
+
+  it('makes interaction turns idempotent per (task_id, role)', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE agent_worker_writer');
+      await c.query(TURN_SQL, [fixture('7'), A, 'user', fixture('8')]);
+      await c.query(TURN_SQL, [fixture('8'), A, 'agent', fixture('8')]);
+      await expectDenied(c, TURN_SQL, [fixture('9'), A, 'user', fixture('8')], PG_UNIQUE_VIOLATION);
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE memory_engine_reader');
+      expect((await c.query('SELECT 1 FROM history.interaction_turn')).rowCount).toBe(2);
+      await expectDenied(
+        c,
+        TURN_SQL,
+        [fixture('B'), A, 'user', fixture('C')],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+    });
+  });
+
+  it('ensure_user is idempotent, suffixes collisions; resolve_user returns null if unknown', async () => {
+    await inTx(async (c) => {
+      await c.query('SET LOCAL ROLE registry_service');
+      const ensure = 'SELECT * FROM registry.ensure_user($1, $2, $3, $4)';
+      const first = await c.query(ensure, [fixture('1'), 'iss', 'sub-1', 'alice']);
+      const again = await c.query(ensure, [fixture('2'), 'iss', 'sub-1', 'alice']);
+      const other = await c.query(ensure, [fixture('3'), 'iss', 'sub-2', 'alice']);
+      expect(first.rows[0]).toMatchObject({ id: fixture('1'), username: 'alice', created: true });
+      expect(again.rows[0]).toMatchObject({ id: fixture('1'), username: 'alice', created: false });
+      expect(other.rows[0]).toMatchObject({ id: fixture('3'), username: 'alice1', created: true });
+      const resolve = 'SELECT registry.resolve_user($1, $2) AS id';
+      expect((await c.query(resolve, ['iss', 'sub-1'])).rows[0]).toEqual({ id: fixture('1') });
+      expect((await c.query(resolve, ['iss', 'nobody'])).rows[0]).toEqual({ id: null });
+    });
+  });
+
+  it('grants registry_service the AgentAdmin tables from 0011_registry_lifecycle', async () => {
+    // has_table_privilege is true if ANY listed privilege is held, so check one at a time.
+    const needed: [string, string[]][] = [
+      ['registry.handle', ['SELECT', 'INSERT', 'UPDATE', 'DELETE']],
+      ['registry.deployment', ['SELECT', 'INSERT']],
+      ['registry.definition_eval', ['SELECT', 'INSERT', 'UPDATE']],
+      ['registry.agent_request', ['SELECT', 'INSERT', 'UPDATE']],
+    ];
+    await inTx(async (c) => {
+      for (const [table, privileges] of needed) {
+        for (const privilege of privileges) {
+          const res = await c.query<{ ok: boolean }>(
+            "SELECT has_table_privilege('registry_service', $1, $2) AS ok",
+            [table, privilege],
+          );
+          expect({ table, privilege, ok: res.rows[0]?.ok }).toEqual({ table, privilege, ok: true });
+        }
+      }
+    });
   });
 });

@@ -12,7 +12,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@connectrpc/connect": "^2.0.0",
+    "@connectrpc/connect-node": "^2.0.0",
+    "@magnet/db": "workspace:^",
+    "@magnet/guard-proto": "workspace:^",
     "@magnet/service-kit": "workspace:*",
+    "pg": "^8.13.1",
     "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10"
   }
 }

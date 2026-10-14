@@ -20,6 +20,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 |---|---|---|
 | **POST** | `/api/events` | Submit a user message or system event |
 | **POST** | `/api/webhooks/:source` | Inbound webhook; per-source signature verification (HMAC/JWS) required, unsigned or invalid requests rejected; payload is untrusted content, never an instruction |
+| **POST** | `/v1/messages` | Chat messages posted by the Web App (apps/web-app/src/api.ts postMessage) |
 <!-- generated:end comp:event-ingestion -->
 
 <!-- generated:start comp:platform-api -->
@@ -40,4 +41,9 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/api/approvals/:id/decision` | Approve or deny (forwarded to Policy Guard; step-up for high risk) |
 | **GET** | `/api/agents/:id/vm/stream` | VM take-over view (WebRTC/noVNC proxy) |
 | **GET** | `/api/stream` | WebSocket/SSE stream of agent replies and task updates (user-scoped) |
+| **GET** | `/v1/me` | Signed-in user's profile and default agent (used by the web app's getMe) |
+| **GET** | `/v1/threads/:id/events` | Paginated thread events; the web app pages through it to catch up on events missed during a reconnect. |
+| **GET** | `/v1/agents` | Paginated list of the caller's agents |
+| **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |
+| **GET** | `/v1/stream` | WebSocket: auth frame then user-scoped live events |
 <!-- generated:end comp:platform-api -->

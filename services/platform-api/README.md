@@ -1,3 +1,32 @@
 # platform-api
 
-`@magnet/platform-api` is the authenticated read/write API for the web and mobile apps: task board, memory, agent CRUD and deploys, registrations, approval decisions and artifact URLs, with every query scoped to the caller's user_id (see the Platform API section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4000. Commands: `pnpm --filter @magnet/platform-api dev | test | lint | typecheck | build | start`.
+`@magnet/platform-api` is the authenticated read/write API for the web and mobile apps: task board, memory, agent CRUD and deploys, registrations, approval decisions and artifact URLs, with every query scoped to the caller's user_id (see the Platform API section of `docs/architecture/overview.md`). Serves `GET /healthz` on port 4000 plus the routes below. Commands: `pnpm --filter @magnet/platform-api dev | test | lint | typecheck | build | start`.
+
+## Config
+
+| Variable                       | Notes                                                    |
+| ------------------------------ | -------------------------------------------------------- |
+| `PORT`                         | default 4000                                             |
+| `LOG_LEVEL`                    | default `info`                                           |
+| `DATABASE_URL`                 | Postgres URL (dev login role `magnet_platform_api`)      |
+| `OIDC_ISSUER`, `OIDC_AUDIENCE` | bearer-token verification                                |
+| `REGISTRY_URL`                 | agent-registry gRPC base URL (`UserDirectory`, `Agents`) |
+| `WEB_ORIGIN`                   | the single CORS-allowed origin                           |
+
+The last five are optional in dev/test (when any is unset only `/healthz` is served, with a warning) and required when `NODE_ENV=production`.
+
+## HTTP routes
+
+Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401 {"error":"unauthorized"}`); the caller is resolved with `UserDirectory.EnsureUser`. Unknown paths return 404.
+
+- `GET /v1/me` → `{userId, username, defaultAgentId|null}`
+- `GET /v1/agents?pageToken&limit` → `{agents:[{id,handle,status,modelClass}], nextPageToken}` (limit default 50, max 100)
+- `GET /v1/threads/:threadId/events?after&limit` → `{events, nextAfter}`; `threadId` and `after` must be ULIDs (else 400); limit default 50, max 200; `nextAfter` is the last id when the page is full, else null. Rows are RLS-scoped to the caller.
+
+## WebSocket `/v1/stream`
+
+1. Client connects, then must send `{"type":"auth","token":"<access token>"}` within 5 s.
+2. Server replies `{"type":"ready"}`.
+3. For each new `event_log.event` owned by the user the server sends `{"type":"event","event":{id,agent_id,task_id,type,payload,occurred_at,source,trust}}`.
+
+Close code `4401` means authentication failed or timed out. The server pings every 30 s and terminates sockets that do not pong. Events are learned via one `LISTEN event_log` connection per process, reconnected with capped exponential backoff.

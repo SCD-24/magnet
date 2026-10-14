@@ -3,17 +3,36 @@ import { createLogger, loadConfig, startHealthServer } from '@magnet/service-kit
 import type { HealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { isRuntimeConfigured, startRuntime } from './runtime.js';
 
 const SERVICE_NAME = 'agent-runtime';
 
 /**
- * Start agent-runtime.
+ * Start agent-runtime: the health server, plus the Temporal worker and subscriber
+ * when DATABASE_URL, REGISTRY_URL and MEMORY_ENGINE_URL are all set.
  * @param config - parsed service configuration.
- * @returns the running health server handle.
+ * @returns the running health server handle (close also stops the runtime).
  */
-export function start(config: Config): Promise<HealthServer> {
+export async function start(config: Config): Promise<HealthServer> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  return startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  const server = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  if (!isRuntimeConfigured(config)) {
+    return server;
+  }
+  let runtime: Awaited<ReturnType<typeof startRuntime>>;
+  try {
+    runtime = await startRuntime(config, logger);
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+  return {
+    ...server,
+    async close() {
+      await runtime.close();
+      await server.close();
+    },
+  };
 }
 
 const entry = process.argv[1];

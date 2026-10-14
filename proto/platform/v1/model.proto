@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package platform.v1;
+
+// ModelGateway is the only path to model providers.
+service ModelGateway {
+  // Generate produces one completion.
+  rpc Generate(GenerateRequest) returns (GenerateResponse);
+}
+
+// TaskClass selects the model tier.
+enum TaskClass {
+  TASK_CLASS_UNSPECIFIED = 0;
+  TASK_CLASS_COORDINATOR = 1;
+  TASK_CLASS_TRIAGE = 2;
+}
+
+// MessageRole is the author of a chat message.
+enum MessageRole {
+  MESSAGE_ROLE_UNSPECIFIED = 0;
+  MESSAGE_ROLE_USER = 1;
+  MESSAGE_ROLE_ASSISTANT = 2;
+}
+
+// ChatMessage is one conversation turn.
+message ChatMessage {
+  MessageRole role = 1;
+  string text = 2;
+}
+
+// GenerateRequest is a completion request.
+message GenerateRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string task_id = 3;
+  TaskClass task_class = 4;
+  string system = 5;
+  repeated ChatMessage messages = 6;
+  int32 max_tokens = 7;
+}
+
+// GenerateResponse is the completion and its usage.
+message GenerateResponse {
+  string text = 1;
+  string model = 2;
+  int32 input_tokens = 3;
+  int32 output_tokens = 4;
+}

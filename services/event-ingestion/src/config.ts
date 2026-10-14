@@ -3,11 +3,33 @@ import { z } from 'zod';
 /** Default HTTP port for event-ingestion. */
 export const DEFAULT_PORT = 4010;
 
+const REQUIRED_IN_PRODUCTION = [
+  'DATABASE_URL',
+  'OIDC_ISSUER',
+  'OIDC_AUDIENCE',
+  'REGISTRY_URL',
+  'WEB_ORIGIN',
+] as const;
+
 /** Environment schema for event-ingestion. */
-export const configSchema = z.object({
-  PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
-  LOG_LEVEL: z.string().default('info'),
-});
+export const configSchema = z
+  .object({
+    PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
+    LOG_LEVEL: z.string().default('info'),
+    DATABASE_URL: z.string().min(1).optional(),
+    OIDC_ISSUER: z.string().min(1).optional(),
+    OIDC_AUDIENCE: z.string().min(1).optional(),
+    REGISTRY_URL: z.string().min(1).optional(),
+    WEB_ORIGIN: z.string().min(1).optional(),
+  })
+  .superRefine((c, ctx) => {
+    if (process.env.NODE_ENV !== 'production') return;
+    for (const key of REQUIRED_IN_PRODUCTION) {
+      if (c[key] === undefined) {
+        ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required in production` });
+      }
+    }
+  });
 
 /** Parsed event-ingestion configuration. */
 export type Config = z.output<typeof configSchema>;
