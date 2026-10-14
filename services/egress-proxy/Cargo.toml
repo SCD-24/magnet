@@ -1,0 +1,20 @@
+[package]
+name = "egress-proxy"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+guard-proto.workspace = true
+service-kit.workspace = true
+tokio.workspace = true
+tonic.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+axum.workspace = true
+tokio-stream.workspace = true
+
+[lints]
+workspace = true

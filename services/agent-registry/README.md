@@ -1,0 +1,3 @@
+# agent-registry
+
+`@magnet/agent-registry` owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. New definition versions deploy only after recorded tasks are replayed against them (evals); rollback re-pins the previous version (see the Agent Registry section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4060. Commands: `pnpm --filter @magnet/agent-registry dev | test | lint | typecheck | build | start`.

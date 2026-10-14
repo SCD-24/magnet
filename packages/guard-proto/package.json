@@ -1,0 +1,27 @@
+{
+  "name": "@magnet/guard-proto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "gen": "cd ../.. && buf generate",
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "cd ../.. && buf lint && cd packages/guard-proto && eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.2.3"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "^1.47.2",
+    "@bufbuild/protoc-gen-es": "^2.2.3"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "@magnet/memory-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "dev": "tsx watch --conditions=development src/main.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@magnet/service-kit": "workspace:*",
+    "zod": "^3.24.1"
+  }
+}

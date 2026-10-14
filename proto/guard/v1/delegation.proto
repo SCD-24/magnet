@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package guard.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// DelegationStartInput is the guard-signed start input for delegated tasks.
+message DelegationStartInput {
+  string child_task_id = 1;
+  string user_id = 2;
+  string owner_agent_id = 3;
+  string parent_task_id = 4;
+  // agent:<id>
+  string requested_by = 5;
+  string goal = 6;
+  repeated string context_refs = 7;
+  google.protobuf.Timestamp deadline = 8;
+  string acceptance_criteria = 9;
+  string mode = 10;
+  uint32 delegation_depth = 11;
+  uint32 hop_count = 12;
+  string policy_decision_id = 13;
+  // Guard signature over the other fields.
+  bytes signature = 14;
+}

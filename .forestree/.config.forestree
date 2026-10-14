@@ -2130,9 +2130,10 @@
           {
             "data": {
               "techs": [
-                "Node.js",
                 "OAuth 2.0",
-                "TypeScript"
+                "Rust",
+                "tokio",
+                "axum"
               ]
             },
             "h": 200,

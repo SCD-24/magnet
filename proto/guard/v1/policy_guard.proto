@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package guard.v1;
+
+// PolicyGuard is the single authority for agent actions and approvals.
+service PolicyGuard {
+  // ProposeAction evaluates an agent action and returns the outcome.
+  rpc ProposeAction(ActionRequest) returns (ActionOutcome);
+  // DecideApproval records a user decision on an approval.
+  rpc DecideApproval(DecideApprovalRequest) returns (DecideApprovalResponse);
+  // ConvertApprovalToRule turns an approved action into a standing rule.
+  rpc ConvertApprovalToRule(ConvertApprovalToRuleRequest) returns (ConvertApprovalToRuleResponse);
+}
+
+// ActionKind is the kind of action proposed.
+enum ActionKind {
+  ACTION_KIND_UNSPECIFIED = 0;
+  ACTION_KIND_TOOL_CALL = 1;
+  ACTION_KIND_DELEGATE = 2;
+  ACTION_KIND_MESSAGE = 3;
+  ACTION_KIND_REQUEST_REVIEW = 4;
+  ACTION_KIND_HANDOFF = 5;
+  ACTION_KIND_BROADCAST = 6;
+  ACTION_KIND_AGENT_REQUEST = 7;
+}
+
+// Outcome is the guard's decision for an action.
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_ALLOW = 1;
+  OUTCOME_ASK = 2;
+  OUTCOME_BLOCK = 3;
+  // The linked approval was denied.
+  OUTCOME_DENY = 4;
+  // The linked approval expired; re-propose with a new request_id.
+  OUTCOME_EXPIRED = 5;
+}
+
+// ActionRequest is an agent-proposed action.
+message ActionRequest {
+  // ULID; equals the Temporal activity id; idempotency key.
+  string request_id = 1;
+  string task_id = 2;
+  // Must match the agent id in the caller's SPIFFE ID.
+  string agent_id = 3;
+  // Must match the task's pinned definition version.
+  string definition_version = 4;
+  ActionKind kind = 5;
+  string tool_ref = 6;
+  // RFC 8785 (JCS) canonical JSON.
+  bytes arguments = 7;
+  string destination = 8;
+  // Opaque handle, never a secret.
+  string credential_handle = 9;
+  // UNTRUSTED (agent-supplied): can only tighten a decision.
+  repeated string taint = 10;
+  // UNTRUSTED (LLM-written): never authority.
+  string justification = 11;
+}
+
+// ActionOutcome is the guard's answer to ProposeAction.
+message ActionOutcome {
+  string decision_id = 1;
+  Outcome outcome = 2;
+  string stage = 3;
+  string reason = 4;
+  // Set when outcome is ASK.
+  string approval_id = 5;
+  // UNTRUSTED executor result; must be treated as untrusted data.
+  bytes result = 6;
+}
+
+// DecideApprovalRequest carries a user decision.
+message DecideApprovalRequest {
+  string approval_id = 1;
+  // True to approve, false to deny.
+  bool approve = 2;
+  // Echoed from the approval card; must equal the stored hash.
+  string action_hash = 3;
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 4;
+}
+
+// DecideApprovalResponse reports the recorded decision.
+message DecideApprovalResponse {
+  string approval_id = 1;
+  bool approved = 2;
+}
+
+// ConvertApprovalToRuleRequest requests a standing rule.
+message ConvertApprovalToRuleRequest {
+  string approval_id = 1;
+  string user_oidc_token = 2;
+}
+
+// ConvertApprovalToRuleResponse returns the created rule.
+message ConvertApprovalToRuleResponse {
+  string rule_id = 1;
+}

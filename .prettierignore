@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+target
+**/src/gen
+docs
+.forestree
+pnpm-lock.yaml
+Cargo.lock
+CLAUDE.md
