@@ -7,16 +7,29 @@
 
 ## Contract
 
-_TODO (agent-owned): request/response shapes and invariants._
+Service `guard.v1.IntentJudge` (`proto/guard/v1/intent_judge.proto`), to be hosted by model-gateway:
+
+```proto
+rpc Judge(JudgeRequest) returns (JudgeResponse);
+```
+
+- Request: action summary fields, `destination`, **untrusted** `justification` and `taint`.
+- Response: `verdict` (ALLOW | ASK | BLOCK) and `reason`.
+- The verdict can only tighten a decision; the justification is never authority.
+- Fail closed: judge unavailable, error or timeout → ASK.
 
 ## Auth
 
-_TODO (agent-owned): how this interaction is authenticated._
+- mTLS; the caller is `spiffe://magnet.local/policy-guard`.
 
 ## Flow
 
-_TODO (agent-owned): the sequence of the interaction._
+1. For actions that need an intent check the guard calls `Judge`.
+2. ALLOW leaves the decision unchanged; ASK/BLOCK tighten it.
+3. Unavailable judge → ASK (an approval is created).
 
 ## Code
 
-_TODO (agent-owned): entry points on both sides._
+- `proto/guard/v1/intent_judge.proto` – service and messages.
+- (planned) `services/policy-guard/src` – caller.
+- (planned) model-gateway – `IntentJudge` server implementation.

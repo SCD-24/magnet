@@ -1,5 +1,11 @@
 //! Shared helpers for Rust services: tracing, health endpoint, serving.
 
+pub mod mtls;
+#[cfg(test)]
+mod mtls_tests;
+#[cfg(any(test, feature = "test-certs"))]
+pub mod test_certs;
+
 use std::future::Future;
 use std::net::SocketAddr;
 

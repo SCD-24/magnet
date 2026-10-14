@@ -1,0 +1,141 @@
+//! Policy decisions and event-log appends.
+
+use serde_json::Value;
+use sqlx::Row;
+
+use super::{Store, Tx};
+
+/// A decision to persist.
+#[derive(Debug, Clone, Copy)]
+pub struct NewDecision<'a> {
+    /// Decision id (ULID).
+    pub id: &'a str,
+    /// Owning user.
+    pub user_id: &'a str,
+    /// Agent.
+    pub agent_id: &'a str,
+    /// Task.
+    pub task_id: &'a str,
+    /// Request id.
+    pub request_id: &'a str,
+    /// Action hash.
+    pub action_hash: &'a [u8],
+    /// `allow`, `ask` or `block`.
+    pub outcome: &'a str,
+    /// Stage.
+    pub stage: &'a str,
+    /// Reason.
+    pub reason: &'a str,
+    /// Tool reference.
+    pub tool_ref: &'a str,
+}
+
+/// A recorded decision.
+#[derive(Debug, Clone)]
+pub struct DecisionRow {
+    /// Decision id.
+    pub id: String,
+    /// Action hash.
+    pub action_hash: Vec<u8>,
+    /// `allow`, `ask` or `block`.
+    pub outcome: String,
+    /// Stage.
+    pub stage: String,
+    /// Reason.
+    pub reason: String,
+}
+
+impl Store {
+    /// The latest decision recorded for `request_id`.
+    pub async fn latest_decision(
+        &self,
+        user_id: &str,
+        request_id: &str,
+    ) -> Result<Option<DecisionRow>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let row = latest_decision_in(&mut tx, request_id).await?;
+        tx.rollback().await?;
+        Ok(row)
+    }
+}
+
+/// The latest decision for `request_id`, read inside `tx`.
+pub async fn latest_decision_in(
+    tx: &mut Tx,
+    request_id: &str,
+) -> Result<Option<DecisionRow>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id::text AS id, action_hash, outcome, stage, reason \
+         FROM policy.policy_decision WHERE request_id = $1::text \
+         ORDER BY decided_at DESC, id DESC LIMIT 1",
+    )
+    .bind(request_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|r| {
+        Ok(DecisionRow {
+            id: r.try_get("id")?,
+            action_hash: r.try_get("action_hash")?,
+            outcome: r.try_get("outcome")?,
+            stage: r.try_get("stage")?,
+            reason: r.try_get("reason")?,
+        })
+    })
+    .transpose()
+}
+
+/// Serializes first-time recording per request id until the transaction ends.
+pub async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(request_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Inserts a decision row.
+pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
+         outcome, stage, reason, decided_at, request_id, tool_ref) \
+         VALUES ($1::text, $2::text, $3::text, $4::text, $5, $6, $7, $8, clock_timestamp(), \
+         $9::text, $10)",
+    )
+    .bind(d.id)
+    .bind(d.user_id)
+    .bind(d.agent_id)
+    .bind(d.task_id)
+    .bind(d.action_hash)
+    .bind(d.outcome)
+    .bind(d.stage)
+    .bind(d.reason)
+    .bind(d.request_id)
+    .bind(d.tool_ref)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Appends a system-trust event written by the guard.
+pub async fn insert_event(
+    tx: &mut Tx,
+    ids: (&str, &str, &str, &str),
+    event_type: &str,
+    payload: &Value,
+) -> Result<(), sqlx::Error> {
+    let (event_id, user_id, agent_id, task_id) = ids;
+    sqlx::query(
+        "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
+         user_id, source, trust) VALUES ($1::text, $2::text, $3::text, $4, $5, clock_timestamp(), \
+         $6::text, 'policy-guard', 'system')",
+    )
+    .bind(event_id)
+    .bind(agent_id)
+    .bind(task_id)
+    .bind(event_type)
+    .bind(payload)
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}

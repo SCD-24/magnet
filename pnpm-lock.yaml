@@ -134,21 +134,50 @@ importers:
 
   packages/service-kit:
     dependencies:
+      '@connectrpc/connect':
+        specifier: ^2
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)
+      '@connectrpc/connect-node':
+        specifier: ^2
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       pino:
         specifier: ^9.6.0
         version: 9.14.0
       zod:
         specifier: ^3.24.1
         version: 3.25.76
+    devDependencies:
+      '@magnet/guard-proto':
+        specifier: workspace:^
+        version: link:../guard-proto
 
   services/agent-registry:
     dependencies:
+      '@bufbuild/protobuf':
+        specifier: ^2.2.3
+        version: 2.16.0
+      '@connectrpc/connect':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)
+      '@magnet/db':
+        specifier: workspace:^
+        version: link:../../packages/db
+      '@magnet/guard-proto':
+        specifier: workspace:^
+        version: link:../../packages/guard-proto
       '@magnet/service-kit':
         specifier: workspace:*
         version: link:../../packages/service-kit
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
       zod:
         specifier: ^3.24.1
         version: 3.25.76
+    devDependencies:
+      '@connectrpc/connect-node':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
 
   services/agent-runtime:
     dependencies:
@@ -185,12 +214,25 @@ importers:
 
   services/connector-runner:
     dependencies:
+      '@bufbuild/protobuf':
+        specifier: ^2.2.3
+        version: 2.16.0
+      '@connectrpc/connect':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)
+      '@magnet/guard-proto':
+        specifier: workspace:^
+        version: link:../../packages/guard-proto
       '@magnet/service-kit':
         specifier: workspace:*
         version: link:../../packages/service-kit
       zod:
         specifier: ^3.24.1
         version: 3.25.76
+    devDependencies:
+      '@connectrpc/connect-node':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
 
   services/event-ingestion:
     dependencies:
@@ -239,12 +281,31 @@ importers:
 
   services/tool-mcp-registry:
     dependencies:
+      '@bufbuild/protobuf':
+        specifier: ^2.2.3
+        version: 2.16.0
+      '@connectrpc/connect':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)
+      '@magnet/db':
+        specifier: workspace:^
+        version: link:../../packages/db
+      '@magnet/guard-proto':
+        specifier: workspace:^
+        version: link:../../packages/guard-proto
       '@magnet/service-kit':
         specifier: workspace:*
         version: link:../../packages/service-kit
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
       zod:
         specifier: ^3.24.1
         version: 3.25.76
+    devDependencies:
+      '@connectrpc/connect-node':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
 
 packages:
 
@@ -924,6 +985,18 @@ packages:
 
   '@bufbuild/protoplugin@2.16.0':
     resolution: {integrity: sha512-3FdYJys34VhFnBQsjiV9wurBkX/DBACQAkAk+nCKdO1p8ROVNi7gmaRAcba+4qq8hQq8rYVukuutwvGCvd4kJA==}
+
+  '@connectrpc/connect-node@2.2.0':
+    resolution: {integrity: sha512-E6uUO6e11WdynAuBjuN+0WpHjqxEM9BNDdfDIJHcn49Esg/WxSIbn2y1KFt9XL96IJi01qdBbvubcdpBz1X3Zw==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.7.0
+      '@connectrpc/connect': 2.2.0
+
+  '@connectrpc/connect@2.2.0':
+    resolution: {integrity: sha512-M63OQ1ZFcPUm85CuewJ9G9CMV8LjzGR9935xOnXNQGSazAbwMb3x2W7vXBYM1zqrP7XFD8uxp/dUAhirclgwnQ==}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.7.0
 
   '@es-joy/jsdoccomment@0.50.2':
     resolution: {integrity: sha512-YAdE/IJSpwbOTiaURNCKECdAwqrJuFiZhylmesBcIRawtYKnBR2wxPhoIewMg+Yu+QuYvHfJNReWpoxGBKOChA==}
@@ -5381,6 +5454,15 @@ snapshots:
       typescript: 5.4.5
     transitivePeerDependencies:
       - supports-color
+
+  '@connectrpc/connect-node@2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))':
+    dependencies:
+      '@bufbuild/protobuf': 2.16.0
+      '@connectrpc/connect': 2.2.0(@bufbuild/protobuf@2.16.0)
+
+  '@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0)':
+    dependencies:
+      '@bufbuild/protobuf': 2.16.0
 
   '@es-joy/jsdoccomment@0.50.2':
     dependencies:

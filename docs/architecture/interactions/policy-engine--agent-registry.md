@@ -7,16 +7,32 @@
 
 ## Contract
 
-_TODO (agent-owned): request/response shapes and invariants._
+Service `guard.v1.Principals` (`proto/guard/v1/principals.proto`), hosted by agent-registry:
+
+```proto
+rpc GetAgentPrincipal(GetAgentPrincipalRequest) returns (AgentPrincipal);
+rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse);
+```
+
+- `GetAgentPrincipal(user_id, agent_id)` → `{agent_id, user_id, status, active_definition_version}`.
+- `ListGrants(user_id, agent_id)` → repeated `Grant{tool_id, mode (ALLOW | APPROVE | DENY), limits_json}`.
+- Fail closed: if the registry is unavailable or returns no principal, the guard answers BLOCK. It never falls back to cached or default grants.
+- Changes are additive only within `guard.v1`.
 
 ## Auth
 
-_TODO (agent-owned): how this interaction is authenticated._
+- mTLS. The caller identity is `spiffe://magnet.local/policy-guard`; the registry accepts only that identity on these RPCs.
 
 ## Flow
 
-_TODO (agent-owned): the sequence of the interaction._
+1. The guard resolves `user_id` from the task (see [policy-engine--operational-store.md](policy-engine--operational-store.md)).
+2. It calls `GetAgentPrincipal` and checks `status` and `active_definition_version` against the request.
+3. It calls `ListGrants` and evaluates the grant mode for the tool.
+4. Any error or timeout produces BLOCK.
 
 ## Code
 
-_TODO (agent-owned): entry points on both sides._
+- `proto/guard/v1/principals.proto` – service and messages.
+- `crates/guard-proto` / `packages/guard-proto` – generated Rust and TS bindings.
+- (planned) `services/policy-guard/src` – caller.
+- (planned) agent-registry – `Principals` server implementation.

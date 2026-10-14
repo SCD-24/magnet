@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package guard.v1;
+
+// ToolRisk is hosted by the tool/MCP registry; policy-guard is the caller (mTLS).
+service ToolRisk {
+  // GetToolRisk returns the risk metadata of a tool action.
+  // An unknown tool_ref is answered with gRPC NOT_FOUND.
+  rpc GetToolRisk(GetToolRiskRequest) returns (ToolRiskInfo);
+}
+
+// RiskClass classifies the side effects of a tool action.
+enum RiskClass {
+  RISK_CLASS_UNSPECIFIED = 0;
+  RISK_CLASS_READ = 1;
+  RISK_CLASS_WRITE_REVERSIBLE = 2;
+  RISK_CLASS_WRITE_IRREVERSIBLE = 3;
+  RISK_CLASS_SPEND = 4;
+}
+
+// GetToolRiskRequest names the tool action.
+message GetToolRiskRequest {
+  string user_id = 1;
+  // Format: '<tool_id>@<version>:<action>'.
+  string tool_ref = 2;
+}
+
+// ToolRiskInfo is the registry's risk metadata for a tool action.
+message ToolRiskInfo {
+  string tool_id = 1;
+  string version = 2;
+  string action = 3;
+  RiskClass risk_class = 4;
+  // Domains the tool may reach.
+  repeated string allowed_domains = 5;
+}

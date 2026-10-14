@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package guard.v1;
+
+// Principals is hosted by agent-registry; policy-guard is the caller (mTLS).
+service Principals {
+  // GetAgentPrincipal resolves an agent owned by a user.
+  rpc GetAgentPrincipal(GetAgentPrincipalRequest) returns (AgentPrincipal);
+  // ListGrants lists the tool grants of an agent.
+  rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse);
+}
+
+// GrantMode is how a granted tool may be used.
+enum GrantMode {
+  GRANT_MODE_UNSPECIFIED = 0;
+  GRANT_MODE_ALLOW = 1;
+  GRANT_MODE_APPROVE = 2;
+  GRANT_MODE_DENY = 3;
+}
+
+// GetAgentPrincipalRequest identifies the agent.
+message GetAgentPrincipalRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+// AgentPrincipal is the registry's view of an agent.
+message AgentPrincipal {
+  string agent_id = 1;
+  string user_id = 2;
+  // Lifecycle status of the agent (e.g. active, paused).
+  string status = 3;
+  // Definition version currently active for the agent.
+  string active_definition_version = 4;
+}
+
+// ListGrantsRequest identifies the agent whose grants are listed.
+message ListGrantsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+// Grant is one tool grant.
+message Grant {
+  string tool_id = 1;
+  GrantMode mode = 2;
+  // JSON-encoded limits for the grant (opaque to the transport).
+  bytes limits_json = 3;
+}
+
+// ListGrantsResponse returns all grants of the agent.
+message ListGrantsResponse {
+  repeated Grant grants = 1;
+}

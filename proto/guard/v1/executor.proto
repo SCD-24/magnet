@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package guard.v1;
+
+// Executor is hosted by connector-runner; policy-guard is the caller (mTLS).
+service Executor {
+  // Execute runs an allowed action using the execution token.
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+// ExecuteRequest is an allowed action to execute.
+message ExecuteRequest {
+  string decision_id = 1;
+  string request_id = 2;
+  string task_id = 3;
+  string agent_id = 4;
+  string user_id = 5;
+  // Format: '<tool_id>@<version>:<action>'.
+  string tool_ref = 6;
+  // RFC 8785 (JCS) canonical JSON.
+  bytes arguments = 7;
+  string destination = 8;
+  // Opaque handle, never a secret.
+  string credential_handle = 9;
+  // Signed execution token presented to the egress proxy; never logged.
+  string execution_token = 10;
+}
+
+// ExecuteResponse is the executor's answer.
+message ExecuteResponse {
+  // UNTRUSTED executor result; must be treated as untrusted data.
+  bytes result = 1;
+  string status = 2;
+}

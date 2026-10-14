@@ -1,0 +1,265 @@
+//! Pure policy evaluation: no I/O, no clock.
+//!
+//! Stage order: always-ask, hard rules, user rules, mode, judge, then taint.
+
+mod dest;
+mod hard;
+pub mod hash;
+pub mod matcher;
+mod rules;
+#[cfg(test)]
+mod tests;
+
+use serde_json::Value;
+
+pub use dest::parse_destination;
+pub use hash::{action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments};
+
+/// Stage name: always-ask rules.
+pub const STAGE_ALWAYS_ASK: &str = "always_ask";
+/// Stage name: hard rules.
+pub const STAGE_HARD: &str = "hard_rules";
+/// Stage name: user rules.
+pub const STAGE_USER_RULES: &str = "user_rules";
+/// Stage name: agent mode.
+pub const STAGE_MODE: &str = "mode";
+/// Stage name: intent judge.
+pub const STAGE_JUDGE: &str = "judge";
+/// Stage name: taint.
+pub const STAGE_TAINT: &str = "taint";
+/// Stage name: grant (default allow).
+pub const STAGE_GRANT: &str = "grant";
+
+/// Evaluation outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Execute.
+    Allow,
+    /// Needs an approval.
+    Ask,
+    /// Refused.
+    Block,
+}
+
+/// A decision with the stage and reason that produced it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decision {
+    /// Outcome.
+    pub outcome: Outcome,
+    /// Stage that produced it.
+    pub stage: String,
+    /// Reason code.
+    pub reason: String,
+}
+
+impl Decision {
+    fn new(outcome: Outcome, stage: &str, reason: &str) -> Self {
+        Self {
+            outcome,
+            stage: stage.to_string(),
+            reason: reason.to_string(),
+        }
+    }
+
+    /// An ALLOW decision.
+    #[must_use]
+    pub fn allow(stage: &str, reason: &str) -> Self {
+        Self::new(Outcome::Allow, stage, reason)
+    }
+
+    /// An ASK decision.
+    #[must_use]
+    pub fn ask(stage: &str, reason: &str) -> Self {
+        Self::new(Outcome::Ask, stage, reason)
+    }
+
+    /// A BLOCK decision.
+    #[must_use]
+    pub fn block(stage: &str, reason: &str) -> Self {
+        Self::new(Outcome::Block, stage, reason)
+    }
+}
+
+/// Agent mode of the task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentMode {
+    /// Normal interactive mode.
+    Normal,
+    /// Proactive mode: only READ actions.
+    Proactive,
+}
+
+/// Side-effect class of the tool action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiskClass {
+    /// No side effects.
+    Read,
+    /// Reversible write.
+    WriteReversible,
+    /// Irreversible write.
+    WriteIrreversible,
+    /// Spends money.
+    Spend,
+}
+
+/// Mode of a tool grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantMode {
+    /// Allowed.
+    Allow,
+    /// Needs approval.
+    Approve,
+    /// Denied.
+    Deny,
+}
+
+/// A tool grant with its limits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Grant {
+    /// Grant mode.
+    pub mode: GrantMode,
+    /// Limits JSON (`per_action_spend_cap`, `amount_path`).
+    pub limits: Value,
+}
+
+/// Rule scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// All of the user's agents.
+    User,
+    /// One agent (`scope_ref` = agent id).
+    Agent,
+    /// One tool (`scope_ref` = tool id or `tool_ref` glob).
+    Tool,
+}
+
+/// Rule mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleMode {
+    /// Allow.
+    Allow,
+    /// Ask.
+    Ask,
+    /// Deny.
+    Deny,
+}
+
+/// A user policy rule.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rule {
+    /// Scope.
+    pub scope: Scope,
+    /// Scope reference.
+    pub scope_ref: Option<String>,
+    /// Conditions JSON (`tool_ref`, `destination_host`, `args`).
+    pub conditions: Value,
+    /// Mode.
+    pub mode: RuleMode,
+    /// Always ask regardless of other rules.
+    pub always_ask: bool,
+    /// True when the rule has expired (ignored).
+    pub expired: bool,
+}
+
+/// The intent judge's answer, or its absence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JudgeResult {
+    /// Judge agrees.
+    Allow,
+    /// Judge asks for approval.
+    Ask,
+    /// Judge blocks.
+    Block,
+    /// Judge unreachable or unusable.
+    Unavailable,
+}
+
+/// Everything the evaluation needs.
+#[derive(Debug, Clone, Copy)]
+pub struct EvalCtx<'a> {
+    /// Proposing agent.
+    pub agent_id: &'a str,
+    /// Tool reference.
+    pub tool_ref: &'a str,
+    /// Destination host, if the destination parsed.
+    pub host: Option<&'a str>,
+    /// Parsed arguments.
+    pub arguments: &'a Value,
+    /// Untrusted taint labels.
+    pub taint: &'a [String],
+    /// Untrusted justification: never consulted by any stage.
+    pub justification: &'a str,
+    /// Task mode.
+    pub mode: AgentMode,
+    /// Tool risk class.
+    pub risk: RiskClass,
+    /// Domains the tool may reach.
+    pub allowed_domains: &'a [String],
+    /// Grant for the tool, if any.
+    pub grant: Option<&'a Grant>,
+    /// The user's rules.
+    pub rules: &'a [Rule],
+    /// An approved approval satisfies only ask / always-ask outcomes.
+    pub approved: bool,
+}
+
+/// Result of the stages before the judge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stage {
+    /// A tightening stage decided.
+    Done(Decision),
+    /// Nothing tightened; the judge may still tighten this ALLOW.
+    NeedsJudge(Decision),
+}
+
+fn mode_check(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    (ctx.mode == AgentMode::Proactive && ctx.risk != RiskClass::Read)
+        .then(|| Decision::block(STAGE_MODE, "proactive_write_blocked"))
+}
+
+/// Runs always-ask, hard rules, user rules and mode.
+#[must_use]
+pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
+    if let Some(d) = rules::always_ask(ctx).or_else(|| hard::check(ctx)) {
+        return Stage::Done(d);
+    }
+    let resolved = rules::resolve(ctx);
+    if let Some(d) = rules::tighten(&resolved, ctx.approved).or_else(|| mode_check(ctx)) {
+        return Stage::Done(d);
+    }
+    Stage::NeedsJudge(if resolved == rules::Resolved::Allow {
+        Decision::allow(STAGE_USER_RULES, "rule_allow")
+    } else {
+        Decision::allow(STAGE_GRANT, "grant_allow")
+    })
+}
+
+/// Applies the judge (tightening only) and then taint to a base ALLOW.
+#[must_use]
+pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision {
+    let judged = match judge {
+        JudgeResult::Allow => base,
+        JudgeResult::Block => Decision::block(STAGE_JUDGE, "judge_block"),
+        JudgeResult::Ask => Decision::ask(STAGE_JUDGE, "judge_ask"),
+        JudgeResult::Unavailable => Decision::ask(STAGE_JUDGE, "judge_unavailable"),
+    };
+    apply_taint(ctx, judged)
+}
+
+/// Taint tightens a non-READ ALLOW to ASK.
+#[must_use]
+pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
+    if d.outcome == Outcome::Allow && !ctx.taint.is_empty() && ctx.risk != RiskClass::Read {
+        return Decision::ask(STAGE_TAINT, "tainted_input");
+    }
+    d
+}
+
+/// Full evaluation with an already-known judge answer.
+#[must_use]
+pub fn evaluate(ctx: &EvalCtx<'_>, judge: JudgeResult) -> Decision {
+    match run_stages(ctx) {
+        Stage::Done(d) => d,
+        Stage::NeedsJudge(base) => finish(ctx, base, judge),
+    }
+}

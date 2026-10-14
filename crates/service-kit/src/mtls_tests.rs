@@ -1,0 +1,165 @@
+//! End-to-end mTLS tests over a real tonic server using generated certs.
+
+#![allow(clippy::result_large_err)]
+
+use std::sync::{Arc, Mutex};
+
+use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
+use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
+use guard_proto::guard::v1::{
+    ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
+    DecideApprovalRequest, DecideApprovalResponse,
+};
+use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::{Channel, Endpoint, Server};
+use tonic::{Request, Response, Status};
+
+use crate::mtls::{peer_spiffe_id, MtlsConfig, SpiffeId};
+use crate::test_certs::{TestCa, TEST_DNS_NAME};
+
+const AGENT_URI: &str = "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+const FOREIGN_URI: &str = "spiffe://evil.example/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+struct Probe(Arc<Mutex<Option<SpiffeId>>>);
+
+#[tonic::async_trait]
+impl PolicyGuard for Probe {
+    async fn propose_action(
+        &self,
+        request: Request<ActionRequest>,
+    ) -> Result<Response<ActionOutcome>, Status> {
+        let id = peer_spiffe_id(&request)?;
+        *self.0.lock().unwrap() = Some(id);
+        Ok(Response::new(ActionOutcome::default()))
+    }
+    async fn decide_approval(
+        &self,
+        _: Request<DecideApprovalRequest>,
+    ) -> Result<Response<DecideApprovalResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+    async fn convert_approval_to_rule(
+        &self,
+        _: Request<ConvertApprovalToRuleRequest>,
+    ) -> Result<Response<ConvertApprovalToRuleResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+}
+
+fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
+    let svid = ca.issue(uri);
+    MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
+}
+
+async fn start(ca: &TestCa) -> (u16, Arc<Mutex<Option<SpiffeId>>>) {
+    let seen = Arc::new(Mutex::new(None));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = Server::builder()
+        .tls_config(cfg(ca, "spiffe://magnet.local/service/guard").server_tls())
+        .unwrap()
+        .add_service(PolicyGuardServer::new(Probe(seen.clone())))
+        .serve_with_incoming(TcpListenerStream::new(listener));
+    tokio::spawn(server);
+    (port, seen)
+}
+
+fn connect(port: u16, tls: tonic::transport::ClientTlsConfig) -> Channel {
+    Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
+        .unwrap()
+        .tls_config(tls)
+        .unwrap()
+        .connect_lazy()
+}
+
+async fn call(channel: Channel) -> Result<(), Status> {
+    let mut client = PolicyGuardClient::new(channel);
+    client
+        .propose_action(ActionRequest::default())
+        .await
+        .map(|_| ())
+}
+
+#[tokio::test]
+async fn valid_svid_accepted_and_identified() {
+    let ca = TestCa::new();
+    let (port, seen) = start(&ca).await;
+    let tls = cfg(&ca, AGENT_URI).client_tls(TEST_DNS_NAME);
+    call(connect(port, tls)).await.unwrap();
+    let id = seen.lock().unwrap().clone().unwrap();
+    assert_eq!(id.workload(), "/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    assert_eq!(id.agent_id().unwrap(), "01ARZ3NDEKTSV4RRFFQ69G5FAV");
+}
+
+#[tokio::test]
+async fn client_without_cert_rejected() {
+    let ca = TestCa::new();
+    let (port, seen) = start(&ca).await;
+    let tls = tonic::transport::ClientTlsConfig::new()
+        .ca_certificate(tonic::transport::Certificate::from_pem(ca.ca_pem()))
+        .domain_name(TEST_DNS_NAME);
+    let err = call(connect(port, tls)).await.unwrap_err();
+    // Handshake must fail at transport level, not via the handler's Unauthenticated.
+    assert_ne!(err.code(), tonic::Code::Unauthenticated, "{err:?}");
+    assert!(seen.lock().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn two_uri_sans_unauthenticated() {
+    let ca = TestCa::new();
+    let (port, _) = start(&ca).await;
+    let svid = ca.issue_with_uris(&[AGENT_URI, "spiffe://magnet.local/agent/other"]);
+    let cfg = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem());
+    let err = call(connect(port, cfg.client_tls(TEST_DNS_NAME)))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::Unauthenticated);
+}
+
+#[test]
+fn lax_spiffe_ids_rejected() {
+    for uri in [
+        "spiffe://magnet.local/a?x=1",
+        "spiffe://magnet.local/a#frag",
+        "spiffe://magnet.local",
+        "spiffe://magnet.local/",
+        "spiffe://magnet.local//a",
+        "spiffe://magnet.local/a//b",
+        "spiffe://magnet.local/./a",
+        "spiffe://magnet.local/a/../b",
+        "spiffe://magnet.local/a/",
+        "spiffe://magnet.local/a b",
+        "spiffe://magnet.local/a%20b",
+        "spiffe://magnet.local/é",
+    ] {
+        assert!(SpiffeId::parse(uri).is_err(), "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn foreign_trust_domain_unauthenticated() {
+    let ca = TestCa::new();
+    let (port, _) = start(&ca).await;
+    let client_cfg = cfg(&ca, FOREIGN_URI);
+    let tls = client_cfg.client_tls(TEST_DNS_NAME);
+    let err = call(connect(port, tls)).await.unwrap_err();
+    assert_eq!(err.code(), tonic::Code::Unauthenticated);
+}
+
+#[test]
+fn malformed_agent_path_errors() {
+    for uri in [
+        "spiffe://magnet.local/agent/not-a-ulid",
+        "spiffe://magnet.local/service/x",
+        "spiffe://magnet.local/agent/81ARZ3NDEKTSV4RRFFQ69G5FAV",
+    ] {
+        assert!(SpiffeId::parse(uri).unwrap().agent_id().is_err(), "{uri}");
+    }
+    assert!(SpiffeId::parse("http://magnet.local/a").is_err());
+}
+
+#[test]
+fn from_env_fails_when_missing() {
+    assert!(MtlsConfig::from_env("MAGNET_NO_SUCH_PREFIX").is_err());
+}

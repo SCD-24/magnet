@@ -7,16 +7,29 @@
 
 ## Contract
 
-_TODO (agent-owned): request/response shapes and invariants._
+Service `guard.v1.Executor` (`proto/guard/v1/executor.proto`), hosted by connector-runner:
+
+```proto
+rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+```
+
+- `ExecuteRequest{decision_id, request_id, task_id, agent_id, user_id, tool_ref, arguments (JCS bytes), destination, credential_handle, execution_token}`.
+- `ExecuteResponse{result, status}`; `result` is **untrusted** and must be treated as data.
+- The runner sends outbound traffic through the egress proxy with the token (see [policy-engine--egress-proxy.md](policy-engine--egress-proxy.md)).
+- The token is never logged.
 
 ## Auth
 
-_TODO (agent-owned): how this interaction is authenticated._
+- mTLS; only `spiffe://magnet.local/policy-guard` may call `Execute`.
 
 ## Flow
 
-_TODO (agent-owned): the sequence of the interaction._
+1. After ALLOW the guard mints the execution token and calls `Execute`.
+2. The runner performs the action via the egress proxy.
+3. The guard returns the result to the caller tagged untrusted.
 
 ## Code
 
-_TODO (agent-owned): entry points on both sides._
+- `proto/guard/v1/executor.proto` – service and messages.
+- (planned) `services/policy-guard/src` – caller.
+- (planned) connector-runner – `Executor` server implementation.

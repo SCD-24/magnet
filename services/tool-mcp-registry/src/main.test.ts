@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { start } from './main.js';
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe('tool-mcp-registry', () => {
+  it('refuses to start without DATABASE_URL in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    await expect(start({ PORT: 0, LOG_LEVEL: 'silent' })).rejects.toThrow(/DATABASE_URL/);
+  });
+
   it('serves /healthz and 404s unknown paths', async () => {
     const handle = await start({ PORT: 0, LOG_LEVEL: 'silent' });
     try {
