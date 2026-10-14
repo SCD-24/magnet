@@ -161,7 +161,11 @@ mod tests {
 
     #[test]
     fn missing_or_malformed_values_are_errors() {
-        for key in ["USER_DIRECTORY_URL", "TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE"] {
+        for key in [
+            "USER_DIRECTORY_URL",
+            "TEMPORAL_ADDRESS",
+            "TEMPORAL_NAMESPACE",
+        ] {
             let mut vars = env(&[]);
             vars.remove(key);
             assert_eq!(parse(&vars).unwrap_err().0, key);

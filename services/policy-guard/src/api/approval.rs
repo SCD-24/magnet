@@ -161,12 +161,7 @@ async fn reconcile(
     Ok(())
 }
 
-async fn record(
-    d: &Deps,
-    actor: &Actor,
-    ap: &ApprovalDetail,
-    approve: bool,
-) -> Result<(), Status> {
+async fn record(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) -> Result<(), Status> {
     let mut tx = d
         .store
         .begin(&actor.user_id)
@@ -197,12 +192,7 @@ async fn pending(
     state
 }
 
-async fn settle(
-    d: &Deps,
-    actor: &Actor,
-    ap: &ApprovalDetail,
-    approve: bool,
-) -> Result<(), Status> {
+async fn settle(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) -> Result<(), Status> {
     if approve {
         require_step_up(actor, ap)?;
     }
@@ -211,7 +201,10 @@ async fn settle(
 
 /// The decision is already committed, so a failed signal is only logged.
 async fn signal(d: &Deps, ap: &ApprovalDetail, approve: bool) {
-    let sent = d.signals.signal_approval(&ap.task_id, &ap.id, approve).await;
+    let sent = d
+        .signals
+        .signal_approval(&ap.task_id, &ap.id, approve)
+        .await;
     if let Err(e) = sent {
         tracing::warn!(
             error = %e, approval_id = %ap.id, task_id = %ap.task_id,

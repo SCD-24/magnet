@@ -231,7 +231,12 @@ pub struct FakeSignals {
 
 #[async_trait]
 impl WorkflowSignals for FakeSignals {
-    async fn signal_approval(&self, task: &str, approval: &str, ok: bool) -> Result<(), ClientError> {
+    async fn signal_approval(
+        &self,
+        task: &str,
+        approval: &str,
+        ok: bool,
+    ) -> Result<(), ClientError> {
         if self.fail.load(Ordering::SeqCst) {
             return Err(ClientError::Unavailable("temporal down".into()));
         }

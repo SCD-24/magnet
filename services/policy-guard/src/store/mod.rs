@@ -9,13 +9,13 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 
 pub use approvals::{
-    consume_approval, decide_approval, insert_approval, insert_token, mark_expired,
-    ApprovalDetail, ApprovalRow, NewApproval, NewToken,
+    consume_approval, decide_approval, insert_approval, insert_token, mark_expired, ApprovalDetail,
+    ApprovalRow, NewApproval, NewToken,
 };
-pub use rules::{insert_rule_from_approval, NewRule};
 pub use decisions::{
     insert_decision, insert_event, latest_decision_in, lock_request, DecisionRow, NewDecision,
 };
+pub use rules::{insert_rule_from_approval, NewRule};
 
 /// An open transaction scoped to one user.
 pub type Tx = sqlx::Transaction<'static, sqlx::Postgres>;

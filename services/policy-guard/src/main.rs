@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use policy_guard::api::{Deps, Guard};
 use policy_guard::clients::GrpcClients;
+use policy_guard::clients::TemporalSignals;
 use policy_guard::config::{
     Config, APPROVAL_TTL_SECS, KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL,
     TLS_ENV_PREFIX,
 };
-use policy_guard::clients::TemporalSignals;
 use policy_guard::oidc::{JwksVerifier, OidcConfig, StepUp};
 use policy_guard::store::Store;
 use policy_guard::token::{run_push_loop, Keyring, SharedKeyring};

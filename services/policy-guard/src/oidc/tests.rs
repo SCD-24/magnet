@@ -168,7 +168,10 @@ async fn unknown_kid_triggers_refetch() {
     v.verify(&k2.sign(&good)).await.unwrap();
     assert_eq!(stub.hits.load(Ordering::SeqCst), 2);
     let unknown = Key::new("k3");
-    assert_eq!(v.verify(&unknown.sign(&good)).await, Err(OidcError::Invalid));
+    assert_eq!(
+        v.verify(&unknown.sign(&good)).await,
+        Err(OidcError::Invalid)
+    );
     assert_eq!(stub.hits.load(Ordering::SeqCst), 3);
 }
 
@@ -192,10 +195,26 @@ fn step_up_requires_acr_and_fresh_auth_time() {
         acr: acr.map(Into::into),
         auth_time,
     };
-    assert!(step_up_satisfied(&id(Some("stepup"), Some(900)), &policy, 1000));
-    assert!(step_up_satisfied(&id(Some("stepup"), Some(700)), &policy, 1000));
+    assert!(step_up_satisfied(
+        &id(Some("stepup"), Some(900)),
+        &policy,
+        1000
+    ));
+    assert!(step_up_satisfied(
+        &id(Some("stepup"), Some(700)),
+        &policy,
+        1000
+    ));
     assert!(!step_up_satisfied(&id(None, Some(900)), &policy, 1000));
-    assert!(!step_up_satisfied(&id(Some("pwd"), Some(900)), &policy, 1000));
-    assert!(!step_up_satisfied(&id(Some("stepup"), Some(699)), &policy, 1000));
+    assert!(!step_up_satisfied(
+        &id(Some("pwd"), Some(900)),
+        &policy,
+        1000
+    ));
+    assert!(!step_up_satisfied(
+        &id(Some("stepup"), Some(699)),
+        &policy,
+        1000
+    ));
     assert!(!step_up_satisfied(&id(Some("stepup"), None), &policy, 1000));
 }

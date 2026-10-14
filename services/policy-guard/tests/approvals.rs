@@ -249,21 +249,31 @@ async fn decide_is_single_shot_and_respects_expiry() {
     };
     let (_, first) = ask(&h, &seed).await;
     let mut tx = h.deps.store.begin(&seed.user).await.unwrap();
-    assert!(policy_guard::store::decide_approval(&mut tx, &first, true, &seed.user)
-        .await
-        .unwrap());
-    assert!(!policy_guard::store::decide_approval(&mut tx, &first, false, &seed.user)
-        .await
-        .unwrap());
+    assert!(
+        policy_guard::store::decide_approval(&mut tx, &first, true, &seed.user)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !policy_guard::store::decide_approval(&mut tx, &first, false, &seed.user)
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
     let (req, second) = ask(&h, &seed).await;
     seed.expire_approval(&req.request_id).await;
     let mut tx = h.deps.store.begin(&seed.user).await.unwrap();
-    assert!(!policy_guard::store::decide_approval(&mut tx, &second, true, &seed.user)
+    assert!(
+        !policy_guard::store::decide_approval(&mut tx, &second, true, &seed.user)
+            .await
+            .unwrap()
+    );
+    assert!(policy_guard::store::mark_expired(&mut tx, &second)
         .await
         .unwrap());
-    assert!(policy_guard::store::mark_expired(&mut tx, &second).await.unwrap());
-    assert!(!policy_guard::store::mark_expired(&mut tx, &second).await.unwrap());
+    assert!(!policy_guard::store::mark_expired(&mut tx, &second)
+        .await
+        .unwrap());
     tx.commit().await.unwrap();
     seed.cleanup().await;
 }

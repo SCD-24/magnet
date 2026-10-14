@@ -50,13 +50,19 @@ async fn signal_has_workflow_id_name_and_json_payload() {
     assert_eq!(seen.len(), 1);
     let req = &seen[0];
     assert_eq!(req.namespace, "magnet-ns");
-    assert_eq!(req.workflow_execution.as_ref().unwrap().workflow_id, "task-T1");
+    assert_eq!(
+        req.workflow_execution.as_ref().unwrap().workflow_id,
+        "task-T1"
+    );
     assert_eq!(req.signal_name, "approvalResolved");
     assert_eq!(req.request_id, "A1");
     let payload = &req.input.as_ref().unwrap().payloads[0];
     assert_eq!(payload.metadata["encoding"], b"json/plain".to_vec());
     let body: serde_json::Value = serde_json::from_slice(&payload.data).unwrap();
-    assert_eq!(body, serde_json::json!({"approvalId": "A1", "approved": true}));
+    assert_eq!(
+        body,
+        serde_json::json!({"approvalId": "A1", "approved": true})
+    );
 }
 
 #[tokio::test]

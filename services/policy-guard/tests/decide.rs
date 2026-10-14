@@ -72,7 +72,11 @@ impl Ctx {
         .await
     }
 
-    async fn convert(&self, id: &str, token: &str) -> Result<ConvertApprovalToRuleResponse, Status> {
+    async fn convert(
+        &self,
+        id: &str,
+        token: &str,
+    ) -> Result<ConvertApprovalToRuleResponse, Status> {
         convert_approval_to_rule(
             &self.h.deps,
             ConvertApprovalToRuleRequest {
@@ -219,7 +223,12 @@ async fn signal_failure_after_commit_is_not_an_error() {
     };
     let (_, id, hash) = c.ask().await;
     c.h.signals.fail.store(true, Ordering::SeqCst);
-    assert!(c.decide((&id, &hash), true, USER_TOKEN).await.unwrap().approved);
+    assert!(
+        c.decide((&id, &hash), true, USER_TOKEN)
+            .await
+            .unwrap()
+            .approved
+    );
     assert_eq!(c.signals().len(), 0);
     c.h.signals.fail.store(false, Ordering::SeqCst);
     c.decide((&id, &hash), true, USER_TOKEN).await.unwrap();

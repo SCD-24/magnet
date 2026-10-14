@@ -2,8 +2,8 @@
 #![allow(dead_code)]
 
 use std::convert::Infallible;
-use std::marker::PhantomData;
 use std::future::{ready, Ready};
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 

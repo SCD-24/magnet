@@ -25,9 +25,7 @@ pub use approval::{convert as convert_approval_to_rule, decide as decide_approva
 pub use batch::handle as propose_actions;
 pub use propose::handle as propose_action;
 
-use crate::clients::{
-    Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals,
-};
+use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
 use crate::config::PLATFORM_API_WORKLOAD;
 use crate::oidc::{StepUp, TokenVerifier};
 use crate::store::Store;
