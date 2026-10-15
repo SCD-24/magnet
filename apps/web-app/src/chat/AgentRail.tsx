@@ -1,5 +1,7 @@
 import type { Agent } from '../api';
+import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
+import { Wordmark } from './Wordmark';
 
 /** Props of AgentRail. */
 export interface AgentRailProps {
@@ -19,7 +21,8 @@ function RailList({ agents, selectedId, onSelect }: AgentRailProps) {
             aria-current={agent.id === selectedId ? 'true' : undefined}
             onClick={() => onSelect(agent.id)}
           >
-            {formatHandle(agent.handle)}
+            <AgentAvatar agent={agent} />
+            <span>{formatHandle(agent.handle)}</span>
           </button>
         </li>
       ))}
@@ -54,7 +57,9 @@ function RailSelect({ agents, selectedId, onSelect }: AgentRailProps) {
 export function AgentRail(props: AgentRailProps) {
   return (
     <nav className="rail" aria-label="Agents">
-      <p className="rail-title rail-heading">Agents</p>
+      <div className="rail-heading">
+        <Wordmark />
+      </div>
       <RailList {...props} />
       <RailSelect {...props} />
     </nav>

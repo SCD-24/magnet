@@ -1,0 +1,54 @@
+# Magnet visual identity
+
+## Direction
+**Magnet** is an AI-teammates workspace: agents sit in a rail, each may run on a different model, and humans approve sensitive actions. The identity should feel *magnetic*—attractive, focused, modern—without looking like a generic LLM skin or a toy.
+
+**Tone:** calm engineering product with quiet personality. Electric indigo for focus/authority; warm amber for approvals; soft violet-tinted neutrals so the UI never feels cold-gray.
+
+## Logo
+**Mark:** a stylized U-magnet (open downward) on a deep indigo square with soft corners. White polar tips are the magnet poles, not facial features. Two tall solid white capsule eyes (Grok-style stadium/pill, 14×31 on the 192 grid, rx 7, aspect ~1:2.2, centers x 80/112, 18px gap, ~10px clearance to the arch; not round ovals; no pupils) sit inside the arch—no nose, no mouth, no coral. Same mark, tinted, for agent avatars.
+
+**Agent variants:** `logo-agent-{architect,dev,qa,pm,design,neutral-a,neutral-b,neutral-c}.svg` (+ PNG). Sheet: `agents-sheet.png` (light + dark rails).
+
+**Wordmark:** lowercase `magnet` in Space Grotesk Bold, tight tracking, beside the mark. Never title-case in UI chrome.
+
+Files: `logo-mark.svg` / `.png`, `logo-wordmark.svg` / `.png`.
+
+## Palette (WCAG AA for text)
+
+| Token | Light | Dark | Notes |
+|-------|-------|------|-------|
+| `--color-bg` | `#f6f5fb` | `#0f0e1d` | Violet-tinted canvas |
+| `--color-surface` | `#ffffff` | `#18172b` | Cards, rail |
+| `--color-text` | `#17152b` | `#ecebf7` | ≥15:1 |
+| `--color-text-2` | `#55526b` | `#a7a4c2` | ≥7:1 |
+| `--color-accent` | `#5a49e8` | `#9d92ff` | Primary actions; AA on surfaces |
+| Status | keep existing green / amber / red | brightened in dark | |
+
+Model badge dots: Grok `#17152b` / Claude `#b4561f` / GPT `#0f766e` / Gemini `#2f62d6` / Local `#55526b` (dark-mode variants in `tokens.css`).
+
+## Typography
+Self-hosted files, with system fonts after each family. Only the weights below ship.
+- **UI:** Inter 400/500/600
+- **Display / brand:** Space Grotesk 600/700 (headers, wordmark)
+- **Mono:** JetBrains Mono 500 (model ids, paths, code in approvals)
+- Scale: 12 / 13 / 15 / 20 / 28 — preserves existing `--font-size-sm|md|lg`
+
+## Spacing & radius
+Keep the 4–32px space scale; add `--space-7: 48px`. Radii: control **8**, card **12**, turn **14**, pill **999**. Soft `--shadow-1/2` for composer + cards.
+
+## Component notes
+- **Agent rail:** 248px; selected row uses `--color-accent-soft`; avatar rounded-10 square with colored logo variants; model as mono **pill badge** with colored dot.
+- **Model badge:** never the only color cue—always include the model id string.
+- **Chat bubbles:** user = filled accent; agent = surface + subtle border; asymmetric corner (4px “tail”).
+- **Approval cards:** warm amber wash + border; primary Approve = accent fill; Review/Decline = outline.
+- **Buttons:** 8px radius, medium weight; focus ring = 2px accent.
+- **Composer:** floating surface, 16px radius, `--shadow-2`.
+
+## Migration
+`tokens.css` is a drop-in for `apps/web-app/src/theme.css`: all existing variable names kept; new ones additive. Dark mode via `data-theme="dark"`. The same dark tokens also apply under `prefers-color-scheme: dark` unless `data-theme="light"` is set, so an explicit light theme still wins. Replace the temporary blue-circle `icon-192.svg` with `logo-mark.svg`.
+
+## Open choices
+1. Prefer Space Grotesk for *all* headings, or Inter everywhere and Space Grotesk only on the wordmark?
+2. Squircle app icon (current) vs. circular icon for PWA/mobile stores?
+3. Dark-mode mark: keep the deep indigo square, or a lighter/outline variant for the dark rail?

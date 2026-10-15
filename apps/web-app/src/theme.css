@@ -1,21 +1,50 @@
+/* Magnet identity tokens — drop-in for apps/web-app/src/theme.css.
+   Faces are self-hosted so the PWA works offline and tenants do not call a font CDN. */
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/space-grotesk/latin-600.css';
+@import '@fontsource/space-grotesk/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+
 :root {
-  --color-bg: #f6f7f9;
+  color-scheme: light;
+  --color-bg: #f6f5fb;
   --color-surface: #ffffff;
-  --color-text: #1b2230;
-  --color-text-2: #566072;
-  --color-border-subtle: #dde1e8;
-  --color-border-strong: #b7bfcc;
-  --color-accent: #0f766e;
+  --color-surface-2: #efedf8;
+  --color-text: #17152b; /* 16.9:1 on bg */
+  --color-text-2: #55526b; /* 7.2:1 on surface */
+  --color-border-subtle: #e2dff0;
+  --color-border-strong: #b9b4d1;
+  --color-accent: #5a49e8; /* 5.6:1 on white, AA text */
+  --color-accent-strong: #4535c9;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #ecebff;
   --color-positive: #1f7a3e;
   --color-warning: #9a6700;
   --color-destructive: #b42318;
+  --color-bubble-user: #5a49e8;
+  --color-bubble-user-text: #ffffff;
+  --color-bubble-agent: #ffffff;
+  --color-approval-bg: #fff7ec;
+  --color-approval-border: #f2c27d;
+  --model-grok: #17152b;
+  --model-claude: #b4561f;
+  --model-gpt: #0f766e;
+  --model-gemini: #2f62d6;
+  --model-local: #55526b;
 
-  --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Space Grotesk', var(--font-family);
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-size-xs: 12px;
   --font-size-sm: 13px;
   --font-size-md: 15px;
   --font-size-lg: 20px;
+  --font-size-xl: 28px;
   --weight-regular: 400;
   --weight-medium: 500;
+  --weight-semibold: 600;
   --line-height: 1.5;
 
   --space-1: 4px;
@@ -24,11 +53,83 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  --space-7: 48px;
 
-  --radius-control: 6px;
-  --radius-turn: 10px;
-  --rail-width: 240px;
+  --radius-control: 8px;
+  --radius-turn: 14px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgb(23 21 43 / 0.06), 0 1px 1px rgb(23 21 43 / 0.04);
+  --shadow-2: 0 6px 20px rgb(23 21 43 / 0.1);
+  --rail-width: 248px;
   --thread-max: 72ch;
   --focus-width: 2px;
+  --focus-ring: 0 0 0 var(--focus-width) var(--color-accent);
   --motion-fast: 120ms;
+  --motion-med: 200ms;
+}
+
+/*
+  Dark palette. Kept in two places on purpose: an explicit theme, and OS dark
+  mode when the user has not pinned light. The custom properties match; see
+  theme.test.ts.
+*/
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #0f0e1d;
+  --color-surface: #18172b;
+  --color-surface-2: #222039;
+  --color-text: #ecebf7; /* 15.6:1 */
+  --color-text-2: #a7a4c2; /* 7.6:1 */
+  --color-border-subtle: #2a2844;
+  --color-border-strong: #45426a;
+  --color-accent: #9d92ff; /* 6.9:1 on surface */
+  --color-accent-strong: #b8b0ff;
+  --color-on-accent: #14123a;
+  --color-accent-soft: #29265a;
+  --color-positive: #5cc98a;
+  --color-warning: #e8b54d;
+  --color-destructive: #ff8a7a;
+  --color-bubble-user: #4a3dd1;
+  --color-bubble-agent: #18172b;
+  --color-approval-bg: #2a2214;
+  --color-approval-border: #7a5a24;
+  --model-grok: #ecebf7;
+  --model-claude: #f0a070;
+  --model-gpt: #5fd0c3;
+  --model-gemini: #8fb0ff;
+  --model-local: #a7a4c2;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --color-bg: #0f0e1d;
+    --color-surface: #18172b;
+    --color-surface-2: #222039;
+    --color-text: #ecebf7; /* 15.6:1 */
+    --color-text-2: #a7a4c2; /* 7.6:1 */
+    --color-border-subtle: #2a2844;
+    --color-border-strong: #45426a;
+    --color-accent: #9d92ff; /* 6.9:1 on surface */
+    --color-accent-strong: #b8b0ff;
+    --color-on-accent: #14123a;
+    --color-accent-soft: #29265a;
+    --color-positive: #5cc98a;
+    --color-warning: #e8b54d;
+    --color-destructive: #ff8a7a;
+    --color-bubble-user: #4a3dd1;
+    --color-bubble-agent: #18172b;
+    --color-approval-bg: #2a2214;
+    --color-approval-border: #7a5a24;
+    --model-grok: #ecebf7;
+    --model-claude: #f0a070;
+    --model-gpt: #5fd0c3;
+    --model-gemini: #8fb0ff;
+    --model-local: #a7a4c2;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
+  }
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Agent } from '../api';
+import { AgentAvatar } from './AgentAvatar';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
 import type { Turn } from './chatState';
@@ -38,6 +39,13 @@ function handleOf(agentId: string, agents: Agent[]): string {
   return agent ? formatHandle(agent.handle) : 'the agent';
 }
 
+function turnAgent(turn: Turn, agents: Agent[]): Pick<Agent, 'id' | 'handle'> | undefined {
+  if (turn.role !== 'agent') return undefined;
+  const known = agents.find((candidate) => candidate.id === turn.agentId);
+  if (known) return known;
+  return { id: turn.agentId ?? 'unknown', handle: 'agent' };
+}
+
 function TurnItem({ turn, agents }: { turn: Turn; agents: Agent[] }) {
   if (turn.role === 'error') {
     return (
@@ -46,9 +54,13 @@ function TurnItem({ turn, agents }: { turn: Turn; agents: Agent[] }) {
       </li>
     );
   }
+  const agent = turnAgent(turn, agents);
   return (
     <li className={`turn turn-${turn.role}`}>
-      <p className="turn-author">{authorOf(turn, agents)}</p>
+      <p className="turn-author">
+        {agent && <AgentAvatar agent={agent} />}
+        {authorOf(turn, agents)}
+      </p>
       <p className="turn-text">{turn.text}</p>
     </li>
   );

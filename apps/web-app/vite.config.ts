@@ -10,11 +10,15 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        // Self-hosted faces must be precached or the offline shell falls back to system fonts.
+        globPatterns: ['**/*.{js,css,html,woff,woff2}'],
+      },
       manifest: {
         name: 'Magnet Agent Console',
         short_name: 'Magnet',
-        theme_color: '#0b1020',
-        background_color: '#ffffff',
+        theme_color: '#14123a',
+        background_color: '#f6f5fb',
         display: 'standalone',
         start_url: '/',
         icons: [
