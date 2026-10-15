@@ -19,6 +19,15 @@ const RISK_WORDS: Record<string, string> = {
   spend: 'Spends money',
 };
 
+/**
+ * DOM id of an approval card, used to focus it from a deep link.
+ * @param approvalId - the approval id.
+ * @returns the element id.
+ */
+export function approvalDomId(approvalId: string): string {
+  return `approval-${approvalId}`;
+}
+
 /** Props of ApprovalCard. */
 export interface ApprovalCardProps {
   approval: Approval;
@@ -193,6 +202,17 @@ function Details({ approval, handle, now }: DetailsProps) {
   );
 }
 
+function StatusRow({ ui }: { ui: CardUi }) {
+  return (
+    <div aria-live="polite" className="approval-row approval-status">
+      {statusText(ui)}
+      {ui.outcome === 'approved' && ui.ruleError && (
+        <span className="approval-note"> {RULE_ERROR_NOTE}</span>
+      )}
+    </div>
+  );
+}
+
 /**
  * One pending approval: what the agent wants to do and the controls to decide.
  * @param props - approval, card state, agent handle and callbacks.
@@ -209,15 +229,14 @@ export function ApprovalCard({
   const pending = ui.phase !== 'resolved';
   return (
     <li>
-      <article className={`approval${pending ? ' approval-pending' : ''}`}>
+      <article
+        id={approvalDomId(approval.id)}
+        tabIndex={-1}
+        className={`approval${pending ? ' approval-pending' : ''}`}
+      >
         <h3 className="approval-title">Needs your approval</h3>
         <Details approval={approval} handle={handle} now={now} />
-        <div aria-live="polite" className="approval-row approval-status">
-          {statusText(ui)}
-          {ui.outcome === 'approved' && ui.ruleError && (
-            <span className="approval-note"> {RULE_ERROR_NOTE}</span>
-          )}
-        </div>
+        <StatusRow ui={ui} />
         <Actions ui={ui} handle={handle} onDecide={onDecide} onVerify={onVerify} />
       </article>
     </li>

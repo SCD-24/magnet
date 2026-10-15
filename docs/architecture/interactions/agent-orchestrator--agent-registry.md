@@ -2,7 +2,7 @@
 # Interaction: Agent Runtime → Agent Registry
 
 - **Participants:** `agent-orchestrator` → `agent-registry`
-- **Transport:** `gRPC (load pinned definition)`
+- **Transport:** `gRPC (load pinned definition; notification routes & prefs)`
 <!-- generated:end edge:agent-orchestrator→agent-registry -->
 
 ## Contract

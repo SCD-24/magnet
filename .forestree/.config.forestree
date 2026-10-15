@@ -59,12 +59,12 @@
             "data": {
               "routes": [
                 {
-                  "desc": "Inbound messages from Slack, Teams, email and SMS; normalised and @handle mentions parsed",
+                  "desc": "Signed inbound webhooks for Slack (events + interactivity), Teams (Bot Framework), email (Mailgun) and SMS (Twilio). Untrusted: verified, normalised and capped. Only linked senders are forwarded; `link` issues a link code; approval replies go to Policy Guard",
                   "method": "POST",
                   "path": "/channels/:channel/webhook"
                 },
                 {
-                  "desc": "Deliver reply/notification/approval prompt to a channel",
+                  "desc": "mTLS, agent-runtime only: deliver a reply, approval prompt or digest to a destination the user owns",
                   "method": "POST",
                   "path": "/internal/notify"
                 }
@@ -89,7 +89,11 @@
                 "Web Push",
                 "OpenTelemetry",
                 "APNs",
-                "FCM"
+                "FCM",
+                "Mailgun inbound routes",
+                "Twilio",
+                "nodemailer (SMTP)",
+                "jose (Bot Framework JWT)"
               ]
             },
             "h": 200,
@@ -155,6 +159,11 @@
                   "desc": "Chat messages posted by the Web App (apps/web-app/src/api.ts postMessage)",
                   "method": "POST",
                   "path": "/v1/messages"
+                },
+                {
+                  "desc": "mTLS, channel-gateway only: verified channel message → message.received (source=<channel>, trust=user, payload.channel)",
+                  "method": "POST",
+                  "path": "/v1/channel-messages"
                 }
               ]
             },
@@ -2478,6 +2487,41 @@
                   "desc": "List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user",
                   "method": "GET",
                   "path": "/v1/approvals"
+                },
+                {
+                  "desc": "List the user's linked channel identities",
+                  "method": "GET",
+                  "path": "/v1/channel-identities"
+                },
+                {
+                  "desc": "Preview the identity behind a link code",
+                  "method": "POST",
+                  "path": "/v1/channel-links/preview"
+                },
+                {
+                  "desc": "Confirm a link code (step-up required)",
+                  "method": "POST",
+                  "path": "/v1/channel-links/confirm"
+                },
+                {
+                  "desc": "Unlink a channel identity",
+                  "method": "DELETE",
+                  "path": "/v1/channel-identities/:id"
+                },
+                {
+                  "desc": "Set the default notification destination",
+                  "method": "POST",
+                  "path": "/v1/channel-identities/:id/default"
+                },
+                {
+                  "desc": "Get an agent's quiet hours and batch window",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/notification-prefs"
+                },
+                {
+                  "desc": "Set an agent's quiet hours and batch window",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/notification-prefs"
                 }
               ]
             },
@@ -2614,7 +2658,7 @@
     },
     {
       "from": "channel-gateway",
-      "protocol": "HTTPS",
+      "protocol": "HTTPS mTLS (verified channel messages)",
       "to": "event-ingestion"
     },
     {
@@ -2639,7 +2683,7 @@
     },
     {
       "from": "agent-orchestrator",
-      "protocol": "HTTPS (replies, notifications, approval prompts)",
+      "protocol": "HTTPS mTLS (replies, approval prompts, notification digests)",
       "to": "channel-gateway"
     },
     {
@@ -2679,12 +2723,12 @@
     },
     {
       "from": "channel-gateway",
-      "protocol": "HTTPS (handle resolution)",
+      "protocol": "gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)",
       "to": "agent-registry"
     },
     {
       "from": "agent-orchestrator",
-      "protocol": "gRPC (load pinned definition)",
+      "protocol": "gRPC (load pinned definition; notification routes & prefs)",
       "to": "agent-registry"
     },
     {
@@ -2874,12 +2918,12 @@
     },
     {
       "from": "channel-gateway",
-      "protocol": "gRPC (approval decisions; SMS/email limited to low-risk)",
+      "protocol": "gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)",
       "to": "policy-engine"
     },
     {
       "from": "platform-api",
-      "protocol": "gRPC (agent CRUD, definitions, deploys)",
+      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)",
       "to": "agent-registry"
     },
     {

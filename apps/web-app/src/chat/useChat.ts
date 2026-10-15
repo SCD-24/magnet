@@ -17,6 +17,8 @@ export interface ChatDeps {
   onUnauthorized: () => void;
   /** Step-up state returned by the redirect: reopens that thread and marks the card verified. */
   resume?: StepUpState;
+  /** Deep-linked approval: reopens its thread without marking it verified. */
+  focus?: StepUpState;
 }
 
 /** What useChat returns. */
@@ -145,13 +147,14 @@ function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send
  * @returns state plus a send function.
  */
 export function useChat(deps: ChatDeps): Chat {
-  const { api, stream, newId, stepUp, onUnauthorized, resume } = deps;
-  const [threadId] = useState(() => resume?.threadId ?? newId());
+  const { api, stream, newId, stepUp, onUnauthorized, resume, focus } = deps;
+  const reopened = resume ?? focus;
+  const [threadId] = useState(() => reopened?.threadId ?? newId());
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const [posting, setPosting] = useState(false);
   const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
   const refreshApprovals = approvals.refresh;
-  const resumed = resume !== undefined;
+  const resumed = reopened !== undefined;
   useStreamEvents({ stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed });
   useMarkVerified(resume, approvals);
   const send = useSend({ deps, threadId, dispatch, setPosting });

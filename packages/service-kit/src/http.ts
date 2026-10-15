@@ -1,16 +1,26 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import type { Logger } from './logger.js';
+import { socketSpiffeId } from './grpc.js';
 
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
+const HTTP_FORBIDDEN = 403;
 const HTTP_INTERNAL_ERROR = 500;
 const HEALTH_PATH = '/healthz';
 const DEFAULT_HOST = '0.0.0.0';
 const JSON_TYPE = { 'content-type': 'application/json' };
+
+/** mTLS material for the HTTP server. */
+export interface HttpTlsOptions {
+  cert: string | Buffer;
+  key: string | Buffer;
+  ca: string | Buffer;
+}
 
 /** Options for {@link startHttpServer}. */
 export interface HttpServerOptions {
@@ -20,6 +30,8 @@ export interface HttpServerOptions {
   logger: Logger;
   handler: RequestListener;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  /** When set, serve HTTPS and require a client certificate signed by `ca`. */
+  tls?: HttpTlsOptions;
 }
 
 /** Handle to a running HTTP server. */
@@ -61,15 +73,21 @@ export async function readJsonBody(req: IncomingMessage, maxBytes: number): Prom
 
 /**
  * Apply CORS headers for a single allowed origin.
+ * @param methods - methods advertised on preflight; defaults to GET,POST,OPTIONS.
  * @returns true when the request was a preflight and has been answered.
  */
-export function applyCors(req: IncomingMessage, res: ServerResponse, origin: string): boolean {
+export function applyCors(
+  req: IncomingMessage,
+  res: ServerResponse,
+  origin: string,
+  methods = 'GET,POST,OPTIONS',
+): boolean {
   if (req.headers.origin === origin) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('vary', 'origin');
   }
   if (req.method !== 'OPTIONS') return false;
-  res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
+  res.setHeader('access-control-allow-methods', methods);
   res.setHeader('access-control-allow-headers', 'authorization,content-type');
   res.writeHead(HTTP_NO_CONTENT);
   res.end();
@@ -104,13 +122,53 @@ function wrap(service: string, logger: Logger, inner: RequestListener): RequestL
 }
 
 /**
+ * SPIFFE ID from the URI SAN of the request's verified client certificate.
+ * @param req - the request.
+ * @returns the SPIFFE URI, or undefined without a client certificate.
+ */
+export function httpPeerSpiffeId(req: IncomingMessage): string | undefined {
+  return socketSpiffeId(req.socket);
+}
+
+/**
+ * Require the calling peer's SPIFFE ID to be in `allowed` (full SPIFFE IDs, as for gRPC).
+ * Without a peer identity this passes outside production and denies in production.
+ * @param req - the request.
+ * @param res - the response; a 403 JSON body is written when denied.
+ * @param allowed - permitted SPIFFE IDs.
+ * @returns true when the caller is allowed.
+ */
+export function requireHttpCaller(
+  req: IncomingMessage,
+  res: ServerResponse,
+  allowed: readonly string[],
+): boolean {
+  const peer = httpPeerSpiffeId(req);
+  if (peer === undefined ? process.env.NODE_ENV !== 'production' : allowed.includes(peer)) {
+    return true;
+  }
+  sendJson(res, HTTP_FORBIDDEN, { error: 'caller_not_allowed' });
+  return false;
+}
+
+function createHttpServer(options: HttpServerOptions): ReturnType<typeof createServer> {
+  const listener = wrap(options.service, options.logger, options.handler);
+  const { tls } = options;
+  if (tls === undefined) return createServer(listener);
+  return createTlsServer(
+    { cert: tls.cert, key: tls.key, ca: tls.ca, requestCert: true, rejectUnauthorized: true },
+    listener,
+  );
+}
+
+/**
  * Start an HTTP server answering GET /healthz and delegating everything else to `handler`.
  * @param options - service, port (0 for ephemeral), host, logger, handler, optional upgrade hook.
  * @returns the bound port and a close function.
  */
 export function startHttpServer(options: HttpServerOptions): Promise<HttpServer> {
-  const { service, port, host = DEFAULT_HOST, logger, handler, onUpgrade } = options;
-  const server = createServer(wrap(service, logger, handler));
+  const { service, port, host = DEFAULT_HOST, logger, onUpgrade } = options;
+  const server = createHttpServer(options);
   if (onUpgrade) server.on('upgrade', onUpgrade);
   const close = (): Promise<void> =>
     new Promise((done, fail) => server.close((err) => (err ? fail(err) : done())));

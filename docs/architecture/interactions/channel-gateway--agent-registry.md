@@ -2,7 +2,7 @@
 # Interaction: Channel Gateway → Agent Registry
 
 - **Participants:** `channel-gateway` → `agent-registry`
-- **Transport:** `HTTPS (handle resolution)`
+- **Transport:** `gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)`
 <!-- generated:end edge:channel-gateway→agent-registry -->
 
 ## Contract

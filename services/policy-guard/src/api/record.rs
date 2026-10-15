@@ -133,6 +133,14 @@ impl Call<'_> {
             "destination": self.req.destination, "credential_handle": self.req.credential_handle,
             "arguments": self.args,
         });
+        let existing = store::pending_channel_codes_in(tx, &self.tp.user_id).await?;
+        let mut code = super::channel_approval::new_channel_code();
+        for _ in 0..16 {
+            if !existing.contains(&code) {
+                break;
+            }
+            code = super::channel_approval::new_channel_code();
+        }
         let approval = NewApproval {
             id: approval_id,
             user_id: &self.tp.user_id,
@@ -143,6 +151,7 @@ impl Call<'_> {
             risk_class: risk_name(ev.risk),
             action: &action,
             ttl_secs: self.d.approval_ttl_secs,
+            channel_code: &code,
         };
         store::insert_approval(tx, &approval).await?;
         let payload = json!({"approval_id": approval_id, "decision_id": id, "request_id": self.req.request_id});

@@ -2,6 +2,10 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy } from '@temporalio/client';
+<<<<<<< HEAD
+import { AGENT_RUNTIME_QUEUE, EVENT_TYPES, workflowIdFor } from '@magnet/runtime-contracts';
+import type { MessageReceivedPayload } from '@magnet/runtime-contracts';
+=======
 import {
   AGENT_RUNTIME_QUEUE,
   EVENT_TYPES,
@@ -9,7 +13,9 @@ import {
   workflowIdFor,
 } from '@magnet/runtime-contracts';
 import type { MessageReceivedPayload, TaskWorkflowInput } from '@magnet/runtime-contracts';
+>>>>>>> origin/main
 import type pg from 'pg';
+import type { ChannelTaskInput } from './delivery-types.js';
 
 /** A message.received row as read by the subscriber. */
 export interface EventRow {
@@ -33,7 +39,7 @@ export interface WorkflowStarter {
       options: {
         taskQueue: string;
         workflowId: string;
-        args: [TaskWorkflowInput];
+        args: [ChannelTaskInput];
         workflowIdReusePolicy?: WorkflowIdReusePolicy;
       },
     ): Promise<unknown>;
@@ -120,7 +126,7 @@ async function insertOrFind(
   });
 }
 
-async function startWorkflow(deps: RoutingDeps, input: TaskWorkflowInput): Promise<void> {
+async function startWorkflow(deps: RoutingDeps, input: ChannelTaskInput): Promise<void> {
   try {
     await deps.temporal.workflow.start(TASK_WORKFLOW_NAME, {
       taskQueue: AGENT_RUNTIME_QUEUE,
@@ -159,6 +165,7 @@ export async function createTask(
     sourceEventId: row.id,
     mode: 'normal',
     userText: payload.text,
+    ...(payload.channel === undefined ? {} : { channel: payload.channel }),
   });
   deps.logger.info({ event: 'task.routed', taskId, agentId, inserted }, 'task routed');
 }

@@ -18,6 +18,8 @@ export interface ChatViewProps {
   onUnauthorized: () => void;
   /** Step-up state from the redirect; the first conversation reopens that thread. */
   resume?: StepUpState;
+  /** Deep-linked approval to open and focus. */
+  focus?: StepUpState;
 }
 
 interface ConversationProps extends ChatViewProps {
@@ -25,13 +27,18 @@ interface ConversationProps extends ChatViewProps {
 }
 
 function Conversation(props: ConversationProps) {
-  const { agent, agents, api, stream, newId, stepUp, onUnauthorized, resume } = props;
-  const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, resume });
+  const { agent, agents, api, stream, newId, stepUp, onUnauthorized, resume, focus } = props;
+  const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, resume, focus });
   const { state, posting, send, approvals } = chat;
   const handle = formatHandle(agent.handle);
   return (
     <section className="conversation" aria-label={`Conversation with ${handle}`}>
-      <Thread turns={state.turns} agents={agents} approvals={approvals} />
+      <Thread
+        turns={state.turns}
+        agents={agents}
+        approvals={approvals}
+        focusId={focus?.approvalId}
+      />
       <div className="status" aria-live="polite">
         {state.working && <p>{handle} is working…</p>}
       </div>
@@ -40,8 +47,9 @@ function Conversation(props: ConversationProps) {
   );
 }
 
-function initialAgentId({ agents, resume }: ChatViewProps): string {
-  const resumed = agents.find((candidate) => candidate.id === resume?.agentId);
+function initialAgentId({ agents, resume, focus }: ChatViewProps): string {
+  const target = resume ?? focus;
+  const resumed = agents.find((candidate) => candidate.id === target?.agentId);
   return (resumed ?? agents[0]).id;
 }
 
@@ -53,15 +61,17 @@ function initialAgentId({ agents, resume }: ChatViewProps): string {
 export function ChatView(props: ChatViewProps) {
   const [selectedId, setSelectedId] = useState(() => initialAgentId(props));
   const [resume, setResume] = useState(props.resume);
+  const [focus, setFocus] = useState(props.focus);
   const select = (id: string): void => {
     setResume(undefined);
+    setFocus(undefined);
     setSelectedId(id);
   };
   const agent = props.agents.find((candidate) => candidate.id === selectedId) ?? props.agents[0];
   return (
     <div className="chat">
       <AgentRail agents={props.agents} selectedId={agent.id} onSelect={select} />
-      <Conversation key={agent.id} {...props} agent={agent} resume={resume} />
+      <Conversation key={agent.id} {...props} agent={agent} resume={resume} focus={focus} />
     </div>
   );
 }

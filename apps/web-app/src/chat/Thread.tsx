@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react';
 import type { Agent } from '../api';
-import { ApprovalCard } from './ApprovalCard';
+import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
 import type { Turn } from './chatState';
 import { formatHandle } from './handle';
@@ -9,6 +10,21 @@ export interface ThreadProps {
   turns: Turn[];
   agents: Agent[];
   approvals?: Approvals;
+  /** Approval to scroll to and focus once its card is rendered. */
+  focusId?: string;
+}
+
+function useFocusApproval(focusId: string | undefined, approvals: Approvals | undefined): void {
+  const done = useRef(false);
+  const list = approvals?.state.approvals;
+  useEffect(() => {
+    if (focusId === undefined || done.current) return;
+    const card = document.getElementById(approvalDomId(focusId));
+    if (!card) return;
+    done.current = true;
+    if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'center' });
+    card.focus();
+  }, [focusId, list]);
 }
 
 function authorOf(turn: Turn, agents: Agent[]): string {
@@ -43,7 +59,8 @@ function TurnItem({ turn, agents }: { turn: Turn; agents: Agent[] }) {
  * @param props - turns and the agents used to label them.
  * @returns the thread.
  */
-export function Thread({ turns, agents, approvals }: ThreadProps) {
+export function Thread({ turns, agents, approvals, focusId }: ThreadProps) {
+  useFocusApproval(focusId, approvals);
   return (
     <div className="thread">
       <ol className="thread-list" aria-label="Conversation">

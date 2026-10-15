@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ulid } from 'ulid';
 import './theme.css';
 import './app.css';
+import './settings.css';
 import { App } from './App';
 import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
 import { createApi } from './api';

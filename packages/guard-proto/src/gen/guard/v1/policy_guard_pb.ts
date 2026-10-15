@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/policy_guard.proto.
  */
 export const file_guard_v1_policy_guard: GenFile = /*@__PURE__*/
-  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIoECCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkiNwoLQWN0aW9uQmF0Y2gSKAoHYWN0aW9ucxgBIAMoCzIXLmd1YXJkLnYxLkFjdGlvblJlcXVlc3QiPQoSQWN0aW9uQmF0Y2hPdXRjb21lEicKB3Jlc3VsdHMYASADKAsyFi5ndWFyZC52MS5BY3Rpb25SZXN1bHQigAEKDEFjdGlvblJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEioKB291dGNvbWUYAiABKAsyFy5ndWFyZC52MS5BY3Rpb25PdXRjb21lSAASJgoFZXJyb3IYAyABKAsyFS5ndWFyZC52MS5BY3Rpb25FcnJvckgAQggKBnJlc3VsdCIsCgtBY3Rpb25FcnJvchIMCgRjb2RlGAEgASgFEg8KB21lc3NhZ2UYAiABKAkijAEKDUFjdGlvbk91dGNvbWUSEwoLZGVjaXNpb25faWQYASABKAkSIgoHb3V0Y29tZRgCIAEoDjIRLmd1YXJkLnYxLk91dGNvbWUSDQoFc3RhZ2UYAyABKAkSDgoGcmVhc29uGAQgASgJEhMKC2FwcHJvdmFsX2lkGAUgASgJEg4KBnJlc3VsdBgGIAEoDCJrChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkiPwoWRGVjaWRlQXBwcm92YWxSZXNwb25zZRITCgthcHByb3ZhbF9pZBgBIAEoCRIQCghhcHByb3ZlZBgCIAEoCCJMChxDb252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0EhMKC2FwcHJvdmFsX2lkGAEgASgJEhcKD3VzZXJfb2lkY190b2tlbhgCIAEoCSIwCh1Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXNwb25zZRIPCgdydWxlX2lkGAEgASgJKuoBCgpBY3Rpb25LaW5kEhsKF0FDVElPTl9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVQUNUSU9OX0tJTkRfVE9PTF9DQUxMEAESGAoUQUNUSU9OX0tJTkRfREVMRUdBVEUQAhIXChNBQ1RJT05fS0lORF9NRVNTQUdFEAMSHgoaQUNUSU9OX0tJTkRfUkVRVUVTVF9SRVZJRVcQBBIXChNBQ1RJT05fS0lORF9IQU5ET0ZGEAUSGQoVQUNUSU9OX0tJTkRfQlJPQURDQVNUEAYSHQoZQUNUSU9OX0tJTkRfQUdFTlRfUkVRVUVTVBAHKoABCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIRCg1PVVRDT01FX0FMTE9XEAESDwoLT1VUQ09NRV9BU0sQAhIRCg1PVVRDT01FX0JMT0NLEAMSEAoMT1VUQ09NRV9ERU5ZEAQSEwoPT1VUQ09NRV9FWFBJUkVEEAUy1gIKC1BvbGljeUd1YXJkEkEKDVByb3Bvc2VBY3Rpb24SFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0GhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZRJFCg5Qcm9wb3NlQWN0aW9ucxIVLmd1YXJkLnYxLkFjdGlvbkJhdGNoGhwuZ3VhcmQudjEuQWN0aW9uQmF0Y2hPdXRjb21lElMKDkRlY2lkZUFwcHJvdmFsEh8uZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJoChVDb252ZXJ0QXBwcm92YWxUb1J1bGUSJi5ndWFyZC52MS5Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0GicuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIoECCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkiNwoLQWN0aW9uQmF0Y2gSKAoHYWN0aW9ucxgBIAMoCzIXLmd1YXJkLnYxLkFjdGlvblJlcXVlc3QiPQoSQWN0aW9uQmF0Y2hPdXRjb21lEicKB3Jlc3VsdHMYASADKAsyFi5ndWFyZC52MS5BY3Rpb25SZXN1bHQigAEKDEFjdGlvblJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEioKB291dGNvbWUYAiABKAsyFy5ndWFyZC52MS5BY3Rpb25PdXRjb21lSAASJgoFZXJyb3IYAyABKAsyFS5ndWFyZC52MS5BY3Rpb25FcnJvckgAQggKBnJlc3VsdCIsCgtBY3Rpb25FcnJvchIMCgRjb2RlGAEgASgFEg8KB21lc3NhZ2UYAiABKAkijAEKDUFjdGlvbk91dGNvbWUSEwoLZGVjaXNpb25faWQYASABKAkSIgoHb3V0Y29tZRgCIAEoDjIRLmd1YXJkLnYxLk91dGNvbWUSDQoFc3RhZ2UYAyABKAkSDgoGcmVhc29uGAQgASgJEhMKC2FwcHJvdmFsX2lkGAUgASgJEg4KBnJlc3VsdBgGIAEoDCJrChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkiwQEKHERlY2lkZUNoYW5uZWxBcHByb3ZhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIUCgxjaGFubmVsX2tpbmQYAiABKAkSFQoNYXBwcm92YWxfY29kZRgDIAEoCRIPCgdhcHByb3ZlGAQgASgIEhgKC2FwcHJvdmFsX2lkGAUgASgJSACIAQESGAoLYWN0aW9uX2hhc2gYBiABKAlIAYgBAUIOCgxfYXBwcm92YWxfaWRCDgoMX2FjdGlvbl9oYXNoIj8KFkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USEwoLYXBwcm92YWxfaWQYASABKAkSEAoIYXBwcm92ZWQYAiABKAgiTAocQ29udmVydEFwcHJvdmFsVG9SdWxlUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YAiABKAkiMAodQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USDwoHcnVsZV9pZBgBIAEoCSrqAQoKQWN0aW9uS2luZBIbChdBQ1RJT05fS0lORF9VTlNQRUNJRklFRBAAEhkKFUFDVElPTl9LSU5EX1RPT0xfQ0FMTBABEhgKFEFDVElPTl9LSU5EX0RFTEVHQVRFEAISFwoTQUNUSU9OX0tJTkRfTUVTU0FHRRADEh4KGkFDVElPTl9LSU5EX1JFUVVFU1RfUkVWSUVXEAQSFwoTQUNUSU9OX0tJTkRfSEFORE9GRhAFEhkKFUFDVElPTl9LSU5EX0JST0FEQ0FTVBAGEh0KGUFDVElPTl9LSU5EX0FHRU5UX1JFUVVFU1QQByqAAQoHT3V0Y29tZRIXChNPVVRDT01FX1VOU1BFQ0lGSUVEEAASEQoNT1VUQ09NRV9BTExPVxABEg8KC09VVENPTUVfQVNLEAISEQoNT1VUQ09NRV9CTE9DSxADEhAKDE9VVENPTUVfREVOWRAEEhMKD09VVENPTUVfRVhQSVJFRBAFMrkDCgtQb2xpY3lHdWFyZBJBCg1Qcm9wb3NlQWN0aW9uEhcuZ3VhcmQudjEuQWN0aW9uUmVxdWVzdBoXLmd1YXJkLnYxLkFjdGlvbk91dGNvbWUSRQoOUHJvcG9zZUFjdGlvbnMSFS5ndWFyZC52MS5BY3Rpb25CYXRjaBocLmd1YXJkLnYxLkFjdGlvbkJhdGNoT3V0Y29tZRJTCg5EZWNpZGVBcHByb3ZhbBIfLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVxdWVzdBogLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USYQoVRGVjaWRlQ2hhbm5lbEFwcHJvdmFsEiYuZ3VhcmQudjEuRGVjaWRlQ2hhbm5lbEFwcHJvdmFsUmVxdWVzdBogLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USaAoVQ29udmVydEFwcHJvdmFsVG9SdWxlEiYuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVxdWVzdBonLmd1YXJkLnYxLkNvbnZlcnRBcHByb3ZhbFRvUnVsZVJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * ActionRequest is an agent-proposed action.
@@ -286,6 +286,56 @@ export const DecideApprovalRequestSchema: GenMessage<DecideApprovalRequest> = /*
   messageDesc(file_guard_v1_policy_guard, 6);
 
 /**
+ * DecideChannelApprovalRequest carries a decision from a linked channel identity.
+ *
+ * @generated from message guard.v1.DecideChannelApprovalRequest
+ */
+export type DecideChannelApprovalRequest = Message<"guard.v1.DecideChannelApprovalRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * slack | teams | email | sms.
+   *
+   * @generated from field: string channel_kind = 2;
+   */
+  channelKind: string;
+
+  /**
+   * Short code shown with the approval on the channel.
+   *
+   * @generated from field: string approval_code = 3;
+   */
+  approvalCode: string;
+
+  /**
+   * True to approve, false to deny.
+   *
+   * @generated from field: bool approve = 4;
+   */
+  approve: boolean;
+
+  /**
+   * @generated from field: optional string approval_id = 5;
+   */
+  approvalId?: string | undefined;
+
+  /**
+   * @generated from field: optional string action_hash = 6;
+   */
+  actionHash?: string | undefined;
+};
+
+/**
+ * Describes the message guard.v1.DecideChannelApprovalRequest.
+ * Use `create(DecideChannelApprovalRequestSchema)` to create a new message.
+ */
+export const DecideChannelApprovalRequestSchema: GenMessage<DecideChannelApprovalRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 7);
+
+/**
  * DecideApprovalResponse reports the recorded decision.
  *
  * @generated from message guard.v1.DecideApprovalResponse
@@ -307,7 +357,7 @@ export type DecideApprovalResponse = Message<"guard.v1.DecideApprovalResponse"> 
  * Use `create(DecideApprovalResponseSchema)` to create a new message.
  */
 export const DecideApprovalResponseSchema: GenMessage<DecideApprovalResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 7);
+  messageDesc(file_guard_v1_policy_guard, 8);
 
 /**
  * ConvertApprovalToRuleRequest requests a standing rule.
@@ -331,7 +381,7 @@ export type ConvertApprovalToRuleRequest = Message<"guard.v1.ConvertApprovalToRu
  * Use `create(ConvertApprovalToRuleRequestSchema)` to create a new message.
  */
 export const ConvertApprovalToRuleRequestSchema: GenMessage<ConvertApprovalToRuleRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 8);
+  messageDesc(file_guard_v1_policy_guard, 9);
 
 /**
  * ConvertApprovalToRuleResponse returns the created rule.
@@ -350,7 +400,7 @@ export type ConvertApprovalToRuleResponse = Message<"guard.v1.ConvertApprovalToR
  * Use `create(ConvertApprovalToRuleResponseSchema)` to create a new message.
  */
 export const ConvertApprovalToRuleResponseSchema: GenMessage<ConvertApprovalToRuleResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 9);
+  messageDesc(file_guard_v1_policy_guard, 10);
 
 /**
  * ActionKind is the kind of action proposed.
@@ -487,6 +537,16 @@ export const PolicyGuard: GenService<{
   decideApproval: {
     methodKind: "unary";
     input: typeof DecideApprovalRequestSchema;
+    output: typeof DecideApprovalResponseSchema;
+  },
+  /**
+   * DecideChannelApproval records a decision made from a chat/email/SMS channel by approval code.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.DecideChannelApproval
+   */
+  decideChannelApproval: {
+    methodKind: "unary";
+    input: typeof DecideChannelApprovalRequestSchema;
     output: typeof DecideApprovalResponseSchema;
   },
   /**

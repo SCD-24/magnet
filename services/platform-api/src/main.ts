@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
-import { Agents, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
+import { Agents, ChannelLinks, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
 import {
   createBearerVerifier,
   createGrpcClient,
@@ -25,34 +25,50 @@ function assertProduction(config: Config): void {
   }
 }
 
-type GuardDeps = { url: string; cert: string; key: string; ca: string };
+type TlsFiles = { cert: string; key: string; ca: string };
 type FullDeps = {
   db: string;
   issuer: string;
   audience: string;
   registry: string;
   origin: string;
-  guard?: GuardDeps;
+  guardUrl?: string;
+  /** Workload mTLS material shared by the guard and registry mTLS clients. */
+  tls?: TlsFiles;
+  /** Registry mTLS URL; reuses the guard workload certificate. */
+  registryMtls?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
+
+function readTls(files: TlsFiles): { cert: Buffer; key: Buffer; ca: Buffer } {
+  return {
+    cert: readFileSync(files.cert),
+    key: readFileSync(files.key),
+    ca: readFileSync(files.ca),
+  };
+}
+
+function buildClients(deps: FullDeps) {
+  const { tls } = deps;
+  const userDirectory = createGrpcClient(UserDirectory, { baseUrl: deps.registry });
+  const agents = createGrpcClient(Agents, { baseUrl: deps.registry });
+  const guard =
+    deps.guardUrl && tls
+      ? createGrpcClient(PolicyGuard, { baseUrl: deps.guardUrl, tls: readTls(tls) })
+      : undefined;
+  const channels =
+    deps.registryMtls && tls
+      ? createGrpcClient(ChannelLinks, { baseUrl: deps.registryMtls, tls: readTls(tls) })
+      : undefined;
+  return { userDirectory, agents, guard, channels };
+}
 
 function buildFull(logger: Logger, deps: FullDeps) {
   const pool = createPool(deps.db);
   const verifier = createBearerVerifier({ issuer: deps.issuer, audience: deps.audience });
-  const userDirectory = createGrpcClient(UserDirectory, { baseUrl: deps.registry });
-  const agents = createGrpcClient(Agents, { baseUrl: deps.registry });
-  const guard =
-    deps.guard &&
-    createGrpcClient(PolicyGuard, {
-      baseUrl: deps.guard.url,
-      tls: {
-        cert: readFileSync(deps.guard.cert),
-        key: readFileSync(deps.guard.key),
-        ca: readFileSync(deps.guard.ca),
-      },
-    });
-  const webOrigin = deps.origin;
-  const handler = createRoutes({ verifier, userDirectory, agents, pool, webOrigin, guard });
+  const clients = buildClients(deps);
+  const { userDirectory } = clients;
+  const handler = createRoutes({ verifier, pool, webOrigin: deps.origin, ...clients });
   const stream = createStream({ verifier, userDirectory, pool, logger, databaseUrl: deps.db });
   return { pool, handler, stream };
 }
@@ -108,8 +124,15 @@ export function start(config: Config): Promise<HttpServer> {
     return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   }
   const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
-  const guard = url && cert && key && ca ? { url, cert, key, ca } : undefined;
-  return startFull(config, logger, { db, issuer, audience, registry, origin, guard });
+  const tls = cert && key && ca ? { cert, key, ca } : undefined;
+  const registryMtls = config.REGISTRY_MTLS_URL;
+  const full = { db, issuer, audience, registry, origin };
+  const opt = {
+    ...(url ? { guardUrl: url } : {}),
+    ...(tls ? { tls } : {}),
+    ...(registryMtls ? { registryMtls } : {}),
+  };
+  return startFull(config, logger, { ...full, ...opt });
 }
 
 const entry = process.argv[1];

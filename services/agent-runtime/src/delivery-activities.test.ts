@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { createDeliveryActivities } from './delivery-activities.js';
+
+const EXPIRES = new Date('2030-01-01T00:00:00.000Z');
+const WEB = 'https://app.example/';
+
+function poolReturning(rows: unknown[]): { pool: pg.Pool; query: ReturnType<typeof vi.fn> } {
+  const query = vi.fn((text: string) =>
+    Promise.resolve(text.includes('FROM') ? { rows } : { rows: [], rowCount: 0 }),
+  );
+  const client = { query, release: vi.fn() };
+  return { pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool, query };
+}
+
+const row = (risk: string, code: string | null) => ({
+  id: 'AP1',
+  risk_class: risk,
+  action: { kind: 'send', tool_ref: 'mail@1#send', destination: 'a@b.c' },
+  expires_at: EXPIRES,
+  channel_code: code,
+});
+
+describe('loadApprovalPrompts', () => {
+  it.each(['write_irreversible', 'spend'])('%s: web link, no code', async (risk) => {
+    const { pool } = poolReturning([row(risk, '1234')]);
+    const acts = createDeliveryActivities({ pool, webAppUrl: WEB });
+    const [prompt] = await acts.loadApprovalPrompts({
+      userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+      approvalIds: ['AP1'],
+    });
+    expect(prompt?.webLink).toBe('https://app.example/?approval=AP1');
+    expect(prompt).not.toHaveProperty('code');
+    expect(prompt?.summary).toBe('send · mail@1#send · a@b.c');
+    expect(prompt?.expiresAt).toBe(EXPIRES.toISOString());
+  });
+
+  it('lower risk: channel code, no link', async () => {
+    const { pool } = poolReturning([row('write_reversible', '1234')]);
+    const acts = createDeliveryActivities({ pool, webAppUrl: WEB });
+    const [prompt] = await acts.loadApprovalPrompts({
+      userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+      approvalIds: ['AP1'],
+    });
+    expect(prompt?.code).toBe('1234');
+    expect(prompt).not.toHaveProperty('webLink');
+  });
+});
+
+describe('delivery disabled', () => {
+  it('no-ops without clients', async () => {
+    const { pool } = poolReturning([]);
+    const acts = createDeliveryActivities({ pool });
+    const req = {
+      userId: 'U',
+      agentId: 'A',
+      destination: { kind: 'sms' as const, conversationRef: 'c', externalUserId: 'x' },
+      items: [{ kind: 'reply' as const, text: 't' }],
+    };
+    expect(await acts.deliverNotify(req)).toEqual({ delivered: false });
+    expect(await acts.enqueueDigest({ userId: 'U', agentId: 'A', items: req.items })).toEqual({
+      delivered: false,
+    });
+  });
+});
+
+describe('getNotificationRoute', () => {
+  it('maps the identity to a destination', async () => {
+    const { pool } = poolReturning([]);
+    const channelLinks = {
+      getNotificationRoute: vi.fn().mockResolvedValue({
+        destination: { kind: 'slack', externalUserId: 'U1', address: 'C1' },
+        quietStartMin: 60,
+        timezone: 'Europe/Paris',
+        batchWindowSecs: 30,
+      }),
+    };
+    const acts = createDeliveryActivities({ pool, channelLinks });
+    expect(await acts.getNotificationRoute({ userId: 'U', agentId: 'A' })).toEqual({
+      destination: { kind: 'slack', externalUserId: 'U1', conversationRef: 'C1' },
+      quietStartMin: 60,
+      timezone: 'Europe/Paris',
+      batchWindowSecs: 30,
+    });
+  });
+
+  it('omits the destination for unknown kinds', async () => {
+    const { pool } = poolReturning([]);
+    const channelLinks = {
+      getNotificationRoute: vi.fn().mockResolvedValue({
+        destination: { kind: 'fax', externalUserId: 'U1', address: 'C1' },
+        timezone: '',
+        batchWindowSecs: 0,
+      }),
+    };
+    const route = await createDeliveryActivities({ pool, channelLinks }).getNotificationRoute({
+      userId: 'U',
+      agentId: 'A',
+    });
+    expect(route).toEqual({ timezone: 'UTC', batchWindowSecs: 0 });
+  });
+});

@@ -143,8 +143,59 @@ export interface DecisionResult {
   ruleError?: string;
 }
 
+/** Kind of a linked chat channel. */
+export type ChannelKind = 'slack' | 'teams' | 'email' | 'sms';
+
+/** Channel identity as returned by GET /v1/channel-identities. */
+export interface ChannelIdentity {
+  id: string;
+  kind: ChannelKind;
+  display: string;
+  address: string;
+  isDefaultNotify: boolean;
+  createdAt: string | null;
+}
+
+/** Page of channel identities. */
+export interface ChannelIdentitiesPage {
+  identities: ChannelIdentity[];
+  nextPageToken: string | null;
+}
+
+/** Paging options of GET /v1/channel-identities. */
+export interface ChannelIdentitiesQuery {
+  pageToken?: string;
+  pageSize?: number;
+}
+
+/** What a link code points at, before it is confirmed. */
+export interface ChannelLinkPreview {
+  kind: ChannelKind;
+  display: string;
+  address: string;
+}
+
+/** Per-agent notification preferences; minutes are since local midnight. */
+export interface NotificationPrefs {
+  quietStartMin: number | null;
+  quietEndMin: number | null;
+  timezone: string;
+  batchWindowSecs: number;
+}
+
+/** Channel linking and notification preference calls. */
+export interface ChannelsApi {
+  listChannelIdentities(opts?: ChannelIdentitiesQuery): Promise<ChannelIdentitiesPage>;
+  previewChannelLink(code: string): Promise<ChannelLinkPreview>;
+  confirmChannelLink(code: string): Promise<{ identity: ChannelIdentity | null }>;
+  unlinkChannelIdentity(id: string): Promise<{ ok: boolean }>;
+  setDefaultChannelIdentity(id: string): Promise<{ ok: boolean }>;
+  getNotificationPrefs(agentId: string): Promise<NotificationPrefs>;
+  putNotificationPrefs(agentId: string, prefs: NotificationPrefs): Promise<NotificationPrefs>;
+}
+
 /** Backend access used by the UI. */
-export interface Api {
+export interface Api extends ChannelsApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -161,9 +212,10 @@ export interface ApiConfig {
 }
 
 function codeFor(status: number, error: unknown): ApiCode {
+  const stepUp = status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN;
+  if (stepUp && error === 'step_up_required') return 'step_up_required';
   if (status === HTTP_UNAUTHORIZED) return 'unauthorized';
   if (status === HTTP_FORBIDDEN && error === 'user_not_provisioned') return 'not_provisioned';
-  if (status === HTTP_FORBIDDEN && error === 'step_up_required') return 'step_up_required';
   if (status === HTTP_CONFLICT) return 'conflict';
   if (status === HTTP_NOT_FOUND) return 'not_found';
   if (status === HTTP_BAD_REQUEST) return 'validation';
@@ -177,14 +229,20 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, codeFor(res.status, body?.error), reason);
 }
 
-async function send<T>(config: ApiConfig, url: string, body?: unknown): Promise<T> {
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+async function send<T>(
+  config: ApiConfig,
+  url: string,
+  body?: unknown,
+  method: Method = body === undefined ? 'GET' : 'POST',
+): Promise<T> {
   const token = config.getToken();
   if (!token) throw new ApiError(HTTP_UNAUTHORIZED, 'unauthorized');
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-  const init: RequestInit = { headers };
+  const init: RequestInit = { headers, method };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
-    init.method = 'POST';
     init.body = JSON.stringify(body);
   }
   const res = await fetch(url, init);
@@ -201,12 +259,41 @@ function withQuery(base: string, params: object): string {
   return text ? `${base}?${text}` : base;
 }
 
-/**
- * Creates the backend client. Every call sends the current bearer token.
- * @param config - base URLs and token getter.
- * @returns the API client.
- */
-export function createApi(config: ApiConfig): Api {
+type Ok = { ok: boolean };
+
+function identityUrl(base: string, id: string): string {
+  return `${base}/channel-identities/${encodeURIComponent(id)}`;
+}
+
+function prefsUrl(base: string, agentId: string): string {
+  return `${base}/agents/${encodeURIComponent(agentId)}/notification-prefs`;
+}
+
+function channelsApi(config: ApiConfig): ChannelsApi {
+  const base = `${config.apiUrl}/v1`;
+  const identity = (id: string): string => identityUrl(base, id);
+  const prefs = (agentId: string): string => prefsUrl(base, agentId);
+  return {
+    listChannelIdentities: (opts = {}) => {
+      return send<ChannelIdentitiesPage>(config, withQuery(`${base}/channel-identities`, opts));
+    },
+    previewChannelLink: (code) => {
+      return send<ChannelLinkPreview>(config, `${base}/channel-links/preview`, { code });
+    },
+    confirmChannelLink: (code) => {
+      const url = `${base}/channel-links/confirm`;
+      return send<{ identity: ChannelIdentity | null }>(config, url, { code });
+    },
+    unlinkChannelIdentity: (id) => send<Ok>(config, identity(id), undefined, 'DELETE'),
+    setDefaultChannelIdentity: (id) => send<Ok>(config, `${identity(id)}/default`, {}, 'POST'),
+    getNotificationPrefs: (agentId) => send<NotificationPrefs>(config, prefs(agentId)),
+    putNotificationPrefs: (agentId, body) => {
+      return send<NotificationPrefs>(config, prefs(agentId), body, 'PUT');
+    },
+  };
+}
+
+function coreApi(config: ApiConfig): Omit<Api, keyof ChannelsApi> {
   const { apiUrl, ingestionUrl } = config;
   return {
     getMe: () => send<Me>(config, `${apiUrl}/v1/me`),
@@ -228,6 +315,15 @@ export function createApi(config: ApiConfig): Api {
       return send<DecisionResult>(config, `${apiUrl}${path}`, input);
     },
   };
+}
+
+/**
+ * Creates the backend client. Every call sends the current bearer token.
+ * @param config - base URLs and token getter.
+ * @returns the API client.
+ */
+export function createApi(config: ApiConfig): Api {
+  return { ...coreApi(config), ...channelsApi(config) };
 }
 
 const ERROR_TEXT: Record<ApiCode, string> = {

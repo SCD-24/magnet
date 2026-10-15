@@ -7,6 +7,7 @@ import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { registerAdmin } from './admin.js';
 import { registerAgents } from './agents.js';
+import { registerChannelLinks } from './channel-links.js';
 import { registerPrincipals } from './principals.js';
 import { registerUsers } from './users.js';
 
@@ -47,6 +48,7 @@ function registryRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
     registerUsers(router, pool);
     registerAgents(router, pool);
     registerAdmin(router, pool);
+    registerChannelLinks(router, pool);
   };
 }
 

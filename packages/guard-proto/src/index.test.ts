@@ -5,6 +5,9 @@ import {
   ActionKind,
   ActionRequestSchema,
   AgentAdmin,
+  ChannelLinks,
+  DecideChannelApprovalRequestSchema,
+  PolicyGuard,
   GetToolRisksRequestSchema,
   ContentBlockSchema,
   DescribeToolsRequestSchema,
@@ -127,5 +130,27 @@ describe('platform.v1 tool use', () => {
       tools: [{ toolId: 't', version: 1, actions: ['a'] }],
     });
     expect(agent.tools[0]?.toolId).toBe('t');
+  });
+});
+
+describe('channel contracts', () => {
+  it('exposes the ChannelLinks service', () => {
+    expect(ChannelLinks.typeName).toBe('registry.v1.ChannelLinks');
+    expect(ChannelLinks.method.resolveChannelSender).toBeDefined();
+    expect(ChannelLinks.method.getNotificationRoute).toBeDefined();
+  });
+
+  it('round-trips a DecideChannelApprovalRequest', () => {
+    expect(PolicyGuard.method.decideChannelApproval).toBeDefined();
+    const msg = create(DecideChannelApprovalRequestSchema, {
+      userId: 'u1',
+      channelKind: 'slack',
+      approvalCode: 'ABC123',
+      approve: true,
+    });
+    const bin = toBinary(DecideChannelApprovalRequestSchema, msg);
+    const out = fromBinary(DecideChannelApprovalRequestSchema, bin);
+    expect(out.approvalCode).toBe('ABC123');
+    expect(out.approvalId).toBeUndefined();
   });
 });

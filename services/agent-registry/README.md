@@ -28,4 +28,25 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 | ListAgentRequests       | platform-api                                |
 | ApproveAgentRequest     | platform-api                                |
 | RejectAgentRequest      | platform-api                                |
+<<<<<<< HEAD
+
+## ChannelLinks RPCs and allowed callers
+
+Link codes are 8 Crockford base32 characters, stored as SHA-256, valid 10 minutes, single use, at most 5 open per (kind, external_user_id). Kinds: slack, teams, email, sms.
+
+| RPC                            | Allowed callers             |
+| ------------------------------ | --------------------------- |
+| ResolveChannelSender           | channel-gateway             |
+| CreateLinkCode                 | channel-gateway             |
+| CheckDestination               | channel-gateway             |
+| PreviewLinkCode                | platform-api                |
+| ConfirmLinkCode                | platform-api                |
+| ListChannelIdentities          | platform-api                |
+| UnlinkChannelIdentity          | platform-api                |
+| SetDefaultNotificationIdentity | platform-api                |
+| SetAgentNotificationPrefs      | platform-api                |
+| GetAgentNotificationPrefs      | platform-api, agent-runtime |
+| GetNotificationRoute           | agent-runtime               |
+=======
 | ListTriggerSources      | task-scheduler                              |
+>>>>>>> origin/main

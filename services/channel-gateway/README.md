@@ -1,3 +1,54 @@
 # channel-gateway
 
-`@magnet/channel-gateway` normalises messages from web/mobile, Slack, Teams, email and SMS and parses @handle mentions (each mentioned agent gets a task linked as a group; unaddressed messages go to the user's default agent), and delivers replies, approval prompts and batched notifications with per-agent quiet hours (see the Channel Gateway section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4020. Commands: `pnpm --filter @magnet/channel-gateway dev | test | lint | typecheck | build | start`.
+Entry point for Slack, Teams, email and SMS. Verified inbound messages become tasks in Magnet; agent replies, results and approval prompts are delivered back through the same channels.
+
+## Routes
+
+| Route                             | Server                                        | Auth                             | Purpose                                                                                                                                                                   |
+| --------------------------------- | --------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                    | public (`PORT`, default 4020)                 | none                             | liveness                                                                                                                                                                  |
+| `POST /channels/:channel/webhook` | public                                        | provider signature               | `slack`, `teams`, `email`, `sms`. Unknown or unconfigured channel → 404, bad signature → 401, oversize → 413. The provider is answered 200 before downstream work starts. |
+| `POST /internal/notify`           | internal mTLS (`INTERNAL_PORT`, default 4021) | caller SPIFFE id `agent-runtime` | deliver a `NotifyRequest`. 200 ok, 400 invalid, 403 destination not owned, 422 provider 4xx, 502 provider 5xx.                                                            |
+
+The internal server starts only when `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY` and `GATEWAY_TLS_CA` are all set. Logs carry ids only — never message text, link/approval codes, tokens or secrets.
+
+## Environment
+
+| Variable                                                                    | Purpose                                                                                                                                                         |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`, `INTERNAL_PORT`, `LOG_LEVEL`                                        | listeners and log level                                                                                                                                         |
+| `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN`                                   | enable Slack                                                                                                                                                    |
+| `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD`                                        | enable Teams                                                                                                                                                    |
+| `TEAMS_SERVICE_URL_HOSTS`                                                   | optional comma-separated allow-list of activity `serviceUrl` hosts (`*.x` wildcards); default `smba.trafficmanager.net,*.botframework.com,*.trafficmanager.net` |
+| `MAILGUN_SIGNING_KEY`, `SMTP_URL`, `EMAIL_FROM`                             | enable email                                                                                                                                                    |
+| `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`, `TWILIO_FROM`, `PUBLIC_BASE_URL` | enable SMS (`PUBLIC_BASE_URL` is used to validate signatures)                                                                                                   |
+| `WEB_APP_URL`                                                               | base of approval links (`/?approval=<id>`)                                                                                                                      |
+| `INGESTION_URL`, `REGISTRY_URL`, `GUARD_URL`                                | downstream services (mTLS for `https://`)                                                                                                                       |
+| `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY`, `GATEWAY_TLS_CA`                     | mTLS material                                                                                                                                                   |
+
+A channel is enabled only when all of its variables are set.
+
+## Channel setup
+
+- **Slack**: Events API request URL `…/channels/slack/webhook` (subscribe to `message.im` and `app_mention`); Interactivity URL is the same. Bot scopes: `chat:write`, `im:history`, `app_mentions:read`. Requests older than 5 minutes are rejected.
+- **Teams**: register a Bot Framework bot with messaging endpoint `…/channels/teams/webhook`; tokens are validated against the Bot Framework JWKS (issuer `https://api.botframework.com`, audience `TEAMS_APP_ID`). The activity `serviceUrl` must be https, on the allow-list and equal to the JWT `serviceurl` claim when present (else 401); it is re-checked before every outbound send.
+- **Email**: Mailgun inbound route forwarding to `…/channels/email/webhook`. Mail must pass DKIM for a domain equal to (or a parent of) the From domain, or SPF with an envelope sender aligned to the From domain; when the replay-token cache is full of live tokens the webhook answers 429. timestamps must be within 15 minutes and tokens cannot be replayed. Quoted history and signatures are stripped. Replies go out via `SMTP_URL`.
+- **SMS**: Twilio messaging webhook `…/channels/sms/webhook` (POST). Outbound messages over 1600 characters are split.
+
+## Linking an account
+
+An unlinked sender is not forwarded. Replying `link` returns a one-time code; enter it in the Web App under Settings → Channels within 10 minutes. Other messages from unlinked senders get one short notice per conversation per hour.
+
+## Approvals and risk ceilings
+
+Approvals are decided in channel with `APPROVE <code>` / `REJECT <code>` (email), `YES <code>` / `NO <code>` (SMS) or buttons (Slack, Teams). Policy Guard enforces the ceilings:
+
+| Channel      | Can approve                                                  |
+| ------------ | ------------------------------------------------------------ |
+| Slack, Teams | up to `write_reversible`                                     |
+| Email, SMS   | read only                                                    |
+| any          | `write_irreversible` and `spend` always via the Web App link |
+
+`/internal/notify` cross-checks SMS (`conversationRef` = recipient number) and email (`address` = recipient) against the checked identity (403 on mismatch); Slack and Teams conversation refs are opaque and are not cross-checked. Slack events are de-duplicated by `event_id` (1 h) and retries are acked without re-forwarding.
+
+Over-ceiling attempts are answered with a pointer to the Web App link.

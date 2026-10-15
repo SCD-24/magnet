@@ -9,8 +9,8 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 
 | Method | Path | Description |
 |---|---|---|
-| **POST** | `/channels/:channel/webhook` | Inbound messages from Slack, Teams, email and SMS; normalised and @handle mentions parsed |
-| **POST** | `/internal/notify` | Deliver reply/notification/approval prompt to a channel |
+| **POST** | `/channels/:channel/webhook` | Signed inbound webhooks for Slack (events + interactivity), Teams (Bot Framework), email (Mailgun) and SMS (Twilio). Untrusted: verified, normalised and capped. Only linked senders are forwarded; `link` issues a link code; approval replies go to Policy Guard |
+| **POST** | `/internal/notify` | mTLS, agent-runtime only: deliver a reply, approval prompt or digest to a destination the user owns |
 <!-- generated:end comp:channel-gateway -->
 
 <!-- generated:start comp:event-ingestion -->
@@ -21,6 +21,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/api/events` | Submit a user message or system event |
 | **POST** | `/api/webhooks/:source` | Inbound webhook; per-source signature verification (HMAC/JWS) required, unsigned or invalid requests rejected; payload is untrusted content, never an instruction |
 | **POST** | `/v1/messages` | Chat messages posted by the Web App (apps/web-app/src/api.ts postMessage) |
+| **POST** | `/v1/channel-messages` | mTLS, channel-gateway only: verified channel message → message.received (source=<channel>, trust=user, payload.channel) |
 <!-- generated:end comp:event-ingestion -->
 
 <!-- generated:start comp:platform-api -->
@@ -47,4 +48,11 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |
 | **GET** | `/v1/stream` | WebSocket: auth frame then user-scoped live events |
 | **GET** | `/v1/approvals` | List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user |
+| **GET** | `/v1/channel-identities` | List the user's linked channel identities |
+| **POST** | `/v1/channel-links/preview` | Preview the identity behind a link code |
+| **POST** | `/v1/channel-links/confirm` | Confirm a link code (step-up required) |
+| **DELETE** | `/v1/channel-identities/:id` | Unlink a channel identity |
+| **POST** | `/v1/channel-identities/:id/default` | Set the default notification destination |
+| **GET** | `/v1/agents/:id/notification-prefs` | Get an agent's quiet hours and batch window |
+| **PUT** | `/v1/agents/:id/notification-prefs` | Set an agent's quiet hours and batch window |
 <!-- generated:end comp:platform-api -->

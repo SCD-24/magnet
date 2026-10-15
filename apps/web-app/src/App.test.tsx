@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { App } from './App';
 import { ApiError, type Agent, type ApiEvent } from './api';
+import type { StepUpState } from './auth';
 import type { StreamHandlers } from './stream';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
@@ -17,6 +18,18 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     decideApproval: jest.fn(),
+    listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
+    previewChannelLink: jest.fn(),
+    confirmChannelLink: jest.fn(),
+    unlinkChannelIdentity: jest.fn(),
+    setDefaultChannelIdentity: jest.fn(),
+    getNotificationPrefs: jest.fn().mockResolvedValue({
+      quietStartMin: null,
+      quietEndMin: null,
+      timezone: 'UTC',
+      batchWindowSecs: 300,
+    }),
+    putNotificationPrefs: jest.fn(),
   };
 }
 
@@ -36,7 +49,7 @@ function renderApp(
   api: ReturnType<typeof makeApi>,
   auth = makeAuth('tok'),
   signInError?: string,
-  resume?: { approvalId: string; threadId: string; agentId?: string },
+  resume?: StepUpState,
 ) {
   const stream = jest.fn((h: StreamHandlers) => {
     handlers = h;
@@ -279,6 +292,29 @@ describe('App', () => {
     });
     expect(await screen.findByLabelText('Conversation with @bolt')).toBeInTheDocument();
     expect(screen.queryByLabelText('Conversation with @atlas')).not.toBeInTheDocument();
+  });
+
+  it('toggles between chat and settings from the header, keeping the chat', async () => {
+    renderApp(makeApi([ATLAS]));
+    await typeAndEnter('keep me');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Channels and notifications' }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    expect(screen.queryByRole('heading', { name: 'Channels and notifications' })).toBeNull();
+    expect(screen.getByText('keep me')).toBeVisible();
+  });
+
+  it('reopens settings with the code after a link step-up', async () => {
+    const resume = {
+      approvalId: '',
+      threadId: '',
+      returnTo: 'settings' as const,
+      linkCode: 'ABCD2345',
+    };
+    renderApp(makeApi([ATLAS]), makeAuth('tok'), undefined, resume);
+    expect(await screen.findByLabelText('Link code')).toHaveValue('ABCD2345');
   });
 
   it('starts a new thread when another agent is selected', async () => {

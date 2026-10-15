@@ -2,7 +2,7 @@
 # Interaction: Channel Gateway → Event Ingestion API
 
 - **Participants:** `channel-gateway` → `event-ingestion`
-- **Transport:** `HTTPS`
+- **Transport:** `HTTPS mTLS (verified channel messages)`
 <!-- generated:end edge:channel-gateway→event-ingestion -->
 
 ## Contract

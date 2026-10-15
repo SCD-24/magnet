@@ -11,6 +11,8 @@ service PolicyGuard {
   rpc ProposeActions(ActionBatch) returns (ActionBatchOutcome);
   // DecideApproval records a user decision on an approval.
   rpc DecideApproval(DecideApprovalRequest) returns (DecideApprovalResponse);
+  // DecideChannelApproval records a decision made from a chat/email/SMS channel by approval code.
+  rpc DecideChannelApproval(DecideChannelApprovalRequest) returns (DecideApprovalResponse);
   // ConvertApprovalToRule turns an approved action into a standing rule.
   rpc ConvertApprovalToRule(ConvertApprovalToRuleRequest) returns (ConvertApprovalToRuleResponse);
 }
@@ -109,6 +111,19 @@ message DecideApprovalRequest {
   string action_hash = 3;
   // User OIDC token, validated by the guard itself.
   string user_oidc_token = 4;
+}
+
+// DecideChannelApprovalRequest carries a decision from a linked channel identity.
+message DecideChannelApprovalRequest {
+  string user_id = 1;
+  // slack | teams | email | sms.
+  string channel_kind = 2;
+  // Short code shown with the approval on the channel.
+  string approval_code = 3;
+  // True to approve, false to deny.
+  bool approve = 4;
+  optional string approval_id = 5;
+  optional string action_hash = 6;
 }
 
 // DecideApprovalResponse reports the recorded decision.

@@ -1,9 +1,10 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import type { Client } from '@connectrpc/connect';
 import { AuthError, applyCors, createBearerVerifier, sendJson } from '@magnet/service-kit';
-import type { Agents, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
+import type { Agents, ChannelLinks, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { APPROVALS_PATH, DECISION_PATH, decideApproval, listApprovals } from './approvals.js';
+import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
 
 /** Bearer verifier used by routes and the stream. */
@@ -18,12 +19,15 @@ export interface RoutesDeps {
   webOrigin: string;
   /** Policy Guard client; absent in dev, approval decisions then answer 502. */
   guard?: Client<typeof PolicyGuard> | undefined;
+  /** Registry ChannelLinks client; absent in dev, channel routes then answer 503. */
+  channels?: Client<typeof ChannelLinks> | undefined;
 }
 
 interface Caller {
   userId: string;
   username: string;
   defaultAgentId: string;
+  acr?: string | undefined;
 }
 
 const HTTP_OK = 200;
@@ -53,7 +57,8 @@ async function authenticate(deps: RoutesDeps, req: IncomingMessage): Promise<Cal
     subject: id.subject,
     preferredUsername: id.preferredUsername,
   });
-  return { userId: user.userId, username: user.username, defaultAgentId: user.defaultAgentId };
+  const { userId, username, defaultAgentId } = user;
+  return { userId, username, defaultAgentId, acr: id.acr };
 }
 
 function badRequest(res: ServerResponse, error: string): void {
@@ -101,6 +106,7 @@ async function threadEvents(
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
+  if (isChannelRoute(req.method, path)) return true;
   if (req.method === 'POST') return DECISION_PATH.test(path);
   const known =
     path === '/v1/me' || path === '/v1/agents' || path === APPROVALS_PATH || EVENTS_PATH.test(path);
@@ -115,6 +121,7 @@ async function dispatch(
   res: ServerResponse,
 ): Promise<void> {
   const q = new URL(req.url ?? '/', BASE).searchParams;
+  if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
   const decision = DECISION_PATH.exec(path);
   if (decision !== null) return decideApproval(deps, decision[1] ?? '', req, res);
   if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
@@ -127,13 +134,16 @@ async function dispatch(
   return threadEvents(deps, c, m?.[1] ?? '', q, res);
 }
 
+/** Methods advertised on CORS preflight (channel routes use PUT and DELETE). */
+const CORS_METHODS = 'GET,POST,PUT,DELETE,OPTIONS';
+
 /**
  * Build the platform-api HTTP request listener (CORS, bearer auth, /v1 routes).
  * @param deps - verifier, registry clients, pool and allowed web origin.
  */
 export function createRoutes(deps: RoutesDeps): RequestListener {
   return async (req, res) => {
-    if (applyCors(req, res, deps.webOrigin)) return;
+    if (applyCors(req, res, deps.webOrigin, CORS_METHODS)) return;
     const url = new URL(req.url ?? '/', BASE);
     if (!isRoute(req, url.pathname)) return sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
     let caller: Caller;

@@ -7,6 +7,8 @@ import {
   approvalResolvedSignalSchema,
   stepStateSchema,
   messageReceivedSchema,
+  channelMessageRequestSchema,
+  notifyRequestSchema,
   workflowIdFor,
   type TaskCompletedPayload,
   type TaskFailedPayload,
@@ -102,6 +104,44 @@ describe('messageReceivedSchema', () => {
     expect(messageReceivedSchema.safeParse({ threadId: 'nope', text: 'x' }).success).toBe(false);
     expect(
       messageReceivedSchema.safeParse({ threadId: ULID, text: 'x', targetAgentId: 'bad' }).success,
+    ).toBe(false);
+  });
+
+  it('parses a web payload without channel and one with channel', () => {
+    expect(messageReceivedSchema.parse({ threadId: ULID, text: 'x' }).channel).toBeUndefined();
+    const channel = { kind: 'slack', conversationRef: 'C1', externalUserId: 'U1' };
+    expect(messageReceivedSchema.parse({ threadId: ULID, text: 'x', channel }).channel).toEqual(
+      channel,
+    );
+  });
+});
+
+describe('channel contracts', () => {
+  const channel = { kind: 'sms', conversationRef: '+1', externalUserId: '+1' };
+
+  it('rejects a bad channel kind', () => {
+    const bad = { ...channel, kind: 'fax' };
+    expect(
+      messageReceivedSchema.safeParse({ threadId: ULID, text: 'x', channel: bad }).success,
+    ).toBe(false);
+  });
+
+  it('rejects oversized channel message text', () => {
+    const base = { userId: ULID, threadId: ULID, channel };
+    expect(channelMessageRequestSchema.safeParse({ ...base, text: 'hi' }).success).toBe(true);
+    expect(channelMessageRequestSchema.safeParse({ ...base, text: 'a'.repeat(8001) }).success).toBe(
+      false,
+    );
+  });
+
+  it('validates notify item bounds', () => {
+    const base = { userId: ULID, agentId: ULID, destination: channel };
+    const item = { kind: 'reply', text: 'hi' };
+    expect(notifyRequestSchema.safeParse({ ...base, items: [item] }).success).toBe(true);
+    expect(notifyRequestSchema.safeParse({ ...base, items: [] }).success).toBe(false);
+    expect(
+      notifyRequestSchema.safeParse({ ...base, items: [{ ...item, text: 'a'.repeat(8001) }] })
+        .success,
     ).toBe(false);
   });
 });

@@ -27,6 +27,14 @@ describe('guard config', () => {
   });
 });
 
+describe('registry mtls config', () => {
+  it('rejects REGISTRY_MTLS_URL without all guard TLS material', () => {
+    const tls = { GUARD_TLS_CERT: 'c', GUARD_TLS_KEY: 'k', GUARD_TLS_CA: 'a' };
+    expect(configSchema.safeParse({ REGISTRY_MTLS_URL: 'https://r' }).success).toBe(false);
+    expect(configSchema.safeParse({ REGISTRY_MTLS_URL: 'https://r', ...tls }).success).toBe(true);
+  });
+});
+
 describe('production config', () => {
   afterEach(() => vi.unstubAllEnvs());
 

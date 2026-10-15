@@ -2,7 +2,7 @@
 # Interaction: Platform API → Agent Registry
 
 - **Participants:** `platform-api` → `agent-registry`
-- **Transport:** `gRPC (agent CRUD, definitions, deploys)`
+- **Transport:** `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)`
 <!-- generated:end edge:platform-api→agent-registry -->
 
 ## Contract

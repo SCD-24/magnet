@@ -7,8 +7,16 @@ export type { HealthServer, HealthServerOptions } from './health.js';
 export { startGrpcServer, requireCaller, peerSpiffeId, spiffeId } from './grpc.js';
 export type { GrpcServer, GrpcServerOptions, GrpcTlsOptions } from './grpc.js';
 /** HTTP server with /healthz plus JSON/CORS helpers. */
-export { startHttpServer, readJsonBody, sendJson, applyCors, BodyTooLargeError } from './http.js';
-export type { HttpServer, HttpServerOptions } from './http.js';
+export {
+  startHttpServer,
+  readJsonBody,
+  sendJson,
+  applyCors,
+  BodyTooLargeError,
+  httpPeerSpiffeId,
+  requireHttpCaller,
+} from './http.js';
+export type { HttpServer, HttpServerOptions, HttpTlsOptions } from './http.js';
 /** OIDC bearer-token verification. */
 export { createBearerVerifier, AuthError } from './oidc.js';
 export type {

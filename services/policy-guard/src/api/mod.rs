@@ -5,6 +5,7 @@
 
 mod approval;
 mod batch;
+mod channel_approval;
 mod convert;
 mod decide;
 mod propose;
@@ -17,16 +18,18 @@ use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer
 use guard_proto::guard::v1::{
     ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest,
     ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
+    DecideChannelApprovalRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Response, Status};
 
 pub use approval::{convert as convert_approval_to_rule, decide as decide_approval};
 pub use batch::handle as propose_actions;
+pub use channel_approval::{decide as decide_channel_approval, AttemptLimiter};
 pub use propose::handle as propose_action;
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
-use crate::config::PLATFORM_API_WORKLOAD;
+use crate::config::{CHANNEL_GATEWAY_WORKLOAD, PLATFORM_API_WORKLOAD};
 use crate::oidc::{StepUp, TokenVerifier};
 use crate::store::Store;
 use crate::token::SharedKeyring;
@@ -60,13 +63,17 @@ pub struct Deps {
 /// The `PolicyGuard` gRPC service.
 pub struct Guard {
     deps: Arc<Deps>,
+    limiter: AttemptLimiter,
 }
 
 impl Guard {
     /// Creates the service.
     #[must_use]
     pub fn new(deps: Arc<Deps>) -> Self {
-        Self { deps }
+        Self {
+            deps,
+            limiter: AttemptLimiter::default(),
+        }
     }
 
     /// Wraps the service for a tonic server.
@@ -88,6 +95,15 @@ fn caller_of<T>(request: &Request<T>) -> Result<String, Status> {
 /// Refuses every workload except the Platform API.
 pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == PLATFORM_API_WORKLOAD {
+        Ok(())
+    } else {
+        Err(Status::permission_denied("caller_not_allowed"))
+    }
+}
+
+/// Refuses every workload except the channel gateway.
+pub fn check_channel_gateway(peer: &SpiffeId) -> Result<(), Status> {
+    if peer.workload() == CHANNEL_GATEWAY_WORKLOAD {
         Ok(())
     } else {
         Err(Status::permission_denied("caller_not_allowed"))
@@ -124,6 +140,15 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<DecideApprovalResponse>, Status> {
         require_platform_api(&request)?;
         let out = approval::decide(&self.deps, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn decide_channel_approval(
+        &self,
+        request: Request<DecideChannelApprovalRequest>,
+    ) -> Result<Response<DecideApprovalResponse>, Status> {
+        check_channel_gateway(&peer_spiffe_id(&request)?)?;
+        let out = channel_approval::decide(&self.deps, &self.limiter, request.into_inner()).await?;
         Ok(Response::new(out))
     }
 

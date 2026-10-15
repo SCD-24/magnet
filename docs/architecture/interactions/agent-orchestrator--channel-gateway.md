@@ -2,7 +2,7 @@
 # Interaction: Agent Runtime → Channel Gateway
 
 - **Participants:** `agent-orchestrator` → `channel-gateway`
-- **Transport:** `HTTPS (replies, notifications, approval prompts)`
+- **Transport:** `HTTPS mTLS (replies, approval prompts, notification digests)`
 <!-- generated:end edge:agent-orchestrator→channel-gateway -->
 
 ## Contract

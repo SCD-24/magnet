@@ -2,7 +2,7 @@
 # Interaction: Channel Gateway → Policy Guard
 
 - **Participants:** `channel-gateway` → `policy-engine`
-- **Transport:** `gRPC (approval decisions; SMS/email limited to low-risk)`
+- **Transport:** `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
 <!-- generated:end edge:channel-gateway→policy-engine -->
 
 ## Contract

@@ -10,6 +10,8 @@ pub const TLS_ENV_PREFIX: &str = "GUARD";
 pub const GUARD_SPIFFE_ID: &str = "spiffe://magnet.local/policy-guard";
 /// Workload path of the only service allowed to call the approval RPCs.
 pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
+/// Workload path of the channel gateway, allowed to relay channel approvals.
+pub const CHANNEL_GATEWAY_WORKLOAD: &str = "/channel-gateway";
 /// Default lifetime of a pending approval in seconds.
 pub const APPROVAL_TTL_SECS: i64 = 86_400;
 /// Default `acr` value that counts as a step-up authentication.

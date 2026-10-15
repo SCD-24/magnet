@@ -33,7 +33,7 @@ Object storage for file artifacts, the team-scoped shared workspace (each item w
 
 Normalises messages from web/mobile, Slack, Teams, email and SMS and parses @handle mentions: each mentioned agent gets a task (linked as a group), unaddressed messages go to the user's default agent. Delivers replies, approval prompts and batched notifications (results, blockers, approvals only) with per-agent quiet hours; an agent keeps the same context across channels.
 
-**Tech:** Node.js, Slack API, Microsoft Teams Bot Framework, Email (inbound parse / SMTP), SMS gateway, Web Push, OpenTelemetry, APNs, FCM
+**Tech:** Node.js, Slack API, Microsoft Teams Bot Framework, Email (inbound parse / SMTP), SMS gateway, Web Push, OpenTelemetry, APNs, FCM, Mailgun inbound routes, Twilio, nodemailer (SMTP), jose (Bot Framework JWT)
 <!-- generated:end comp:channel-gateway -->
 
 <!-- generated:start comp:computer-runtime -->

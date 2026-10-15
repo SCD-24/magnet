@@ -1,16 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPool } from '@magnet/db';
-import { Agents, MemoryContext, ToolCatalog } from '@magnet/guard-proto';
+import { Agents, ChannelLinks, MemoryContext, ToolCatalog } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE } from '@magnet/runtime-contracts';
-import type { RuntimeActivities } from '@magnet/runtime-contracts';
+import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
 import { createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
+import { missingDeliveryKeys } from './config.js';
 import type { Config } from './config.js';
+import { createDeliveryActivities } from './delivery-activities.js';
+import type { DeliveryDeps } from './delivery-activities.js';
+import { DIGEST_SIGNAL, digestWorkflowId } from './delivery-types.js';
+import type { DeliveryActivities } from './delivery-types.js';
+import { createNotifyClient } from './notify-client.js';
 import { createSubscriber } from './subscriber.js';
 
 /** Handle to stop the running runtime. */
@@ -61,7 +67,7 @@ async function listenClient(url: string): Promise<pg.Client> {
 
 async function startWorker(
   config: RuntimeConfig,
-  activities: RuntimeActivities,
+  activities: RuntimeActivities & DeliveryActivities,
 ): Promise<{ connection: NativeConnection; worker: Worker }> {
   const connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
   const worker = await Worker.create({
@@ -82,6 +88,14 @@ async function connectClient(
   return { clientConn, temporal };
 }
 
+function tlsMaterial(config: RuntimeConfig) {
+  return {
+    cert: readFileSync(config.RUNTIME_TLS_CERT),
+    key: readFileSync(config.RUNTIME_TLS_KEY),
+    ca: readFileSync(config.RUNTIME_TLS_CA),
+  };
+}
+
 /**
  * Tool catalog client over mTLS as the agent-runtime workload.
  * @param config - configuration with the tool registry URL and TLS files set.
@@ -90,34 +104,70 @@ async function connectClient(
 function toolCatalogClient(config: RuntimeConfig) {
   return createGrpcClient(ToolCatalog, {
     baseUrl: config.TOOL_REGISTRY_URL,
-    tls: {
-      cert: readFileSync(config.RUNTIME_TLS_CERT),
-      key: readFileSync(config.RUNTIME_TLS_KEY),
-      ca: readFileSync(config.RUNTIME_TLS_CA),
-    },
+    tls: tlsMaterial(config),
   });
 }
 
-/**
- * Start the Temporal worker and the message subscriber.
- * @param config - configuration with all runtime keys set.
- * @param logger - service logger.
- * @returns a handle that stops subscriber, worker, and pool.
- */
-export async function startRuntime(config: RuntimeConfig, logger: Logger): Promise<RuntimeHandle> {
-  const pool = createPool(config.DATABASE_URL);
-  const agents = createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL });
-  const memory = createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL });
-  const tools = toolCatalogClient(config);
-  const { connection, worker } = await startWorker(
-    config,
-    createRuntimeActivities({ pool, memory, agents, tools }),
-  );
-  const { clientConn, temporal } = await connectClient(config);
-  const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
-  const subscriber = createSubscriber({ pool, listenClientFactory, agents, temporal, logger });
-  const running = worker.run();
-  await subscriber.start();
+function digestSignaler(temporal: Client): NonNullable<DeliveryDeps['signalDigest']> {
+  return async ({
+    userId,
+    agentId,
+    items,
+  }: {
+    userId: string;
+    agentId: string;
+    items: NotifyItem[];
+  }) => {
+    await temporal.workflow.signalWithStart('notificationDigestWorkflow', {
+      taskQueue: AGENT_RUNTIME_QUEUE,
+      workflowId: digestWorkflowId(userId, agentId),
+      args: [{ userId, agentId }],
+      signal: DIGEST_SIGNAL,
+      signalArgs: [items],
+    });
+  };
+}
+
+/** Delivery dependencies; the channel gateway/registry clients exist only when configured. */
+function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, logger: Logger) {
+  const { CHANNEL_GATEWAY_NOTIFY_URL: url, REGISTRY_MTLS_URL: registry, WEB_APP_URL: web } = config;
+  const missing = missingDeliveryKeys(config);
+  if (url === undefined || registry === undefined || web === undefined || missing.length > 0) {
+    logger.warn(
+      { event: 'delivery.disabled', missing },
+      'delivery disabled: required config unset',
+    );
+    return { pool };
+  }
+  const tls = tlsMaterial(config);
+  return {
+    pool,
+    webAppUrl: web,
+    notify: createNotifyClient({ url, tls }),
+    signalDigest: digestSignaler(temporal),
+    channelLinks: createGrpcClient(ChannelLinks, { baseUrl: registry, tls }),
+  } satisfies DeliveryDeps;
+}
+
+function grpcClients(config: RuntimeConfig) {
+  return {
+    agents: createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL }),
+    memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
+    tools: toolCatalogClient(config),
+  };
+}
+
+interface Parts {
+  subscriber: { stop(): Promise<void> };
+  worker: Worker;
+  running: Promise<void>;
+  clientConn: Connection;
+  connection: NativeConnection;
+  pool: pg.Pool;
+}
+
+function handleOf(parts: Parts): RuntimeHandle {
+  const { subscriber, worker, running, clientConn, connection, pool } = parts;
   return {
     async close() {
       await subscriber.stop();
@@ -128,4 +178,26 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
       await pool.end();
     },
   };
+}
+
+/**
+ * Start the Temporal worker and the message subscriber.
+ * @param config - configuration with all runtime keys set.
+ * @param logger - service logger.
+ * @returns a handle that stops subscriber, worker, and pool.
+ */
+export async function startRuntime(config: RuntimeConfig, logger: Logger): Promise<RuntimeHandle> {
+  const pool = createPool(config.DATABASE_URL);
+  const { agents, memory, tools } = grpcClients(config);
+  const { clientConn, temporal } = await connectClient(config);
+  const activities = {
+    ...createRuntimeActivities({ pool, memory, agents, tools }),
+    ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
+  };
+  const { connection, worker } = await startWorker(config, activities);
+  const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
+  const subscriber = createSubscriber({ pool, listenClientFactory, agents, temporal, logger });
+  const running = worker.run();
+  await subscriber.start();
+  return handleOf({ subscriber, worker, running, clientConn, connection, pool });
 }

@@ -14,6 +14,11 @@ import type {
 } from '@magnet/runtime-contracts';
 import { installApprovalHandler } from './approval-wait.js';
 import type { ApprovalWaiter } from './approval-wait.js';
+import type { ChannelTaskInput } from '../delivery-types.js';
+import { deliverApprovals, deliverBlocker, deliverReply } from './task-delivery.js';
+
+export type { ChannelTaskInput } from '../delivery-types.js';
+export { notificationDigestWorkflow } from './notification-digest.js';
 
 const RUNTIME_MAX_ATTEMPTS = 5;
 const WORKER_MAX_ATTEMPTS = 3;
@@ -43,7 +48,7 @@ async function awaitApprovals(
 
 /** Run the step, suspending on approvals until it replies; returns the reply event id. */
 async function stepUntilReply(
-  input: TaskWorkflowInput,
+  input: ChannelTaskInput,
   base: RunAgentStepInput,
   approvals: ApprovalWaiter,
 ): Promise<string> {
@@ -55,6 +60,7 @@ async function stepUntilReply(
     if (waits >= MAX_APPROVAL_WAITS) {
       throw ApplicationFailure.nonRetryable('too_many_approval_waits');
     }
+    await deliverApprovals(input, result.approvalIds);
     await awaitApprovals(input, result.approvalIds, approvals);
     resume = result.state;
   }
@@ -75,7 +81,7 @@ function toStepInput(
 }
 
 async function runStep(
-  input: TaskWorkflowInput,
+  input: ChannelTaskInput,
   approvals: ApprovalWaiter,
 ): Promise<{ replyEventId: string }> {
   const { taskId, userId, ownerAgentId, threadId } = input;
@@ -90,6 +96,7 @@ async function runStep(
     type: EVENT_TYPES.taskCompleted,
     payload: { taskId, threadId, replyEventId },
   });
+  await deliverReply(input, replyEventId);
   return { replyEventId };
 }
 
@@ -109,12 +116,13 @@ async function recordFailure(input: TaskWorkflowInput, error: string): Promise<v
  * @param input - task workflow input.
  * @returns the id of the agent.reply event.
  */
-export async function taskWorkflow(input: TaskWorkflowInput): Promise<{ replyEventId: string }> {
+export async function taskWorkflow(input: ChannelTaskInput): Promise<{ replyEventId: string }> {
   const approvals = installApprovalHandler();
   try {
     return await runStep(input, approvals);
   } catch (error) {
     await recordFailure(input, error instanceof Error ? error.message : String(error));
+    await deliverBlocker(input);
     throw error;
   }
 }

@@ -38,11 +38,32 @@ export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
 
 const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const MAX_TEXT_LENGTH = 8000;
+const MAX_CONVERSATION_REF_LENGTH = 2048;
+const MAX_EXTERNAL_USER_ID_LENGTH = 256;
+/** Max items in one channel-gateway notify call. */
+export const MAX_NOTIFY_ITEMS = 50;
 
 const ulid = z.string().regex(ULID_PATTERN);
 
+/** Zod schema of a channel kind. */
+export const channelKindSchema = z.enum(['slack', 'teams', 'email', 'sms']);
+
+/** Channel kind: slack, teams, email or sms. */
+export type ChannelKind = z.infer<typeof channelKindSchema>;
+
+/** Zod schema of where a message came from / where a notification goes. */
+export const channelOriginSchema = z.object({
+  kind: channelKindSchema,
+  conversationRef: z.string().max(MAX_CONVERSATION_REF_LENGTH),
+  externalUserId: z.string().max(MAX_EXTERNAL_USER_ID_LENGTH),
+});
+
+/** Channel origin of a message. */
+export type ChannelOrigin = z.infer<typeof channelOriginSchema>;
+
 /** Zod schema of the message.received payload. */
 export const messageReceivedSchema = z.object({
+  channel: channelOriginSchema.optional(),
   threadId: ulid,
   text: z.string().trim().min(1).max(MAX_TEXT_LENGTH),
   targetAgentId: ulid.optional(),
@@ -51,6 +72,47 @@ export const messageReceivedSchema = z.object({
 
 /** Payload of message.received. */
 export type MessageReceivedPayload = z.infer<typeof messageReceivedSchema>;
+
+/** Zod schema of a channel-gateway inbound message request. */
+export const channelMessageRequestSchema = z.object({
+  userId: ulid,
+  threadId: ulid,
+  text: z.string().trim().min(1).max(MAX_TEXT_LENGTH),
+  channel: channelOriginSchema,
+});
+
+/** Channel-gateway inbound message request. */
+export type ChannelMessageRequest = z.infer<typeof channelMessageRequestSchema>;
+
+const notifyItemSchema = z.object({
+  kind: z.enum(['reply', 'result', 'blocker', 'approval']),
+  text: z.string().max(MAX_TEXT_LENGTH),
+  approval: z
+    .object({
+      approvalId: z.string(),
+      riskClass: z.string(),
+      summary: z.string(),
+      expiresAt: z.string(),
+      code: z.string().optional(),
+      webLink: z.string().optional(),
+    })
+    .optional(),
+});
+
+/** Zod schema of a channel-gateway notify request. */
+export const notifyRequestSchema = z.object({
+  userId: ulid,
+  agentId: ulid,
+  taskId: ulid.optional(),
+  destination: channelOriginSchema,
+  items: z.array(notifyItemSchema).min(1).max(MAX_NOTIFY_ITEMS),
+});
+
+/** Channel-gateway notify request. */
+export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
+
+/** One item of a notify request. */
+export type NotifyItem = z.infer<typeof notifyItemSchema>;
 
 /** Zod schema of the approvalResolved signal payload (JSON, json/plain). */
 export const approvalResolvedSignalSchema = z.object({

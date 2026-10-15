@@ -1,4 +1,4 @@
-import { UserManager, type User } from 'oidc-client-ts';
+import { UserManager, WebStorageStateStore, type User } from 'oidc-client-ts';
 
 /** Path the identity provider redirects back to. */
 export const CALLBACK_PATH = '/callback';
@@ -14,6 +14,10 @@ export interface StepUpState {
   threadId: string;
   /** Agent the approval belongs to; absent in state saved by older versions. */
   agentId?: string;
+  /** Set when the redirect started in settings; the app reopens settings on return. */
+  returnTo?: 'settings';
+  /** Link code being confirmed when the redirect started, so it can be re-entered. */
+  linkCode?: string;
 }
 
 /** Settings for the OIDC client. */
@@ -67,6 +71,8 @@ function createManager(config: AuthConfig): UserManager {
     response_type: 'code',
     scope: SCOPE,
     automaticSilentRenew: true,
+    // Return state (may carry a link code) lives in sessionStorage only; oidc removes it after use.
+    stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
   });
 }
 

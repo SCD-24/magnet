@@ -85,6 +85,21 @@ describe('subscriber routing', () => {
     expect(t.sql.some((s) => s.includes('runtime.subscription_cursor (name'))).toBe(true);
   });
 
+  it('carries the channel origin into the workflow input', async () => {
+    const channel = { kind: 'slack', conversationRef: 'C1', externalUserId: 'U1' };
+    const t = setup({ threadId: THREAD, text: 'hi', channel });
+    await t.sub.drain();
+    const opts = t.start.mock.calls[0]?.[1] as { args: [{ channel?: unknown }] };
+    expect(opts.args[0].channel).toEqual(channel);
+  });
+
+  it('omits the channel key for web events', async () => {
+    const t = setup({ threadId: THREAD, text: 'hi' });
+    await t.sub.drain();
+    const opts = t.start.mock.calls[0]?.[1] as { args: [object] };
+    expect('channel' in opts.args[0]).toBe(false);
+  });
+
   it('skips invalid payloads without starting workflows', async () => {
     const t = setup({ nope: true });
     await t.sub.drain();

@@ -15,6 +15,7 @@ jsonwebtoken.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 prost-types.workspace = true
+rand = "0.8"
 serde_jcs.workspace = true
 serde_json.workspace = true
 service-kit.workspace = true

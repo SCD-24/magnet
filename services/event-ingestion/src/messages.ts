@@ -11,6 +11,7 @@ import {
 } from '@magnet/service-kit';
 import type { BearerVerifier, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
+import type { ZodType } from 'zod';
 import { ulid } from 'ulid';
 
 /** Maximum accepted request body size in bytes. */
@@ -26,11 +27,13 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const BEARER_PATTERN = /^Bearer\s+\S+/i;
 const MENTION_PATTERN = /@([a-z0-9-]+)/g;
-const bodySchema = messageReceivedSchema.omit({ mentions: true });
+// channel is set only by the mTLS channel route, never by a web caller.
+const bodySchema = messageReceivedSchema.omit({ mentions: true, channel: true });
 
 const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-  VALUES ($1, NULL, NULL, $2, $3::jsonb, now(), $4, 'web-app', 'user')`;
+  VALUES ($1, NULL, NULL, $2, $3::jsonb, now(), $4, $5, 'user')`;
+const WEB_SOURCE = 'web-app';
 
 /** Dependencies of the messages handler. */
 export interface MessagesDeps {
@@ -65,10 +68,9 @@ async function resolveUserId(deps: MessagesDeps, req: IncomingMessage): Promise<
   }
 }
 
-async function parseBody(req: IncomingMessage, res: ServerResponse) {
-  let raw: unknown;
+async function readRaw(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   try {
-    raw = await readJsonBody(req, MAX_BODY_BYTES);
+    return (await readJsonBody(req, MAX_BODY_BYTES)) ?? null;
   } catch (err) {
     if (err instanceof BodyTooLargeError) {
       sendJson(res, HTTP_PAYLOAD_TOO_LARGE, { error: 'payload_too_large' });
@@ -79,7 +81,23 @@ async function parseBody(req: IncomingMessage, res: ServerResponse) {
     }
     return undefined;
   }
-  const parsed = bodySchema.safeParse(raw);
+}
+
+/**
+ * Read, cap and validate a JSON body, answering 400/413 on failure.
+ * @param req - the request.
+ * @param res - the response.
+ * @param schema - zod schema the body must satisfy.
+ * @returns the parsed data, or undefined when a response was already sent.
+ */
+export async function parseBody<T>(
+  req: IncomingMessage,
+  res: ServerResponse,
+  schema: ZodType<T>,
+): Promise<T | undefined> {
+  const raw = await readRaw(req, res);
+  if (raw === undefined) return undefined;
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const fields = parsed.error.flatten().fieldErrors;
     sendJson(res, HTTP_BAD_REQUEST, { error: 'invalid_body', fields });
@@ -88,22 +106,41 @@ async function parseBody(req: IncomingMessage, res: ServerResponse) {
   return parsed.data;
 }
 
-async function insertEvent(
+/**
+ * Append a message.received event (trust user) under the user's RLS context.
+ * @param pool - connection pool.
+ * @param userId - owning user ULID.
+ * @param source - event source label.
+ * @param payload - event payload.
+ * @returns the new event id.
+ */
+export async function insertMessageEvent(
   pool: pg.Pool,
   userId: string,
-  body: NonNullable<Awaited<ReturnType<typeof parseBody>>>,
+  source: string,
+  payload: Record<string, unknown>,
 ): Promise<string> {
   const eventId = ulid();
-  const payload = { ...body, text: body.text.trim(), mentions: extractMentions(body.text.trim()) };
   await withUserContext(pool, userId, async (client) => {
     await client.query(INSERT_SQL, [
       eventId,
       EVENT_TYPES.messageReceived,
       JSON.stringify(payload),
       userId,
+      source,
     ]);
   });
   return eventId;
+}
+
+function insertEvent(
+  pool: pg.Pool,
+  userId: string,
+  body: { text: string } & Record<string, unknown>,
+): Promise<string> {
+  const text = body.text.trim();
+  const payload = { ...body, text, mentions: extractMentions(text) };
+  return insertMessageEvent(pool, userId, WEB_SOURCE, payload);
 }
 
 async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: ServerResponse) {
@@ -137,7 +174,7 @@ export function createMessagesHandler(deps: MessagesDeps): RequestListener {
     }
     const userId = await authenticate(deps, req, res);
     if (userId === undefined) return;
-    const body = await parseBody(req, res);
+    const body = await parseBody(req, res, bodySchema);
     if (body === undefined) return;
     const eventId = await insertEvent(deps.pool, userId, body);
     deps.logger.info(

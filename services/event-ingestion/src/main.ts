@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import type { RequestListener } from 'node:http';
-import type { Logger } from '@magnet/service-kit';
+import type { HttpServer, Logger } from '@magnet/service-kit';
 import { createPool } from '@magnet/db';
 import { UserDirectory } from '@magnet/guard-proto';
 import {
@@ -13,6 +14,7 @@ import {
 } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { createChannelMessagesHandler } from './channel-messages.js';
 import { createMessagesHandler } from './messages.js';
 
 const SERVICE_NAME = 'event-ingestion';
@@ -52,6 +54,40 @@ function buildHandler(config: FullConfig, logger: Logger, pool: ReturnType<typeo
   });
 }
 
+async function startChannel(
+  config: Config,
+  logger: Logger,
+  pool: ReturnType<typeof createPool>,
+): Promise<HttpServer | undefined> {
+  const { CHANNEL_TLS_CERT: cert, CHANNEL_TLS_KEY: key, CHANNEL_TLS_CA: ca } = config;
+  if (cert === undefined || key === undefined || ca === undefined) {
+    logger.warn('channel TLS not configured; POST /v1/channel-messages disabled');
+    return undefined;
+  }
+  return startHttpServer({
+    service: SERVICE_NAME,
+    port: config.CHANNEL_PORT,
+    logger,
+    handler: createChannelMessagesHandler({ pool, logger }),
+    tls: { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) },
+  });
+}
+
+function runningOf(
+  http: { port: number; close(): Promise<void> },
+  channelHttp: { close(): Promise<void> } | undefined,
+  pool: { end(): Promise<void> },
+): Running {
+  return {
+    port: http.port,
+    close: async () => {
+      await channelHttp?.close();
+      await http.close();
+      await pool.end();
+    },
+  };
+}
+
 async function startFull(config: FullConfig, logger: Logger): Promise<Running> {
   const pool = createPool(config.DATABASE_URL);
   const handler = buildHandler(config, logger, pool);
@@ -64,13 +100,12 @@ async function startFull(config: FullConfig, logger: Logger): Promise<Running> {
     await pool.end();
     throw err;
   });
-  return {
-    port: http.port,
-    close: async () => {
-      await http.close();
-      await pool.end();
-    },
-  };
+  const channelHttp = await startChannel(config, logger, pool).catch(async (err: unknown) => {
+    await http.close();
+    await pool.end();
+    throw err;
+  });
+  return runningOf(http, channelHttp, pool);
 }
 
 /**

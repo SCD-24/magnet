@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package registry.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ChannelLinks is hosted by the agent registry; channel-gateway and platform-api call it.
+// Channel kinds are strings: slack | teams | email | sms.
+// ListChannelIdentities takes page_size (max 100, default 50) and page_token, and returns
+// next_page_token (empty on the last page).
+service ChannelLinks {
+  // ResolveChannelSender maps an external sender to a linked user and a thread.
+  rpc ResolveChannelSender(ResolveChannelSenderRequest) returns (ResolveChannelSenderResponse);
+  rpc CreateLinkCode(CreateLinkCodeRequest) returns (CreateLinkCodeResponse);
+  rpc PreviewLinkCode(PreviewLinkCodeRequest) returns (PreviewLinkCodeResponse);
+  rpc ConfirmLinkCode(ConfirmLinkCodeRequest) returns (ConfirmLinkCodeResponse);
+  rpc ListChannelIdentities(ListChannelIdentitiesRequest) returns (ListChannelIdentitiesResponse);
+  rpc UnlinkChannelIdentity(UnlinkChannelIdentityRequest) returns (UnlinkChannelIdentityResponse);
+  rpc SetDefaultNotificationIdentity(SetDefaultNotificationIdentityRequest) returns (SetDefaultNotificationIdentityResponse);
+  rpc CheckDestination(CheckDestinationRequest) returns (CheckDestinationResponse);
+  rpc GetNotificationRoute(GetNotificationRouteRequest) returns (GetNotificationRouteResponse);
+  rpc GetAgentNotificationPrefs(GetAgentNotificationPrefsRequest) returns (GetAgentNotificationPrefsResponse);
+  rpc SetAgentNotificationPrefs(SetAgentNotificationPrefsRequest) returns (SetAgentNotificationPrefsResponse);
+}
+
+// ChannelIdentity is an external account linked to a user.
+message ChannelIdentity {
+  string id = 1;
+  // slack | teams | email | sms.
+  string kind = 2;
+  string external_user_id = 3;
+  string display = 4;
+  string address = 5;
+  bool is_default_notify = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message ResolveChannelSenderRequest {
+  string kind = 1;
+  string external_user_id = 2;
+  string conversation_key = 3;
+}
+
+message ResolveChannelSenderResponse {
+  bool linked = 1;
+  string user_id = 2;
+  string identity_id = 3;
+  // ULID, got-or-created per (kind, conversation_key, user).
+  string thread_id = 4;
+}
+
+message CreateLinkCodeRequest {
+  string kind = 1;
+  string external_user_id = 2;
+  string display = 3;
+  string address = 4;
+}
+
+message CreateLinkCodeResponse {
+  string code = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message PreviewLinkCodeRequest {
+  string code = 1;
+}
+
+message PreviewLinkCodeResponse {
+  string kind = 1;
+  string display = 2;
+  string address = 3;
+}
+
+message ConfirmLinkCodeRequest {
+  string user_id = 1;
+  string code = 2;
+}
+
+message ConfirmLinkCodeResponse {
+  ChannelIdentity identity = 1;
+}
+
+message ListChannelIdentitiesRequest {
+  string user_id = 1;
+  // Max 100, default 50.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListChannelIdentitiesResponse {
+  repeated ChannelIdentity identities = 1;
+  string next_page_token = 2;
+}
+
+message UnlinkChannelIdentityRequest {
+  string user_id = 1;
+  string identity_id = 2;
+}
+
+// UnlinkChannelIdentityResponse is an empty acknowledgement.
+message UnlinkChannelIdentityResponse {}
+
+message SetDefaultNotificationIdentityRequest {
+  string user_id = 1;
+  string identity_id = 2;
+}
+
+// SetDefaultNotificationIdentityResponse is an empty acknowledgement.
+message SetDefaultNotificationIdentityResponse {}
+
+message CheckDestinationRequest {
+  string user_id = 1;
+  string kind = 2;
+  string external_user_id = 3;
+}
+
+message CheckDestinationResponse {
+  bool allowed = 1;
+}
+
+message GetNotificationRouteRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+message GetNotificationRouteResponse {
+  // Absent when the user has no default notification identity.
+  optional ChannelIdentity destination = 1;
+  // Minutes since local midnight, 0..1439.
+  optional int32 quiet_start_min = 2;
+  optional int32 quiet_end_min = 3;
+  string timezone = 4;
+  int32 batch_window_secs = 5;
+}
+
+// AgentNotificationPrefs are per-agent notification settings.
+message AgentNotificationPrefs {
+  optional int32 quiet_start_min = 1;
+  optional int32 quiet_end_min = 2;
+  string timezone = 3;
+  int32 batch_window_secs = 4;
+}
+
+message GetAgentNotificationPrefsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+message GetAgentNotificationPrefsResponse {
+  AgentNotificationPrefs prefs = 1;
+}
+
+message SetAgentNotificationPrefsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  AgentNotificationPrefs prefs = 3;
+}
+
+message SetAgentNotificationPrefsResponse {
+  AgentNotificationPrefs prefs = 1;
+}

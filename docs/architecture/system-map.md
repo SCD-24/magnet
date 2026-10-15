@@ -36,10 +36,10 @@ graph TD
     user-mcp-servers["User MCP Servers <br/> <small>(CUSTOM)</small>"]
     web-app["Web App <br/> <small>(FRONTEND)</small>"]
     workload-identity["Workload Identity <br/> <small>(BACKEND)</small>"]
-    agent-orchestrator -->|gRPC (load pinned definition)| agent-registry
+    agent-orchestrator -->|gRPC (load pinned definition; notification routes & prefs)| agent-registry
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|Presign (task-scoped URLs handed to the in-VM daemon)| artifact-store
-    agent-orchestrator -->|HTTPS (replies, notifications, approval prompts)| channel-gateway
+    agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
     agent-orchestrator -->|Subscribe / append| event-log
     agent-orchestrator -->|gRPC (context build)| memory-engine
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
@@ -53,10 +53,10 @@ graph TD
     agent-worker -->|SQL (checkpoints)| operational-store
     agent-worker -->|gRPC / protobuf (action request; TS→Rust trust boundary)| policy-engine
     agent-worker -->|Temporal activities| temporal
-    channel-gateway -->|HTTPS (handle resolution)| agent-registry
-    channel-gateway -->|HTTPS| event-ingestion
+    channel-gateway -->|gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)| agent-registry
+    channel-gateway -->|HTTPS mTLS (verified channel messages)| event-ingestion
     channel-gateway -->|Linked channel identity lookup (is sender a verified user?)| identity-provider
-    channel-gateway -->|gRPC (approval decisions; SMS/email limited to low-risk)| policy-engine
+    channel-gateway -->|gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)| policy-engine
     code-tool-sandbox -->|HTTPS (proxied)| egress-proxy
     computer-runtime -->|HTTPS (only egress)| egress-proxy
     connected-apps -->|HTTPS webhooks| event-ingestion
@@ -87,7 +87,7 @@ graph TD
     oauth-broker -->|OAuth 2.0 (HTTPS)| connected-apps
     oauth-broker -->|Token read / write| secrets-vault
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
-    platform-api -->|gRPC (agent CRUD, definitions, deploys)| agent-registry
+    platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)| agent-registry
     platform-api -->|WebRTC / noVNC (take-over view, user-authorized)| computer-runtime
     platform-api -->|SQL read / LISTEN (live stream, user-scoped)| event-log
     platform-api -->|JWKS token validation| identity-provider
@@ -155,10 +155,10 @@ graph TD
 
 ## Interactions
 
-- [agent-orchestrator → agent-registry](interactions/agent-orchestrator--agent-registry.md) via `gRPC (load pinned definition)`
+- [agent-orchestrator → agent-registry](interactions/agent-orchestrator--agent-registry.md) via `gRPC (load pinned definition; notification routes & prefs)`
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
 - [agent-orchestrator → artifact-store](interactions/agent-orchestrator--artifact-store.md) via `Presign (task-scoped URLs handed to the in-VM daemon)`
-- [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS (replies, notifications, approval prompts)`
+- [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
 - [agent-orchestrator → event-log](interactions/agent-orchestrator--event-log.md) via `Subscribe / append`
 - [agent-orchestrator → memory-engine](interactions/agent-orchestrator--memory-engine.md) via `gRPC (context build)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`
@@ -172,10 +172,10 @@ graph TD
 - [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints)`
 - [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request; TS→Rust trust boundary)`
 - [agent-worker → temporal](interactions/agent-worker--temporal.md) via `Temporal activities`
-- [channel-gateway → agent-registry](interactions/channel-gateway--agent-registry.md) via `HTTPS (handle resolution)`
-- [channel-gateway → event-ingestion](interactions/channel-gateway--event-ingestion.md) via `HTTPS`
+- [channel-gateway → agent-registry](interactions/channel-gateway--agent-registry.md) via `gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)`
+- [channel-gateway → event-ingestion](interactions/channel-gateway--event-ingestion.md) via `HTTPS mTLS (verified channel messages)`
 - [channel-gateway → identity-provider](interactions/channel-gateway--identity-provider.md) via `Linked channel identity lookup (is sender a verified user?)`
-- [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC (approval decisions; SMS/email limited to low-risk)`
+- [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
 - [code-tool-sandbox → egress-proxy](interactions/code-tool-sandbox--egress-proxy.md) via `HTTPS (proxied)`
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `HTTPS (only egress)`
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
@@ -206,7 +206,7 @@ graph TD
 - [oauth-broker → connected-apps](interactions/oauth-broker--connected-apps.md) via `OAuth 2.0 (HTTPS)`
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `Token read / write`
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
-- [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys)`
+- [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)`
 - [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `WebRTC / noVNC (take-over view, user-authorized)`
 - [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped)`
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`

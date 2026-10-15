@@ -78,10 +78,18 @@ export function firstSpiffeUri(san: string | undefined): string | undefined {
     .find((u) => u?.startsWith(SPIFFE_PREFIX));
 }
 
+/**
+ * SPIFFE ID of the verified TLS peer on a socket, if any.
+ * @param socket - the connection socket (a TLSSocket when TLS is in use).
+ * @returns the SPIFFE URI or undefined.
+ */
+export function socketSpiffeId(socket: unknown): string | undefined {
+  const cert = (socket as TLSSocket).getPeerCertificate?.();
+  return firstSpiffeUri(cert?.subjectaltname);
+}
+
 function peerContext(req: { socket: unknown }): ContextValues {
-  const cert = (req.socket as TLSSocket).getPeerCertificate?.();
-  const id = firstSpiffeUri(cert?.subjectaltname);
-  return createContextValues().set(peerSpiffeId, id);
+  return createContextValues().set(peerSpiffeId, socketSpiffeId(req.socket));
 }
 
 /**

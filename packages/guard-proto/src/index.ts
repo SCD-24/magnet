@@ -12,6 +12,7 @@ export * from './gen/registry/v1/agent_admin_pb.js';
 export * from './gen/registry/v1/tool_admin_pb.js';
 export * from './gen/registry/v1/mcp_introspection_pb.js';
 export * from './gen/registry/v1/tool_catalog_pb.js';
+export * from './gen/registry/v1/channel_links_pb.js';
 // platform.v1 (Agents) and registry.v1 (AgentAdmin) both define these messages; the
 // star exports would be ambiguous, so the bare names resolve to registry.v1. platform.v1
 // callers use only the Agents service descriptor, whose methods carry their own schemas.

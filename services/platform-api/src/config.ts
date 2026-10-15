@@ -3,8 +3,8 @@ import { z } from 'zod';
 /** Default HTTP port for platform-api. */
 export const DEFAULT_PORT = 4000;
 
-/** Environment keys for the Guard connection (URL plus mTLS material). */
-const GUARD_KEYS = ['GUARD_URL', 'GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA'] as const;
+/** Environment keys for the workload mTLS material. */
+const TLS_KEYS = ['GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA'] as const;
 
 /**
  * Environment schema for platform-api. DATABASE_URL (dev login role `magnet_platform_api`),
@@ -20,6 +20,7 @@ export const configSchema = z
     OIDC_AUDIENCE: z.string().optional(),
     REGISTRY_URL: z.string().optional(),
     WEB_ORIGIN: z.string().optional(),
+    REGISTRY_MTLS_URL: z.string().min(1).optional(),
     GUARD_URL: z.string().min(1).optional(),
     GUARD_TLS_CERT: z.string().min(1).optional(),
     GUARD_TLS_KEY: z.string().min(1).optional(),
@@ -27,12 +28,14 @@ export const configSchema = z
   })
   .refine(
     (env) => {
-      const set = GUARD_KEYS.filter((key) => env[key] !== undefined).length;
-      return set === 0 || set === GUARD_KEYS.length;
+      const set = TLS_KEYS.filter((key) => env[key] !== undefined).length;
+      if (set !== 0 && set !== TLS_KEYS.length) return false;
+      if (env.REGISTRY_MTLS_URL !== undefined && set !== TLS_KEYS.length) return false;
+      return set === TLS_KEYS.length || env.GUARD_URL === undefined;
     },
     {
       message:
-        'GUARD_URL, GUARD_TLS_CERT, GUARD_TLS_KEY and GUARD_TLS_CA must be set together or not at all',
+        'GUARD_TLS_CERT, GUARD_TLS_KEY and GUARD_TLS_CA must be set together, and are required when GUARD_URL is set',
     },
   );
 

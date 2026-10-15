@@ -26,6 +26,17 @@ pub struct NewApproval<'a> {
     pub action: &'a Value,
     /// Seconds until the approval expires.
     pub ttl_secs: i64,
+    /// Short code used to decide from a channel.
+    pub channel_code: &'a str,
+}
+
+/// An approval's channel code, for matching.
+#[derive(Debug, Clone)]
+pub struct ChannelCodeRow {
+    /// Approval id.
+    pub id: String,
+    /// Stored channel code.
+    pub code: String,
 }
 
 /// The current state of an approval.
@@ -121,6 +132,28 @@ impl Store {
         .transpose()
     }
 
+    /// The user's pending, unexpired approvals that carry a channel code (large safety bound).
+    pub async fn channel_codes(&self, user_id: &str) -> Result<Vec<ChannelCodeRow>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let rows = sqlx::query(
+            "SELECT id::text AS id, channel_code FROM policy.approval \
+             WHERE user_id = $1::text AND COALESCE(status, 'pending') = 'pending' \
+             AND expires_at > now() AND channel_code IS NOT NULL ORDER BY id DESC",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        rows.iter()
+            .map(|r| {
+                Ok(ChannelCodeRow {
+                    id: r.try_get("id")?,
+                    code: r.try_get("channel_code")?,
+                })
+            })
+            .collect()
+    }
+
     /// The approval linked to `request_id`, if any.
     pub async fn approval_for_request(
         &self,
@@ -149,13 +182,29 @@ impl Store {
     }
 }
 
+/// Channel codes of the user's pending, unexpired approvals, inside `tx`.
+pub async fn pending_channel_codes_in(
+    tx: &mut Tx,
+    user_id: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT channel_code FROM policy.approval WHERE user_id = $1::text \
+         AND COALESCE(status, 'pending') = 'pending' AND expires_at > now() \
+         AND channel_code IS NOT NULL LIMIT 10000",
+    )
+    .bind(user_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    rows.iter().map(|r| r.try_get("channel_code")).collect()
+}
+
 /// Creates a pending approval.
 pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO policy.approval (id, task_id, agent_id, action, status, expires_at, \
-         user_id, action_hash, risk_class, request_id) VALUES ($1::text, $2::text, $3::text, \
-         $4, 'pending', now() + make_interval(secs => $5::bigint), $6::text, $7, $8, \
-         $9::text)",
+         user_id, action_hash, risk_class, request_id, channel_code) VALUES ($1::text, $2::text, \
+         $3::text, $4, 'pending', now() + make_interval(secs => $5::bigint), $6::text, $7, $8, \
+         $9::text, $10)",
     )
     .bind(a.id)
     .bind(a.task_id)
@@ -166,6 +215,7 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     .bind(a.action_hash)
     .bind(a.risk_class)
     .bind(a.request_id)
+    .bind(a.channel_code)
     .execute(&mut **tx)
     .await?;
     Ok(())

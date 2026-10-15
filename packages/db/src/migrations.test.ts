@@ -26,7 +26,9 @@ const files = readdirSync(migrationsDir)
 const all = files.map((f) => readFileSync(resolve(migrationsDir, f), 'utf8')).join('\n');
 const tables = [...all.matchAll(/CREATE TABLE IF NOT EXISTS ([\w."]+)/g)].map((m) => m[1] ?? '');
 /** Tables that hold no tenant data and intentionally have no RLS. */
-const NO_RLS_TABLES = ['runtime.subscription_cursor'];
+// channel_link_code rows exist before any user is known (unlinked sender); only
+// registry_service can reach it, and codes are stored hashed (0017).
+const NO_RLS_TABLES = ['runtime.subscription_cursor', 'registry.channel_link_code'];
 const tenantTables = tables.filter((t) => !NO_RLS_TABLES.includes(t));
 const esc = (t: string): string => t.replace('.', '\\.');
 

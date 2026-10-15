@@ -12,7 +12,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@connectrpc/connect": "^2.0.0",
+    "@magnet/guard-proto": "workspace:*",
+    "@magnet/runtime-contracts": "workspace:*",
     "@magnet/service-kit": "workspace:*",
+    "jose": "^6.2.12",
+    "nodemailer": "^6.9.16",
     "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^6.4.17"
   }
 }

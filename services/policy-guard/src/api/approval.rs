@@ -24,9 +24,9 @@ const EVENT_DECIDED: &str = "approval.decided";
 const STEP_UP_RISKS: [&str; 2] = ["write_irreversible", "spend"];
 
 /// The authenticated user behind a request.
-struct Actor {
-    user_id: String,
-    step_up: bool,
+pub(super) struct Actor {
+    pub(super) user_id: String,
+    pub(super) step_up: bool,
 }
 
 enum State {
@@ -121,7 +121,7 @@ fn needs_decision(ap: &ApprovalDetail, approve: bool) -> Result<bool, Status> {
 }
 
 /// Best-effort: flips a pending approval past its deadline to `expired`.
-async fn sweep(d: &Deps, actor: &Actor, ap: &ApprovalDetail) {
+pub(super) async fn sweep(d: &Deps, actor: &Actor, ap: &ApprovalDetail) {
     if ap.status != "pending" {
         return;
     }
@@ -137,12 +137,16 @@ async fn append_decided(
     actor: &Actor,
     ap: &ApprovalDetail,
     approve: bool,
+    via: Option<&str>,
 ) -> Result<(), sqlx::Error> {
-    let payload = json!({
+    let mut payload = json!({
         "approval_id": ap.id, "approved": approve, "decided_by": actor.user_id,
         "request_id": ap.request_id, "action_hash": hex::encode(&ap.action_hash),
         "risk_class": ap.risk_class,
     });
+    if let Some(v) = via {
+        payload["via"] = json!(v);
+    }
     let ids = (&*new_ulid(), &*actor.user_id, &*ap.agent_id, &*ap.task_id);
     store::insert_event(tx, ids, EVENT_DECIDED, &payload).await
 }
@@ -161,7 +165,32 @@ async fn reconcile(
     Ok(())
 }
 
-async fn record(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) -> Result<(), Status> {
+pub(super) async fn record(
+    d: &Deps,
+    actor: &Actor,
+    ap: &ApprovalDetail,
+    decision: (bool, Option<&str>),
+) -> Result<(), Status> {
+    record_with(d, actor, ap, decision, false).await
+}
+
+/// Like `record`, but losing the settle race is `approval_not_pending` (no reconciliation).
+pub(super) async fn record_strict(
+    d: &Deps,
+    actor: &Actor,
+    ap: &ApprovalDetail,
+    decision: (bool, Option<&str>),
+) -> Result<(), Status> {
+    record_with(d, actor, ap, decision, true).await
+}
+
+async fn record_with(
+    d: &Deps,
+    actor: &Actor,
+    ap: &ApprovalDetail,
+    (approve, via): (bool, Option<&str>),
+    strict: bool,
+) -> Result<(), Status> {
     let mut tx = d
         .store
         .begin(&actor.user_id)
@@ -170,9 +199,12 @@ async fn record(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) -> 
     let won = store::decide_approval(&mut tx, &ap.id, approve, &actor.user_id).await;
     if !won.map_err(|e| store_err(&e))? {
         drop(tx);
+        if strict {
+            return Err(failed("approval_not_pending"));
+        }
         return reconcile(d, actor, ap, approve).await;
     }
-    append_decided(&mut tx, actor, ap, approve)
+    append_decided(&mut tx, actor, ap, approve, via)
         .await
         .map_err(|e| store_err(&e))?;
     tx.commit().await.map_err(|e| store_err(&e))
@@ -196,11 +228,11 @@ async fn settle(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) -> 
     if approve {
         require_step_up(actor, ap)?;
     }
-    record(d, actor, ap, approve).await
+    record(d, actor, ap, (approve, None)).await
 }
 
 /// The decision is already committed, so a failed signal is only logged.
-async fn signal(d: &Deps, ap: &ApprovalDetail, approve: bool) {
+pub(super) async fn signal(d: &Deps, ap: &ApprovalDetail, approve: bool) {
     let sent = d
         .signals
         .signal_approval(&ap.task_id, &ap.id, approve)

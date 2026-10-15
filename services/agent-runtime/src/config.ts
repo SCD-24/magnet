@@ -36,6 +36,12 @@ export const configSchema = z
     RUNTIME_TLS_CERT: z.string().min(1).optional(),
     RUNTIME_TLS_KEY: z.string().min(1).optional(),
     RUNTIME_TLS_CA: z.string().min(1).optional(),
+    /** Channel gateway POST /internal/notify URL; delivery is disabled when unset. */
+    CHANNEL_GATEWAY_NOTIFY_URL: z.string().min(1).optional(),
+    /** Registry URL for mTLS ChannelLinks calls (notification routes). */
+    REGISTRY_MTLS_URL: z.string().min(1).optional(),
+    /** Base URL of the web app, for approval deep links. */
+    WEB_APP_URL: z.string().min(1).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== 'production') return;
@@ -55,6 +61,23 @@ export const configSchema = z
         'TOOL_REGISTRY_URL, RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA must be set together or not at all',
     },
   );
+
+const DELIVERY_KEYS = [
+  'CHANNEL_GATEWAY_NOTIFY_URL',
+  'REGISTRY_MTLS_URL',
+  'WEB_APP_URL',
+  'RUNTIME_TLS_CERT',
+  'RUNTIME_TLS_KEY',
+  'RUNTIME_TLS_CA',
+] as const;
+
+/**
+ * Names (never values) of the keys that keep channel delivery disabled; empty when enabled.
+ * @param config - parsed configuration.
+ */
+export function missingDeliveryKeys(config: Config): string[] {
+  return DELIVERY_KEYS.filter((key) => config[key] === undefined);
+}
 
 /** Parsed agent-runtime configuration. */
 export type Config = z.output<typeof configSchema>;

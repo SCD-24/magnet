@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Default HTTP port for event-ingestion. */
 export const DEFAULT_PORT = 4010;
 
+/** Default mTLS port of the channel-messages listener. */
+export const DEFAULT_CHANNEL_PORT = 4011;
+
 const REQUIRED_IN_PRODUCTION = [
   'DATABASE_URL',
   'OIDC_ISSUER',
@@ -15,6 +18,10 @@ const REQUIRED_IN_PRODUCTION = [
 export const configSchema = z
   .object({
     PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
+    CHANNEL_PORT: z.coerce.number().int().min(0).default(DEFAULT_CHANNEL_PORT),
+    CHANNEL_TLS_CERT: z.string().min(1).optional(),
+    CHANNEL_TLS_KEY: z.string().min(1).optional(),
+    CHANNEL_TLS_CA: z.string().min(1).optional(),
     LOG_LEVEL: z.string().default('info'),
     DATABASE_URL: z.string().min(1).optional(),
     OIDC_ISSUER: z.string().min(1).optional(),

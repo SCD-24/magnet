@@ -13,6 +13,7 @@
 | `REGISTRY_URL`                                                 | agent-registry gRPC base URL (`UserDirectory`, `Agents`)                                                                                                                                                                    |
 | `WEB_ORIGIN`                                                   | the single CORS-allowed origin                                                                                                                                                                                              |
 | `GUARD_URL`, `GUARD_TLS_CERT`, `GUARD_TLS_KEY`, `GUARD_TLS_CA` | policy-guard gRPC base URL and mTLS files; set all four or none (required in production). The client cert's SAN must be `spiffe://magnet.local/platform-api` - the guard refuses any other workload for approval decisions. |
+| `REGISTRY_MTLS_URL`                                            | optional; registry mTLS gRPC URL for `ChannelLinks`, using the `GUARD_TLS_*` workload cert (requires the guard settings). Unset → channel routes answer 503 `channels_unavailable`.                                         |
 
 The last five are optional in dev/test (when any is unset only `/healthz` is served, with a warning) and required when `NODE_ENV=production`.
 
@@ -25,6 +26,13 @@ Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401 {"error"
 - `GET /v1/threads/:threadId/events?after&limit` → `{events, nextAfter}`; `threadId` and `after` must be ULIDs (else 400); limit default 50, max 200; `nextAfter` is the last id when the page is full, else null. Rows are RLS-scoped to the caller.
 - `GET /v1/approvals?status&threadId&after&limit` → `{approvals:[{id,taskId,agentId,threadId,action:{toolRef,destination,arguments},riskClass,actionHash,status,expiresAt,decidedAt}], nextAfter}`; status defaults to `pending`; RLS-scoped to the caller.
 - `POST /v1/approvals/:id/decision` body `{approve, actionHash, alwaysAllow?}` (max 4 KiB) → `{approved, ruleId, ruleError?}`. Forwarded to policy-guard `DecideApproval` (and `ConvertApprovalToRule` when `alwaysAllow`) with the caller's bearer token; the guard verifies it. Errors: 401, 403 `forbidden`, 403 `step_up_required`, 404, 400, 409 `approval_expired`/`already_decided`/`action_hash_mismatch`, 502 `guard_unavailable`.
+- Channel links (registry `ChannelLinks`; 503 `channels_unavailable` when not configured). Codes are 8 Crockford base32 chars (case, spaces and dashes ignored); ids are ULIDs.
+  - `GET /v1/channel-identities?pageToken&pageSize` → `{identities:[{id,kind,display,address,isDefaultNotify,createdAt}], nextPageToken}` (pageSize default 50, max 100)
+  - `POST /v1/channel-links/preview` `{code}` → `{kind,display,address}`
+  - `POST /v1/channel-links/confirm` `{code}` → `{identity}`; needs a token with `acr` `stepup`, else `401 {"error":"step_up_required"}`
+  - `DELETE /v1/channel-identities/:id`, `POST /v1/channel-identities/:id/default` → `{ok:true}`
+  - `GET|PUT /v1/agents/:id/notification-prefs` body/response `{quietStartMin|null, quietEndMin|null, timezone (IANA), batchWindowSecs (60..86400)}`; quiet bounds are integers 0..1439, both or neither; invalid → `400 {error:'invalid_prefs', fields}`
+  - Registry errors: NotFound → 404, `already_linked` → 409, `code_expired` → 409, InvalidArgument → 400, ResourceExhausted → 429, other → 502 `registry_unavailable`.
 
 ## WebSocket `/v1/stream`
 

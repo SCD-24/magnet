@@ -7,6 +7,9 @@ const signinRedirectCallback = jest.fn();
 const loadedHandlers: Array<(user: unknown) => void> = [];
 
 jest.mock('oidc-client-ts', () => ({
+  WebStorageStateStore: class {
+    constructor(public settings: unknown) {}
+  },
   UserManager: class {
     events = {
       addUserLoaded: jest.fn((cb: (user: unknown) => void) => loadedHandlers.push(cb)),
@@ -35,6 +38,12 @@ describe('createAuth', () => {
     });
     await auth.signIn();
     expect(signinRedirect).toHaveBeenCalled();
+  });
+
+  it('keeps return state in sessionStorage, never localStorage', () => {
+    createAuth({ issuer: 'i', clientId: 'c', origin: 'o' });
+    const seen = settingsSeen[settingsSeen.length - 1] as { stateStore: { settings: unknown } };
+    expect(seen.stateStore.settings).toEqual({ store: window.sessionStorage });
   });
 
   it('steps up with acr_values, max_age 0 and the return state', async () => {
