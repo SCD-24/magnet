@@ -233,6 +233,26 @@ describe('runAgentStep tool loop', () => {
   });
 });
 
+describe('runAgentStep events', () => {
+  it('records provider and cache tokens in the step.model.call payload', async () => {
+    const res = {
+      ...textRes('hi'),
+      provider: 'anthropic',
+      cacheReadTokens: 7,
+      cacheWriteTokens: 3,
+    };
+    const h = harness([res], []);
+    await h.acts.runAgentStep(base);
+    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      provider: 'anthropic',
+      cacheReadTokens: 7,
+      cacheWriteTokens: 3,
+    });
+  });
+});
+
 describe('runAgentStep failure after execution', () => {
   const failing = (responses: GenerateResult[]) => {
     let m = 0;

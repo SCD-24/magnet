@@ -24,7 +24,7 @@ const input = {
 
 interface StepControl {
   impl: (i: { resume?: unknown }) => Promise<unknown>;
-  inputs: { resume?: unknown }[];
+  inputs: { resume?: unknown; model?: unknown }[];
 }
 
 interface Handle {
@@ -58,6 +58,7 @@ function recordingActivities(
         modelClass: 'triage',
         tools: [],
         definitionVersion: '',
+        model: { provider: 'openai', id: 'gpt-x' },
       });
     },
     appendTaskEvent: (i) => {
@@ -81,7 +82,7 @@ async function startHarness(): Promise<Harness> {
   const replied = (): Promise<unknown> => Promise.resolve({ kind: 'replied', replyEventId: 'R' });
   const step: StepControl = { impl: replied, inputs: [] };
   const workerActs = {
-    runAgentStep: (i: { resume?: unknown }) => {
+    runAgentStep: (i: { resume?: unknown; model?: unknown }) => {
       calls.push('runAgentStep');
       step.inputs.push(i);
       return failStep ? Promise.reject(new Error('boom')) : step.impl(i);
@@ -219,6 +220,15 @@ describe.skipIf(!enabled)('taskWorkflow', () => {
         'event:task.completed',
       ]);
       expect(h.events.at(-1)?.payload).toMatchObject({ taskId: 'T', threadId: 'TH' });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'passes the pinned model to runAgentStep',
+    async () => {
+      await h.run(false);
+      expect(h.step.inputs[0]?.model).toEqual({ provider: 'openai', id: 'gpt-x' });
     },
     SERVER_TIMEOUT_MS,
   );

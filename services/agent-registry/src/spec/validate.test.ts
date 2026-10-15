@@ -6,7 +6,7 @@ import type { AgentSpec } from './validate.js';
 const base: AgentSpec = {
   name: 'a',
   instructions: 'do x',
-  model: { provider: 'p', id: 'm1' },
+  model: { provider: 'anthropic', id: 'm1' },
   tools: [{ tool_id: 't1', version: 1, actions: ['send'] }],
 };
 
@@ -35,6 +35,13 @@ describe('validateSpec', () => {
   it('rejects duplicate tool_id', () => {
     const tools = [base.tools[0], { tool_id: 't1', version: 2, actions: ['x'] }];
     expect(codeOf(() => validateSpec({ ...base, tools }))).toBe(Code.InvalidArgument);
+  });
+  it('accepts each supported provider and rejects an unknown one', () => {
+    for (const provider of ['anthropic', 'openai', 'openrouter']) {
+      expect(validateSpec({ ...base, model: { provider, id: 'm' } }).model.provider).toBe(provider);
+    }
+    const bad = { ...base, model: { provider: 'acme', id: 'm' } };
+    expect(codeOf(() => validateSpec(bad))).toBe(Code.InvalidArgument);
   });
   it('rejects a name over 80 chars', () => {
     expect(codeOf(() => validateSpec({ ...base, name: 'n'.repeat(81) }))).toBe(
@@ -66,6 +73,6 @@ describe('isRisky', () => {
     expect(isRisky(base, { ...base, tools: tool(1, ['send', 'delete']) })).toBe(true);
   });
   it('model change is risky', () => {
-    expect(isRisky(base, { ...base, model: { provider: 'p', id: 'm2' } })).toBe(true);
+    expect(isRisky(base, { ...base, model: { provider: 'anthropic', id: 'm2' } })).toBe(true);
   });
 });

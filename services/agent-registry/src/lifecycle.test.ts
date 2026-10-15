@@ -19,7 +19,7 @@ const unique = (): string =>
   '0' + Array.from({ length: TAIL_LEN }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join('');
 const handleName = (): string => `@t${unique().slice(-SUFFIX_LEN).toLowerCase()}`;
 const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
-const spec = { name: 'a', instructions: 'x', model: { provider: 'p', id: 'm1' }, tools: [] };
+const spec = { name: 'a', instructions: 'x', model: { provider: 'anthropic', id: 'm1' }, tools: [] };
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -93,7 +93,7 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
 
   it('computes risk against the active version, not the latest', async () => {
     const id = await mkAgent();
-    const m = (mid: string): object => ({ ...spec, model: { provider: 'p', id: mid } });
+    const m = (mid: string): object => ({ ...spec, model: { provider: 'anthropic', id: mid } });
     expect(await newVersion(id, m('m2'))).toMatchObject({ version: 2, risky: true });
     expect(await newVersion(id, m('m1'))).toMatchObject({ version: 3, risky: false });
   });
@@ -124,13 +124,13 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
     expect(await deploy(1)).toMatchObject({ kind: 'deploy', evalStatus: 'not_required' });
     const v2 = await newVersion(id, { ...spec, instructions: 'changed' });
     expect(await deploy(v2.version)).toMatchObject({ evalStatus: 'not_required' });
-    const v3 = await newVersion(id, { ...spec, model: { provider: 'p', id: 'm2' } });
+    const v3 = await newVersion(id, { ...spec, model: { provider: 'anthropic', id: 'm2' } });
     const blocked = await deploy(v3.version).catch((e: unknown) => e);
     expect(ConnectError.from(blocked)).toMatchObject({ rawMessage: 'eval_required' });
     expect(await deploy(v3.version, true)).toMatchObject({
       evalStatus: 'acknowledged_unevaluated',
     });
-    const v4 = await newVersion(id, { ...spec, model: { provider: 'p', id: 'm3' } });
+    const v4 = await newVersion(id, { ...spec, model: { provider: 'anthropic', id: 'm3' } });
     await run(user, (c) =>
       recordEvalResultTx(c, req(id, { version: v4.version, passed: false, reportRef: 'r' })),
     );

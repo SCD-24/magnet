@@ -185,6 +185,8 @@ interface RuntimeAgentRow {
   definition_version: number | null;
   instructions: string | null;
   model_class: string | null;
+  model_provider: string | null;
+  model_id: string | null;
   tools: ToolSpecRow[] | null;
 }
 
@@ -214,6 +216,7 @@ function toToolRefs(tools: ToolSpecRow[] | null): ToolRef[] {
 const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   a.active_definition_version AS definition_version,
   d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class,
+  d.spec->'model'->>'provider' AS model_provider, d.spec->'model'->>'id' AS model_id,
   CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools' ELSE '[]'::jsonb END AS tools
   FROM registry.agent a
   LEFT JOIN registry.agent_definition d
@@ -232,6 +235,8 @@ function toRuntimeAgent(row: RuntimeAgentRow): {
   definitionVersion: string;
   instructions: string;
   modelClass: string;
+  modelProvider: string;
+  modelId: string;
   tools: ToolRef[];
 } {
   return {
@@ -241,6 +246,8 @@ function toRuntimeAgent(row: RuntimeAgentRow): {
     definitionVersion: row.definition_version === null ? '' : String(row.definition_version),
     instructions: row.instructions ?? '',
     modelClass: row.model_class ?? '',
+    modelProvider: row.model_provider ?? '',
+    modelId: row.model_id ?? '',
     tools: toToolRefs(row.tools),
   };
 }

@@ -34,7 +34,10 @@ describe('buildGenerateRequest', () => {
       MessageRole.ASSISTANT,
       MessageRole.USER,
     ]);
-    expect(req.system).toBe('be nice\n\nKnown facts:\n- likes tea');
+    expect(req.system).toBe('be nice');
+    expect(req.context).toBe('Known facts:\n- likes tea');
+    expect(req.provider).toBe('');
+    expect(req.model).toBe('');
     expect(req.taskClass).toBe(TaskClass.COORDINATOR);
     expect(req.maxTokens).toBe(MAX_TOKENS);
   });
@@ -46,7 +49,14 @@ describe('buildGenerateRequest', () => {
       context: { turns: [], memoryItems: [] },
     });
     expect(req.system).toBe('be nice');
+    expect(req.context).toBe('');
     expect(req.taskClass).toBe(TaskClass.TRIAGE);
+  });
+
+  it('passes the selected model through', () => {
+    const req = buildGenerateRequest({ ...input, model: { provider: 'openai', id: 'gpt-x' } });
+    expect(req.provider).toBe('openai');
+    expect(req.model).toBe('gpt-x');
   });
 });
 
