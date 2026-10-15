@@ -211,6 +211,8 @@ export interface RuntimeActivities {
     modelClass: string;
     tools: AgentTool[];
     definitionVersion: string;
+    /** Pinned provider/model of the agent definition; absent when the definition sets none. */
+    model?: { provider: string; id: string };
   }>;
   appendTaskEvent(input: {
     taskId: string;
@@ -232,6 +234,8 @@ export interface RunAgentStepInput {
   context: RunContext;
   tools: AgentTool[];
   definitionVersion: string;
+  /** Pinned provider/model; optional so in-flight workflows replay under Temporal. */
+  model?: { provider: string; id: string };
   /** Present when resuming a step suspended on approvals. */
   resume?: StepState;
 }

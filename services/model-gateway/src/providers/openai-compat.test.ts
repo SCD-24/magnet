@@ -1,0 +1,192 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildOaiParams, createOpenAICompatAdapter, toOaiMessages } from './openai-compat.js';
+import type { OaiParams, OaiReply } from './openai-compat.js';
+import type { ProviderRequest } from './types.js';
+
+const tool = { name: 't', description: 'd', input_schema: { type: 'object' as const } };
+
+function req(over: Partial<ProviderRequest> = {}): ProviderRequest {
+  return {
+    model: 'gpt-5',
+    system: 'sys',
+    context: '',
+    messages: [{ role: 'user', content: 'hi' }],
+    tools: [],
+    maxTokens: 10,
+    prefixHash: 'hash',
+    taskId: '',
+    ...over,
+  };
+}
+
+function run(reply: OaiReply, flavour: 'openai' | 'openrouter' = 'openai') {
+  const warn = vi.fn();
+  const create = vi.fn<(p: OaiParams) => Promise<OaiReply>>(async () => reply);
+  const adapter = createOpenAICompatAdapter({
+    flavour,
+    createClient: () => ({ chat: { completions: { create } } }),
+    logger: { warn },
+  });
+  return { adapter, warn, create };
+}
+
+describe('toOaiMessages', () => {
+  it('translates tool_use and tool_result blocks', () => {
+    const out = toOaiMessages([
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'calling' },
+          { type: 'tool_use', id: 'c1', name: 'fs', input: { p: 1 } },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'c1', content: 'bad', is_error: true },
+          { type: 'tool_result', tool_use_id: 'c2', content: 'fine', is_error: false },
+          { type: 'text', text: 'then' },
+        ],
+      },
+    ]);
+    expect(out).toEqual([
+      {
+        role: 'assistant',
+        content: 'calling',
+        tool_calls: [
+          { id: 'c1', type: 'function', function: { name: 'fs', arguments: '{"p":1}' } },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'c1', content: 'Error: bad' },
+      { role: 'tool', tool_call_id: 'c2', content: 'fine' },
+      { role: 'user', content: 'then' },
+    ]);
+  });
+
+  it('uses null content for tool-only assistant turns', () => {
+    const out = toOaiMessages([
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'n', input: {} }] },
+    ]);
+    expect(out[0]?.content).toBeNull();
+  });
+});
+
+describe('buildOaiParams', () => {
+  it('openai: system + context messages, cache key, max_completion_tokens, tools', () => {
+    const p = buildOaiParams('openai', req({ context: 'ctx', tools: [tool] }));
+    expect(p.messages.map((m) => [m.role, m.content])).toEqual([
+      ['system', 'sys'],
+      ['system', 'ctx'],
+      ['user', 'hi'],
+    ]);
+    expect(p).toMatchObject({ max_completion_tokens: 10, prompt_cache_key: 'hash' });
+    expect(p).not.toHaveProperty('max_tokens');
+    expect(p.tools).toEqual([
+      {
+        type: 'function',
+        function: { name: 't', description: 'd', parameters: tool.input_schema },
+      },
+    ]);
+  });
+
+  it('openrouter: max_tokens and session_id fall back to prefixHash', () => {
+    const p = buildOaiParams('openrouter', req({ model: 'meta/llama' }));
+    expect(p).toMatchObject({ max_tokens: 10, session_id: 'hash' });
+    expect(buildOaiParams('openrouter', req({ taskId: 'T' }))).toMatchObject({ session_id: 'T' });
+    expect(p.messages[0]?.content).toBe('sys');
+  });
+
+  it('openrouter anthropic/ and google/ get explicit cache_control, context excluded', () => {
+    for (const model of ['anthropic/claude', 'google/gemini']) {
+      const p = buildOaiParams('openrouter', req({ model, context: 'ctx' }));
+      expect(p.messages[0]?.content).toEqual([
+        { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
+      ]);
+      expect(p.messages[1]?.content).toBe('ctx');
+      expect(p.messages[2]?.content).toEqual([
+        { type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } },
+      ]);
+    }
+  });
+});
+
+describe('adapter reply mapping', () => {
+  it('maps text, tool calls, finish_reason and usage', async () => {
+    const { adapter } = run({
+      choices: [
+        {
+          message: {
+            content: 'hey',
+            tool_calls: [
+              { id: 'c', type: 'function', function: { name: 'n', arguments: '{"a":1}' } },
+            ],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 5,
+        prompt_tokens_details: { cached_tokens: 64, cache_write_tokens: 8 },
+      },
+    });
+    const out = await adapter.generate('k', req());
+    expect(out.content).toEqual([
+      { type: 'text', text: 'hey' },
+      { type: 'tool_use', id: 'c', name: 'n', input: { a: 1 } },
+    ]);
+    expect(out.stopReason).toBe('tool_use');
+    expect(out.usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 5,
+      cacheReadTokens: 64,
+      cacheWriteTokens: 8,
+    });
+  });
+
+  it('maps stop and length, defaults missing usage to 0', async () => {
+    for (const [raw, mapped] of [
+      ['stop', 'end_turn'],
+      ['length', 'max_tokens'],
+      ['weird', 'weird'],
+    ] as const) {
+      const { adapter } = run({ choices: [{ message: { content: 'x' }, finish_reason: raw }] });
+      const out = await adapter.generate('k', req());
+      expect(out.stopReason).toBe(mapped);
+      expect(out.usage).toEqual({
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      });
+    }
+  });
+
+  it('uses {} and warns without argument text for unparseable arguments', async () => {
+    const secret = 'SECRET-ARGS{';
+    const { adapter, warn } = run({
+      choices: [
+        {
+          message: {
+            tool_calls: [{ id: 'c', type: 'function', function: { name: 'n', arguments: secret } }],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+    });
+    const out = await adapter.generate('k', req());
+    expect(out.content).toEqual([{ type: 'tool_use', id: 'c', name: 'n', input: {} }]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('SECRET');
+  });
+
+  it('keeps SDK error status', async () => {
+    const err = Object.assign(new Error('x'), { status: 429 });
+    const adapter = createOpenAICompatAdapter({
+      flavour: 'openai',
+      createClient: () => ({ chat: { completions: { create: vi.fn().mockRejectedValue(err) } } }),
+      logger: { warn: vi.fn() },
+    });
+    await expect(adapter.generate('k', req())).rejects.toMatchObject({ status: 429 });
+  });
+});

@@ -25,7 +25,7 @@ export interface Vault {
 function urlFor(addr: string, secretPath: string): string {
   const [mount, ...rest] = secretPath.split('/').filter((s) => s !== '');
   if (mount === undefined || rest.length === 0) {
-    throw new Error('ANTHROPIC_SECRET_PATH must be <mount>/<path>');
+    throw new Error('secret path must be <mount>/<path>');
   }
   return `${addr.replace(/\/+$/, '')}/v1/${mount}/data/${rest.join('/')}`;
 }

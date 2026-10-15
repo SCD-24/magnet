@@ -1,0 +1,223 @@
+import type {
+  NeutralMessage,
+  ParamBlock,
+  ProviderAdapter,
+  ProviderReply,
+  ProviderRequest,
+  ReplyBlock,
+} from './types.js';
+
+/** Which OpenAI-compatible backend to talk to. */
+export type Flavour = 'openai' | 'openrouter';
+
+/** Model id prefixes for which OpenRouter honours explicit cache_control. */
+const OPENROUTER_CACHE_PREFIXES = ['anthropic/', 'google/'];
+
+const STOP_REASONS: Record<string, string> = {
+  stop: 'end_turn',
+  tool_calls: 'tool_use',
+  length: 'max_tokens',
+};
+
+interface CacheControl {
+  type: 'ephemeral';
+}
+interface TextPart {
+  type: 'text';
+  text: string;
+  cache_control?: CacheControl;
+}
+interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+/** Chat Completions message. */
+export interface OaiMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | TextPart[] | null;
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+}
+
+/** Chat Completions params (superset across openai and openrouter). */
+export type OaiParams = Record<string, unknown> & { messages: OaiMessage[] };
+
+/** Chat Completions reply (fields used here). */
+export interface OaiReply {
+  choices: {
+    message: { content?: string | null; tool_calls?: ToolCall[] | null };
+    finish_reason?: string | null;
+  }[];
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number } | null;
+  } | null;
+}
+
+/** Minimal structural slice of the OpenAI SDK client. */
+export interface OaiClient {
+  chat: { completions: { create(params: OaiParams): Promise<OaiReply> } };
+}
+
+/** Options for {@link createOpenAICompatAdapter}. */
+export interface OpenAICompatOptions {
+  flavour: Flavour;
+  createClient: (apiKey: string) => OaiClient;
+  logger: { warn(obj: object, msg: string): void };
+}
+
+function textOf(blocks: ParamBlock[]): string {
+  return blocks.map((b) => (b.type === 'text' ? b.text : '')).join('');
+}
+
+function assistantMessage(blocks: ParamBlock[]): OaiMessage {
+  const text = textOf(blocks);
+  const calls: ToolCall[] = [];
+  for (const b of blocks) {
+    if (b.type === 'tool_use') {
+      const fn = { name: b.name, arguments: JSON.stringify(b.input) };
+      calls.push({ id: b.id, type: 'function', function: fn });
+    }
+  }
+  const msg: OaiMessage = { role: 'assistant', content: text === '' ? null : text };
+  if (calls.length > 0) msg.tool_calls = calls;
+  return msg;
+}
+
+function userMessages(blocks: ParamBlock[]): OaiMessage[] {
+  const out: OaiMessage[] = [];
+  for (const b of blocks) {
+    if (b.type === 'tool_result') {
+      const content = b.is_error ? `Error: ${b.content}` : b.content;
+      out.push({ role: 'tool', tool_call_id: b.tool_use_id, content });
+    }
+  }
+  const text = textOf(blocks);
+  if (text !== '') out.push({ role: 'user', content: text });
+  return out;
+}
+
+/**
+ * Translate Anthropic-shaped messages to Chat Completions messages.
+ * @param messages - neutral messages.
+ * @returns Chat Completions messages (without system messages).
+ */
+export function toOaiMessages(messages: NeutralMessage[]): OaiMessage[] {
+  return messages.flatMap((m): OaiMessage[] => {
+    if (typeof m.content === 'string') return [{ role: m.role, content: m.content }];
+    return m.role === 'assistant' ? [assistantMessage(m.content)] : userMessages(m.content);
+  });
+}
+
+function markLast(messages: OaiMessage[]): void {
+  const last = messages[messages.length - 1];
+  if (last === undefined) return;
+  if (typeof last.content === 'string' && last.content !== '') {
+    last.content = [{ type: 'text', text: last.content, cache_control: { type: 'ephemeral' } }];
+  }
+}
+
+function systemMessages(req: ProviderRequest, cached: boolean): OaiMessage[] {
+  const out: OaiMessage[] = [];
+  if (req.system !== '') {
+    const part: TextPart = { type: 'text', text: req.system };
+    if (cached) part.cache_control = { type: 'ephemeral' };
+    out.push({ role: 'system', content: cached ? [part] : req.system });
+  }
+  if (req.context !== '') out.push({ role: 'system', content: req.context });
+  return out;
+}
+
+function toolDefs(req: ProviderRequest): unknown[] {
+  return req.tools.map((t) => ({
+    type: 'function',
+    function: { name: t.name, description: t.description, parameters: t.input_schema },
+  }));
+}
+
+/**
+ * Build Chat Completions params for a flavour.
+ * @param flavour - openai or openrouter.
+ * @param req - neutral request.
+ * @returns SDK params.
+ */
+export function buildOaiParams(flavour: Flavour, req: ProviderRequest): OaiParams {
+  const explicit =
+    flavour === 'openrouter' && OPENROUTER_CACHE_PREFIXES.some((p) => req.model.startsWith(p));
+  const conversation = toOaiMessages(req.messages);
+  if (explicit) markLast(conversation);
+  const params: OaiParams = {
+    model: req.model,
+    messages: [...systemMessages(req, explicit), ...conversation],
+  };
+  if (req.tools.length > 0) params.tools = toolDefs(req);
+  if (flavour === 'openai') {
+    params.max_completion_tokens = req.maxTokens;
+    params.prompt_cache_key = req.prefixHash;
+  } else {
+    params.max_tokens = req.maxTokens;
+    params.session_id = req.taskId || req.prefixHash;
+  }
+  return params;
+}
+
+function parseArgs(call: ToolCall, logger: OpenAICompatOptions['logger']): unknown {
+  try {
+    const parsed: unknown = JSON.parse(call.function.arguments);
+    if (typeof parsed === 'object' && parsed !== null) return parsed;
+  } catch {
+    // fall through to the warning below
+  }
+  logger.warn({ tool: call.function.name }, 'unparseable tool call arguments');
+  return {};
+}
+
+/**
+ * Map a Chat Completions reply to the neutral reply.
+ * @param reply - raw SDK reply.
+ * @param logger - logger for warnings (never receives argument text).
+ * @returns neutral reply.
+ */
+export function fromOaiReply(
+  reply: OaiReply,
+  logger: OpenAICompatOptions['logger'],
+): ProviderReply {
+  const choice = reply.choices[0];
+  const content: ReplyBlock[] = [];
+  const text = choice?.message.content;
+  if (typeof text === 'string' && text !== '') content.push({ type: 'text', text });
+  for (const call of choice?.message.tool_calls ?? []) {
+    const input = parseArgs(call, logger);
+    content.push({ type: 'tool_use', id: call.id, name: call.function.name, input });
+  }
+  const raw = choice?.finish_reason ?? '';
+  const details = reply.usage?.prompt_tokens_details;
+  return {
+    content,
+    stopReason: STOP_REASONS[raw] ?? raw,
+    usage: {
+      inputTokens: reply.usage?.prompt_tokens ?? 0,
+      outputTokens: reply.usage?.completion_tokens ?? 0,
+      cacheReadTokens: details?.cached_tokens ?? 0,
+      cacheWriteTokens: details?.cache_write_tokens ?? 0,
+    },
+  };
+}
+
+/**
+ * Create an OpenAI / OpenRouter Chat Completions adapter.
+ * @param opts - flavour, client factory and logger.
+ * @returns the adapter.
+ */
+export function createOpenAICompatAdapter(opts: OpenAICompatOptions): ProviderAdapter {
+  return {
+    async generate(apiKey, req) {
+      const client = opts.createClient(apiKey);
+      const reply = await client.chat.completions.create(buildOaiParams(opts.flavour, req));
+      return fromOaiReply(reply, opts.logger);
+    },
+  };
+}

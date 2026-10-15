@@ -17,6 +17,7 @@
     "@connectrpc/connect-node": "^2.0.0",
     "@magnet/guard-proto": "workspace:^",
     "@magnet/service-kit": "workspace:*",
+    "openai": "^5.0.0",
     "zod": "^3.24.1"
   }
 }

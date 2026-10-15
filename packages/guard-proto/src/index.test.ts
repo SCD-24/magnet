@@ -91,6 +91,37 @@ describe('platform.v1 tool use', () => {
     expect(out.blocks).toHaveLength(1);
   });
 
+  it('round-trips provider, model and context on GenerateRequest', () => {
+    const req = create(GenerateRequestSchema, {
+      provider: 'openrouter',
+      model: 'meta-llama/llama-3.1-8b:free',
+      context: 'facts',
+    });
+    const out = fromBinary(GenerateRequestSchema, toBinary(GenerateRequestSchema, req));
+    expect(out.provider).toBe('openrouter');
+    expect(out.model).toBe('meta-llama/llama-3.1-8b:free');
+    expect(out.context).toBe('facts');
+  });
+
+  it('round-trips cache tokens and provider on GenerateResponse', () => {
+    const res = create(GenerateResponseSchema, {
+      cacheReadTokens: 5,
+      cacheWriteTokens: 6,
+      provider: 'openai',
+    });
+    const out = fromBinary(GenerateResponseSchema, toBinary(GenerateResponseSchema, res));
+    expect(out.cacheReadTokens).toBe(5);
+    expect(out.cacheWriteTokens).toBe(6);
+    expect(out.provider).toBe('openai');
+  });
+
+  it('carries modelProvider and modelId on the platform Agent', () => {
+    const agent = create(PlatformAgentSchema, { modelProvider: 'openai', modelId: 'gpt-5' });
+    const out = fromBinary(PlatformAgentSchema, toBinary(PlatformAgentSchema, agent));
+    expect(out.modelProvider).toBe('openai');
+    expect(out.modelId).toBe('gpt-5');
+  });
+
   it('adds tools to the platform Agent', () => {
     const agent = create(PlatformAgentSchema, {
       tools: [{ toolId: 't', version: 1, actions: ['a'] }],
