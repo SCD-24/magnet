@@ -19,7 +19,12 @@ const unique = (): string =>
   '0' + Array.from({ length: TAIL_LEN }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join('');
 const handleName = (): string => `@t${unique().slice(-SUFFIX_LEN).toLowerCase()}`;
 const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
-const spec = { name: 'a', instructions: 'x', model: { provider: 'anthropic', id: 'm1' }, tools: [] };
+const spec = {
+  name: 'a',
+  instructions: 'x',
+  model: { provider: 'anthropic', id: 'm1' },
+  tools: [],
+};
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });

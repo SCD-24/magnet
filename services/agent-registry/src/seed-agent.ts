@@ -10,7 +10,8 @@ export const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer concise
 
 const USERNAME_PATTERN = /^[a-z0-9-]+$/;
 const SUFFIX_PATTERN = /^[a-z0-9-]+$/;
-const USAGE = 'usage: seed:agent --username <u> --suffix <s> [--instructions <text>] [--model provider:model]';
+const USAGE =
+  'usage: seed:agent --username <u> --suffix <s> [--instructions <text>] [--model provider:model]';
 /** Model used when --model is not given. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-4-5';
 const SEED_FLAGS = ['--username', '--suffix', '--instructions', '--model'];
