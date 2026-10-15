@@ -1,8 +1,10 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { AGENT_RUNTIME_QUEUE, TASK_WORKFLOW_NAME, workflowIdFor } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
+import type { ChannelTaskInput } from './delivery-types.js';
 import { createSubscriber } from './subscriber.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -73,6 +75,28 @@ describe('subscriber routing', () => {
     await t.sub.drain();
     expect(t.agents.getDefaultAgent).toHaveBeenCalledTimes(1);
     expect(t.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the task workflow with the routed input', async () => {
+    const t = setup({ threadId: THREAD, text: 'hi' });
+    await t.sub.drain();
+    const expected: ChannelTaskInput = {
+      taskId: TASK,
+      userId: USER,
+      ownerAgentId: 'default',
+      threadId: THREAD,
+      sourceEventId: EVENT,
+      mode: 'normal',
+      userText: 'hi',
+    };
+    expect(t.start).toHaveBeenCalledWith(
+      TASK_WORKFLOW_NAME,
+      expect.objectContaining({
+        taskQueue: AGENT_RUNTIME_QUEUE,
+        workflowId: workflowIdFor(TASK),
+        args: [expected],
+      }),
+    );
   });
 
   it('ignores WorkflowExecutionAlreadyStartedError and advances the cursor', async () => {

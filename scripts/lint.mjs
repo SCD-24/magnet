@@ -8,6 +8,9 @@
  */
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
+import { preferRustup } from './rustup-path.mjs';
+
+preferRustup();
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
 

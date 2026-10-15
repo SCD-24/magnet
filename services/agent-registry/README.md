@@ -28,7 +28,7 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 | ListAgentRequests       | platform-api                                |
 | ApproveAgentRequest     | platform-api                                |
 | RejectAgentRequest      | platform-api                                |
-<<<<<<< HEAD
+| ListTriggerSources      | task-scheduler                              |
 
 ## ChannelLinks RPCs and allowed callers
 
@@ -47,6 +47,3 @@ Link codes are 8 Crockford base32 characters, stored as SHA-256, valid 10 minute
 | SetAgentNotificationPrefs      | platform-api                |
 | GetAgentNotificationPrefs      | platform-api, agent-runtime |
 | GetNotificationRoute           | agent-runtime               |
-=======
-| ListTriggerSources      | task-scheduler                              |
->>>>>>> origin/main

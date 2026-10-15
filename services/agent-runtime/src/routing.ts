@@ -2,18 +2,13 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy } from '@temporalio/client';
-<<<<<<< HEAD
-import { AGENT_RUNTIME_QUEUE, EVENT_TYPES, workflowIdFor } from '@magnet/runtime-contracts';
-import type { MessageReceivedPayload } from '@magnet/runtime-contracts';
-=======
 import {
   AGENT_RUNTIME_QUEUE,
   EVENT_TYPES,
   TASK_WORKFLOW_NAME,
   workflowIdFor,
 } from '@magnet/runtime-contracts';
-import type { MessageReceivedPayload, TaskWorkflowInput } from '@magnet/runtime-contracts';
->>>>>>> origin/main
+import type { MessageReceivedPayload } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import type { ChannelTaskInput } from './delivery-types.js';
 

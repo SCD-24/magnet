@@ -11,6 +11,7 @@ export const PG_UNIQUE_VIOLATION = '23505';
 export const PG_INSUFFICIENT_PRIVILEGE = '42501';
 export const A = '0'.repeat(ULID_BODY_LENGTH) + 'K';
 export const B = '0'.repeat(ULID_BODY_LENGTH) + 'M';
+/** ULID-shaped id so fixture rows stay inside the 128-bit primary-key domain. */
 export const fixture = (suffix: string): string => '0'.repeat(ULID_LENGTH - suffix.length) + suffix;
 
 /** A fresh valid ULID (first char 0 keeps it within 128 bits). */
@@ -36,9 +37,14 @@ export async function inTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   }
 }
 
+/** RLS policies read `app.user_id`, so tests must set it inside the transaction. */
 export const asTenant = (c: pg.Client, user: string): Promise<unknown> =>
   c.query("SELECT set_config('app.user_id', $1, true)", [user]);
 
+/**
+ * A denied statement aborts the transaction; roll back to a savepoint so later
+ * assertions in the same transaction still run.
+ */
 export async function expectDenied(
   c: pg.Client,
   sql: string,
