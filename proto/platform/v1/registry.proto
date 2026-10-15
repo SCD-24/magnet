@@ -60,6 +60,10 @@ message Agent {
   string model_class = 6;
   // Tools the agent may use.
   repeated AgentToolRef tools = 7;
+  // Pinned definition spec.model provider; empty when absent.
+  string model_provider = 8;
+  // Pinned definition spec.model id; empty when absent.
+  string model_id = 9;
 }
 
 // AgentToolRef pins a tool version and the actions an agent may use.

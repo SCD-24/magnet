@@ -60,16 +60,28 @@ async function stepUntilReply(
   }
 }
 
+/** Step input from the task and its built context; `model` only when the definition pins one. */
+function toStepInput(
+  input: TaskWorkflowInput,
+  built: Awaited<ReturnType<typeof runtime.buildContext>>,
+) {
+  const { taskId, userId, ownerAgentId, threadId, userText } = input;
+  const { instructions, modelClass, context, tools, definitionVersion, model } = built;
+  return {
+    ...{ taskId, userId, agentId: ownerAgentId, threadId, userText },
+    ...{ instructions, modelClass, context, tools, definitionVersion },
+    ...(model === undefined ? {} : { model }),
+  };
+}
+
 async function runStep(
   input: TaskWorkflowInput,
   approvals: ApprovalWaiter,
 ): Promise<{ replyEventId: string }> {
-  const { taskId, userId, ownerAgentId, threadId, userText } = input;
+  const { taskId, userId, ownerAgentId, threadId } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
   const built = await runtime.buildContext({ userId, agentId: ownerAgentId, threadId });
-  const { instructions, modelClass, context, tools, definitionVersion } = built;
-  const base = { taskId, userId, agentId: ownerAgentId, threadId, userText };
-  const step = { ...base, instructions, modelClass, context, tools, definitionVersion };
+  const step = toStepInput(input, built);
   const replyEventId = await stepUntilReply(input, step, approvals);
   await runtime.setTaskStatus({ userId, taskId, status: 'done' });
   await runtime.appendTaskEvent({

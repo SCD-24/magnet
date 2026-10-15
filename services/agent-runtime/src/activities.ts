@@ -42,6 +42,8 @@ export interface RuntimeActivityDeps {
       modelClass: string;
       definitionVersion?: string;
       tools?: ToolRef[];
+      modelProvider?: string;
+      modelId?: string;
     }>;
   };
   tools: {
@@ -84,18 +86,31 @@ async function resolveTools(
   return mapped;
 }
 
+/** Pinned model of the agent; undefined unless both provider and id are non-empty. */
+function pinnedModel(agent: {
+  modelProvider?: string;
+  modelId?: string;
+}): { provider: string; id: string } | undefined {
+  const { modelProvider: provider, modelId: id } = agent;
+  return provider !== undefined && provider !== '' && id !== undefined && id !== ''
+    ? { provider, id }
+    : undefined;
+}
+
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   return async ({ userId, agentId, threadId }) => {
     const [ctx, agent] = await Promise.all([
       deps.memory.buildContext({ userId, agentId, threadId }),
       deps.agents.getAgent({ userId, agentId }),
     ]);
+    const model = pinnedModel(agent);
     return {
       context: { turns: ctx.turns, memoryItems: ctx.memoryItems },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
       tools: await resolveTools(deps, userId, agent.tools ?? []),
       definitionVersion: agent.definitionVersion ?? '',
+      ...(model === undefined ? {} : { model }),
     };
   };
 }

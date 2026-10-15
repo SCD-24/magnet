@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_INSTRUCTIONS, parseSeedArgs } from './seed-agent.js';
+import { validateSpec } from './spec/validate.js';
+import { DEFAULT_INSTRUCTIONS, buildSeedSpec, parseSeedArgs } from './seed-agent.js';
 
 describe('parseSeedArgs', () => {
   it('parses with default instructions', () => {
@@ -7,7 +8,22 @@ describe('parseSeedArgs', () => {
       username: 'jane',
       suffix: 'main',
       instructions: DEFAULT_INSTRUCTIONS,
+      model: { provider: 'anthropic', id: 'claude-sonnet-4-5' },
     });
+  });
+  it('splits --model on the first colon', () => {
+    const a = parseSeedArgs(['--username', 'j', '--suffix', 's', '--model', 'openrouter:a/b:c']);
+    expect(a.model).toEqual({ provider: 'openrouter', id: 'a/b:c' });
+    expect(() => parseSeedArgs(['--username', 'j', '--suffix', 's', '--model', 'x'])).toThrow(
+      /model/,
+    );
+  });
+  it('builds a spec that passes validateSpec', () => {
+    const args = parseSeedArgs(['--username', 'j', '--suffix', 's']);
+    const spec = buildSeedSpec('j-s', args);
+    expect(validateSpec(spec)).toEqual(spec);
+    expect(spec.model).toEqual(args.model);
+    expect(() => buildSeedSpec('j-s', { ...args, model: { provider: 'acme', id: 'm' } })).toThrow();
   });
   it('accepts custom instructions', () => {
     const a = parseSeedArgs(['--username', 'j', '--suffix', 's', '--instructions', 'hi']);

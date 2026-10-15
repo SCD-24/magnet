@@ -61,7 +61,12 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
   const otherAgent = unique();
   const handles = agents.map((_, i) => `h${userA.toLowerCase()}-${i}`);
 
-  async function insert(user: string, id: string, handle: string): Promise<void> {
+  async function insert(
+    user: string,
+    id: string,
+    handle: string,
+    model?: { provider: string; id: string },
+  ): Promise<void> {
     await withUserContext(pool, user, async (c) => {
       await c.query(
         'INSERT INTO registry.agent (id, owner_id, handle, status, active_definition_version) VALUES ($1, $2, $3, $4, 1)',
@@ -74,6 +79,7 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
           JSON.stringify({
             instructions: 'be nice',
             model_class: 'coordinator',
+            ...(model === undefined ? {} : { model }),
             tools: [{ tool_id: 'tool-x', version: 2, actions: ['read', 'write'] }],
           }),
         ],
@@ -91,7 +97,10 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
       );
     }
     for (const [i, id] of agents.entries()) await insert(userA, id, handles[i] ?? '');
-    await insert(userB, otherAgent, `h${userB.toLowerCase()}`);
+    await insert(userB, otherAgent, `h${userB.toLowerCase()}`, {
+      provider: 'anthropic',
+      id: 'claude-sonnet-4-5',
+    });
     await withUserContext(pool, userA, (c) =>
       c.query('UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2', [agents[0], userA]),
     );
@@ -104,6 +113,11 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     const got = await client.getAgent({ userId: userA, agentId: agents[1] ?? '' });
     expect(got.instructions).toBe('be nice');
     expect(got.modelClass).toBe('coordinator');
+    expect(got.modelProvider).toBe('');
+    expect(got.modelId).toBe('');
+    const withModel = await client.getAgent({ userId: userB, agentId: otherAgent });
+    expect(withModel.modelProvider).toBe('anthropic');
+    expect(withModel.modelId).toBe('claude-sonnet-4-5');
     expect(got.definitionVersion).toBe('1');
     expect(got.tools).toHaveLength(1);
     expect(got.tools[0]?.toolId).toBe('tool-x');

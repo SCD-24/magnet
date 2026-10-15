@@ -1,0 +1,155 @@
+import type {
+  NeutralMessage,
+  NeutralTool,
+  ParamBlock,
+  ProviderAdapter,
+  ProviderReply,
+  ProviderRequest,
+  ReplyBlock,
+} from './types.js';
+
+/** Anthropic cache TTL option. */
+export type CacheTtl = '5m' | '1h';
+
+interface CacheControl {
+  type: 'ephemeral';
+  ttl?: '1h';
+}
+
+type CachedTool = NeutralTool & { cache_control?: CacheControl };
+type CachedBlock = ParamBlock & { cache_control?: CacheControl };
+type SystemBlock = { type: 'text'; text: string; cache_control?: CacheControl };
+
+/** Parameters sent to the Anthropic Messages API. */
+export interface AnthropicParams {
+  model: string;
+  max_tokens: number;
+  system?: SystemBlock[];
+  messages: { role: 'user' | 'assistant'; content: string | CachedBlock[] }[];
+  tools?: CachedTool[];
+}
+
+/** Reply from the Anthropic Messages API (fields used here). */
+export interface AnthropicReply {
+  content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[];
+  stop_reason?: string | null;
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_creation_input_tokens?: number | null;
+    cache_read_input_tokens?: number | null;
+  };
+}
+
+/** Minimal structural slice of the Anthropic SDK client. */
+export interface AnthropicClient {
+  messages: { create(params: AnthropicParams): Promise<AnthropicReply> };
+}
+
+/** Options for {@link createAnthropicAdapter}. */
+export interface AnthropicOptions {
+  createClient: (apiKey: string) => AnthropicClient;
+  cacheTtl?: CacheTtl;
+}
+
+function control(ttl: CacheTtl): CacheControl {
+  return ttl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
+}
+
+function systemBlocks(req: ProviderRequest, ttl: CacheTtl): SystemBlock[] | undefined {
+  const out: SystemBlock[] = [];
+  if (req.system !== '') {
+    out.push({ type: 'text', text: req.system, cache_control: control(ttl) });
+  }
+  if (req.context !== '') out.push({ type: 'text', text: req.context });
+  return out.length > 0 ? out : undefined;
+}
+
+function toolsWithCache(req: ProviderRequest, ttl: CacheTtl): CachedTool[] | undefined {
+  if (req.tools.length === 0) return undefined;
+  const tools: CachedTool[] = req.tools.map((t) => ({ ...t }));
+  const last = tools[tools.length - 1];
+  if (req.system === '' && last !== undefined) last.cache_control = control(ttl);
+  return tools;
+}
+
+function withMessageCache(messages: NeutralMessage[], ttl: CacheTtl): AnthropicParams['messages'] {
+  const out: AnthropicParams['messages'] = messages.map((m) => ({ ...m }));
+  const last = out[out.length - 1];
+  if (last === undefined) return out;
+  if (typeof last.content === 'string') {
+    if (last.content === '') return out;
+    last.content = [{ type: 'text', text: last.content, cache_control: control(ttl) }];
+    return out;
+  }
+  const blocks: CachedBlock[] = last.content.map((b) => ({ ...b }));
+  const tail = blocks[blocks.length - 1];
+  if (tail !== undefined) tail.cache_control = control(ttl);
+  last.content = blocks;
+  return out;
+}
+
+/**
+ * Build Anthropic params with cache breakpoints (at most 3 used of the 4 allowed).
+ * @param req - neutral request.
+ * @param ttl - cache TTL.
+ * @returns Messages API params.
+ */
+export function buildAnthropicParams(req: ProviderRequest, ttl: CacheTtl): AnthropicParams {
+  const params: AnthropicParams = {
+    model: req.model,
+    max_tokens: req.maxTokens,
+    messages: withMessageCache(req.messages, ttl),
+  };
+  const system = systemBlocks(req, ttl);
+  if (system !== undefined) params.system = system;
+  const tools = toolsWithCache(req, ttl);
+  if (tools !== undefined) params.tools = tools;
+  return params;
+}
+
+function toReplyBlocks(content: AnthropicReply['content']): ReplyBlock[] {
+  const out: ReplyBlock[] = [];
+  for (const b of content) {
+    if (b.type === 'text') out.push({ type: 'text', text: b.text ?? '' });
+    else if (b.type === 'tool_use') {
+      out.push({ type: 'tool_use', id: b.id ?? '', name: b.name ?? '', input: b.input ?? {} });
+    }
+  }
+  return out;
+}
+
+/**
+ * Map an Anthropic reply to the neutral reply (inputTokens includes cached tokens).
+ * @param reply - raw SDK reply.
+ * @returns neutral reply.
+ */
+export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
+  const write = reply.usage.cache_creation_input_tokens ?? 0;
+  const read = reply.usage.cache_read_input_tokens ?? 0;
+  return {
+    content: toReplyBlocks(reply.content),
+    stopReason: reply.stop_reason ?? '',
+    usage: {
+      inputTokens: reply.usage.input_tokens + write + read,
+      outputTokens: reply.usage.output_tokens,
+      cacheReadTokens: read,
+      cacheWriteTokens: write,
+    },
+  };
+}
+
+/**
+ * Create the Anthropic provider adapter.
+ * @param opts - client factory and cache TTL (default 5m).
+ * @returns the adapter.
+ */
+export function createAnthropicAdapter(opts: AnthropicOptions): ProviderAdapter {
+  const ttl = opts.cacheTtl ?? '5m';
+  return {
+    async generate(apiKey, req) {
+      const client = opts.createClient(apiKey);
+      return fromAnthropicReply(await client.messages.create(buildAnthropicParams(req, ttl)));
+    },
+  };
+}

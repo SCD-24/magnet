@@ -81,16 +81,31 @@ message GenerateRequest {
   int32 max_tokens = 7;
   // Tools the model may call.
   repeated ToolSpec tools = 8;
+  // Provider to route to: 'anthropic' | 'openai' | 'openrouter'. Must be set together
+  // with model; when both are empty the task_class default is used.
+  string provider = 9;
+  // Provider model id (OpenRouter ids may contain '/' and ':'). Must be allowlisted.
+  string model = 10;
+  // Volatile per-task system context (e.g. memory facts), rendered after the
+  // cache breakpoint so it never invalidates the cached prefix.
+  string context = 11;
 }
 
 // GenerateResponse is the completion and its usage.
 message GenerateResponse {
   string text = 1;
   string model = 2;
+  // Total prompt tokens, including cached (read and written) tokens.
   int32 input_tokens = 3;
   int32 output_tokens = 4;
   // Structured output blocks (text and tool_use).
   repeated ContentBlock blocks = 5;
   // Why generation stopped: 'end_turn' | 'tool_use' | 'max_tokens'.
   string stop_reason = 6;
+  // Prompt tokens served from the provider cache (0 when unsupported).
+  int32 cache_read_tokens = 7;
+  // Prompt tokens written to the provider cache (0 when unsupported).
+  int32 cache_write_tokens = 8;
+  // Provider that served the request.
+  string provider = 9;
 }

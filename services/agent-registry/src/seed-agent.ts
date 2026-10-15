@@ -2,19 +2,56 @@ import { pathToFileURL } from 'node:url';
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import pg from 'pg';
+import { validateSpec } from './spec/validate.js';
+import type { AgentSpec } from './spec/validate.js';
 
 /** Default instructions for a seeded coordinator agent. */
 export const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer concisely and accurately.';
 
 const USERNAME_PATTERN = /^[a-z0-9-]+$/;
 const SUFFIX_PATTERN = /^[a-z0-9-]+$/;
-const USAGE = 'usage: seed:agent --username <u> --suffix <s> [--instructions <text>]';
+const USAGE =
+  'usage: seed:agent --username <u> --suffix <s> [--instructions <text>] [--model provider:model]';
+/** Model used when --model is not given. */
+export const DEFAULT_MODEL = 'anthropic:claude-sonnet-4-5';
+const SEED_FLAGS = ['--username', '--suffix', '--instructions', '--model'];
 
 /** Parsed seed arguments. */
 export interface SeedArgs {
   username: string;
   suffix: string;
   instructions: string;
+  model: { provider: string; id: string };
+}
+
+/**
+ * Split `provider:model` on the first ':'.
+ * @param value - model argument.
+ * @returns provider and model id.
+ * @throws Error when either side is empty.
+ */
+export function parseModelArg(value: string): { provider: string; id: string } {
+  const at = value.indexOf(':');
+  const provider = at < 0 ? '' : value.slice(0, at);
+  const id = at < 0 ? '' : value.slice(at + 1);
+  if (provider === '' || id === '') throw new Error(`--model must be provider:model; ${USAGE}`);
+  return { provider, id };
+}
+
+/**
+ * Build the schema-valid agent definition spec for a seeded agent.
+ * @param handle - agent handle (used as name).
+ * @param args - validated seed arguments.
+ * @returns the validated spec.
+ * @throws ConnectError InvalidArgument when the spec violates the schema.
+ */
+export function buildSeedSpec(handle: string, args: SeedArgs): AgentSpec {
+  return validateSpec({
+    name: handle,
+    instructions: args.instructions,
+    model: args.model,
+    tools: [],
+  });
 }
 
 /** Each flag is followed by exactly one value. */
@@ -34,7 +71,7 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
   for (let i = 0; i < argv.length; i += ARG_STRIDE) {
     const key = argv[i] ?? '';
     const value = argv[i + 1];
-    if (!['--username', '--suffix', '--instructions'].includes(key) || value === undefined) {
+    if (!SEED_FLAGS.includes(key) || value === undefined) {
       throw new Error(`invalid argument ${key}; ${USAGE}`);
     }
     values.set(key.slice(FLAG_PREFIX.length), value);
@@ -46,7 +83,8 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
   if (!SUFFIX_PATTERN.test(suffix)) throw new Error(`--suffix required ([a-z0-9-]); ${USAGE}`);
   const instructions = values.get('instructions') ?? DEFAULT_INSTRUCTIONS;
   if (instructions.trim() === '') throw new Error('--instructions must not be empty');
-  return { username, suffix, instructions };
+  const model = parseModelArg(values.get('model') ?? DEFAULT_MODEL);
+  return { username, suffix, instructions, model };
 }
 
 /**
@@ -89,7 +127,7 @@ export async function seedAgent(
   const userId = await findUserId(pool, args.username);
   const agentId = ulid();
   const handle = `${args.username}-${args.suffix}`;
-  const spec = { role: 'coordinator', instructions: args.instructions, model_class: 'coordinator' };
+  const spec = buildSeedSpec(handle, args);
   await withUserContext(pool, userId, async (c) => {
     await c.query(
       'INSERT INTO registry.agent (id, owner_id, handle, status, active_definition_version) VALUES ($1, $2, $3, $4, 1)',

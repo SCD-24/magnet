@@ -46,6 +46,9 @@ export interface GenerateRequest {
   taskId: string;
   taskClass: TaskClass;
   system: string;
+  provider: string;
+  model: string;
+  context: string;
   messages: { role: MessageRole; text: string; blocks?: BlockInit[] }[];
   maxTokens: number;
   tools: { name: string; description: string; inputSchemaJson: string }[];
@@ -57,6 +60,9 @@ export interface GenerateResult {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  provider?: string;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
   blocks?: ResponseBlock[];
   stopReason?: string;
 }
@@ -106,12 +112,16 @@ export function buildGenerateRequest(
   messages: ModelMessage[] = input.resume?.messages ?? initialMessages(input),
 ): GenerateRequest {
   const facts = input.context.memoryItems.map((m) => `- ${m.content}`).join('\n');
+  const context = facts === '' ? '' : `Known facts:\n${facts}`;
   return {
     userId: input.userId,
     agentId: input.agentId,
     taskId: input.taskId,
     taskClass: input.modelClass === 'triage' ? TaskClass.TRIAGE : TaskClass.COORDINATOR,
-    system: facts === '' ? input.instructions : `${input.instructions}\n\nKnown facts:\n${facts}`,
+    system: input.instructions,
+    provider: input.model?.provider ?? '',
+    model: input.model?.id ?? '',
+    context,
     messages: messages.map(toChatMessage),
     maxTokens: MAX_TOKENS,
     tools: input.tools.map((t) => ({
@@ -172,8 +182,17 @@ async function appendEvents(
   ids: Ids,
 ): Promise<void> {
   const { userId, agentId, taskId, threadId } = input;
-  const { model, inputTokens, outputTokens, text } = result;
-  const call = { taskId, model, inputTokens, outputTokens };
+  const { model, inputTokens, outputTokens, text, provider = '' } = result;
+  const { cacheReadTokens = 0, cacheWriteTokens = 0 } = result;
+  const call = {
+    taskId,
+    model,
+    provider,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+  };
   const reply = { taskId, threadId, agentId, text };
   const shared = [agentId, taskId, userId, EVENT_SOURCE, EVENT_TRUST];
   const first = [ids.callId, EVENT_TYPES.stepModelCall, JSON.stringify(call)];
@@ -239,14 +258,36 @@ async function guarded<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> 
   }
 }
 
+type UsageTotal = ReturnType<typeof emptyUsage>;
+
+/** Zeroed token totals for a step's model calls. */
+function emptyUsage() {
+  return {
+    model: '',
+    provider: '',
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  };
+}
+
+/** Fold one model reply into the totals; model/provider track the latest non-empty value. */
+function addUsage(total: UsageTotal, res: GenerateResult): void {
+  total.model = res.model;
+  total.provider = res.provider || total.provider;
+  total.inputTokens += res.inputTokens;
+  total.outputTokens += res.outputTokens;
+  total.cacheReadTokens += res.cacheReadTokens ?? 0;
+  total.cacheWriteTokens += res.cacheWriteTokens ?? 0;
+}
+
 async function loop(ctx: ToolContext, deps: ActivityDeps, input: RunAgentStepInput): Promise<Loop> {
   const messages = await startMessages(ctx, input);
-  const total = { model: '', inputTokens: 0, outputTokens: 0 };
+  const total = emptyUsage();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const res = await deps.model.generate(buildGenerateRequest(input, messages));
-    total.model = res.model;
-    total.inputTokens += res.inputTokens;
-    total.outputTokens += res.outputTokens;
+    addUsage(total, res);
     const blocks = toModelBlocks(res.blocks, res.text);
     const uses = blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');
     if (res.stopReason !== 'tool_use' || uses.length === 0) {

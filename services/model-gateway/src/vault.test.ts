@@ -48,6 +48,16 @@ describe('vault', () => {
     await expect(vault.getApiKey()).rejects.toThrow(/no api_key field/);
   });
 
+  it('rejects a secret path without mount and path', async () => {
+    const vault = createVault({
+      addr: 'http://vault:8200',
+      token: 't',
+      secretPath: 'secret',
+      fetch: vi.fn() as unknown as typeof fetch,
+    });
+    await expect(vault.getApiKey()).rejects.toThrow('secret path must be <mount>/<path>');
+  });
+
   it('never writes the key to logs', async () => {
     const chunks: string[] = [];
     const logger = createLogger('t', 'debug', { write: (s: string) => void chunks.push(s) });

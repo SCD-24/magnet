@@ -1,0 +1,111 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildAnthropicParams, createAnthropicAdapter } from './anthropic.js';
+import type { AnthropicParams, AnthropicReply } from './anthropic.js';
+import type { ProviderRequest } from './types.js';
+
+const tool = { name: 't', description: 'd', input_schema: { type: 'object' as const } };
+
+function req(over: Partial<ProviderRequest> = {}): ProviderRequest {
+  return {
+    model: 'm',
+    system: 'sys',
+    context: '',
+    messages: [{ role: 'user', content: 'hi' }],
+    tools: [tool],
+    maxTokens: 10,
+    prefixHash: 'h',
+    taskId: '',
+    ...over,
+  };
+}
+
+describe('buildAnthropicParams', () => {
+  it('puts cache_control on system and last message, none on context', () => {
+    const p = buildAnthropicParams(req({ context: 'ctx' }), '5m');
+    expect(p.system).toEqual([
+      { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'ctx' },
+    ]);
+    expect(p.messages[0]?.content).toEqual([
+      { type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } },
+    ]);
+    expect(p.tools?.[0]).not.toHaveProperty('cache_control');
+  });
+
+  it('adds ttl 1h only when configured', () => {
+    const p = buildAnthropicParams(req(), '1h');
+    expect(p.system?.[0]?.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' });
+  });
+
+  it('moves the breakpoint to the last tool when system is empty', () => {
+    const p = buildAnthropicParams(
+      req({ system: '', tools: [tool, { ...tool, name: 'u' }] }),
+      '5m',
+    );
+    expect(p.system).toBeUndefined();
+    expect(p.tools?.[0]).not.toHaveProperty('cache_control');
+    expect(p.tools?.[1]).toHaveProperty('cache_control');
+  });
+
+  it('marks the last block of array content and never exceeds 4 breakpoints', () => {
+    const content = [
+      { type: 'text' as const, text: 'a' },
+      { type: 'tool_result' as const, tool_use_id: 'x', content: 'r', is_error: false },
+    ];
+    const p = buildAnthropicParams(
+      req({ messages: [{ role: 'user', content }], context: 'c' }),
+      '5m',
+    );
+    const blocks = (p.messages[0]?.content ?? []) as { cache_control?: unknown }[];
+    expect(blocks[0]).not.toHaveProperty('cache_control');
+    expect(blocks[1]).toHaveProperty('cache_control');
+    expect(JSON.stringify(p).split('cache_control').length - 1).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('createAnthropicAdapter', () => {
+  it('maps usage with cached tokens included in inputTokens', async () => {
+    const reply: AnthropicReply = {
+      content: [
+        { type: 'text', text: 'ok' },
+        { type: 'tool_use', id: 'i', name: 'n', input: { a: 1 } },
+        { type: 'thinking' },
+      ],
+      stop_reason: 'tool_use',
+      usage: {
+        input_tokens: 10,
+        output_tokens: 4,
+        cache_creation_input_tokens: 20,
+        cache_read_input_tokens: 30,
+      },
+    };
+    const create = vi.fn<(p: AnthropicParams) => Promise<typeof reply>>(async () => reply);
+    const adapter = createAnthropicAdapter({ createClient: () => ({ messages: { create } }) });
+    const out = await adapter.generate('k', req());
+    expect(out.usage).toEqual({
+      inputTokens: 60,
+      outputTokens: 4,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 20,
+    });
+    expect(out.stopReason).toBe('tool_use');
+    expect(out.content).toEqual([
+      { type: 'text', text: 'ok' },
+      { type: 'tool_use', id: 'i', name: 'n', input: { a: 1 } },
+    ]);
+  });
+
+  it('defaults missing cache usage to 0 and keeps SDK error status', async () => {
+    const ok = vi.fn(async () => ({
+      content: [],
+      usage: { input_tokens: 1, output_tokens: 2 },
+    }));
+    const a = createAnthropicAdapter({ createClient: () => ({ messages: { create: ok } }) });
+    expect((await a.generate('k', req())).usage.cacheReadTokens).toBe(0);
+    const err = Object.assign(new Error('x'), { status: 503 });
+    const bad = createAnthropicAdapter({
+      createClient: () => ({ messages: { create: vi.fn().mockRejectedValue(err) } }),
+    });
+    await expect(bad.generate('k', req())).rejects.toMatchObject({ status: 503 });
+  });
+});

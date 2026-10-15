@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/model.proto.
  */
 export const file_platform_v1_model: GenFile = /*@__PURE__*/
-  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEiSAoIVG9vbFNwZWMSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCSI3CgdUb29sVXNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKaW5wdXRfanNvbhgDIAEoCSJECgpUb29sUmVzdWx0EhMKC3Rvb2xfdXNlX2lkGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSEAoIaXNfZXJyb3IYAyABKAgigQEKDENvbnRlbnRCbG9jaxIOCgR0ZXh0GAEgASgJSAASKAoIdG9vbF91c2UYAiABKAsyFC5wbGF0Zm9ybS52MS5Ub29sVXNlSAASLgoLdG9vbF9yZXN1bHQYAyABKAsyFy5wbGF0Zm9ybS52MS5Ub29sUmVzdWx0SABCBwoFYmxvY2sibgoLQ2hhdE1lc3NhZ2USJgoEcm9sZRgBIAEoDjIYLnBsYXRmb3JtLnYxLk1lc3NhZ2VSb2xlEgwKBHRleHQYAiABKAkSKQoGYmxvY2tzGAMgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrIucBCg9HZW5lcmF0ZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEioKCnRhc2tfY2xhc3MYBCABKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSDgoGc3lzdGVtGAUgASgJEioKCG1lc3NhZ2VzGAYgAygLMhgucGxhdGZvcm0udjEuQ2hhdE1lc3NhZ2USEgoKbWF4X3Rva2VucxgHIAEoBRIkCgV0b29scxgIIAMoCzIVLnBsYXRmb3JtLnYxLlRvb2xTcGVjIpwBChBHZW5lcmF0ZVJlc3BvbnNlEgwKBHRleHQYASABKAkSDQoFbW9kZWwYAiABKAkSFAoMaW5wdXRfdG9rZW5zGAMgASgFEhUKDW91dHB1dF90b2tlbnMYBCABKAUSKQoGYmxvY2tzGAUgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrEhMKC3N0b3BfcmVhc29uGAYgASgJKloKCVRhc2tDbGFzcxIaChZUQVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASGgoWVEFTS19DTEFTU19DT09SRElOQVRPUhABEhUKEVRBU0tfQ0xBU1NfVFJJQUdFEAIqXgoLTWVzc2FnZVJvbGUSHAoYTUVTU0FHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFQoRTUVTU0FHRV9ST0xFX1VTRVIQARIaChZNRVNTQUdFX1JPTEVfQVNTSVNUQU5UEAIyVwoMTW9kZWxHYXRld2F5EkcKCEdlbmVyYXRlEhwucGxhdGZvcm0udjEuR2VuZXJhdGVSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2VuZXJhdGVSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEiSAoIVG9vbFNwZWMSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCSI3CgdUb29sVXNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKaW5wdXRfanNvbhgDIAEoCSJECgpUb29sUmVzdWx0EhMKC3Rvb2xfdXNlX2lkGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSEAoIaXNfZXJyb3IYAyABKAgigQEKDENvbnRlbnRCbG9jaxIOCgR0ZXh0GAEgASgJSAASKAoIdG9vbF91c2UYAiABKAsyFC5wbGF0Zm9ybS52MS5Ub29sVXNlSAASLgoLdG9vbF9yZXN1bHQYAyABKAsyFy5wbGF0Zm9ybS52MS5Ub29sUmVzdWx0SABCBwoFYmxvY2sibgoLQ2hhdE1lc3NhZ2USJgoEcm9sZRgBIAEoDjIYLnBsYXRmb3JtLnYxLk1lc3NhZ2VSb2xlEgwKBHRleHQYAiABKAkSKQoGYmxvY2tzGAMgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrIpkCCg9HZW5lcmF0ZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEioKCnRhc2tfY2xhc3MYBCABKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSDgoGc3lzdGVtGAUgASgJEioKCG1lc3NhZ2VzGAYgAygLMhgucGxhdGZvcm0udjEuQ2hhdE1lc3NhZ2USEgoKbWF4X3Rva2VucxgHIAEoBRIkCgV0b29scxgIIAMoCzIVLnBsYXRmb3JtLnYxLlRvb2xTcGVjEhAKCHByb3ZpZGVyGAkgASgJEg0KBW1vZGVsGAogASgJEg8KB2NvbnRleHQYCyABKAki5QEKEEdlbmVyYXRlUmVzcG9uc2USDAoEdGV4dBgBIAEoCRINCgVtb2RlbBgCIAEoCRIUCgxpbnB1dF90b2tlbnMYAyABKAUSFQoNb3V0cHV0X3Rva2VucxgEIAEoBRIpCgZibG9ja3MYBSADKAsyGS5wbGF0Zm9ybS52MS5Db250ZW50QmxvY2sSEwoLc3RvcF9yZWFzb24YBiABKAkSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAUSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAggASgFEhAKCHByb3ZpZGVyGAkgASgJKloKCVRhc2tDbGFzcxIaChZUQVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASGgoWVEFTS19DTEFTU19DT09SRElOQVRPUhABEhUKEVRBU0tfQ0xBU1NfVFJJQUdFEAIqXgoLTWVzc2FnZVJvbGUSHAoYTUVTU0FHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFQoRTUVTU0FHRV9ST0xFX1VTRVIQARIaChZNRVNTQUdFX1JPTEVfQVNTSVNUQU5UEAIyVwoMTW9kZWxHYXRld2F5EkcKCEdlbmVyYXRlEhwucGxhdGZvcm0udjEuR2VuZXJhdGVSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2VuZXJhdGVSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * ToolSpec advertises one callable tool to the model.
@@ -234,6 +234,29 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
    * @generated from field: repeated platform.v1.ToolSpec tools = 8;
    */
   tools: ToolSpec[];
+
+  /**
+   * Provider to route to: 'anthropic' | 'openai' | 'openrouter'. Must be set together
+   * with model; when both are empty the task_class default is used.
+   *
+   * @generated from field: string provider = 9;
+   */
+  provider: string;
+
+  /**
+   * Provider model id (OpenRouter ids may contain '/' and ':'). Must be allowlisted.
+   *
+   * @generated from field: string model = 10;
+   */
+  model: string;
+
+  /**
+   * Volatile per-task system context (e.g. memory facts), rendered after the
+   * cache breakpoint so it never invalidates the cached prefix.
+   *
+   * @generated from field: string context = 11;
+   */
+  context: string;
 };
 
 /**
@@ -260,6 +283,8 @@ export type GenerateResponse = Message<"platform.v1.GenerateResponse"> & {
   model: string;
 
   /**
+   * Total prompt tokens, including cached (read and written) tokens.
+   *
    * @generated from field: int32 input_tokens = 3;
    */
   inputTokens: number;
@@ -282,6 +307,27 @@ export type GenerateResponse = Message<"platform.v1.GenerateResponse"> & {
    * @generated from field: string stop_reason = 6;
    */
   stopReason: string;
+
+  /**
+   * Prompt tokens served from the provider cache (0 when unsupported).
+   *
+   * @generated from field: int32 cache_read_tokens = 7;
+   */
+  cacheReadTokens: number;
+
+  /**
+   * Prompt tokens written to the provider cache (0 when unsupported).
+   *
+   * @generated from field: int32 cache_write_tokens = 8;
+   */
+  cacheWriteTokens: number;
+
+  /**
+   * Provider that served the request.
+   *
+   * @generated from field: string provider = 9;
+   */
+  provider: string;
 };
 
 /**

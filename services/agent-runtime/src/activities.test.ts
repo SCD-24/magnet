@@ -101,6 +101,25 @@ describe('buildContext tools', () => {
   });
 });
 
+describe('buildContext model', () => {
+  const run = async (extra: object): Promise<{ model?: unknown }> => {
+    const { pool } = fakePool();
+    const acts = createRuntimeActivities({ pool, memory, agents: withAgent(extra), tools });
+    return acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+  };
+
+  it('returns the pinned model when both fields are set', async () => {
+    const out = await run({ modelProvider: 'openai', modelId: 'gpt-x' });
+    expect(out.model).toEqual({ provider: 'openai', id: 'gpt-x' });
+  });
+
+  it('omits the model when registry fields are empty or partial', async () => {
+    expect('model' in (await run({ modelProvider: '', modelId: '' }))).toBe(false);
+    expect('model' in (await run({ modelProvider: 'openai', modelId: '' }))).toBe(false);
+    expect('model' in (await run({}))).toBe(false);
+  });
+});
+
 describe('runtime activities (stubbed)', () => {
   it('buildContext merges memory and agent', async () => {
     const { pool } = fakePool();
