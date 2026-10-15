@@ -1,12 +1,24 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import schema from './agent-definition.schema.json' with { type: 'json' };
+import { parseCronSchedule } from './cron.js';
 
 /** A tool binding in an agent definition. */
 export interface AgentToolSpec {
   tool_id: string;
   version: number;
   actions: string[];
+}
+
+/** A cron trigger: a bare schedule string or a schedule with an optional goal. */
+export type CronTrigger = string | { schedule: string; goal?: string };
+
+/** An event filter trigger. */
+export interface EventFilter {
+  type: string;
+  source?: string;
+  match?: Record<string, string | number | boolean>;
+  goal?: string;
 }
 
 /** An agent definition spec (JSON object validated against the schema). */
@@ -16,7 +28,7 @@ export interface AgentSpec {
   instructions: string;
   model: { provider: string; id: string };
   tools: AgentToolSpec[];
-  triggers?: { crons?: string[]; event_filters?: object[] };
+  triggers?: { crons?: CronTrigger[]; event_filters?: EventFilter[] };
   memory?: object;
 }
 
@@ -26,6 +38,21 @@ const validator = ajv.compile<AgentSpec>(schema);
 function duplicateToolIds(spec: AgentSpec): string[] {
   const seen = new Set<string>();
   return spec.tools.filter((t) => seen.size === seen.add(t.tool_id).size).map((t) => t.tool_id);
+}
+
+/** Throw InvalidArgument naming /triggers/crons/<i> for the first bad cron schedule. */
+function checkCrons(spec: AgentSpec): void {
+  (spec.triggers?.crons ?? []).forEach((c, i) => {
+    try {
+      parseCronSchedule(typeof c === 'string' ? c : c.schedule);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      throw new ConnectError(
+        `invalid agent spec: /triggers/crons/${i} ${why}`,
+        Code.InvalidArgument,
+      );
+    }
+  });
 }
 
 /**
@@ -46,6 +73,7 @@ export function validateSpec(spec: unknown): AgentSpec {
       Code.InvalidArgument,
     );
   }
+  checkCrons(spec);
   return spec;
 }
 

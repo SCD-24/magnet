@@ -1,3 +1,55 @@
 # task-scheduler
 
-`@magnet/task-scheduler` starts work the user did not directly address: it reads crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, fires schedules, matches webhook events from the Event Log against event filters, and runs opt-in proactive scans within a per-agent daily budget. Every firing appends trigger.fired and starts a Temporal task workflow; proactive tasks run with mode=proactive (read-only, enforced by the Policy Guard) (see the Task Scheduler section of `docs/architecture/overview.md`). Currently a stub serving `GET /healthz` on port 4050. Commands: `pnpm --filter @magnet/task-scheduler dev | test | lint | typecheck | build | start`.
+Syncs deployed agents' triggers from the Agent Registry into `scheduling."trigger"`, fires
+cron triggers and event-filter matches, and starts the Temporal `taskWorkflow` for each fire.
+
+A fire runs one tenant transaction: it appends `trigger.fired` (source `task-scheduler`,
+trust `system`), inserts the `runtime.task` (`requested_by = 'scheduler'`, status `queued`)
+and appends `task.created`; after commit it starts the workflow (thread id = trigger id).
+If the start fails the task stays queued and the sweep restarts it.
+
+## Loops
+
+- **sync** (`TRIGGER_SYNC_INTERVAL_MS`): pages `AgentAdmin.ListTriggerSources`, replaces an
+  agent's rows when the definition version or trigger set changed, deletes rows of agents the
+  registry no longer returns (only after a complete pass). Then runs the **start sweep**.
+- **cron** (`CRON_TICK_MS`): fires due schedule triggers. `next_fire_at` is claimed
+  optimistically; missed fires fire once (no catch-up). Schedules accept an optional
+  `CRON_TZ=<IANA zone> ` prefix, UTC by default.
+- **events** (`EVENT_POLL_MS`): reads `event_log.event` from the cursor
+  `task-scheduler-events` and fires matching event triggers (type, optional source, `match`
+  keys strictly equal). Platform events and events from `task-scheduler` never fire triggers.
+  The event is passed to the task as untrusted data.
+
+## Environment
+
+| Variable                                         | Default | Purpose                                                              |
+| ------------------------------------------------ | ------- | -------------------------------------------------------------------- |
+| `PORT`                                           | 4050    | health server                                                        |
+| `LOG_LEVEL`                                      | info    |                                                                      |
+| `DATABASE_URL`                                   | -       | Postgres (role below); required in production                        |
+| `REGISTRY_URL`                                   | -       | Agent Registry gRPC (https when mTLS is set); required in production |
+| `TEMPORAL_ADDRESS`                               | -       | Temporal frontend; required in production                            |
+| `TEMPORAL_NAMESPACE`                             | default |                                                                      |
+| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | -       | mTLS material for the registry client; set together                  |
+| `TRIGGER_SYNC_INTERVAL_MS`                       | 60000   |                                                                      |
+| `CRON_TICK_MS`                                   | 15000   |                                                                      |
+| `EVENT_POLL_MS`                                  | 5000    |                                                                      |
+| `START_SWEEP_GRACE_MS`                           | 120000  | age before a queued scheduler task is restarted                      |
+
+Without `DATABASE_URL` (or the registry/Temporal settings) only the health server runs; in
+production a missing `DATABASE_URL` is an error.
+
+## Database role
+
+`scheduler_service` (dev login `magnet_task_scheduler`, migration `0016_task_scheduler.sql`).
+
+## Caller identity
+
+The registry client presents the SPIFFE id `task-scheduler` (the certificate SAN
+`spiffe://magnet.local/task-scheduler`), the only caller allowed on `ListTriggerSources`.
+
+## Non-goals
+
+Proactive scans and budgets; polling external services; webhook endpoints (event-ingestion);
+LISTEN/NOTIFY wake-ups (the scheduler polls).

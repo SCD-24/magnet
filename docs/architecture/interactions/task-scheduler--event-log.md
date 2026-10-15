@@ -2,7 +2,7 @@
 # Interaction: Task Scheduler → Event Log
 
 - **Participants:** `task-scheduler` → `event-log`
-- **Transport:** `SQL subscribe (webhook events) / append (trigger.fired)`
+- **Transport:** `SQL subscribe (webhook events) / append (trigger.fired, task.created)`
 <!-- generated:end edge:task-scheduler→event-log -->
 
 ## Contract

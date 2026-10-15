@@ -2,7 +2,7 @@
 # Interaction: Task Scheduler → Operational State
 
 - **Participants:** `task-scheduler` → `operational-store`
-- **Transport:** `SQL`
+- **Transport:** `SQL (triggers; INSERT runtime.task on fire)`
 <!-- generated:end edge:task-scheduler→operational-store -->
 
 ## Contract

@@ -12,7 +12,89 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file registry/v1/agent_admin.proto.
  */
 export const file_registry_v1_agent_admin: GenFile = /*@__PURE__*/
-  fileDesc("Ch1yZWdpc3RyeS92MS9hZ2VudF9hZG1pbi5wcm90bxILcmVnaXN0cnkudjEiRgoQQ3JlYXRlQWdlbnRJbnB1dBIPCgd1c2VyX2lkGAEgASgJEg4KBmhhbmRsZRgCIAEoCRIRCglzcGVjX2pzb24YAyABKAwiNAoPR2V0QWdlbnRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkiSwoRTGlzdEFnZW50c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCglwYWdlX3NpemUYAiABKAUSEgoKcGFnZV90b2tlbhgDIAEoCSJRChJMaXN0QWdlbnRzUmVzcG9uc2USIgoGYWdlbnRzGAEgAygLMhIucmVnaXN0cnkudjEuQWdlbnQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIkwKE1JlbmFtZUhhbmRsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRISCgpuZXdfaGFuZGxlGAMgASgJIiYKFFJlc29sdmVIYW5kbGVSZXF1ZXN0Eg4KBmhhbmRsZRgBIAEoCSJQCg5SZXNvbHZlZEhhbmRsZRIQCghhZ2VudF9pZBgBIAEoCRIYChBjYW5vbmljYWxfaGFuZGxlGAIgASgJEhIKCnJlZGlyZWN0ZWQYAyABKAgiVgoeQ3JlYXRlRGVmaW5pdGlvblZlcnNpb25SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSEQoJc3BlY19qc29uGAMgASgMIkoKFEdldERlZmluaXRpb25SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoBSJuChdEZXBsb3lEZWZpbml0aW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSHwoXYWNrbm93bGVkZ2VfdW5ldmFsdWF0ZWQYBCABKAgiPgoZUm9sbGJhY2tEZXBsb3ltZW50UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJInEKF1JlY29yZEV2YWxSZXN1bHRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoBRIOCgZwYXNzZWQYBCABKAgSEgoKcmVwb3J0X3JlZhgFIAEoCSIaChhSZWNvcmRFdmFsUmVzdWx0UmVzcG9uc2UidwoZQ3JlYXRlQWdlbnRSZXF1ZXN0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEh0KFXJlcXVlc3RlZF9ieV9hZ2VudF9pZBgCIAEoCRIaChJwcm9wb3NlZF9zcGVjX2pzb24YAyABKAwSDgoGcmVhc29uGAQgASgJImIKGExpc3RBZ2VudFJlcXVlc3RzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg4KBnN0YXR1cxgCIAEoCRIRCglwYWdlX3NpemUYAyABKAUSEgoKcGFnZV90b2tlbhgEIAEoCSJhChlMaXN0QWdlbnRSZXF1ZXN0c1Jlc3BvbnNlEisKCHJlcXVlc3RzGAEgAygLMhkucmVnaXN0cnkudjEuQWdlbnRSZXF1ZXN0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJRChpBcHByb3ZlQWdlbnRSZXF1ZXN0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDgoGaGFuZGxlGAMgASgJIkAKGVJlamVjdEFnZW50UmVxdWVzdFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJImgKBUFnZW50EgoKAmlkGAEgASgJEhAKCG93bmVyX2lkGAIgASgJEg4KBmhhbmRsZRgDIAEoCRIOCgZzdGF0dXMYBCABKAkSIQoZYWN0aXZlX2RlZmluaXRpb25fdmVyc2lvbhgFIAEoBSKBAQoKRGVmaW5pdGlvbhIQCghhZ2VudF9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEhEKCXNwZWNfanNvbhgDIAEoDBINCgVyaXNreRgEIAEoCBIuCgpjcmVhdGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJ4CgpEZXBsb3ltZW50EgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSDAoEa2luZBgEIAEoCRIYChBwcmV2aW91c192ZXJzaW9uGAUgASgFEhMKC2V2YWxfc3RhdHVzGAYgASgJIqABCgxBZ2VudFJlcXVlc3QSCgoCaWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIdChVyZXF1ZXN0ZWRfYnlfYWdlbnRfaWQYAyABKAkSGgoScHJvcG9zZWRfc3BlY19qc29uGAQgASgMEg4KBnJlYXNvbhgFIAEoCRIOCgZzdGF0dXMYBiABKAkSGAoQY3JlYXRlZF9hZ2VudF9pZBgHIAEoCTKVCQoKQWdlbnRBZG1pbhJACgtDcmVhdGVBZ2VudBIdLnJlZ2lzdHJ5LnYxLkNyZWF0ZUFnZW50SW5wdXQaEi5yZWdpc3RyeS52MS5BZ2VudBI8CghHZXRBZ2VudBIcLnJlZ2lzdHJ5LnYxLkdldEFnZW50UmVxdWVzdBoSLnJlZ2lzdHJ5LnYxLkFnZW50Ek0KCkxpc3RBZ2VudHMSHi5yZWdpc3RyeS52MS5MaXN0QWdlbnRzUmVxdWVzdBofLnJlZ2lzdHJ5LnYxLkxpc3RBZ2VudHNSZXNwb25zZRJECgxSZW5hbWVIYW5kbGUSIC5yZWdpc3RyeS52MS5SZW5hbWVIYW5kbGVSZXF1ZXN0GhIucmVnaXN0cnkudjEuQWdlbnQSTwoNUmVzb2x2ZUhhbmRsZRIhLnJlZ2lzdHJ5LnYxLlJlc29sdmVIYW5kbGVSZXF1ZXN0GhsucmVnaXN0cnkudjEuUmVzb2x2ZWRIYW5kbGUSXwoXQ3JlYXRlRGVmaW5pdGlvblZlcnNpb24SKy5yZWdpc3RyeS52MS5DcmVhdGVEZWZpbml0aW9uVmVyc2lvblJlcXVlc3QaFy5yZWdpc3RyeS52MS5EZWZpbml0aW9uEksKDUdldERlZmluaXRpb24SIS5yZWdpc3RyeS52MS5HZXREZWZpbml0aW9uUmVxdWVzdBoXLnJlZ2lzdHJ5LnYxLkRlZmluaXRpb24SUQoQRGVwbG95RGVmaW5pdGlvbhIkLnJlZ2lzdHJ5LnYxLkRlcGxveURlZmluaXRpb25SZXF1ZXN0GhcucmVnaXN0cnkudjEuRGVwbG95bWVudBJVChJSb2xsYmFja0RlcGxveW1lbnQSJi5yZWdpc3RyeS52MS5Sb2xsYmFja0RlcGxveW1lbnRSZXF1ZXN0GhcucmVnaXN0cnkudjEuRGVwbG95bWVudBJfChBSZWNvcmRFdmFsUmVzdWx0EiQucmVnaXN0cnkudjEuUmVjb3JkRXZhbFJlc3VsdFJlcXVlc3QaJS5yZWdpc3RyeS52MS5SZWNvcmRFdmFsUmVzdWx0UmVzcG9uc2USVwoSQ3JlYXRlQWdlbnRSZXF1ZXN0EiYucmVnaXN0cnkudjEuQ3JlYXRlQWdlbnRSZXF1ZXN0UmVxdWVzdBoZLnJlZ2lzdHJ5LnYxLkFnZW50UmVxdWVzdBJiChFMaXN0QWdlbnRSZXF1ZXN0cxIlLnJlZ2lzdHJ5LnYxLkxpc3RBZ2VudFJlcXVlc3RzUmVxdWVzdBomLnJlZ2lzdHJ5LnYxLkxpc3RBZ2VudFJlcXVlc3RzUmVzcG9uc2USUgoTQXBwcm92ZUFnZW50UmVxdWVzdBInLnJlZ2lzdHJ5LnYxLkFwcHJvdmVBZ2VudFJlcXVlc3RSZXF1ZXN0GhIucmVnaXN0cnkudjEuQWdlbnQSVwoSUmVqZWN0QWdlbnRSZXF1ZXN0EiYucmVnaXN0cnkudjEuUmVqZWN0QWdlbnRSZXF1ZXN0UmVxdWVzdBoZLnJlZ2lzdHJ5LnYxLkFnZW50UmVxdWVzdGIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Ch1yZWdpc3RyeS92MS9hZ2VudF9hZG1pbi5wcm90bxILcmVnaXN0cnkudjEiQgoZTGlzdFRyaWdnZXJTb3VyY2VzUmVxdWVzdBIRCglwYWdlX3NpemUYASABKAUSEgoKcGFnZV90b2tlbhgCIAEoCSJiChpMaXN0VHJpZ2dlclNvdXJjZXNSZXNwb25zZRIrCgdzb3VyY2VzGAEgAygLMhoucmVnaXN0cnkudjEuVHJpZ2dlclNvdXJjZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiZQoNVHJpZ2dlclNvdXJjZRIQCghhZ2VudF9pZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEhoKEmRlZmluaXRpb25fdmVyc2lvbhgDIAEoBRIVCg10cmlnZ2Vyc19qc29uGAQgASgMIkYKEENyZWF0ZUFnZW50SW5wdXQSDwoHdXNlcl9pZBgBIAEoCRIOCgZoYW5kbGUYAiABKAkSEQoJc3BlY19qc29uGAMgASgMIjQKD0dldEFnZW50UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIksKEUxpc3RBZ2VudHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJcGFnZV9zaXplGAIgASgFEhIKCnBhZ2VfdG9rZW4YAyABKAkiUQoSTGlzdEFnZW50c1Jlc3BvbnNlEiIKBmFnZW50cxgBIAMoCzISLnJlZ2lzdHJ5LnYxLkFnZW50EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJMChNSZW5hbWVIYW5kbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSEgoKbmV3X2hhbmRsZRgDIAEoCSImChRSZXNvbHZlSGFuZGxlUmVxdWVzdBIOCgZoYW5kbGUYASABKAkiUAoOUmVzb2x2ZWRIYW5kbGUSEAoIYWdlbnRfaWQYASABKAkSGAoQY2Fub25pY2FsX2hhbmRsZRgCIAEoCRISCgpyZWRpcmVjdGVkGAMgASgIIlYKHkNyZWF0ZURlZmluaXRpb25WZXJzaW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhEKCXNwZWNfanNvbhgDIAEoDCJKChRHZXREZWZpbml0aW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUibgoXRGVwbG95RGVmaW5pdGlvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFEh8KF2Fja25vd2xlZGdlX3VuZXZhbHVhdGVkGAQgASgIIj4KGVJvbGxiYWNrRGVwbG95bWVudFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJxChdSZWNvcmRFdmFsUmVzdWx0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSDgoGcGFzc2VkGAQgASgIEhIKCnJlcG9ydF9yZWYYBSABKAkiGgoYUmVjb3JkRXZhbFJlc3VsdFJlc3BvbnNlIncKGUNyZWF0ZUFnZW50UmVxdWVzdFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIdChVyZXF1ZXN0ZWRfYnlfYWdlbnRfaWQYAiABKAkSGgoScHJvcG9zZWRfc3BlY19qc29uGAMgASgMEg4KBnJlYXNvbhgEIAEoCSJiChhMaXN0QWdlbnRSZXF1ZXN0c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiYQoZTGlzdEFnZW50UmVxdWVzdHNSZXNwb25zZRIrCghyZXF1ZXN0cxgBIAMoCzIZLnJlZ2lzdHJ5LnYxLkFnZW50UmVxdWVzdBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiUQoaQXBwcm92ZUFnZW50UmVxdWVzdFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJEg4KBmhhbmRsZRgDIAEoCSJAChlSZWplY3RBZ2VudFJlcXVlc3RSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCSJoCgVBZ2VudBIKCgJpZBgBIAEoCRIQCghvd25lcl9pZBgCIAEoCRIOCgZoYW5kbGUYAyABKAkSDgoGc3RhdHVzGAQgASgJEiEKGWFjdGl2ZV9kZWZpbml0aW9uX3ZlcnNpb24YBSABKAUigQEKCkRlZmluaXRpb24SEAoIYWdlbnRfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRIRCglzcGVjX2pzb24YAyABKAwSDQoFcmlza3kYBCABKAgSLgoKY3JlYXRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAieAoKRGVwbG95bWVudBIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFEgwKBGtpbmQYBCABKAkSGAoQcHJldmlvdXNfdmVyc2lvbhgFIAEoBRITCgtldmFsX3N0YXR1cxgGIAEoCSKgAQoMQWdlbnRSZXF1ZXN0EgoKAmlkGAEgASgJEg8KB3VzZXJfaWQYAiABKAkSHQoVcmVxdWVzdGVkX2J5X2FnZW50X2lkGAMgASgJEhoKEnByb3Bvc2VkX3NwZWNfanNvbhgEIAEoDBIOCgZyZWFzb24YBSABKAkSDgoGc3RhdHVzGAYgASgJEhgKEGNyZWF0ZWRfYWdlbnRfaWQYByABKAky/AkKCkFnZW50QWRtaW4SQAoLQ3JlYXRlQWdlbnQSHS5yZWdpc3RyeS52MS5DcmVhdGVBZ2VudElucHV0GhIucmVnaXN0cnkudjEuQWdlbnQSPAoIR2V0QWdlbnQSHC5yZWdpc3RyeS52MS5HZXRBZ2VudFJlcXVlc3QaEi5yZWdpc3RyeS52MS5BZ2VudBJNCgpMaXN0QWdlbnRzEh4ucmVnaXN0cnkudjEuTGlzdEFnZW50c1JlcXVlc3QaHy5yZWdpc3RyeS52MS5MaXN0QWdlbnRzUmVzcG9uc2USRAoMUmVuYW1lSGFuZGxlEiAucmVnaXN0cnkudjEuUmVuYW1lSGFuZGxlUmVxdWVzdBoSLnJlZ2lzdHJ5LnYxLkFnZW50Ek8KDVJlc29sdmVIYW5kbGUSIS5yZWdpc3RyeS52MS5SZXNvbHZlSGFuZGxlUmVxdWVzdBobLnJlZ2lzdHJ5LnYxLlJlc29sdmVkSGFuZGxlEl8KF0NyZWF0ZURlZmluaXRpb25WZXJzaW9uEisucmVnaXN0cnkudjEuQ3JlYXRlRGVmaW5pdGlvblZlcnNpb25SZXF1ZXN0GhcucmVnaXN0cnkudjEuRGVmaW5pdGlvbhJLCg1HZXREZWZpbml0aW9uEiEucmVnaXN0cnkudjEuR2V0RGVmaW5pdGlvblJlcXVlc3QaFy5yZWdpc3RyeS52MS5EZWZpbml0aW9uElEKEERlcGxveURlZmluaXRpb24SJC5yZWdpc3RyeS52MS5EZXBsb3lEZWZpbml0aW9uUmVxdWVzdBoXLnJlZ2lzdHJ5LnYxLkRlcGxveW1lbnQSVQoSUm9sbGJhY2tEZXBsb3ltZW50EiYucmVnaXN0cnkudjEuUm9sbGJhY2tEZXBsb3ltZW50UmVxdWVzdBoXLnJlZ2lzdHJ5LnYxLkRlcGxveW1lbnQSXwoQUmVjb3JkRXZhbFJlc3VsdBIkLnJlZ2lzdHJ5LnYxLlJlY29yZEV2YWxSZXN1bHRSZXF1ZXN0GiUucmVnaXN0cnkudjEuUmVjb3JkRXZhbFJlc3VsdFJlc3BvbnNlElcKEkNyZWF0ZUFnZW50UmVxdWVzdBImLnJlZ2lzdHJ5LnYxLkNyZWF0ZUFnZW50UmVxdWVzdFJlcXVlc3QaGS5yZWdpc3RyeS52MS5BZ2VudFJlcXVlc3QSYgoRTGlzdEFnZW50UmVxdWVzdHMSJS5yZWdpc3RyeS52MS5MaXN0QWdlbnRSZXF1ZXN0c1JlcXVlc3QaJi5yZWdpc3RyeS52MS5MaXN0QWdlbnRSZXF1ZXN0c1Jlc3BvbnNlElIKE0FwcHJvdmVBZ2VudFJlcXVlc3QSJy5yZWdpc3RyeS52MS5BcHByb3ZlQWdlbnRSZXF1ZXN0UmVxdWVzdBoSLnJlZ2lzdHJ5LnYxLkFnZW50ElcKElJlamVjdEFnZW50UmVxdWVzdBImLnJlZ2lzdHJ5LnYxLlJlamVjdEFnZW50UmVxdWVzdFJlcXVlc3QaGS5yZWdpc3RyeS52MS5BZ2VudFJlcXVlc3QSZQoSTGlzdFRyaWdnZXJTb3VyY2VzEiYucmVnaXN0cnkudjEuTGlzdFRyaWdnZXJTb3VyY2VzUmVxdWVzdBonLnJlZ2lzdHJ5LnYxLkxpc3RUcmlnZ2VyU291cmNlc1Jlc3BvbnNlYgZwcm90bzM", [file_google_protobuf_timestamp]);
+
+/**
+ * @generated from message registry.v1.ListTriggerSourcesRequest
+ */
+export type ListTriggerSourcesRequest = Message<"registry.v1.ListTriggerSourcesRequest"> & {
+  /**
+   * Max 500, default 200.
+   *
+   * @generated from field: int32 page_size = 1;
+   */
+  pageSize: number;
+
+  /**
+   * The last agent_id of the previous page.
+   *
+   * @generated from field: string page_token = 2;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message registry.v1.ListTriggerSourcesRequest.
+ * Use `create(ListTriggerSourcesRequestSchema)` to create a new message.
+ */
+export const ListTriggerSourcesRequestSchema: GenMessage<ListTriggerSourcesRequest> = /*@__PURE__*/
+  messageDesc(file_registry_v1_agent_admin, 0);
+
+/**
+ * @generated from message registry.v1.ListTriggerSourcesResponse
+ */
+export type ListTriggerSourcesResponse = Message<"registry.v1.ListTriggerSourcesResponse"> & {
+  /**
+   * @generated from field: repeated registry.v1.TriggerSource sources = 1;
+   */
+  sources: TriggerSource[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message registry.v1.ListTriggerSourcesResponse.
+ * Use `create(ListTriggerSourcesResponseSchema)` to create a new message.
+ */
+export const ListTriggerSourcesResponseSchema: GenMessage<ListTriggerSourcesResponse> = /*@__PURE__*/
+  messageDesc(file_registry_v1_agent_admin, 1);
+
+/**
+ * TriggerSource is one active agent's triggers (JSON bytes) at its active definition version.
+ *
+ * @generated from message registry.v1.TriggerSource
+ */
+export type TriggerSource = Message<"registry.v1.TriggerSource"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string user_id = 2;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: int32 definition_version = 3;
+   */
+  definitionVersion: number;
+
+  /**
+   * @generated from field: bytes triggers_json = 4;
+   */
+  triggersJson: Uint8Array;
+};
+
+/**
+ * Describes the message registry.v1.TriggerSource.
+ * Use `create(TriggerSourceSchema)` to create a new message.
+ */
+export const TriggerSourceSchema: GenMessage<TriggerSource> = /*@__PURE__*/
+  messageDesc(file_registry_v1_agent_admin, 2);
 
 /**
  * CreateAgentInput is the CreateAgent request.
@@ -41,7 +123,7 @@ export type CreateAgentInput = Message<"registry.v1.CreateAgentInput"> & {
  * Use `create(CreateAgentInputSchema)` to create a new message.
  */
 export const CreateAgentInputSchema: GenMessage<CreateAgentInput> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 0);
+  messageDesc(file_registry_v1_agent_admin, 3);
 
 /**
  * @generated from message registry.v1.GetAgentRequest
@@ -63,7 +145,7 @@ export type GetAgentRequest = Message<"registry.v1.GetAgentRequest"> & {
  * Use `create(GetAgentRequestSchema)` to create a new message.
  */
 export const GetAgentRequestSchema: GenMessage<GetAgentRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 1);
+  messageDesc(file_registry_v1_agent_admin, 4);
 
 /**
  * @generated from message registry.v1.ListAgentsRequest
@@ -92,7 +174,7 @@ export type ListAgentsRequest = Message<"registry.v1.ListAgentsRequest"> & {
  * Use `create(ListAgentsRequestSchema)` to create a new message.
  */
 export const ListAgentsRequestSchema: GenMessage<ListAgentsRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 2);
+  messageDesc(file_registry_v1_agent_admin, 5);
 
 /**
  * @generated from message registry.v1.ListAgentsResponse
@@ -114,7 +196,7 @@ export type ListAgentsResponse = Message<"registry.v1.ListAgentsResponse"> & {
  * Use `create(ListAgentsResponseSchema)` to create a new message.
  */
 export const ListAgentsResponseSchema: GenMessage<ListAgentsResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 3);
+  messageDesc(file_registry_v1_agent_admin, 6);
 
 /**
  * @generated from message registry.v1.RenameHandleRequest
@@ -141,7 +223,7 @@ export type RenameHandleRequest = Message<"registry.v1.RenameHandleRequest"> & {
  * Use `create(RenameHandleRequestSchema)` to create a new message.
  */
 export const RenameHandleRequestSchema: GenMessage<RenameHandleRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 4);
+  messageDesc(file_registry_v1_agent_admin, 7);
 
 /**
  * @generated from message registry.v1.ResolveHandleRequest
@@ -158,7 +240,7 @@ export type ResolveHandleRequest = Message<"registry.v1.ResolveHandleRequest"> &
  * Use `create(ResolveHandleRequestSchema)` to create a new message.
  */
 export const ResolveHandleRequestSchema: GenMessage<ResolveHandleRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 5);
+  messageDesc(file_registry_v1_agent_admin, 8);
 
 /**
  * ResolvedHandle is the agent a handle points at (possibly via a redirect).
@@ -187,7 +269,7 @@ export type ResolvedHandle = Message<"registry.v1.ResolvedHandle"> & {
  * Use `create(ResolvedHandleSchema)` to create a new message.
  */
 export const ResolvedHandleSchema: GenMessage<ResolvedHandle> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 6);
+  messageDesc(file_registry_v1_agent_admin, 9);
 
 /**
  * @generated from message registry.v1.CreateDefinitionVersionRequest
@@ -214,7 +296,7 @@ export type CreateDefinitionVersionRequest = Message<"registry.v1.CreateDefiniti
  * Use `create(CreateDefinitionVersionRequestSchema)` to create a new message.
  */
 export const CreateDefinitionVersionRequestSchema: GenMessage<CreateDefinitionVersionRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 7);
+  messageDesc(file_registry_v1_agent_admin, 10);
 
 /**
  * @generated from message registry.v1.GetDefinitionRequest
@@ -243,7 +325,7 @@ export type GetDefinitionRequest = Message<"registry.v1.GetDefinitionRequest"> &
  * Use `create(GetDefinitionRequestSchema)` to create a new message.
  */
 export const GetDefinitionRequestSchema: GenMessage<GetDefinitionRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 8);
+  messageDesc(file_registry_v1_agent_admin, 11);
 
 /**
  * @generated from message registry.v1.DeployDefinitionRequest
@@ -275,7 +357,7 @@ export type DeployDefinitionRequest = Message<"registry.v1.DeployDefinitionReque
  * Use `create(DeployDefinitionRequestSchema)` to create a new message.
  */
 export const DeployDefinitionRequestSchema: GenMessage<DeployDefinitionRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 9);
+  messageDesc(file_registry_v1_agent_admin, 12);
 
 /**
  * @generated from message registry.v1.RollbackDeploymentRequest
@@ -297,7 +379,7 @@ export type RollbackDeploymentRequest = Message<"registry.v1.RollbackDeploymentR
  * Use `create(RollbackDeploymentRequestSchema)` to create a new message.
  */
 export const RollbackDeploymentRequestSchema: GenMessage<RollbackDeploymentRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 10);
+  messageDesc(file_registry_v1_agent_admin, 13);
 
 /**
  * @generated from message registry.v1.RecordEvalResultRequest
@@ -334,7 +416,7 @@ export type RecordEvalResultRequest = Message<"registry.v1.RecordEvalResultReque
  * Use `create(RecordEvalResultRequestSchema)` to create a new message.
  */
 export const RecordEvalResultRequestSchema: GenMessage<RecordEvalResultRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 11);
+  messageDesc(file_registry_v1_agent_admin, 14);
 
 /**
  * RecordEvalResultResponse is an empty acknowledgement.
@@ -349,7 +431,7 @@ export type RecordEvalResultResponse = Message<"registry.v1.RecordEvalResultResp
  * Use `create(RecordEvalResultResponseSchema)` to create a new message.
  */
 export const RecordEvalResultResponseSchema: GenMessage<RecordEvalResultResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 12);
+  messageDesc(file_registry_v1_agent_admin, 15);
 
 /**
  * CreateAgentRequestRequest is the CreateAgentRequest rpc request: an agent asks for a new agent.
@@ -383,7 +465,7 @@ export type CreateAgentRequestRequest = Message<"registry.v1.CreateAgentRequestR
  * Use `create(CreateAgentRequestRequestSchema)` to create a new message.
  */
 export const CreateAgentRequestRequestSchema: GenMessage<CreateAgentRequestRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 13);
+  messageDesc(file_registry_v1_agent_admin, 16);
 
 /**
  * @generated from message registry.v1.ListAgentRequestsRequest
@@ -417,7 +499,7 @@ export type ListAgentRequestsRequest = Message<"registry.v1.ListAgentRequestsReq
  * Use `create(ListAgentRequestsRequestSchema)` to create a new message.
  */
 export const ListAgentRequestsRequestSchema: GenMessage<ListAgentRequestsRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 14);
+  messageDesc(file_registry_v1_agent_admin, 17);
 
 /**
  * @generated from message registry.v1.ListAgentRequestsResponse
@@ -439,7 +521,7 @@ export type ListAgentRequestsResponse = Message<"registry.v1.ListAgentRequestsRe
  * Use `create(ListAgentRequestsResponseSchema)` to create a new message.
  */
 export const ListAgentRequestsResponseSchema: GenMessage<ListAgentRequestsResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 15);
+  messageDesc(file_registry_v1_agent_admin, 18);
 
 /**
  * @generated from message registry.v1.ApproveAgentRequestRequest
@@ -466,7 +548,7 @@ export type ApproveAgentRequestRequest = Message<"registry.v1.ApproveAgentReques
  * Use `create(ApproveAgentRequestRequestSchema)` to create a new message.
  */
 export const ApproveAgentRequestRequestSchema: GenMessage<ApproveAgentRequestRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 16);
+  messageDesc(file_registry_v1_agent_admin, 19);
 
 /**
  * @generated from message registry.v1.RejectAgentRequestRequest
@@ -488,7 +570,7 @@ export type RejectAgentRequestRequest = Message<"registry.v1.RejectAgentRequestR
  * Use `create(RejectAgentRequestRequestSchema)` to create a new message.
  */
 export const RejectAgentRequestRequestSchema: GenMessage<RejectAgentRequestRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 17);
+  messageDesc(file_registry_v1_agent_admin, 20);
 
 /**
  * @generated from message registry.v1.Agent
@@ -525,7 +607,7 @@ export type Agent = Message<"registry.v1.Agent"> & {
  * Use `create(AgentSchema)` to create a new message.
  */
 export const AgentSchema: GenMessage<Agent> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 18);
+  messageDesc(file_registry_v1_agent_admin, 21);
 
 /**
  * @generated from message registry.v1.Definition
@@ -562,7 +644,7 @@ export type Definition = Message<"registry.v1.Definition"> & {
  * Use `create(DefinitionSchema)` to create a new message.
  */
 export const DefinitionSchema: GenMessage<Definition> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 19);
+  messageDesc(file_registry_v1_agent_admin, 22);
 
 /**
  * @generated from message registry.v1.Deployment
@@ -604,7 +686,7 @@ export type Deployment = Message<"registry.v1.Deployment"> & {
  * Use `create(DeploymentSchema)` to create a new message.
  */
 export const DeploymentSchema: GenMessage<Deployment> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 20);
+  messageDesc(file_registry_v1_agent_admin, 23);
 
 /**
  * @generated from message registry.v1.AgentRequest
@@ -651,13 +733,15 @@ export type AgentRequest = Message<"registry.v1.AgentRequest"> & {
  * Use `create(AgentRequestSchema)` to create a new message.
  */
 export const AgentRequestSchema: GenMessage<AgentRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_agent_admin, 21);
+  messageDesc(file_registry_v1_agent_admin, 24);
 
 /**
- * AgentAdmin is hosted by the agent registry; platform-api is the caller.
+ * AgentAdmin is hosted by the agent registry; platform-api is the caller
+ * (except ListTriggerSources, whose only caller is task-scheduler).
  * user_id is the acting user, resolved by platform-api from the OIDC token.
- * Specs are JSON bytes. Every list RPC takes page_size (max 100, default 50) and
- * page_token, and returns next_page_token (empty on the last page).
+ * Specs are JSON bytes. Every list RPC takes page_size (max 100, default 50, except
+ * ListTriggerSources: max 500, default 200) and page_token, and returns
+ * next_page_token (empty on the last page).
  * Request message names follow '<Rpc>Request'; the rpc CreateAgentRequest therefore
  * takes CreateAgentRequestRequest (buf.yaml excepts the standard-name rules).
  *
@@ -775,6 +859,16 @@ export const AgentAdmin: GenService<{
     methodKind: "unary";
     input: typeof RejectAgentRequestRequestSchema;
     output: typeof AgentRequestSchema;
+  },
+  /**
+   * ListTriggerSources is cross-tenant (all users' active agents); caller task-scheduler only.
+   *
+   * @generated from rpc registry.v1.AgentAdmin.ListTriggerSources
+   */
+  listTriggerSources: {
+    methodKind: "unary";
+    input: typeof ListTriggerSourcesRequestSchema;
+    output: typeof ListTriggerSourcesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_registry_v1_agent_admin, 0);

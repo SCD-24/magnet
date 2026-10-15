@@ -145,7 +145,7 @@ Derived vector index over canonical memory records and history for retrieval; re
 <!-- generated:start comp:task-scheduler -->
 ## Task Scheduler (`task-scheduler`, BACKEND)
 
-A trusted TypeScript service that starts work the user did not directly address. It reads the crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, and fires schedules. It consumes webhook events from the Event Log and matches them against event filters, polling where a service has no push. It runs opt-in proactive scans within a per-agent daily budget. Every firing appends trigger.fired and starts a Temporal task workflow. Proactive tasks are started with mode=proactive, which the Policy Guard enforces as read-only; their output is suggestions, not actions.
+A trusted TypeScript service that starts work the user did not directly address. It reads the crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, and fires schedules. It consumes webhook events from the Event Log and matches them against event filters, polling where a service has no push. It runs opt-in proactive scans within a per-agent daily budget. Every firing inserts the task row (runtime.task), appends trigger.fired and task.created, and starts a Temporal task workflow. Proactive tasks are started with mode=proactive, which the Policy Guard enforces as read-only; their output is suggestions, not actions.
 
 **Tech:** Node.js, cron expressions, TypeScript, Temporal client
 <!-- generated:end comp:task-scheduler -->

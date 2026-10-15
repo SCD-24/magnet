@@ -20,6 +20,7 @@
   "dependencies": {
     "@magnet/service-kit": "workspace:*",
     "pg": "^8.13.1",
+    "ulid": "^3.0.2",
     "zod": "^3.24.1"
   },
   "devDependencies": {

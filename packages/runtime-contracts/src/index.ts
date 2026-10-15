@@ -15,7 +15,16 @@ export const EVENT_TYPES = {
   agentReply: 'agent.reply',
   approvalRequested: 'approval.requested',
   approvalDecided: 'approval.decided',
+  triggerFired: 'trigger.fired',
 } as const;
+
+/** Every event type the platform itself emits; triggers never fire on these. */
+export const INTERNAL_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
+  Object.values(EVENT_TYPES),
+);
+
+/** Name of the Temporal task workflow. */
+export const TASK_WORKFLOW_NAME = 'taskWorkflow';
 
 /** Temporal signal the guard sends to a task workflow when an approval resolves. */
 export const APPROVAL_RESOLVED_SIGNAL = 'approvalResolved';
@@ -180,6 +189,19 @@ export interface AgentReplyPayload {
   text: string;
 }
 
+/** Payload of trigger.fired. */
+export interface TriggerFiredPayload {
+  triggerId: string;
+  agentId: string;
+  kind: 'schedule' | 'event';
+  definitionVersion: number;
+  matchedEventId?: string;
+  taskId: string;
+}
+
+/** Task execution mode. */
+export type TaskMode = 'normal' | 'proactive';
+
 /** Input of the task workflow. */
 export interface TaskWorkflowInput {
   taskId: string;
@@ -187,7 +209,7 @@ export interface TaskWorkflowInput {
   ownerAgentId: string;
   threadId: string;
   sourceEventId: string;
-  mode: string;
+  mode: TaskMode;
   userText: string;
 }
 

@@ -20,6 +20,7 @@ import {
   rollbackDeploymentTx,
 } from './definitions.js';
 import { resolveHandle } from './handles.js';
+import { listTriggerSources } from './trigger-sources.js';
 
 const ids = (...services: string[]): readonly string[] => services.map(spiffeId);
 const PLATFORM = ids('platform-api');
@@ -40,6 +41,7 @@ export const ALLOWED_CALLERS = {
   listAgentRequests: PLATFORM,
   approveAgentRequest: PLATFORM,
   rejectAgentRequest: PLATFORM,
+  listTriggerSources: ids('task-scheduler'),
 } as const;
 
 const userOnly = z.object({ userId: ulidSchema });
@@ -55,6 +57,14 @@ function scopedFor(pool: pg.Pool) {
       const { userId } = parseInput(userOnly, req);
       return withUserContext(pool, userId, (c) => run(c, req));
     };
+}
+
+/** ListTriggerSources handler: task-scheduler only, cross-tenant (no acting user). */
+function triggerSourcesHandler(pool: pg.Pool) {
+  return (req: { pageSize: number; pageToken: string }, ctx: HandlerContext) => {
+    requireCaller(ctx, ALLOWED_CALLERS.listTriggerSources);
+    return listTriggerSources(pool, req);
+  };
 }
 
 /**
@@ -83,6 +93,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     listAgentRequests: scoped(a.listAgentRequests, listAgentRequestsTx),
     approveAgentRequest: scoped(a.approveAgentRequest, approveAgentRequestTx),
     rejectAgentRequest: scoped(a.rejectAgentRequest, rejectAgentRequestTx),
+    listTriggerSources: triggerSourcesHandler(pool),
   };
 }
 

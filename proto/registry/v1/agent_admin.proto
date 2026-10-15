@@ -4,10 +4,12 @@ package registry.v1;
 
 import "google/protobuf/timestamp.proto";
 
-// AgentAdmin is hosted by the agent registry; platform-api is the caller.
+// AgentAdmin is hosted by the agent registry; platform-api is the caller
+// (except ListTriggerSources, whose only caller is task-scheduler).
 // user_id is the acting user, resolved by platform-api from the OIDC token.
-// Specs are JSON bytes. Every list RPC takes page_size (max 100, default 50) and
-// page_token, and returns next_page_token (empty on the last page).
+// Specs are JSON bytes. Every list RPC takes page_size (max 100, default 50, except
+// ListTriggerSources: max 500, default 200) and page_token, and returns
+// next_page_token (empty on the last page).
 // Request message names follow '<Rpc>Request'; the rpc CreateAgentRequest therefore
 // takes CreateAgentRequestRequest (buf.yaml excepts the standard-name rules).
 service AgentAdmin {
@@ -25,6 +27,28 @@ service AgentAdmin {
   rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
   rpc ApproveAgentRequest(ApproveAgentRequestRequest) returns (Agent);
   rpc RejectAgentRequest(RejectAgentRequestRequest) returns (AgentRequest);
+  // ListTriggerSources is cross-tenant (all users' active agents); caller task-scheduler only.
+  rpc ListTriggerSources(ListTriggerSourcesRequest) returns (ListTriggerSourcesResponse);
+}
+
+message ListTriggerSourcesRequest {
+  // Max 500, default 200.
+  int32 page_size = 1;
+  // The last agent_id of the previous page.
+  string page_token = 2;
+}
+
+message ListTriggerSourcesResponse {
+  repeated TriggerSource sources = 1;
+  string next_page_token = 2;
+}
+
+// TriggerSource is one active agent's triggers (JSON bytes) at its active definition version.
+message TriggerSource {
+  string agent_id = 1;
+  string user_id = 2;
+  int32 definition_version = 3;
+  bytes triggers_json = 4;
 }
 
 // CreateAgentInput is the CreateAgent request.

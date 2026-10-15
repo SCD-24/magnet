@@ -38,8 +38,44 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "crons": { "type": "array", "items": { "type": "string" } },
-        "event_filters": { "type": "array", "items": { "type": "object" } }
+        "crons": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["schedule"],
+                "properties": {
+                  "schedule": { "type": "string", "minLength": 1 },
+                  "goal": { "type": "string", "minLength": 1, "maxLength": 2000 }
+                }
+              }
+            ]
+          }
+        },
+        "event_filters": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type"],
+            "properties": {
+              "type": { "type": "string", "minLength": 1 },
+              "source": { "type": "string" },
+              "match": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }]
+                }
+              },
+              "goal": { "type": "string", "minLength": 1, "maxLength": 2000 }
+            }
+          }
+        }
       }
     },
     "memory": { "type": "object" }

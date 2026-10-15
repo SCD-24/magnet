@@ -48,6 +48,35 @@ describe('validateSpec', () => {
       Code.InvalidArgument,
     );
   });
+  describe('triggers', () => {
+    const withTriggers = (triggers: object): AgentSpec => ({ ...base, triggers }) as AgentSpec;
+    const bad = (triggers: object): Code | undefined =>
+      codeOf(() => validateSpec(withTriggers(triggers)));
+    it('accepts string and object crons, with a timezone prefix', () => {
+      const crons = ['0 9 * * *', { schedule: 'CRON_TZ=Europe/Paris 0 9 * * *', goal: 'g' }];
+      expect(validateSpec(withTriggers({ crons })).triggers?.crons).toHaveLength(2);
+    });
+    it('rejects a bad cron expression', () => {
+      expect(bad({ crons: ['nope'] })).toBe(Code.InvalidArgument);
+      expect(bad({ crons: ['   '] })).toBe(Code.InvalidArgument);
+      expect(bad({ crons: [{ schedule: 'CRON_TZ=UTC  ' }] })).toBe(Code.InvalidArgument);
+    });
+    it('rejects a bad timezone', () => {
+      expect(bad({ crons: ['CRON_TZ=Mars/Base 0 9 * * *'] })).toBe(Code.InvalidArgument);
+    });
+    it('rejects an event filter without type', () => {
+      expect(bad({ event_filters: [{ source: 's' }] })).toBe(Code.InvalidArgument);
+    });
+    it('rejects a nested match object', () => {
+      expect(bad({ event_filters: [{ type: 't', match: { a: { b: 1 } } }] })).toBe(
+        Code.InvalidArgument,
+      );
+    });
+    it('accepts a valid event filter', () => {
+      const f = { type: 't', source: 's', match: { a: 'x', n: 1, ok: true }, goal: 'g' };
+      expect(bad({ event_filters: [f] })).toBeUndefined();
+    });
+  });
   it('rejects malformed JSON bytes', () => {
     expect(codeOf(() => parseSpec(new TextEncoder().encode('{nope')))).toBe(Code.InvalidArgument);
   });

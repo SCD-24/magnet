@@ -107,8 +107,8 @@ graph TD
     policy-engine -->|Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)| temporal
     policy-engine -->|gRPC (risk classes)| tool-mcp-registry
     task-scheduler -->|gRPC (crons, event filters per pinned definition)| agent-registry
-    task-scheduler -->|SQL subscribe (webhook events) / append (trigger.fired)| event-log
-    task-scheduler -->|SQL| operational-store
+    task-scheduler -->|SQL subscribe (webhook events) / append (trigger.fired, task.created)| event-log
+    task-scheduler -->|SQL (triggers; INSERT runtime.task on fire)| operational-store
     task-scheduler -->|Temporal client (start task workflow, mode normal \| proactive)| temporal
     tool-mcp-registry -->|gRPC (MCP tools/list introspection)| connector-runner
     tool-mcp-registry -->|SQL| operational-store
@@ -226,8 +226,8 @@ graph TD
 - [policy-engine → temporal](interactions/policy-engine--temporal.md) via `Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)`
 - [policy-engine → tool-mcp-registry](interactions/policy-engine--tool-mcp-registry.md) via `gRPC (risk classes)`
 - [task-scheduler → agent-registry](interactions/task-scheduler--agent-registry.md) via `gRPC (crons, event filters per pinned definition)`
-- [task-scheduler → event-log](interactions/task-scheduler--event-log.md) via `SQL subscribe (webhook events) / append (trigger.fired)`
-- [task-scheduler → operational-store](interactions/task-scheduler--operational-store.md) via `SQL`
+- [task-scheduler → event-log](interactions/task-scheduler--event-log.md) via `SQL subscribe (webhook events) / append (trigger.fired, task.created)`
+- [task-scheduler → operational-store](interactions/task-scheduler--operational-store.md) via `SQL (triggers; INSERT runtime.task on fire)`
 - [task-scheduler → temporal](interactions/task-scheduler--temporal.md) via `Temporal client (start task workflow, mode normal | proactive)`
 - [tool-mcp-registry → connector-runner](interactions/tool-mcp-registry--connector-runner.md) via `gRPC (MCP tools/list introspection)`
 - [tool-mcp-registry → operational-store](interactions/tool-mcp-registry--operational-store.md) via `SQL`

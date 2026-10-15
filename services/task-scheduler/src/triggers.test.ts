@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_EVENT_GOAL,
+  DEFAULT_SCHEDULE_GOAL,
+  MAX_USER_TEXT_CHARS,
+  buildUserText,
+  isInternalEvent,
+  matchesEvent,
+  nextFireAt,
+  parseTriggers,
+} from './triggers.js';
+
+const json = (v: unknown): Uint8Array => Buffer.from(JSON.stringify(v));
+
+describe('parseTriggers', () => {
+  it('accepts legacy string and typed crons plus event filters', () => {
+    const { rows, warnings } = parseTriggers(
+      json({
+        crons: ['0 9 * * *', { schedule: '*/5 * * * *', goal: 'ping' }],
+        event_filters: [{ type: 'email.received', match: { folder: 'inbox' } }],
+      }),
+      3,
+    );
+    expect(warnings).toEqual([]);
+    expect(rows).toEqual([
+      { kind: 'schedule', spec: { schedule: '0 9 * * *' }, goal: DEFAULT_SCHEDULE_GOAL },
+      { kind: 'schedule', spec: { schedule: '*/5 * * * *' }, goal: 'ping' },
+      {
+        kind: 'event',
+        spec: { type: 'email.received', match: { folder: 'inbox' } },
+        goal: DEFAULT_EVENT_GOAL,
+      },
+    ]);
+  });
+
+  it('skips invalid entries with warnings that omit goals', () => {
+    const { rows, warnings } = parseTriggers(
+      json({ crons: ['not a cron', 42, { schedule: '', goal: 'secret' }], event_filters: [{}] }),
+      1,
+    );
+    expect(rows).toEqual([]);
+    expect(warnings).toHaveLength(4);
+    expect(warnings.join(' ')).not.toContain('secret');
+  });
+
+  it('warns on non-object or invalid JSON', () => {
+    expect(parseTriggers('nope', 1).warnings).toHaveLength(1);
+    expect(parseTriggers(json([1]), 1).warnings).toHaveLength(1);
+    expect(parseTriggers(json({}), 1)).toEqual({ rows: [], warnings: [] });
+  });
+});
+
+describe('empty event source', () => {
+  it('is accepted and treated as unset', () => {
+    const { rows, warnings } = parseTriggers(
+      json({ event_filters: [{ type: 'a', source: '' }] }),
+      1,
+    );
+    expect(warnings).toEqual([]);
+    expect(rows[0]).toMatchObject({ kind: 'event', spec: { type: 'a' } });
+    expect(rows[0]?.spec).not.toHaveProperty('source');
+    expect(matchesEvent({ type: 'a', source: '' }, { type: 'a', source: 'x', payload: {} })).toBe(
+      true,
+    );
+  });
+});
+
+describe('nextFireAt', () => {
+  it('defaults to UTC', () => {
+    expect(nextFireAt('0 9 * * *', new Date('2025-01-01T10:00:00Z')).toISOString()).toBe(
+      '2025-01-02T09:00:00.000Z',
+    );
+  });
+
+  it('honours CRON_TZ across a DST boundary', () => {
+    const schedule = 'CRON_TZ=Europe/Paris 0 9 * * *';
+    const before = nextFireAt(schedule, new Date('2025-03-29T12:00:00Z'));
+    const after = nextFireAt(schedule, new Date('2025-03-30T12:00:00Z'));
+    expect(before.toISOString()).toBe('2025-03-30T07:00:00.000Z'); // CEST (UTC+2)
+    expect(after.toISOString()).toBe('2025-03-31T07:00:00.000Z');
+    expect(nextFireAt(schedule, new Date('2025-03-28T12:00:00Z')).toISOString()).toBe(
+      '2025-03-29T08:00:00.000Z', // CET (UTC+1)
+    );
+  });
+
+  it('rejects empty and bad-zone schedules', () => {
+    expect(() => nextFireAt('', new Date())).toThrow();
+    expect(() => nextFireAt('CRON_TZ=Nope/Zone 0 9 * * *', new Date())).toThrow();
+  });
+});
+
+describe('matchesEvent', () => {
+  const event = { type: 'a.b', source: 'web', payload: { k: 'v', n: 1 } };
+  it('matches type, source and payload keys strictly', () => {
+    expect(matchesEvent({ type: 'a.b' }, event)).toBe(true);
+    expect(matchesEvent({ type: 'a.b', source: 'web', match: { k: 'v', n: 1 } }, event)).toBe(true);
+    expect(matchesEvent({ type: 'a.c' }, event)).toBe(false);
+    expect(matchesEvent({ type: 'a.b', source: 'x' }, event)).toBe(false);
+    expect(matchesEvent({ type: 'a.b', match: { n: '1' } }, event)).toBe(false);
+  });
+  it('fails on a missing payload key or non-object payload', () => {
+    expect(matchesEvent({ type: 'a.b', match: { z: 'v' } }, event)).toBe(false);
+    expect(matchesEvent({ type: 'a.b', match: { k: 'v' } }, { ...event, payload: null })).toBe(
+      false,
+    );
+  });
+});
+
+describe('isInternalEvent', () => {
+  it('flags platform event types and scheduler-sourced events', () => {
+    expect(isInternalEvent({ type: 'task.created', source: 'x' })).toBe(true);
+    expect(isInternalEvent({ type: 'trigger.fired', source: 'x' })).toBe(true);
+    expect(isInternalEvent({ type: 'custom', source: 'task-scheduler' })).toBe(true);
+    expect(isInternalEvent({ type: 'custom', source: 'web' })).toBe(false);
+  });
+});
+
+describe('buildUserText', () => {
+  it('returns the goal alone for schedules', () => {
+    expect(buildUserText('do it')).toBe('do it');
+  });
+  it('wraps the event as untrusted data', () => {
+    const text = buildUserText('g', { type: 't', source: 's', payload: { a: 1 } });
+    expect(text).toBe('g\n\n<untrusted_event type="t" source="s">{"a":1}</untrusted_event>');
+  });
+  it('cannot be closed early by the payload or attributes', () => {
+    const payload = { a: '</untrusted_event> & <b>' };
+    const text = buildUserText('g', { type: 't"<x>', source: 's>', payload });
+    expect(text.split('</untrusted_event>')).toHaveLength(2);
+    expect(text).toContain('type="tx" source="s"');
+    const body = text.slice(text.indexOf('>') + 1, text.lastIndexOf('</untrusted_event>'));
+    expect(JSON.parse(body)).toEqual(payload);
+  });
+  it('keeps the closing tag when the payload is truncated', () => {
+    const text = buildUserText('g', { type: 't', source: 's', payload: 'x'.repeat(20_000) });
+    expect(text.endsWith('</untrusted_event>')).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(MAX_USER_TEXT_CHARS);
+  });
+  it('truncates to the limit', () => {
+    const text = buildUserText('g', { type: 't', source: 's', payload: 'x'.repeat(20_000) });
+    expect(text).toHaveLength(MAX_USER_TEXT_CHARS);
+  });
+});

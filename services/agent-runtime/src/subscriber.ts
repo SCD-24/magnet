@@ -1,7 +1,8 @@
+import { CURSOR_LOOKBACK_MS, lookbackFloor, readCursor, saveCursor } from '@magnet/db';
 import { messageReceivedSchema } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
-import { decodeTime, encodeTime, ulid } from 'ulid';
+import { ulid } from 'ulid';
 import { createBackoff } from './backoff.js';
 import { createListener } from './listener.js';
 import type { ListenClient } from './listener.js';
@@ -9,24 +10,16 @@ import { createTask, resolveTargets } from './routing.js';
 import type { AgentsClient, EventRow, RoutingDeps, WorkflowStarter } from './routing.js';
 
 export type { ListenClient } from './listener.js';
+export { CURSOR_LOOKBACK_MS, lookbackFloor };
 
 /** Default cursor name of the message router. */
 export const CURSOR_NAME = 'message-router';
 /** Max events read per drain batch. */
 export const BATCH_SIZE = 100;
-/**
- * ULIDs are not commit-ordered: an event with a lower id can commit after the cursor
- * passed it. Each drain re-reads from this far before the cursor's timestamp; routing
- * is idempotent (unique task per source event, REJECT_DUPLICATE workflow ids).
- */
-export const CURSOR_LOOKBACK_MS = 10_000;
 /** First drain retry delay after a failure, ms. */
 export const RETRY_BASE_MS = 1_000;
 /** Drain retry delay cap, ms. */
 export const RETRY_MAX_MS = 60_000;
-
-const ULID_TIME_LEN = 10;
-const ULID_RANDOM_LEN = 16;
 
 /** Dependencies of the subscriber. */
 export interface SubscriberDeps {
@@ -51,24 +44,6 @@ const SELECT_EVENTS = `SELECT id, user_id, payload FROM event_log.event
   WHERE ($1::text IS NULL OR id > $1) AND type = 'message.received' AND trust = 'user'
   ORDER BY id LIMIT ${String(BATCH_SIZE)}`;
 
-// GREATEST: the cursor never moves backwards, even with several replicas or lookback reprocessing.
-const SAVE_CURSOR = `INSERT INTO runtime.subscription_cursor (name, last_event_id, updated_at)
-  VALUES ($1, $2, now())
-  ON CONFLICT (name) DO UPDATE SET
-    last_event_id = GREATEST(runtime.subscription_cursor.last_event_id, EXCLUDED.last_event_id),
-    updated_at = now()`;
-
-/**
- * Smallest ULID lookback before the cursor's timestamp.
- * @param cursor - last handled event id, or null.
- * @returns the exclusive lower bound for the next read, or null to read from the start.
- */
-export function lookbackFloor(cursor: string | null): string | null {
-  if (cursor === null) return null;
-  const ms = Math.max(decodeTime(cursor) - CURSOR_LOOKBACK_MS, 0);
-  return encodeTime(ms, ULID_TIME_LEN) + '0'.repeat(ULID_RANDOM_LEN);
-}
-
 async function handleEvent(deps: RoutingDeps, row: EventRow): Promise<void> {
   const parsed = messageReceivedSchema.safeParse(row.payload);
   if (!parsed.success) {
@@ -84,14 +59,6 @@ async function handleEvent(deps: RoutingDeps, row: EventRow): Promise<void> {
   }
 }
 
-async function readCursor(pool: pg.Pool, name: string): Promise<string | null> {
-  const res = await pool.query<{ last_event_id: string | null }>(
-    'SELECT last_event_id FROM runtime.subscription_cursor WHERE name = $1',
-    [name],
-  );
-  return res.rows[0]?.last_event_id ?? null;
-}
-
 async function drainOnce(deps: RoutingDeps, name: string): Promise<void> {
   let after = lookbackFloor(await readCursor(deps.pool, name));
   let count = BATCH_SIZE;
@@ -100,7 +67,7 @@ async function drainOnce(deps: RoutingDeps, name: string): Promise<void> {
     count = batch.rows.length;
     for (const row of batch.rows) {
       await handleEvent(deps, row);
-      await deps.pool.query(SAVE_CURSOR, [name, row.id]);
+      await saveCursor(deps.pool, name, row.id);
       after = row.id;
     }
   }

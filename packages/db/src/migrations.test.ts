@@ -4,6 +4,21 @@ import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { migrate, migrationsDir } from './migrate.js';
 import { withUserContext } from './with-user-context.js';
+import {
+  A,
+  B,
+  EVENT_SQL,
+  PG_INSUFFICIENT_PRIVILEGE,
+  PG_UNIQUE_VIOLATION,
+  TASK_SQL,
+  TURN_SQL,
+  asTenant,
+  dbUrl,
+  expectDenied,
+  fixture,
+  inTx,
+  randomUlid,
+} from './__fixtures__/db.js';
 
 const files = readdirSync(migrationsDir)
   .filter((f) => f.endsWith('.sql'))
@@ -84,60 +99,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('migrations (integration)', () => 
     }
   });
 });
-
-const dbUrl = process.env['DATABASE_URL'] ?? '';
-const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const ULID_BODY_LENGTH = 25;
-const ULID_LENGTH = 26;
-const PG_UNIQUE_VIOLATION = '23505';
-const PG_INSUFFICIENT_PRIVILEGE = '42501';
-const A = '0'.repeat(ULID_BODY_LENGTH) + 'K';
-const B = '0'.repeat(ULID_BODY_LENGTH) + 'M';
-const fixture = (suffix: string): string => '0'.repeat(ULID_LENGTH - suffix.length) + suffix;
-
-/** A fresh valid ULID (first char 0 keeps it within 128 bits). */
-function randomUlid(): string {
-  let out = '0';
-  for (let i = 0; i < ULID_BODY_LENGTH; i += 1) {
-    out += CROCKFORD[Math.floor(Math.random() * CROCKFORD.length)];
-  }
-  return out;
-}
-
-/** Run `fn` on a migrated connection inside a transaction that is always rolled back. */
-async function inTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
-  await migrate(dbUrl);
-  const c = new pg.Client({ connectionString: dbUrl });
-  await c.connect();
-  try {
-    await c.query('BEGIN');
-    await fn(c);
-  } finally {
-    await c.query('ROLLBACK');
-    await c.end();
-  }
-}
-
-const asTenant = (c: pg.Client, user: string): Promise<unknown> =>
-  c.query("SELECT set_config('app.user_id', $1, true)", [user]);
-
-async function expectDenied(
-  c: pg.Client,
-  sql: string,
-  params: unknown[],
-  code: string,
-): Promise<void> {
-  await c.query('SAVEPOINT denied');
-  await expect(c.query(sql, params)).rejects.toMatchObject({ code });
-  await c.query('ROLLBACK TO denied');
-}
-
-const EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
-  VALUES ($1, $2, $3, now(), 'test', COALESCE($4, 'system'))`;
-const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, source_event_id)
-  VALUES ($1, $2, $2, 'normal', 0, $3)`;
-const TURN_SQL = `INSERT INTO history.interaction_turn (id, user_id, thread_id, role, content, task_id)
-  VALUES ($1, $2, $2, $3, 'x', $4)`;
 
 describe.skipIf(!dbUrl)('service roles, message path and identity link (integration)', () => {
   it('restricts event types per writer role', async () => {

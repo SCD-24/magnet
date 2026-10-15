@@ -28,3 +28,4 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 | ListAgentRequests       | platform-api                                |
 | ApproveAgentRequest     | platform-api                                |
 | RejectAgentRequest      | platform-api                                |
+| ListTriggerSources      | task-scheduler                              |

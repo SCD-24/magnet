@@ -2,7 +2,12 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy } from '@temporalio/client';
-import { AGENT_RUNTIME_QUEUE, EVENT_TYPES, workflowIdFor } from '@magnet/runtime-contracts';
+import {
+  AGENT_RUNTIME_QUEUE,
+  EVENT_TYPES,
+  TASK_WORKFLOW_NAME,
+  workflowIdFor,
+} from '@magnet/runtime-contracts';
 import type { MessageReceivedPayload, TaskWorkflowInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
@@ -43,8 +48,6 @@ export interface RoutingDeps {
   logger: Logger;
   newId: () => string;
 }
-
-const WORKFLOW_NAME = 'taskWorkflow';
 
 const INSERT_TASK = `INSERT INTO runtime.task
   (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by)
@@ -119,7 +122,7 @@ async function insertOrFind(
 
 async function startWorkflow(deps: RoutingDeps, input: TaskWorkflowInput): Promise<void> {
   try {
-    await deps.temporal.workflow.start(WORKFLOW_NAME, {
+    await deps.temporal.workflow.start(TASK_WORKFLOW_NAME, {
       taskQueue: AGENT_RUNTIME_QUEUE,
       workflowId: workflowIdFor(input.taskId),
       args: [input],

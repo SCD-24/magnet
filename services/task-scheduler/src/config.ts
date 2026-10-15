@@ -2,12 +2,54 @@ import { z } from 'zod';
 
 /** Default HTTP port for task-scheduler. */
 export const DEFAULT_PORT = 4050;
+/** Default interval between trigger syncs with the Agent Registry, ms. */
+export const DEFAULT_TRIGGER_SYNC_INTERVAL_MS = 60_000;
+/** Default interval between cron ticks, ms. */
+export const DEFAULT_CRON_TICK_MS = 15_000;
+/** Default interval between event drains, ms. */
+export const DEFAULT_EVENT_POLL_MS = 5_000;
+/** Default grace before a queued scheduler task counts as unstarted, ms. */
+export const DEFAULT_START_SWEEP_GRACE_MS = 120_000;
+
+const SCHEDULER_KEYS = ['DATABASE_URL', 'REGISTRY_URL', 'TEMPORAL_ADDRESS'] as const;
+const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
+
+const intervalMs = (fallback: number): z.ZodDefault<z.ZodNumber> =>
+  z.coerce.number().int().min(1).default(fallback);
 
 /** Environment schema for task-scheduler. */
-export const configSchema = z.object({
-  PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
-  LOG_LEVEL: z.string().default('info'),
-});
+export const configSchema = z
+  .object({
+    PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
+    LOG_LEVEL: z.string().default('info'),
+    NODE_ENV: z.string().optional(),
+    DATABASE_URL: z.string().min(1).optional(),
+    REGISTRY_URL: z.string().min(1).optional(),
+    TEMPORAL_ADDRESS: z.string().min(1).optional(),
+    TEMPORAL_NAMESPACE: z.string().default('default'),
+    GRPC_TLS_CERT: z.string().min(1).optional(),
+    GRPC_TLS_KEY: z.string().min(1).optional(),
+    GRPC_TLS_CA: z.string().min(1).optional(),
+    TRIGGER_SYNC_INTERVAL_MS: intervalMs(DEFAULT_TRIGGER_SYNC_INTERVAL_MS),
+    CRON_TICK_MS: intervalMs(DEFAULT_CRON_TICK_MS),
+    EVENT_POLL_MS: intervalMs(DEFAULT_EVENT_POLL_MS),
+    START_SWEEP_GRACE_MS: intervalMs(DEFAULT_START_SWEEP_GRACE_MS),
+  })
+  .superRefine((value, ctx) => {
+    if (value.NODE_ENV !== 'production') return;
+    for (const key of SCHEDULER_KEYS) {
+      if (value[key] === undefined) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });
+      }
+    }
+  })
+  .refine(
+    (env) => {
+      const set = TLS_KEYS.filter((key) => env[key] !== undefined).length;
+      return set === 0 || set === TLS_KEYS.length;
+    },
+    { message: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
+  );
 
 /** Parsed task-scheduler configuration. */
 export type Config = z.output<typeof configSchema>;
