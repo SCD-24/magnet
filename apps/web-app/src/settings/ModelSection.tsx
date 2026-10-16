@@ -13,7 +13,7 @@ import {
 /** Props of ModelSection. */
 export interface ModelSectionProps {
   api: Api;
-  agents: Agent[];
+  agent: Agent;
   onUnauthorized: () => void;
   /** Called with an agent's pin after a save, a stale conflict or a refetch. */
   onAgentChanged?: (agentId: string, next: Pinned) => void;
@@ -149,22 +149,6 @@ function ModelEditorForm({ api, agent, models, onUnauthorized, onApplied }: Edit
   return <ModelForm editor={editor} models={models} />;
 }
 
-function AgentSelect(props: { agents: Agent[]; value: string; onChange: (id: string) => void }) {
-  const { agents, value, onChange } = props;
-  return (
-    <label className="field">
-      Agent
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {agents.map((agent) => (
-          <option key={agent.id} value={agent.id}>
-            {formatHandle(agent.handle)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 /** Loading and failure states of the model catalogue. */
 function CatalogState({ catalog }: { catalog: ReturnType<typeof useModels> }) {
   return (
@@ -203,21 +187,23 @@ function useApplied(
   return [applied, record];
 }
 
-function Body({ api, agents, onUnauthorized, onAgentChanged }: ModelSectionProps) {
+/** The agent with its applied pin, unless a newer version has since arrived from outside. */
+function latestPin(agent: Agent, applied?: Pinned): Agent {
+  if (!applied || (applied.version ?? 0) < (agent.version ?? 0)) return agent;
+  return { ...agent, ...applied };
+}
+
+function Body({ api, agent, onUnauthorized, onAgentChanged }: ModelSectionProps) {
   const catalog = useModels(api, onUnauthorized);
   const [applied, record] = useApplied(onAgentChanged);
-  const [agentId, setAgentId] = useState(agents[0]?.id ?? '');
-  const agent = agents.find((a) => a.id === agentId);
-  if (!agent) return <p className="settings-help">You have no agents yet.</p>;
   return (
     <>
-      <AgentSelect agents={agents} value={agentId} onChange={setAgentId} />
       <CatalogState catalog={catalog} />
       {catalog.models && (
         <ModelEditorForm
-          key={agentId}
+          key={agent.id}
           api={api}
-          agent={{ ...agent, ...applied[agent.id] }}
+          agent={latestPin(agent, applied[agent.id])}
           models={catalog.models}
           onUnauthorized={onUnauthorized}
           onApplied={(next) => record(agent.id, next)}
@@ -228,14 +214,16 @@ function Body({ api, agents, onUnauthorized, onAgentChanged }: ModelSectionProps
 }
 
 /**
- * Per-agent model selection with optimistic versioning and eval-gate feedback.
- * @param props - backend, agents and unauthorized handler.
+ * Model selection for one agent with optimistic versioning and eval-gate feedback.
+ * @param props - backend, the agent and unauthorized handler.
  * @returns the section.
  */
 export function ModelSection(props: ModelSectionProps) {
   return (
     <section className="settings-section" aria-labelledby="model-heading">
-      <h3 id="model-heading">Model per agent</h3>
+      <h3 id="model-heading" tabIndex={-1} data-panel-section="model">
+        {`Model for ${formatHandle(props.agent.handle)}`}
+      </h3>
       <Body {...props} />
     </section>
   );

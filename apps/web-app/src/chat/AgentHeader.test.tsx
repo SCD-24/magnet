@@ -24,12 +24,20 @@ describe('AgentHeader', () => {
     expect(badge).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('passes the clicked button to onToggle', () => {
+  it('passes the clicked name button to onToggle without a section', () => {
+    const onToggle = jest.fn();
+    render(<AgentHeader agent={BOLT} open={false} onToggle={onToggle} />);
+    const name = screen.getByRole('button', { name: '@bolt' });
+    fireEvent.click(name);
+    expect(onToggle).toHaveBeenCalledWith(name);
+  });
+
+  it('passes the clicked badge and the model section to onToggle', () => {
     const onToggle = jest.fn();
     render(<AgentHeader agent={BOLT} open={false} onToggle={onToggle} />);
     const badge = screen.getByRole('button', { name: /Model:/ });
     fireEvent.click(badge);
-    expect(onToggle).toHaveBeenCalledWith(badge);
+    expect(onToggle).toHaveBeenCalledWith(badge, 'model');
   });
 
   it('shows the role logo of the agent', () => {

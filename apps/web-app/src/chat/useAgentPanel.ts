@@ -7,11 +7,16 @@ const NARROW_QUERY = '(max-width: 720px)';
 const APPLE_PLATFORM = /Mac|iPhone|iPad/;
 const TRIGGER_SELECTOR = '[data-agent-panel-trigger]';
 
+/** Panel section a control asks to open on. */
+export type AgentPanelSection = 'model';
+
 /** State and controls of the agent panel. */
 export interface AgentPanel {
   open: boolean;
+  /** Section the panel was opened on; null when opened without one. */
+  section: AgentPanelSection | null;
   /** Opens or closes the panel; `opener` receives focus again on close. */
-  toggle: (opener?: HTMLElement | null) => void;
+  toggle: (opener?: HTMLElement | null, section?: AgentPanelSection) => void;
   close: () => void;
   /** True under 720px, where the panel is a full-screen dialog. */
   narrow: boolean;
@@ -54,24 +59,27 @@ function restoreFocus(opener: HTMLElement | null): void {
 
 function usePanelState() {
   const [open, setOpen] = useState(false);
+  const [section, setSection] = useState<AgentPanelSection | null>(null);
   const openRef = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const close = useCallback(() => {
     openRef.current = false;
     setOpen(false);
+    setSection(null);
     restoreFocus(opener.current);
     opener.current = null;
   }, []);
   const toggle = useCallback(
-    (from?: HTMLElement | null) => {
+    (from?: HTMLElement | null, on?: AgentPanelSection) => {
       if (openRef.current) return close();
       opener.current = from ?? (document.activeElement as HTMLElement | null);
       openRef.current = true;
+      setSection(on ?? null);
       setOpen(true);
     },
     [close],
   );
-  return { open, openRef, toggle, close };
+  return { open, section, openRef, toggle, close };
 }
 
 function usePanelKeys(openRef: { current: boolean }, toggle: () => void, close: () => void): void {
@@ -91,11 +99,11 @@ function usePanelKeys(openRef: { current: boolean }, toggle: () => void, close: 
 
 /**
  * Open state of the agent panel with focus restore, the Cmd/Ctrl+Shift+I shortcut and Escape.
- * @returns the open flag, toggle and close callbacks and whether the viewport is narrow.
+ * @returns the open flag, opening section, toggle and close callbacks and whether the viewport is narrow.
  */
 export function useAgentPanel(): AgentPanel {
   const narrow = useNarrow();
-  const { open, openRef, toggle, close } = usePanelState();
+  const { open, section, openRef, toggle, close } = usePanelState();
   usePanelKeys(openRef, toggle, close);
-  return { open, toggle, close, narrow };
+  return { open, section, toggle, close, narrow };
 }

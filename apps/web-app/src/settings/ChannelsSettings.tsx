@@ -3,7 +3,6 @@ import type { StepUpState } from '../auth';
 import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
 import { ModelProvidersSection } from './ModelProvidersSection';
-import { ModelSection, type ModelSectionProps } from './ModelSection';
 import { PrefsSection } from './PrefsSection';
 import { useIdentities } from './useIdentities';
 
@@ -19,8 +18,6 @@ export interface ChannelsSettingsProps {
   linkCode?: string;
   /** Called after a model provider is connected or disconnected. */
   onProvidersChanged?: (ready?: boolean) => void;
-  /** Called with an agent's new pin after a model save or conflict. */
-  onAgentChanged?: ModelSectionProps['onAgentChanged'];
 }
 
 /**
@@ -29,7 +26,7 @@ export interface ChannelsSettingsProps {
  * @returns the page.
  */
 export function ChannelsSettings(props: ChannelsSettingsProps) {
-  const { api, agents, stepUp, onUnauthorized, linkCode, onAgentChanged } = props;
+  const { api, agents, stepUp, onUnauthorized, linkCode } = props;
   const identities = useIdentities(api, onUnauthorized);
   return (
     <div className="settings">
@@ -46,7 +43,6 @@ export function ChannelsSettings(props: ChannelsSettingsProps) {
         />
         <IdentitiesSection identities={identities} />
         <PrefsSection {...{ api, agents, onUnauthorized }} />
-        <ModelSection {...{ api, agents, onUnauthorized, onAgentChanged }} />
       </div>
     </div>
   );

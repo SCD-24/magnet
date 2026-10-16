@@ -109,6 +109,25 @@ describe('useAgentPanel escape and focus', () => {
   });
 });
 
+describe('useAgentPanel section', () => {
+  it('records the section on open and clears it on close', () => {
+    const { result } = renderHook(() => useAgentPanel());
+    expect(result.current.section).toBeNull();
+    act(() => result.current.toggle(null, 'model'));
+    expect(result.current.section).toBe('model');
+    act(() => result.current.toggle());
+    expect(result.current.open).toBe(false);
+    expect(result.current.section).toBeNull();
+  });
+
+  it('opens without a section from the shortcut', () => {
+    const { result } = renderHook(() => useAgentPanel());
+    press({ key: 'i', ctrlKey: true, shiftKey: true });
+    expect(result.current.open).toBe(true);
+    expect(result.current.section).toBeNull();
+  });
+});
+
 describe('useAgentPanel narrow', () => {
   it('is false when matchMedia is missing', () => {
     const { result } = renderHook(() => useAgentPanel());

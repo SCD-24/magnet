@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
+import { ModelSection, type ModelSectionProps } from '../settings/ModelSection';
 import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import { AgentPanel } from './AgentPanel';
@@ -25,6 +26,8 @@ export interface ChatViewProps {
   focus?: StepUpState;
   /** Rendered at the bottom of the agent rail. */
   railFooter?: ReactNode;
+  /** Called with an agent's pin after a model save, a stale conflict or a refetch. */
+  onAgentChanged?: ModelSectionProps['onAgentChanged'];
 }
 
 interface ConversationProps extends ChatViewProps {
@@ -71,6 +74,31 @@ function useSelection(props: ChatViewProps) {
   return { agent, select, resume, focus };
 }
 
+interface ChatPanelProps extends ChatViewProps {
+  agent: Agent;
+  panel: ReturnType<typeof useAgentPanel>;
+}
+
+/** The open agent panel with the Model section of the selected agent. */
+function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPanelProps) {
+  return (
+    <AgentPanel
+      agent={agent}
+      narrow={panel.narrow}
+      section={panel.section ?? undefined}
+      onClose={panel.close}
+    >
+      <ModelSection
+        key={agent.id}
+        api={api}
+        agent={agent}
+        onUnauthorized={onUnauthorized}
+        onAgentChanged={onAgentChanged}
+      />
+    </AgentPanel>
+  );
+}
+
 /**
  * Agent rail, a header and the conversation of the selected agent, plus an optional agent panel.
  * Each selection starts a new thread; the panel stays open and follows the selected agent.
@@ -92,7 +120,7 @@ export function ChatView(props: ChatViewProps) {
         <AgentHeader agent={agent} open={panel.open} onToggle={panel.toggle} />
         <Conversation key={agent.id} {...props} agent={agent} resume={resume} focus={focus} />
       </div>
-      {panel.open && <AgentPanel agent={agent} narrow={panel.narrow} onClose={panel.close} />}
+      {panel.open && <ChatPanel {...props} panel={panel} agent={agent} />}
     </div>
   );
 }

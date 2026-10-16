@@ -14,6 +14,8 @@ const AGENT = {
 } as Agent;
 const OPENAI = JSON.stringify(['openai', 'gpt-4o']);
 const ANTHROPIC = JSON.stringify(['anthropic', 'claude-sonnet-4']);
+const DEFAULT_BADGE = 'Model: Default model';
+const SETTINGS_HEADING = 'Channels and notifications';
 
 function makeApi() {
   return {
@@ -70,9 +72,16 @@ function chooseSettings(): void {
 
 const REFRESHING = 'Refreshing your agents…';
 
+/** Opens the settings modal from the account menu; resolves on the settings page heading. */
 async function openSettings(): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name: 'Account menu for s' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+  return screen.findByRole('heading', { name: SETTINGS_HEADING });
+}
+
+/** Clicks the header model badge and resolves on the panel's Model select. */
+async function openPanelFromBadge(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole('button', { name: DEFAULT_BADGE }));
   return screen.findByRole('combobox', { name: 'Model' });
 }
 
@@ -81,11 +90,6 @@ async function pickAndSave(value: string): Promise<HTMLElement> {
   fireEvent.change(select, { target: { value } });
   fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
   return select;
-}
-
-async function reopenSettings(): Promise<HTMLElement> {
-  fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
-  return openSettings();
 }
 
 function page(agent: unknown) {
@@ -101,52 +105,88 @@ function listSequence(api: ReturnType<typeof makeApi>, ...steps: unknown[]): voi
   );
 }
 
+function reject(status: number, name: string): ApiError {
+  return new ApiError(status, 'unknown', '', readFixture(name));
+}
+
 const PINNED = readFixture('set-model.200.json');
 
-describe('App agent list after a model save', () => {
-  it('refetches on reopen and saves with the server version', async () => {
+describe('App model picker in the agent panel', () => {
+  it('opens the panel from the badge on the focused Model section', async () => {
+    renderApp(makeApi());
+    await openPanelFromBadge();
+    const heading = screen.getByRole('heading', { name: 'Model for @triage-bot' });
+    expect(screen.getByRole('region', { name: 'Model for @triage-bot' })).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it('applies a saved pin to the header badge and the next save version', async () => {
     const api = makeApi();
-    listSequence(api, page(AGENT), page(AGENT), page(PINNED));
     api.setAgentModel.mockResolvedValue(PINNED);
     renderApp(api);
-    await openSettings();
+    await openPanelFromBadge();
     await pickAndSave(OPENAI);
     await screen.findByText('Model saved.');
-    const select = await reopenSettings();
-    expect(api.listAgents).toHaveBeenCalledTimes(3);
-    expect(select).toHaveValue(OPENAI);
-    expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Model: gpt-4o' })).toBeInTheDocument();
     await pickAndSave(ANTHROPIC);
     await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(2));
     expect(api.setAgentModel.mock.calls[1][1].expected_version).toBe(4);
+    expect(api.listAgents).toHaveBeenCalledTimes(1);
   });
 
-  it('updates the list from a 409 the same way', async () => {
+  it('applies the agent of a 409 to the badge and the select', async () => {
     const api = makeApi();
-    const body = readFixture('set-model.409.json');
-    api.setAgentModel.mockRejectedValue(new ApiError(409, 'conflict', 'version_conflict', body));
-    listSequence(api, page(AGENT), page(AGENT), page(PINNED));
+    const stale = (readFixture('set-model.409.json') as { agent: Agent }).agent;
+    api.setAgentModel.mockRejectedValue(reject(409, 'set-model.409.json'));
     renderApp(api);
-    await openSettings();
-    await pickAndSave(ANTHROPIC);
+    await openPanelFromBadge();
+    const select = await pickAndSave(ANTHROPIC);
     await screen.findByText(/changed elsewhere/);
-    const select = await reopenSettings();
+    expect(screen.getByRole('button', { name: `Model: ${stale.model_id}` })).toBeInTheDocument();
     expect(select).toHaveValue(OPENAI);
     expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
+  });
+
+  it('shows an inline alert and keeps the badge on a 422', async () => {
+    const api = makeApi();
+    api.setAgentModel.mockRejectedValue(reject(422, 'set-model.422-eval-required.json'));
+    renderApp(api);
+    await openPanelFromBadge();
+    const select = await pickAndSave(OPENAI);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/needs a passing evaluation/);
+    expect(select).toHaveValue('');
+    expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
+  });
+
+  it('shows an inline alert and keeps the badge on other errors', async () => {
+    const api = makeApi();
+    api.setAgentModel.mockRejectedValue(reject(404, 'set-model.404.json'));
+    renderApp(api);
+    await openPanelFromBadge();
+    await pickAndSave(OPENAI);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the model.');
+    expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
+  });
+
+  it('has no model picker in the settings modal', async () => {
+    renderApp(makeApi());
+    await openSettings();
+    expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save model' })).not.toBeInTheDocument();
   });
 });
 
 describe('App settings refresh', () => {
   const external = { ...(PINNED as object), version: 7 };
 
-  it('shows an externally changed pin and saves with its version', async () => {
+  it('shows an externally changed pin in the badge and saves with its version', async () => {
     const api = makeApi();
-    listSequence(api, page(AGENT), page(AGENT), page(external));
+    listSequence(api, page(AGENT), page(external));
     api.setAgentModel.mockResolvedValue(PINNED);
     renderApp(api);
     await openSettings();
-    const select = await reopenSettings();
-    expect(select).toHaveValue(OPENAI);
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Model: gpt-4o' }));
     await pickAndSave(ANTHROPIC);
     await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(1));
     expect(api.setAgentModel.mock.calls[0][1].expected_version).toBe(7);
@@ -154,12 +194,12 @@ describe('App settings refresh', () => {
 
   it('keeps the old list when the refresh fails', async () => {
     const api = makeApi();
-    listSequence(api, page(AGENT), page(AGENT), new Error('down'));
+    listSequence(api, page(AGENT), new Error('down'));
     renderApp(api);
     await openSettings();
-    const select = await reopenSettings();
-    expect(select).toHaveValue('');
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
   });
 
   it('signs the user out when the refresh is unauthorized', async () => {
@@ -176,21 +216,6 @@ describe('App settings refresh', () => {
 });
 
 describe('App settings refresh edge cases', () => {
-  it('keeps the saved pin and version when the reopen refresh fails', async () => {
-    const api = makeApi();
-    listSequence(api, page(AGENT), page(AGENT), new Error('down'));
-    api.setAgentModel.mockResolvedValue(PINNED);
-    renderApp(api);
-    await openSettings();
-    await pickAndSave(OPENAI);
-    await screen.findByText('Model saved.');
-    const select = await reopenSettings();
-    expect(select).toHaveValue(OPENAI);
-    await pickAndSave(ANTHROPIC);
-    await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(2));
-    expect(api.setAgentModel.mock.calls[1][1].expected_version).toBe(4);
-  });
-
   it('shows a status while the refresh is pending', async () => {
     const api = makeApi();
     const refresh = deferred<unknown>();
@@ -207,7 +232,7 @@ describe('App settings refresh edge cases', () => {
   it('does not refetch on the initial open from a settings resume', async () => {
     const api = makeApi();
     renderApp(api, { returnTo: 'settings' });
-    await screen.findByRole('combobox', { name: 'Model' });
+    await screen.findByRole('heading', { name: SETTINGS_HEADING });
     expect(api.listAgents).toHaveBeenCalledTimes(1);
     expect(api.getMe).toHaveBeenCalledTimes(1);
   });
@@ -231,9 +256,10 @@ describe('App overlapping refreshes', () => {
     const b = deferred<unknown>();
     await reopenWith(a.promise, b.promise);
     await act(async () => b.resolve(page(PINNED)));
-    const select = await screen.findByRole('combobox', { name: 'Model' });
+    await screen.findByRole('heading', { name: SETTINGS_HEADING });
     await act(async () => a.resolve(page(AGENT)));
-    expect(select).toHaveValue(OPENAI);
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(screen.getByRole('button', { name: 'Model: gpt-4o' })).toBeInTheDocument();
   });
 
   it('keeps refreshing while the newer refresh is pending', async () => {
@@ -243,7 +269,7 @@ describe('App overlapping refreshes', () => {
     await act(async () => a.resolve(page(AGENT)));
     expect(screen.getByText(REFRESHING)).toBeInTheDocument();
     await act(async () => b.resolve(page(AGENT)));
-    await screen.findByRole('combobox', { name: 'Model' });
+    await screen.findByRole('heading', { name: SETTINGS_HEADING });
   });
 });
 

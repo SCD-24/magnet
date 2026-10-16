@@ -23,9 +23,6 @@ function makeApi(prefs = PREFS) {
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
     previewChannelLink: jest.fn().mockResolvedValue(PREVIEW),
     confirmChannelLink: jest.fn().mockResolvedValue({}),
-    listModels: jest.fn().mockResolvedValue({ models: [] }),
-    setAgentModel: jest.fn(),
-    getAgent: jest.fn(),
     getNotificationPrefs: jest.fn().mockResolvedValue(prefs),
     putNotificationPrefs: jest.fn().mockImplementation(async (_id, p) => p),
   };

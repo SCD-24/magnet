@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Agent, Api } from '../api';
+import { readFixture } from '../test/contractFixtures';
 import { ChatView } from './ChatView';
 
-const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
-const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active' };
+const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active', version: 3 };
+const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 3 };
 
 function stubMatchMedia(matches: boolean): void {
   window.matchMedia = jest.fn().mockImplementation(() => ({
@@ -13,8 +14,10 @@ function stubMatchMedia(matches: boolean): void {
   })) as never;
 }
 
-async function renderChat(): Promise<void> {
+async function renderChat(onAgentChanged = jest.fn()): Promise<void> {
   const api = {
+    listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
+    setAgentModel: jest.fn().mockResolvedValue(readFixture('set-model.200.json')),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
@@ -28,6 +31,7 @@ async function renderChat(): Promise<void> {
         newId={() => 'ID'}
         stepUp={jest.fn()}
         onUnauthorized={jest.fn()}
+        onAgentChanged={onAgentChanged}
       />,
     );
   });
@@ -59,6 +63,7 @@ describe('ChatView agent panel (desktop)', () => {
     expect(badge).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(badge);
     expect(screen.getByRole('complementary', { name: '@atlas details' })).toBeInTheDocument();
+    await screen.findByRole('combobox', { name: 'Model' });
   });
 
   it('toggles with Ctrl+Shift+I', async () => {
@@ -97,6 +102,56 @@ describe('ChatView agent panel (desktop)', () => {
     });
     expect(screen.getByRole('complementary', { name: '@bolt details' })).toBeInTheDocument();
     expect(screen.getByLabelText('Conversation with @bolt')).toBeInTheDocument();
+  });
+});
+
+describe('ChatView agent panel model section', () => {
+  beforeEach(() => stubMatchMedia(false));
+
+  it('opens from the badge on the focused Model section', async () => {
+    await renderChat();
+    await act(async () => {
+      fireEvent.click(header().badge);
+    });
+    const heading = screen.getByRole('heading', { name: 'Model for @atlas' });
+    expect(screen.getByRole('region', { name: 'Model for @atlas' })).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it('opens from the name with the section shown and focus on Close', async () => {
+    await renderChat();
+    await act(async () => {
+      fireEvent.click(header().name);
+    });
+    expect(screen.getByRole('region', { name: 'Model for @atlas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close agent panel' })).toHaveFocus();
+  });
+
+  it('follows the agent selected in the rail', async () => {
+    await renderChat();
+    await act(async () => {
+      fireEvent.click(header().badge);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '@bolt' }));
+    });
+    expect(screen.getByRole('region', { name: 'Model for @bolt' })).toBeInTheDocument();
+  });
+
+  it('reports a saved pin through onAgentChanged', async () => {
+    const onAgentChanged = jest.fn();
+    await renderChat(onAgentChanged);
+    await act(async () => {
+      fireEvent.click(header().badge);
+    });
+    const select = await screen.findByRole('combobox', { name: 'Model' });
+    fireEvent.change(select, { target: { value: JSON.stringify(['openai', 'gpt-4o']) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
+    await screen.findByText('Model saved.');
+    expect(onAgentChanged).toHaveBeenCalledWith(
+      'A1',
+      expect.objectContaining({ model_id: 'gpt-4o' }),
+    );
   });
 });
 

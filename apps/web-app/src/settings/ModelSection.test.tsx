@@ -26,22 +26,18 @@ function makeApi() {
   };
 }
 
-function setupAgents(api: ReturnType<typeof makeApi>, agents: Agent[]) {
+function setup(api = makeApi(), agent: Agent = AGENT) {
   const onUnauthorized = jest.fn();
   const onAgentChanged = jest.fn();
   render(
     <ModelSection
       api={api as never}
-      agents={agents}
+      agent={agent}
       onUnauthorized={onUnauthorized}
       onAgentChanged={onAgentChanged}
     />,
   );
   return { api, onUnauthorized, onAgentChanged };
-}
-
-function setup(api = makeApi(), agent: Agent = AGENT) {
-  return setupAgents(api, [agent]);
 }
 
 function fixtureAgent(name: string): Agent {
@@ -63,6 +59,15 @@ function reject(status: number, name: string): ApiError {
 }
 
 describe('ModelSection list', () => {
+  it('is a region named after the agent handle with a focusable section heading', () => {
+    setup();
+    const heading = screen.getByRole('heading', { name: 'Model for @triage-bot' });
+    expect(screen.getByRole('region', { name: 'Model for @triage-bot' })).toBeInTheDocument();
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(heading).toHaveAttribute('data-panel-section', 'model');
+    expect(screen.queryByRole('combobox', { name: 'Agent' })).not.toBeInTheDocument();
+  });
+
   it('renders optgroups and options under the accessible name Model', async () => {
     setup();
     const select = await screen.findByRole('combobox', { name: 'Model' });
@@ -212,22 +217,6 @@ describe('ModelSection applied pins', () => {
     const option = await screen.findByRole('option', { name: 'retired-model (unavailable)' });
     expect((option as HTMLOptionElement).selected).toBe(true);
   });
-
-  it('keeps the saved pin when switching agents and back', async () => {
-    const api = makeApi();
-    api.setAgentModel.mockResolvedValue(readFixture('set-model.200.json'));
-    const other: Agent = { ...AGENT, id: '01J0000000000000000000OTHR', handle: 'other-bot' };
-    setupAgents(api, [AGENT, other]);
-    await pick(OPENAI);
-    save();
-    await screen.findByText('Model saved.');
-    const region = within(screen.getByRole('region', { name: 'Model per agent' }));
-    const agentSelect = region.getByRole('combobox', { name: 'Agent' });
-    fireEvent.change(agentSelect, { target: { value: other.id } });
-    fireEvent.change(agentSelect, { target: { value: AGENT.id } });
-    expect(await region.findByRole('combobox', { name: 'Model' })).toHaveValue(OPENAI);
-    expect(region.getByRole('button', { name: 'Save model' })).toBeDisabled();
-  });
 });
 
 describe('ModelSection read-back failure (502)', () => {
@@ -280,20 +269,6 @@ describe('ModelSection read-back failure (502)', () => {
     save();
     await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(2));
     expect(api.setAgentModel.mock.calls[1][1].expected_version).toBe(AGENT.version);
-  });
-
-  it('keeps the committed pin after a failed refetch when switching agents and back', async () => {
-    const api = unreadApi();
-    api.getAgent.mockRejectedValue(new ApiError(503, 'unknown', '', null));
-    const other: Agent = { ...AGENT, id: '01J0000000000000000000OTHR', handle: 'other-bot' };
-    setupAgents(api, [AGENT, other]);
-    await pick(OPENAI);
-    save();
-    await screen.findByText(UNREAD_TEXT);
-    const agentSelect = screen.getByRole('combobox', { name: 'Agent' });
-    fireEvent.change(agentSelect, { target: { value: other.id } });
-    fireEvent.change(agentSelect, { target: { value: AGENT.id } });
-    expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue(OPENAI);
   });
 
   it('shows the generic alert for a 502 registry_unavailable and does not refetch', async () => {
@@ -366,5 +341,38 @@ describe('ModelSection onAgentChanged', () => {
     await screen.findByText(STALE_TEXT);
     const stale = (readFixture('set-model.409.json') as { agent: Agent }).agent;
     expect(onAgentChanged).toHaveBeenCalledWith(AGENT.id, stale);
+  });
+});
+
+describe('ModelSection refresh of the agent', () => {
+  const NEWER: Agent = { ...AGENT, version: 5, model_provider: 'openai', model_id: 'gpt-4o' };
+
+  function mount(api = makeApi()) {
+    const props = { api: api as never, onUnauthorized: jest.fn() };
+    const view = render(<ModelSection {...props} agent={AGENT} />);
+    return {
+      api,
+      rerenderWith: (agent: Agent) => view.rerender(<ModelSection {...props} agent={agent} />),
+    };
+  }
+
+  it('reseeds a clean picker when the agent arrives at a newer version', async () => {
+    const { rerenderWith } = mount();
+    const select = await screen.findByRole('combobox', { name: 'Model' });
+    rerenderWith(NEWER);
+    await waitFor(() => expect(select).toHaveValue(OPENAI));
+    expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
+  });
+
+  it('keeps unsaved edits on a refresh and reloads on the 409 of the next save', async () => {
+    const api = makeApi();
+    api.setAgentModel.mockRejectedValue(reject(409, 'set-model.409.json'));
+    const { rerenderWith } = mount(api);
+    const select = await pick(ANTHROPIC);
+    rerenderWith(NEWER);
+    expect(select).toHaveValue(ANTHROPIC);
+    save();
+    expect(await screen.findByText(STALE_TEXT)).toBeInTheDocument();
+    expect(select).toHaveValue(OPENAI);
   });
 });

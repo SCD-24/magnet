@@ -134,6 +134,7 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
 
 function ChatPane(props: BodyProps & { menu: ReactNode }) {
   const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
+  const { onAgentChanged } = props;
   return (
     <ChatView
       agents={session.agents}
@@ -145,6 +146,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode }) {
       resume={resume?.returnTo === undefined ? resume : undefined}
       focus={deepLink.target}
       railFooter={menu}
+      onAgentChanged={onAgentChanged}
     />
   );
 }
@@ -166,7 +168,7 @@ function Ready(props: BodyProps) {
 }
 
 function SettingsBody(props: BodyProps) {
-  const { session, auth, api, onUnauthorized, onAgentChanged, onProvidersChanged } = props;
+  const { session, auth, api, onUnauthorized, onProvidersChanged } = props;
   const { resume, refreshing } = props;
   if (refreshing) return <Status text="Refreshing your agents…" />;
   return (
@@ -176,7 +178,6 @@ function SettingsBody(props: BodyProps) {
       stepUp={auth.stepUp}
       onUnauthorized={onUnauthorized}
       linkCode={resume?.linkCode}
-      onAgentChanged={onAgentChanged}
       onProvidersChanged={onProvidersChanged}
     />
   );

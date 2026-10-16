@@ -125,6 +125,21 @@ function saveDraft(deps: SaveDeps, state: EditorState): void {
 }
 
 /**
+ * Reseeds a clean editor (no unsaved edit, not saving) when the agent arrives at a newer version,
+ * e.g. after a refresh. An editor with unsaved edits keeps them; its later save recovers via 409.
+ */
+function useReseed(agent: Pinned, state: EditorState, patch: Patch): void {
+  const { model_provider: provider, model_id: model, version } = agent;
+  const clean = state.draft === state.saved && !state.saving;
+  useEffect(() => {
+    if (!clean || version === undefined || version === null) return;
+    if (state.version !== null && version <= state.version) return;
+    const next = { model_provider: provider, model_id: model, version };
+    patch(seed(next));
+  }, [clean, provider, model, version, state.version, patch]);
+}
+
+/**
  * Holds the pin draft and saves it with optimistic versioning.
  * @param api - backend client.
  * @param agent - agent being edited (seeds the state).
@@ -145,6 +160,7 @@ export function useModelEditor(
     error: '',
     invalid: false,
   });
+  useReseed(agent, state, patch);
   const deps = { api, agentId: agent.id, patch, onUnauthorized, onApplied };
   const save = (): void => saveDraft(deps, state);
   const choose = (draft: string): void => patch({ draft, status: '', error: '', invalid: false });

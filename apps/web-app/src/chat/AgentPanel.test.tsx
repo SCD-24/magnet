@@ -47,6 +47,39 @@ describe('AgentPanel desktop', () => {
   });
 });
 
+describe('AgentPanel section focus', () => {
+  function Section() {
+    return (
+      <h3 tabIndex={-1} data-panel-section="model">
+        Model for @dev-bolt
+      </h3>
+    );
+  }
+
+  it('focuses the model section instead of the close button', () => {
+    render(
+      <AgentPanel agent={BOLT} narrow={false} section="model" onClose={jest.fn()}>
+        <Section />
+      </AgentPanel>,
+    );
+    expect(screen.getByRole('heading', { name: 'Model for @dev-bolt' })).toHaveFocus();
+  });
+
+  it('falls back to the close button when the section is missing', () => {
+    render(<AgentPanel agent={BOLT} narrow={false} section="model" onClose={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Close agent panel' })).toHaveFocus();
+  });
+
+  it('focuses the close button when no section is requested', () => {
+    render(
+      <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()}>
+        <Section />
+      </AgentPanel>,
+    );
+    expect(screen.getByRole('button', { name: 'Close agent panel' })).toHaveFocus();
+  });
+});
+
 describe('AgentPanel narrow', () => {
   it('is a modal dialog with a back button', () => {
     const onClose = jest.fn();

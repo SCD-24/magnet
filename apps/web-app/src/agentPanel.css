@@ -122,6 +122,10 @@
   overflow-y: auto;
 }
 
+.agent-panel-body .settings-section {
+  margin-bottom: 0;
+}
+
 @media (max-width: 720px) {
   .agent-panel {
     position: fixed;

@@ -38,9 +38,6 @@ function makeApi(items: ChannelIdentity[] = []) {
     confirmChannelLink: jest.fn().mockResolvedValue({ identity: SLACK }),
     unlinkChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
     setDefaultChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
-    listModels: jest.fn().mockResolvedValue({ models: [] }),
-    setAgentModel: jest.fn(),
-    getAgent: jest.fn(),
     getNotificationPrefs: jest.fn().mockResolvedValue(PREFS),
     putNotificationPrefs: jest.fn().mockImplementation(async (_id, prefs) => prefs),
   };
@@ -135,6 +132,15 @@ describe('ChannelsSettings link flow', () => {
     enterCode('ABCD2345');
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('expired');
+  });
+});
+
+describe('ChannelsSettings model picker', () => {
+  it('no longer renders a model section', async () => {
+    setup();
+    await screen.findByText('No linked channels yet');
+    expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Model per agent' })).not.toBeInTheDocument();
   });
 });
 
