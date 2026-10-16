@@ -8,6 +8,7 @@ import { AgentPanel } from './AgentPanel';
 import { AgentRail } from './AgentRail';
 import { Composer } from './Composer';
 import { formatHandle } from './handle';
+import { PlaceholderSections } from './PlaceholderSections';
 import { Thread } from './Thread';
 import { useAgentPanel } from './useAgentPanel';
 import { useChat } from './useChat';
@@ -84,7 +85,7 @@ interface ChatPanelProps extends ChatViewProps {
   panel: ReturnType<typeof useAgentPanel>;
 }
 
-/** The open agent panel with the Model section of the selected agent. */
+/** The open agent panel with the Model section of the selected agent and the placeholder sections. */
 function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPanelProps) {
   return (
     <AgentPanel
@@ -100,6 +101,7 @@ function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPa
         onUnauthorized={onUnauthorized}
         onAgentChanged={onAgentChanged}
       />
+      <PlaceholderSections />
     </AgentPanel>
   );
 }

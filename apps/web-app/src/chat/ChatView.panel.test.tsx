@@ -155,6 +155,23 @@ describe('ChatView agent panel model section', () => {
   });
 });
 
+describe('ChatView agent panel placeholder sections', () => {
+  beforeEach(() => stubMatchMedia(false));
+
+  it('renders Model, Routines and Computer in that order', async () => {
+    await renderChat();
+    await act(async () => {
+      fireEvent.click(header().name);
+    });
+    const names = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent ?? '');
+    expect(names[0]).toBe('Model for @atlas');
+    expect(names[1]).toMatch(/^Routines/);
+    expect(names[2]).toMatch(/^Computer/);
+  });
+});
+
 describe('ChatView agent panel (narrow)', () => {
   beforeEach(() => stubMatchMedia(true));
 
@@ -165,9 +182,10 @@ describe('ChatView agent panel (narrow)', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const back = screen.getByRole('button', { name: 'Back to conversation' });
     expect(back).toHaveFocus();
-    fireEvent.keyDown(back, { key: 'Tab' });
-    expect(back).toHaveFocus();
     fireEvent.keyDown(back, { key: 'Tab', shiftKey: true });
+    const last = screen.getByRole('button', { name: 'Computer' });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, { key: 'Tab' });
     expect(back).toHaveFocus();
     fireEvent.click(back);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
