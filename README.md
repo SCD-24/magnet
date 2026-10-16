@@ -128,7 +128,21 @@ Read the chart notes printed after install. They contain an ACTION REQUIRED step
 
 ## Database migrations
 
-SQL migrations live in `db/migrations` and are applied in lexical order by `@magnet/db`. Each one runs in its own transaction and is recorded in `public.schema_migrations`. Set `DATABASE_URL` (locally `postgres://magnet:<MAGNET_DB_PASSWORD>@localhost:5432/magnet`; the `magnet` role is created by `infra/postgres/init`), then run `pnpm db:migrate`. Each schema is owned by a NOLOGIN role. Login roles and passwords are provisioned by deployment, never in SQL. Tenant tables use forced row-level security keyed on `current_setting('app.user_id')`. The `@magnet/db` integration tests run only when `DATABASE_URL` is set.
+SQL migrations live in `db/migrations` and are applied in lexical order by `@magnet/db`. Each one runs in its own transaction and is recorded in `public.schema_migrations`. Set `DATABASE_URL` (locally `postgres://magnet:<MAGNET_DB_PASSWORD>@localhost:5432/magnet`; the `magnet` role is created by `infra/postgres/init`), then run `pnpm db:migrate`. Each schema is owned by a NOLOGIN role. Login roles and passwords are provisioned by deployment, never in SQL. Tenant tables use forced row-level security keyed on `current_setting('app.user_id')`. There are no down migrations; re-applying is a no-op, which the tests check. The DB and Temporal tests are skipped unless their services are configured; see [Integration tests](#integration-tests).
+
+## Integration tests
+
+The CI job `Integration` (path-filtered) starts a `pgvector/pgvector:pg16` Postgres service, creates roles and databases with `infra/postgres/init/01-databases.sh`, migrates from empty, then runs every DB test (including the RLS and migration-ledger tests), the Temporal workflow tests against the cached time-skipping test server, and policy-guard's Rust DB tests. It fails if a service is missing or any test is skipped. Mark `Integration` as a required check next to TypeScript and Rust in branch protection.
+
+Run it locally:
+
+1. Copy `.env.example` to `.env` and fill it in.
+2. `pnpm infra:up`
+3. `set -a; . ./.env; set +a`
+4. `export DATABASE_URL=postgres://magnet:$MAGNET_DB_PASSWORD@localhost:5432/magnet`
+5. `pnpm test:integration`
+
+This needs the Rust toolchain. The first run downloads the Temporal test server; set `TEMPORAL_TEST_SERVER_DIR` to reuse a directory. The runner sets `REQUIRE_INTEGRATION_SERVICES=1`, so nothing skips silently. Plain `pnpm test` still skips these tests when `DATABASE_URL` or `TEMPORAL_TEST_SERVER` is unset. There are no down migrations; idempotence means re-applying is a no-op.
 
 ## Rust services
 

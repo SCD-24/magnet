@@ -100,6 +100,23 @@ describe.skipIf(!process.env['DATABASE_URL'])('migrations (integration)', () => 
       await client.end();
     }
   });
+
+  // There are no down migrations, so re-applying being a no-op is the supported check.
+  it('records every migration file once, in order, and re-applying is a no-op', async () => {
+    const url = process.env['DATABASE_URL'] ?? '';
+    await migrate(url);
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const res = await client.query<{ filename: string }>(
+        'SELECT filename FROM public.schema_migrations ORDER BY filename',
+      );
+      expect(res.rows.map((r) => r.filename)).toEqual(files);
+    } finally {
+      await client.end();
+    }
+    expect(await migrate(url)).toEqual([]);
+  });
 });
 
 describe.skipIf(!dbUrl)('service roles, message path and identity link (integration)', () => {

@@ -1,16 +1,19 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { RuntimeActivities } from '@magnet/runtime-contracts';
+import {
+  SERVER_TIMEOUT_MS,
+  temporalEnabled,
+  timeSkippingOptions,
+} from '../__fixtures__/temporal.js';
 
 /*
  * Needs a Temporal test server (binary download), so it only runs when
- * TEMPORAL_TEST_SERVER is set. @temporalio/testing is imported dynamically.
- * One time-skipping environment is shared by all tests.
+ * TEMPORAL_TEST_SERVER is set (CI sets it). @temporalio/testing is imported
+ * dynamically. One time-skipping environment is shared by all tests.
  */
-const enabled = Boolean(process.env['TEMPORAL_TEST_SERVER']);
 const TESTING_MODULE = '@temporalio/testing';
 const WORKER_MODULE = '@temporalio/worker';
-const SERVER_TIMEOUT_MS = 120_000;
 
 const input = {
   taskId: 'T',
@@ -74,7 +77,7 @@ async function startHarness(): Promise<Harness> {
   const testing: any = await import(TESTING_MODULE);
   const workerMod: any = await import(WORKER_MODULE);
   /* eslint-enable @typescript-eslint/no-explicit-any */
-  const env = await testing.TestWorkflowEnvironment.createTimeSkipping();
+  const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
   const calls: string[] = [];
   const events: { type: string; payload: unknown }[] = [];
   let failStep = false;
@@ -132,7 +135,7 @@ async function startHarness(): Promise<Harness> {
   };
 }
 
-describe.skipIf(!enabled)('taskWorkflow', () => {
+describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
   let h: Harness;
   beforeAll(async () => {
     h = await startHarness();

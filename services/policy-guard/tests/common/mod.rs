@@ -323,8 +323,13 @@ fn ulid() -> String {
 }
 
 /// Connects to `DATABASE_URL`; `None` (with a note) when unset.
+/// Panics instead when `REQUIRE_INTEGRATION_SERVICES=1`, so CI never skips silently.
 pub async fn connect() -> Option<PgPool> {
     let Ok(url) = std::env::var("DATABASE_URL") else {
+        assert!(
+            std::env::var("REQUIRE_INTEGRATION_SERVICES").as_deref() != Ok("1"),
+            "DATABASE_URL must be set when REQUIRE_INTEGRATION_SERVICES=1"
+        );
         eprintln!("DATABASE_URL unset: skipping DB test");
         return None;
     };

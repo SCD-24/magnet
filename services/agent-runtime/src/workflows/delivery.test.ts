@@ -1,9 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  SERVER_TIMEOUT_MS,
+  temporalEnabled,
+  timeSkippingOptions,
+} from '../__fixtures__/temporal.js';
 
-/* Needs the Temporal test server; runs only when TEMPORAL_TEST_SERVER is set. */
-const enabled = Boolean(process.env['TEMPORAL_TEST_SERVER']);
-const SERVER_TIMEOUT_MS = 120_000;
+/* Needs the Temporal test server; runs only when TEMPORAL_TEST_SERVER is set (CI sets it). */
 const MS_PER_MIN = 60_000;
 const MIN_PER_DAY = 1440;
 const QUIET_LEAD_MIN = 5;
@@ -26,7 +29,7 @@ async function startHarness() {
   const testing: any = await import('@temporalio/testing');
   const workerMod: any = await import('@temporalio/worker');
   /* eslint-enable @typescript-eslint/no-explicit-any */
-  const env = await testing.TestWorkflowEnvironment.createTimeSkipping();
+  const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
   const s = {
     notifies: [] as Notify[],
     digests: 0,
@@ -102,7 +105,7 @@ async function startHarness() {
   };
 }
 
-describe.skipIf(!enabled)('delivery workflows', () => {
+describe.skipIf(!temporalEnabled)('delivery workflows', () => {
   let h: Awaited<ReturnType<typeof startHarness>>;
   let n = 0;
   const id = (): string => `d-${String((n += 1))}`;

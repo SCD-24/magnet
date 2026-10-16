@@ -5,6 +5,8 @@ playwright-report/
 test-results/
 blob-report/
 target
+test-results
+.temporal-test-server
 .env
 .env.*
 !.env.example

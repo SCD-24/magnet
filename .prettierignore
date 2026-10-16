@@ -2,6 +2,8 @@ node_modules
 dist
 coverage
 target
+test-results
+.temporal-test-server
 **/src/gen
 docs
 .forestree
