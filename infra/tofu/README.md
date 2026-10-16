@@ -27,7 +27,7 @@ Secrets never appear in outputs: the admin DSN is written straight to Vault at `
 
 ## Vault access in CI
 
-`providers/aws` declares `provider "vault"` with its token taken from `VAULT_TOKEN`. CI obtains it with `hashicorp/vault-action` (JWT/OIDC, audience `vault`, `exportToken`), using repository/environment variables `VAULT_ADDR_STAGING`, `VAULT_JWT_ROLE_STAGING_PLAN` (read-only plan role), `VAULT_JWT_ROLE_STAGING`, `VAULT_ADDR_PROD` and `VAULT_JWT_ROLE_PROD`. Vault-side prerequisite: a `jwt` auth backend at `auth/jwt` bound to `https://token.actions.githubusercontent.com`, with roles bound to the subject `repo:SCD-24/magnet:environment:<env>` (apply) and `repo:SCD-24/magnet:pull_request` (plan).
+`providers/aws` declares `provider "vault"` with its token taken from `VAULT_TOKEN`. CI obtains it with `hashicorp/vault-action` (JWT/OIDC, audience `vault`, `exportToken`), using repository (or organization) variables, not environment-scoped ones, because the `preflight` job in `deploy.yml` runs outside the GitHub environments: `VAULT_ADDR_STAGING`, `VAULT_JWT_ROLE_STAGING_PLAN` (read-only plan role), `VAULT_JWT_ROLE_STAGING`, `VAULT_ADDR_PROD` and `VAULT_JWT_ROLE_PROD`. Vault-side prerequisite: a `jwt` auth backend at `auth/jwt` bound to `https://token.actions.githubusercontent.com`, with roles bound to the subject `repo:SCD-24/magnet:environment:<env>` (apply) and `repo:SCD-24/magnet:pull_request` (plan).
 
 ## Checks
 

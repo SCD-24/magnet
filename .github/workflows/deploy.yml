@@ -2,10 +2,13 @@ name: Deploy
 
 # Builds and pushes every image to ghcr by digest, then applies staging and production with
 # OpenTofu + Helm. Runs only from main (push or manual dispatch), never on pull requests.
-# Cloud access uses GitHub OIDC: role ARNs and the state bucket are repository/environment
-# variables (AWS_APPLY_ROLE_ARN_STAGING, AWS_APPLY_ROLE_ARN_PROD, TOFU_STATE_BUCKET_STAGING,
-# TOFU_STATE_BUCKET_PROD, AWS_REGION), never secrets. Approvals come from the `staging` and
+# Cloud access uses GitHub OIDC: role ARNs and the state bucket are repository-level
+# variables (required at repository level, see preflight below; AWS_APPLY_ROLE_ARN_STAGING,
+# AWS_APPLY_ROLE_ARN_PROD, TOFU_STATE_BUCKET_STAGING, TOFU_STATE_BUCKET_PROD, AWS_REGION), never secrets. Approvals come from the `staging` and
 # `prod` environments' protection rules (names must match the OIDC subjects in infra/tofu/bootstrap).
+# The `preflight` job checks that the required variables are set and skips the apply jobs with a
+# notice (not a failure) when they are not. It has no `environment:`, so it sees only repository/org-level
+# vars; environment-scoped vars are invisible to it and must be set at repository level.
 
 on:
   push:
@@ -17,6 +20,45 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    env:
+      AWS_APPLY_ROLE_ARN_STAGING: ${{ vars.AWS_APPLY_ROLE_ARN_STAGING }}
+      TOFU_STATE_BUCKET_STAGING: ${{ vars.TOFU_STATE_BUCKET_STAGING }}
+      VAULT_ADDR_STAGING: ${{ vars.VAULT_ADDR_STAGING }}
+      VAULT_JWT_ROLE_STAGING: ${{ vars.VAULT_JWT_ROLE_STAGING }}
+      AWS_APPLY_ROLE_ARN_PROD: ${{ vars.AWS_APPLY_ROLE_ARN_PROD }}
+      TOFU_STATE_BUCKET_PROD: ${{ vars.TOFU_STATE_BUCKET_PROD }}
+      VAULT_ADDR_PROD: ${{ vars.VAULT_ADDR_PROD }}
+      VAULT_JWT_ROLE_PROD: ${{ vars.VAULT_JWT_ROLE_PROD }}
+    outputs:
+      staging: ${{ steps.check.outputs.staging }}
+      prod: ${{ steps.check.outputs.prod }}
+    steps:
+      - name: Check cloud configuration
+        id: check
+        shell: bash
+        run: |
+          check() {
+            local key=$1 label=$2 missing=() name
+            shift 2
+            for name in "$@"; do
+              [ -n "${!name}" ] || missing+=("$name")
+            done
+            if [ "${#missing[@]}" -eq 0 ]; then
+              echo "${key}=true" >>"$GITHUB_OUTPUT"
+            else
+              echo "${key}=false" >>"$GITHUB_OUTPUT"
+              echo "::notice title=Apply ${label} skipped::Cloud config is absent; skipping the apply job. Set these repository variables to enable it: ${missing[*]}"
+            fi
+          }
+          check staging staging AWS_APPLY_ROLE_ARN_STAGING TOFU_STATE_BUCKET_STAGING VAULT_ADDR_STAGING VAULT_JWT_ROLE_STAGING
+          check prod production AWS_APPLY_ROLE_ARN_PROD TOFU_STATE_BUCKET_PROD VAULT_ADDR_PROD VAULT_JWT_ROLE_PROD
+          if grep -qx 'prod=true' "$GITHUB_OUTPUT" && grep -qx 'staging=false' "$GITHUB_OUTPUT"; then
+            echo "::notice title=Apply production skipped::Production deploys only after staging; configure staging to enable it."
+          fi
+
   matrix:
     name: Image matrix
     runs-on: ubuntu-latest
@@ -132,8 +174,8 @@ jobs:
 
   apply-staging:
     name: Apply staging
-    needs: aggregate
-    if: github.ref == 'refs/heads/main'
+    needs: [aggregate, preflight]
+    if: github.ref == 'refs/heads/main' && needs.preflight.outputs.staging == 'true'
     runs-on: ubuntu-latest
     environment: staging
     concurrency:
@@ -216,8 +258,8 @@ jobs:
 
   apply-prod:
     name: Apply production
-    needs: apply-staging
-    if: github.ref == 'refs/heads/main'
+    needs: [apply-staging, preflight]
+    if: github.ref == 'refs/heads/main' && needs.preflight.outputs.prod == 'true'
     runs-on: ubuntu-latest
     environment: prod
     concurrency:
