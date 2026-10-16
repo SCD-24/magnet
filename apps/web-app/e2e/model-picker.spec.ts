@@ -10,6 +10,11 @@ const ANTHROPIC = JSON.stringify(['anthropic', 'claude-sonnet-4']);
 const SONNET_LABEL = 'Claude Sonnet 4';
 const UNPINNED_LABEL = 'Platform default (not pinned)';
 const RAIL_BADGE = 'nav[aria-label=Agents] .rail-item-model';
+const DEFAULT_BADGE = 'Default model';
+const NO_MODELS_TEXT = 'No models are available right now. This agent uses the platform default.';
+const NOT_LISTED_TEXT = /isn't in the current list/;
+const UNAVAILABLE_LABEL = 'gpt-4o (unavailable)';
+const SAVE_BUTTON = 'Save model';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 
@@ -46,6 +51,14 @@ async function expectBadges(page: Page, model: string): Promise<void> {
   await expect(page.locator(RAIL_BADGE)).toHaveText(model);
 }
 
+async function seed(
+  request: APIRequestContext,
+  data: { models?: 'ok' | 'empty'; pinned?: boolean },
+): Promise<void> {
+  const response = await request.post(`${MOCK_URL}/__mock/seed`, { data });
+  expect(response.ok()).toBe(true);
+}
+
 async function pickAndSave(page: Page, select: Locator, label: string): Promise<void> {
   await select.selectOption({ label });
   await page.getByRole('button', { name: 'Save model' }).click();
@@ -72,6 +85,53 @@ function successTests(): void {
     expect(body.expected_version).toBe(PINNED_VERSION);
     await expect(page.locator('.settings-status')).toHaveText('Model saved.');
     await expectBadges(page, 'claude-sonnet-4');
+    expect(errors).toEqual([]);
+  });
+}
+
+function unpinTest(): void {
+  test('unpins back to the default model', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    const select = await openPanel(page);
+    const put = page.waitForRequest((req) => req.method() === 'PUT' && /\/model$/.test(req.url()));
+    await pickAndSave(page, select, UNPINNED_LABEL);
+    expect((await put).postDataJSON()).toEqual({
+      provider: '',
+      model: '',
+      expected_version: PINNED_VERSION,
+    });
+    await expect(page.locator('.settings-status')).toHaveText('Model unpinned.');
+    await expect(select).toHaveValue('');
+    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeDisabled();
+    await expectBadges(page, DEFAULT_BADGE);
+    expect(errors).toEqual([]);
+  });
+}
+
+function emptyListTests(): void {
+  test('offers only the platform default for an unpinned agent', async ({ page, request }) => {
+    const errors = collectPageErrors(page);
+    await seed(request, { models: 'empty', pinned: false });
+    await signIn(page);
+    const select = await openPanel(page);
+    await expect(select.getByRole('option')).toHaveText([UNPINNED_LABEL]);
+    await expect(select).toHaveValue('');
+    await expect(page.getByText(NO_MODELS_TEXT)).toBeVisible();
+    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeDisabled();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expectBadges(page, DEFAULT_BADGE);
+    expect(errors).toEqual([]);
+  });
+
+  test('flags a pinned model missing from the empty list', async ({ page, request }) => {
+    const errors = collectPageErrors(page);
+    await seed(request, { models: 'empty' });
+    await signIn(page);
+    const select = await openPanel(page);
+    await expect(select.getByRole('option', { name: UNAVAILABLE_LABEL })).toHaveCount(1);
+    await expect(page.getByText(NOT_LISTED_TEXT)).toBeVisible();
+    await expect(page.getByText(NO_MODELS_TEXT)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }
@@ -111,5 +171,7 @@ test.describe('model picker in the agent panel', () => {
     await request.post(`${MOCK_URL}/__mock/reset`);
   });
   test.describe('success', successTests);
+  test.describe('unpin', unpinTest);
+  test.describe('empty model list', emptyListTests);
   test.describe('failure', failureTests);
 });

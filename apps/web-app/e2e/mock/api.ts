@@ -1,4 +1,3 @@
-import { loadModelSelectionFixture } from '@magnet/api-contract/fixtures';
 import {
   STATUS_NOT_FOUND,
   STATUS_OK,
@@ -6,7 +5,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
-import { getAgent, handlePutModel } from './model.js';
+import { getAgent, getCatalog, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 
 const THREAD_EVENTS = /^\/v1\/threads\/[^/]+\/events$/;
@@ -23,7 +22,7 @@ function routes(pathname: string): unknown {
     };
   }
   if (pathname === '/v1/agents') return { agents: [agent], nextPageToken: null };
-  if (pathname === '/v1/models') return loadModelSelectionFixture('list-models.ok.json');
+  if (pathname === '/v1/models') return getCatalog();
   if (pathname === '/v1/approvals') return { approvals: [], nextAfter: null };
   if (pathname === '/v1/model-providers') return { providers: [] };
   if (pathname === '/v1/channel-identities') return { identities: [], nextPageToken: null };
