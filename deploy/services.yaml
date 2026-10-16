@@ -17,7 +17,9 @@
 #   secretFiles  Vault secrets mounted as files: { env?, mountPath, path, keys }.
 #   compose.env  Compose-only overrides. DATABASE_URL is built from the password
 #                variables docker-compose.yml's postgres service already requires.
-#   compose.dependsOn  infra services started first under Compose.
+#   compose.dependsOn  infra or other compose services started first under Compose.
+#   compose.optIn  true => only started with `--profile apps` (not in the default stack).
+#                  Default-stack services must not depend on opt-in ones.
 #   dependsOnMigrations  Helm waits for the migrator Job before starting.
 
 services:
@@ -52,12 +54,14 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-        # OPEN QUESTION: tokens carry the browser-issued `iss` (localhost:8080) but containers
-        # reach Keycloak at keycloak:8080; decide which URL the services should validate against.
+        # Tokens carry the browser-issued `iss` (localhost:8080); discovery goes over the
+        # container-reachable URL.
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
+        OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
-      dependsOn: [postgres, keycloak]
+        MODEL_GATEWAY_URL: http://model-gateway:4102
+      dependsOn: [postgres, keycloak, agent-registry, model-gateway]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -89,11 +93,12 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-        # OPEN QUESTION: see platform-api (browser-issued iss vs container-reachable URL).
+        # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
+        OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
-      dependsOn: [postgres, keycloak]
+      dependsOn: [postgres, keycloak, agent-registry]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -128,6 +133,8 @@ services:
       env:
         SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
         SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
+      optIn: true
+      dependsOn: [event-ingestion, agent-registry]
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -165,7 +172,7 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-      dependsOn: [postgres, temporal]
+      dependsOn: [postgres, temporal, agent-registry, memory-engine]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -196,7 +203,7 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-      dependsOn: [postgres, temporal]
+      dependsOn: [postgres, temporal, model-gateway]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -227,7 +234,7 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-      dependsOn: [postgres, temporal]
+      dependsOn: [postgres, temporal, agent-registry]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -281,7 +288,8 @@ services:
     env:
       LOG_LEVEL: info
       CONNECTOR_RUNNER_GRPC_URL: http://connector-runner:4121
-    compose: {}
+    compose:
+      optIn: true
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -371,7 +379,8 @@ services:
     env:
       LOG_LEVEL: info
       EGRESS_PROXY_URL: http://egress-proxy:4212
-    compose: {}
+    compose:
+      optIn: true
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -426,9 +435,10 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-        # OPEN QUESTION: see platform-api (browser-issued iss vs container-reachable URL).
+        # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+      optIn: true
       dependsOn: [postgres, temporal, keycloak]
     dependsOnMigrations: true
     deploy:
@@ -458,7 +468,8 @@ services:
     mtls:
       prefix: EGRESS
       mountPath: /var/run/magnet/tls
-    compose: {}
+    compose:
+      optIn: true
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -479,7 +490,8 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
-    compose: {}
+    compose:
+      optIn: true
     dependsOnMigrations: false
     deploy:
       kubernetes: true

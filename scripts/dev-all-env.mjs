@@ -13,7 +13,8 @@ const MIN_QUOTED_LENGTH = 2;
  * Keys that may be empty or absent in `.env`: documented as optional in `.env.example`
  * (POSTGRES_PORT, MAGNET_IMAGE_TAG, SLACK_*), treated as unset when empty by the model-gateway
  * config (MODEL_ALLOWLIST), or the SPIRE bootstrap token (SPIRE_JOIN_TOKEN). MAGNET_TLS_DIR is
- * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all.
+ * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all. OIDC_DISCOVERY_URL is
+ * treated as unset when empty (host processes fetch discovery from OIDC_ISSUER itself).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -23,6 +24,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'MODEL_ALLOWLIST',
   'SPIRE_JOIN_TOKEN',
   'MAGNET_TLS_DIR',
+  'OIDC_DISCOVERY_URL',
 ]);
 
 /**

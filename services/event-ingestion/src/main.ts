@@ -46,7 +46,11 @@ function isFull(config: Config): config is FullConfig {
 
 function buildHandler(config: FullConfig, logger: Logger, pool: ReturnType<typeof createPool>) {
   return createMessagesHandler({
-    verifier: createBearerVerifier({ issuer: config.OIDC_ISSUER, audience: config.OIDC_AUDIENCE }),
+    verifier: createBearerVerifier({
+      issuer: config.OIDC_ISSUER,
+      audience: config.OIDC_AUDIENCE,
+      ...(config.OIDC_DISCOVERY_URL ? { discoveryUrl: config.OIDC_DISCOVERY_URL } : {}),
+    }),
     users: createGrpcClient(UserDirectory, { baseUrl: config.REGISTRY_URL }),
     pool,
     webOrigin: config.WEB_ORIGIN,

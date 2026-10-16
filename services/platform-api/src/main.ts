@@ -34,12 +34,17 @@ type FullDeps = ClientDeps & {
   issuer: string;
   audience: string;
   origin: string;
+  discoveryUrl?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
 
 function buildFull(logger: Logger, deps: FullDeps) {
   const pool = createPool(deps.db);
-  const verifier = createBearerVerifier({ issuer: deps.issuer, audience: deps.audience });
+  const verifier = createBearerVerifier({
+    issuer: deps.issuer,
+    audience: deps.audience,
+    ...(deps.discoveryUrl ? { discoveryUrl: deps.discoveryUrl } : {}),
+  });
   const clients = buildClients(deps);
   const { userDirectory } = clients;
   const handler = createRoutes({ verifier, pool, webOrigin: deps.origin, ...clients });
@@ -85,11 +90,13 @@ function optionalDeps(
   const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert, key, ca } : undefined;
   const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
+  const discoveryUrl = config.OIDC_DISCOVERY_URL;
   return {
     ...(url ? { guardUrl: url } : {}),
     ...(tls ? { tls } : {}),
     ...(registryMtls ? { registryMtls } : {}),
     ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
+    ...(discoveryUrl ? { discoveryUrl } : {}),
   };
 }
 

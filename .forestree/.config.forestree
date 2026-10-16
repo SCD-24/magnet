@@ -192,6 +192,24 @@
             "w": 350,
             "x": 0,
             "y": 0
+          },
+          {
+            "data": {
+              "vars": [
+                {
+                  "desc": "Optional URL to fetch OIDC discovery/JWKS from when the issuer URL is unreachable from the service (Compose). Tokens are still validated against OIDC_ISSUER.",
+                  "example": "http://keycloak:8080/realms/magnet",
+                  "key": "OIDC_DISCOVERY_URL"
+                }
+              ]
+            },
+            "h": 200,
+            "id": "widget-config-event-ingestion",
+            "title": "Configuration",
+            "type": "config",
+            "w": 350,
+            "x": 0,
+            "y": 0
           }
         ]
       },
@@ -2630,6 +2648,24 @@
             "w": 440,
             "x": 90,
             "y": 90
+          },
+          {
+            "data": {
+              "vars": [
+                {
+                  "desc": "Optional URL to fetch OIDC discovery/JWKS from when the issuer URL is not reachable from the service (e.g. inside Compose). Tokens are still validated against OIDC_ISSUER.",
+                  "example": "http://keycloak:8080/realms/magnet",
+                  "key": "OIDC_DISCOVERY_URL"
+                }
+              ]
+            },
+            "h": 200,
+            "id": "widget-config-platform-api",
+            "title": "Configuration",
+            "type": "config",
+            "w": 350,
+            "x": 0,
+            "y": 0
           }
         ]
       },

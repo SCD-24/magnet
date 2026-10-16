@@ -50,11 +50,34 @@ describe('docker-compose.yml', () => {
     for (const name of required) expect(Object.keys(services)).toContain(name);
   });
 
-  it('includes the generated application services behind the apps profile', () => {
+  it('includes the generated services; only opt-in ones sit behind the apps profile', () => {
     expect(composeText).toContain('deploy/compose/services.generated.yml');
-    expect(Object.keys(generated).length).toBeGreaterThan(0);
-    for (const svc of Object.values(generated)) {
-      expect((svc as { profiles?: string[] }).profiles).toEqual(['apps']);
+    const optIn = [
+      'channel-gateway',
+      'tool-mcp-registry',
+      'connector-runner',
+      'policy-guard',
+      'egress-proxy',
+      'oauth-broker',
+    ];
+    const defaults = [
+      'migrate',
+      'agent-registry',
+      'platform-api',
+      'event-ingestion',
+      'model-gateway',
+      'memory-engine',
+      'agent-runtime',
+      'agent-worker',
+      'task-scheduler',
+      'web-app',
+    ];
+    for (const name of defaults) {
+      expect(generated, name).toHaveProperty(name);
+      expect((generated[name] as { profiles?: string[] }).profiles, name).toBeUndefined();
+    }
+    for (const name of optIn) {
+      expect((generated[name] as { profiles?: string[] }).profiles, name).toEqual(['apps']);
     }
   });
 

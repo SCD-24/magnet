@@ -56,6 +56,15 @@ describe('model gateway config', () => {
   });
 });
 
+describe('oidc discovery config', () => {
+  it('treats empty as unset and keeps a set value', () => {
+    expect(configSchema.parse({ OIDC_DISCOVERY_URL: '' }).OIDC_DISCOVERY_URL).toBeUndefined();
+    expect(configSchema.parse({}).OIDC_DISCOVERY_URL).toBeUndefined();
+    const url = 'http://keycloak:8080/realms/magnet';
+    expect(configSchema.parse({ OIDC_DISCOVERY_URL: url }).OIDC_DISCOVERY_URL).toBe(url);
+  });
+});
+
 describe('registry mtls config', () => {
   it('rejects REGISTRY_MTLS_URL without all guard TLS material', () => {
     const tls = { GUARD_TLS_CERT: 'c', GUARD_TLS_KEY: 'k', GUARD_TLS_CA: 'a' };

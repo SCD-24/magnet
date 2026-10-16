@@ -10,9 +10,16 @@
 #   The agent's key persists in the spire-agent-data volume, so the one-time
 #   token is only consumed once; after `down -v`, generate a new token.
 #
-# Application services (generated from deploy/services.yaml) are included from
-# deploy/compose/services.generated.yml and only start with the `apps` profile:
+# Plain `docker compose up -d --build` starts infra, runs the one-shot `migrate` service,
+# then starts the default application stack (agent-registry, platform-api, event-ingestion,
+# model-gateway, memory-engine, agent-runtime, agent-worker, task-scheduler, web-app).
+# Application services are generated from deploy/services.yaml into
+# deploy/compose/services.generated.yml. Opt-in services (channel-gateway, tool-mcp-registry,
+# connector-runner, policy-guard, egress-proxy, oauth-broker) need the `apps` profile:
 #   docker compose --profile apps up -d --build
+# Seed a dev agent after the stack is up:
+#   docker compose run --rm seed-agent --username <u> --suffix <s>
+# Code changes need `docker compose up -d --build` (restart does not rebuild images).
 
 include:
   - deploy/compose/services.generated.yml
@@ -99,6 +106,17 @@ services:
       VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
     ports:
       - '8200:8200'
+
+  seed-agent:
+    image: ghcr.io/scd-24/magnet-agent-registry:${MAGNET_IMAGE_TAG:-dev}
+    profiles: ['tools']
+    entrypoint: ['node', 'dist/seed-agent.js']
+    environment:
+      DATABASE_URL: postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
 
   minio:
     # Built from upstream source (infra/minio/Dockerfile); bump MINIO_RELEASE and the tag together.

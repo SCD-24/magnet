@@ -92,16 +92,15 @@ Copy `services/platform-api` to `services/<name>`, rename the package in `packag
 
 ## Dev infrastructure
 
-`docker-compose.yml` runs the dev-only stack: Postgres with pgvector, Temporal with its UI, Keycloak, Vault (dev mode), MinIO, and the SPIRE server and agent. Copy `.env.example` to `.env`, fill in every value, then run `pnpm infra:up`. Stop it with `pnpm infra:down`. Postgres creates the `temporal`, `temporal_visibility`, `keycloak` and `magnet` databases on first start via `infra/postgres/init`. MinIO is built from upstream source (`infra/minio/Dockerfile`) because official images are no longer published, so the first `pnpm infra:up` compiles it (a few minutes); bump it by changing `MINIO_RELEASE` and the image tag together in `docker-compose.yml`. The SPIRE agent needs a join token: follow the bootstrap steps in the header of `docker-compose.yml`. The SPIRE server keeps its data in the `spire-server-data` volume at `/var/lib/spire/server`; drop an older volume with `docker compose down -v`. `pnpm --filter @magnet/infra test` checks the compose file statically: pinned tags, no literal secrets, and every variable listed in `.env.example`. The application services can also run under Compose (`docker compose --profile apps up --build`); their definitions are generated into `deploy/compose/services.generated.yml` from `deploy/services.yaml`, so do not edit that file by hand.
+`docker-compose.yml` runs the dev-only stack: Postgres with pgvector, Temporal with its UI, Keycloak, Vault (dev mode), MinIO, and the SPIRE server and agent. Copy `.env.example` to `.env`, fill in every value, then run `pnpm infra:up`. Stop it with `pnpm infra:down`. Postgres creates the `temporal`, `temporal_visibility`, `keycloak` and `magnet` databases on first start via `infra/postgres/init`. MinIO is built from upstream source (`infra/minio/Dockerfile`) because official images are no longer published, so the first `pnpm infra:up` compiles it (a few minutes); bump it by changing `MINIO_RELEASE` and the image tag together in `docker-compose.yml`. The SPIRE agent needs a join token: follow the bootstrap steps in the header of `docker-compose.yml`. The SPIRE server keeps its data in the `spire-server-data` volume at `/var/lib/spire/server`; drop an older volume with `docker compose down -v`. `pnpm --filter @magnet/infra test` checks the compose file statically: pinned tags, no literal secrets, and every variable listed in `.env.example`. The application services also run under Compose: plain `docker compose up -d --build` runs the one-shot `migrate` service and starts the default stack; the opt-in services (channel-gateway, tool-mcp-registry, connector-runner, policy-guard, egress-proxy, oauth-broker) need `--profile apps`, and `docker compose --profile tools run --rm seed-agent` seeds a dev agent. Their definitions are generated into `deploy/compose/services.generated.yml` from `deploy/services.yaml`, so do not edit that file by hand.
 
 ## Self-host from a clean checkout
 
 ### A. Docker Compose
 
 1. `cp .env.example .env` and fill in every value.
-2. `pnpm infra:up` starts Postgres, Temporal, Keycloak, Vault, MinIO and SPIRE.
-3. `pnpm db:migrate` applies `db/migrations` (needs `DATABASE_URL`, see Database migrations).
-4. `docker compose --profile apps up --build` builds and starts the application services.
+2. `docker compose up -d --build` starts the infrastructure, applies `db/migrations` via the one-shot `migrate` service, then starts the default application services.
+3. Optional: `docker compose --profile apps up -d --build` adds the opt-in services (policy-guard and egress-proxy also need `MAGNET_TLS_DIR`).
 
 ### B. Kubernetes (providers/none)
 

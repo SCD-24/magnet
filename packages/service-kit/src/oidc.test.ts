@@ -53,6 +53,18 @@ describe('createBearerVerifier', () => {
     expect((await v.verify(t)).subject).toBe('user-1');
   });
 
+  it('discovers via discoveryUrl while checking iss against issuer', async () => {
+    const pub = 'http://keycloak.example/realms/magnet';
+    const v = createBearerVerifier({ issuer: pub, discoveryUrl: issuer, audience: AUD });
+    expect((await v.verify(await sign({ iss: pub }))).subject).toBe('user-1');
+  });
+
+  it('rejects a token whose iss is the discovery URL rather than the issuer', async () => {
+    const pub = 'http://keycloak.example/realms/magnet';
+    const v = createBearerVerifier({ issuer: pub, discoveryUrl: issuer, audience: AUD });
+    expect(await reasonOf(v.verify(await sign({ iss: issuer })))).toBe('invalid');
+  });
+
   it('rejects expired, wrong audience, wrong issuer, missing, malformed', async () => {
     const v = createBearerVerifier({ issuer, audience: AUD });
     expect(await reasonOf(v.verify(await sign({ exp: '-10s' })))).toBe('expired');

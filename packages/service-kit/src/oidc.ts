@@ -26,8 +26,11 @@ export interface VerifiedIdentity {
 
 /** Options for {@link createBearerVerifier}. */
 export interface BearerVerifierOptions {
+  /** Expected `iss` claim of accepted tokens. */
   issuer: string;
   audience: string;
+  /** Base URL used to fetch OIDC discovery when it differs from `issuer` (defaults to `issuer`). The `iss` claim is still checked against `issuer`. */
+  discoveryUrl?: string;
 }
 
 /** Bearer token verifier. */
@@ -96,7 +99,7 @@ async function verifyToken(
 export function createBearerVerifier(options: BearerVerifierOptions): BearerVerifier {
   let jwks: Promise<Jwks> | undefined;
   const getJwks = (): Promise<Jwks> => {
-    jwks ??= discover(options.issuer).catch((err: unknown) => {
+    jwks ??= discover(options.discoveryUrl ?? options.issuer).catch((err: unknown) => {
       jwks = undefined;
       throw err;
     });

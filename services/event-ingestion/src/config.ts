@@ -14,7 +14,11 @@ const REQUIRED_IN_PRODUCTION = [
   'WEB_ORIGIN',
 ] as const;
 
-/** Environment schema for event-ingestion. */
+/**
+ * Environment schema for event-ingestion. OIDC_DISCOVERY_URL is optional everywhere (empty =
+ * unset): a container-reachable realm URL used to fetch OIDC discovery; the token `iss` is
+ * still checked against OIDC_ISSUER.
+ */
 export const configSchema = z
   .object({
     PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
@@ -26,6 +30,10 @@ export const configSchema = z
     DATABASE_URL: z.string().min(1).optional(),
     OIDC_ISSUER: z.string().min(1).optional(),
     OIDC_AUDIENCE: z.string().min(1).optional(),
+    OIDC_DISCOVERY_URL: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().min(1).optional(),
+    ),
     REGISTRY_URL: z.string().min(1).optional(),
     WEB_ORIGIN: z.string().min(1).optional(),
   })

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Generates deployment config from deploy/services.yaml (the single source of truth):
- *   - deploy/compose/services.generated.yml  (Compose services, profile `apps`)
+ *   - deploy/compose/services.generated.yml  (Compose services: a one-shot `migrate` plus the
+ *     default stack; services with compose.optIn are in profile `apps` only)
  *   - deploy/helm/magnet/values.yaml         (deploy/helm/values.base.yaml + `services`)
  * Usage: node scripts/gen-deploy.mjs [--check]
  * `--check` writes nothing and exits 1 with a per-file diff when committed output drifted.
@@ -37,6 +38,7 @@ const read = (rel) => readFileSync(resolve(root, rel), 'utf8');
 const dump = (value) => stringify(value, YAML_OPTIONS);
 const byKey = ([a], [b]) => (a < b ? -1 : 1);
 const sorted = (obj) => Object.fromEntries(Object.entries(obj).sort(byKey));
+const INFRA = ['postgres', 'temporal', 'keycloak', 'vault'];
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
 
 /**
@@ -77,6 +79,28 @@ function checkService(svc, names, ports) {
 }
 
 /**
+ * Validate compose.dependsOn: infra or another compose-enabled service; default-stack
+ * services must not depend on opt-in ones.
+ * @param {any[]} services - manifest services.
+ * @returns {string[]} problems found.
+ */
+function checkDependsOn(services) {
+  const byName = new Map(services.filter((s) => s.deploy.compose).map((s) => [s.name, s]));
+  const errors = [];
+  for (const svc of byName.values()) {
+    for (const dep of svc.compose?.dependsOn ?? []) {
+      const target = byName.get(dep);
+      if (!INFRA.includes(dep) && !target) {
+        errors.push(`${svc.name}: dependsOn ${dep} is neither infra nor a compose service`);
+      } else if (target?.compose?.optIn && !svc.compose?.optIn) {
+        errors.push(`${svc.name}: default-stack service depends on opt-in service ${dep}`);
+      }
+    }
+  }
+  return errors;
+}
+
+/**
  * Read and validate the manifest.
  * @returns {any[]} the services.
  */
@@ -85,7 +109,10 @@ function loadServices() {
   validateSchema(manifest);
   const names = new Set();
   const ports = new Map();
-  const errors = manifest.services.flatMap((svc) => checkService(svc, names, ports));
+  const errors = [
+    ...manifest.services.flatMap((svc) => checkService(svc, names, ports)),
+    ...checkDependsOn(manifest.services),
+  ];
   if (errors.length > 0) throw new Error(`${MANIFEST}:\n  ${errors.join('\n  ')}`);
   return manifest.services;
 }
@@ -150,16 +177,19 @@ function composeEnv(svc) {
 
 /**
  * Compose depends_on block.
- * @param {string[]} dependsOn - infra services to wait for.
- * @returns {object} depends_on map.
+ * @param {any} svc - manifest service.
+ * @param {Map<string, any>} byName - compose-enabled services by name.
+ * @returns {object} depends_on map (sorted keys).
  */
-function composeDependsOn(dependsOn) {
-  return Object.fromEntries(
-    dependsOn.map((dep) => [
-      dep,
-      { condition: dep === 'postgres' ? 'service_healthy' : 'service_started' },
-    ]),
-  );
+function composeDependsOn(svc, byName) {
+  const deps = {};
+  for (const dep of svc.compose?.dependsOn ?? []) {
+    const target = byName.get(dep);
+    const healthy = dep === 'postgres' || (target !== undefined && healthcheck(target));
+    deps[dep] = { condition: healthy ? 'service_healthy' : 'service_started' };
+  }
+  if (svc.dependsOnMigrations) deps.migrate = { condition: 'service_completed_successfully' };
+  return sorted(deps);
 }
 
 /**
@@ -167,8 +197,8 @@ function composeDependsOn(dependsOn) {
  * @param {any} svc - manifest service.
  * @returns {object} the block.
  */
-function composeBlock(svc) {
-  const dependsOn = svc.compose?.dependsOn ?? [];
+function composeBlock(svc, byName) {
+  const dependsOn = composeDependsOn(svc, byName);
   const volumes = composeVolumes(svc);
   const block = {
     image: `${svc.image.repository}:\${MAGNET_IMAGE_TAG:-dev}`,
@@ -177,8 +207,8 @@ function composeBlock(svc) {
       dockerfile: svc.build.dockerfile,
       ...(nonEmpty(svc.build.args) ? { args: svc.build.args } : {}),
     },
-    profiles: ['apps'],
-    ...(dependsOn.length > 0 ? { depends_on: composeDependsOn(dependsOn) } : {}),
+    ...(svc.compose?.optIn ? { profiles: ['apps'] } : {}),
+    ...(Object.keys(dependsOn).length > 0 ? { depends_on: dependsOn } : {}),
     environment: composeEnv(svc),
     ports: Object.values(svc.ports).map((p) => `${p}:${p}`),
     ...(volumes.length > 0 ? { volumes } : {}),
@@ -194,11 +224,25 @@ function composeBlock(svc) {
  * @returns {string} file content.
  */
 function renderCompose(services) {
-  const out = {};
-  for (const svc of services.filter((s) => s.deploy.compose)) out[svc.name] = composeBlock(svc);
+  const enabled = services.filter((s) => s.deploy.compose);
+  const byName = new Map(enabled.map((s) => [s.name, s]));
+  const image = parse(read(HELM_BASE)).migrations.image.repository;
+  const out = {
+    migrate: {
+      image: `${image}:\${MAGNET_IMAGE_TAG:-dev}`,
+      build: { context: '../..', dockerfile: 'deploy/docker/migrator.Dockerfile' },
+      depends_on: { postgres: { condition: 'service_healthy' } },
+      environment: {
+        DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet',
+      },
+      restart: 'no',
+    },
+  };
+  for (const svc of enabled) out[svc.name] = composeBlock(svc, byName);
   const notes = [
     HEADER,
-    '# Included by docker-compose.yml; start with `docker compose --profile apps up`.',
+    '# Included by docker-compose.yml. `docker compose up` starts `migrate` and the default stack;',
+    '# services with compose.optIn (profile `apps`) need `docker compose --profile apps up`.',
   ];
   return `${notes.join('\n')}\n\n${dump({ services: out })}`;
 }
