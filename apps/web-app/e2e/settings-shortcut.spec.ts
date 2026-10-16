@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 const MOCK_URL = 'http://localhost:4010';
 /** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
-const ACCOUNT_TRIGGER = /^Account menu for/;
+const ACCOUNT_TRIGGER = /Account menu for/;
 
 /** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {

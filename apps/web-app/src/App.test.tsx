@@ -313,7 +313,7 @@ describe('App', () => {
   it('opens settings in a modal from the account menu, keeping the chat', async () => {
     renderApp(makeApi([ATLAS]));
     await typeAndEnter('keep me');
-    fireEvent.click(screen.getByRole('button', { name: 'Account menu for sam' }));
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
     const dialog = await screen.findByRole('dialog', { name: 'Settings' });
     expect(
@@ -326,7 +326,7 @@ describe('App', () => {
 
   it('signs out from the account menu', async () => {
     const { auth } = renderApp(makeApi([ATLAS]));
-    fireEvent.click(await screen.findByRole('button', { name: 'Account menu for sam' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Account menu for sam$/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(auth.signOut).toHaveBeenCalled();
   });
@@ -334,7 +334,7 @@ describe('App', () => {
   it('shows the account button when there are no agents', async () => {
     renderApp(makeApi([]));
     await screen.findByText(/You have no agents yet/);
-    expect(screen.getByRole('button', { name: 'Account menu for sam' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Account menu for sam$/ })).toBeInTheDocument();
   });
 
   it('reopens settings with the code after a link step-up', async () => {

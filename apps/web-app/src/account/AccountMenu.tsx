@@ -75,11 +75,13 @@ function useAccountMenu() {
 
 /**
  * Avatar button that opens a menu with Settings and Sign out.
+ * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
  * @param props - username and the two action callbacks.
  * @returns the account menu.
  */
 export function AccountMenu(props: AccountMenuProps) {
   const { open, setOpen, root, button, close } = useAccountMenu();
+  const initials = agentInitials(props.username);
   return (
     <div ref={root} className="account">
       <button
@@ -87,12 +89,12 @@ export function AccountMenu(props: AccountMenuProps) {
         type="button"
         className="account-button"
         data-account-menu-trigger=""
-        aria-label={`Account menu for ${props.username}`}
+        aria-label={`${initials}: Account menu for ${props.username}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        {agentInitials(props.username)}
+        {initials}
       </button>
       {open && <MenuPopover {...props} root={root} close={close} />}
     </div>

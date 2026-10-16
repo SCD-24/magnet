@@ -74,7 +74,7 @@ function deferred<T>() {
 }
 
 function chooseSettings(): void {
-  fireEvent.click(screen.getByRole('button', { name: 'Account menu for s' }));
+  fireEvent.click(screen.getByRole('button', { name: /Account menu for s$/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
 }
 
@@ -82,7 +82,7 @@ const REFRESHING = 'Refreshing your agents…';
 
 /** Opens the settings modal from the account menu; resolves on the settings page heading. */
 async function openSettings(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole('button', { name: 'Account menu for s' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Account menu for s$/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
   return screen.findByRole('heading', { name: SETTINGS_HEADING });
 }
@@ -228,7 +228,7 @@ describe('App settings refresh', () => {
     renderApp(api);
     await openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Account menu for s' }));
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for s$/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
     expect(await screen.findByText('Sign in to talk to your agents')).toBeInTheDocument();
   });
@@ -241,7 +241,7 @@ describe('App settings refresh edge cases', () => {
     api.listAgents.mockResolvedValueOnce(page(AGENT));
     api.listAgents.mockReturnValueOnce(refresh.promise);
     renderApp(api);
-    await screen.findByRole('button', { name: 'Account menu for s' });
+    await screen.findByRole('button', { name: /Account menu for s$/ });
     chooseSettings();
     expect(screen.getByRole('status')).toHaveTextContent(REFRESHING);
     await act(async () => refresh.resolve(page(AGENT)));
@@ -264,7 +264,7 @@ describe('App overlapping refreshes', () => {
     api.listAgents.mockReturnValueOnce(a);
     api.listAgents.mockReturnValueOnce(b);
     renderApp(api);
-    await screen.findByRole('button', { name: 'Account menu for s' });
+    await screen.findByRole('button', { name: /Account menu for s$/ });
     chooseSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     chooseSettings();
@@ -304,12 +304,12 @@ describe('SettingsModal focus restore across layouts', () => {
     api.listAgents.mockResolvedValueOnce(first);
     api.listAgents.mockReturnValueOnce(refresh.promise);
     renderApp(api);
-    await screen.findByRole('button', { name: 'Account menu for s' });
+    await screen.findByRole('button', { name: /Account menu for s$/ });
     chooseSettings();
     await act(async () => refresh.resolve(second));
     await waitFor(() => expect(screen.queryByText(REFRESHING)).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
-    expect(screen.getByRole('button', { name: 'Account menu for s' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /Account menu for s$/ })).toHaveFocus();
   });
 });
 

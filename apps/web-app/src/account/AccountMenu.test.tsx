@@ -5,11 +5,17 @@ function setup() {
   const onSettings = jest.fn();
   const onSignOut = jest.fn();
   render(<AccountMenu username="sam" onSettings={onSettings} onSignOut={onSignOut} />);
-  const button = screen.getByRole('button', { name: 'Account menu for sam' });
+  const button = screen.getByRole('button', { name: /Account menu for sam$/ });
   return { button, onSettings, onSignOut };
 }
 
 describe('AccountMenu', () => {
+  it('includes its visible initials in the accessible name (WCAG 2.5.3)', () => {
+    const { button } = setup();
+    expect(button).toHaveTextContent('SA');
+    expect(button).toHaveAccessibleName('SA: Account menu for sam');
+  });
+
   it('opens and focuses the first item', () => {
     const { button } = setup();
     expect(button).toHaveAttribute('aria-expanded', 'false');
