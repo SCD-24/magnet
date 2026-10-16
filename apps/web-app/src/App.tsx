@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccountMenu } from './account/AccountMenu';
 import { SettingsModal } from './account/SettingsModal';
+import { useSettingsShortcut } from './account/useSettingsShortcut';
 import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatView } from './chat/ChatView';
@@ -214,6 +215,27 @@ function useSettings(resume: StepUpState | undefined, refresh: () => Promise<voi
   return { settingsOpen, setSettingsOpen, refreshing, openSettings };
 }
 
+/**
+ * Settings state plus the Cmd/Ctrl+, shortcut, which reuses the account menu's open handler.
+ * @param resume - step-up state returned by a redirect callback.
+ * @param refresh - reloads the session's agents in the background.
+ * @param enabled - whether the shortcut is active (signed in).
+ * @returns the settings state from {@link useSettings}.
+ */
+function useSettingsWithShortcut(
+  resume: StepUpState | undefined,
+  refresh: () => Promise<void>,
+  enabled: boolean,
+) {
+  const settings = useSettings(resume, refresh);
+  useSettingsShortcut({
+    enabled,
+    open: settings.settingsOpen,
+    onOpen: settings.openSettings,
+  });
+  return settings;
+}
+
 /** Console header carrying the product wordmark. */
 function AppHeader() {
   return (
@@ -233,7 +255,7 @@ function AppHeader() {
 export function App(props: AppProps) {
   const control = useSession(props.auth, props.api);
   const { expire, refreshProviders, applyAgent, refresh, ...session } = control;
-  const settings = useSettings(props.resume, refresh);
+  const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
     <main className="app">
