@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package runtime.v1;
+
+// Priority of an agent-to-agent message. UNSPECIFIED is treated as NORMAL by consumers.
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  PRIORITY_NORMAL = 1;
+  PRIORITY_HIGH = 2;
+}
+
+// AgentMessage is one immutable message from one agent to another agent of the same user.
+message AgentMessage {
+  // ULID of this message.
+  string id = 1;
+  string user_id = 2;
+  string sender_agent_id = 3;
+  string recipient_agent_id = 4;
+  // ULID of the thread the work belongs to.
+  string thread_id = 5;
+  // ULID of the root of the conversation chain.
+  string correlation_id = 6;
+  // Id of the message this one replies to; empty if none.
+  string in_reply_to = 7;
+  // Sender-scoped idempotency key, 1..128 chars.
+  string idempotency_key = 8;
+  // 0 = the first agent-to-agent hop from a user task.
+  int32 hop = 9;
+  string sender_task_id = 10;
+  // UNTRUSTED, LLM-written text; at most 16 KiB.
+  string text = 11;
+  Priority priority = 12;
+}

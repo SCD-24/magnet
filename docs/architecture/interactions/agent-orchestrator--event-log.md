@@ -2,7 +2,7 @@
 # Interaction: Agent Runtime → Event Log
 
 - **Participants:** `agent-orchestrator` → `event-log`
-- **Transport:** `Subscribe / append`
+- **Transport:** `Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
 <!-- generated:end edge:agent-orchestrator→event-log -->
 
 ## Contract

@@ -16,6 +16,7 @@ export const EVENT_TYPES = {
   approvalRequested: 'approval.requested',
   approvalDecided: 'approval.decided',
   triggerFired: 'trigger.fired',
+  agentMessage: 'agent.message',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */
@@ -44,6 +45,54 @@ const MAX_EXTERNAL_USER_ID_LENGTH = 256;
 export const MAX_NOTIFY_ITEMS = 50;
 
 const ulid = z.string().regex(ULID_PATTERN);
+
+/** Max UTF-8 size in bytes of an agent message's text. */
+export const MAX_AGENT_MESSAGE_TEXT_BYTES = 16384;
+/** Max length of a sender-scoped agent message idempotency key. */
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+
+/** Zod schema of an agent message priority. */
+export const agentPrioritySchema = z.enum(['normal', 'high']);
+
+/**
+ * Zod schema of one agent-to-agent message (mirrors proto runtime.v1.AgentMessage).
+ * Stored in runtime.agent_message; its agent.message event row has trust='untrusted' and
+ * source='agent:<senderAgentId>'. `text` is LLM-written and untrusted.
+ */
+export const agentMessageSchema = z.object({
+  id: ulid,
+  userId: ulid,
+  senderAgentId: ulid,
+  recipientAgentId: ulid,
+  threadId: ulid,
+  correlationId: ulid,
+  inReplyTo: ulid.optional(),
+  idempotencyKey: z.string().min(1).max(MAX_IDEMPOTENCY_KEY_LENGTH),
+  hop: z.number().int().min(0),
+  senderTaskId: ulid,
+  text: z
+    .string()
+    .min(1)
+    .refine((t) => new TextEncoder().encode(t).length <= MAX_AGENT_MESSAGE_TEXT_BYTES, {
+      message: `text exceeds ${MAX_AGENT_MESSAGE_TEXT_BYTES} bytes`,
+    }),
+  priority: agentPrioritySchema.default('normal'),
+});
+
+/** An agent-to-agent message. */
+export type AgentMessage = z.infer<typeof agentMessageSchema>;
+
+/**
+ * Zod schema of the agent.message event payload: the envelope minus `text` (which lives only
+ * in runtime.agent_message, never in the event payload), with `id` carried as `messageId`.
+ * The event row has trust='untrusted' and source='agent:<senderAgentId>'.
+ */
+export const agentMessageEventPayloadSchema = agentMessageSchema
+  .omit({ id: true, text: true })
+  .extend({ messageId: ulid });
+
+/** Payload of agent.message. */
+export type AgentMessageEventPayload = z.infer<typeof agentMessageEventPayloadSchema>;
 
 /** Zod schema of a channel kind. */
 export const channelKindSchema = z.enum(['slack', 'teams', 'email', 'sms']);

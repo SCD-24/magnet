@@ -41,10 +41,10 @@ graph TD
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|Presign (task-scoped URLs handed to the in-VM daemon)| artifact-store
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
-    agent-orchestrator -->|Subscribe / append| event-log
+    agent-orchestrator -->|Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)| event-log
     agent-orchestrator -->|gRPC (context build)| memory-engine
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
-    agent-orchestrator -->|SQL (tasks, checkpoints, leases; no write to approvals, grants or rules)| operational-store
+    agent-orchestrator -->|SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)| operational-store
     agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers)| temporal
     agent-orchestrator -->|SPIRE registration API (register / remove agent-instance identities)| workload-identity
     agent-registry -->|SQL| operational-store
@@ -166,10 +166,10 @@ graph TD
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
 - [agent-orchestrator → artifact-store](interactions/agent-orchestrator--artifact-store.md) via `Presign (task-scoped URLs handed to the in-VM daemon)`
 - [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
-- [agent-orchestrator → event-log](interactions/agent-orchestrator--event-log.md) via `Subscribe / append`
+- [agent-orchestrator → event-log](interactions/agent-orchestrator--event-log.md) via `Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
 - [agent-orchestrator → memory-engine](interactions/agent-orchestrator--memory-engine.md) via `gRPC (context build)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`
-- [agent-orchestrator → operational-store](interactions/agent-orchestrator--operational-store.md) via `SQL (tasks, checkpoints, leases; no write to approvals, grants or rules)`
+- [agent-orchestrator → operational-store](interactions/agent-orchestrator--operational-store.md) via `SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)`
 - [agent-orchestrator → temporal](interactions/agent-orchestrator--temporal.md) via `Temporal SDK (workflows, child workflows, timers)`
 - [agent-orchestrator → workload-identity](interactions/agent-orchestrator--workload-identity.md) via `SPIRE registration API (register / remove agent-instance identities)`
 - [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL`

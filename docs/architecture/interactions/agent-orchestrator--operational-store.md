@@ -2,7 +2,7 @@
 # Interaction: Agent Runtime → Operational State
 
 - **Participants:** `agent-orchestrator` → `operational-store`
-- **Transport:** `SQL (tasks, checkpoints, leases; no write to approvals, grants or rules)`
+- **Transport:** `SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)`
 <!-- generated:end edge:agent-orchestrator→operational-store -->
 
 ## Contract

@@ -3,7 +3,10 @@ import {
   APPROVAL_RESOLVED_SIGNAL,
   APPROVAL_WAIT_MS,
   EVENT_TYPES,
+  INTERNAL_EVENT_TYPES,
   MAX_APPROVAL_WAITS,
+  agentMessageEventPayloadSchema,
+  agentMessageSchema,
   approvalResolvedSignalSchema,
   stepStateSchema,
   messageReceivedSchema,
@@ -143,5 +146,87 @@ describe('channel contracts', () => {
       notifyRequestSchema.safeParse({ ...base, items: [{ ...item, text: 'a'.repeat(8001) }] })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('agent message contracts', () => {
+  const valid = {
+    id: ULID,
+    userId: ULID,
+    senderAgentId: ULID,
+    recipientAgentId: ULID,
+    threadId: ULID,
+    correlationId: ULID,
+    idempotencyKey: 'k1',
+    hop: 0,
+    senderTaskId: ULID,
+    text: 'hi',
+  };
+  const ok = (over: Record<string, unknown>): boolean =>
+    agentMessageSchema.safeParse({ ...valid, ...over }).success;
+
+  it('registers agent.message as an internal event type', () => {
+    expect(EVENT_TYPES.agentMessage).toBe('agent.message');
+    expect(INTERNAL_EVENT_TYPES.has('agent.message')).toBe(true);
+  });
+
+  it('parses a valid message, defaulting priority and leaving inReplyTo optional', () => {
+    const out = agentMessageSchema.parse(valid);
+    expect(out.priority).toBe('normal');
+    expect(out.inReplyTo).toBeUndefined();
+    expect(ok({ inReplyTo: ULID, priority: 'high' })).toBe(true);
+  });
+
+  it('rejects an empty or non-ULID inReplyTo', () => {
+    expect(ok({ inReplyTo: '' })).toBe(false);
+    expect(ok({ inReplyTo: 'nope' })).toBe(false);
+  });
+
+  it('rejects negative and fractional hop', () => {
+    expect(ok({ hop: -1 })).toBe(false);
+    expect(ok({ hop: 1.5 })).toBe(false);
+    expect(ok({ hop: 3 })).toBe(true);
+  });
+
+  it('bounds text by UTF-8 bytes', () => {
+    expect(ok({ text: 'a'.repeat(16384) })).toBe(true);
+    expect(ok({ text: 'a'.repeat(16385) })).toBe(false);
+    // 5462 x 3 bytes = 16386 bytes, though only 5462 characters.
+    expect(ok({ text: '€'.repeat(5462) })).toBe(false);
+    expect(ok({ text: '€'.repeat(5461) })).toBe(true);
+    expect(ok({ text: '' })).toBe(false);
+  });
+
+  it('bounds the idempotency key', () => {
+    expect(ok({ idempotencyKey: '' })).toBe(false);
+    expect(ok({ idempotencyKey: 'k'.repeat(129) })).toBe(false);
+    expect(ok({ idempotencyKey: 'k'.repeat(128) })).toBe(true);
+  });
+
+  it.each([
+    'id',
+    'userId',
+    'senderAgentId',
+    'recipientAgentId',
+    'threadId',
+    'correlationId',
+    'senderTaskId',
+  ])('rejects a non-ULID %s', (field) => {
+    expect(ok({ [field]: 'nope' })).toBe(false);
+  });
+
+  it('rejects an unknown priority', () => {
+    expect(ok({ priority: 'urgent' })).toBe(false);
+  });
+
+  it('event payload carries messageId and never the text', () => {
+    const payload: Record<string, unknown> = { ...valid, messageId: ULID };
+    delete payload['id'];
+    delete payload['text'];
+    expect(agentMessageEventPayloadSchema.safeParse(payload).success).toBe(true);
+    const out = agentMessageEventPayloadSchema.parse({ ...payload, text: 'secret' });
+    expect(out).not.toHaveProperty('text');
+    expect(out.messageId).toBe(ULID);
+    expect(out.threadId).toBe(ULID);
   });
 });

@@ -278,7 +278,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules."
+              "text": "Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -328,6 +328,11 @@
                   "desc": "",
                   "direction": "emits",
                   "name": "task.failed"
+                },
+                {
+                  "desc": "Untrusted inter-agent message event (source agent:<id>), appended directly by the runtime; text lives only in runtime.agent_message.",
+                  "direction": "emits",
+                  "name": "agent.message"
                 }
               ]
             },
@@ -2827,11 +2832,6 @@
     },
     {
       "from": "agent-orchestrator",
-      "protocol": "Subscribe / append",
-      "to": "event-log"
-    },
-    {
-      "from": "agent-orchestrator",
       "protocol": "Task dispatch",
       "to": "agent-worker"
     },
@@ -3141,11 +3141,6 @@
       "to": "artifact-store"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "SQL (tasks, checkpoints, leases; no write to approvals, grants or rules)",
-      "to": "operational-store"
-    },
-    {
       "from": "agent-worker",
       "protocol": "SQL append (step events only; role-restricted)",
       "to": "event-log"
@@ -3224,6 +3219,16 @@
       "from": "connector-runner",
       "protocol": "SPIFFE Workload API (SVID / trust bundle)",
       "to": "workload-identity"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)",
+      "to": "event-log"
     }
   ],
   "definitions": [
