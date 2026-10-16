@@ -134,6 +134,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode }) {
       focus={deepLink.target}
       railFooter={menu}
       onAgentChanged={onAgentChanged}
+      storageScope={session.username}
     />
   );
 }

@@ -1,38 +1,71 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
 import { modelLabel } from './modelLabel';
+import { RailMenuHost, useRailFocus, type RailMenuHandlers } from './RailMenuHost';
+import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 
 /** Props of AgentRail. */
-export interface AgentRailProps {
+export interface AgentRailProps extends RailMenuHandlers {
   agents: Agent[];
   selectedId: string;
   onSelect: (id: string) => void;
+  /** Ids of agents with unread replies; their rows show a dot. */
+  unreadIds?: ReadonlySet<string>;
   /** Pinned to the bottom of the rail. */
   footer?: ReactNode;
 }
 
-function RailList({ agents, selectedId, onSelect }: AgentRailProps) {
+interface ListProps extends AgentRailProps {
+  /** Present when the rows have a context menu. */
+  rowProps?: (agentId: string) => RowMenuProps;
+}
+
+interface ItemProps {
+  agent: Agent;
+  selected: boolean;
+  unread: boolean;
+  onSelect: (id: string) => void;
+  menuProps?: RowMenuProps;
+}
+
+function RailItem({ agent, selected, unread, onSelect, menuProps }: ItemProps) {
+  return (
+    <button
+      type="button"
+      className="rail-item"
+      data-agent-id={agent.id}
+      data-unread={unread ? '' : undefined}
+      aria-haspopup={menuProps ? 'menu' : undefined}
+      aria-current={selected ? 'true' : undefined}
+      aria-describedby={`rail-model-${agent.id}`}
+      onClick={() => onSelect(agent.id)}
+      {...menuProps}
+    >
+      <AgentAvatar agent={agent} />
+      <span className="rail-item-text">
+        <span>{formatHandle(agent.handle)}</span>
+        <span id={`rail-model-${agent.id}`} className="rail-item-model" aria-hidden="true">
+          {modelLabel(agent)}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function RailList({ agents, selectedId, onSelect, unreadIds, rowProps }: ListProps) {
   return (
     <ul className="rail-list">
       {agents.map((agent) => (
         <li key={agent.id}>
-          <button
-            type="button"
-            className="rail-item"
-            aria-current={agent.id === selectedId ? 'true' : undefined}
-            aria-describedby={`rail-model-${agent.id}`}
-            onClick={() => onSelect(agent.id)}
-          >
-            <AgentAvatar agent={agent} />
-            <span className="rail-item-text">
-              <span>{formatHandle(agent.handle)}</span>
-              <span id={`rail-model-${agent.id}`} className="rail-item-model" aria-hidden="true">
-                {modelLabel(agent)}
-              </span>
-            </span>
-          </button>
+          <RailItem
+            agent={agent}
+            selected={agent.id === selectedId}
+            unread={unreadIds?.has(agent.id) ?? false}
+            onSelect={onSelect}
+            menuProps={rowProps?.(agent.id)}
+          />
         </li>
       ))}
     </ul>
@@ -58,16 +91,35 @@ function RailSelect({ agents, selectedId, onSelect }: AgentRailProps) {
   );
 }
 
+function hasMenu({ onOpenDetails, onMarkRead, onHide }: RailMenuHandlers): boolean {
+  return Boolean(onOpenDetails ?? onMarkRead ?? onHide);
+}
+
 /**
- * Agent list: a nav rail on wide screens, a labelled select under 720px.
- * @param props - agents, selection and change callback.
+ * Agent list: a nav rail on wide screens, a labelled select under 720px. When row actions are
+ * given, each row has a context menu (right-click, Shift+F10, ContextMenu key, long-press).
+ * @param props - agents, selection, change callback and the optional row actions.
  * @returns the rail.
  */
 export function AgentRail(props: AgentRailProps) {
+  const nav = useRef<HTMLElement>(null);
+  const { target, rowProps, close } = useRowContextMenu();
+  const restoreFocus = useRailFocus(nav);
+  const enabled = hasMenu(props);
   return (
-    <nav className="rail" aria-label="Agents">
-      <RailList {...props} />
+    <nav ref={nav} className="rail" aria-label="Agents">
+      <RailList {...props} rowProps={enabled ? rowProps : undefined} />
       <RailSelect {...props} />
+      {enabled && target && (
+        <RailMenuHost
+          target={target}
+          unread={props.unreadIds?.has(target.agentId) ?? false}
+          handlers={props}
+          nav={nav}
+          close={close}
+          restoreFocus={restoreFocus}
+        />
+      )}
       {props.footer && <div className="rail-footer">{props.footer}</div>}
     </nav>
   );

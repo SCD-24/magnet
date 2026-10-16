@@ -11,6 +11,9 @@ import { formatHandle } from './handle';
 import { Thread } from './Thread';
 import { useAgentPanel } from './useAgentPanel';
 import { useChat } from './useChat';
+import { useRailState } from './useRailState';
+
+const DEFAULT_SCOPE = 'default';
 
 /** Props of ChatView. */
 export interface ChatViewProps {
@@ -28,6 +31,8 @@ export interface ChatViewProps {
   railFooter?: ReactNode;
   /** Called with an agent's pin after a model save, a stale conflict or a refetch. */
   onAgentChanged?: ModelSectionProps['onAgentChanged'];
+  /** Whose hidden/unread rail preferences to use (the username); defaults to 'default'. */
+  storageScope?: string;
 }
 
 interface ConversationProps extends ChatViewProps {
@@ -99,6 +104,38 @@ function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPa
   );
 }
 
+interface SelectionControl {
+  agent: Agent;
+  select: (id: string) => void;
+}
+
+/** Visible rail agents plus the context-menu props for the rail. */
+function useRailMenu(
+  props: ChatViewProps,
+  { agent, select }: SelectionControl,
+  panel: ReturnType<typeof useAgentPanel>,
+) {
+  const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
+  const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
+  const shown = agents.filter((a) => !rail.hiddenIds.has(a.id) || a.id === agent.id);
+  const visible = shown.length > 0 ? shown : agents;
+  return {
+    agents: visible,
+    unreadIds: rail.unreadIds,
+    canHide: (id: string): boolean => visible.some((a) => a.id !== id),
+    onMarkRead: rail.markRead,
+    onOpenDetails: (id: string, opener: HTMLElement): void => {
+      select(id);
+      if (!panel.open) panel.toggle(opener);
+    },
+    onHide: (id: string): void => {
+      const other = visible.find((a) => a.id !== id);
+      if (id === agent.id && other) select(other.id);
+      rail.hide(id);
+    },
+  };
+}
+
 /**
  * Agent rail, a header and the conversation of the selected agent, plus an optional agent panel.
  * Each selection starts a new thread; the panel stays open and follows the selected agent.
@@ -108,14 +145,10 @@ function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPa
 export function ChatView(props: ChatViewProps) {
   const { agent, select, resume, focus } = useSelection(props);
   const panel = useAgentPanel();
+  const railMenu = useRailMenu(props, { agent, select }, panel);
   return (
     <div className={panel.open ? 'chat chat-panel-open' : 'chat'}>
-      <AgentRail
-        agents={props.agents}
-        selectedId={agent.id}
-        onSelect={select}
-        footer={props.railFooter}
-      />
+      <AgentRail {...railMenu} selectedId={agent.id} onSelect={select} footer={props.railFooter} />
       <div className="chat-main">
         <AgentHeader agent={agent} open={panel.open} onToggle={panel.toggle} />
         <Conversation key={agent.id} {...props} agent={agent} resume={resume} focus={focus} />

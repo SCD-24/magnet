@@ -1,0 +1,131 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { Agent, Api, ApiEvent } from '../api';
+import { readFixture } from '../test/contractFixtures';
+import type { StreamHandlers } from '../stream';
+import { ChatView } from './ChatView';
+
+const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active', version: 3 };
+const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 3 };
+const SCOPE = 'ann';
+const HIDDEN_KEY = `magnet.rail.hidden.${SCOPE}`;
+
+let streams: StreamHandlers[] = [];
+
+function fakeApi(): Api {
+  return {
+    listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
+    setAgentModel: jest.fn().mockResolvedValue(readFixture('set-model.200.json')),
+    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
+    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+  } as unknown as Api;
+}
+
+const stream = (handlers: StreamHandlers) => {
+  streams.push(handlers);
+  return () => undefined;
+};
+
+async function renderChat() {
+  const api = fakeApi();
+  let view: ReturnType<typeof render> | undefined;
+  await act(async () => {
+    view = render(
+      <ChatView
+        agents={[ATLAS, BOLT]}
+        api={api}
+        stream={stream}
+        newId={() => 'ID'}
+        stepUp={jest.fn()}
+        onUnauthorized={jest.fn()}
+        storageScope={SCOPE}
+      />,
+    );
+  });
+  return view as ReturnType<typeof render>;
+}
+
+const rail = () => within(screen.getByRole('navigation', { name: 'Agents' }));
+const row = (name: string) => rail().getByRole('button', { name });
+const item = (name: string) => screen.getByRole('menuitem', { name });
+
+async function choose(rowName: string, itemName: string): Promise<void> {
+  fireEvent.contextMenu(row(rowName));
+  await act(async () => {
+    fireEvent.click(item(itemName));
+  });
+}
+
+function emitReply(agentId: string): void {
+  const event: ApiEvent = { id: 'R1', type: 'agent.reply', payload: { agentId, threadId: 'x' } };
+  act(() => streams.forEach((handlers) => handlers.onEvent(event)));
+}
+
+beforeEach(() => {
+  streams = [];
+  window.localStorage.clear();
+  window.matchMedia = jest.fn().mockImplementation(() => ({
+    matches: false,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  })) as never;
+});
+
+afterEach(() => {
+  delete (window as { matchMedia?: unknown }).matchMedia;
+});
+
+describe('ChatView rail context menu', () => {
+  it('Open details selects that agent and opens the panel', async () => {
+    await renderChat();
+    await choose('@bolt', 'Open details');
+    expect(screen.getByRole('complementary', { name: '@bolt details' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Conversation with @bolt')).toBeInTheDocument();
+  });
+
+  it('Open details keeps an already open panel open and follows the agent', async () => {
+    await renderChat();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '@atlas', expanded: false }));
+    });
+    expect(screen.getByRole('complementary', { name: '@atlas details' })).toBeInTheDocument();
+    await choose('@bolt', 'Open details');
+    expect(screen.getByRole('complementary', { name: '@bolt details' })).toBeInTheDocument();
+  });
+
+  it('Hide removes the row and survives a remount via localStorage', async () => {
+    const first = await renderChat();
+    await choose('@bolt', 'Hide from sidebar');
+    expect(rail().queryByRole('button', { name: '@bolt' })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? '[]')).toEqual(['A2']);
+    first.unmount();
+    await renderChat();
+    expect(rail().queryByRole('button', { name: '@bolt' })).not.toBeInTheDocument();
+    expect(row('@atlas')).toBeInTheDocument();
+  });
+
+  it('hiding the selected row moves the selection to another agent', async () => {
+    await renderChat();
+    await choose('@atlas', 'Hide from sidebar');
+    expect(rail().queryByRole('button', { name: '@atlas' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Conversation with @bolt')).toBeInTheDocument();
+    expect(row('@bolt')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('disables Hide for the last visible agent', async () => {
+    await renderChat();
+    await choose('@bolt', 'Hide from sidebar');
+    fireEvent.contextMenu(row('@atlas'));
+    expect(item('Hide from sidebar')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows an unread dot for a reply from another agent until Mark read', async () => {
+    await renderChat();
+    emitReply('A1');
+    expect(row('@atlas')).not.toHaveAttribute('data-unread');
+    emitReply('A2');
+    expect(row('@bolt')).toHaveAttribute('data-unread', '');
+    await choose('@bolt', 'Mark read');
+    expect(row('@bolt')).not.toHaveAttribute('data-unread');
+  });
+});
