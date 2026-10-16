@@ -169,8 +169,34 @@ async function seed(userId: string, threadId: string, status = 'pending'): Promi
   return id;
 }
 
+/** Like seed(), but omits `status` so the column default applies. */
+async function seedWithoutStatus(userId: string, threadId: string): Promise<string> {
+  const id = ulid();
+  const taskId = ulid();
+  await withUserContext(pool, userId, async (c) => {
+    await c.query(
+      `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, task_id, source, trust)
+       VALUES ($1, 'task.created', $2, now(), $3, $4, 'agent-runtime', 'system')`,
+      [ulid(), JSON.stringify({ threadId }), userId, taskId],
+    );
+    await c.query(
+      `INSERT INTO policy.approval (id, task_id, agent_id, action, expires_at, user_id,
+         action_hash, risk_class)
+       VALUES ($1, $2, $3, $4, now() + interval '1 hour', $5, '\\x0a0b', 'write')`,
+      [id, taskId, ulid(), JSON.stringify(ACTION), userId],
+    );
+  });
+  return id;
+}
+
 type Page = {
-  approvals: { id: string; threadId: string; actionHash: string; action: unknown }[];
+  approvals: {
+    id: string;
+    threadId: string;
+    actionHash: string;
+    action: unknown;
+    status: string;
+  }[];
   nextAfter: string | null;
 };
 
@@ -214,5 +240,18 @@ describe.skipIf(!hasDb)('GET /v1/approvals (requires DATABASE_URL)', () => {
     });
     const body = (await (await get(`/v1/approvals?threadId=${thread}`)).json()) as Page;
     expect(body.approvals.map((a) => a.id)).toEqual([id]);
+  });
+
+  it('lists an approval inserted without status as pending, isolated per user', async () => {
+    const thread = ulid();
+    const id = await seedWithoutStatus(USER_A, thread);
+    const mine = (await (await get(`/v1/approvals?threadId=${thread}`)).json()) as Page;
+    expect(mine.approvals.map((a) => [a.id, a.status])).toEqual([[id, 'pending']]);
+    const theirs = (await (await get(`/v1/approvals?threadId=${thread}`, 'b')).json()) as Page;
+    expect(theirs.approvals).toEqual([]);
+    decideApproval.mockResolvedValue({ approved: true });
+    const res = await post(id, ok);
+    expect(await res.json()).toEqual({ approved: true, ruleId: null });
+    expect(decideApproval).toHaveBeenCalledWith(expect.objectContaining({ approvalId: id }));
   });
 });
