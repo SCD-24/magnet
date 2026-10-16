@@ -8,6 +8,7 @@ graph TD
     agent-worker["Agent Instances & Ephemeral Workers <br/> <small>(BACKEND)</small>"]
     artifact-store["Files & Artifacts <br/> <small>(STORAGE)</small>"]
     channel-gateway["Channel Gateway <br/> <small>(GATEWAY)</small>"]
+    ci-pipeline["CI Pipeline <br/> <small>(CUSTOM)</small>"]
     code-tool-sandbox["Code Tool Sandbox <br/> <small>(CUSTOM)</small>"]
     computer-runtime["Agent VMs <br/> <small>(CUSTOM)</small>"]
     connected-apps["Connected Applications <br/> <small>(CUSTOM)</small>"]
@@ -129,6 +130,7 @@ graph TD
 - [Agent Instances & Ephemeral Workers](overview.md) (`agent-worker`, backend)
 - [Files & Artifacts](overview.md) (`artifact-store`, storage)
 - [Channel Gateway](overview.md) (`channel-gateway`, gateway)
+- [CI Pipeline](overview.md) (`ci-pipeline`, custom)
 - [Code Tool Sandbox](overview.md) (`code-tool-sandbox`, custom)
 - [Agent VMs](overview.md) (`computer-runtime`, custom)
 - [Connected Applications](overview.md) (`connected-apps`, custom)

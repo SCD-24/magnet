@@ -2794,6 +2794,14 @@
       "id": "workload-identity",
       "name": "Workload Identity",
       "type": "backend"
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "id": "ci-pipeline",
+      "name": "CI Pipeline",
+      "type": "custom"
     }
   ],
   "connections": [
@@ -3775,6 +3783,10 @@
     "channel-gateway": {
       "x": 1174,
       "y": 579
+    },
+    "ci-pipeline": {
+      "x": 460,
+      "y": 200
     },
     "code-tool-sandbox": {
       "x": 629,

@@ -84,6 +84,7 @@ Use these exact names and ids when discussing the architecture.
 | Agent Instances & Ephemeral Workers | `agent-worker` | backend |
 | Files & Artifacts | `artifact-store` | storage |
 | Channel Gateway | `channel-gateway` | gateway |
+| CI Pipeline | `ci-pipeline` | custom |
 | Code Tool Sandbox | `code-tool-sandbox` | custom |
 | Agent VMs | `computer-runtime` | custom |
 | Connected Applications | `connected-apps` | custom |
@@ -117,5 +118,5 @@ Use these exact names and ids when discussing the architecture.
 <!-- generated:start cap:system-boundary -->
 ## System Boundary
 
-The declared system consists of 33 component(s) and 84 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
+The declared system consists of 34 component(s) and 84 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
 <!-- generated:end cap:system-boundary -->

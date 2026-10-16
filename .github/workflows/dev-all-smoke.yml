@@ -86,6 +86,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # Hosted runners start with limited free disk; drop preinstalled toolchains we never use.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          docker system prune -af || true
+          df -h /
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -122,6 +130,12 @@ jobs:
       - name: Start infrastructure
         run: pnpm infra:up
 
+      # Safe: does not touch running containers or built images.
+      - name: Reclaim build cache
+        run: |
+          docker builder prune -af
+          df -h /
+
       - name: Wait for Keycloak realm
         run: |
           url=http://localhost:8080/realms/magnet/.well-known/openid-configuration
@@ -142,6 +156,8 @@ jobs:
         env:
           SMOKE_LOG: ${{ runner.temp }}/dev-all-smoke.log
         run: |
+          df -h / || true
+          docker system df || true
           docker compose ps || true
           docker compose logs --tail=100 || true
           tail -n 200 "$SMOKE_LOG" || true

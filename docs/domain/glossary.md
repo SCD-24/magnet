@@ -251,3 +251,7 @@ A platform user account and everything it owns: agents, tools, MCP servers, gran
 <!-- generated:start comp:workload-identity -->
 - **Workload Identity** (`workload-identity`) - backend component. Issues SPIFFE identities and workload certificates to every service and to each agent instance, so the guard, connector runner and proxy authenticate callers with mTLS.
 <!-- generated:end comp:workload-identity -->
+
+<!-- generated:start comp:ci-pipeline -->
+- **CI Pipeline** (`ci-pipeline`) - custom component.
+<!-- generated:end comp:ci-pipeline -->

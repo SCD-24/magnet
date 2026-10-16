@@ -17,7 +17,9 @@ import { formatEnvReport, parseEnv, validateEnv } from './dev-all-env.mjs';
 import {
   buildServiceList,
   infraServices,
+  infraStatus,
   missingInfra,
+  parseComposePs,
   parseServiceLines,
 } from './dev-all-services.mjs';
 import { ensureDevTls, resolveTlsDir } from './dev-all-tls.mjs';
@@ -63,31 +65,34 @@ function loadEnv() {
 }
 
 /**
- * Run a `docker compose` query and parse its one-name-per-line output.
+ * Run a `docker compose` query and return its stdout.
  * @param {string[]} args - arguments after `docker compose`.
- * @returns {string[]} service names.
+ * @returns {string} raw stdout.
  */
-function dockerServices(args) {
+function dockerCompose(args) {
   const result = spawnSync('docker', ['compose', ...args], { cwd: root, encoding: 'utf8' });
   if (result.error || result.status !== 0) {
     const detail = result.error ? result.error.message : (result.stderr ?? '');
     throw new Error(`Could not query Docker (is it installed and running?)\n${detail}`.trimEnd());
   }
-  return parseServiceLines(result.stdout);
+  return result.stdout;
 }
 
 /**
- * Fail unless every infra container is running.
+ * Fail unless every infra container is running or, for one-shot jobs, has exited 0.
+ * App services and `migrate` are not checked.
  * @param {{ services?: { name: string }[] }} manifest - parsed deploy manifest.
  * @returns {void}
  */
 function checkInfra(manifest) {
-  const expected = infraServices(dockerServices(['config', '--services']), manifest);
-  const running = dockerServices(['ps', '--status', 'running', '--services']);
-  const missing = missingInfra(expected, running);
+  const configured = parseServiceLines(dockerCompose(['config', '--services']));
+  const expected = infraServices(configured, manifest);
+  const entries = parseComposePs(dockerCompose(['ps', '--all', '--format', 'json']));
+  const { running, completed } = infraStatus(entries);
+  const missing = missingInfra(expected, running, completed);
   if (missing.length === 0) return;
   throw new Error(
-    `Infra containers not running: ${missing.join(', ')}. ` +
+    `Infra containers not running (or exited non-zero): ${missing.join(', ')}. ` +
       'Run `pnpm infra:up` first, then re-run pnpm dev:all.',
   );
 }

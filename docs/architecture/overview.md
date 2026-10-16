@@ -1,7 +1,7 @@
 <!-- generated:start cap:overview-intro -->
 # Architecture Overview
 
-33 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
+34 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
 <!-- generated:end cap:overview-intro -->
 
 <!-- generated:start comp:agent-orchestrator -->
@@ -261,3 +261,7 @@ Issues SPIFFE identities and workload certificates to every service and to each 
 
 **Tech:** SPIRE, SPIFFE, mTLS
 <!-- generated:end comp:workload-identity -->
+
+<!-- generated:start comp:ci-pipeline -->
+## CI Pipeline (`ci-pipeline`, CUSTOM)
+<!-- generated:end comp:ci-pipeline -->

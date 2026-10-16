@@ -10,6 +10,7 @@ const INFRA_HOSTS = ['postgres', 'keycloak', 'temporal', 'vault', 'minio', 'spir
 const DEFAULT_PG_PORT = '5432';
 const COMPOSE_PG_ADDRESS = /postgres:5432/g;
 const LOCALHOST = 'localhost';
+const UNKNOWN_EXIT_CODE = -1;
 
 /**
  * Escape a string for use inside a RegExp.
@@ -187,14 +188,67 @@ export function buildServiceList(manifest, dotenv, options) {
 }
 
 /**
- * Expected infra services that are not running, order preserved.
+ * Expected infra services that are neither running nor completed, order preserved.
  * @param {string[]} expected - expected service names.
  * @param {string[]} running - running service names.
+ * @param {string[]} [completed] - one-shot services that exited with code 0.
  * @returns {string[]} missing names.
  */
-export function missingInfra(expected, running) {
-  const up = new Set(running);
-  return expected.filter((name) => !up.has(name));
+export function missingInfra(expected, running, completed = []) {
+  const satisfied = new Set([...running, ...completed]);
+  return expected.filter((name) => !satisfied.has(name));
+}
+
+/**
+ * Normalise one `docker compose ps --format json` object.
+ * @param {any} raw - parsed JSON object.
+ * @returns {{ service: string, state: string, exitCode: number } | undefined} entry, or
+ *   undefined when it has no service name.
+ */
+function toPsEntry(raw) {
+  if (typeof raw?.Service !== 'string') return undefined;
+  return {
+    service: raw.Service,
+    state: String(raw.State ?? '').toLowerCase(),
+    exitCode: Number.isInteger(raw.ExitCode) ? raw.ExitCode : UNKNOWN_EXIT_CODE,
+  };
+}
+
+/**
+ * Parse `docker compose ps --all --format json` output: a JSON array (older Compose) or one JSON
+ * object per line (Compose 2.21+).
+ * @param {string} text - raw stdout.
+ * @returns {{ service: string, state: string, exitCode: number }[]} entries; an unknown exit code
+ *   is -1 so it never counts as success.
+ */
+export function parseComposePs(text) {
+  const trimmed = text.trim();
+  if (trimmed === '') return [];
+  let rows;
+  try {
+    rows = trimmed.startsWith('[')
+      ? JSON.parse(trimmed)
+      : trimmed
+          .split('\n')
+          .filter((line) => line.trim() !== '')
+          .map((line) => JSON.parse(line));
+  } catch (err) {
+    throw new Error(`Could not parse docker compose ps output: ${err.message}`);
+  }
+  return rows.map(toPsEntry).filter((entry) => entry !== undefined);
+}
+
+/**
+ * Split parsed `compose ps` entries into running services and one-shots that exited 0.
+ * @param {{ service: string, state: string, exitCode: number }[]} entries - parsed entries.
+ * @returns {{ running: string[], completed: string[] }} deduped names, order preserved.
+ */
+export function infraStatus(entries) {
+  const names = (keep) => [...new Set(entries.filter(keep).map((entry) => entry.service))];
+  return {
+    running: names((entry) => entry.state === 'running'),
+    completed: names((entry) => entry.state === 'exited' && entry.exitCode === 0),
+  };
 }
 
 /**

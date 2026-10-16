@@ -69,7 +69,7 @@ pnpm dev:all
 `pnpm dev:all` does the following:
 
 - Validates `.env` against `.env.example` and lists missing or empty keys.
-- Checks that the infra containers are up; otherwise it tells you to run `pnpm infra:up`.
+- Checks that the infra containers are up (one-shot jobs such as `migrate` count once they have exited with code 0); otherwise it tells you to run `pnpm infra:up`.
 - If `infra/tls/dev-all/` lacks the mTLS material that `policy-guard` and `egress-proxy` need, it generates a local dev CA, per-service certificates and the policy-guard signing key there with `openssl` (needs `openssl` on PATH). `dev:all` always uses this directory, independent of `MAGNET_TLS_DIR`, so it never collides with Compose material owned by uid 65532. It skips this when the files exist; delete the directory to regenerate. It is git-ignored via `infra/tls/` (the CA and signing keys are private). The script prints where the files went. `ca.crt` and `ca.key` can mint agent SVIDs via `scripts/dev-agent-svid.mjs`.
 - Runs `pnpm db:migrate` (`DATABASE_URL` from `.env`).
 - Starts every service in `deploy/services.yaml`, including `web-app`, with prefixed, colored logs. Per-service environment comes from the manifest (`env`, `compose.env`, `build.args`) and `.env`, with container host names mapped to `localhost`, `DATABASE_URL` built from each `*_DB_PASSWORD`, and mTLS paths mapped under `infra/tls/dev-all/`.
