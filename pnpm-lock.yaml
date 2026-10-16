@@ -17,6 +17,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^2.1.8
         version: 2.1.9(vitest@2.1.9(@types/node@22.20.5)(jsdom@20.0.3)(terser@5.51.2))
+      ajv:
+        specifier: ^8.17.1
+        version: 8.20.0
       eslint:
         specifier: ^9.17.0
         version: 9.39.5
@@ -41,6 +44,9 @@ importers:
       vitest:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.5)(jsdom@20.0.3)(terser@5.51.2)
+      yaml:
+        specifier: ^2.6.0
+        version: 2.9.1
 
   apps/web-app:
     dependencies:

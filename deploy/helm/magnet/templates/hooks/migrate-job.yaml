@@ -1,0 +1,55 @@
+{{- if .Values.migrations.enabled }}
+{{- $secret := include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+    app.kubernetes.io/name: migrate
+  annotations:
+    {{- include "magnet.hookAnnotations" (dict "weight" 0 "policy" "before-hook-creation,hook-succeeded") | nindent 4 }}
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: {{ int .Values.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "magnet.labels" . | nindent 8 }}
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ include "magnet.image" (dict "root" $ "image" .Values.migrations.image "name" "migrations.image") }}
+          {{- with include "magnet.pullPolicy" (dict "root" $ "image" .Values.migrations.image) }}
+          {{ . }}
+          {{- end }}
+          env:
+            - name: HOME
+              value: /tmp
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: DATABASE_URL
+          securityContext:
+            {{- include "magnet.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

@@ -7,6 +7,7 @@ const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 const composeText = read('../docker-compose.yml');
+const generatedText = read('../deploy/compose/services.generated.yml');
 const envText = read('../.env.example');
 
 interface Service {
@@ -14,6 +15,8 @@ interface Service {
   environment?: Record<string, unknown> | string[];
 }
 const services = (parse(composeText) as { services: Record<string, Service> }).services;
+const generated = (parse(generatedText) as { services: Record<string, Service> }).services;
+const allServices: Record<string, Service> = { ...services, ...generated };
 
 const envLines = (): string[] =>
   envText.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('#'));
@@ -44,8 +47,16 @@ describe('docker-compose.yml', () => {
     for (const name of required) expect(Object.keys(services)).toContain(name);
   });
 
+  it('includes the generated application services behind the apps profile', () => {
+    expect(composeText).toContain('deploy/compose/services.generated.yml');
+    expect(Object.keys(generated).length).toBeGreaterThan(0);
+    for (const svc of Object.values(generated)) {
+      expect((svc as { profiles?: string[] }).profiles).toEqual(['apps']);
+    }
+  });
+
   it('pins every image to a non-latest tag', () => {
-    for (const [name, svc] of Object.entries(services)) {
+    for (const [name, svc] of Object.entries(allServices)) {
       const image = svc.image ?? '';
       const tag = image.slice(image.lastIndexOf('/') + 1).split(':')[1];
       expect(tag, name).toBeTruthy();
@@ -54,15 +65,19 @@ describe('docker-compose.yml', () => {
   });
 
   it('sources secret-like env values from variables', () => {
-    for (const [name, svc] of Object.entries(services)) {
+    for (const [name, svc] of Object.entries(allServices)) {
       for (const [key, value] of envEntries(svc)) {
+        // File paths under /var/run/magnet (mTLS PEMs, signing key dir) are not secret values.
+        if (value.startsWith('/var/run/magnet/')) continue;
+        // Plain endpoint URLs (e.g. EGRESS_KEYS_URL, the mTLS endpoint policy-guard pushes signing keys to) carry no credentials.
+        if (key.endsWith('_URL') && /^https?:\/\/[^@/]+(\/|$)/.test(value)) continue;
         if (/PASSWORD|TOKEN|SECRET|KEY/.test(key)) expect(value, `${name}.${key}`).toContain('${');
       }
     }
   });
 
   it('declares every referenced variable in .env.example', () => {
-    const text = composeText.replace(/\$\$\{/g, '');
+    const text = `${composeText}\n${generatedText}`.replace(/\$\$\{/g, '');
     const refs = [...text.matchAll(/\$\{([A-Z0-9_]+)/g)].map((m) => m[1]);
     const declared = envLines().map((l) => l.split('=')[0]);
     for (const ref of refs) expect(declared, ref).toContain(ref);

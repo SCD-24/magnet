@@ -6,3 +6,9 @@ target
 .env.*
 !.env.example
 *.log
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+deploy/helm/magnet/charts/

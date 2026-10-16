@@ -1,0 +1,7 @@
+vaultAddr: ''
+kvMount: secret
+authPath: kubernetes
+role: external-secrets
+serviceAccount:
+  name: external-secrets
+  namespace: external-secrets

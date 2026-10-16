@@ -1,0 +1,11 @@
+{{- if .Values.keycloak.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: magnet-keycloak-realm
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+data:
+  magnet-realm.json: |-
+    {{- .Files.Get "files/keycloak/magnet-realm.json" | nindent 4 }}
+{{- end }}

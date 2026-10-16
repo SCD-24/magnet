@@ -1,0 +1,3 @@
+bucket = "<state-bucket-from-bootstrap>"
+key    = "magnet/prod/terraform.tfstate"
+region = "eu-central-1"

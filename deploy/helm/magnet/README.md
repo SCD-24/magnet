@@ -1,0 +1,60 @@
+# magnet Helm chart
+
+## What it deploys
+
+One Deployment and Service per enabled service in `values.yaml`, which is generated from
+`deploy/services.yaml` (never hand-edit it). Temporal, Keycloak and SPIRE are optional
+dependencies gated by `temporal.enabled`, `keycloak.enabled` and `spire.enabled`.
+
+## Values files
+
+- `values.yaml`: generated defaults for every service.
+- `values-saas.yaml`: digest-pinned images, public ingress with TLS, replicated stateless APIs.
+- `values-selfhost.yaml`: in-cluster Temporal and Keycloak, SPIRE on, single replicas.
+- `ci/kind-values.yaml`: CI smoke overlay for kind with locally loaded images.
+
+## Hook order
+
+1. Hook ExternalSecrets (weight -20)
+2. `db-bootstrap` Job (weight -10)
+3. `migrate` Job (weight 0)
+4. Post-delete uninstall cleanup (ServiceAccount/Role/RoleBinding weight -5, Job weight 0)
+
+## Cleanup
+
+The post-delete hook removes the release's ExternalSecrets and Secrets on `helm uninstall`. It is
+on by default (`cleanup.enabled=true`) and runs a `kubectl` image, configured with:
+
+| Key                        | Default                                                                   |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `cleanup.image.repository` | `registry.k8s.io/kubectl`                                                 |
+| `cleanup.image.tag`        | `v1.33.4`                                                                 |
+| `cleanup.image.digest`     | `sha256:261a9ed843eb68e3d50da132245e2221d75ca19504130e47bd32788c0ff339a0` |
+| `cleanup.image.pullPolicy` | `IfNotPresent`                                                            |
+
+`global.imageRegistry`, when set, is put in front of the repository. Air-gapped clusters that
+cannot pull `registry.k8s.io` should mirror the image (set the keys above or
+`global.imageRegistry`) or set `cleanup.enabled=false`; Secrets are then not removed on uninstall.
+
+If the hook fails, remove its objects and any hook secrets manually:
+
+```sh
+kubectl delete job,rolebinding,role,serviceaccount <release>-uninstall-cleanup -n <namespace> --ignore-not-found
+kubectl delete externalsecret,secret <release>-migrate-env <release>-db-bootstrap-env -n <namespace> --ignore-not-found
+```
+
+Hook object names are cut to 63 characters for long release names: the release name is truncated
+to 45 characters and any trailing `-` is dropped before the `-uninstall-cleanup` suffix is added
+(NOTES.txt prints the exact name at install time).
+
+Every other release-prefixed object name (`<release>-<service>-env`, `-tls`, `-files-<i>`, the
+`-migrate`/`-db-bootstrap` Jobs and their `-env` ExternalSecrets) goes through the shared helper
+`magnet.releaseScopedName`: the release name is truncated to `62 - len(suffix)` chars and trailing
+`-`/`.` characters are dropped, so the full name is at most 63 chars and stays a valid DNS name. Suffixes longer than 40
+chars fail the render; service names are limited to 32 chars (lowercase alphanumerics and `-`, not
+ending in `-`) by the schemas. Caveat: two releases in one namespace that share a long prefix could
+collide after truncation, so install one release per namespace.
+
+## Adding a service
+
+Edit `deploy/services.yaml`, then run `pnpm deploy:gen`.

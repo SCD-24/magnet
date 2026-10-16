@@ -1,0 +1,253 @@
+{{/*
+Chart-level labels. Context: root ($).
+*/}}
+{{- define "magnet.labels" -}}
+{{ include "magnet.commonLabels" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
+{{/*
+Release-prefixed object name: <release>-<suffix>, at most 63 chars (DNS label limit) with no trailing hyphen.
+Context: dict "root" $ "suffix" <string>. The budget is 62 - len(suffix) chars of release name plus the
+"-" separator plus the suffix = 63. Trailing '-'/'.' of the truncated release part are stripped so the
+result stays a valid DNS name. Suffixes longer than 40 chars fail the render.
+Caveat: a long release name is truncated, so two releases in one namespace that share the same long
+prefix could collide on the same object name; install one release per namespace.
+*/}}
+{{- define "magnet.releaseScopedName" -}}
+{{- if gt (len .suffix) 40 -}}
+{{- fail (printf "release-scoped name suffix %q is longer than 40 chars" .suffix) -}}
+{{- end -}}
+{{- printf "%s-%s" (regexReplaceAll "[-.]+$" (.root.Release.Name | trunc (int (sub 62 (len .suffix)))) "") .suffix -}}
+{{- end -}}
+
+{{/*
+Name shared by the post-delete cleanup hook objects. Context: root ($).
+The release name is cut to 45 chars so that 45 + the 18-char "-uninstall-cleanup" suffix = 63.
+*/}}
+{{- define "magnet.cleanupName" -}}
+{{- include "magnet.releaseScopedName" (dict "root" . "suffix" "uninstall-cleanup") -}}
+{{- end -}}
+
+{{/*
+Chart-level labels without the instance label, for objects that also carry
+magnet.selectorLabels (which sets it). Context: root ($).
+*/}}
+{{- define "magnet.commonLabels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/part-of: magnet
+{{- end -}}
+
+{{/*
+Selector labels. Context: dict "root" $ "name" <service>.
+*/}}
+{{- define "magnet.selectorLabels" -}}
+app.kubernetes.io/name: {{ .name }}
+app.kubernetes.io/instance: {{ .root.Release.Name }}
+{{- end -}}
+
+{{/*
+Name of the ExternalSecret-created Secret holding a service's secretEnv.
+Context: dict "root" $ "name" <service>.
+*/}}
+{{- define "magnet.envSecretName" -}}
+{{- include "magnet.releaseScopedName" (dict "root" .root "suffix" (printf "%s-env" .name)) -}}
+{{- end -}}
+
+{{/*
+Image reference. Context: dict "root" $ "image" <image map> "name" <label for errors>.
+repository@digest when a digest is set, else repository:tag (tag, global.imageTag, appVersion).
+*/}}
+{{- define "magnet.image" -}}
+{{- $root := .root -}}
+{{- $img := .image -}}
+{{- $repo := $img.repository -}}
+{{- if $root.Values.global.imageRegistry -}}
+{{- $repo = printf "%s/%s" (trimSuffix "/" $root.Values.global.imageRegistry) $img.repository -}}
+{{- end -}}
+{{- if $img.digest -}}
+{{- printf "%s@%s" $repo $img.digest -}}
+{{- else if $root.Values.global.requireDigest -}}
+{{- fail (printf "image digest is required for %s (global.requireDigest=true)" .name) -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (default (default $root.Chart.AppVersion $root.Values.global.imageTag) $img.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+imagePullPolicy line (empty output when unset). Context: dict "root" $ "image" <image map>.
+*/}}
+{{- define "magnet.pullPolicy" -}}
+{{- $policy := default .root.Values.global.imagePullPolicy .image.pullPolicy -}}
+{{- if $policy -}}
+imagePullPolicy: {{ $policy }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Env value with in-cluster defaults for Temporal, Keycloak (OIDC_ISSUER: externalUrl, else the public
+ingress /auth URL, else the in-cluster URL), WEB_ORIGIN (public ingress origin, so CORS matches
+the host-based routing) and VAULT_ADDR (secrets.vaultAddr). Context: dict "root" $ "key" <env name> "value" <configured value>.
+The override only applies while the value is still the manifest default.
+*/}}
+{{- define "magnet.envValue" -}}
+{{- $v := toString .value -}}
+{{- $temporal := .root.Values.temporal -}}
+{{- $keycloak := .root.Values.keycloak -}}
+{{- $ingress := .root.Values.ingress -}}
+{{- $scheme := ternary "https" "http" (default false $ingress.tls.enabled) -}}
+{{- $oidcDefault := and (eq .key "OIDC_ISSUER") (eq $v "http://keycloak:8080/realms/magnet") -}}
+{{- if and (eq .key "TEMPORAL_ADDRESS") (eq $v "temporal:7233") $temporal.externalAddress -}}
+{{- $temporal.externalAddress -}}
+{{- else if and (eq .key "TEMPORAL_ADDRESS") (eq $v "temporal:7233") $temporal.enabled -}}
+temporal-frontend:7233
+{{- else if and $oidcDefault $keycloak.externalUrl -}}
+{{- printf "%s/realms/magnet" (trimSuffix "/" $keycloak.externalUrl) -}}
+{{- else if and $oidcDefault $keycloak.enabled $ingress.enabled $ingress.host -}}
+{{- printf "%s://%s/auth/realms/magnet" $scheme $ingress.host -}}
+{{- else if and $oidcDefault $keycloak.enabled -}}
+http://keycloak-http/auth/realms/magnet
+{{- else if and (eq .key "WEB_ORIGIN") (eq $v "http://localhost:5173") $ingress.enabled $ingress.host -}}
+{{- printf "%s://%s" $scheme $ingress.host -}}
+{{- else if and (eq .key "VAULT_ADDR") (eq $v "http://vault:8200") .root.Values.secrets.vaultAddr -}}
+{{- .root.Values.secrets.vaultAddr -}}
+{{- else -}}
+{{- $v -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Uid a service runs as. Services with secretFiles (rust policy-guard) default to 65532.
+Context: service map. Empty output means: keep the image's USER.
+*/}}
+{{- define "magnet.runAsUser" -}}
+{{- if .runAsUser -}}
+{{- .runAsUser -}}
+{{- else if .secretFiles -}}
+65532
+{{- end -}}
+{{- end -}}
+
+{{/*
+Container env list. Context: dict "root" $ "name" <service> "svc" <service map>.
+Empty-string env values are not rendered; mTLS and secretFiles env are added when not set explicitly.
+*/}}
+{{- define "magnet.env" -}}
+{{- $root := .root -}}
+{{- $name := .name -}}
+{{- $svc := .svc -}}
+{{- $env := default dict $svc.env -}}
+- name: PORT
+  value: {{ int $svc.ports.http | quote }}
+{{- if hasKey $svc.ports "grpc" }}
+- name: GRPC_PORT
+  value: {{ int $svc.ports.grpc | quote }}
+{{- end }}
+{{- if hasKey $svc.ports "proxy" }}
+- name: PORT_PROXY
+  value: {{ int $svc.ports.proxy | quote }}
+{{- end }}
+{{- range $key, $value := $env }}
+{{- if ne (toString $value) "" }}
+- name: {{ $key }}
+  value: {{ include "magnet.envValue" (dict "root" $root "key" $key "value" $value) | quote }}
+{{- end }}
+{{- end }}
+{{- if $svc.mtls }}
+{{- range $suffix, $file := dict "TLS_CERT" "tls.crt" "TLS_KEY" "tls.key" "TLS_BUNDLE" "bundle.pem" }}
+{{- $key := printf "%s_%s" $svc.mtls.prefix $suffix }}
+{{- if not (hasKey $env $key) }}
+- name: {{ $key }}
+  value: {{ printf "%s/%s" (trimSuffix "/" $svc.mtls.mountPath) $file | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $svc.secretFiles }}
+{{- if and .env (not (hasKey $env .env)) }}
+- name: {{ .env }}
+  value: {{ .mountPath | quote }}
+{{- end }}
+{{- end }}
+{{- range $key, $ref := $svc.secretEnv }}
+- name: {{ $key }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "magnet.envSecretName" (dict "root" $root "name" $name) }}
+      key: {{ $key }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Hook annotations. Context: dict "weight" <int> "policy" <hook-delete-policy>
+["events" <hook events, default pre-install,pre-upgrade>].
+*/}}
+{{- define "magnet.hookAnnotations" -}}
+"helm.sh/hook": {{ default "pre-install,pre-upgrade" .events }}
+"helm.sh/hook-weight": {{ .weight | quote }}
+"helm.sh/hook-delete-policy": {{ .policy }}
+{{- end -}}
+
+{{/*
+ExternalSecret apiVersion: v1 when the cluster serves it, else v1beta1. Context: root ($).
+*/}}
+{{- define "magnet.externalSecretApiVersion" -}}
+{{- if .Capabilities.APIVersions.Has "external-secrets.io/v1" -}}
+external-secrets.io/v1
+{{- else -}}
+external-secrets.io/v1beta1
+{{- end -}}
+{{- end -}}
+
+{{/*
+ExternalSecret (see magnet.externalSecretApiVersion). The target Secret is named like the ExternalSecret.
+Context: dict "root" $ "name" <name> "data" <list of {secretKey, path, key}> "hook" <bool>.
+Hook ExternalSecrets are created first (weight -20) so Secrets exist before the Jobs that use them.
+*/}}
+{{- define "magnet.externalSecret" -}}
+{{- $root := .root -}}
+apiVersion: {{ include "magnet.externalSecretApiVersion" $root }}
+kind: ExternalSecret
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "magnet.labels" $root | nindent 4 }}
+  {{- if .hook }}
+  annotations:
+    {{- include "magnet.hookAnnotations" (dict "weight" -20 "policy" "before-hook-creation,hook-succeeded") | nindent 4 }}
+  {{- end }}
+spec:
+  refreshInterval: {{ default "1h" $root.Values.secrets.refreshInterval }}
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ $root.Values.secrets.clusterSecretStore }}
+  target:
+    name: {{ .name }}
+    creationPolicy: Owner
+  data:
+  {{- range .data }}
+    - secretKey: {{ .secretKey }}
+      remoteRef:
+        key: {{ .path }}
+        property: {{ .key }}
+  {{- end }}
+{{- end -}}
+
+{{/*
+Space-separated *_DB_PASSWORD names required by infra/postgres/init/01-databases.sh.
+Each maps to the Vault key lower(<name minus _DB_PASSWORD>) under dbBootstrap.rolesPath.
+*/}}
+{{- define "magnet.dbPasswordEnvs" -}}
+TEMPORAL_DB_PASSWORD KEYCLOAK_DB_PASSWORD MAGNET_DB_PASSWORD EVENT_INGESTION_DB_PASSWORD PLATFORM_API_DB_PASSWORD RUNTIME_DB_PASSWORD AGENT_WORKER_DB_PASSWORD MEMORY_ENGINE_DB_PASSWORD AGENT_REGISTRY_DB_PASSWORD TASK_SCHEDULER_DB_PASSWORD
+{{- end -}}
+
+{{/*
+Hardened container securityContext (shared by services and Jobs).
+*/}}
+{{- define "magnet.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop:
+    - ALL
+{{- end -}}

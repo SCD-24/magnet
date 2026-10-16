@@ -1,0 +1,80 @@
+{{- /*
+Host-based routing (platform-api and event-ingestion serve /v1/... themselves, so no path rewrite):
+  <host>         /auth -> keycloak (when keycloak.enabled), / -> web-app
+  <apiHost>      / -> platform-api      (default api.<host>)
+  <eventsHost>   / -> event-ingestion   (default events.<host>)
+*/ -}}
+{{- if .Values.ingress.enabled }}
+{{- $host := required "ingress.host is required when ingress.enabled=true" .Values.ingress.host }}
+{{- $apiHost := default (printf "api.%s" $host) .Values.ingress.apiHost }}
+{{- $eventsHost := default (printf "events.%s" $host) .Values.ingress.eventsHost }}
+{{- $web := index .Values.services "web-app" }}
+{{- $api := index .Values.services "platform-api" }}
+{{- $events := index .Values.services "event-ingestion" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+        - {{ $apiHost | quote }}
+        - {{ $eventsHost | quote }}
+      secretName: {{ required "ingress.tls.secretName is required when ingress.tls.enabled=true" .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    {{- if or .Values.keycloak.enabled (and $web $web.enabled) }}
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          {{- if .Values.keycloak.enabled }}
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: keycloak-http
+                port:
+                  number: 80
+          {{- end }}
+          {{- if and $web $web.enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web-app
+                port:
+                  number: {{ int $web.ports.http }}
+          {{- end }}
+    {{- end }}
+    {{- if and $api $api.enabled }}
+    - host: {{ $apiHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: platform-api
+                port:
+                  number: {{ int $api.ports.http }}
+    {{- end }}
+    {{- if and $events $events.enabled }}
+    - host: {{ $eventsHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: event-ingestion
+                port:
+                  number: {{ int $events.ports.http }}
+    {{- end }}
+{{- end }}

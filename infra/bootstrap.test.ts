@@ -1,0 +1,60 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const read = (rel: string): string =>
+  readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+
+const script = read('./postgres/init/01-databases.sh');
+const envExample = read('../.env.example');
+
+const roles = [
+  'temporal',
+  'keycloak',
+  'magnet',
+  'magnet_event_ingestion',
+  'magnet_platform_api',
+  'magnet_runtime',
+  'magnet_agent_worker',
+  'magnet_memory_engine',
+  'magnet_agent_registry',
+  'magnet_task_scheduler',
+];
+
+describe('db bootstrap script', () => {
+  it('guards every CREATE ROLE / CREATE DATABASE with an existence check', () => {
+    // Whole file, comments stripped; split keeping each statement's terminator.
+    const parts = script.replace(/^\s*(--|#).*$/gm, '').split(/(\\gexec|;)/);
+    const creates: string[] = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      // The first heredoc statement carries the psql invocation before it.
+      const stmt = parts[i].split("<<'EOSQL'").pop()!.trim();
+      if (!/\bCREATE\s+(ROLE|USER|DATABASE)\b/i.test(stmt)) continue;
+      creates.push(stmt);
+      expect(stmt).toMatch(/^SELECT\b[\s\S]*WHERE NOT EXISTS/);
+      expect(parts[i + 1]).toBe('\\gexec');
+    }
+    expect(creates.length).toBeGreaterThanOrEqual(roles.length + 4);
+  });
+
+  it('has strict flags, superuser login, self-grant setting and vector extension', () => {
+    expect(script).toContain('-v ON_ERROR_STOP=1');
+    expect(script).toContain('--username "$POSTGRES_USER"');
+    expect(script).toContain("ALTER ROLE magnet SET createrole_self_grant = 'set, inherit'");
+    expect(script).toContain('CREATE EXTENSION IF NOT EXISTS vector');
+  });
+
+  it.each(roles)('handles role %s idempotently', (role) => {
+    expect(script).toContain(`WHERE rolname = '${role}'`);
+    const attrs = role === 'magnet' ? 'LOGIN CREATEROLE' : 'LOGIN';
+    expect(script).toMatch(new RegExp(`ALTER ROLE ${role} ${attrs} PASSWORD`));
+  });
+
+  it('requires every *_DB_PASSWORD variable and documents it in .env.example', () => {
+    const vars = [...new Set(script.match(/[A-Z_]+_DB_PASSWORD(?=:\?)/g) ?? [])];
+    expect(vars).toHaveLength(roles.length);
+    for (const name of vars) {
+      expect(envExample).toMatch(new RegExp(`^${name}=`, 'm'));
+    }
+  });
+});

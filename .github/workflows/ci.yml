@@ -65,6 +65,11 @@ jobs:
       - name: Test
         run: pnpm -r --if-present test
 
+      - name: Deploy manifest drift
+        run: |
+          pnpm deploy:gen
+          git diff --exit-code -- deploy docker-compose.yml || { echo "::error::Generated deploy manifests are stale - run pnpm deploy:gen and commit"; exit 1; }
+
   rust:
     name: Rust
     runs-on: ubuntu-latest

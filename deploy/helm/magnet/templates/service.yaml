@@ -1,0 +1,30 @@
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $ctx := dict "root" $ "name" $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "magnet.commonLabels" $ | nindent 4 }}
+    {{- include "magnet.selectorLabels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "magnet.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ int $svc.ports.http }}
+      targetPort: http
+    {{- if hasKey $svc.ports "grpc" }}
+    - name: grpc
+      port: {{ int $svc.ports.grpc }}
+      targetPort: grpc
+    {{- end }}
+    {{- if hasKey $svc.ports "proxy" }}
+    - name: proxy
+      port: {{ int $svc.ports.proxy }}
+      targetPort: proxy
+    {{- end }}
+{{- end }}
+{{- end }}

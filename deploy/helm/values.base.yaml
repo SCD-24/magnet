@@ -1,0 +1,176 @@
+# Hand-maintained Helm globals. scripts/gen-deploy.mjs merges the generated
+# `services` map (from deploy/services.yaml) into this file to produce
+# deploy/helm/magnet/values.yaml. Never put secret values here: secrets are
+# Vault references resolved by External Secrets.
+#
+# Chart contract:
+#  - An empty-string env value means "leave unset": the chart must not render that env var.
+#  - secretFiles keys must be mounted so the service uid (65532 for rust) owns them with mode
+#    0400/0600 and no group read (policy-guard keys.rs rejects group/other-readable keys).
+#    Secret volumes are always root-owned, so use an init container that copies and chowns
+#    them into an emptyDir; do not use fsGroup on those.
+#  - Services are named after the service (not the release): in-cluster URLs such as
+#    http://agent-registry:4101 rely on it, so install one release per namespace.
+#  - dependsOnMigrations is informational for Helm: every service already waits for the
+#    pre-install/pre-upgrade migrate hook (hooks finish before regular resources are created).
+#  - Hook ExternalSecrets (including the Postgres admin credentials) and their Owner Secrets are
+#    deleted by Helm once the pre-install/pre-upgrade hooks succeed; after a failed hook they
+#    remain until the next install/upgrade or a manual delete (see NOTES.txt).
+#  - Node services run without NODE_ENV=production and without inter-service mTLS in these
+#    overlays, so gRPC authorization is fail-open and agent-runtime/platform-api run degraded.
+#    Production hardening needs mTLS wiring (GRPC_TLS_CA/RUNTIME_TLS_*/GUARD_*): follow-up.
+
+global:
+  imageRegistry: ''
+  imageTag: ''
+  imagePullPolicy: ''
+  imagePullSecrets: []
+  requireDigest: false
+
+migrations:
+  enabled: true
+  activeDeadlineSeconds: 900
+  databaseUrl:
+    path: magnet/migrator/db
+    key: database_url
+  image:
+    repository: ghcr.io/scd-24/magnet-migrator
+    tag: ''
+    digest: ''
+
+# Post-delete hook Job removing the release's ExternalSecrets/Secrets (Owner Secrets are
+# garbage-collected asynchronously). pullPolicy is pinned because global.imagePullPolicy may be
+# Never (kind) while this image is not preloaded. Clusters without access to registry.k8s.io:
+# mirror the image (override cleanup.image.repository/tag/digest, or set global.imageRegistry,
+# which prefixes the repository) or set cleanup.enabled=false.
+cleanup:
+  enabled: true
+  image:
+    repository: registry.k8s.io/kubectl
+    tag: v1.33.4
+    digest: 'sha256:261a9ed843eb68e3d50da132245e2221d75ca19504130e47bd32788c0ff339a0'
+    pullPolicy: IfNotPresent
+
+# Pre-install Job running infra/postgres/init/01-databases.sh against an external
+# Postgres. Vault holds the admin credentials and one password per role.
+dbBootstrap:
+  enabled: false
+  # Set '' to read host/port from the Vault admin entry (what tofu writes for aws/gcp/hetzner);
+  # the default targets the in-cluster CloudNativePG service from providers/none.
+  host: magnet-pg-rw.magnet-data.svc
+  port: 5432
+  activeDeadlineSeconds: 600
+  adminPath: magnet/postgres/admin
+  rolesPath: magnet/postgres/roles
+
+secrets:
+  vaultAddr: http://vault:8200
+  vaultMount: secret
+  clusterSecretStore: vault-backend
+  refreshInterval: 1h
+
+ingress:
+  enabled: false
+  host: ''
+  # Empty = api.<host> / events.<host>.
+  apiHost: ''
+  eventsHost: ''
+  className: ''
+  tls:
+    enabled: false
+    secretName: ''
+
+# Subchart (go.temporal.io/helm-charts) values: sql persistence only, no
+# cassandra/elasticsearch/prometheus/grafana. The DB password comes from the
+# existingSecret created by the chart's External Secrets (Vault).
+temporal:
+  enabled: true
+  externalAddress: ''
+  fullnameOverride: temporal
+  server:
+    replicaCount: 1
+    config:
+      persistence:
+        default:
+          driver: sql
+          sql:
+            driver: postgres12
+            host: magnet-pg-rw.magnet-data.svc
+            port: 5432
+            database: temporal
+            user: temporal
+            existingSecret: magnet-temporal-db
+            secretKey: password
+        visibility:
+          driver: sql
+          sql:
+            driver: postgres12
+            host: magnet-pg-rw.magnet-data.svc
+            port: 5432
+            database: temporal_visibility
+            user: temporal
+            existingSecret: magnet-temporal-db
+            secretKey: password
+  schema:
+    createDatabase:
+      enabled: false
+    setup:
+      enabled: true
+    update:
+      enabled: true
+  cassandra:
+    enabled: false
+  elasticsearch:
+    enabled: false
+  prometheus:
+    enabled: false
+  grafana:
+    enabled: false
+  mysql:
+    enabled: false
+  postgresql:
+    enabled: false
+  web:
+    enabled: false
+
+# Subchart (codecentric keycloakx, aliased to `keycloak`) values: DB and admin
+# credentials via existingSecret/envFrom, realm imported from the chart ConfigMap
+# magnet-keycloak-realm (templates/keycloak-realm-configmap.yaml).
+keycloak:
+  enabled: true
+  # Public base URL of Keycloak. When it fronts this chart's Keycloak it must include the
+  # /auth relative path (e.g. https://sso.example.com/auth).
+  externalUrl: ''
+  fullnameOverride: keycloak
+  command:
+    - /opt/keycloak/bin/kc.sh
+    - start
+    - --http-enabled=true
+    - --http-port=8080
+    - --hostname-strict=false
+    - --import-realm
+  http:
+    relativePath: /auth
+  # ingress-nginx sends X-Forwarded-* (not RFC 7239 Forwarded); without this Keycloak issues
+  # http:// issuers behind a TLS ingress and token validation fails.
+  proxy:
+    mode: xforwarded
+  database:
+    vendor: postgres
+    hostname: magnet-pg-rw.magnet-data.svc
+    port: 5432
+    database: keycloak
+    username: keycloak
+    existingSecret: magnet-keycloak-db
+    existingSecretKey: password
+  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}}]'
+  extraVolumes: '[{"name":"realm","configMap":{"name":"magnet-keycloak-realm"}}]'
+  extraVolumeMounts: '[{"name":"realm","mountPath":"/opt/keycloak/data/import","readOnly":true}]'
+
+# Subchart (spiffe.github.io/helm-charts-hardened) values; trust domain matches infra/spire.
+spire:
+  enabled: false
+  global:
+    spire:
+      trustDomain: magnet.local
+      clusterName: magnet

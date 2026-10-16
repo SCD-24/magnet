@@ -1,0 +1,64 @@
+Magnet {{ .Chart.Version }} installed as release "{{ .Release.Name }}".
+
+Enabled services:
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+  - {{ $name }} (http {{ int $svc.ports.http }})
+{{- end }}
+{{- end }}
+
+Secrets are never rendered by this chart: every credential is an ExternalSecret that resolves
+Vault paths through the ClusterSecretStore "{{ .Values.secrets.clusterSecretStore }}".
+Services are named after the service (not the release); install one release per namespace.
+{{- if .Values.ingress.enabled }}
+{{- $scheme := ternary "https" "http" (default false .Values.ingress.tls.enabled) }}
+{{- $host := .Values.ingress.host }}
+{{- $apiHost := default (printf "api.%s" $host) .Values.ingress.apiHost }}
+{{- $eventsHost := default (printf "events.%s" $host) .Values.ingress.eventsHost }}
+
+Ingress hosts: {{ $host }} (web-app{{ if .Values.keycloak.enabled }}, keycloak at /auth{{ end }}), {{ $apiHost }} (platform-api), {{ $eventsHost }} (event-ingestion).
+Build the web-app image with these (public) build args:
+  VITE_PLATFORM_API_URL={{ $scheme }}://{{ $apiHost }}
+  VITE_PLATFORM_WS_URL={{ ternary "wss" "ws" (eq $scheme "https") }}://{{ $apiHost }}
+  VITE_EVENT_INGESTION_URL={{ $scheme }}://{{ $eventsHost }}
+{{- if .Values.keycloak.externalUrl }}
+  VITE_OIDC_ISSUER={{ trimSuffix "/" .Values.keycloak.externalUrl }}/realms/magnet
+{{- else if .Values.keycloak.enabled }}
+  VITE_OIDC_ISSUER={{ $scheme }}://{{ $host }}/auth/realms/magnet
+{{- end }}
+  VITE_OIDC_CLIENT_ID=<your OIDC client id>
+{{- if .Values.keycloak.enabled }}
+
+ACTION REQUIRED: the imported realm only allows redirect URIs/web origins for
+http://localhost:5173. In the Keycloak admin console (/auth/admin) add
+{{ $scheme }}://{{ $host }}/* to the web-app client's Valid redirect URIs and
+{{ $scheme }}://{{ $host }} to its Web origins, or login through the ingress fails.
+{{- end }}
+{{- end }}
+{{- if and (not .Values.keycloak.externalUrl) (not (and .Values.keycloak.enabled .Values.ingress.enabled)) }}
+
+WARNING: OIDC_ISSUER is the in-cluster Keycloak URL. Browser-issued tokens carry the public issuer,
+so they will not validate. Set keycloak.externalUrl, or enable keycloak and the ingress.
+{{- end }}
+
+WARNING (hardening follow-up): the Node services run without NODE_ENV=production and without
+inter-service mTLS in these overlays, so gRPC authorization is fail-open and agent-runtime and
+platform-api run degraded. Production hardening requires wiring mTLS
+(GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*).
+
+NOTE: the hook ExternalSecrets {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} and {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} and
+their Secrets (admin and migrator database DSNs) are removed automatically once the pre-install/pre-upgrade
+hooks succeed. If a hook fails they remain for debugging and are replaced on the next install/upgrade.
+{{- if .Values.cleanup.enabled }}
+helm uninstall removes the release's ExternalSecrets and Secrets automatically (post-delete hook
+{{ include "magnet.cleanupName" . }}). If that hook fails (e.g. the kubectl image cannot be pulled), its
+ServiceAccount/Role/RoleBinding/Job remain; remove them with
+  kubectl delete job,rolebinding,role,serviceaccount {{ include "magnet.cleanupName" . }} -n {{ .Release.Namespace }} --ignore-not-found
+or uninstall with --no-hooks and clean up manually.
+Clusters that cannot pull registry.k8s.io should mirror the image (set cleanup.image.repository/tag/digest,
+or global.imageRegistry, which is put in front of the repository) or set cleanup.enabled=false.
+{{- else }}
+cleanup.enabled=false: helm uninstall does NOT remove ExternalSecret-created Secrets.
+{{- end }}
+Between failed installs, or with cleanup disabled, delete the hook secrets manually with:
+  kubectl delete externalsecret,secret {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} -n {{ .Release.Namespace }} --ignore-not-found

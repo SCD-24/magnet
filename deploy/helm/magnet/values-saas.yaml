@@ -1,0 +1,42 @@
+# SaaS overlay: digest-pinned images, public ingress with TLS, replicated stateless APIs.
+# Supply image digests at release time, e.g. -f values-digests.yaml with
+# services.<name>.image.digest and migrations.image.digest (requireDigest fails otherwise).
+global:
+  requireDigest: true
+
+ingress:
+  enabled: true
+  host: app.magnet.example
+  className: nginx
+  tls:
+    enabled: true
+    secretName: magnet-tls
+
+temporal:
+  enabled: true
+  # Set to use an external Temporal frontend instead of the in-cluster subchart address.
+  externalAddress: ''
+  server:
+    replicaCount: 2
+
+keycloak:
+  enabled: true
+
+# Uninstall stays clean; see the chart README for mirrors.
+cleanup:
+  enabled: true
+
+spire:
+  enabled: true
+
+services:
+  platform-api:
+    replicas: 2
+  event-ingestion:
+    replicas: 2
+  channel-gateway:
+    replicas: 2
+  agent-runtime:
+    replicas: 2
+  web-app:
+    replicas: 2

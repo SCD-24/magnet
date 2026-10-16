@@ -1,0 +1,17 @@
+apiVersion: external-secrets.io/v1beta1
+kind: ClusterSecretStore
+metadata:
+  name: vault-backend
+spec:
+  provider:
+    vault:
+      server: {{ .Values.vaultAddr | quote }}
+      path: {{ .Values.kvMount | quote }}
+      version: "v2"
+      auth:
+        kubernetes:
+          mountPath: {{ .Values.authPath | quote }}
+          role: {{ .Values.role | quote }}
+          serviceAccountRef:
+            name: {{ .Values.serviceAccount.name | quote }}
+            namespace: {{ .Values.serviceAccount.namespace | quote }}

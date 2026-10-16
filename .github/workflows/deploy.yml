@@ -1,0 +1,295 @@
+name: Deploy
+
+# Builds and pushes every image to ghcr by digest, then applies staging and production with
+# OpenTofu + Helm. Runs only from main (push or manual dispatch), never on pull requests.
+# Cloud access uses GitHub OIDC: role ARNs and the state bucket are repository/environment
+# variables (AWS_APPLY_ROLE_ARN_STAGING, AWS_APPLY_ROLE_ARN_PROD, TOFU_STATE_BUCKET_STAGING,
+# TOFU_STATE_BUCKET_PROD, AWS_REGION), never secrets. Approvals come from the `staging` and
+# `prod` environments' protection rules (names must match the OIDC subjects in infra/tofu/bootstrap).
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Image matrix
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: List images
+        id: list
+        run: echo "images=$(node deploy/ci/list-images.mjs)" >>"$GITHUB_OUTPUT"
+
+  build-images:
+    name: Build ${{ matrix.name }}
+    needs: matrix
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.images) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ matrix.repository }}:${{ github.sha }}
+          build-args: |
+            ${{ matrix.buildArgs }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=magnet-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=magnet-${{ matrix.name }}
+
+      - name: Record digest
+        run: echo "${{ steps.build.outputs.digest }}" >digest.txt
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.name }}
+          path: digest.txt
+
+  aggregate:
+    name: Collect image digests
+    needs: build-images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+
+      - name: Write images-values.yaml
+        run: |
+          {
+            echo 'services:'
+            for dir in digests/digest-*; do
+              name=${dir#digests/digest-}
+              [ "$name" != migrator ] || continue
+              echo "  ${name}:"
+              echo '    image:'
+              echo "      digest: $(cat "$dir/digest.txt")"
+            done
+            echo 'migrations:'
+            echo '  image:'
+            echo "    digest: $(cat digests/digest-migrator/digest.txt)"
+          } >images-values.yaml
+          cat images-values.yaml
+
+      - name: Upload images-values.yaml
+        uses: actions/upload-artifact@v4
+        with:
+          name: images-values
+          path: images-values.yaml
+
+  apply-staging:
+    name: Apply staging
+    needs: aggregate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ENV_NAME: staging
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+      STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET_STAGING }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.6
+          tofu_wrapper: false
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.0
+
+      - name: Download images-values.yaml
+        uses: actions/download-artifact@v4
+        with:
+          name: images-values
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Authenticate to Vault (JWT/OIDC)
+        uses: hashicorp/vault-action@v3
+        with:
+          url: ${{ vars.VAULT_ADDR_STAGING }}
+          method: jwt
+          role: ${{ vars.VAULT_JWT_ROLE_STAGING }}
+          jwtGithubAudience: vault
+          exportToken: true
+
+      - name: Apply infrastructure
+        working-directory: infra/tofu/envs/staging
+        run: |
+          : "${STATE_BUCKET:?set the TOFU_STATE_BUCKET_STAGING variable}"
+          cat >backend.hcl <<EOF
+          bucket = "${STATE_BUCKET}"
+          key    = "magnet/${ENV_NAME}/terraform.tfstate"
+          region = "${AWS_REGION}"
+          EOF
+          tofu init -input=false -backend-config=backend.hcl
+          tofu apply -auto-approve -input=false
+
+      - name: Deploy chart
+        working-directory: infra/tofu/envs/staging
+        run: |
+          kubeconfig=$(mktemp)
+          chmod 600 "$kubeconfig"
+          tofu output -raw kubeconfig >"$kubeconfig"
+          export KUBECONFIG="$kubeconfig"
+          trap 'rm -f "$kubeconfig"' EXIT
+          ingress_host=$(tofu output -raw ingress_hostname)
+          vault_addr=$(tofu output -raw vault_addr)
+          cd "$GITHUB_WORKSPACE"
+          deploy/ci/helm-deps.sh
+          helm package deploy/helm/magnet --app-version "${{ github.sha }}" --destination "$RUNNER_TEMP/chart"
+          helm upgrade --install magnet "$RUNNER_TEMP"/chart/magnet-*.tgz \
+            --namespace magnet --create-namespace \
+            -f deploy/helm/magnet/values-saas.yaml \
+            -f images-values.yaml \
+            --set "ingress.host=${ingress_host}" \
+            --set "secrets.vaultAddr=${vault_addr}" \
+            --wait --timeout 15m
+
+  apply-prod:
+    name: Apply production
+    needs: apply-staging
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prod
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ENV_NAME: prod
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+      STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET_PROD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.6
+          tofu_wrapper: false
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.0
+
+      - name: Download images-values.yaml
+        uses: actions/download-artifact@v4
+        with:
+          name: images-values
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Authenticate to Vault (JWT/OIDC)
+        uses: hashicorp/vault-action@v3
+        with:
+          url: ${{ vars.VAULT_ADDR_PROD }}
+          method: jwt
+          role: ${{ vars.VAULT_JWT_ROLE_PROD }}
+          jwtGithubAudience: vault
+          exportToken: true
+
+      - name: Apply infrastructure
+        working-directory: infra/tofu/envs/prod
+        run: |
+          : "${STATE_BUCKET:?set the TOFU_STATE_BUCKET_PROD variable}"
+          cat >backend.hcl <<EOF
+          bucket = "${STATE_BUCKET}"
+          key    = "magnet/${ENV_NAME}/terraform.tfstate"
+          region = "${AWS_REGION}"
+          EOF
+          tofu init -input=false -backend-config=backend.hcl
+          tofu apply -auto-approve -input=false
+
+      - name: Deploy chart
+        working-directory: infra/tofu/envs/prod
+        run: |
+          kubeconfig=$(mktemp)
+          chmod 600 "$kubeconfig"
+          tofu output -raw kubeconfig >"$kubeconfig"
+          export KUBECONFIG="$kubeconfig"
+          trap 'rm -f "$kubeconfig"' EXIT
+          ingress_host=$(tofu output -raw ingress_hostname)
+          vault_addr=$(tofu output -raw vault_addr)
+          cd "$GITHUB_WORKSPACE"
+          deploy/ci/helm-deps.sh
+          helm package deploy/helm/magnet --app-version "${{ github.sha }}" --destination "$RUNNER_TEMP/chart"
+          helm upgrade --install magnet "$RUNNER_TEMP"/chart/magnet-*.tgz \
+            --namespace magnet --create-namespace \
+            -f deploy/helm/magnet/values-saas.yaml \
+            -f images-values.yaml \
+            --set "ingress.host=${ingress_host}" \
+            --set "secrets.vaultAddr=${vault_addr}" \
+            --wait --timeout 15m

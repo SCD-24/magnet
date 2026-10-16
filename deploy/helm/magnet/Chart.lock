@@ -1,0 +1,12 @@
+dependencies:
+- name: temporal
+  repository: https://go.temporal.io/helm-charts
+  version: 0.62.0
+- name: keycloakx
+  repository: https://codecentric.github.io/helm-charts
+  version: 7.0.1
+- name: spire
+  repository: https://spiffe.github.io/helm-charts-hardened
+  version: 0.25.0
+digest: sha256:0fdc2f6b14fba61c73cc8edb64efa54632c21fb3e7360cbb9f4803f9f37cc1e5
+generated: "2026-10-16T03:32:28.000626398+02:00"

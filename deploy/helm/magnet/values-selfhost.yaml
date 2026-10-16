@@ -1,0 +1,33 @@
+# Self-host overlay: in-cluster Temporal and Keycloak, SPIRE on, single replicas, ingress optional.
+# `postgres` is the in-cluster/external Postgres service name; change it to match your install.
+dbBootstrap:
+  enabled: true
+  host: magnet-pg-rw.magnet-data.svc
+
+ingress:
+  enabled: false
+
+temporal:
+  enabled: true
+  server:
+    replicaCount: 1
+    config:
+      persistence:
+        default:
+          sql:
+            host: magnet-pg-rw.magnet-data.svc
+        visibility:
+          sql:
+            host: magnet-pg-rw.magnet-data.svc
+
+keycloak:
+  enabled: true
+  database:
+    hostname: magnet-pg-rw.magnet-data.svc
+
+spire:
+  enabled: true
+
+# Uninstall stays clean; see the chart README for mirrors.
+cleanup:
+  enabled: true

@@ -1,0 +1,149 @@
+{{- /*
+One Deployment per enabled service. Pods start only after the pre-install/pre-upgrade hook Jobs
+(db-bootstrap, migrate) succeeded, because hooks complete before regular resources are created.
+secretFiles are copied by a root init container into an emptyDir owned by the service uid with
+mode 0400 (secret volumes are root-owned; policy-guard rejects group/other bits), so no fsGroup.
+*/ -}}
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $ctx := dict "root" $ "name" $name "svc" $svc }}
+{{- $uid := include "magnet.runAsUser" $svc }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "magnet.commonLabels" $ | nindent 4 }}
+    {{- include "magnet.selectorLabels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ int (default 1 $svc.replicas) }}
+  selector:
+    matchLabels:
+      {{- include "magnet.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "magnet.commonLabels" $ | nindent 8 }}
+        {{- include "magnet.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      {{- with $.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        {{- if $uid }}
+        runAsUser: {{ $uid }}
+        runAsGroup: {{ $uid }}
+        {{- end }}
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if $svc.secretFiles }}
+      initContainers:
+        - name: copy-secret-files
+          image: {{ include "magnet.image" (dict "root" $ "image" $.Values.migrations.image "name" "migrations.image (secret-files init container)") }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              {{- range $i, $file := $svc.secretFiles }}
+              {{- range $file.keys }}
+              cp /src/{{ $i }}/{{ . }} /dst/{{ $i }}/{{ . }}
+              chmod 0400 /dst/{{ $i }}/{{ . }}
+              chown {{ $uid }}:{{ $uid }} /dst/{{ $i }}/{{ . }}
+              {{- end }}
+              chmod 0700 /dst/{{ $i }}
+              chown {{ $uid }}:{{ $uid }} /dst/{{ $i }}
+              {{- end }}
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - FOWNER
+          volumeMounts:
+            {{- range $i, $file := $svc.secretFiles }}
+            - name: secret-src-{{ $i }}
+              mountPath: /src/{{ $i }}
+              readOnly: true
+            - name: secret-files-{{ $i }}
+              mountPath: /dst/{{ $i }}
+            {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "magnet.image" (dict "root" $ "image" $svc.image "name" (printf "services.%s.image" $name)) }}
+          {{- with include "magnet.pullPolicy" (dict "root" $ "image" $svc.image) }}
+          {{ . }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ int $svc.ports.http }}
+            {{- if hasKey $svc.ports "grpc" }}
+            - name: grpc
+              containerPort: {{ int $svc.ports.grpc }}
+            {{- end }}
+            {{- if hasKey $svc.ports "proxy" }}
+            - name: proxy
+              containerPort: {{ int $svc.ports.proxy }}
+            {{- end }}
+          env:
+            {{- include "magnet.env" $ctx | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: {{ $svc.healthPath }}
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: {{ $svc.healthPath }}
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          {{- with $svc.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "magnet.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $svc.mtls }}
+            - name: tls
+              mountPath: {{ $svc.mtls.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- range $i, $file := $svc.secretFiles }}
+            - name: secret-files-{{ $i }}
+              mountPath: {{ $file.mountPath }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if $svc.mtls }}
+        - name: tls
+          secret:
+            secretName: {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" (printf "%s-tls" $name)) }}
+            defaultMode: 0444
+        {{- end }}
+        {{- range $i, $file := $svc.secretFiles }}
+        - name: secret-src-{{ $i }}
+          secret:
+            secretName: {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" (printf "%s-files-%d" $name $i)) }}
+        - name: secret-files-{{ $i }}
+          emptyDir:
+            medium: Memory
+        {{- end }}
+{{- end }}
+{{- end }}

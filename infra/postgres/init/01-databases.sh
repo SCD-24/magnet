@@ -1,6 +1,11 @@
 #!/bin/bash
+# Idempotent database/role bootstrap. Runs both as the Compose postgres initdb
+# script (docker-entrypoint, unix socket) and as the k8s db-bootstrap Job, where
+# PGHOST/PGPORT/PGPASSWORD (libpq env) select the target server. Safe to re-run:
+# roles/databases are created only if missing, passwords are always re-applied.
 set -euo pipefail
 
+: "${POSTGRES_USER:?POSTGRES_USER is required}"
 : "${TEMPORAL_DB_PASSWORD:?TEMPORAL_DB_PASSWORD is required}"
 : "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is required}"
 : "${MAGNET_DB_PASSWORD:?MAGNET_DB_PASSWORD is required}"
@@ -23,24 +28,48 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   -v memory_engine_pw="$MEMORY_ENGINE_DB_PASSWORD" \
   -v agent_registry_pw="$AGENT_REGISTRY_DB_PASSWORD" \
   -v task_scheduler_pw="$TASK_SCHEDULER_DB_PASSWORD" <<'EOSQL'
-CREATE ROLE temporal LOGIN PASSWORD :'temporal_pw';
-CREATE ROLE keycloak LOGIN PASSWORD :'keycloak_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'temporal', :'temporal_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'temporal') \gexec
+ALTER ROLE temporal LOGIN PASSWORD :'temporal_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'keycloak', :'keycloak_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keycloak') \gexec
+ALTER ROLE keycloak LOGIN PASSWORD :'keycloak_pw';
 -- magnet runs db/migrations: CREATEROLE for the NOLOGIN schema-owner roles, and
 -- createrole_self_grant (PG16) so it can SET to them for ALTER ... OWNER TO.
-CREATE ROLE magnet LOGIN CREATEROLE PASSWORD :'magnet_pw';
+SELECT format('CREATE ROLE %I LOGIN CREATEROLE PASSWORD %L', 'magnet', :'magnet_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet') \gexec
+ALTER ROLE magnet LOGIN CREATEROLE PASSWORD :'magnet_pw';
 ALTER ROLE magnet SET createrole_self_grant = 'set, inherit';
 -- Per-service dev roles; 0012 grants each the matching NOLOGIN privilege role.
-CREATE ROLE magnet_event_ingestion LOGIN PASSWORD :'event_ingestion_pw';
-CREATE ROLE magnet_platform_api LOGIN PASSWORD :'platform_api_pw';
-CREATE ROLE magnet_runtime LOGIN PASSWORD :'runtime_pw';
-CREATE ROLE magnet_agent_worker LOGIN PASSWORD :'agent_worker_pw';
-CREATE ROLE magnet_memory_engine LOGIN PASSWORD :'memory_engine_pw';
-CREATE ROLE magnet_agent_registry LOGIN PASSWORD :'agent_registry_pw';
-CREATE ROLE magnet_task_scheduler LOGIN PASSWORD :'task_scheduler_pw';
-CREATE DATABASE temporal OWNER temporal;
-CREATE DATABASE temporal_visibility OWNER temporal;
-CREATE DATABASE keycloak OWNER keycloak;
-CREATE DATABASE magnet OWNER magnet;
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_event_ingestion', :'event_ingestion_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_event_ingestion') \gexec
+ALTER ROLE magnet_event_ingestion LOGIN PASSWORD :'event_ingestion_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_platform_api', :'platform_api_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') \gexec
+ALTER ROLE magnet_platform_api LOGIN PASSWORD :'platform_api_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_runtime', :'runtime_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_runtime') \gexec
+ALTER ROLE magnet_runtime LOGIN PASSWORD :'runtime_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_agent_worker', :'agent_worker_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_agent_worker') \gexec
+ALTER ROLE magnet_agent_worker LOGIN PASSWORD :'agent_worker_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_memory_engine', :'memory_engine_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_memory_engine') \gexec
+ALTER ROLE magnet_memory_engine LOGIN PASSWORD :'memory_engine_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_agent_registry', :'agent_registry_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_agent_registry') \gexec
+ALTER ROLE magnet_agent_registry LOGIN PASSWORD :'agent_registry_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_task_scheduler', :'task_scheduler_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_task_scheduler') \gexec
+ALTER ROLE magnet_task_scheduler LOGIN PASSWORD :'task_scheduler_pw';
+SELECT 'CREATE DATABASE temporal OWNER temporal'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'temporal') \gexec
+SELECT 'CREATE DATABASE temporal_visibility OWNER temporal'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'temporal_visibility') \gexec
+SELECT 'CREATE DATABASE keycloak OWNER keycloak'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'keycloak') \gexec
+SELECT 'CREATE DATABASE magnet OWNER magnet'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'magnet') \gexec
 -- pgvector is not a trusted extension; create it as superuser so 0001's
 -- CREATE EXTENSION IF NOT EXISTS is a no-op for the non-superuser migrator.
 \connect magnet

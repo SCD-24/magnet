@@ -19,6 +19,8 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 | `proto/`        | Protobuf contracts (`guard.v1`)               |
 | `db/migrations` | Postgres migrations                           |
 | `infra/`        | Dev infrastructure configs and compose test   |
+| `deploy/`       | Service manifest, Dockerfiles, Helm chart     |
+| `infra/tofu/`   | OpenTofu modules, providers and envs          |
 
 ## Ports
 
@@ -74,11 +76,44 @@ pnpm --filter @magnet/platform-api dev
 
 ## Adding a service
 
-Copy `services/platform-api` to `services/<name>`, rename the package in `package.json`, change the service name in `src/main.ts` and the default port in `src/config.ts`, then run `pnpm install`.
+Copy `services/platform-api` to `services/<name>`, rename the package in `package.json`, change the service name in `src/main.ts` and the default port in `src/config.ts`, then run `pnpm install`. To deploy it, add an entry to `deploy/services.yaml` (image, ports, `healthPath`, `secretEnv` Vault references, `deploy` flags) and run `pnpm deploy:gen`. That regenerates `deploy/compose/services.generated.yml` and `deploy/helm/magnet/values.yaml`; CI fails on drift (`pnpm deploy:check`). Seed any new Vault paths it reads (see Self-host from a clean checkout).
 
 ## Dev infrastructure
 
-`docker-compose.yml` runs the dev-only stack: Postgres with pgvector, Temporal with its UI, Keycloak, Vault (dev mode), MinIO, and the SPIRE server and agent. Copy `.env.example` to `.env`, fill in every value, then run `pnpm infra:up`. Stop it with `pnpm infra:down`. Postgres creates the `temporal`, `temporal_visibility`, `keycloak` and `magnet` databases on first start via `infra/postgres/init`. The SPIRE agent needs a join token: follow the bootstrap steps in the header of `docker-compose.yml`. `pnpm --filter @magnet/infra test` checks the compose file statically: pinned tags, no literal secrets, and every variable listed in `.env.example`.
+`docker-compose.yml` runs the dev-only stack: Postgres with pgvector, Temporal with its UI, Keycloak, Vault (dev mode), MinIO, and the SPIRE server and agent. Copy `.env.example` to `.env`, fill in every value, then run `pnpm infra:up`. Stop it with `pnpm infra:down`. Postgres creates the `temporal`, `temporal_visibility`, `keycloak` and `magnet` databases on first start via `infra/postgres/init`. The SPIRE agent needs a join token: follow the bootstrap steps in the header of `docker-compose.yml`. `pnpm --filter @magnet/infra test` checks the compose file statically: pinned tags, no literal secrets, and every variable listed in `.env.example`. The application services can also run under Compose (`docker compose --profile apps up --build`); their definitions are generated into `deploy/compose/services.generated.yml` from `deploy/services.yaml`, so do not edit that file by hand.
+
+## Self-host from a clean checkout
+
+### A. Docker Compose
+
+1. `cp .env.example .env` and fill in every value.
+2. `pnpm infra:up` starts Postgres, Temporal, Keycloak, Vault, MinIO and SPIRE.
+3. `pnpm db:migrate` applies `db/migrations` (needs `DATABASE_URL`, see Database migrations).
+4. `docker compose --profile apps up --build` builds and starts the application services.
+
+### B. Kubernetes (providers/none)
+
+Prerequisites: `kubectl`, `helm`, OpenTofu >= 1.10 (`tofu`), and a cluster with a kubeconfig.
+
+1. Install the add-ons (CloudNativePG, Vault, External Secrets). Either apply `infra/tofu/envs/dev` (copy `backend.hcl.example` to `backend.hcl`, then `tofu init -backend-config=backend.hcl && tofu apply`), or apply `infra/tofu/providers/none` directly for a cluster that needs no remote state. The first apply with an in-cluster dev Vault is two-phase; see `infra/tofu/providers/none/README.md`.
+2. Seed Vault with every path listed in `deploy/services.yaml` (`secretEnv`, `mtls`, `secretFiles`), the `magnet/migrator/db` DSN and the `magnet/postgres/roles` passwords. `deploy/ci/seed-vault.sh` is the reference implementation: it derives the paths from the manifest and generates throw-away values for the kind smoke test. `magnet/postgres/admin` is written by OpenTofu.
+3. Install the chart:
+
+   ```sh
+   deploy/ci/helm-deps.sh
+   helm install magnet deploy/helm/magnet -f deploy/helm/magnet/values-selfhost.yaml
+   ```
+
+Read the chart notes printed after install. They contain an ACTION REQUIRED step: the imported Keycloak realm only allows redirect URIs and web origins for `http://localhost:5173`, so add your ingress host to the web-app client in the Keycloak admin console or login through the ingress fails. The notes also carry a hardening caveat: the Node services run without `NODE_ENV=production` and without inter-service mTLS in these overlays, so gRPC authorization is fail-open until mTLS is wired (`GRPC_TLS_CA`, `RUNTIME_TLS_*`, `GUARD_*`).
+
+## Infrastructure as code
+
+- Layout: `deploy/services.yaml` is the single source of truth for every deployable service. `scripts/gen-deploy.mjs` generates the Compose service file and the Helm `values.yaml` from it. `deploy/docker/` holds the Dockerfiles, `deploy/helm/magnet` the chart (overlays `values-saas.yaml`, `values-selfhost.yaml`, `ci/kind-values.yaml`) and `deploy/ci/` the CI scripts. `infra/tofu` holds modules, providers and environments (see `infra/tofu/README.md`).
+- Output contract: every provider and env exposes `pg_dsn_secret_ref`, `kubeconfig` (sensitive), `ingress_hostname` and `vault_addr`; `infra/tofu/scripts/check-contract.mjs` enforces it.
+- State, encryption and OIDC: environments use an S3 backend (`backend.hcl`, created by `infra/tofu/bootstrap`) with OpenTofu state and plan encryption. CI authenticates to AWS with GitHub OIDC only: role ARNs and the state bucket are repository variables, never secrets. The plan role is trusted for pull requests and the apply role only for its GitHub environment, which must be restricted to `main` and require reviewers (see `infra/tofu/bootstrap/README.md`).
+- Vault in CI: `providers/aws` reads its Vault token from `VAULT_TOKEN`, which CI obtains with `hashicorp/vault-action` over GitHub OIDC. Variables: `VAULT_ADDR_STAGING`, `VAULT_ADDR_PROD`, `VAULT_JWT_ROLE_STAGING`, `VAULT_JWT_ROLE_STAGING_PLAN` (read-only, used by the PR plan) and `VAULT_JWT_ROLE_PROD`. Vault must have a `jwt` auth backend at `auth/jwt` bound to `https://token.actions.githubusercontent.com`, with roles bound to `repo:SCD-24/magnet:environment:<env>` (apply) and `repo:SCD-24/magnet:pull_request` (plan); see `infra/tofu/README.md`.
+- CI jobs in `.github/workflows/infra.yml`: `tofu-static` (fmt, validate, tflint, contract check), `tofu-plan-staging` (sticky plan comment on same-repo pull requests when the plan variables are set, a job summary on forks), `helm` (lint, template, kubeconform and the rendered-secret scan via `deploy/ci/render-chart.sh`) and `smoke-kind` (builds every image, installs the chart on kind against CloudNativePG, dev Vault and External Secrets, checks migrations, readiness and health endpoints, then uninstalls). The `Deploy manifest drift` step in `.github/workflows/ci.yml` fails when generated files are stale. `.github/workflows/deploy.yml` runs on `main` only: it pushes images to ghcr by digest and applies staging, then production, behind environment approval.
+- Adding a service: edit `deploy/services.yaml`, run `pnpm deploy:gen`, commit the regenerated files.
 
 ## Database migrations
 

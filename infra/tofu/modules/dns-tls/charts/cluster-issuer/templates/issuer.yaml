@@ -1,0 +1,18 @@
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: magnet-issuer
+spec:
+{{- if eq .Values.mode "acme" }}
+  acme:
+    email: {{ .Values.acmeEmail | quote }}
+    server: {{ .Values.acmeServer | quote }}
+    privateKeySecretRef:
+      name: magnet-issuer-account
+    solvers:
+      - http01:
+          ingress:
+            class: {{ .Values.ingressClass | quote }}
+{{- else }}
+  selfSigned: {}
+{{- end }}

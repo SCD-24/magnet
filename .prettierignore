@@ -8,3 +8,6 @@ docs
 pnpm-lock.yaml
 Cargo.lock
 CLAUDE.md
+# Helm templates are Go templates, not plain YAML
+**/charts/*/templates
+deploy/helm/**/templates

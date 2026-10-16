@@ -1,0 +1,88 @@
+{{- if .Values.dbBootstrap.enabled }}
+{{- $host := .Values.dbBootstrap.host }}
+{{- $secret := include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+    app.kubernetes.io/name: db-bootstrap
+  annotations:
+    {{- include "magnet.hookAnnotations" (dict "weight" -10 "policy" "before-hook-creation,hook-succeeded") | nindent 4 }}
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: {{ int .Values.dbBootstrap.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "magnet.labels" . | nindent 8 }}
+        app.kubernetes.io/name: db-bootstrap
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: db-bootstrap
+          image: {{ include "magnet.image" (dict "root" $ "image" .Values.migrations.image "name" "migrations.image") }}
+          {{- with include "magnet.pullPolicy" (dict "root" $ "image" .Values.migrations.image) }}
+          {{ . }}
+          {{- end }}
+          command:
+            - /bin/bash
+            - /app/infra/postgres/init/01-databases.sh
+          env:
+            - name: HOME
+              value: /tmp
+            {{- if $host }}
+            - name: PGHOST
+              value: {{ $host | quote }}
+            - name: PGPORT
+              value: {{ int .Values.dbBootstrap.port | quote }}
+            {{- else }}
+            - name: PGHOST
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: PGHOST
+            - name: PGPORT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: PGPORT
+            {{- end }}
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: POSTGRES_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: PGPASSWORD
+            {{- range splitList " " (include "magnet.dbPasswordEnvs" .) }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ . }}
+            {{- end }}
+          securityContext:
+            {{- include "magnet.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

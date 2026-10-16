@@ -1,0 +1,41 @@
+# CI smoke overlay for kind: locally loaded images tagged `ci`, no SPIRE/ingress/subcharts.
+global:
+  imageTag: ci
+  imagePullPolicy: Never
+
+migrations:
+  enabled: true
+
+dbBootstrap:
+  enabled: true
+  host: magnet-pg-rw.magnet-data.svc
+
+ingress:
+  enabled: false
+
+temporal:
+  enabled: false
+
+keycloak:
+  enabled: false
+
+spire:
+  enabled: false
+
+# Uninstall stays clean; see the chart README for mirrors.
+cleanup:
+  enabled: true
+
+# Temporal is disabled, so services with a health-only mode must not try to reach it
+# (empty = env var not rendered = unset). agent-runtime needs no override: its RUNTIME_TLS_*
+# defaults are empty, so isRuntimeConfigured() is false and it serves /healthz only;
+# policy-guard's Temporal channel is lazy.
+services:
+  # main.ts: without TEMPORAL_ADDRESS the scheduler serves /healthz only.
+  task-scheduler:
+    env:
+      TEMPORAL_ADDRESS: ''
+  # main.ts: without MODEL_GATEWAY_URL the worker serves /healthz only.
+  agent-worker:
+    env:
+      MODEL_GATEWAY_URL: ''

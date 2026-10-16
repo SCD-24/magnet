@@ -1,0 +1,5 @@
+clusterName: magnet-pg
+instances: 1
+image: ''
+superuserSecret: ''
+storageSize: 10Gi

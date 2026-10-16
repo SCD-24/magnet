@@ -1,0 +1,4 @@
+mode: selfsigned
+acmeEmail: ''
+acmeServer: https://acme-v02.api.letsencrypt.org/directory
+ingressClass: nginx

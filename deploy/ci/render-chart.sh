@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Renders deploy/helm/magnet with every shipped overlay, validates each render with
+# kubeconform and asserts no secret value is rendered (scripts/check-rendered-secrets.mjs).
+# Also renders a long release name and asserts the cleanup hook object names stay within 63 chars, a
+# 53-char release name (default + selfhost values) and asserts every release-prefixed name stays within
+# 63 chars with resolvable Secret references, and release "magnet" and asserts the historical names.
+# Usage: deploy/ci/render-chart.sh [output-dir]
+# Needs: helm (dependencies built via deploy/ci/helm-deps.sh), kubeconform, node + `pnpm install` (yaml package).
+# Env: HELM, KUBECONFORM (binary names), SKIP_KUBECONFORM=1 to render + grep only.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root"
+
+chart=deploy/helm/magnet
+out=${1:-$(mktemp -d)}
+helm_bin=${HELM:-helm}
+kubeconform_bin=${KUBECONFORM:-kubeconform}
+mkdir -p "$out"
+
+# values-saas.yaml sets global.requireDigest, so every service in the generated values.yaml
+# (and the migrator) needs a digest. Dummy digests are enough for rendering.
+dummy="sha256:$(printf '0%.0s' $(seq 1 64))"
+digest_args=()
+while IFS= read -r name; do
+  digest_args+=(--set "services.${name}.image.digest=${dummy}")
+done < <(node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+const values = parse(readFileSync('${chart}/values.yaml', 'utf8'));
+for (const name of Object.keys(values.services)) console.log(name);
+")
+digest_args+=(--set "migrations.image.digest=${dummy}")
+
+# <label>|<extra helm args>
+overlays=(
+  'values|'
+  'values-saas|-f ${chart}/values-saas.yaml'
+  'values-selfhost|-f ${chart}/values-selfhost.yaml'
+  'kind-values|-f ${chart}/ci/kind-values.yaml'
+)
+
+for entry in "${overlays[@]}"; do
+  label=${entry%%|*}
+  extra=${entry#*|}
+  extra=${extra//\$\{chart\}/$chart}
+  file="$out/${label}.yaml"
+  args=()
+  # shellcheck disable=SC2206 # intentional word splitting of the static overlay args
+  [ -z "$extra" ] || args=($extra)
+  [ "$label" != values-saas ] || args+=("${digest_args[@]}")
+
+  echo "::group::render ${label}"
+  "$helm_bin" template magnet "$chart" --namespace magnet "${args[@]}" >"$file"
+  if [ -z "${SKIP_KUBECONFORM:-}" ]; then
+    "$kubeconform_bin" -strict -summary -ignore-missing-schemas \
+      -schema-location default \
+      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+      "$file"
+  fi
+  node scripts/check-rendered-secrets.mjs "$file"
+  echo "::endgroup::"
+done
+
+# Long release names: the cleanup hook object names must stay within 63 chars and stay consistent.
+# 50 chars is within Helm's 53-char release name limit.
+long_name=magnet-release-name-that-is-fifty-characters-long1
+if [ "${#long_name}" -lt 47 ] || [ "${#long_name}" -gt 53 ]; then
+  echo "::error::long release name must be 47-53 chars, got ${#long_name}"
+  exit 1
+fi
+
+echo "::group::render long-release-name"
+"$helm_bin" template "$long_name" "$chart" --namespace magnet >"$out/long-release-name.yaml"
+if [ -z "${SKIP_KUBECONFORM:-}" ]; then
+  "$kubeconform_bin" -strict -summary -ignore-missing-schemas \
+    -schema-location default \
+    -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+    "$out/long-release-name.yaml"
+fi
+node scripts/check-rendered-secrets.mjs "$out/long-release-name.yaml"
+node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parseAllDocuments } from 'yaml';
+const maxName = 63; // DNS label limit
+const docs = parseAllDocuments(readFileSync(process.argv[1], 'utf8'))
+  .map((d) => d.toJS())
+  .filter((d) => d?.metadata?.name?.endsWith('-uninstall-cleanup'));
+const errors = [];
+const kinds = docs.map((d) => d.kind).sort().join(',');
+if (kinds !== 'Job,Role,RoleBinding,ServiceAccount') errors.push('unexpected kinds: ' + kinds);
+const names = new Set(docs.map((d) => d.metadata.name));
+for (const n of names) if (n.length > maxName) errors.push('name longer than ' + maxName + ': ' + n);
+if (names.size !== 1) errors.push('names differ: ' + [...names].join(', '));
+const name = docs[0]?.metadata.name;
+const rb = docs.find((d) => d.kind === 'RoleBinding');
+const job = docs.find((d) => d.kind === 'Job');
+if (rb?.roleRef?.name !== name) errors.push('RoleBinding roleRef.name mismatch');
+if (rb?.subjects?.[0]?.name !== name) errors.push('RoleBinding subjects[0].name mismatch');
+if (job?.spec?.template?.spec?.serviceAccountName !== name) errors.push('Job serviceAccountName mismatch');
+if (errors.length > 0) {
+  console.log('::error::cleanup hook names: ' + errors.join('; '));
+  process.exit(1);
+}
+" "$out/long-release-name.yaml"
+echo "::endgroup::"
+
+# Maximum-length (53 char) release name: every release-prefixed name must stay within 63 chars, never
+# end in '-', and every Secret reference must resolve to a rendered ExternalSecret target.
+max_name=magnet-release-name-that-is-exactly-fifty-three-chars
+if [ "${#max_name}" -ne 53 ]; then
+  echo "::error::max release name must be 53 chars, got ${#max_name}"
+  exit 1
+fi
+
+for variant in 'max-release-name|' "max-release-name-selfhost|-f ${chart}/values-selfhost.yaml"; do
+  label=${variant%%|*}
+  extra=${variant#*|}
+  file="$out/${label}.yaml"
+  args=()
+  # shellcheck disable=SC2206 # intentional word splitting of the static overlay args
+  [ -z "$extra" ] || args=($extra)
+  echo "::group::render ${label}"
+  "$helm_bin" template "$max_name" "$chart" --namespace magnet "${args[@]}" >"$file"
+  if [ -z "${SKIP_KUBECONFORM:-}" ]; then
+    "$kubeconform_bin" -strict -summary -ignore-missing-schemas \
+      -schema-location default \
+      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+      "$file"
+  fi
+  node scripts/check-rendered-secrets.mjs "$file"
+  node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parseAllDocuments } from 'yaml';
+const docs = parseAllDocuments(readFileSync(process.argv[1], 'utf8'))
+  .map((d) => d.toJS())
+  .filter((d) => d?.metadata?.name && d.metadata.labels?.['helm.sh/chart']?.startsWith('magnet-'));
+const errors = [];
+for (const d of docs) {
+  const n = d.metadata.name;
+  if (n.length > 63) errors.push('name longer than 63: ' + n);
+  if (n.endsWith('-')) errors.push('name ends with hyphen: ' + n);
+}
+const targets = new Set(
+  docs.filter((d) => d.kind === 'ExternalSecret').map((d) => d.spec?.target?.name),
+);
+const refs = [];
+for (const d of docs.filter((x) => x.kind === 'Deployment' || x.kind === 'Job')) {
+  const pod = d.spec?.template?.spec ?? {};
+  for (const v of pod.volumes ?? []) if (v.secret?.secretName) refs.push([d, v.secret.secretName]);
+  for (const c of [...(pod.initContainers ?? []), ...(pod.containers ?? [])]) {
+    for (const e of c.env ?? []) {
+      const ref = e.valueFrom?.secretKeyRef?.name;
+      if (ref) refs.push([d, ref]);
+    }
+    for (const f of c.envFrom ?? []) if (f.secretRef?.name) refs.push([d, f.secretRef.name]);
+  }
+}
+for (const [d, ref] of refs) {
+  if (!targets.has(ref)) errors.push(d.kind + ' ' + d.metadata.name + ' references unknown secret ' + ref);
+}
+for (const d of docs.filter((x) => x.kind === 'Job')) {
+  const n = d.metadata.name;
+  const role = d.metadata.labels?.['app.kubernetes.io/name'];
+  if (role === 'migrate' && !n.endsWith('-migrate')) errors.push('migrate Job name: ' + n);
+  if (role === 'db-bootstrap' && !n.endsWith('-db-bootstrap')) errors.push('db-bootstrap Job name: ' + n);
+}
+if (errors.length > 0) {
+  console.log('::error::release-scoped names: ' + errors.join('; '));
+  process.exit(1);
+}
+" "$file"
+  echo "::endgroup::"
+done
+
+# Default release name: the generated names must be exactly the historical ones. dbBootstrap is off in
+# the default values, so enable it here to render the db-bootstrap Job and its hook ExternalSecret.
+echo "::group::render default-release-names"
+"$helm_bin" template magnet "$chart" --namespace magnet --set dbBootstrap.enabled=true \
+  >"$out/default-release-names.yaml"
+node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parseAllDocuments } from 'yaml';
+const names = new Set(
+  parseAllDocuments(readFileSync(process.argv[1], 'utf8')).map((d) => d.toJS()?.metadata?.name),
+);
+const expected = [
+  'magnet-migrate',
+  'magnet-db-bootstrap',
+  'magnet-migrate-env',
+  'magnet-db-bootstrap-env',
+  'magnet-platform-api-env',
+  'magnet-uninstall-cleanup',
+];
+const missing = expected.filter((n) => !names.has(n));
+if (missing.length > 0) {
+  console.log('::error::missing expected object names: ' + missing.join(', '));
+  process.exit(1);
+}
+" "$out/default-release-names.yaml"
+echo "::endgroup::"
+
+echo "Rendered and validated $((${#overlays[@]} + 4)) renders into ${out}"

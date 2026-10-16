@@ -1,0 +1,533 @@
+# Single source of truth for every deployable Magnet service: image, ports,
+# health endpoint, non-secret env and Vault secret references.
+# Edit this file, then run `pnpm deploy:gen` (CI runs `pnpm deploy:check`).
+# Generated from here: deploy/compose/services.generated.yml and
+# deploy/helm/magnet/values.yaml. Validated by deploy/services.schema.json.
+#
+# Fields:
+#   kind         deployment | worker | static (Helm workload shape).
+#   env          non-secret variables and their defaults (PORT and GRPC_PORT are
+#                derived from `ports`). Production-required keys that have no
+#                default are listed with '' (Helm fills them per environment);
+#                Compose omits empty values so "all or none" checks do not trip.
+#   secretEnv    variable -> Vault KV v2 reference (path under the secrets mount,
+#                key inside the secret). Never put values here.
+#   mtls         { prefix, mountPath }: PEM files <prefix>_TLS_CERT/KEY/BUNDLE are
+#                mounted under mountPath (the env entries name the file paths).
+#   secretFiles  Vault secrets mounted as files: { env?, mountPath, path, keys }.
+#   compose.env  Compose-only overrides. DATABASE_URL is built from the password
+#                variables docker-compose.yml's postgres service already requires.
+#   compose.dependsOn  infra services started first under Compose.
+#   dependsOnMigrations  Helm waits for the migrator Job before starting.
+
+services:
+  - name: platform-api
+    language: node
+    kind: deployment
+    package: '@magnet/platform-api'
+    image:
+      repository: ghcr.io/scd-24/magnet-platform-api
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: platform-api
+    ports:
+      http: 4000
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      OIDC_ISSUER: http://keycloak:8080/realms/magnet
+      OIDC_AUDIENCE: magnet-api
+      REGISTRY_URL: http://agent-registry:4101
+      WEB_ORIGIN: http://localhost:5173
+      # Production-required together (GUARD_URL set => TLS trio required); empty here.
+      GUARD_URL: ''
+      GUARD_TLS_CERT: ''
+      GUARD_TLS_KEY: ''
+      GUARD_TLS_CA: ''
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/platform-api/db
+        key: database_url
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # OPEN QUESTION: tokens carry the browser-issued `iss` (localhost:8080) but containers
+        # reach Keycloak at keycloak:8080; decide which URL the services should validate against.
+        OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
+        OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+        WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
+      dependsOn: [postgres, keycloak]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: event-ingestion
+    language: node
+    kind: deployment
+    package: '@magnet/event-ingestion'
+    image:
+      repository: ghcr.io/scd-24/magnet-event-ingestion
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: event-ingestion
+    ports:
+      http: 4010
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      OIDC_ISSUER: http://keycloak:8080/realms/magnet
+      OIDC_AUDIENCE: magnet-api
+      REGISTRY_URL: http://agent-registry:4101
+      WEB_ORIGIN: http://localhost:5173
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/event-ingestion/db
+        key: database_url
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # OPEN QUESTION: see platform-api (browser-issued iss vs container-reachable URL).
+        OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
+        OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+        WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
+      dependsOn: [postgres, keycloak]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: channel-gateway
+    language: node
+    kind: deployment
+    package: '@magnet/channel-gateway'
+    image:
+      repository: ghcr.io/scd-24/magnet-channel-gateway
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: channel-gateway
+    ports:
+      http: 4020
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      INGESTION_URL: http://event-ingestion:4010
+      REGISTRY_URL: http://agent-registry:4101
+      WEB_APP_URL: http://localhost:5173
+    secretEnv:
+      SLACK_SIGNING_SECRET:
+        path: magnet/channel-gateway/slack
+        key: signing_secret
+      SLACK_BOT_TOKEN:
+        path: magnet/channel-gateway/slack
+        key: bot_token
+    compose:
+      env:
+        SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
+        SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: agent-runtime
+    language: node
+    kind: deployment
+    package: '@magnet/agent-runtime'
+    image:
+      repository: ghcr.io/scd-24/magnet-agent-runtime
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: agent-runtime
+    ports:
+      http: 4030
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      REGISTRY_URL: http://agent-registry:4101
+      MEMORY_ENGINE_URL: http://memory-engine:4103
+      # Production-required keys, empty here (empty = unset; dropped from compose).
+      # config.ts requires TOOL_REGISTRY_URL in production, together with RUNTIME_TLS_CERT/KEY/CA.
+      TOOL_REGISTRY_URL: ''
+      RUNTIME_TLS_CERT: ''
+      RUNTIME_TLS_KEY: ''
+      RUNTIME_TLS_CA: ''
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/agent-runtime/db
+        key: database_url
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      dependsOn: [postgres, temporal]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: agent-worker
+    language: node
+    kind: deployment
+    package: '@magnet/agent-worker'
+    image:
+      repository: ghcr.io/scd-24/magnet-agent-worker
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: agent-worker
+    ports:
+      http: 4040
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      MODEL_GATEWAY_URL: http://model-gateway:4102
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/agent-worker/db
+        key: database_url
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      dependsOn: [postgres, temporal]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: task-scheduler
+    language: node
+    kind: deployment
+    package: '@magnet/task-scheduler'
+    image:
+      repository: ghcr.io/scd-24/magnet-task-scheduler
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: task-scheduler
+    ports:
+      http: 4050
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      REGISTRY_URL: http://agent-registry:4101
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/task-scheduler/db
+        key: database_url
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      dependsOn: [postgres, temporal]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: agent-registry
+    language: node
+    kind: deployment
+    package: '@magnet/agent-registry'
+    image:
+      repository: ghcr.io/scd-24/magnet-agent-registry
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: agent-registry
+    ports:
+      http: 4060
+      grpc: 4101
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/agent-registry/db
+        key: database_url
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      dependsOn: [postgres]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  # KNOWN OPEN ITEM: no DATABASE_URL (infra/postgres/init/01-databases.sh defines no role for
+  # this service), so its gRPC server (4111) never starts. Left as-is; a new role is out of scope.
+  - name: tool-mcp-registry
+    language: node
+    kind: deployment
+    package: '@magnet/tool-mcp-registry'
+    image:
+      repository: ghcr.io/scd-24/magnet-tool-mcp-registry
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: tool-mcp-registry
+    ports:
+      http: 4070
+      grpc: 4111
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      CONNECTOR_RUNNER_GRPC_URL: http://connector-runner:4121
+    compose: {}
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: memory-engine
+    language: node
+    kind: deployment
+    package: '@magnet/memory-engine'
+    image:
+      repository: ghcr.io/scd-24/magnet-memory-engine
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: memory-engine
+    ports:
+      http: 4080
+      grpc: 4103
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/memory-engine/db
+        key: database_url
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      dependsOn: [postgres]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: model-gateway
+    language: node
+    kind: deployment
+    package: '@magnet/model-gateway'
+    image:
+      repository: ghcr.io/scd-24/magnet-model-gateway
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: model-gateway
+    ports:
+      http: 4090
+      grpc: 4102
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      VAULT_ADDR: http://vault:8200
+      ANTHROPIC_SECRET_PATH: secret/llm/anthropic
+      OPENAI_SECRET_PATH: secret/llm/openai
+      OPENROUTER_SECRET_PATH: secret/llm/openrouter
+      OPENROUTER_BASE_URL: https://openrouter.ai/api/v1
+      MODEL_FRONTIER: anthropic:claude-sonnet-4-5
+      MODEL_CHEAP: anthropic:claude-haiku-4-5
+      ANTHROPIC_CACHE_TTL: 5m
+    secretEnv:
+      VAULT_TOKEN:
+        path: magnet/model-gateway/vault
+        key: token
+    compose:
+      env:
+        VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        ANTHROPIC_SECRET_PATH: '${ANTHROPIC_SECRET_PATH:-secret/llm/anthropic}'
+        OPENAI_SECRET_PATH: '${OPENAI_SECRET_PATH:-secret/llm/openai}'
+        OPENROUTER_SECRET_PATH: '${OPENROUTER_SECRET_PATH:-secret/llm/openrouter}'
+      dependsOn: [vault]
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: connector-runner
+    language: node
+    kind: deployment
+    package: '@magnet/connector-runner'
+    image:
+      repository: ghcr.io/scd-24/magnet-connector-runner
+    build:
+      dockerfile: deploy/docker/node-service.Dockerfile
+      args:
+        SERVICE: connector-runner
+    ports:
+      http: 4100
+      grpc: 4121
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      EGRESS_PROXY_URL: http://egress-proxy:4212
+    compose: {}
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: true
+      compose: true
+
+  # No dedicated database role exists in infra/postgres/init/01-databases.sh, so under
+  # Compose policy-guard uses the `magnet` role (MAGNET_DB_PASSWORD).
+  - name: policy-guard
+    language: rust
+    kind: deployment
+    package: policy-guard
+    image:
+      repository: ghcr.io/scd-24/magnet-policy-guard
+    build:
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        BIN: policy-guard
+    ports:
+      http: 4200
+      grpc: 4201
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      USER_DIRECTORY_URL: http://agent-registry:4101
+      PRINCIPALS_URL: http://agent-registry:4101
+      TOOL_RISK_URL: http://tool-mcp-registry:4111
+      EXECUTOR_URL: http://connector-runner:4121
+      INTENT_JUDGE_URL: http://model-gateway:4102
+      # https is required: tonic only uses TLS for https URLs and egress-proxy 4211 is TLS-only.
+      # The egress-proxy cert must cover the host name `egress-proxy`.
+      EGRESS_KEYS_URL: https://egress-proxy:4211
+      GUARD_SIGNING_KEY_DIR: /var/run/magnet/guard-keys
+      GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
+      GUARD_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
+      OIDC_ISSUER: http://keycloak:8080/realms/magnet
+      OIDC_AUDIENCE: magnet-api
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/policy-guard/db
+        key: database_url
+    mtls:
+      prefix: GUARD
+      mountPath: /var/run/magnet/tls
+    secretFiles:
+      - env: GUARD_SIGNING_KEY_DIR
+        mountPath: /var/run/magnet/guard-keys
+        path: magnet/policy-guard/signing-keys
+        keys: [current.pem, current.json]
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # OPEN QUESTION: see platform-api (browser-issued iss vs container-reachable URL).
+        OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
+        OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+      dependsOn: [postgres, temporal, keycloak]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: egress-proxy
+    language: rust
+    kind: deployment
+    package: egress-proxy
+    image:
+      repository: ghcr.io/scd-24/magnet-egress-proxy
+    build:
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        BIN: egress-proxy
+    ports:
+      http: 4210
+      grpc: 4211
+      proxy: 4212
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      EGRESS_TLS_CERT: /var/run/magnet/tls/tls.crt
+      EGRESS_TLS_KEY: /var/run/magnet/tls/tls.key
+      EGRESS_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
+    mtls:
+      prefix: EGRESS
+      mountPath: /var/run/magnet/tls
+    compose: {}
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: true
+      compose: true
+
+  - name: oauth-broker
+    language: rust
+    kind: deployment
+    package: oauth-broker
+    image:
+      repository: ghcr.io/scd-24/magnet-oauth-broker
+    build:
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        BIN: oauth-broker
+    ports:
+      http: 4220
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+    compose: {}
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: true
+      compose: true
+
+  # Runs inside agent VMs, not as a cluster or Compose workload.
+  - name: vm-daemon
+    language: rust
+    kind: deployment
+    package: vm-daemon
+    image:
+      repository: ghcr.io/scd-24/magnet-vm-daemon
+    build:
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        BIN: vm-daemon
+    ports:
+      http: 4230
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+    compose: {}
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: false
+      compose: false
+
+  - name: web-app
+    language: static
+    kind: static
+    package: '@magnet/web-app'
+    image:
+      repository: ghcr.io/scd-24/magnet-web-app
+    build:
+      dockerfile: deploy/docker/web-app.Dockerfile
+      args:
+        VITE_OIDC_ISSUER: '${VITE_OIDC_ISSUER:-}'
+        VITE_OIDC_CLIENT_ID: '${VITE_OIDC_CLIENT_ID:-}'
+        VITE_PLATFORM_API_URL: '${VITE_PLATFORM_API_URL:-}'
+        VITE_PLATFORM_WS_URL: '${VITE_PLATFORM_WS_URL:-}'
+        VITE_EVENT_INGESTION_URL: '${VITE_EVENT_INGESTION_URL:-}'
+    ports:
+      http: 5173
+    healthPath: /healthz.json
+    compose: {}
+    dependsOnMigrations: false
+    deploy:
+      kubernetes: true
+      compose: true

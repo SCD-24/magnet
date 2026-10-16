@@ -6,6 +6,7 @@
   "scripts": {
     "lint": "eslint .",
     "test": "vitest run",
+    "tofu:check": "node tofu/scripts/check-contract.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

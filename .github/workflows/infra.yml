@@ -1,0 +1,490 @@
+name: Infra
+
+# Enforces the infrastructure-as-code contract on every PR: OpenTofu static checks, a staging plan
+# comment, Helm lint/render/schema checks, and a kind smoke install of the chart.
+# Cloud access uses GitHub OIDC only (role ARNs and state bucket come from repository variables,
+# never secrets) and is skipped for fork PRs and for repositories without the variables.
+# Variables used: AWS_PLAN_ROLE_ARN, TOFU_STATE_BUCKET_STAGING, AWS_REGION (optional).
+
+on:
+  pull_request:
+    paths:
+      - infra/**
+      - deploy/**
+      - docker-compose.yml
+      - scripts/gen-deploy.mjs
+      - scripts/check-rendered-secrets.mjs
+      - .github/workflows/infra.yml
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: infra-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tofu-static:
+    name: OpenTofu static checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.6
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.55.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Format
+        run: tofu fmt -check -recursive infra/tofu
+
+      - name: Validate
+        run: |
+          for d in infra/tofu/modules/* infra/tofu/providers/* infra/tofu/envs/* infra/tofu/smoke infra/tofu/bootstrap; do
+            [ -d "$d" ] || continue
+            echo "::group::validate $d"
+            tofu -chdir="$d" init -backend=false -input=false
+            tofu -chdir="$d" validate
+            echo "::endgroup::"
+          done
+
+      - name: TFLint
+        working-directory: infra/tofu
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/infra/tofu/.tflint.hcl"
+          tflint --recursive --config "$GITHUB_WORKSPACE/infra/tofu/.tflint.hcl"
+
+      - name: Module contract
+        run: node infra/tofu/scripts/check-contract.mjs
+
+  tofu-plan-staging:
+    name: OpenTofu plan (staging)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+      CAN_PLAN: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.AWS_PLAN_ROLE_ARN != '' && vars.TOFU_STATE_BUCKET_STAGING != '' && vars.VAULT_ADDR_STAGING != '' && vars.VAULT_JWT_ROLE_STAGING_PLAN != '' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.6
+
+      # Credential-free: the smoke root needs a live cluster and Vault to plan, so it is validated only.
+      - name: Validate smoke root
+        id: smoke
+        continue-on-error: true
+        run: |
+          tofu -chdir=infra/tofu/smoke init -backend=false -input=false
+          tofu -chdir=infra/tofu/smoke validate
+
+      - name: Configure AWS credentials (OIDC)
+        if: env.CAN_PLAN == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # providers/aws declares provider "vault" (token from VAULT_TOKEN); exportToken sets it for tofu.
+      - name: Authenticate to Vault (JWT/OIDC)
+        if: env.CAN_PLAN == 'true'
+        uses: hashicorp/vault-action@v3
+        with:
+          url: ${{ vars.VAULT_ADDR_STAGING }}
+          method: jwt
+          role: ${{ vars.VAULT_JWT_ROLE_STAGING_PLAN }}
+          jwtGithubAudience: vault
+          exportToken: true
+
+      # State and plan encryption use aws_kms (infra/tofu/envs/staging/encryption.tf), so the OIDC
+      # session is enough; no encryption passphrase or stored credential is involved.
+      - name: Plan staging
+        id: plan
+        if: env.CAN_PLAN == 'true'
+        working-directory: infra/tofu/envs/staging
+        env:
+          STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET_STAGING }}
+        run: |
+          cat >backend.hcl <<EOF
+          bucket = "${STATE_BUCKET}"
+          key    = "magnet/staging/terraform.tfstate"
+          region = "${AWS_REGION}"
+          EOF
+          : >"$RUNNER_TEMP/plan.txt"
+          set +e
+          tofu init -input=false -no-color -backend-config=backend.hcl >>"$RUNNER_TEMP/plan.txt" 2>&1
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            tofu plan -lock=false -no-color -input=false >>"$RUNNER_TEMP/plan.txt" 2>&1
+            rc=$?
+          fi
+          set -e
+          echo "rc=${rc}" >>"$GITHUB_OUTPUT"
+
+      - name: Build comment
+        if: always()
+        env:
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          PLAN_RC: ${{ steps.plan.outputs.rc }}
+        run: |
+          {
+            echo '<!-- tofu-plan -->'
+            echo '## OpenTofu plan'
+            echo
+            echo "- \`infra/tofu/smoke\`: validate ${SMOKE_OUTCOME} (validate-only: planning needs a live cluster and Vault)"
+            if [ "$CAN_PLAN" = true ]; then
+              if [ "$PLAN_RC" = 0 ]; then
+                echo '- `infra/tofu/envs/staging`: plan succeeded'
+              else
+                echo '- `infra/tofu/envs/staging`: plan FAILED'
+              fi
+              echo
+              echo '```text'
+              head -c 55000 "$RUNNER_TEMP/plan.txt" || true
+              echo
+              echo '```'
+            elif [ "$SAME_REPO" != true ]; then
+              echo '- `infra/tofu/envs/staging`: plan skipped (fork PR: no cloud credentials are issued to forks)'
+            else
+              echo '- `infra/tofu/envs/staging`: plan skipped (repository variables AWS_PLAN_ROLE_ARN and TOFU_STATE_BUCKET_STAGING are not set)'
+            fi
+          } >"$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >>"$GITHUB_STEP_SUMMARY"
+
+      # Fork PRs get a read-only token, so they only get the job summary written above.
+      - name: Post plan comment
+        if: always() && env.SAME_REPO == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs');
+            const marker = '<!-- tofu-plan -->';
+            let body = fs.readFileSync(`${process.env.RUNNER_TEMP}/comment.md`, 'utf8');
+            if (body.length > 60000) body = body.slice(0, 60000) + '\n```\n_(truncated)_';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+      - name: Fail on errors
+        if: always() && (steps.smoke.outcome == 'failure' || (steps.plan.outputs.rc != '' && steps.plan.outputs.rc != '0'))
+        run: |
+          echo '::error::OpenTofu validate or plan failed - see the plan comment / job summary'
+          exit 1
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_VERSION: v0.6.7
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.0
+
+      # Pinned release; the archive is verified against the checksums published with that release.
+      - name: Install kubeconform
+        run: |
+          base="https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}"
+          curl -fsSLO "${base}/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "${base}/CHECKSUMS"
+          grep ' kubeconform-linux-amd64.tar.gz$' CHECKSUMS | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install kubeconform /usr/local/bin/kubeconform
+          rm -f kubeconform kubeconform-linux-amd64.tar.gz CHECKSUMS
+
+      - name: Build chart dependencies
+        run: deploy/ci/helm-deps.sh
+
+      - name: Lint chart
+        run: helm lint deploy/helm/magnet
+
+      - name: Render, validate and scan overlays
+        run: deploy/ci/render-chart.sh "$RUNNER_TEMP/rendered"
+
+  smoke-kind:
+    name: Kind smoke install
+    needs: helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CLUSTER: magnet-smoke
+      # Dev-mode Vault root token: the Vault chart's documented dev default, never a real credential.
+      VAULT_TOKEN: root
+      TF_IN_AUTOMATION: '1'
+      # Minimum free space on / (GiB) required before each image build.
+      MIN_FREE_GB: '6'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Building ~16 images (incl. Rust release builds) exhausts the default runner disk.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker image prune -af >/dev/null
+          df -h /
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.0
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.6
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # `docker buildx build` (unlike docker/build-push-action) needs the runtime cache credentials exported.
+      - name: Expose GitHub cache runtime
+        uses: crazy-max/ghaction-github-runtime@v3
+
+      - name: Build and load images
+        run: |
+          images=$(node deploy/ci/list-images.mjs)
+          while IFS= read -r img; do
+            name=$(jq -r .name <<<"$img")
+            repo=$(jq -r .repository <<<"$img")
+            dockerfile=$(jq -r .dockerfile <<<"$img")
+            mapfile -t args < <(jq -r '.buildArgs | split("\n")[] | select(. != "") | "--build-arg=" + .' <<<"$img")
+            free_kb=$(df --output=avail -k / | tail -1 | tr -dc '0-9')
+            if [ "$free_kb" -lt $((MIN_FREE_GB * 1024 * 1024)) ]; then
+              echo "::error::only $((free_kb / 1024 / 1024))GiB free on / before building ${name} (need ${MIN_FREE_GB}GiB)"
+              docker system df || true
+              df -h || true
+              exit 1
+            fi
+            echo "::group::build ${name}"
+            docker buildx build --load -f "$dockerfile" -t "${repo}:ci" "${args[@]}" \
+              --cache-from "type=gha,scope=magnet-${name}" \
+              --cache-to "type=gha,mode=max,scope=magnet-${name},ignore-error=true" .
+            kind load docker-image "${repo}:ci" --name "$CLUSTER"
+            docker image rm "${repo}:ci" >/dev/null
+            # Drop local buildkit snapshots; the layers are already exported to the gha cache.
+            docker buildx prune -af >/dev/null
+            df -h /
+            echo "::endgroup::"
+          done < <(jq -c '.[]' <<<"$images")
+
+      # Two-phase apply (infra/tofu/smoke/main.tf): Vault first, then everything once Vault is reachable.
+      # Local state lives in RUNNER_TEMP; the smoke root declares no backend.
+      - name: Apply smoke add-ons (CNPG, Vault, External Secrets)
+        working-directory: infra/tofu/smoke
+        run: |
+          tofu init -input=false
+          state="$RUNNER_TEMP/smoke.tfstate"
+          tofu apply -auto-approve -input=false -state="$state" -target=module.smoke.helm_release.vault
+          kubectl -n vault wait --for=condition=Ready pod/vault-0 --timeout=5m
+          kubectl port-forward -n vault svc/vault 8200:8200 >/dev/null 2>&1 &
+          pf=$!
+          trap 'kill "$pf" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8200/v1/sys/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          tofu apply -auto-approve -input=false -state="$state"
+
+      - name: Seed Vault
+        run: deploy/ci/seed-vault.sh
+
+      - name: Install chart
+        run: |
+          kubectl create namespace magnet
+          deploy/ci/helm-deps.sh
+          if ! helm install magnet deploy/helm/magnet -n magnet \
+            -f deploy/helm/magnet/ci/kind-values.yaml --wait --timeout 15m; then
+            echo "::group::pods, jobs, externalsecrets"
+            kubectl get pods,jobs,externalsecrets -n magnet -o wide || true
+            echo "::endgroup::"
+            echo "::group::describe pods not Ready"
+            for pod in $(kubectl get pods -n magnet -o json | jq -r '.items[] | select(.status.phase != "Succeeded") | select(([.status.conditions[]? | select(.type == "Ready" and .status == "True")] | length) == 0) | .metadata.name'); do
+              kubectl describe pod "$pod" -n magnet || true
+            done
+            echo "::endgroup::"
+            echo "::group::hook job logs"
+            kubectl logs -n magnet -l 'job-name in (magnet-db-bootstrap,magnet-migrate)' --all-containers --tail=200 --prefix || true
+            echo "::endgroup::"
+            helm status magnet -n magnet || true
+            echo "::error::helm install failed or timed out after 15m; see the groups above"
+            exit 1
+          fi
+
+      # Helm runs the pre-install hooks synchronously and fails `helm install` if a hook Job fails,
+      # so a deployed release already implies success. The migrate Job itself is deleted on success
+      # (hook-succeeded), so we additionally assert the release is deployed, the hook is part of the
+      # release, and the Job emitted its Completed event.
+      - name: Assert migrations ran
+        run: |
+          helm status magnet -n magnet -o json | jq -e '.info.status == "deployed"' >/dev/null
+          helm get hooks magnet -n magnet | grep -q 'name: magnet-migrate$'
+          helm get hooks magnet -n magnet | grep -q 'name: magnet-db-bootstrap$'
+          for job in magnet-db-bootstrap magnet-migrate; do
+            kubectl get events -n magnet -o json | jq -e --arg job "$job" \
+              '[.items[] | select(.involvedObject.kind == "Job" and .involvedObject.name == $job and .reason == "Completed")] | length > 0' >/dev/null
+            if kubectl get job "$job" -n magnet >/dev/null 2>&1; then
+              kubectl get job "$job" -n magnet -o json | jq -e '.status.succeeded == 1' >/dev/null
+            fi
+          done
+
+      # Hook ExternalSecrets (and their Owner Secrets) hold admin/migrator DSNs and delete themselves
+      # once all pre-install hooks succeed (hook-succeeded).
+      - name: Assert hook secrets were cleaned up
+        run: |
+          # Owner-Secret garbage collection is asynchronous: allow up to 60s.
+          for _ in $(seq 1 30); do
+            left=$(kubectl get externalsecret,secret magnet-migrate-env magnet-db-bootstrap-env -n magnet --ignore-not-found -o name)
+            [ -n "$left" ] || break
+            sleep 2
+          done
+          if [ -n "$left" ]; then
+            echo "::error::hook ExternalSecrets/Secrets left after install:"
+            echo "$left"
+            exit 1
+          fi
+
+      - name: Wait for pods
+        run: kubectl wait --for=condition=Ready pod -l app.kubernetes.io/instance=magnet -n magnet --timeout=5m
+
+      - name: Health checks
+        run: deploy/ci/check-health.sh
+
+      # Pods and Owner Secrets are garbage-collected asynchronously after `helm uninstall --wait`.
+      # The post-delete hook (magnet-uninstall-cleanup) deletes the release's ExternalSecrets and
+      # Secrets; we wait for pods to terminate, assert the hook ran, poll for leftovers (deleting
+      # and warning if any remain), then require the full namespaced-kinds query to be empty.
+      - name: Uninstall leaves nothing behind
+        run: |
+          helm uninstall magnet -n magnet --wait
+          selector=app.kubernetes.io/instance=magnet
+          kubectl wait --for=delete pods -l "$selector" -n magnet --timeout=120s || true
+          pods=$(kubectl get pods -n magnet -l "$selector" -o name)
+          if [ -n "$pods" ]; then
+            echo "::error::pods still present after uninstall:"
+            echo "$pods"
+            exit 1
+          fi
+          if ! kubectl get events -n magnet -o json | jq -e \
+            '[.items[] | select(.involvedObject.kind == "Job" and .involvedObject.name == "magnet-uninstall-cleanup" and .reason == "Completed")] | length > 0' >/dev/null; then
+            echo "::error::post-delete cleanup hook (magnet-uninstall-cleanup) did not complete"
+            exit 1
+          fi
+          for _ in $(seq 1 60); do
+            left=$(kubectl get externalsecrets.external-secrets.io,secrets -n magnet -l "$selector" -o name)
+            [ -z "$left" ] && break
+            sleep 2
+          done
+          if [ -n "$left" ]; then
+            echo "::warning::ExternalSecrets/Secrets left after post-delete hook; deleting:"
+            echo "$left"
+            kubectl delete externalsecrets.external-secrets.io,secrets -n magnet -l "$selector" --ignore-not-found --wait
+            kubectl delete externalsecret,secret magnet-migrate-env magnet-db-bootstrap-env -n magnet --ignore-not-found
+          fi
+          kinds=$(kubectl api-resources --verbs=list --namespaced -o name | grep -v '^events' | paste -sd, -)
+          left=$(kubectl get "$kinds" -n magnet -l "$selector" -o name)
+          if [ -n "$left" ]; then
+            echo "::error::resources left after uninstall:"
+            echo "$left"
+            exit 1
+          fi
+
+      - name: Destroy smoke add-ons
+        working-directory: infra/tofu/smoke
+        run: |
+          kubectl port-forward -n vault svc/vault 8200:8200 >/dev/null 2>&1 &
+          pf=$!
+          trap 'kill "$pf" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8200/v1/sys/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          tofu destroy -auto-approve -input=false -state="$RUNNER_TEMP/smoke.tfstate"
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          df -h || true
+          docker system df || true
+          kubectl get events -A --sort-by=.lastTimestamp || true
+          kubectl get pods -A -o wide || true
+          kubectl describe pods -n magnet || true
+          kubectl get externalsecrets,clustersecretstores -A || true
+          helm status magnet -n magnet || true
+          for pod in $(kubectl get pods -n magnet -o name); do
+            echo "::group::logs ${pod}"
+            kubectl logs -n magnet "$pod" --all-containers --tail=200 --prefix || true
+            echo "::endgroup::"
+          done

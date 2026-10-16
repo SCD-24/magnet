@@ -9,6 +9,13 @@
 #   4. docker compose --profile spire up -d spire-agent
 #   The agent's key persists in the spire-agent-data volume, so the one-time
 #   token is only consumed once; after `down -v`, generate a new token.
+#
+# Application services (generated from deploy/services.yaml) are included from
+# deploy/compose/services.generated.yml and only start with the `apps` profile:
+#   docker compose --profile apps up -d --build
+
+include:
+  - deploy/compose/services.generated.yml
 
 services:
   postgres:
