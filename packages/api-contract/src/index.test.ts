@@ -1,0 +1,35 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { ModelSelectionFixtureName } from '@magnet/api-contract/fixtures';
+import * as main from './index.js';
+
+// Type-only self-reference: typecheck fails if the './fixtures' export map entry breaks.
+const sampleFixture: ModelSelectionFixtureName = 'set-model.409.json';
+
+describe('main entry is browser-safe', () => {
+  it('does not export the node-only fixture loader', () => {
+    const keys = Object.keys(main);
+    for (const name of [
+      'loadModelSelectionFixture',
+      'listModelSelectionFixtureFiles',
+      'MODEL_SELECTION_FIXTURES',
+    ]) {
+      expect(keys).not.toContain(name);
+    }
+  });
+
+  it('exports only zod schemas at runtime', () => {
+    for (const [name, value] of Object.entries(main)) {
+      expect(value instanceof z.ZodType, `${name} is not a zod schema`).toBe(true);
+    }
+    expect(sampleFixture).toBe('set-model.409.json');
+  });
+
+  it('does not import node builtins', () => {
+    for (const file of ['./index.ts', './model-selection.ts']) {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(source).not.toMatch(/from '(node:|fs'|path'|url')/);
+    }
+  });
+});

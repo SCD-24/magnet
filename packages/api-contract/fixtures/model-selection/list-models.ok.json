@@ -1,0 +1,16 @@
+{
+  "models": [
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4",
+      "display_name": "Claude Sonnet 4",
+      "default_for": ["coordinator", "triage"]
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "display_name": "GPT-4o",
+      "default_for": []
+    }
+  ]
+}

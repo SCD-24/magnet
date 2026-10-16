@@ -1,0 +1,5 @@
+{
+  "code": "aborted",
+  "message": "stale model selection",
+  "agent": { "model_provider": "openai", "model_id": "gpt-4o", "version": 4 }
+}

@@ -1,0 +1,5 @@
+/**
+ * Main entry of `@magnet/api-contract`. It is browser-safe (schemas only); the node-only
+ * fixture loader lives at `@magnet/api-contract/fixtures`.
+ */
+export * from './model-selection.js';
