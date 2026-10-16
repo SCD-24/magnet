@@ -1,22 +1,14 @@
-import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
 import {
-  AgentAdmin,
-  Agents,
-  ChannelLinks,
-  ModelGateway,
-  PolicyGuard,
-  UserDirectory,
-} from '@magnet/guard-proto';
-import {
   createBearerVerifier,
-  createGrpcClient,
   createLogger,
   loadConfig,
   startHttpServer,
 } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
+import { buildClients } from './clients.js';
+import type { ClientDeps } from './clients.js';
 import { REQUIRED_IN_PRODUCTION, configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createRoutes } from './routes.js';
@@ -36,56 +28,13 @@ function assertProduction(config: Config): void {
   }
 }
 
-type TlsFiles = { cert: string; key: string; ca: string };
-type FullDeps = {
+type FullDeps = ClientDeps & {
   db: string;
   issuer: string;
   audience: string;
-  registry: string;
   origin: string;
-  guardUrl?: string;
-  /** Workload mTLS material shared by the guard and registry mTLS clients. */
-  tls?: TlsFiles;
-  /** Registry mTLS URL; reuses the guard workload certificate. */
-  registryMtls?: string;
-  /** ModelGateway gRPC URL; mTLS is used only for an https:// URL. */
-  modelGatewayUrl?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
-
-function readTls(files: TlsFiles): { cert: Buffer; key: Buffer; ca: Buffer } {
-  return {
-    cert: readFileSync(files.cert),
-    key: readFileSync(files.key),
-    ca: readFileSync(files.ca),
-  };
-}
-
-function buildClients(deps: FullDeps) {
-  const { tls } = deps;
-  const userDirectory = createGrpcClient(UserDirectory, { baseUrl: deps.registry });
-  const agents = createGrpcClient(Agents, { baseUrl: deps.registry });
-  const guard =
-    deps.guardUrl && tls
-      ? createGrpcClient(PolicyGuard, { baseUrl: deps.guardUrl, tls: readTls(tls) })
-      : undefined;
-  const channels =
-    deps.registryMtls && tls
-      ? createGrpcClient(ChannelLinks, { baseUrl: deps.registryMtls, tls: readTls(tls) })
-      : undefined;
-  const agentAdmin =
-    deps.registryMtls && tls
-      ? createGrpcClient(AgentAdmin, { baseUrl: deps.registryMtls, tls: readTls(tls) })
-      : undefined;
-  const gw = deps.modelGatewayUrl;
-  const models = gw
-    ? createGrpcClient(ModelGateway, {
-        baseUrl: gw,
-        ...(tls && gw.startsWith('https://') ? { tls: readTls(tls) } : {}),
-      })
-    : undefined;
-  return { userDirectory, agents, guard, channels, agentAdmin, models };
-}
 
 function buildFull(logger: Logger, deps: FullDeps) {
   const pool = createPool(deps.db);

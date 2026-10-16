@@ -154,6 +154,72 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   return req.method === 'GET' && known;
 }
 
+/**
+ * Handle the PUT agent-model and approval-decision routes.
+ * @param deps - route dependencies.
+ * @param c - authenticated caller.
+ * @param req - request.
+ * @param path - request path.
+ * @param res - response.
+ * @returns the handler promise, or null when neither route matches.
+ */
+function dispatchMutation(
+  deps: RoutesDeps,
+  c: Caller,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> | null {
+  const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
+  if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
+  const decision = DECISION_PATH.exec(path);
+  if (decision !== null) return decideApproval(deps, decision[1] ?? '', req, res);
+  return null;
+}
+
+/**
+ * Answer GET /v1/me.
+ * @param c - authenticated caller.
+ * @param res - response.
+ */
+function sendMe(c: Caller, res: ServerResponse): void {
+  const { userId, username, defaultAgentId } = c;
+  sendJson(res, HTTP_OK, { userId, username, defaultAgentId: defaultAgentId || null });
+}
+
+/**
+ * Handle the read routes; unmatched paths fall through to thread events.
+ * @param deps - route dependencies.
+ * @param c - authenticated caller.
+ * @param path - request path.
+ * @param q - query parameters.
+ * @param res - response.
+ */
+function dispatchRead(
+  deps: RoutesDeps,
+  c: Caller,
+  path: string,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> | void {
+  if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
+  if (path === '/v1/me') return sendMe(c, res);
+  if (path === '/v1/agents') return listAgents(deps, c, q, res);
+  if (path === MODELS_PATH) return listModels(deps, res);
+  const agent = AGENT_PATH.exec(path);
+  if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
+  const m = EVENTS_PATH.exec(path);
+  return threadEvents(deps, c, m?.[1] ?? '', q, res);
+}
+
+/**
+ * Dispatch an authenticated request to its handler.
+ * @param deps - route dependencies.
+ * @param c - authenticated caller.
+ * @param req - request.
+ * @param path - request path.
+ * @param res - response.
+ */
 async function dispatch(
   deps: RoutesDeps,
   c: Caller,
@@ -163,21 +229,9 @@ async function dispatch(
 ): Promise<void> {
   const q = new URL(req.url ?? '/', BASE).searchParams;
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
-  const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
-  if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
-  const decision = DECISION_PATH.exec(path);
-  if (decision !== null) return decideApproval(deps, decision[1] ?? '', req, res);
-  if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
-  if (path === '/v1/me') {
-    const { userId, username, defaultAgentId } = c;
-    return sendJson(res, HTTP_OK, { userId, username, defaultAgentId: defaultAgentId || null });
-  }
-  if (path === '/v1/agents') return listAgents(deps, c, q, res);
-  if (path === MODELS_PATH) return listModels(deps, res);
-  const agent = AGENT_PATH.exec(path);
-  if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
-  const m = EVENTS_PATH.exec(path);
-  return threadEvents(deps, c, m?.[1] ?? '', q, res);
+  const mutation = dispatchMutation(deps, c, req, path, res);
+  if (mutation !== null) return mutation;
+  return dispatchRead(deps, c, path, q, res);
 }
 
 /** Methods advertised on CORS preflight (channel routes use PUT and DELETE). */

@@ -66,6 +66,39 @@ describe('routes', () => {
     expect(await res.json()).toEqual({ userId: USER_A, username: 'u-a', defaultAgentId: USER_A });
   });
 
+  it('GET /v1/me returns null defaultAgentId when empty', async () => {
+    const srv = await startHttpServer({
+      service: 'platform-api',
+      port: 0,
+      host: '127.0.0.1',
+      logger: createLogger('test', 'silent'),
+      handler: createRoutes({
+        verifier: stubVerifier,
+        userDirectory: stubDirectory({ a: USER_A }, ''),
+        agents: stubAgents(listAgents),
+        pool,
+        webOrigin: ORIGIN,
+      }),
+    });
+    try {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/v1/me`, {
+        headers: { authorization: 'Bearer good-a' },
+      });
+      expect(await res.json()).toEqual({ userId: USER_A, username: 'u-a', defaultAgentId: null });
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('answers 404 for GET agent model and PUT agent without /model', async () => {
+    expect((await get(`/v1/agents/${ulid()}/model`)).status).toBe(404);
+    const put = await fetch(`${base}/v1/agents/${ulid()}`, {
+      method: 'PUT',
+      headers: { authorization: 'Bearer good-a' },
+    });
+    expect(put.status).toBe(404);
+  });
+
   it('rejects missing or bad bearer with 401', async () => {
     const none = await fetch(`${base}/v1/me`);
     const bad = await fetch(`${base}/v1/agents`, {

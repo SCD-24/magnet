@@ -1,0 +1,102 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildClients } from './clients.js';
+
+vi.mock('@magnet/service-kit', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  createGrpcClient: vi.fn((service: { typeName: string }, opts: unknown) => ({ service, opts })),
+}));
+
+const { createGrpcClient } = await import('@magnet/service-kit');
+const spy = vi.mocked(createGrpcClient);
+
+let tls: { cert: string; key: string; ca: string };
+let dir: string;
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'clients-test-'));
+  tls = { cert: join(dir, 'c.pem'), key: join(dir, 'k.pem'), ca: join(dir, 'ca.pem') };
+  writeFileSync(tls.cert, 'CERT');
+  writeFileSync(tls.key, 'KEY');
+  writeFileSync(tls.ca, 'CA');
+});
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+beforeEach(() => spy.mockClear());
+
+/**
+ * Find the options passed for a service short name.
+ * @param name - service name suffix.
+ */
+function optsFor(name: string): { baseUrl: string; tls?: Record<string, Buffer> } | undefined {
+  const call = spy.mock.calls.find((c) => c[0].name === name);
+  return call?.[1] as { baseUrl: string; tls?: Record<string, Buffer> } | undefined;
+}
+
+describe('buildClients', () => {
+  it('builds only registry clients with just a registry', () => {
+    const c = buildClients({ registry: 'http://r' });
+    expect(c.userDirectory).toBeDefined();
+    expect(c.agents).toBeDefined();
+    expect([c.guard, c.channels, c.agentAdmin, c.models]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('builds guard only with guardUrl and tls', () => {
+    const c = buildClients({ registry: 'http://r', guardUrl: 'https://g', tls });
+    expect(c.guard).toBeDefined();
+    const t = optsFor('PolicyGuard')?.tls;
+    expect(t?.cert?.toString()).toBe('CERT');
+    expect(t?.key?.toString()).toBe('KEY');
+    expect(t?.ca?.toString()).toBe('CA');
+    expect(buildClients({ registry: 'http://r', guardUrl: 'https://g' }).guard).toBeUndefined();
+  });
+
+  it('builds channels and agentAdmin against registryMtls', () => {
+    const c = buildClients({ registry: 'http://r', registryMtls: 'https://m', tls });
+    expect(c.channels).toBeDefined();
+    expect(c.agentAdmin).toBeDefined();
+    for (const name of ['ChannelLinks', 'AgentAdmin']) {
+      expect(optsFor(name)?.baseUrl).toBe('https://m');
+      expect(optsFor(name)?.tls?.ca?.toString()).toBe('CA');
+    }
+  });
+
+  it('passes tls to models only for https', () => {
+    buildClients({ registry: 'http://r', modelGatewayUrl: 'https://mg', tls });
+    expect(optsFor('ModelGateway')?.tls?.cert?.toString()).toBe('CERT');
+    spy.mockClear();
+    buildClients({ registry: 'http://r', modelGatewayUrl: 'http://mg', tls });
+    expect(optsFor('ModelGateway')).toEqual({ baseUrl: 'http://mg' });
+    spy.mockClear();
+    buildClients({ registry: 'http://r', modelGatewayUrl: 'https://mg' });
+    expect(optsFor('ModelGateway')).toEqual({ baseUrl: 'https://mg' });
+  });
+
+  it('leaves models undefined without modelGatewayUrl', () => {
+    expect(buildClients({ registry: 'http://r', tls }).models).toBeUndefined();
+  });
+
+  it('still passes tls to guard, channels and agentAdmin for an http URL', () => {
+    buildClients({ registry: 'http://r', guardUrl: 'http://g', registryMtls: 'http://m', tls });
+    for (const name of ['PolicyGuard', 'ChannelLinks', 'AgentAdmin']) {
+      expect(optsFor(name)?.tls?.cert?.toString()).toBe('CERT');
+    }
+  });
+
+  it('reads tls files lazily, only when an mTLS client is built', () => {
+    const missing = { cert: join(dir, 'no-c'), key: join(dir, 'no-k'), ca: join(dir, 'no-ca') };
+    expect(() => buildClients({ registry: 'http://r', tls: missing })).not.toThrow();
+    expect(() =>
+      buildClients({ registry: 'http://r', modelGatewayUrl: 'http://mg', tls: missing }),
+    ).not.toThrow();
+  });
+});

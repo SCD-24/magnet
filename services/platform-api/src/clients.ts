@@ -1,0 +1,98 @@
+import { readFileSync } from 'node:fs';
+import type { Client } from '@connectrpc/connect';
+import {
+  AgentAdmin,
+  Agents,
+  ChannelLinks,
+  ModelGateway,
+  PolicyGuard,
+  UserDirectory,
+} from '@magnet/guard-proto';
+import { createGrpcClient } from '@magnet/service-kit';
+
+/** Paths of the workload mTLS material. */
+export type TlsFiles = { cert: string; key: string; ca: string };
+
+/** Settings needed to build the outbound gRPC clients. */
+export type ClientDeps = {
+  registry: string;
+  guardUrl?: string;
+  /** Workload mTLS material shared by the guard and registry mTLS clients. */
+  tls?: TlsFiles;
+  /** Registry mTLS URL; reuses the guard workload certificate. */
+  registryMtls?: string;
+  /** ModelGateway gRPC URL; mTLS is used only for an https:// URL. */
+  modelGatewayUrl?: string;
+};
+
+type Service = Parameters<typeof createGrpcClient>[0];
+
+/** The outbound gRPC clients; optional ones are undefined when unconfigured. */
+export type Clients = {
+  userDirectory: Client<typeof UserDirectory>;
+  agents: Client<typeof Agents>;
+  guard: Client<typeof PolicyGuard> | undefined;
+  channels: Client<typeof ChannelLinks> | undefined;
+  agentAdmin: Client<typeof AgentAdmin> | undefined;
+  models: Client<typeof ModelGateway> | undefined;
+};
+
+/**
+ * Read the TLS files from disk.
+ * @param files - certificate, key and CA paths.
+ */
+function readTls(files: TlsFiles): { cert: Buffer; key: Buffer; ca: Buffer } {
+  return {
+    cert: readFileSync(files.cert),
+    key: readFileSync(files.key),
+    ca: readFileSync(files.ca),
+  };
+}
+
+/**
+ * Build the plaintext registry clients.
+ * @param deps - client settings.
+ */
+function registryClients(deps: ClientDeps) {
+  return {
+    userDirectory: createGrpcClient(UserDirectory, { baseUrl: deps.registry }),
+    agents: createGrpcClient(Agents, { baseUrl: deps.registry }),
+  };
+}
+
+/**
+ * Build an mTLS client, or undefined when the URL or TLS material is absent.
+ * @param service - service descriptor.
+ * @param url - server URL.
+ * @param tls - TLS file paths.
+ */
+function mtlsClient<S extends Service>(service: S, url?: string, tls?: TlsFiles) {
+  return url && tls ? createGrpcClient(service, { baseUrl: url, tls: readTls(tls) }) : undefined;
+}
+
+/**
+ * Build the ModelGateway client; mTLS only for an https:// URL.
+ * @param url - gateway URL.
+ * @param tls - TLS file paths.
+ */
+function modelsClient(url?: string, tls?: TlsFiles) {
+  if (!url) return undefined;
+  return createGrpcClient(ModelGateway, {
+    baseUrl: url,
+    ...(tls && url.startsWith('https://') ? { tls: readTls(tls) } : {}),
+  });
+}
+
+/**
+ * Build all outbound gRPC clients.
+ * @param deps - client settings.
+ */
+export function buildClients(deps: ClientDeps): Clients {
+  return {
+    ...registryClients(deps),
+    guard: mtlsClient(PolicyGuard, deps.guardUrl, deps.tls),
+    channels: mtlsClient(ChannelLinks, deps.registryMtls, deps.tls),
+    agentAdmin: mtlsClient(AgentAdmin, deps.registryMtls, deps.tls),
+    models: modelsClient(deps.modelGatewayUrl, deps.tls),
+  };
+}
