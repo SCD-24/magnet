@@ -26,7 +26,7 @@ export interface NotifyDeps {
 
 const reply = (status: number, error?: string): { status: number; body: unknown } => ({
   status,
-  body: error === undefined ? { ok: true } : { error },
+  body: error === undefined ? { ok: true } : { code: error, message: error.replaceAll('_', ' ') },
 });
 
 function providerStatus(err: unknown): number {

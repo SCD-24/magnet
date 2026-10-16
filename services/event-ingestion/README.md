@@ -10,13 +10,13 @@ Request (JSON, max 64 KiB): `{ "threadId": "<ULID>", "text": "<1..8000 chars>", 
 
 Response `202`: `{ "eventId": "<ULID>" }`. One `message.received` event (source `web-app`, trust `user`) is appended with payload `{ threadId, text, targetAgentId?, mentions }`; `mentions` are the distinct `@name` tokens of the text (max 10).
 
-| Status | Body                                                               |
-| ------ | ------------------------------------------------------------------ |
-| 400    | `{ error: 'invalid_body', fields }` or `{ error: 'invalid_json' }` |
-| 401    | `{ error: 'unauthorized' }`                                        |
-| 403    | `{ error: 'user_not_provisioned' }`                                |
-| 404    | `{ error: 'not_found' }` (any other route)                         |
-| 413    | `{ error: 'payload_too_large' }`                                   |
+| Status | Body                                                                               |
+| ------ | ---------------------------------------------------------------------------------- |
+| 400    | `{ code: 'invalid_body', message, fields }` or `{ code: 'invalid_json', message }` |
+| 401    | `{ code: 'unauthorized', message }`                                                |
+| 403    | `{ code: 'user_not_provisioned', message }`                                        |
+| 404    | `{ code: 'not_found', message }` (any other route)                                 |
+| 413    | `{ code: 'payload_too_large', message }`                                           |
 
 CORS: only `WEB_ORIGIN` is allowed; `OPTIONS` preflight answers `204`.
 
@@ -24,7 +24,7 @@ Logs carry eventId/userId/threadId only, never message text or tokens.
 
 ## POST /v1/channel-messages
 
-Served on a separate mTLS listener (`CHANNEL_PORT`, default 4011); only started when `CHANNEL_TLS_CERT`, `CHANNEL_TLS_KEY` and `CHANNEL_TLS_CA` are all set. The only permitted caller is the `channel-gateway` (SPIFFE ID from the client certificate URI SAN); others get `403 { error: 'caller_not_allowed' }`.
+Served on a separate mTLS listener (`CHANNEL_PORT`, default 4011); only started when `CHANNEL_TLS_CERT`, `CHANNEL_TLS_KEY` and `CHANNEL_TLS_CA` are all set. The only permitted caller is the `channel-gateway` (SPIFFE ID from the client certificate URI SAN); others get `403 { code: 'caller_not_allowed', message }`.
 
 Request (JSON, max 64 KiB): `{ "userId": "<ULID>", "threadId": "<ULID>", "text": "<1..8000 chars>", "channel": { "kind": "slack|teams|email|sms", "conversationRef", "externalUserId" } }`.
 

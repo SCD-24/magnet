@@ -89,13 +89,20 @@ function internalPost(who: string): Promise<number> {
 
 describe('public webhook server', () => {
   it('404s unknown and disabled channels', async () => {
-    expect((await post('/channels/nope/webhook')).status).toBe(HTTP_NOT_FOUND);
+    const res = await post('/channels/nope/webhook');
+    expect(res.status).toBe(HTTP_NOT_FOUND);
+    expect(await res.json()).toEqual({ code: 'not_found', message: 'not found' });
     expect((await post('/channels/teams/webhook')).status).toBe(HTTP_NOT_FOUND);
   });
 
   it('401s when verification fails', async () => {
     verify.mockReturnValueOnce(false);
-    expect((await post('/channels/slack/webhook')).status).toBe(HTTP_UNAUTHORIZED);
+    const res = await post('/channels/slack/webhook');
+    expect(res.status).toBe(HTTP_UNAUTHORIZED);
+    expect(await res.json()).toEqual({
+      code: 'unauthorized',
+      message: 'authentication required',
+    });
   });
 
   it('413s oversize bodies', async () => {

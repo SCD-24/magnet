@@ -1,5 +1,11 @@
 import type { RequestListener } from 'node:http';
-import { BodyTooLargeError, readJsonBody, requireHttpCaller, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  requireHttpCaller,
+  sendError,
+  sendJson,
+} from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { WebhookRejected } from './adapters/types.js';
 import type {
@@ -42,7 +48,6 @@ export interface InternalContext {
 }
 
 const WEBHOOK_PATH = /^\/channels\/([^/]+)\/webhook$/;
-const NOT_FOUND = { error: 'not_found' };
 const NOTIFY_PATH = '/internal/notify';
 
 function matchAdapter(adapters: AdapterMap, path: string): ChannelAdapter | undefined {
@@ -84,20 +89,22 @@ function dispatch(
 export function createWebhookHandler(ctx: WebhookContext): RequestListener {
   return async (req, res) => {
     const adapter = req.method === 'POST' ? matchAdapter(ctx.adapters, pathOf(req)) : undefined;
-    if (adapter === undefined) return sendJson(res, HTTP_NOT_FOUND, NOT_FOUND);
+    if (adapter === undefined) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
     const raw = await readRawBody(req, MAX_BODY_BYTES);
     const status = await verifyStatus(adapter, req, raw);
     if (status !== HTTP_OK) {
-      return sendJson(res, status, {
-        error: status === HTTP_UNAUTHORIZED ? 'unauthorized' : 'rejected',
-      });
+      return status === HTTP_UNAUTHORIZED
+        ? sendError(res, status, 'unauthorized', 'authentication required')
+        : sendError(res, status, 'rejected', 'request rejected');
     }
     const parsed = await Promise.resolve()
       .then(() => adapter.parse(req, raw))
       .catch((err: unknown) => (err instanceof WebhookRejected ? err : undefined));
     if (parsed instanceof WebhookRejected)
-      return sendJson(res, parsed.status, { error: 'rejected' });
-    if (parsed === undefined) return sendJson(res, HTTP_BAD_REQUEST, { error: 'bad_request' });
+      return sendError(res, parsed.status, 'rejected', 'request rejected');
+    if (parsed === undefined) {
+      return sendError(res, HTTP_BAD_REQUEST, 'bad_request', 'bad request');
+    }
     sendJson(res, HTTP_OK, parsed?.type === 'challenge' ? parsed.body : { ok: true });
     if (parsed !== null && parsed.type !== 'challenge') dispatch(ctx, adapter, parsed);
   };
@@ -119,7 +126,7 @@ async function readNotifyBody(req: Parameters<RequestListener>[0]): Promise<unkn
 export function createInternalHandler(ctx: InternalContext): RequestListener {
   return async (req, res) => {
     if (req.method !== 'POST' || pathOf(req) !== NOTIFY_PATH) {
-      return sendJson(res, HTTP_NOT_FOUND, NOT_FOUND);
+      return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
     }
     if (!requireHttpCaller(req, res, ctx.allowedCallers)) return;
     const result = await ctx.notify(await readNotifyBody(req));
@@ -129,4 +136,7 @@ export function createInternalHandler(ctx: InternalContext): RequestListener {
 
 /** Notify handler used when the gateway is not fully configured. */
 export const unavailableNotify: NotifyHandler = () =>
-  Promise.resolve({ status: HTTP_UNAVAILABLE, body: { error: 'not_configured' } });
+  Promise.resolve({
+    status: HTTP_UNAVAILABLE,
+    body: { code: 'not_configured', message: 'gateway not configured' },
+  });

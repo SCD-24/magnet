@@ -1,6 +1,6 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { channelMessageRequestSchema } from '@magnet/runtime-contracts';
-import { httpPeerSpiffeId, sendJson, spiffeId } from '@magnet/service-kit';
+import { httpPeerSpiffeId, sendError, sendJson, spiffeId } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { extractMentions, insertMessageEvent, parseBody } from './messages.js';
@@ -22,16 +22,16 @@ export interface ChannelMessagesDeps {
 function admit(req: IncomingMessage, res: ServerResponse, allowed: readonly string[]): boolean {
   const path = (req.url ?? '').split('?')[0];
   if (path !== ROUTE) {
-    sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
+    sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
     return false;
   }
   if (req.method !== 'POST') {
-    sendJson(res, HTTP_METHOD_NOT_ALLOWED, { error: 'method_not_allowed' });
+    sendError(res, HTTP_METHOD_NOT_ALLOWED, 'method_not_allowed', 'method not allowed');
     return false;
   }
   const peer = httpPeerSpiffeId(req);
   if (peer === undefined || !allowed.includes(peer)) {
-    sendJson(res, HTTP_FORBIDDEN, { error: 'caller_not_allowed' });
+    sendError(res, HTTP_FORBIDDEN, 'caller_not_allowed', 'caller not allowed');
     return false;
   }
   return true;

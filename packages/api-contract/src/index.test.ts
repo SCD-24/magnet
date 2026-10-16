@@ -27,7 +27,7 @@ describe('main entry is browser-safe', () => {
   });
 
   it('does not import node builtins', () => {
-    for (const file of ['./index.ts', './model-selection.ts']) {
+    for (const file of ['./index.ts', './model-selection.ts', './errors.ts']) {
       const source = readFileSync(new URL(file, import.meta.url), 'utf8');
       expect(source).not.toMatch(/from '(node:|fs'|path'|url')/);
     }

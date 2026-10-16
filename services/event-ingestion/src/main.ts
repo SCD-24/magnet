@@ -9,7 +9,7 @@ import {
   createGrpcClient,
   createLogger,
   loadConfig,
-  sendJson,
+  sendError,
   startHttpServer,
 } from '@magnet/service-kit';
 import { configSchema } from './config.js';
@@ -27,7 +27,7 @@ export interface Running {
 }
 
 const notFound: RequestListener = (_req, res) => {
-  sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
+  sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
 };
 
 type RequiredKeys =

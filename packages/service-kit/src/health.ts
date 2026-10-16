@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Logger } from './logger.js';
+import { sendError, sendJson } from './http.js';
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
@@ -45,8 +46,10 @@ export function startHealthServer(options: HealthServerOptions): Promise<HealthS
 function handler(service: string): RequestListener {
   return (req, res) => {
     const path = (req.url ?? '').split('?')[0];
-    const ok = req.method === 'GET' && path === HEALTH_PATH;
-    res.writeHead(ok ? HTTP_OK : HTTP_NOT_FOUND, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(ok ? { status: 'ok', service } : { error: 'not_found' }));
+    if (req.method === 'GET' && path === HEALTH_PATH) {
+      sendJson(res, HTTP_OK, { status: 'ok', service });
+      return;
+    }
+    sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
   };
 }

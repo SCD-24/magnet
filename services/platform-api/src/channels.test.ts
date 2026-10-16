@@ -72,7 +72,7 @@ describe('channel links', () => {
   it('rejects confirm without step-up', async () => {
     const res = await call('POST', '/v1/channel-links/confirm', { code: 'ABCD2345' });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: 'step_up_required' });
+    expect(await res.json()).toEqual({ code: 'step_up_required', message: expect.any(String) });
     expect(fns.confirmLinkCode).not.toHaveBeenCalled();
   });
 
@@ -94,12 +94,18 @@ describe('channel links', () => {
     fns.confirmLinkCode.mockImplementationOnce(() => reject(Code.AlreadyExists, 'already_linked'));
     const body = { code: 'ABCD2345' };
     const a = await call('POST', '/v1/channel-links/confirm', body, 'up');
-    expect([a.status, await a.json()]).toEqual([409, { error: 'already_linked' }]);
+    expect([a.status, await a.json()]).toEqual([
+      409,
+      { code: 'already_linked', message: expect.any(String) },
+    ]);
     fns.confirmLinkCode.mockImplementationOnce(() =>
       reject(Code.FailedPrecondition, 'code_expired'),
     );
     const b = await call('POST', '/v1/channel-links/confirm', body, 'up');
-    expect([b.status, await b.json()]).toEqual([409, { error: 'code_expired' }]);
+    expect([b.status, await b.json()]).toEqual([
+      409,
+      { code: 'code_expired', message: expect.any(String) },
+    ]);
     fns.previewLinkCode.mockImplementationOnce(() => reject(Code.NotFound));
     expect((await call('POST', '/v1/channel-links/preview', body)).status).toBe(404);
   });

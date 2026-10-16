@@ -177,7 +177,10 @@ describe('PUT /v1/agents/:id/model validation', () => {
   it('rejects an oversized body', async () => {
     const res = await putJson({ ...good, model_id: 'x'.repeat(5000) });
     expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ error: 'payload_too_large' });
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
   });
 });
 
@@ -279,6 +282,6 @@ describe('PUT /v1/agents/:id/model access', () => {
     const res = await fetch(`${base}/v1/agents/${AGENT}/model`, {
       headers: { authorization: 'Bearer good-a' },
     });
-    expect(await result(res)).toEqual([404, { error: 'not_found' }]);
+    expect(await result(res)).toEqual([404, { code: 'not_found', message: expect.any(String) }]);
   });
 });

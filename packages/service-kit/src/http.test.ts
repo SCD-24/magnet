@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLogger } from './logger.js';
-import { applyCors, BodyTooLargeError, readJsonBody, sendJson, startHttpServer } from './http.js';
+import {
+  applyCors,
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  startHttpServer,
+} from './http.js';
 import type { HttpServer } from './http.js';
 
 let handle: HttpServer | undefined;
@@ -28,8 +35,9 @@ async function boot(): Promise<string> {
       try {
         sendJson(res, HTTP_OK, { echo: await readJsonBody(req, LIMIT) });
       } catch (err) {
-        const status = err instanceof BodyTooLargeError ? err.status : 400;
-        sendJson(res, status, { error: 'failed' });
+        // Let the shared layer map oversized bodies, so its 413 body is asserted.
+        if (err instanceof BodyTooLargeError) throw err;
+        sendError(res, 400, 'failed', 'request failed');
       }
     },
   });
@@ -54,6 +62,29 @@ describe('startHttpServer', () => {
       body: JSON.stringify({ a: 'x'.repeat(64) }),
     });
     expect(res.status).toBe(HTTP_TOO_LARGE);
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
+  });
+
+  it('sendError keeps extra fields but never lets them override code/message', async () => {
+    handle = await startHttpServer({
+      service: 'demo',
+      port: 0,
+      host: '127.0.0.1',
+      logger,
+      handler: (_req, res) => {
+        sendError(res, 409, 'version_conflict', 'stale', { code: 'Oops', agent: { id: 'a' } });
+      },
+    });
+    const res = await fetch(`http://127.0.0.1:${handle.port}/x`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      code: 'version_conflict',
+      message: 'stale',
+      agent: { id: 'a' },
+    });
   });
 
   it('maps a rejected handler to 500', async () => {
@@ -68,6 +99,7 @@ describe('startHttpServer', () => {
     });
     const res = await fetch(`http://127.0.0.1:${handle.port}/x`);
     expect(res.status).toBe(HTTP_INTERNAL_ERROR);
+    expect(await res.json()).toEqual({ code: 'internal_error', message: 'internal server error' });
   });
 
   it('answers CORS preflight for the configured origin', async () => {

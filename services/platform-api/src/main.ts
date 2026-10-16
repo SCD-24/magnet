@@ -4,6 +4,7 @@ import {
   createBearerVerifier,
   createLogger,
   loadConfig,
+  sendError,
   startHttpServer,
 } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -106,8 +107,7 @@ export function start(config: Config): Promise<HttpServer> {
   if (!db || !issuer || !audience || !registry || !origin) {
     logger.warn('platform-api configuration incomplete; serving /healthz only');
     const handler: Parameters<typeof startHttpServer>[0]['handler'] = (_req, res) => {
-      res.writeHead(HTTP_NOT_FOUND, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: 'not_found' }));
+      sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
     };
     return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   }

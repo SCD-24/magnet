@@ -25,7 +25,9 @@ function handler(allowed: boolean) {
 
 describe('notify', () => {
   it('400s invalid bodies', async () => {
-    expect((await handler(true)({})).status).toBe(400);
+    const res = await handler(true)({});
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ code: 'invalid_request', message: 'invalid request' });
   });
   it('403s destinations the user does not own', async () => {
     expect((await handler(false)(body)).status).toBe(403);

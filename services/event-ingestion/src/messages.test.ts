@@ -79,14 +79,20 @@ describe('POST /v1/messages (no db)', () => {
   it('400 on bad threadId', async () => {
     const res = await post(server, { threadId: 'x', text: 'hi' });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toBe('invalid_body');
+    expect(((await res.json()) as { code: string }).code).toBe('invalid_body');
   });
   it('400 on empty text and invalid json', async () => {
     expect((await post(server, { threadId, text: '  ' })).status).toBe(400);
     expect((await post(server, '{nope')).status).toBe(400);
   });
   it('401 without valid token', async () => {
-    expect((await post(server, { threadId, text: 'hi' }, 'Bearer bad')).status).toBe(401);
+    const expected = { code: 'unauthorized', message: 'authentication required' };
+    const bad = await post(server, { threadId, text: 'hi' }, 'Bearer bad');
+    expect(bad.status).toBe(401);
+    expect(await bad.json()).toEqual(expected);
+    const res = await post(server, { threadId, text: 'hi' }, 'good');
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual(expected);
   });
   it('401 without Bearer prefix and verifier not called', async () => {
     verifyCalls = 0;
@@ -102,7 +108,9 @@ describe('POST /v1/messages (no db)', () => {
   });
   it('404 on other routes', async () => {
     const { port } = server.address() as AddressInfo;
-    expect((await fetch(`http://127.0.0.1:${port}/other`)).status).toBe(404);
+    const res = await fetch(`http://127.0.0.1:${port}/other`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'not_found', message: 'not found' });
   });
   it('204 CORS preflight', async () => {
     const { port } = server.address() as AddressInfo;

@@ -65,7 +65,7 @@ export async function start(config: Config, deps: GatewayDeps = {}): Promise<Gat
   const handler: typeof webhooks = (req, res) => {
     if (req.url?.startsWith('/channels/')) return webhooks(req, res);
     res.writeHead(HTTP_NOT_FOUND, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: 'not_found' }));
+    res.end(JSON.stringify({ code: 'not_found', message: 'not found' }));
   };
   const pub = await startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   const internal = await startInternal(config, { ...deps, notify }, tls).catch(

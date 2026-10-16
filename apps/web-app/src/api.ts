@@ -211,11 +211,11 @@ export interface ApiConfig {
   getToken: () => string | null;
 }
 
-function codeFor(status: number, error: unknown): ApiCode {
+function codeFor(status: number, serverCode: unknown): ApiCode {
   const stepUp = status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN;
-  if (stepUp && error === 'step_up_required') return 'step_up_required';
+  if (stepUp && serverCode === 'step_up_required') return 'step_up_required';
   if (status === HTTP_UNAUTHORIZED) return 'unauthorized';
-  if (status === HTTP_FORBIDDEN && error === 'user_not_provisioned') return 'not_provisioned';
+  if (status === HTTP_FORBIDDEN && serverCode === 'user_not_provisioned') return 'not_provisioned';
   if (status === HTTP_CONFLICT) return 'conflict';
   if (status === HTTP_NOT_FOUND) return 'not_found';
   if (status === HTTP_BAD_REQUEST) return 'validation';
@@ -224,9 +224,12 @@ function codeFor(status: number, error: unknown): ApiCode {
 }
 
 async function toError(res: Response): Promise<ApiError> {
-  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-  const reason = typeof body?.error === 'string' ? body.error : '';
-  return new ApiError(res.status, codeFor(res.status, body?.error), reason);
+  const body = (await res.json().catch(() => null)) as {
+    code?: unknown;
+    message?: unknown;
+  } | null;
+  const reason = typeof body?.code === 'string' ? body.code : '';
+  return new ApiError(res.status, codeFor(res.status, body?.code), reason);
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';

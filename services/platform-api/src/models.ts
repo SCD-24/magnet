@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ModelGateway } from '@magnet/guard-proto';
-import { sendJson } from '@magnet/service-kit';
+import { sendError, sendJson } from '@magnet/service-kit';
 
 /** Path of the model catalogue endpoint. */
 export const MODELS_PATH = '/v1/models';
@@ -33,12 +33,9 @@ function taskClassNames(values: readonly TaskClass[]): string[] {
 
 function fail(res: ServerResponse, err: unknown): void {
   if (err instanceof ConnectError && err.code === Code.Unavailable) {
-    return sendJson(res, HTTP_UNAVAILABLE, {
-      code: 'unavailable',
-      message: 'model gateway unavailable',
-    });
+    return sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway unavailable');
   }
-  sendJson(res, HTTP_BAD_GATEWAY, { code: 'bad_gateway', message: 'model gateway error' });
+  sendError(res, HTTP_BAD_GATEWAY, 'bad_gateway', 'model gateway error');
 }
 
 /**
@@ -48,10 +45,7 @@ function fail(res: ServerResponse, err: unknown): void {
  */
 export async function listModels(deps: ModelsDeps, res: ServerResponse): Promise<void> {
   if (deps.models === undefined) {
-    return sendJson(res, HTTP_UNAVAILABLE, {
-      code: 'unavailable',
-      message: 'model gateway not configured',
-    });
+    return sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway not configured');
   }
   try {
     const r = await deps.models.listModels({});

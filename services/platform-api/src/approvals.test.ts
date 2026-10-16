@@ -120,7 +120,7 @@ describe('POST /v1/approvals/:id/decision', () => {
     decideApproval.mockImplementation(() => fail(code, msg));
     const res = await post('ap1', ok);
     expect(res.status).toBe(status);
-    expect(await res.json()).toEqual({ error });
+    expect(await res.json()).toEqual({ code: error, message: expect.any(String) });
   });
 
   it('validates the body and its size', async () => {

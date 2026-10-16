@@ -1,7 +1,13 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { AuthError, applyCors, createBearerVerifier, sendJson } from '@magnet/service-kit';
+import {
+  AuthError,
+  applyCors,
+  createBearerVerifier,
+  sendError,
+  sendJson,
+} from '@magnet/service-kit';
 import type {
   AgentAdmin,
   Agents,
@@ -11,7 +17,7 @@ import type {
   UserDirectory,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
-import { AGENT_MODEL_PATH, putAgentModel, sendError, toAgentJson } from './agent-model.js';
+import { AGENT_MODEL_PATH, putAgentModel, toAgentJson } from './agent-model.js';
 import { APPROVALS_PATH, DECISION_PATH, decideApproval, listApprovals } from './approvals.js';
 import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
@@ -59,8 +65,6 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const AGENT_PATH = /^\/v1\/agents\/([^/]+)$/;
 const EVENTS_PATH = /^\/v1\/threads\/([^/]+)\/events$/;
 const BASE = 'http://localhost';
-/** Agent routes answer auth failures with {code, message}. */
-const AGENTS_AUTH_PATH = /^\/v1\/agents(\/[^/]+(\/model)?)?$/;
 
 function parseLimit(raw: string | null, max: number): number | undefined {
   if (raw === null) return DEFAULT_LIMIT;
@@ -80,7 +84,7 @@ async function authenticate(deps: RoutesDeps, req: IncomingMessage): Promise<Cal
 }
 
 function badRequest(res: ServerResponse, error: string): void {
-  sendJson(res, HTTP_BAD_REQUEST, { error });
+  sendError(res, HTTP_BAD_REQUEST, error, error.replace(/_/g, ' '));
 }
 
 async function listAgents(
@@ -245,15 +249,13 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
   return async (req, res) => {
     if (applyCors(req, res, deps.webOrigin, CORS_METHODS)) return;
     const url = new URL(req.url ?? '/', BASE);
-    if (!isRoute(req, url.pathname)) return sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
+    if (!isRoute(req, url.pathname))
+      return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
     let caller: Caller;
     try {
       caller = await authenticate(deps, req);
     } catch (err) {
       if (!(err instanceof AuthError)) throw err;
-      if (!AGENTS_AUTH_PATH.test(url.pathname)) {
-        return sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
-      }
       return sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
     }
     await dispatch(deps, caller, req, url.pathname, res);

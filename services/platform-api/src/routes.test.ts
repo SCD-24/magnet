@@ -105,7 +105,10 @@ describe('routes', () => {
       headers: { authorization: 'Bearer evil' },
     }).then((r) => r.status);
     expect(none.status).toBe(401);
-    expect(await none.json()).toEqual({ error: 'unauthorized' });
+    expect(await none.json()).toEqual({
+      code: 'unauthorized',
+      message: 'authentication required',
+    });
     expect(bad).toBe(401);
   });
 
@@ -192,7 +195,15 @@ describe('routes', () => {
       expect([res.status, await res.json()]).toEqual(expected);
     }
     const prefs = await fetch(`${base}/v1/agents/${ulid()}/notification-prefs`);
-    expect([prefs.status, await prefs.json()]).toEqual([401, { error: 'unauthorized' }]);
+    expect([prefs.status, await prefs.json()]).toEqual(expected);
+  });
+
+  it('answers unknown paths with 404 not_found', async () => {
+    const res = await get('/v1/nope');
+    expect([res.status, await res.json()]).toEqual([
+      404,
+      { code: 'not_found', message: 'not found' },
+    ]);
   });
 
   it('validates thread events params', async () => {

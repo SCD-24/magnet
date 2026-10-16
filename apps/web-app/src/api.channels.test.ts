@@ -43,7 +43,7 @@ describe('channels api', () => {
   });
 
   it('maps a 401 step_up_required on confirm to step_up_required', async () => {
-    reply(401, { error: 'step_up_required' });
+    reply(401, { code: 'step_up_required', message: 'm' });
     const error = await api.confirmChannelLink('ABCD2345').catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 401, code: 'step_up_required' });
   });
@@ -73,8 +73,8 @@ describe('channels api', () => {
   });
 
   it('maps 404 and 400 on prefs', async () => {
-    reply(404, { error: 'not_found' });
-    reply(400, { error: 'invalid_prefs' });
+    reply(404, { code: 'not_found', message: 'm' });
+    reply(400, { code: 'invalid_prefs', message: 'm' });
     const missing = await api.getNotificationPrefs('X').catch((e: unknown) => e);
     const prefs = { quietStartMin: null, quietEndMin: null, timezone: 'UTC', batchWindowSecs: 1 };
     const bad = await api.putNotificationPrefs('X', prefs).catch((e: unknown) => e);

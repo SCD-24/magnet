@@ -73,7 +73,10 @@ describe('requireHttpCaller over mTLS', () => {
   it('answers 403 for another SPIFFE id', async () => {
     const res = await get(port, 'other');
     expect(res.status).toBe(HTTP_FORBIDDEN);
-    expect(JSON.parse(res.body)).toEqual({ error: 'caller_not_allowed' });
+    expect(JSON.parse(res.body)).toEqual({
+      code: 'caller_not_allowed',
+      message: 'caller not allowed',
+    });
   });
 
   it('fails the handshake without a client certificate', async () => {

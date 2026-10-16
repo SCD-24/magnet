@@ -22,13 +22,13 @@ The last five are optional in dev/test (when any is unset only `/healthz` is ser
 
 ## HTTP routes
 
-Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401`: `{"code":"unauthorized","message":...}` on `GET /v1/agents`, `GET /v1/agents/:id` and `PUT /v1/agents/:id/model`; other routes keep `{"error":"unauthorized"}`); the caller is resolved with `UserDirectory.EnsureUser`. Unknown paths return 404.
+Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401 {code:'unauthorized', message}`); every error body is `{code, message}` (contract amendment 2); the caller is resolved with `UserDirectory.EnsureUser`. Unknown paths return 404.
 
 - `GET /v1/me` → `{userId, username, defaultAgentId|null}`
 - `GET /v1/agents?pageToken&limit` → `{agents:[Agent], nextPageToken}` (limit default 50, max 100; bad limit → 400 `{code:'invalid_limit', message}`). `Agent` = `{id, handle, status, modelClass, version:number|null, model_provider:string|null, model_id:string|null}`.
 - `GET /v1/agents/:id` → `Agent`. Errors, all `{code, message}`: 400 `invalid_id`, 404 `not_found`, 502 `registry_unavailable`.
 - `PUT /v1/agents/:id/model` body `{model_provider, model_id, expected_version}` (strict: unknown or camelCase keys → 400 `invalid_body`) → 200 `Agent` (a no-op re-save is also 200). Both `model_provider` (`anthropic|openai|openrouter`) and `model_id` (max 256) empty unpins the model. There is no acknowledge flag. The registry's eval gate needs a passed eval for the new definition version, which cannot exist yet, so today every actual model change returns 422 `eval_required` (or `eval_failed`) and nothing is saved; only a no-op re-save returns 200.
-  - Errors, all `{code, message}`: 400 `invalid_body`/`invalid_id`/`model_incomplete`/`unknown_provider`/`invalid_argument`, 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 409 `version_conflict` (stale `expected_version` only; body also carries the current `agent`), 422 `eval_required`/`eval_failed`/`no_active_definition`/`precondition_failed`, 502 `registry_unavailable`, 502 `agent_read_failed` (the save was applied but re-reading the agent failed; re-read with `GET /v1/agents/:id`), 503 `agent_admin_unavailable`. An oversize body (over 4 KiB) is rejected by the shared HTTP layer with 413 `{"error":"payload_too_large"}`.
+  - Errors, all `{code, message}`: 400 `invalid_body`/`invalid_id`/`model_incomplete`/`unknown_provider`/`invalid_argument`, 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 409 `version_conflict` (stale `expected_version` only; body also carries the current `agent`), 422 `eval_required`/`eval_failed`/`no_active_definition`/`precondition_failed`, 502 `registry_unavailable`, 502 `agent_read_failed` (the save was applied but re-reading the agent failed; re-read with `GET /v1/agents/:id`), 503 `agent_admin_unavailable`. An oversize body (over 4 KiB) is rejected by the shared HTTP layer with 413 `{code:'payload_too_large', message}`.
 - `GET /v1/models` → `{models:[{provider,model,display_name,default_for:("COORDINATOR"|"TRIAGE")[]}]}` (snake_case, enum order, per issue #5 amendment 2) from model-gateway `ListModels`. 503 `{code,message}` when the gateway is unconfigured or reports Unavailable, 502 `{code:'bad_gateway',message}` for any other error, 401 without a bearer token.
 - `GET /v1/threads/:threadId/events?after&limit` → `{events, nextAfter}`; `threadId` and `after` must be ULIDs (else 400); limit default 50, max 200; `nextAfter` is the last id when the page is full, else null. Rows are RLS-scoped to the caller.
 - `GET /v1/approvals?status&threadId&after&limit` → `{approvals:[{id,taskId,agentId,threadId,action:{toolRef,destination,arguments},riskClass,actionHash,status,expiresAt,decidedAt}], nextAfter}`; status defaults to `pending`; RLS-scoped to the caller.
@@ -36,9 +36,9 @@ Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401`: `{"cod
 - Channel links (registry `ChannelLinks`; 503 `channels_unavailable` when not configured). Codes are 8 Crockford base32 chars (case, spaces and dashes ignored); ids are ULIDs.
   - `GET /v1/channel-identities?pageToken&pageSize` → `{identities:[{id,kind,display,address,isDefaultNotify,createdAt}], nextPageToken}` (pageSize default 50, max 100)
   - `POST /v1/channel-links/preview` `{code}` → `{kind,display,address}`
-  - `POST /v1/channel-links/confirm` `{code}` → `{identity}`; needs a token with `acr` `stepup`, else `401 {"error":"step_up_required"}`
+  - `POST /v1/channel-links/confirm` `{code}` → `{identity}`; needs a token with `acr` `stepup`, else `401 {code:'step_up_required', message}`
   - `DELETE /v1/channel-identities/:id`, `POST /v1/channel-identities/:id/default` → `{ok:true}`
-  - `GET|PUT /v1/agents/:id/notification-prefs` body/response `{quietStartMin|null, quietEndMin|null, timezone (IANA), batchWindowSecs (60..86400)}`; quiet bounds are integers 0..1439, both or neither; invalid → `400 {error:'invalid_prefs', fields}`
+  - `GET|PUT /v1/agents/:id/notification-prefs` body/response `{quietStartMin|null, quietEndMin|null, timezone (IANA), batchWindowSecs (60..86400)}`; quiet bounds are integers 0..1439, both or neither; invalid → `400 {code:'invalid_prefs', message, fields}`
   - Registry errors: NotFound → 404, `already_linked` → 409, `code_expired` → 409, InvalidArgument → 400, ResourceExhausted → 429, other → 502 `registry_unavailable`.
 
 ## WebSocket `/v1/stream`

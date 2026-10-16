@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import type { Logger } from './logger.js';
+import type { ApiErrorBody } from '@magnet/api-contract';
 import { socketSpiffeId } from './grpc.js';
 
 const HTTP_OK = 200;
@@ -55,6 +56,25 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
 }
 
 /**
+ * Send a contract error body `{ ...extra, code, message }`; `code` and
+ * `message` always win over same-named keys in `extra`.
+ * @param res - the response.
+ * @param status - HTTP status.
+ * @param code - machine-readable snake_case code.
+ * @param message - human-readable message.
+ * @param extra - optional detail fields.
+ */
+export function sendError(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  message: string,
+  extra?: Record<string, unknown>,
+): void {
+  sendJson(res, status, { ...extra, code, message } satisfies ApiErrorBody);
+}
+
+/**
  * Read and parse a JSON request body.
  * @param req - the request.
  * @param maxBytes - size limit; exceeding it rejects with {@link BodyTooLargeError}.
@@ -101,8 +121,9 @@ function failRequest(res: ServerResponse, logger: Logger, err: unknown): void {
     res.end();
     return;
   }
-  const status = tooLarge ? HTTP_PAYLOAD_TOO_LARGE : HTTP_INTERNAL_ERROR;
-  sendJson(res, status, { error: tooLarge ? 'payload_too_large' : 'internal_error' });
+  if (tooLarge)
+    sendError(res, HTTP_PAYLOAD_TOO_LARGE, 'payload_too_large', 'request body too large');
+  else sendError(res, HTTP_INTERNAL_ERROR, 'internal_error', 'internal server error');
 }
 
 function wrap(service: string, logger: Logger, inner: RequestListener): RequestListener {
@@ -147,7 +168,7 @@ export function requireHttpCaller(
   if (peer === undefined ? process.env.NODE_ENV !== 'production' : allowed.includes(peer)) {
     return true;
   }
-  sendJson(res, HTTP_FORBIDDEN, { error: 'caller_not_allowed' });
+  sendError(res, HTTP_FORBIDDEN, 'caller_not_allowed', 'caller not allowed');
   return false;
 }
 

@@ -35,6 +35,7 @@ describe('startHealthServer', () => {
     const { port } = await boot();
     const res = await fetch(`http://127.0.0.1:${port}/nope`);
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'not_found', message: 'not found' });
   });
 
   it('close resolves', async () => {

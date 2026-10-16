@@ -3,3 +3,4 @@
  * fixture loader lives at `@magnet/api-contract/fixtures`.
  */
 export * from './model-selection.js';
+export * from './errors.js';

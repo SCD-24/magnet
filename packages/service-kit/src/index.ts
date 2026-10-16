@@ -11,6 +11,7 @@ export {
   startHttpServer,
   readJsonBody,
   sendJson,
+  sendError,
   applyCors,
   BodyTooLargeError,
   httpPeerSpiffeId,

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { AgentAdmin, Agents } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendJson } from '@magnet/service-kit';
+import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 
 /** Path of the agent model endpoint; capture 1 is the agent id. */
@@ -78,22 +78,6 @@ export function toAgentJson(a: AgentLike): AgentJson {
   };
 }
 
-/**
- * Write an error body of exactly {code, message}.
- * @param res - response.
- * @param status - HTTP status.
- * @param code - machine-readable code.
- * @param message - human-readable message.
- */
-export function sendError(
-  res: ServerResponse,
-  status: number,
-  code: string,
-  message: string,
-): void {
-  sendJson(res, status, { code, message });
-}
-
 async function body(req: IncomingMessage): Promise<unknown> {
   try {
     return await readJsonBody(req, MAX_BODY_BYTES);
@@ -121,11 +105,8 @@ const simple =
 async function conflict(c: FailCtx): Promise<void> {
   try {
     const agent = await c.deps.agents.getAgent({ userId: c.userId, agentId: c.agentId });
-    sendJson(c.res, HTTP_CONFLICT, {
-      code: 'version_conflict',
-      message: c.err.rawMessage,
-      agent: toAgentJson(agent),
-    });
+    const msg = c.err.rawMessage;
+    sendError(c.res, HTTP_CONFLICT, 'version_conflict', msg, { agent: toAgentJson(agent) });
   } catch {
     sendError(c.res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
   }

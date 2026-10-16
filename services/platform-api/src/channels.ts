@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { ChannelLinks } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendJson } from '@magnet/service-kit';
+import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 
 /** ACR value that proves a recent step-up (WebAuthn) authentication. */
@@ -110,16 +110,19 @@ export function isChannelRoute(method: string | undefined, path: string): boolea
 function fail(res: ServerResponse, err: unknown): void {
   if (err instanceof ConnectError) {
     const c = err.code;
-    if (c === Code.NotFound) return sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
-    if (c === Code.InvalidArgument) return sendJson(res, HTTP_BAD_REQUEST, { error: 'invalid' });
-    if (c === Code.ResourceExhausted)
-      return sendJson(res, HTTP_TOO_MANY, { error: 'rate_limited' });
-    if (c === Code.AlreadyExists) return sendJson(res, HTTP_CONFLICT, { error: 'already_linked' });
+    if (c === Code.NotFound) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
+    if (c === Code.InvalidArgument) return sendError(res, HTTP_BAD_REQUEST, 'invalid', 'invalid');
+    if (c === Code.ResourceExhausted) {
+      return sendError(res, HTTP_TOO_MANY, 'rate_limited', 'rate limited');
+    }
+    if (c === Code.AlreadyExists) {
+      return sendError(res, HTTP_CONFLICT, 'already_linked', 'already linked');
+    }
     if (c === Code.FailedPrecondition && err.rawMessage === 'code_expired') {
-      return sendJson(res, HTTP_CONFLICT, { error: 'code_expired' });
+      return sendError(res, HTTP_CONFLICT, 'code_expired', 'code expired');
     }
   }
-  sendJson(res, HTTP_BAD_GATEWAY, { error: 'registry_unavailable' });
+  sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
 }
 
 async function body(ctx: Ctx): Promise<unknown> {
@@ -131,8 +134,9 @@ async function body(ctx: Ctx): Promise<unknown> {
   }
 }
 
-function bad(res: ServerResponse, error: string, fields?: unknown): void {
-  sendJson(res, HTTP_BAD_REQUEST, fields === undefined ? { error } : { error, fields });
+function bad(res: ServerResponse, code: string, fields?: unknown): void {
+  const extra = fields === undefined ? undefined : { fields };
+  sendError(res, HTTP_BAD_REQUEST, code, code.replace(/_/g, ' '), extra);
 }
 
 function toDate(ts: { seconds: bigint; nanos: number } | undefined): string | null {
@@ -181,7 +185,7 @@ async function previewLink(ctx: Ctx): Promise<void> {
 
 async function confirmLink(ctx: Ctx): Promise<void> {
   if (ctx.caller.acr !== STEP_UP_ACR) {
-    return sendJson(ctx.res, HTTP_UNAUTHORIZED, { error: 'step_up_required' });
+    return sendError(ctx.res, HTTP_UNAUTHORIZED, 'step_up_required', 'step-up required');
   }
   const parsed = codeBody.safeParse(await body(ctx));
   if (!parsed.success) return bad(ctx.res, 'invalid_code');
@@ -268,9 +272,9 @@ export async function handleChannel(
   res: ServerResponse,
 ): Promise<void> {
   const hit = find(req.method, path);
-  if (hit === undefined) return sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
+  if (hit === undefined) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
   if (deps.channels === undefined) {
-    return sendJson(res, HTTP_UNAVAILABLE, { error: 'channels_unavailable' });
+    return sendError(res, HTTP_UNAVAILABLE, 'channels_unavailable', 'channels unavailable');
   }
   const q = new URL(req.url ?? '/', 'http://localhost').searchParams;
   try {

@@ -3,7 +3,7 @@ import { ConnectError, Code } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import type { PolicyGuard } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendJson } from '@magnet/service-kit';
+import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 
@@ -92,8 +92,8 @@ function parseLimit(raw: string | null): number | undefined {
   return Math.min(Number(raw), MAX_LIMIT);
 }
 
-function bad(res: ServerResponse, error: string): void {
-  sendJson(res, HTTP_BAD_REQUEST, { error });
+function bad(res: ServerResponse, code: string): void {
+  sendError(res, HTTP_BAD_REQUEST, code, code.replace(/_/g, ' '));
 }
 
 /**
@@ -125,13 +125,13 @@ export async function listApprovals(
   sendJson(res, HTTP_OK, { approvals: out.rows.map(toApproval), nextAfter });
 }
 
-type Failure = { status: number; error: string };
-const UNAVAILABLE: Failure = { status: HTTP_BAD_GATEWAY, error: 'guard_unavailable' };
+type Failure = { status: number; code: string };
+const UNAVAILABLE: Failure = { status: HTTP_BAD_GATEWAY, code: 'guard_unavailable' };
 const BY_CODE = new Map<Code, Failure>([
-  [Code.Unauthenticated, { status: HTTP_UNAUTHORIZED, error: 'unauthorized' }],
-  [Code.PermissionDenied, { status: HTTP_FORBIDDEN, error: 'forbidden' }],
-  [Code.NotFound, { status: HTTP_NOT_FOUND, error: 'not_found' }],
-  [Code.InvalidArgument, { status: HTTP_BAD_REQUEST, error: 'invalid_request' }],
+  [Code.Unauthenticated, { status: HTTP_UNAUTHORIZED, code: 'unauthorized' }],
+  [Code.PermissionDenied, { status: HTTP_FORBIDDEN, code: 'forbidden' }],
+  [Code.NotFound, { status: HTTP_NOT_FOUND, code: 'not_found' }],
+  [Code.InvalidArgument, { status: HTTP_BAD_REQUEST, code: 'invalid_request' }],
 ]);
 
 function guardFailure(err: unknown): Failure {
@@ -141,15 +141,19 @@ function guardFailure(err: unknown): Failure {
 }
 
 function preconditionFailure(reason: string): Failure {
-  if (reason === 'step_up_required') return { status: HTTP_FORBIDDEN, error: reason };
-  if (CONFLICTS.has(reason)) return { status: HTTP_CONFLICT, error: reason };
+  if (reason === 'step_up_required') return { status: HTTP_FORBIDDEN, code: reason };
+  if (CONFLICTS.has(reason)) return { status: HTTP_CONFLICT, code: reason };
   return UNAVAILABLE;
+}
+
+function guardUnavailable(res: ServerResponse): void {
+  sendError(res, HTTP_BAD_GATEWAY, 'guard_unavailable', 'guard unavailable');
 }
 
 /** Conversion refusals (not_convertible, not_approved, ...) keep the guard's own reason. */
 function ruleFailure(err: unknown): string {
   if (err instanceof ConnectError && err.code === Code.FailedPrecondition) return err.rawMessage;
-  return guardFailure(err).error;
+  return guardFailure(err).code;
 }
 
 async function convert(
@@ -193,7 +197,7 @@ export async function decideApproval(
   const body = await readBody(req);
   if (body === undefined) return bad(res, 'invalid_body');
   const { guard } = deps;
-  if (guard === undefined) return sendJson(res, HTTP_BAD_GATEWAY, { error: 'guard_unavailable' });
+  if (guard === undefined) return guardUnavailable(res);
   const userOidcToken = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
   try {
     const { approve, actionHash } = body;
@@ -204,7 +208,7 @@ export async function decideApproval(
         : { ruleId: null };
     sendJson(res, HTTP_OK, { approved: d.approved, ...rule });
   } catch (err) {
-    const { status, error } = guardFailure(err);
-    sendJson(res, status, { error });
+    const { status, code } = guardFailure(err);
+    sendError(res, status, code, code.replace(/_/g, ' '));
   }
 }

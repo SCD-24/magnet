@@ -7,6 +7,7 @@ import {
   BodyTooLargeError,
   applyCors,
   readJsonBody,
+  sendError,
   sendJson,
 } from '@magnet/service-kit';
 import type { BearerVerifier, Logger } from '@magnet/service-kit';
@@ -73,9 +74,9 @@ async function readRaw(req: IncomingMessage, res: ServerResponse): Promise<unkno
     return (await readJsonBody(req, MAX_BODY_BYTES)) ?? null;
   } catch (err) {
     if (err instanceof BodyTooLargeError) {
-      sendJson(res, HTTP_PAYLOAD_TOO_LARGE, { error: 'payload_too_large' });
+      sendError(res, HTTP_PAYLOAD_TOO_LARGE, 'payload_too_large', 'request body too large');
     } else if (err instanceof SyntaxError) {
-      sendJson(res, HTTP_BAD_REQUEST, { error: 'invalid_json' });
+      sendError(res, HTTP_BAD_REQUEST, 'invalid_json', 'invalid json');
     } else {
       throw err;
     }
@@ -100,7 +101,7 @@ export async function parseBody<T>(
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const fields = parsed.error.flatten().fieldErrors;
-    sendJson(res, HTTP_BAD_REQUEST, { error: 'invalid_body', fields });
+    sendError(res, HTTP_BAD_REQUEST, 'invalid_body', 'invalid request body', { fields });
     return undefined;
   }
   return parsed.data;
@@ -145,16 +146,18 @@ function insertEvent(
 
 async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: ServerResponse) {
   if (!BEARER_PATTERN.test(req.headers.authorization ?? '')) {
-    sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
+    sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
     return undefined;
   }
   try {
     const userId = await resolveUserId(deps, req);
-    if (userId === null) sendJson(res, HTTP_FORBIDDEN, { error: 'user_not_provisioned' });
+    if (userId === null) {
+      sendError(res, HTTP_FORBIDDEN, 'user_not_provisioned', 'user not provisioned');
+    }
     return userId ?? undefined;
   } catch (err) {
     if (!(err instanceof AuthError)) throw err;
-    sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
+    sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
     return undefined;
   }
 }
@@ -169,7 +172,7 @@ export function createMessagesHandler(deps: MessagesDeps): RequestListener {
     if (applyCors(req, res, deps.webOrigin)) return;
     const path = (req.url ?? '').split('?')[0];
     if (req.method !== 'POST' || path !== '/v1/messages') {
-      sendJson(res, HTTP_NOT_FOUND, { error: 'not_found' });
+      sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
       return;
     }
     const userId = await authenticate(deps, req, res);

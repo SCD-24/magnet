@@ -65,21 +65,21 @@ describe('api', () => {
   });
 
   it('keeps the reason of a conflict', async () => {
-    reply(409, { error: 'already_decided' });
+    reply(409, { code: 'already_decided', message: 'm' });
     const input = { approve: false, actionHash: 'h' };
     const error = await api.decideApproval('X', input).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: 'conflict', reason: 'already_decided' });
   });
 
   it.each([
-    [403, { error: 'step_up_required' }, 'step_up_required'],
-    [409, { error: 'approval_expired' }, 'conflict'],
-    [404, { error: 'not_found' }, 'not_found'],
+    [403, { code: 'step_up_required', message: 'm' }, 'step_up_required'],
+    [409, { code: 'approval_expired', message: 'm' }, 'conflict'],
+    [404, { code: 'not_found', message: 'm' }, 'not_found'],
     [401, {}, 'unauthorized'],
-    [403, { error: 'user_not_provisioned' }, 'not_provisioned'],
-    [403, { error: 'other' }, 'unknown'],
-    [400, { error: 'invalid_body' }, 'validation'],
-    [413, { error: 'payload_too_large' }, 'too_large'],
+    [403, { code: 'user_not_provisioned', message: 'm' }, 'not_provisioned'],
+    [403, { code: 'other', message: 'm' }, 'unknown'],
+    [400, { code: 'invalid_body', message: 'm' }, 'validation'],
+    [413, { code: 'payload_too_large', message: 'm' }, 'too_large'],
     [500, {}, 'unknown'],
   ])('maps status %i %j to %s', async (status, body, code) => {
     reply(status, body);
@@ -87,6 +87,12 @@ describe('api', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status, code });
     expect(describeApiError(error)).not.toBe('');
+  });
+
+  it('ignores a legacy error body and maps by status', async () => {
+    reply(401, { error: 'step_up_required' });
+    const error = await api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 401, code: 'unauthorized', reason: '' });
   });
 
   it('rejects without a token and does not call fetch', async () => {
