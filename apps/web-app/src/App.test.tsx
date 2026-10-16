@@ -186,6 +186,14 @@ describe('App', () => {
     emit({ id: 'R2', type: 'agent.reply', payload: reply });
     expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
   });
+  it('shows the wordmark in the header instead of the text title', async () => {
+    renderApp(makeApi([ATLAS]));
+    await screen.findByLabelText('Message');
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(within(heading).getByRole('img', { name: 'magnet' })).toBeInTheDocument();
+    expect(screen.queryByText('Magnet Agent Console')).toBeNull();
+  });
+
   it('shows the sign-in prompt when signed out', async () => {
     const { auth } = renderApp(makeApi([]), makeAuth(null));
     expect(await screen.findByText('Sign in to talk to your agents')).toBeInTheDocument();

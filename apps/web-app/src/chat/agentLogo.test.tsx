@@ -49,7 +49,7 @@ describe('agent avatars', () => {
       />,
     );
     expect(screen.getByRole('button', { name: '@api-architect' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'magnet' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'magnet' })).toBeNull();
     expect(document.querySelector('.agent-avatar')).toHaveAttribute(
       'src',
       '/brand/logo-agent-architect.svg',

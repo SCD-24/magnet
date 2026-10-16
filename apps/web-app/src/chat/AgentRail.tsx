@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
-import { Wordmark } from './Wordmark';
 
 /** Props of AgentRail. */
 export interface AgentRailProps {
@@ -60,9 +59,6 @@ function RailSelect({ agents, selectedId, onSelect }: AgentRailProps) {
 export function AgentRail(props: AgentRailProps) {
   return (
     <nav className="rail" aria-label="Agents">
-      <div className="rail-heading">
-        <Wordmark />
-      </div>
       <RailList {...props} />
       <RailSelect {...props} />
       {props.footer && <div className="rail-footer">{props.footer}</div>}

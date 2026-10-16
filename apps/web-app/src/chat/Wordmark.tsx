@@ -34,7 +34,7 @@ function Name() {
 }
 
 /**
- * Lowercase magnet wordmark for the rail.
+ * Lowercase magnet wordmark for the app header.
  * Inlined, not an img, so the self-hosted Space Grotesk face is used.
  * The name uses currentColor so it follows --color-text; the mark keeps its own accents.
  * public/brand/logo-wordmark.svg is the same drawing with light-theme ink for standalone use.
@@ -42,7 +42,7 @@ function Name() {
  */
 export function Wordmark() {
   return (
-    <svg className="rail-wordmark" viewBox="0 0 560 160" role="img" aria-label="magnet">
+    <svg className="brand-wordmark" viewBox="0 0 560 160" role="img" aria-label="magnet">
       <Mark />
       <Name />
     </svg>

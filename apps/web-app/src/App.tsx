@@ -4,6 +4,7 @@ import { SettingsModal } from './account/SettingsModal';
 import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatView } from './chat/ChatView';
+import { Wordmark } from './chat/Wordmark';
 import { rememberPendingApproval, useDeepLink, type DeepLink } from './deepLink';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import type { StreamFactory } from './stream';
@@ -201,7 +202,9 @@ export function App(props: AppProps) {
   return (
     <main className="app">
       <header className="app-header">
-        <h1>Magnet Agent Console</h1>
+        <h1 className="app-title">
+          <Wordmark />
+        </h1>
       </header>
       <Body
         {...props}
