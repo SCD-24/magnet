@@ -40,25 +40,31 @@ function setup(api = makeApi()) {
   return api;
 }
 
+function setupNotifications(api = makeApi()) {
+  setup(api);
+  fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
+  return api;
+}
+
 function type(value: string): void {
   fireEvent.change(screen.getByLabelText('Link code'), { target: { value } });
 }
 
 describe('prefs display', () => {
   it('shows the server batch window as-is and the browser zone without quiet hours', async () => {
-    setup();
+    setupNotifications();
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     await waitFor(() => expect(screen.getByLabelText('Time zone')).toHaveValue(zone));
     expect(screen.getByLabelText('Batch notifications every')).toHaveValue('900');
   });
 
   it('keeps the server zone when quiet hours are set', async () => {
-    setup(makeApi({ ...PREFS, quietStartMin: 60, quietEndMin: 120 }));
+    setupNotifications(makeApi({ ...PREFS, quietStartMin: 60, quietEndMin: 120 }));
     await waitFor(() => expect(screen.getByLabelText('Time zone')).toHaveValue('Europe/Paris'));
   });
 
   it('offers an unusual batch window as an extra option', async () => {
-    setup(makeApi({ ...PREFS, batchWindowSecs: 600 }));
+    setupNotifications(makeApi({ ...PREFS, batchWindowSecs: 600 }));
     await waitFor(() =>
       expect(screen.getByLabelText('Batch notifications every')).toHaveValue('600'),
     );
@@ -71,7 +77,7 @@ describe('prefs saving', () => {
     const api = makeApi();
     let finish: (v: unknown) => void = () => undefined;
     api.putNotificationPrefs.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    setup(api);
+    setupNotifications(api);
     await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
     const form = screen.getByRole('button', { name: SAVE }).closest('form');

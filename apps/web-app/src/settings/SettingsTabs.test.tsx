@@ -1,0 +1,85 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { SettingsTabs } from './SettingsTabs';
+import type { SettingsTabId } from '../settingsLink';
+
+const PANELS = {
+  account: <p>acc</p>,
+  appearance: <p>app</p>,
+  notifications: <p>not</p>,
+  about: <p>abo</p>,
+};
+
+function Harness({ onSelect }: { onSelect?: (tab: SettingsTabId) => void }) {
+  const [active, setActive] = useState<SettingsTabId>('account');
+  return (
+    <SettingsTabs
+      active={active}
+      panels={PANELS}
+      onSelect={(tab) => {
+        onSelect?.(tab);
+        setActive(tab);
+      }}
+    />
+  );
+}
+
+const tab = (name: string) => screen.getByRole('tab', { name });
+
+describe('SettingsTabs', () => {
+  it('renders a labelled tablist with roving tabindex and paired ids', () => {
+    render(<Harness />);
+    expect(screen.getByRole('tablist', { name: 'Settings sections' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Account',
+      'Appearance',
+      'Notifications',
+      'About',
+    ]);
+    expect(tab('Account')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Account')).toHaveAttribute('tabindex', '0');
+    expect(tab('About')).toHaveAttribute('aria-selected', 'false');
+    expect(tab('About')).toHaveAttribute('tabindex', '-1');
+    expect(tab('About')).toHaveAttribute('aria-controls', 'settings-panel-about');
+    const panel = document.getElementById('settings-panel-about') as HTMLElement;
+    expect(panel).toHaveAttribute('role', 'tabpanel');
+    expect(panel).toHaveAttribute('aria-labelledby', 'settings-tab-about');
+    expect(tab('About')).toHaveAttribute('id', 'settings-tab-about');
+  });
+
+  it('keeps all panels mounted and shows only the active one', () => {
+    render(<Harness />);
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(4);
+    expect(document.getElementById('settings-panel-account')).not.toHaveAttribute('hidden');
+    expect(document.getElementById('settings-panel-about')).toHaveAttribute('hidden');
+    expect(screen.getByText('abo')).toBeInTheDocument();
+  });
+
+  it('moves with arrows, wrapping at both ends', () => {
+    render(<Harness />);
+    fireEvent.keyDown(tab('Account'), { key: 'ArrowLeft' });
+    expect(tab('About')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('About')).toHaveFocus();
+    fireEvent.keyDown(tab('About'), { key: 'ArrowRight' });
+    expect(tab('Account')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tab('Account'), { key: 'ArrowRight' });
+    expect(tab('Appearance')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('jumps with Home and End', () => {
+    render(<Harness />);
+    fireEvent.keyDown(tab('Account'), { key: 'End' });
+    expect(tab('About')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tab('About'), { key: 'Home' });
+    expect(tab('Account')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('selects on click and ignores other keys', () => {
+    const onSelect = jest.fn();
+    render(<Harness onSelect={onSelect} />);
+    fireEvent.keyDown(tab('Account'), { key: 'a' });
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(tab('Notifications'));
+    expect(onSelect).toHaveBeenCalledWith('notifications');
+  });
+});

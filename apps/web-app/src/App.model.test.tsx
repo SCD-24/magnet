@@ -23,7 +23,7 @@ const AGENT = {
 const OPENAI = JSON.stringify(['openai', 'gpt-4o']);
 const ANTHROPIC = JSON.stringify(['anthropic', 'claude-sonnet-4']);
 const DEFAULT_BADGE = 'Model: Default model';
-const SETTINGS_HEADING = 'Channels and notifications';
+const SETTINGS_HEADING = 'Settings';
 
 function makeApi() {
   return {

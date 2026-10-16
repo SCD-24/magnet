@@ -58,6 +58,12 @@ function setup(api = makeApi(), linkCode?: string) {
   return { api, stepUp, onUnauthorized };
 }
 
+function setupNotifications(api = makeApi()) {
+  const utils = setup(api);
+  fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
+  return utils;
+}
+
 function enterCode(value: string): void {
   fireEvent.change(screen.getByLabelText('Link code'), { target: { value } });
 }
@@ -186,7 +192,7 @@ describe('ChannelsSettings identities', () => {
 
 describe('ChannelsSettings notification prefs', () => {
   it('loads the prefs of the first agent into labelled fields', async () => {
-    setup();
+    setupNotifications();
     await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('22:00'));
     expect(screen.getByLabelText('To')).toHaveValue('07:00');
     expect(screen.getByLabelText('Time zone')).toHaveValue('Europe/Paris');
@@ -194,7 +200,7 @@ describe('ChannelsSettings notification prefs', () => {
   });
 
   it('saves minutes and seconds', async () => {
-    const { api } = setup();
+    const { api } = setupNotifications();
     await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '23:30' } });
     fireEvent.change(screen.getByLabelText('Batch notifications every'), {
@@ -210,7 +216,7 @@ describe('ChannelsSettings notification prefs', () => {
   });
 
   it('sends no quiet hours when both are cleared', async () => {
-    const { api } = setup();
+    const { api } = setupNotifications();
     await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } });
@@ -223,7 +229,7 @@ describe('ChannelsSettings notification prefs', () => {
   });
 
   it('shows an inline error when only one quiet-hours time is set', async () => {
-    const { api } = setup();
+    const { api } = setupNotifications();
     await waitFor(() => expect(screen.getByLabelText('To')).toBeEnabled());
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save notification settings' }));
@@ -237,14 +243,14 @@ describe('ChannelsSettings notification prefs', () => {
     api.putNotificationPrefs.mockRejectedValueOnce(
       new ApiError(400, 'validation', 'invalid_prefs'),
     );
-    setup(api);
+    setupNotifications(api);
     await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Save notification settings' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('server rejected');
   });
 
   it('loads the prefs of another agent when selected', async () => {
-    const { api } = setup();
+    const { api } = setupNotifications();
     await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
     const prefs = screen.getByRole('region', { name: 'Notifications per agent' });
     fireEvent.change(within(prefs).getByLabelText('Agent'), { target: { value: 'A2' } });
@@ -259,7 +265,7 @@ describe('ChannelsSettings notification prefs', () => {
       timezone: 'UTC',
       batchWindowSecs: 60,
     });
-    setup(api);
+    setupNotifications(api);
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     await waitFor(() => expect(screen.getByLabelText('Time zone')).toHaveValue(zone));
   });

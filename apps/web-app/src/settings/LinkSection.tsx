@@ -78,7 +78,7 @@ export function LinkSection(props: LinkFlowProps) {
     flow.check();
   };
   return (
-    <section className="settings-section" aria-labelledby="link-heading">
+    <section id="link-channel" className="settings-section" aria-labelledby="link-heading">
       <h3 id="link-heading">Link a channel</h3>
       <p className="settings-help">
         Send <code>link</code> to the bot, then enter the code it replies with.

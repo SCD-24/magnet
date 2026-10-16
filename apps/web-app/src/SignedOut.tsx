@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AuthClient } from './auth';
 import { rememberPendingApproval } from './deepLink';
+import { rememberPendingSettings } from './settingsLink';
 import type { SignedOutReason } from './useSession';
 
 const UNREACHABLE = 'Could not reach sign-in. Try again.';
@@ -24,6 +25,7 @@ function useAutoSignIn(auth: AuthClient, active: boolean, onFail: () => void): v
     if (!active || started.current) return;
     started.current = true;
     rememberPendingApproval();
+    rememberPendingSettings();
     Promise.resolve(auth.signIn()).catch(onFail);
   }, [active, auth, onFail]);
 }
@@ -66,6 +68,7 @@ function SignInPrompt({ auth, error }: { auth: AuthClient; error?: string }) {
         className="button button-primary"
         onClick={() => {
           rememberPendingApproval();
+          rememberPendingSettings();
           void auth.signIn();
         }}
       >

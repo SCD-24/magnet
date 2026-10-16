@@ -51,6 +51,21 @@ describe('SettingsModal', () => {
     expect(inner).toHaveFocus();
   });
 
+  it('ignores controls inside a hidden panel when wrapping', () => {
+    render(
+      <SettingsModal onClose={jest.fn()}>
+        <button type="button">Visible</button>
+        <div hidden>
+          <button type="button">Concealed</button>
+        </div>
+      </SettingsModal>,
+    );
+    const visible = screen.getByRole('button', { name: 'Visible' });
+    visible.focus();
+    fireEvent.keyDown(visible, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Close settings' })).toHaveFocus();
+  });
+
   it('restores focus on unmount', () => {
     const opener = document.createElement('button');
     document.body.appendChild(opener);

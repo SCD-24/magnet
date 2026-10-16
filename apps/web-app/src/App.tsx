@@ -9,6 +9,13 @@ import { Wordmark } from './chat/Wordmark';
 import { useDeepLink, type DeepLink } from './deepLink';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import { SignedOut } from './SignedOut';
+import {
+  clearSettingsLink,
+  forgetPendingSettings,
+  readSettingsLink,
+  showSettingsLink,
+  type SettingsTarget,
+} from './settingsLink';
 import type { StreamFactory } from './stream';
 import { useSession, type Session, type SessionControl } from './useSession';
 
@@ -37,6 +44,7 @@ type BodyProps = AppProps & {
   refreshing: boolean;
   onOpenSettings: () => void;
   deepLink: DeepLink;
+  settingsTarget?: SettingsTarget;
 };
 
 function Status({ text }: { text: string }) {
@@ -158,6 +166,7 @@ function SettingsBody(props: BodyProps) {
       onUnauthorized={onUnauthorized}
       linkCode={resume?.linkCode}
       onProvidersChanged={onProvidersChanged}
+      target={props.settingsTarget}
     />
   );
 }
@@ -187,14 +196,50 @@ function Body(props: BodyProps) {
 }
 
 /**
+ * Deep-link target of `/settings#<id>`, read once. The value kept across sign-in is dropped once
+ * the session is ready.
+ * @param ready - true once the user is signed in.
+ * @returns the target and a function that forgets it.
+ */
+function useSettingsTarget(ready: boolean) {
+  const [target, setTarget] = useState(readSettingsLink);
+  useEffect(() => {
+    if (!ready) return;
+    forgetPendingSettings();
+    if (target) showSettingsLink(target);
+  }, [ready, target]);
+  return { target, forget: () => setTarget(undefined) };
+}
+
+function useSettingsOpen(resume: StepUpState | undefined, ready: boolean) {
+  const link = useSettingsTarget(ready);
+  const [settingsOpen, setOpen] = useState(
+    () => resume?.returnTo === 'settings' || link.target !== undefined,
+  );
+  const setSettingsOpen = (open: boolean): void => {
+    if (!open) {
+      clearSettingsLink();
+      link.forget();
+    }
+    setOpen(open);
+  };
+  return { settingsOpen, setSettingsOpen, target: link.target };
+}
+
+/**
  * Settings modal state. User-opened settings refetch the agents first; the initial open from a
- * redirect resume does not.
+ * redirect resume or a settings deep link does not.
  * @param resume - step-up state returned by a redirect callback.
  * @param refresh - reloads the session's agents in the background.
- * @returns open/refreshing flags and the open/close handlers.
+ * @param ready - true once the user is signed in.
+ * @returns open/refreshing flags, the deep-link target and the open/close handlers.
  */
-function useSettings(resume: StepUpState | undefined, refresh: () => Promise<void>) {
-  const [settingsOpen, setSettingsOpen] = useState(resume?.returnTo === 'settings');
+function useSettings(
+  resume: StepUpState | undefined,
+  refresh: () => Promise<void>,
+  ready: boolean,
+) {
+  const { settingsOpen, setSettingsOpen, target } = useSettingsOpen(resume, ready);
   const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -212,7 +257,7 @@ function useSettings(resume: StepUpState | undefined, refresh: () => Promise<voi
       if (mounted.current && id === latest.current) setRefreshing(false);
     });
   };
-  return { settingsOpen, setSettingsOpen, refreshing, openSettings };
+  return { settingsOpen, setSettingsOpen, refreshing, openSettings, target };
 }
 
 /**
@@ -227,7 +272,7 @@ function useSettingsWithShortcut(
   refresh: () => Promise<void>,
   enabled: boolean,
 ) {
-  const settings = useSettings(resume, refresh);
+  const settings = useSettings(resume, refresh, enabled);
   useSettingsShortcut({
     enabled,
     open: settings.settingsOpen,
@@ -271,6 +316,7 @@ export function App(props: AppProps) {
         refreshing={settings.refreshing}
         onOpenSettings={settings.openSettings}
         deepLink={deepLink}
+        settingsTarget={settings.target}
       />
     </main>
   );

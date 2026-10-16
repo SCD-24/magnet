@@ -1,10 +1,16 @@
+import { useState, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
+import type { SettingsTabId, SettingsTarget } from '../settingsLink';
+import { AboutSection } from './AboutSection';
+import { AppearanceSection } from './AppearanceSection';
 import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
 import { ModelProvidersSection } from './ModelProvidersSection';
-import { PrefsSection } from './PrefsSection';
+import { NotificationsTab } from './NotificationsTab';
+import { SettingsTabs } from './SettingsTabs';
 import { useIdentities } from './useIdentities';
+import { useRowHighlight } from './useRowHighlight';
 
 const noop = (): void => undefined;
 
@@ -18,31 +24,55 @@ export interface ChannelsSettingsProps {
   linkCode?: string;
   /** Called after a model provider is connected or disconnected. */
   onProvidersChanged?: (ready?: boolean) => void;
+  /** Deep-link target: the tab to open and optionally a row to reveal. */
+  target?: SettingsTarget;
+}
+
+function accountPanel(props: ChannelsSettingsProps, identities: ReturnType<typeof useIdentities>) {
+  const { api, stepUp, onUnauthorized, linkCode } = props;
+  return (
+    <>
+      <ModelProvidersSection
+        {...{ api, onUnauthorized }}
+        onChanged={props.onProvidersChanged ?? noop}
+      />
+      <LinkSection
+        {...{ api, stepUp, onUnauthorized }}
+        onLinked={identities.reload}
+        initialCode={linkCode}
+      />
+      <IdentitiesSection identities={identities} />
+    </>
+  );
+}
+
+function buildPanels(
+  props: ChannelsSettingsProps,
+  identities: ReturnType<typeof useIdentities>,
+): Record<SettingsTabId, ReactNode> {
+  const { api, agents, onUnauthorized } = props;
+  return {
+    account: accountPanel(props, identities),
+    appearance: <AppearanceSection />,
+    notifications: <NotificationsTab {...{ api, agents, onUnauthorized }} />,
+    about: <AboutSection />,
+  };
 }
 
 /**
- * Settings page: link channels, manage linked identities and per-agent notifications.
- * @param props - backend, agents, step-up trigger and unauthorized handler.
+ * Settings page: tabs for account (providers, channels), appearance, notifications and about.
+ * @param props - backend, agents, step-up trigger, unauthorized handler and optional target.
  * @returns the page.
  */
 export function ChannelsSettings(props: ChannelsSettingsProps) {
-  const { api, agents, stepUp, onUnauthorized, linkCode } = props;
-  const identities = useIdentities(api, onUnauthorized);
+  const identities = useIdentities(props.api, props.onUnauthorized);
+  const [tab, setTab] = useState<SettingsTabId>(props.target?.tab ?? 'account');
+  useRowHighlight(props.target?.row);
   return (
     <div className="settings">
       <div className="settings-page">
-        <h2>Channels and notifications</h2>
-        <ModelProvidersSection
-          {...{ api, onUnauthorized }}
-          onChanged={props.onProvidersChanged ?? noop}
-        />
-        <LinkSection
-          {...{ api, stepUp, onUnauthorized }}
-          onLinked={identities.reload}
-          initialCode={linkCode}
-        />
-        <IdentitiesSection identities={identities} />
-        <PrefsSection {...{ api, agents, onUnauthorized }} />
+        <h2>Settings</h2>
+        <SettingsTabs active={tab} onSelect={setTab} panels={buildPanels(props, identities)} />
       </div>
     </div>
   );

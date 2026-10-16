@@ -286,7 +286,7 @@ export interface ModelProvidersSectionProps {
 export function ModelProvidersSection(props: ModelProvidersSectionProps) {
   const mp = useModelProviders(props.api, props.onUnauthorized, props.onChanged);
   return (
-    <section className="settings-section" aria-labelledby="providers-heading">
+    <section id="model-providers" className="settings-section" aria-labelledby="providers-heading">
       <h3 id="providers-heading">Model providers</h3>
       {mp.rows === null ? (
         <LoadState mp={mp} />

@@ -127,7 +127,7 @@ function Listing({ identities }: { identities: Identities }) {
  */
 export function IdentitiesSection({ identities }: { identities: Identities }) {
   return (
-    <section className="settings-section" aria-labelledby="identities-heading">
+    <section id="linked-channels" className="settings-section" aria-labelledby="identities-heading">
       <h3 id="identities-heading">Linked channels</h3>
       <Listing identities={identities} />
       <p role="status" className="settings-status">

@@ -317,10 +317,10 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
     const dialog = await screen.findByRole('dialog', { name: 'Settings' });
     expect(
-      await within(dialog).findByRole('heading', { name: 'Channels and notifications' }),
+      await within(dialog).findByRole('heading', { name: 'Settings', level: 2 }),
     ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
-    expect(screen.queryByRole('heading', { name: 'Channels and notifications' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Settings', level: 2 })).toBeNull();
     expect(screen.getByText('keep me')).toBeVisible();
   });
 

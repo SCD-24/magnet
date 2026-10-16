@@ -197,7 +197,11 @@ export function PrefsSection({ api, agents, onUnauthorized }: PrefsSectionProps)
   const [agentId, setAgentId] = useState(agents[0]?.id ?? '');
   const empty = agentId === '';
   return (
-    <section className="settings-section" aria-labelledby="prefs-heading">
+    <section
+      id="notifications-per-agent"
+      className="settings-section"
+      aria-labelledby="prefs-heading"
+    >
       <h3 id="prefs-heading">Notifications per agent</h3>
       {empty && <p className="settings-help">You have no agents yet.</p>}
       {!empty && <AgentSelect agents={agents} value={agentId} onChange={setAgentId} />}

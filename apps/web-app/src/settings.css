@@ -57,6 +57,59 @@
   font-weight: var(--weight-medium);
 }
 
+.settings-section[data-highlighted] {
+  outline: 2px solid var(--color-accent);
+  background: var(--color-accent-soft);
+  transition:
+    outline-color 0.3s ease,
+    background-color 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-section[data-highlighted] {
+    transition: none;
+  }
+}
+
+.settings-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  padding: var(--space-2) var(--space-6) var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+}
+
+.settings-tab {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-tab[aria-selected='true'] {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.settings-tab:focus-visible,
+.settings-tabpanel:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.settings-tabpanel[hidden] {
+  display: none;
+}
+
 .settings-help,
 .settings-status {
   margin: var(--space-2) 0;
