@@ -73,7 +73,7 @@ fn user_status(e: &ClientError) -> Status {
     }
 }
 
-async fn authenticate(d: &Deps, token: &str) -> Result<Actor, Status> {
+pub(super) async fn authenticate(d: &Deps, token: &str) -> Result<Actor, Status> {
     let id = d.oidc.verify(token).await.map_err(oidc_status)?;
     let user = d.users.resolve_user(&id.issuer, &id.subject).await;
     let now = i64::try_from(unix_now()).unwrap_or(i64::MAX);

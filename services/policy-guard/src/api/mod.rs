@@ -8,6 +8,7 @@ mod batch;
 mod channel_approval;
 mod convert;
 mod decide;
+mod list_approvals;
 mod propose;
 mod record;
 mod resume;
@@ -18,7 +19,7 @@ use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer
 use guard_proto::guard::v1::{
     ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest,
     ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
-    DecideChannelApprovalRequest,
+    DecideChannelApprovalRequest, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Response, Status};
@@ -26,6 +27,7 @@ use tonic::{Request, Response, Status};
 pub use approval::{convert as convert_approval_to_rule, decide as decide_approval};
 pub use batch::handle as propose_actions;
 pub use channel_approval::{decide as decide_channel_approval, AttemptLimiter};
+pub use list_approvals::handle as list_agent_approvals;
 pub use propose::handle as propose_action;
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
@@ -158,6 +160,15 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<ConvertApprovalToRuleResponse>, Status> {
         require_platform_api(&request)?;
         let out = approval::convert(&self.deps, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn list_agent_approvals(
+        &self,
+        request: Request<ListAgentApprovalsRequest>,
+    ) -> Result<Response<ListAgentApprovalsResponse>, Status> {
+        require_platform_api(&request)?;
+        let out = list_approvals::handle(&self.deps, request.into_inner()).await?;
         Ok(Response::new(out))
     }
 }

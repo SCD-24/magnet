@@ -19,7 +19,14 @@ import type {
 } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { AGENT_MODEL_PATH, putAgentModel, toAgentJson } from './agent-model.js';
-import { APPROVALS_PATH, DECISION_PATH, decideApproval, listApprovals } from './approvals.js';
+import {
+  AGENT_APPROVALS_PATH,
+  APPROVALS_PATH,
+  DECISION_PATH,
+  decideApproval,
+  listAgentApprovals,
+  listApprovals,
+} from './approvals.js';
 import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
@@ -160,6 +167,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
     path === '/v1/me' ||
     path === '/v1/agents' ||
     AGENT_PATH.test(path) ||
+    AGENT_APPROVALS_PATH.test(path) ||
     path === APPROVALS_PATH ||
     path === MODELS_PATH ||
     EVENTS_PATH.test(path);
@@ -229,6 +237,7 @@ async function sendMe(deps: RoutesDeps, c: Caller, res: ServerResponse): Promise
  * Handle the read routes; unmatched paths fall through to thread events.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
+ * @param req - request.
  * @param path - request path.
  * @param q - query parameters.
  * @param res - response.
@@ -236,6 +245,7 @@ async function sendMe(deps: RoutesDeps, c: Caller, res: ServerResponse): Promise
 function dispatchRead(
   deps: RoutesDeps,
   c: Caller,
+  req: IncomingMessage,
   path: string,
   q: URLSearchParams,
   res: ServerResponse,
@@ -244,6 +254,10 @@ function dispatchRead(
   if (path === '/v1/me') return sendMe(deps, c, res);
   if (path === '/v1/agents') return listAgents(deps, c, q, res);
   if (path === MODELS_PATH) return listModels(deps, c.userId, res);
+  const agentApprovals = AGENT_APPROVALS_PATH.exec(path);
+  if (agentApprovals !== null) {
+    return listAgentApprovals(deps, agentApprovals[1] ?? '', req, q, res);
+  }
   const agent = AGENT_PATH.exec(path);
   if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);
@@ -272,7 +286,7 @@ async function dispatch(
   }
   const mutation = dispatchMutation(deps, c, req, path, res);
   if (mutation !== null) return mutation;
-  return dispatchRead(deps, c, path, q, res);
+  return dispatchRead(deps, c, req, path, q, res);
 }
 
 /** Methods advertised on CORS preflight (channel routes use PUT and DELETE). */

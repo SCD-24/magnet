@@ -10,7 +10,8 @@ use sqlx::{PgPool, Row};
 
 pub use approvals::{
     consume_approval, decide_approval, insert_approval, insert_token, mark_expired,
-    pending_channel_codes_in, ApprovalDetail, ApprovalRow, ChannelCodeRow, NewApproval, NewToken,
+    pending_channel_codes_in, AgentApprovalRow, ApprovalDetail, ApprovalRow, ChannelCodeRow,
+    NewApproval, NewToken,
 };
 pub use decisions::{
     insert_decision, insert_event, latest_decision_in, lock_request, DecisionRow, NewDecision,

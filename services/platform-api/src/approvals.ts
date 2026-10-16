@@ -15,6 +15,8 @@ export interface ApprovalsDeps {
 
 /** Match for the decision path. */
 export const DECISION_PATH = /^\/v1\/approvals\/([^/]+)\/decision$/;
+/** Match for the per-agent approvals list path. */
+export const AGENT_APPROVALS_PATH = /^\/v1\/agents\/([^/]+)\/approvals$/;
 /** Path of the approvals list. */
 export const APPROVALS_PATH = '/v1/approvals';
 
@@ -125,6 +127,47 @@ export async function listApprovals(
   sendJson(res, HTTP_OK, { approvals: out.rows.map(toApproval), nextAfter });
 }
 
+type GuardApproval = Awaited<
+  ReturnType<Client<typeof PolicyGuard>['listAgentApprovals']>
+>['approvals'][number];
+
+const MS_PER_SECOND = 1000;
+const NS_PER_MS = 1_000_000;
+
+function isoOf(ts: { seconds: bigint; nanos: number } | undefined): string | null {
+  if (ts === undefined) return null;
+  return new Date(
+    Number(ts.seconds) * MS_PER_SECOND + Math.floor(ts.nanos / NS_PER_MS),
+  ).toISOString();
+}
+
+function parseArguments(json: string): unknown {
+  if (json === '') return null;
+  try {
+    return JSON.parse(json) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function toAgentApproval(a: GuardApproval): Record<string, unknown> {
+  return {
+    id: a.id,
+    taskId: a.taskId,
+    agentId: a.agentId,
+    action: {
+      toolRef: a.toolRef === '' ? null : a.toolRef,
+      destination: a.destination === '' ? null : a.destination,
+      arguments: parseArguments(a.argumentsJson),
+    },
+    riskClass: a.riskClass,
+    actionHash: a.actionHash,
+    status: a.status,
+    expiresAt: isoOf(a.expiresAt),
+    decidedAt: isoOf(a.decidedAt),
+  };
+}
+
 type Failure = { status: number; code: string };
 const UNAVAILABLE: Failure = { status: HTTP_BAD_GATEWAY, code: 'guard_unavailable' };
 const BY_CODE = new Map<Code, Failure>([
@@ -148,6 +191,52 @@ function preconditionFailure(reason: string): Failure {
 
 function guardUnavailable(res: ServerResponse): void {
   sendError(res, HTTP_BAD_GATEWAY, 'guard_unavailable', 'guard unavailable');
+}
+
+function parseAgentQuery(
+  agentId: string,
+  q: URLSearchParams,
+): { error: string } | { agentId: string; status: string; pageToken: string; pageSize: number } {
+  const status = q.get('status');
+  const pageToken = q.get('pageToken');
+  const pageSize = parseLimit(q.get('limit'));
+  if (!ULID.test(agentId)) return { error: 'invalid_agent_id' };
+  if (status !== null && !STATUSES.has(status)) return { error: 'invalid_status' };
+  if (pageToken !== null && !ULID.test(pageToken)) return { error: 'invalid_page_token' };
+  if (pageSize === undefined) return { error: 'invalid_limit' };
+  return { agentId, status: status ?? '', pageToken: pageToken ?? '', pageSize };
+}
+
+/**
+ * List one page of an agent's approvals via Policy Guard (tenant = the caller's validated token).
+ * @param deps - guard client.
+ * @param agentId - agent id from the path.
+ * @param req - request (bearer is forwarded to the guard unchanged).
+ * @param q - query string: status, pageToken, limit.
+ * @param res - response.
+ */
+export async function listAgentApprovals(
+  deps: ApprovalsDeps,
+  agentId: string,
+  req: IncomingMessage,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  const query = parseAgentQuery(agentId, q);
+  if ('error' in query) return bad(res, query.error);
+  const { guard } = deps;
+  if (guard === undefined) return guardUnavailable(res);
+  const userOidcToken = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  try {
+    const page = await guard.listAgentApprovals({ ...query, userOidcToken });
+    sendJson(res, HTTP_OK, {
+      approvals: page.approvals.map(toAgentApproval),
+      nextPageToken: page.nextPageToken === '' ? null : page.nextPageToken,
+    });
+  } catch (err) {
+    const { status: code, code: error } = guardFailure(err);
+    sendError(res, code, error, error.replace(/_/g, ' '));
+  }
 }
 
 /** Conversion refusals (not_convertible, not_approved, ...) keep the guard's own reason. */

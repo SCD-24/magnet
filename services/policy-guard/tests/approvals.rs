@@ -1,9 +1,13 @@
 //! Approval lifecycle integration tests (DB-gated on `DATABASE_URL`, fake clients).
+#![allow(clippy::result_large_err)]
 mod common;
 
 use common::{connect, Harness, Seed};
-use guard_proto::guard::v1::{ActionKind, ActionRequest, GrantMode, Outcome};
-use policy_guard::api::propose_action;
+use guard_proto::guard::v1::{
+    ActionKind, ActionRequest, GrantMode, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
+    Outcome,
+};
+use policy_guard::api::{list_agent_approvals, propose_action};
 use policy_guard::store::Store;
 
 async fn setup() -> Option<(Seed, Harness)> {
@@ -275,6 +279,163 @@ async fn decide_is_single_shot_and_respects_expiry() {
         .await
         .unwrap());
     tx.commit().await.unwrap();
+    seed.cleanup().await;
+}
+
+async fn list_page(
+    h: &Harness,
+    seed: &Seed,
+    (status, token, size): (&str, &str, i32),
+) -> Result<ListAgentApprovalsResponse, tonic::Status> {
+    h.users.link("sub-owner", &seed.user);
+    list_agent_approvals(
+        &h.deps,
+        ListAgentApprovalsRequest {
+            agent_id: seed.agent.clone(),
+            status: status.into(),
+            page_token: token.into(),
+            page_size: size,
+            user_oidc_token: "sub-owner".into(),
+        },
+    )
+    .await
+}
+
+fn ids(page: &ListAgentApprovalsResponse) -> Vec<String> {
+    page.approvals.iter().map(|a| a.id.clone()).collect()
+}
+
+#[tokio::test]
+async fn list_agent_approvals_returns_only_the_agents_rows() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (_, mine) = ask(&h, &seed).await;
+    let sibling = seed.sibling().await;
+    let (_, theirs) = ask(&h, &sibling).await;
+    let page = list_page(&h, &seed, ("", "", 0)).await.unwrap();
+    assert_eq!(ids(&page), vec![mine]);
+    assert_eq!(page.next_page_token, "");
+    let a = &page.approvals[0];
+    assert_eq!(a.agent_id, seed.agent);
+    assert_eq!(a.task_id, seed.task);
+    assert_eq!(a.tool_ref, common::TOOL_REF);
+    assert_eq!(a.destination, "https://api.example.com/v1/send");
+    assert_eq!(a.status, "pending");
+    assert_eq!(a.risk_class, "write_reversible");
+    assert_eq!(a.action_hash.len(), 64);
+    assert!(a.arguments_json.contains("a@b.c"));
+    assert!(a.expires_at.is_some());
+    assert!(a.decided_at.is_none());
+    let other = list_page(&h, &sibling, ("", "", 0)).await.unwrap();
+    assert_eq!(ids(&other), vec![theirs]);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn list_agent_approvals_filters_by_status() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (_, pending) = ask(&h, &seed).await;
+    let (req, denied) = ask(&h, &seed).await;
+    seed.set_approval_status(&req.request_id, "denied").await;
+    let mut both = vec![pending.clone(), denied.clone()];
+    both.sort();
+    let all = list_page(&h, &seed, ("", "", 0)).await.unwrap();
+    assert_eq!(ids(&all), both);
+    let only = list_page(&h, &seed, ("denied", "", 0)).await.unwrap();
+    assert_eq!(ids(&only), vec![denied]);
+    let only = list_page(&h, &seed, ("pending", "", 0)).await.unwrap();
+    assert_eq!(ids(&only), vec![pending]);
+    let none = list_page(&h, &seed, ("consumed", "", 0)).await.unwrap();
+    assert_eq!(ids(&none), Vec::<String>::new());
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn list_agent_approvals_paginates_without_gaps_or_duplicates() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let mut expected = Vec::new();
+    for _ in 0..5 {
+        expected.push(ask(&h, &seed).await.1);
+    }
+    expected.sort();
+    let mut listed = Vec::new();
+    let mut token = String::new();
+    let mut pages = 0;
+    loop {
+        let page = list_page(&h, &seed, ("", &token, 2)).await.unwrap();
+        assert!(page.approvals.len() <= 2);
+        listed.extend(ids(&page));
+        pages += 1;
+        if page.next_page_token.is_empty() {
+            break;
+        }
+        token = page.next_page_token;
+    }
+    assert_eq!(pages, 3);
+    assert_eq!(listed, expected);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn list_agent_approvals_never_returns_another_tenants_rows() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let _ = ask(&h, &seed).await;
+    let stranger = Seed::new(seed.pool.clone()).await;
+    h.users.link("sub-stranger", &stranger.user);
+    let page = list_agent_approvals(
+        &h.deps,
+        ListAgentApprovalsRequest {
+            agent_id: seed.agent.clone(),
+            user_oidc_token: "sub-stranger".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(ids(&page), Vec::<String>::new());
+    stranger.cleanup().await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn list_agent_approvals_rejects_bad_input_and_tokens() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let code = |r: Result<ListAgentApprovalsResponse, tonic::Status>| r.unwrap_err().code();
+    let bad_agent = list_agent_approvals(
+        &h.deps,
+        ListAgentApprovalsRequest {
+            agent_id: "nope".into(),
+            user_oidc_token: "sub-owner".into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(code(bad_agent), tonic::Code::InvalidArgument);
+    for args in [("bogus", "", 0), ("", "not-a-ulid", 0), ("", "", -1)] {
+        assert_eq!(
+            code(list_page(&h, &seed, args).await),
+            tonic::Code::InvalidArgument
+        );
+    }
+    let bad_token = list_agent_approvals(
+        &h.deps,
+        ListAgentApprovalsRequest {
+            agent_id: seed.agent.clone(),
+            user_oidc_token: "bad".into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(code(bad_token), tonic::Code::Unauthenticated);
     seed.cleanup().await;
 }
 

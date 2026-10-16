@@ -4,13 +4,15 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file guard/v1/policy_guard.proto.
  */
 export const file_guard_v1_policy_guard: GenFile = /*@__PURE__*/
-  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIoECCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkiNwoLQWN0aW9uQmF0Y2gSKAoHYWN0aW9ucxgBIAMoCzIXLmd1YXJkLnYxLkFjdGlvblJlcXVlc3QiPQoSQWN0aW9uQmF0Y2hPdXRjb21lEicKB3Jlc3VsdHMYASADKAsyFi5ndWFyZC52MS5BY3Rpb25SZXN1bHQigAEKDEFjdGlvblJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEioKB291dGNvbWUYAiABKAsyFy5ndWFyZC52MS5BY3Rpb25PdXRjb21lSAASJgoFZXJyb3IYAyABKAsyFS5ndWFyZC52MS5BY3Rpb25FcnJvckgAQggKBnJlc3VsdCIsCgtBY3Rpb25FcnJvchIMCgRjb2RlGAEgASgFEg8KB21lc3NhZ2UYAiABKAkijAEKDUFjdGlvbk91dGNvbWUSEwoLZGVjaXNpb25faWQYASABKAkSIgoHb3V0Y29tZRgCIAEoDjIRLmd1YXJkLnYxLk91dGNvbWUSDQoFc3RhZ2UYAyABKAkSDgoGcmVhc29uGAQgASgJEhMKC2FwcHJvdmFsX2lkGAUgASgJEg4KBnJlc3VsdBgGIAEoDCJrChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkiwQEKHERlY2lkZUNoYW5uZWxBcHByb3ZhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIUCgxjaGFubmVsX2tpbmQYAiABKAkSFQoNYXBwcm92YWxfY29kZRgDIAEoCRIPCgdhcHByb3ZlGAQgASgIEhgKC2FwcHJvdmFsX2lkGAUgASgJSACIAQESGAoLYWN0aW9uX2hhc2gYBiABKAlIAYgBAUIOCgxfYXBwcm92YWxfaWRCDgoMX2FjdGlvbl9oYXNoIj8KFkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USEwoLYXBwcm92YWxfaWQYASABKAkSEAoIYXBwcm92ZWQYAiABKAgiTAocQ29udmVydEFwcHJvdmFsVG9SdWxlUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YAiABKAkiMAodQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USDwoHcnVsZV9pZBgBIAEoCSrqAQoKQWN0aW9uS2luZBIbChdBQ1RJT05fS0lORF9VTlNQRUNJRklFRBAAEhkKFUFDVElPTl9LSU5EX1RPT0xfQ0FMTBABEhgKFEFDVElPTl9LSU5EX0RFTEVHQVRFEAISFwoTQUNUSU9OX0tJTkRfTUVTU0FHRRADEh4KGkFDVElPTl9LSU5EX1JFUVVFU1RfUkVWSUVXEAQSFwoTQUNUSU9OX0tJTkRfSEFORE9GRhAFEhkKFUFDVElPTl9LSU5EX0JST0FEQ0FTVBAGEh0KGUFDVElPTl9LSU5EX0FHRU5UX1JFUVVFU1QQByqAAQoHT3V0Y29tZRIXChNPVVRDT01FX1VOU1BFQ0lGSUVEEAASEQoNT1VUQ09NRV9BTExPVxABEg8KC09VVENPTUVfQVNLEAISEQoNT1VUQ09NRV9CTE9DSxADEhAKDE9VVENPTUVfREVOWRAEEhMKD09VVENPTUVfRVhQSVJFRBAFMrkDCgtQb2xpY3lHdWFyZBJBCg1Qcm9wb3NlQWN0aW9uEhcuZ3VhcmQudjEuQWN0aW9uUmVxdWVzdBoXLmd1YXJkLnYxLkFjdGlvbk91dGNvbWUSRQoOUHJvcG9zZUFjdGlvbnMSFS5ndWFyZC52MS5BY3Rpb25CYXRjaBocLmd1YXJkLnYxLkFjdGlvbkJhdGNoT3V0Y29tZRJTCg5EZWNpZGVBcHByb3ZhbBIfLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVxdWVzdBogLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USYQoVRGVjaWRlQ2hhbm5lbEFwcHJvdmFsEiYuZ3VhcmQudjEuRGVjaWRlQ2hhbm5lbEFwcHJvdmFsUmVxdWVzdBogLmd1YXJkLnYxLkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USaAoVQ29udmVydEFwcHJvdmFsVG9SdWxlEiYuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVxdWVzdBonLmd1YXJkLnYxLkNvbnZlcnRBcHByb3ZhbFRvUnVsZVJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIoECCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkiNwoLQWN0aW9uQmF0Y2gSKAoHYWN0aW9ucxgBIAMoCzIXLmd1YXJkLnYxLkFjdGlvblJlcXVlc3QiPQoSQWN0aW9uQmF0Y2hPdXRjb21lEicKB3Jlc3VsdHMYASADKAsyFi5ndWFyZC52MS5BY3Rpb25SZXN1bHQigAEKDEFjdGlvblJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEioKB291dGNvbWUYAiABKAsyFy5ndWFyZC52MS5BY3Rpb25PdXRjb21lSAASJgoFZXJyb3IYAyABKAsyFS5ndWFyZC52MS5BY3Rpb25FcnJvckgAQggKBnJlc3VsdCIsCgtBY3Rpb25FcnJvchIMCgRjb2RlGAEgASgFEg8KB21lc3NhZ2UYAiABKAkijAEKDUFjdGlvbk91dGNvbWUSEwoLZGVjaXNpb25faWQYASABKAkSIgoHb3V0Y29tZRgCIAEoDjIRLmd1YXJkLnYxLk91dGNvbWUSDQoFc3RhZ2UYAyABKAkSDgoGcmVhc29uGAQgASgJEhMKC2FwcHJvdmFsX2lkGAUgASgJEg4KBnJlc3VsdBgGIAEoDCJrChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkiwQEKHERlY2lkZUNoYW5uZWxBcHByb3ZhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIUCgxjaGFubmVsX2tpbmQYAiABKAkSFQoNYXBwcm92YWxfY29kZRgDIAEoCRIPCgdhcHByb3ZlGAQgASgIEhgKC2FwcHJvdmFsX2lkGAUgASgJSACIAQESGAoLYWN0aW9uX2hhc2gYBiABKAlIAYgBAUIOCgxfYXBwcm92YWxfaWRCDgoMX2FjdGlvbl9oYXNoIj8KFkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USEwoLYXBwcm92YWxfaWQYASABKAkSEAoIYXBwcm92ZWQYAiABKAgiTAocQ29udmVydEFwcHJvdmFsVG9SdWxlUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YAiABKAkiMAodQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USDwoHcnVsZV9pZBgBIAEoCSJ9ChlMaXN0QWdlbnRBcHByb3ZhbHNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg4KBnN0YXR1cxgCIAEoCRISCgpwYWdlX3Rva2VuGAMgASgJEhEKCXBhZ2Vfc2l6ZRgEIAEoBRIXCg91c2VyX29pZGNfdG9rZW4YBSABKAkiqgIKDUFnZW50QXBwcm92YWwSCgoCaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIQCgh0b29sX3JlZhgEIAEoCRITCgtkZXN0aW5hdGlvbhgFIAEoCRIWCg5hcmd1bWVudHNfanNvbhgGIAEoCRISCgpyaXNrX2NsYXNzGAcgASgJEhMKC2FjdGlvbl9oYXNoGAggASgJEg4KBnN0YXR1cxgJIAEoCRIuCgpleHBpcmVzX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIzCgpkZWNpZGVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAiAEBQg0KC19kZWNpZGVkX2F0ImEKGkxpc3RBZ2VudEFwcHJvdmFsc1Jlc3BvbnNlEioKCWFwcHJvdmFscxgBIAMoCzIXLmd1YXJkLnYxLkFnZW50QXBwcm92YWwSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJKuoBCgpBY3Rpb25LaW5kEhsKF0FDVElPTl9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVQUNUSU9OX0tJTkRfVE9PTF9DQUxMEAESGAoUQUNUSU9OX0tJTkRfREVMRUdBVEUQAhIXChNBQ1RJT05fS0lORF9NRVNTQUdFEAMSHgoaQUNUSU9OX0tJTkRfUkVRVUVTVF9SRVZJRVcQBBIXChNBQ1RJT05fS0lORF9IQU5ET0ZGEAUSGQoVQUNUSU9OX0tJTkRfQlJPQURDQVNUEAYSHQoZQUNUSU9OX0tJTkRfQUdFTlRfUkVRVUVTVBAHKoABCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIRCg1PVVRDT01FX0FMTE9XEAESDwoLT1VUQ09NRV9BU0sQAhIRCg1PVVRDT01FX0JMT0NLEAMSEAoMT1VUQ09NRV9ERU5ZEAQSEwoPT1VUQ09NRV9FWFBJUkVEEAUymgQKC1BvbGljeUd1YXJkEkEKDVByb3Bvc2VBY3Rpb24SFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0GhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZRJFCg5Qcm9wb3NlQWN0aW9ucxIVLmd1YXJkLnYxLkFjdGlvbkJhdGNoGhwuZ3VhcmQudjEuQWN0aW9uQmF0Y2hPdXRjb21lElMKDkRlY2lkZUFwcHJvdmFsEh8uZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJhChVEZWNpZGVDaGFubmVsQXBwcm92YWwSJi5ndWFyZC52MS5EZWNpZGVDaGFubmVsQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJoChVDb252ZXJ0QXBwcm92YWxUb1J1bGUSJi5ndWFyZC52MS5Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0GicuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USXwoSTGlzdEFnZW50QXBwcm92YWxzEiMuZ3VhcmQudjEuTGlzdEFnZW50QXBwcm92YWxzUmVxdWVzdBokLmd1YXJkLnYxLkxpc3RBZ2VudEFwcHJvdmFsc1Jlc3BvbnNlYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * ActionRequest is an agent-proposed action.
@@ -403,6 +405,154 @@ export const ConvertApprovalToRuleResponseSchema: GenMessage<ConvertApprovalToRu
   messageDesc(file_guard_v1_policy_guard, 10);
 
 /**
+ * ListAgentApprovalsRequest selects one page of an agent's approvals.
+ *
+ * @generated from message guard.v1.ListAgentApprovalsRequest
+ */
+export type ListAgentApprovalsRequest = Message<"guard.v1.ListAgentApprovalsRequest"> & {
+  /**
+   * ULID of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * Empty for all; else pending | approved | denied | expired | consumed.
+   *
+   * @generated from field: string status = 2;
+   */
+  status: string;
+
+  /**
+   * Opaque; empty for the first page.
+   *
+   * @generated from field: string page_token = 3;
+   */
+  pageToken: string;
+
+  /**
+   * 0 for the default (50); clamped to 200.
+   *
+   * @generated from field: int32 page_size = 4;
+   */
+  pageSize: number;
+
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 5;
+   */
+  userOidcToken: string;
+};
+
+/**
+ * Describes the message guard.v1.ListAgentApprovalsRequest.
+ * Use `create(ListAgentApprovalsRequestSchema)` to create a new message.
+ */
+export const ListAgentApprovalsRequestSchema: GenMessage<ListAgentApprovalsRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 11);
+
+/**
+ * AgentApproval is an approval as listed for an agent.
+ *
+ * @generated from message guard.v1.AgentApproval
+ */
+export type AgentApproval = Message<"guard.v1.AgentApproval"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string tool_ref = 4;
+   */
+  toolRef: string;
+
+  /**
+   * @generated from field: string destination = 5;
+   */
+  destination: string;
+
+  /**
+   * JSON of the action arguments; empty when none.
+   *
+   * @generated from field: string arguments_json = 6;
+   */
+  argumentsJson: string;
+
+  /**
+   * @generated from field: string risk_class = 7;
+   */
+  riskClass: string;
+
+  /**
+   * Hex-encoded action hash.
+   *
+   * @generated from field: string action_hash = 8;
+   */
+  actionHash: string;
+
+  /**
+   * @generated from field: string status = 9;
+   */
+  status: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 10;
+   */
+  expiresAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional google.protobuf.Timestamp decided_at = 11;
+   */
+  decidedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message guard.v1.AgentApproval.
+ * Use `create(AgentApprovalSchema)` to create a new message.
+ */
+export const AgentApprovalSchema: GenMessage<AgentApproval> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 12);
+
+/**
+ * ListAgentApprovalsResponse is one page of approvals.
+ *
+ * @generated from message guard.v1.ListAgentApprovalsResponse
+ */
+export type ListAgentApprovalsResponse = Message<"guard.v1.ListAgentApprovalsResponse"> & {
+  /**
+   * @generated from field: repeated guard.v1.AgentApproval approvals = 1;
+   */
+  approvals: AgentApproval[];
+
+  /**
+   * Empty when there are no more pages.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message guard.v1.ListAgentApprovalsResponse.
+ * Use `create(ListAgentApprovalsResponseSchema)` to create a new message.
+ */
+export const ListAgentApprovalsResponseSchema: GenMessage<ListAgentApprovalsResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 13);
+
+/**
  * ActionKind is the kind of action proposed.
  *
  * @generated from enum guard.v1.ActionKind
@@ -558,6 +708,17 @@ export const PolicyGuard: GenService<{
     methodKind: "unary";
     input: typeof ConvertApprovalToRuleRequestSchema;
     output: typeof ConvertApprovalToRuleResponseSchema;
+  },
+  /**
+   * ListAgentApprovals lists the calling user's approvals for one agent, oldest first, with
+   * an optional status filter and keyset pagination.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.ListAgentApprovals
+   */
+  listAgentApprovals: {
+    methodKind: "unary";
+    input: typeof ListAgentApprovalsRequestSchema;
+    output: typeof ListAgentApprovalsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_guard_v1_policy_guard, 0);

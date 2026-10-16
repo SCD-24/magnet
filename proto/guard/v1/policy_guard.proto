@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package guard.v1;
 
+import "google/protobuf/timestamp.proto";
+
 // PolicyGuard is the single authority for agent actions and approvals.
 service PolicyGuard {
   // ProposeAction evaluates an agent action and returns the outcome.
@@ -15,6 +17,9 @@ service PolicyGuard {
   rpc DecideChannelApproval(DecideChannelApprovalRequest) returns (DecideApprovalResponse);
   // ConvertApprovalToRule turns an approved action into a standing rule.
   rpc ConvertApprovalToRule(ConvertApprovalToRuleRequest) returns (ConvertApprovalToRuleResponse);
+  // ListAgentApprovals lists the calling user's approvals for one agent, oldest first, with
+  // an optional status filter and keyset pagination.
+  rpc ListAgentApprovals(ListAgentApprovalsRequest) returns (ListAgentApprovalsResponse);
 }
 
 // ActionKind is the kind of action proposed.
@@ -141,4 +146,42 @@ message ConvertApprovalToRuleRequest {
 // ConvertApprovalToRuleResponse returns the created rule.
 message ConvertApprovalToRuleResponse {
   string rule_id = 1;
+}
+
+// ListAgentApprovalsRequest selects one page of an agent's approvals.
+message ListAgentApprovalsRequest {
+  // ULID of the agent.
+  string agent_id = 1;
+  // Empty for all; else pending | approved | denied | expired | consumed.
+  string status = 2;
+  // Opaque; empty for the first page.
+  string page_token = 3;
+  // 0 for the default (50); clamped to 200.
+  int32 page_size = 4;
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 5;
+}
+
+// AgentApproval is an approval as listed for an agent.
+message AgentApproval {
+  string id = 1;
+  string task_id = 2;
+  string agent_id = 3;
+  string tool_ref = 4;
+  string destination = 5;
+  // JSON of the action arguments; empty when none.
+  string arguments_json = 6;
+  string risk_class = 7;
+  // Hex-encoded action hash.
+  string action_hash = 8;
+  string status = 9;
+  google.protobuf.Timestamp expires_at = 10;
+  optional google.protobuf.Timestamp decided_at = 11;
+}
+
+// ListAgentApprovalsResponse is one page of approvals.
+message ListAgentApprovalsResponse {
+  repeated AgentApproval approvals = 1;
+  // Empty when there are no more pages.
+  string next_page_token = 2;
 }

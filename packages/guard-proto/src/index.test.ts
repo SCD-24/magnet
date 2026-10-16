@@ -5,6 +5,8 @@ import {
   ActionKind,
   ActionRequestSchema,
   AgentAdmin,
+  ListAgentApprovalsRequestSchema,
+  ListAgentApprovalsResponseSchema,
   ChannelLinks,
   DecideChannelApprovalRequestSchema,
   PolicyGuard,
@@ -173,5 +175,43 @@ describe('channel contracts', () => {
     const out = fromBinary(DecideChannelApprovalRequestSchema, bin);
     expect(out.approvalCode).toBe('ABC123');
     expect(out.approvalId).toBeUndefined();
+  });
+
+  it('round-trips ListAgentApprovals messages', () => {
+    expect(PolicyGuard.method.listAgentApprovals).toBeDefined();
+    const req = create(ListAgentApprovalsRequestSchema, {
+      agentId: 'a1',
+      status: 'pending',
+      pageToken: 't',
+      pageSize: 25,
+      userOidcToken: 'tok',
+    });
+    const outReq = fromBinary(
+      ListAgentApprovalsRequestSchema,
+      toBinary(ListAgentApprovalsRequestSchema, req),
+    );
+    expect(outReq.pageSize).toBe(25);
+    expect(outReq.status).toBe('pending');
+
+    const res = create(ListAgentApprovalsResponseSchema, {
+      approvals: [
+        {
+          id: 'ap1',
+          agentId: 'a1',
+          toolRef: 'mail@1:send',
+          status: 'pending',
+          expiresAt: { seconds: 1700000000n, nanos: 0 },
+        },
+      ],
+      nextPageToken: 'ap1',
+    });
+    const outRes = fromBinary(
+      ListAgentApprovalsResponseSchema,
+      toBinary(ListAgentApprovalsResponseSchema, res),
+    );
+    expect(outRes.approvals[0]?.id).toBe('ap1');
+    expect(outRes.approvals[0]?.expiresAt?.seconds).toBe(1700000000n);
+    expect(outRes.approvals[0]?.decidedAt).toBeUndefined();
+    expect(outRes.nextPageToken).toBe('ap1');
   });
 });
