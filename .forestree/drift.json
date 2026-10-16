@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "findings": [],
+  "suppressions": [
+    "10be89ae",
+    "90bb7c6c"
+  ],
+  "dismissals": [],
+  "decisions": [
+    {
+      "id": "10be89ae",
+      "title": "Platform API now calls Model Gateway over gRPC (ListModels)",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-10-15T22:02:32.132Z",
+        "verified": true
+      }
+    },
+    {
+      "id": "90bb7c6c",
+      "title": "New GET /v1/models route on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-10-15T22:03:05.049Z",
+        "verified": true
+      }
+    }
+  ]
+}

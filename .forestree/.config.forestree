@@ -2524,6 +2524,11 @@
                   "path": "/v1/agents/:id/notification-prefs"
                 },
                 {
+                  "desc": "List the model catalogue (listModels)",
+                  "method": "GET",
+                  "path": "/v1/models"
+                },
+                {
                   "desc": "Read a single agent owned by the caller (Agents.getAgent)",
                   "method": "GET",
                   "path": "/v1/agents/:id"
@@ -3050,6 +3055,11 @@
       "from": "task-scheduler",
       "protocol": "SQL (triggers; INSERT runtime.task on fire)",
       "to": "operational-store"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (ListModels model catalogue)",
+      "to": "model-gateway"
     }
   ],
   "definitions": [

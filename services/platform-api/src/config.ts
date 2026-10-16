@@ -9,7 +9,8 @@ const TLS_KEYS = ['GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA'] as const;
 /**
  * Environment schema for platform-api. DATABASE_URL (dev login role `magnet_platform_api`),
  * OIDC_ISSUER, OIDC_AUDIENCE, REGISTRY_URL and WEB_ORIGIN are optional in dev/test and
- * required when NODE_ENV is production (enforced by `start`).
+ * required when NODE_ENV is production (enforced by `start`). MODEL_GATEWAY_URL is optional
+ * everywhere (unset → `GET /v1/models` answers 503).
  */
 export const configSchema = z
   .object({
@@ -21,6 +22,10 @@ export const configSchema = z
     REGISTRY_URL: z.string().optional(),
     WEB_ORIGIN: z.string().optional(),
     REGISTRY_MTLS_URL: z.string().min(1).optional(),
+    MODEL_GATEWAY_URL: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().min(1).optional(),
+    ),
     GUARD_URL: z.string().min(1).optional(),
     GUARD_TLS_CERT: z.string().min(1).optional(),
     GUARD_TLS_KEY: z.string().min(1).optional(),

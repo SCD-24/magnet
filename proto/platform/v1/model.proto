@@ -6,6 +6,11 @@ package platform.v1;
 service ModelGateway {
   // Generate produces one completion.
   rpc Generate(GenerateRequest) returns (GenerateResponse);
+  // ListModels returns the models a caller may select explicitly in GenerateRequest:
+  // the allowlist plus the task-class defaults, without duplicates, in a stable order
+  // (frontier default, cheap default, then the allowlist in configured order). Models
+  // of providers with no usable key in Vault are omitted.
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
 }
 
 // TaskClass selects the model tier.
@@ -89,6 +94,26 @@ message GenerateRequest {
   // Volatile per-task system context (e.g. memory facts), rendered after the
   // cache breakpoint so it never invalidates the cached prefix.
   string context = 11;
+}
+
+// ListModelsRequest takes no parameters.
+message ListModelsRequest {}
+
+// ModelOption is one selectable provider/model pair.
+message ModelOption {
+  // Provider: 'anthropic' | 'openai' | 'openrouter'.
+  string provider = 1;
+  // Provider model id, as accepted in GenerateRequest.model.
+  string model = 2;
+  // Human-readable name; falls back to model.
+  string display_name = 3;
+  // Task classes this model is the default for (empty when not a class default).
+  repeated TaskClass default_for = 4;
+}
+
+// ListModelsResponse lists the selectable models.
+message ListModelsResponse {
+  repeated ModelOption models = 1;
 }
 
 // GenerateResponse is the completion and its usage.

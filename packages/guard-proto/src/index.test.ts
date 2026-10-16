@@ -13,9 +13,12 @@ import {
   DescribeToolsRequestSchema,
   GenerateRequestSchema,
   GenerateResponseSchema,
+  ListModelsResponseSchema,
   McpIntrospection,
+  ModelGateway,
   Outcome,
   ToolAdmin,
+  TaskClass,
   ToolCatalog,
 } from './index.js';
 import { AgentSchema as PlatformAgentSchema } from './gen/platform/v1/registry_pb.js';
@@ -116,6 +119,24 @@ describe('platform.v1 tool use', () => {
     expect(out.cacheReadTokens).toBe(5);
     expect(out.cacheWriteTokens).toBe(6);
     expect(out.provider).toBe('openai');
+  });
+
+  it('round-trips ListModelsResponse and exposes ModelGateway.listModels', () => {
+    expect(ModelGateway.method.listModels).toBeDefined();
+    const res = create(ListModelsResponseSchema, {
+      models: [
+        {
+          provider: 'openrouter',
+          model: 'meta-llama/llama-3.1-8b:free',
+          displayName: 'meta-llama/llama-3.1-8b:free',
+          defaultFor: [TaskClass.COORDINATOR, TaskClass.TRIAGE],
+        },
+      ],
+    });
+    const out = fromBinary(ListModelsResponseSchema, toBinary(ListModelsResponseSchema, res));
+    expect(out.models[0]?.provider).toBe('openrouter');
+    expect(out.models[0]?.model).toBe('meta-llama/llama-3.1-8b:free');
+    expect(out.models[0]?.defaultFor).toEqual([TaskClass.COORDINATOR, TaskClass.TRIAGE]);
   });
 
   it('carries modelProvider and modelId on the platform Agent', () => {

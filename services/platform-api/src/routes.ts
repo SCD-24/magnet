@@ -6,6 +6,7 @@ import type {
   AgentAdmin,
   Agents,
   ChannelLinks,
+  ModelGateway,
   PolicyGuard,
   UserDirectory,
 } from '@magnet/guard-proto';
@@ -14,6 +15,7 @@ import { AGENT_MODEL_PATH, putAgentModel, sendError, toAgentJson } from './agent
 import { APPROVALS_PATH, DECISION_PATH, decideApproval, listApprovals } from './approvals.js';
 import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
+import { MODELS_PATH, listModels } from './models.js';
 
 /** Bearer verifier used by routes and the stream. */
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
@@ -31,6 +33,8 @@ export interface RoutesDeps {
   channels?: Client<typeof ChannelLinks> | undefined;
   /** Registry AgentAdmin client; absent without REGISTRY_MTLS_URL, model route then answers 503. */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
+  /** ModelGateway client; absent when MODEL_GATEWAY_URL is unset, /v1/models then answers 503. */
+  models?: Client<typeof ModelGateway> | undefined;
 }
 
 interface Caller {
@@ -145,6 +149,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
     path === '/v1/agents' ||
     AGENT_PATH.test(path) ||
     path === APPROVALS_PATH ||
+    path === MODELS_PATH ||
     EVENTS_PATH.test(path);
   return req.method === 'GET' && known;
 }
@@ -168,6 +173,7 @@ async function dispatch(
     return sendJson(res, HTTP_OK, { userId, username, defaultAgentId: defaultAgentId || null });
   }
   if (path === '/v1/agents') return listAgents(deps, c, q, res);
+  if (path === MODELS_PATH) return listModels(deps, res);
   const agent = AGENT_PATH.exec(path);
   if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);

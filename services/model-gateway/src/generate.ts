@@ -14,6 +14,7 @@ import type {
   ProviderRequest,
   ToolSchema,
 } from './providers/types.js';
+import { createListModels } from './list-models.js';
 import type { Vault } from './vault.js';
 
 export type { ParamBlock, ToolSchema } from './providers/types.js';
@@ -265,8 +266,11 @@ export function createGenerate(deps: GenerateDeps) {
 /**
  * Register the ModelGateway service on a Connect router.
  * @param router - the router.
- * @param deps - Generate dependencies.
+ * @param deps - Generate and ListModels dependencies.
  */
 export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps): void {
-  router.service(ModelGateway, { generate: createGenerate(deps) });
+  router.service(ModelGateway, {
+    generate: createGenerate(deps),
+    listModels: createListModels(deps),
+  });
 }

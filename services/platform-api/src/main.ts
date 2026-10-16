@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
-import { AgentAdmin, Agents, ChannelLinks, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
+import {
+  AgentAdmin,
+  Agents,
+  ChannelLinks,
+  ModelGateway,
+  PolicyGuard,
+  UserDirectory,
+} from '@magnet/guard-proto';
 import {
   createBearerVerifier,
   createGrpcClient,
@@ -23,6 +30,10 @@ function assertProduction(config: Config): void {
   for (const key of REQUIRED_IN_PRODUCTION) {
     if (!config[key]?.trim()) throw new Error(`${key} is required when NODE_ENV is production`);
   }
+  const gw = config.MODEL_GATEWAY_URL;
+  if (gw !== undefined && !gw.startsWith('https://')) {
+    throw new Error('MODEL_GATEWAY_URL must be https:// (mTLS) when NODE_ENV is production');
+  }
 }
 
 type TlsFiles = { cert: string; key: string; ca: string };
@@ -37,6 +48,8 @@ type FullDeps = {
   tls?: TlsFiles;
   /** Registry mTLS URL; reuses the guard workload certificate. */
   registryMtls?: string;
+  /** ModelGateway gRPC URL; mTLS is used only for an https:// URL. */
+  modelGatewayUrl?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -64,7 +77,14 @@ function buildClients(deps: FullDeps) {
     deps.registryMtls && tls
       ? createGrpcClient(AgentAdmin, { baseUrl: deps.registryMtls, tls: readTls(tls) })
       : undefined;
-  return { userDirectory, agents, guard, channels, agentAdmin };
+  const gw = deps.modelGatewayUrl;
+  const models = gw
+    ? createGrpcClient(ModelGateway, {
+        baseUrl: gw,
+        ...(tls && gw.startsWith('https://') ? { tls: readTls(tls) } : {}),
+      })
+    : undefined;
+  return { userDirectory, agents, guard, channels, agentAdmin, models };
 }
 
 function buildFull(logger: Logger, deps: FullDeps) {
@@ -108,6 +128,21 @@ export async function startFull(
   return { port: server.port, close };
 }
 
+/** Optional client settings (guard, workload TLS, registry mTLS, model gateway) from config. */
+function optionalDeps(
+  config: Config,
+): Omit<FullDeps, 'db' | 'issuer' | 'audience' | 'registry' | 'origin'> {
+  const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
+  const tls = cert && key && ca ? { cert, key, ca } : undefined;
+  const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
+  return {
+    ...(url ? { guardUrl: url } : {}),
+    ...(tls ? { tls } : {}),
+    ...(registryMtls ? { registryMtls } : {}),
+    ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
+  };
+}
+
 /**
  * Start platform-api. Without full configuration only /healthz is served.
  * @param config - parsed service configuration.
@@ -127,16 +162,8 @@ export function start(config: Config): Promise<HttpServer> {
     };
     return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   }
-  const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
-  const tls = cert && key && ca ? { cert, key, ca } : undefined;
-  const registryMtls = config.REGISTRY_MTLS_URL;
   const full = { db, issuer, audience, registry, origin };
-  const opt = {
-    ...(url ? { guardUrl: url } : {}),
-    ...(tls ? { tls } : {}),
-    ...(registryMtls ? { registryMtls } : {}),
-  };
-  return startFull(config, logger, { ...full, ...opt });
+  return startFull(config, logger, { ...full, ...optionalDeps(config) });
 }
 
 const entry = process.argv[1];

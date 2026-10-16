@@ -55,5 +55,6 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/v1/channel-identities/:id/default` | Set the default notification destination |
 | **GET** | `/v1/agents/:id/notification-prefs` | Get an agent's quiet hours and batch window |
 | **PUT** | `/v1/agents/:id/notification-prefs` | Set an agent's quiet hours and batch window |
+| **GET** | `/v1/models` | List the model catalogue (listModels) |
 | **GET** | `/v1/agents/:id` | Read a single agent owned by the caller (Agents.getAgent) |
 <!-- generated:end comp:platform-api -->

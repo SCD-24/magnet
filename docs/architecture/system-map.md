@@ -92,6 +92,7 @@ graph TD
     platform-api -->|SQL read / LISTEN (live stream, user-scoped)| event-log
     platform-api -->|JWKS token validation| identity-provider
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
+    platform-api -->|gRPC (ListModels model catalogue)| model-gateway
     platform-api -->|SQL read (task board; RLS by user_id)| operational-store
     platform-api -->|gRPC (approval decisions, policy rules)| policy-engine
     platform-api -->|gRPC (tool & MCP registration)| tool-mcp-registry
@@ -211,6 +212,7 @@ graph TD
 - [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped)`
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
+- [platform-api → model-gateway](interactions/platform-api--model-gateway.md) via `gRPC (ListModels model catalogue)`
 - [platform-api → operational-store](interactions/platform-api--operational-store.md) via `SQL read (task board; RLS by user_id)`
 - [platform-api → policy-engine](interactions/platform-api--policy-engine.md) via `gRPC (approval decisions, policy rules)`
 - [platform-api → tool-mcp-registry](interactions/platform-api--tool-mcp-registry.md) via `gRPC (tool & MCP registration)`

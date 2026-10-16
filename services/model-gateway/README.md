@@ -61,3 +61,11 @@ Caches break when the instructions, tool set or schemas, or model change, when t
 - Response: concatenated text, `blocks`, `stop_reason`, `provider` and `model` used, `input_tokens` (total including cached), `output_tokens`, `cache_read_tokens`, `cache_write_tokens`.
 - Retries up to 2 times on 429/5xx with exponential backoff (500 ms base); 401 refetches the key and retries once. Exhausted 429 → `ResourceExhausted`; other provider failures → `Unavailable`.
 - Logs carry ids, provider, model and token counts only, never system, context, messages or keys.
+
+`platform.v1.ModelGateway/ListModels(ListModelsRequest) -> ListModelsResponse`
+
+- Read-only; lists the `provider`/`model` pairs a caller may pass to `Generate` (the source of truth for agent model pinning).
+- Order: `MODEL_FRONTIER`, then `MODEL_CHEAP`, then `MODEL_ALLOWLIST` in configured order, without duplicates.
+- `default_for`: `COORDINATOR` on the frontier default, `TRIAGE` on the cheap default (both when they are the same model); empty otherwise.
+- `display_name`: currently always the model id.
+- Models of a provider whose Vault secret is not found (KV v2 404 with an empty `errors` list, or no `api_key`) are omitted, with a warning logging only the provider name. Any other Vault error (sealed, unreachable, read slower than 5 s, permission denied, 5xx, a 404 for an unknown mount/route) fails ListModels with `Unavailable`.

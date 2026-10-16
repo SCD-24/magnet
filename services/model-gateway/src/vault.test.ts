@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@magnet/service-kit';
-import { CACHE_TTL_MS, createVault } from './vault.js';
+import { CACHE_TTL_MS, VAULT_TIMEOUT_MS, VaultKeyNotFoundError, createVault } from './vault.js';
 
 const SECRET = 'sk-ant-super-secret';
 
@@ -46,6 +46,60 @@ describe('vault', () => {
   it('errors clearly on missing field without leaking', async () => {
     const { vault } = setup({ data: { data: { other: 'x' } } });
     await expect(vault.getApiKey()).rejects.toThrow(/no api_key field/);
+  });
+
+  it('treats a 404 with empty errors as key not found and does not cache it', async () => {
+    const { vault, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
+    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a 404 with route errors as a plain failure', async () => {
+    const { vault, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: ['no handler for route "x"'] }, 404));
+    const err = await vault.getApiKey().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(VaultKeyNotFoundError);
+    expect((err as Error).message).toBe('vault read failed: HTTP 404');
+  });
+
+  it.each([503, 403])('treats HTTP %i as a plain failure', async (status) => {
+    const { vault, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, status));
+    const err = await vault.getApiKey().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(VaultKeyNotFoundError);
+  });
+
+  it('treats a secret without api_key as key not found', async () => {
+    const { vault } = setup({ data: { data: { other: 'x' } } });
+    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
+  });
+
+  it('passes a VAULT_TIMEOUT_MS abort signal to fetch', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const { vault, fetchMock } = setup();
+    await vault.getApiKey();
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(timeout).toHaveBeenCalledWith(VAULT_TIMEOUT_MS);
+    timeout.mockRestore();
+  });
+
+  it('treats a 404 without an errors key as key not found', async () => {
+    const { vault, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ data: null }, 404));
+    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
+  });
+
+  it('treats a non-JSON 404 as a plain failure', async () => {
+    const { vault, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => new Response('<html>nope</html>', { status: 404 }));
+    const err = await vault.getApiKey().catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(VaultKeyNotFoundError);
+    expect((err as Error).message).toBe('vault read failed: HTTP 404');
   });
 
   it('rejects a secret path without mount and path', async () => {
