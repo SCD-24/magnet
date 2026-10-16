@@ -1,9 +1,5 @@
 import { Code } from '@connectrpc/connect';
-import {
-  MODEL_SELECTION_FIXTURES,
-  loadModelSelectionFixture,
-  type ModelSelectionFixtureName,
-} from '@magnet/api-contract/fixtures';
+import { MODEL_SELECTION_FIXTURES, loadModelSelectionFixture } from '@magnet/api-contract/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT,
@@ -270,99 +266,5 @@ describe('PUT /v1/agents/:id/model access', () => {
       headers: { authorization: 'Bearer good-a' },
     });
     expect(await result(res)).toEqual([404, { code: 'not_found', message: expect.any(String) }]);
-  });
-});
-
-type AgentFixtureName = 'set-model.200.json' | 'unpin.200.json' | 'set-model.409.json';
-
-/** Registry-shaped agent that serializes to the fixture's agent. */
-function registryFrom(name: AgentFixtureName): typeof registryAgent {
-  const loaded = loadModelSelectionFixture(name);
-  const a = 'agent' in loaded ? loaded.agent : loaded;
-  return {
-    id: a.id,
-    handle: a.handle,
-    status: a.status,
-    modelClass: a.modelClass,
-    definitionVersion: a.version === null ? '' : String(a.version),
-    modelProvider: a.model_provider ?? '',
-    modelId: a.model_id ?? '',
-  };
-}
-
-const statusOf = (name: ModelSelectionFixtureName): number | null =>
-  MODEL_SELECTION_FIXTURES[name].status;
-
-/** Sends a request fixture and expects the response fixture body with its status. */
-async function expectFixture(
-  request: ModelSelectionFixtureName,
-  response: ModelSelectionFixtureName,
-): Promise<void> {
-  const res = await putJson(loadModelSelectionFixture(request));
-  expect([res.status, await res.json()]).toEqual([
-    statusOf(response),
-    loadModelSelectionFixture(response),
-  ]);
-}
-
-describe('contract fixtures', () => {
-  it('accepts set-model.request.json and answers set-model.200.json', async () => {
-    setAgentModel.mockResolvedValue({ changed: true });
-    getAgent.mockResolvedValue(registryFrom('set-model.200.json'));
-    await expectFixture('set-model.request.json', 'set-model.200.json');
-    const req = loadModelSelectionFixture('set-model.request.json');
-    expect(setAgentModel).toHaveBeenCalledWith({
-      userId: USER_A,
-      agentId: AGENT,
-      provider: req.provider,
-      model: req.model,
-      expectedVersion: req.expected_version,
-    });
-  });
-
-  it('accepts unpin.request.json and answers unpin.200.json', async () => {
-    setAgentModel.mockResolvedValue({ changed: true });
-    getAgent.mockResolvedValue(registryFrom('unpin.200.json'));
-    await expectFixture('unpin.request.json', 'unpin.200.json');
-  });
-
-  it('answers the no-op fixture like the 200 fixture', async () => {
-    setAgentModel.mockResolvedValue({ changed: false });
-    getAgent.mockResolvedValue(registryFrom('set-model.200.json'));
-    await expectFixture('set-model.request.json', 'set-model.200-noop.json');
-  });
-
-  it('answers the half-set fixture', async () => {
-    const half = { ...loadModelSelectionFixture('set-model.request.json'), model: '' };
-    const res = await putJson(half);
-    expect([res.status, await res.json()]).toEqual([
-      statusOf('set-model.400-half-set.json'),
-      loadModelSelectionFixture('set-model.400-half-set.json'),
-    ]);
-  });
-
-  it('answers the unknown-provider fixture', async () => {
-    const bad = { ...loadModelSelectionFixture('set-model.request.json'), provider: 'acme' };
-    const res = await putJson(bad);
-    expect([res.status, await res.json()]).toEqual([
-      statusOf('set-model.400-unknown-provider.json'),
-      loadModelSelectionFixture('set-model.400-unknown-provider.json'),
-    ]);
-  });
-
-  it('maps registry errors onto the error fixtures', async () => {
-    // Literal messages the registry raises today, so a drifted fixture fails here.
-    const cases: [Code, string, ModelSelectionFixtureName][] = [
-      [Code.PermissionDenied, 'caller_not_allowed', 'set-model.403.json'],
-      [Code.NotFound, 'agent not found', 'set-model.404.json'],
-      [Code.Aborted, 'version_conflict', 'set-model.409.json'],
-      [Code.FailedPrecondition, 'eval_required', 'set-model.422-eval-required.json'],
-      [Code.FailedPrecondition, 'eval_failed', 'set-model.422-eval-failed.json'],
-    ];
-    for (const [code, message, name] of cases) {
-      setAgentModel.mockImplementationOnce(() => reject(code, message));
-      getAgent.mockResolvedValue(registryFrom('set-model.409.json'));
-      await expectFixture('set-model.request.json', name);
-    }
   });
 });

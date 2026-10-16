@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import type { AgentAdmin, Agents } from '@magnet/guard-proto';
+import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -16,6 +16,9 @@ export const setAgentModel = vi.fn();
 export const getAgent = vi.fn();
 const agentAdmin = { setAgentModel } as unknown as Client<typeof AgentAdmin>;
 const agents = { getAgent, listAgents: vi.fn() } as unknown as Client<typeof Agents>;
+/** Mock ModelGateway.listModels, wired into the harness server. */
+export const listModels = vi.fn();
+const models = { listModels } as unknown as Client<typeof ModelGateway>;
 export const good = { provider: 'anthropic', model: 'claude-x', expected_version: 2 };
 export const registryAgent = {
   id: AGENT,
@@ -57,6 +60,7 @@ export function start(withAdmin: boolean): Promise<HttpServer> {
       pool: {} as pg.Pool,
       webOrigin: 'https://app.example',
       agentAdmin: withAdmin ? agentAdmin : undefined,
+      models,
     }),
   });
 }
@@ -94,6 +98,7 @@ export function installHarness(): void {
   beforeEach(() => {
     setAgentModel.mockReset();
     getAgent.mockReset();
+    listModels.mockReset();
     getAgent.mockResolvedValue(registryAgent);
   });
 }

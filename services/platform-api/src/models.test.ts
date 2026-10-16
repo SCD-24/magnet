@@ -77,21 +77,6 @@ describe('GET /v1/models', () => {
     });
   });
 
-  it('matches the contract list-models.ok.json fixture', async () => {
-    const fixture = loadModelSelectionFixture('list-models.ok.json');
-    listModels.mockResolvedValueOnce({
-      models: fixture.models.map((m) => ({
-        provider: m.provider,
-        model: m.model,
-        displayName: m.display_name,
-        defaultFor: m.default_for.map((name) => TaskClass[name]),
-      })),
-    });
-    const res = await fetch(`${withClient}/v1/models`, { headers: auth });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(fixture);
-  });
-
   it('matches the contract list-models.503.json fixture', async () => {
     listModels.mockRejectedValueOnce(new ConnectError('down', Code.Unavailable));
     const res = await fetch(`${withClient}/v1/models`, { headers: auth });
