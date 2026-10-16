@@ -14,6 +14,7 @@ import type {
   ChannelLinks,
   ModelGateway,
   PolicyGuard,
+  ProviderConnections,
   UserDirectory,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
@@ -22,6 +23,7 @@ import { APPROVALS_PATH, DECISION_PATH, decideApproval, listApprovals } from './
 import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
+import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
 
 /** Bearer verifier used by routes and the stream. */
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
@@ -41,6 +43,10 @@ export interface RoutesDeps {
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
   /** ModelGateway client; absent when MODEL_GATEWAY_URL is unset, /v1/models then answers 503. */
   models?: Client<typeof ModelGateway> | undefined;
+  /** ProviderConnections client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
+  providerConnections?: Client<typeof ProviderConnections> | undefined;
+  /** Deadline for the /v1/me ListConnections call; defaults to {@link ME_PROVIDERS_TIMEOUT_MS}. */
+  providersTimeoutMs?: number | undefined;
 }
 
 interface Caller {
@@ -50,6 +56,8 @@ interface Caller {
   acr?: string | undefined;
 }
 
+/** Deadline for the ListConnections call behind GET /v1/me, in milliseconds. */
+export const ME_PROVIDERS_TIMEOUT_MS = 1500;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -145,7 +153,7 @@ async function threadEvents(
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
-  if (isChannelRoute(req.method, path)) return true;
+  if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path);
   const known =
@@ -182,13 +190,39 @@ function dispatchMutation(
 }
 
 /**
+ * Whether any provider connection is active; null when unknown (never throws).
+ * @param deps - route dependencies.
+ * @param userId - authenticated caller.
+ */
+async function providersReady(deps: RoutesDeps, userId: string): Promise<boolean | null> {
+  if (deps.providerConnections === undefined) return null;
+  const timeoutMs = deps.providersTimeoutMs ?? ME_PROVIDERS_TIMEOUT_MS;
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  try {
+    const call = deps.providerConnections.listConnections({ userId }, { timeoutMs });
+    const r = await Promise.race([call, deadline]);
+    return r === null ? null : r.connections.some((x) => x.status === 'active');
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Answer GET /v1/me.
+ * @param deps - route dependencies.
  * @param c - authenticated caller.
  * @param res - response.
  */
-function sendMe(c: Caller, res: ServerResponse): void {
+async function sendMe(deps: RoutesDeps, c: Caller, res: ServerResponse): Promise<void> {
   const { userId, username, defaultAgentId } = c;
-  sendJson(res, HTTP_OK, { userId, username, defaultAgentId: defaultAgentId || null });
+  const modelProvidersReady = await providersReady(deps, userId);
+  const dflt = defaultAgentId || null;
+  sendJson(res, HTTP_OK, { userId, username, defaultAgentId: dflt, modelProvidersReady });
 }
 
 /**
@@ -207,9 +241,9 @@ function dispatchRead(
   res: ServerResponse,
 ): Promise<void> | void {
   if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
-  if (path === '/v1/me') return sendMe(c, res);
+  if (path === '/v1/me') return sendMe(deps, c, res);
   if (path === '/v1/agents') return listAgents(deps, c, q, res);
-  if (path === MODELS_PATH) return listModels(deps, res);
+  if (path === MODELS_PATH) return listModels(deps, c.userId, res);
   const agent = AGENT_PATH.exec(path);
   if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);
@@ -233,6 +267,9 @@ async function dispatch(
 ): Promise<void> {
   const q = new URL(req.url ?? '/', BASE).searchParams;
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
+  if (isModelProviderRoute(req.method, path)) {
+    return handleModelProviders(deps, c.userId, req, path, res);
+  }
   const mutation = dispatchMutation(deps, c, req, path, res);
   if (mutation !== null) return mutation;
   return dispatchRead(deps, c, path, q, res);

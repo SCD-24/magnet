@@ -31,6 +31,7 @@ const PREFS = {
 function makeApi(items: ChannelIdentity[] = []) {
   return {
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: items, nextPageToken: '' }),
+    listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
     previewChannelLink: jest
       .fn()
       .mockResolvedValue({ kind: 'slack', display: 'Acme', address: 'U999' }),

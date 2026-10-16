@@ -1,0 +1,136 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { ModelRef } from './config.js';
+import { adapterFor } from './deps.js';
+import type { GenerateDeps } from './deps.js';
+import type { ProviderAuth, ProviderReply, ProviderRequest } from './providers/types.js';
+import type { Credential } from './vault.js';
+
+/** Retries after the first attempt on 429/5xx. */
+export const MAX_RETRIES = 2;
+/** First backoff delay; doubles per retry. */
+export const BACKOFF_BASE_MS = 500;
+/** Refresh a subscription token this long before its expiry. */
+export const REFRESH_SKEW_MS = 60_000;
+
+const BACKOFF_FACTOR = 2;
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_RATE_LIMITED = 429;
+const HTTP_SERVER_ERROR_MIN = 500;
+
+function statusOf(err: unknown): number | undefined {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+function isRetryable(status: number | undefined): boolean {
+  if (status === undefined) return false;
+  return status === HTTP_RATE_LIMITED || status >= HTTP_SERVER_ERROR_MIN;
+}
+
+function toConnectError(status: number | undefined): ConnectError {
+  if (status === HTTP_RATE_LIMITED) {
+    return new ConnectError('model provider rate limited', Code.ResourceExhausted);
+  }
+  return new ConnectError('model provider unavailable', Code.Unavailable);
+}
+
+/** Log a terminal provider failure (metadata only) and map it to a ConnectError. */
+function failProvider(deps: GenerateDeps, ref: ModelRef, status: number | undefined): ConnectError {
+  deps.logger.warn({ ...ref, status }, 'model provider call failed');
+  return toConnectError(status);
+}
+
+function toAuth(cred: Credential): ProviderAuth {
+  if (cred.kind === 'api_key') return { kind: 'api_key', apiKey: cred.apiKey };
+  return {
+    kind: 'oauth',
+    accessToken: cred.accessToken,
+    ...(cred.accountId === undefined ? {} : { accountId: cred.accountId }),
+  };
+}
+
+/** Load the user's credential, refreshing a subscription token that is (nearly) expired. */
+async function usableCredential(
+  deps: GenerateDeps,
+  userId: string,
+  ref: ModelRef,
+): Promise<Credential> {
+  const cred = await deps.store.get(userId, ref.provider);
+  if (cred === undefined) {
+    throw new ConnectError('provider_not_connected', Code.FailedPrecondition);
+  }
+  if (cred.kind === 'api_key') return cred;
+  if (cred.status === 'needs_reauth') {
+    throw new ConnectError('provider_needs_reauth', Code.FailedPrecondition);
+  }
+  const now = (deps.now ?? Date.now)();
+  if (cred.expiresAt - REFRESH_SKEW_MS > now) return cred;
+  return deps.oauth.refresh(userId, ref.provider);
+}
+
+/** After a provider 401: drop the cached api key, or refresh the subscription token. */
+async function recoverUnauthorized(
+  deps: GenerateDeps,
+  userId: string,
+  ref: ModelRef,
+  cred: Credential,
+): Promise<void> {
+  if (cred.kind === 'api_key') deps.store.invalidate(userId, ref.provider);
+  else await deps.oauth.refresh(userId, ref.provider);
+}
+
+interface AttemptState {
+  retries: number;
+  reauthed: boolean;
+}
+
+interface FailureCtx {
+  deps: GenerateDeps;
+  userId: string;
+  ref: ModelRef;
+  cred: Credential | undefined;
+  state: AttemptState;
+}
+
+/** Recover (401 once), back off (429/5xx) or throw; returning means "try again". */
+async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
+  const { deps, userId, ref, cred, state } = ctx;
+  if (err instanceof ConnectError) throw err;
+  const status = statusOf(err);
+  if (status === HTTP_UNAUTHORIZED && !state.reauthed && cred !== undefined) {
+    state.reauthed = true;
+    await recoverUnauthorized(deps, userId, ref, cred);
+  } else if (isRetryable(status) && state.retries < MAX_RETRIES) {
+    await deps.sleep(BACKOFF_BASE_MS * BACKOFF_FACTOR ** state.retries);
+    state.retries += 1;
+  } else {
+    throw failProvider(deps, ref, status);
+  }
+}
+
+/**
+ * Call the provider with the requesting user's own credential: refresh expired subscription
+ * tokens first, recover once from a 401, then retry 429/5xx with exponential backoff.
+ * @param deps - gateway dependencies.
+ * @param userId - owner of the credential (validated ULID).
+ * @param ref - resolved model.
+ * @param request - neutral request.
+ * @returns the provider reply.
+ */
+export async function callProvider(
+  deps: GenerateDeps,
+  userId: string,
+  ref: ModelRef,
+  request: ProviderRequest,
+): Promise<ProviderReply> {
+  const state: AttemptState = { retries: 0, reauthed: false };
+  for (;;) {
+    let cred: Credential | undefined;
+    try {
+      cred = await usableCredential(deps, userId, ref);
+      return await adapterFor(deps.adapters, ref.provider, cred).generate(toAuth(cred), request);
+    } catch (err) {
+      await handleFailure({ deps, userId, ref, cred, state }, err);
+    }
+  }
+}

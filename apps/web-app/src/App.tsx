@@ -51,6 +51,7 @@ function SignedOut({ auth, signInError }: Pick<AppProps, 'auth' | 'signInError'>
 type BodyProps = AppProps & {
   session: Session;
   onUnauthorized: () => void;
+  onProvidersChanged: (ready?: boolean) => void;
   onAgentChanged: SessionControl['applyAgent'];
   settingsOpen: boolean;
   onSettingsOpen: (open: boolean) => void;
@@ -67,8 +68,36 @@ function Status({ text }: { text: string }) {
   );
 }
 
+function ConnectNotice({ onConnect }: { onConnect: () => void }) {
+  return (
+    <div className="notice">
+      <p>Connect a model provider to start using your agents.</p>
+      <button type="button" className="button button-primary" onClick={onConnect}>
+        Connect a model provider
+      </button>
+    </div>
+  );
+}
+
+function WithMenu({ children, menu }: { children: ReactNode; menu: ReactNode }) {
+  return (
+    <>
+      {children}
+      <div className="account-fallback">{menu}</div>
+    </>
+  );
+}
+
+function GatedNotice({ menu, onConnect }: { menu: ReactNode; onConnect: () => void }) {
+  return (
+    <WithMenu menu={menu}>
+      <ConnectNotice onConnect={onConnect} />
+    </WithMenu>
+  );
+}
+
 function Chat(props: BodyProps) {
-  const { session, auth, deepLink } = props;
+  const { session, auth } = props;
   const menu = (
     <AccountMenu
       username={session.username}
@@ -76,35 +105,47 @@ function Chat(props: BodyProps) {
       onSignOut={() => void auth.signOut()}
     />
   );
-  if (session.agents.length === 0) {
-    return (
-      <>
-        <p className="notice">{NO_AGENTS}</p>
-        <div className="account-fallback">{menu}</div>
-      </>
-    );
-  }
-  if (deepLink.phase === 'loading') return <Status text="Opening approval…" />;
-  return <ChatReady {...props} menu={menu} />;
+  return <ChatGate {...props} menu={menu} />;
 }
 
-function ChatReady(props: BodyProps & { menu: ReactNode }) {
-  const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
+function ChatGate(props: BodyProps & { menu: ReactNode }) {
+  const { session, deepLink, menu, onOpenSettings } = props;
+  const gated = session.modelProvidersReady === false;
+  const notice = <GatedNotice menu={menu} onConnect={onOpenSettings} />;
+  if (session.agents.length === 0) {
+    if (gated) return notice;
+    return (
+      <WithMenu menu={menu}>
+        <p className="notice">{NO_AGENTS}</p>
+      </WithMenu>
+    );
+  }
+  if (deepLink.phase === 'loading') return gated ? notice : <Status text="Opening approval…" />;
   return (
     <>
-      {deepLink.notice && <Status text={deepLink.notice} />}
-      <ChatView
-        agents={session.agents}
-        api={api}
-        stream={stream}
-        newId={newId}
-        stepUp={auth.stepUp}
-        onUnauthorized={onUnauthorized}
-        resume={resume?.returnTo === undefined ? resume : undefined}
-        focus={deepLink.target}
-        railFooter={menu}
-      />
+      {gated && notice}
+      {!gated && deepLink.notice && <Status text={deepLink.notice} />}
+      <div data-testid="chat-pane" style={{ display: gated ? 'none' : 'contents' }}>
+        <ChatPane {...props} />
+      </div>
     </>
+  );
+}
+
+function ChatPane(props: BodyProps & { menu: ReactNode }) {
+  const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
+  return (
+    <ChatView
+      agents={session.agents}
+      api={api}
+      stream={stream}
+      newId={newId}
+      stepUp={auth.stepUp}
+      onUnauthorized={onUnauthorized}
+      resume={resume?.returnTo === undefined ? resume : undefined}
+      focus={deepLink.target}
+      railFooter={menu}
+    />
   );
 }
 
@@ -125,7 +166,8 @@ function Ready(props: BodyProps) {
 }
 
 function SettingsBody(props: BodyProps) {
-  const { session, auth, api, onUnauthorized, onAgentChanged, resume, refreshing } = props;
+  const { session, auth, api, onUnauthorized, onAgentChanged, onProvidersChanged } = props;
+  const { resume, refreshing } = props;
   if (refreshing) return <Status text="Refreshing your agents…" />;
   return (
     <ChannelsSettings
@@ -135,6 +177,7 @@ function SettingsBody(props: BodyProps) {
       onUnauthorized={onUnauthorized}
       linkCode={resume?.linkCode}
       onAgentChanged={onAgentChanged}
+      onProvidersChanged={onProvidersChanged}
     />
   );
 }
@@ -196,7 +239,8 @@ function useSettings(resume: StepUpState | undefined, refresh: () => Promise<voi
  * @returns the console.
  */
 export function App(props: AppProps) {
-  const { expire, applyAgent, refresh, ...session } = useSession(props.auth, props.api);
+  const control = useSession(props.auth, props.api);
+  const { expire, refreshProviders, applyAgent, refresh, ...session } = control;
   const settings = useSettings(props.resume, refresh);
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
@@ -210,6 +254,7 @@ export function App(props: AppProps) {
         {...props}
         session={session}
         onUnauthorized={expire}
+        onProvidersChanged={refreshProviders}
         onAgentChanged={applyAgent}
         settingsOpen={settings.settingsOpen}
         onSettingsOpen={settings.setSettingsOpen}

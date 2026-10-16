@@ -1,15 +1,22 @@
+import { PROVIDERS } from './config.js';
+import type { Provider } from './config.js';
+
 /** How long a fetched credential is cached. */
 export const CACHE_TTL_MS = 300_000;
+/** Max cached (user, provider) credentials; the oldest entry is evicted beyond this. */
+export const CACHE_MAX_ENTRIES = 1_000;
 
 const HTTP_OK_MIN = 200;
 const HTTP_OK_MAX = 299;
 const HTTP_NOT_FOUND = 404;
-/** Max time one Vault read may take before it fails (treated as Vault unavailable). */
+const MOUNT = 'secret';
+const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+/** Max time one Vault call may take before it fails (treated as Vault unavailable). */
 export const VAULT_TIMEOUT_MS = 5_000;
 
 /**
  * Thrown when the Vault secret is genuinely missing: a KV v2 404 with no route errors
- * (absent, deleted or destroyed secret), or a secret without an api_key field.
+ * (absent, deleted or destroyed secret), or a secret without the expected fields.
  */
 export class VaultKeyNotFoundError extends Error {
   constructor(message: string) {
@@ -18,31 +25,56 @@ export class VaultKeyNotFoundError extends Error {
   }
 }
 
-/** Options for {@link createVault}. */
-export interface VaultOptions {
+/** A stored provider credential. */
+export type Credential =
+  | { kind: 'api_key'; apiKey: string; keyHint: string; connectedAt: number }
+  | {
+      kind: 'subscription';
+      accessToken: string;
+      refreshToken: string;
+      expiresAt: number;
+      accountId?: string;
+      label: string;
+      connectedAt: number;
+      status: 'active' | 'needs_reauth';
+    };
+
+/** A pending OAuth (PKCE) flow. */
+export interface PendingFlow {
+  verifier: string;
+  state: string;
+  expiresAt: number;
+}
+
+/** Options for {@link createCredentialStore}. */
+export interface CredentialStoreOptions {
   addr: string;
   token: string;
-  /** KV v2 path including mount, e.g. `secret/llm/anthropic`. */
-  secretPath: string;
   fetch?: typeof fetch;
   now?: () => number;
 }
 
-/** Cached reader for the provider API key. */
-export interface Vault {
-  /** Return the api_key, from cache while fresh. */
-  getApiKey(): Promise<string>;
-  /** Drop the cache so the next read refetches (call on provider 401). */
-  invalidate(): void;
+/** Per-user credential store backed by Vault KV v2. */
+export interface CredentialStore {
+  get(userId: string, provider: string): Promise<Credential | undefined>;
+  put(userId: string, provider: string, cred: Credential): Promise<void>;
+  delete(userId: string, provider: string): Promise<void>;
+  /** Drop the cache entry so the next read refetches (call on provider 401). */
+  invalidate(userId: string, provider: string): void;
+  getPending(userId: string, provider: string): Promise<PendingFlow | undefined>;
+  putPending(userId: string, provider: string, flow: PendingFlow): Promise<void>;
+  deletePending(userId: string, provider: string): Promise<void>;
 }
 
-function urlFor(addr: string, secretPath: string): string {
-  const [mount, ...rest] = secretPath.split('/').filter((s) => s !== '');
-  if (mount === undefined || rest.length === 0) {
-    throw new Error('secret path must be <mount>/<path>');
-  }
-  return `${addr.replace(/\/+$/, '')}/v1/${mount}/data/${rest.join('/')}`;
+/** Validate ids before any path is built. */
+function checkIds(userId: string, provider: string): Provider {
+  if (!ULID_RE.test(userId)) throw new Error('invalid user id');
+  if (!(PROVIDERS as readonly string[]).includes(provider)) throw new Error('invalid provider');
+  return provider as Provider;
 }
+
+const secretPath = (userId: string, provider: string, dir: string): string =>
+  `users/${userId}/${dir}/${provider}`;
 
 /**
  * True when a 404 is KV v2's "secret not found" rather than a misroute. A missing secret
@@ -56,48 +88,167 @@ async function isSecretNotFound(res: Response): Promise<boolean> {
   return errors === undefined || (Array.isArray(errors) && errors.length === 0);
 }
 
-function extractKey(body: unknown): string | undefined {
-  const data = (body as { data?: { data?: { api_key?: unknown } } } | null)?.data?.data;
-  const key = data?.api_key;
-  return typeof key === 'string' && key !== '' ? key : undefined;
+const isOk = (res: Response): boolean => res.status >= HTTP_OK_MIN && res.status <= HTTP_OK_MAX;
+
+type Call = (kind: string, path: string, method: string, body?: object) => Promise<Response>;
+
+function makeCall(opts: CredentialStoreOptions): Call {
+  const doFetch = opts.fetch ?? fetch;
+  const base = `${opts.addr.replace(/\/+$/, '')}/v1/${MOUNT}`;
+  return (kind, path, method, body) =>
+    doFetch(`${base}/${kind}/${path}`, {
+      method,
+      headers: {
+        'X-Vault-Token': opts.token,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(VAULT_TIMEOUT_MS),
+    });
 }
 
-async function loadKey(opts: VaultOptions, doFetch: typeof fetch): Promise<string> {
-  const res = await doFetch(urlFor(opts.addr, opts.secretPath), {
-    headers: { 'X-Vault-Token': opts.token },
-    signal: AbortSignal.timeout(VAULT_TIMEOUT_MS),
-  });
-  if (res.status === HTTP_NOT_FOUND && (await isSecretNotFound(res))) {
-    throw new VaultKeyNotFoundError(`vault secret ${opts.secretPath} not found`);
+async function readSecret(call: Call, path: string): Promise<Record<string, unknown> | undefined> {
+  const res = await call('data', path, 'GET');
+  if (res.status === HTTP_NOT_FOUND && (await isSecretNotFound(res))) return undefined;
+  if (!isOk(res)) throw new Error(`vault read failed: HTTP ${res.status}`);
+  const body = (await res.json()) as { data?: { data?: Record<string, unknown> } } | null;
+  return body?.data?.data ?? undefined;
+}
+
+async function writeSecret(call: Call, path: string, data: object): Promise<void> {
+  const res = await call('data', path, 'POST', { data });
+  if (!isOk(res)) throw new Error(`vault write failed: HTTP ${res.status}`);
+}
+
+async function removeSecret(call: Call, path: string): Promise<void> {
+  const res = await call('metadata', path, 'DELETE');
+  if (isOk(res)) return;
+  if (res.status === HTTP_NOT_FOUND && (await isSecretNotFound(res))) return;
+  throw new Error(`vault delete failed: HTTP ${res.status}`);
+}
+
+function toCredential(data: Record<string, unknown> | undefined): Credential | undefined {
+  if (data === undefined) return undefined;
+  if (data.kind === 'api_key' && typeof data.apiKey === 'string' && data.apiKey !== '') {
+    return data as unknown as Credential;
   }
-  if (res.status < HTTP_OK_MIN || res.status > HTTP_OK_MAX) {
-    throw new Error(`vault read failed: HTTP ${res.status}`);
+  if (data.kind === 'subscription' && typeof data.accessToken === 'string') {
+    return data as unknown as Credential;
   }
-  const key = extractKey(await res.json());
-  if (key === undefined) {
-    throw new VaultKeyNotFoundError(`vault secret ${opts.secretPath} has no api_key field`);
-  }
-  return key;
+  return undefined;
+}
+
+function toPending(data: Record<string, unknown> | undefined): PendingFlow | undefined {
+  if (typeof data?.verifier !== 'string' || typeof data.state !== 'string') return undefined;
+  if (typeof data.expiresAt !== 'number') return undefined;
+  return { verifier: data.verifier, state: data.state, expiresAt: data.expiresAt };
+}
+
+interface Cache {
+  read(key: string): Credential | undefined;
+  write(key: string, cred: Credential): void;
+  drop(key: string): void;
+}
+
+/** Bounded TTL cache; evicts the oldest entry beyond CACHE_MAX_ENTRIES. */
+function createCache(now: () => number): Cache {
+  const map = new Map<string, { cred: Credential; expires: number }>();
+  return {
+    read(key) {
+      const hit = map.get(key);
+      return hit !== undefined && hit.expires > now() ? hit.cred : undefined;
+    },
+    write(key, cred) {
+      map.delete(key);
+      const oldest = map.keys().next();
+      if (map.size >= CACHE_MAX_ENTRIES && oldest.done !== true) map.delete(oldest.value);
+      map.set(key, { cred, expires: now() + CACHE_TTL_MS });
+    },
+    drop(key) {
+      map.delete(key);
+    },
+  };
+}
+
+const cacheKey = (userId: string, provider: string): string => `${userId}/${provider}`;
+const llmPath = (u: string, p: string): string => secretPath(u, checkIds(u, p), 'llm');
+const pendingPath = (u: string, p: string): string => secretPath(u, checkIds(u, p), 'llm-pending');
+
+type PendingApi = Pick<CredentialStore, 'getPending' | 'putPending' | 'deletePending'>;
+type CredApi = Pick<CredentialStore, 'get' | 'put' | 'delete' | 'invalidate'>;
+
+function pendingApi(call: Call): PendingApi {
+  return {
+    async getPending(userId, provider) {
+      return toPending(await readSecret(call, pendingPath(userId, provider)));
+    },
+    async putPending(userId, provider, flow) {
+      await writeSecret(call, pendingPath(userId, provider), flow);
+    },
+    async deletePending(userId, provider) {
+      await removeSecret(call, pendingPath(userId, provider));
+    },
+  };
+}
+
+/** Store-wide generation, bumped on every invalidate/put/delete so an in-flight read cannot repopulate the cache after any mutation. */
+function createGenerations(): { gen: () => number; bump: () => void } {
+  let n = 0;
+  return { gen: () => n, bump: () => void (n += 1) };
+}
+
+type Generations = ReturnType<typeof createGenerations>;
+
+function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['get'] {
+  return async (userId, provider) => {
+    const path = llmPath(userId, provider);
+    const key = cacheKey(userId, provider);
+    const hit = cache.read(key);
+    if (hit !== undefined) return hit;
+    const before = gen();
+    const cred = toCredential(await readSecret(call, path));
+    if (cred !== undefined && gen() === before) cache.write(key, cred);
+    return cred;
+  };
+}
+
+/** Run a Vault write, bumping the generation before and after. */
+async function mutate(bump: Generations['bump'], write: () => Promise<void>): Promise<void> {
+  bump();
+  await write();
+  bump();
+}
+
+function credApi(call: Call, cache: Cache): CredApi {
+  const gens = createGenerations();
+  const bump = gens.bump;
+  return {
+    get: cachedGet(call, cache, gens),
+    async put(userId, provider, cred) {
+      const key = cacheKey(userId, provider);
+      await mutate(bump, () => writeSecret(call, llmPath(userId, provider), cred));
+      cache.write(key, cred);
+    },
+    async delete(userId, provider) {
+      const key = cacheKey(userId, provider);
+      await mutate(bump, () => removeSecret(call, llmPath(userId, provider)));
+      cache.drop(key);
+    },
+    invalidate(userId, provider) {
+      checkIds(userId, provider);
+      bump();
+      cache.drop(cacheKey(userId, provider));
+    },
+  };
 }
 
 /**
- * Create a Vault KV v2 reader that caches the api_key for CACHE_TTL_MS.
- * @param opts - Vault address, token, secret path and optional fetch/clock.
- * @returns the vault reader.
+ * Create a per-user Vault KV v2 credential store with a bounded read cache.
+ * @param opts - Vault address, token and optional fetch/clock.
+ * @returns the credential store.
  */
-export function createVault(opts: VaultOptions): Vault {
-  const doFetch = opts.fetch ?? fetch;
-  const now = opts.now ?? Date.now;
-  let cached: { key: string; expires: number } | undefined;
-  return {
-    async getApiKey() {
-      if (cached !== undefined && cached.expires > now()) return cached.key;
-      const key = await loadKey(opts, doFetch);
-      cached = { key, expires: now() + CACHE_TTL_MS };
-      return key;
-    },
-    invalidate() {
-      cached = undefined;
-    },
-  };
+export function createCredentialStore(opts: CredentialStoreOptions): CredentialStore {
+  const call = makeCall(opts);
+  const cache = createCache(opts.now ?? Date.now);
+  return { ...credApi(call, cache), ...pendingApi(call) };
 }

@@ -62,6 +62,7 @@ describe('GET /v1/models', () => {
       ],
     });
     const res = await fetch(`${withClient}/v1/models`, { headers: auth });
+    expect(listModels).toHaveBeenLastCalledWith({ userId: 'user-a' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       models: [

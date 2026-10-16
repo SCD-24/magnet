@@ -6,23 +6,38 @@ export const DEFAULT_PORT = 4090;
 /** Default gRPC port for model-gateway. */
 export const DEFAULT_GRPC_PORT = 4102;
 
-/** Default Vault KV v2 path of the Anthropic credential. */
-export const DEFAULT_ANTHROPIC_SECRET_PATH = 'secret/llm/anthropic';
-
-/** Default Vault KV v2 path of the OpenAI credential. */
-export const DEFAULT_OPENAI_SECRET_PATH = 'secret/llm/openai';
-
-/** Default Vault KV v2 path of the OpenRouter credential. */
-export const DEFAULT_OPENROUTER_SECRET_PATH = 'secret/llm/openrouter';
-
 /** Default OpenRouter API base URL. */
 export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
-/** Default model (provider:model) for COORDINATOR (frontier) tasks. */
-export const DEFAULT_MODEL_FRONTIER = 'anthropic:claude-sonnet-4-5';
+/** Default ordered model list (provider:model, comma separated) for COORDINATOR tasks. */
+export const DEFAULT_MODEL_FRONTIER =
+  'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5';
 
-/** Default model (provider:model) for TRIAGE (cheap) tasks. */
-export const DEFAULT_MODEL_CHEAP = 'anthropic:claude-haiku-4-5';
+/** Default ordered model list (provider:model, comma separated) for TRIAGE tasks. */
+export const DEFAULT_MODEL_CHEAP =
+  'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5';
+
+/** Default Anthropic OAuth authorize URL. */
+export const DEFAULT_ANTHROPIC_OAUTH_AUTHORIZE_URL = 'https://claude.ai/oauth/authorize';
+
+/** Default Anthropic OAuth token URL. */
+export const DEFAULT_ANTHROPIC_OAUTH_TOKEN_URL = 'https://console.anthropic.com/v1/oauth/token';
+
+/** Default Anthropic OAuth redirect URI. */
+export const DEFAULT_ANTHROPIC_OAUTH_REDIRECT_URI =
+  'https://console.anthropic.com/oauth/code/callback';
+
+/** Default OpenAI OAuth authorize URL. */
+export const DEFAULT_OPENAI_OAUTH_AUTHORIZE_URL = 'https://auth.openai.com/oauth/authorize';
+
+/** Default OpenAI OAuth token URL. */
+export const DEFAULT_OPENAI_OAUTH_TOKEN_URL = 'https://auth.openai.com/oauth/token';
+
+/** Default OpenAI OAuth redirect URI. */
+export const DEFAULT_OPENAI_OAUTH_REDIRECT_URI = 'http://localhost:1455/auth/callback';
+
+/** Default ChatGPT backend base URL. */
+export const DEFAULT_CHATGPT_BASE_URL = 'https://chatgpt.com/backend-api';
 
 /** Supported model providers. */
 export const PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
@@ -65,17 +80,7 @@ const optional = z.preprocess(emptyAsUnset, z.string().min(1).optional());
 const withDefault = (d: string): z.ZodEffects<z.ZodDefault<z.ZodString>> =>
   z.preprocess(emptyAsUnset, z.string().min(1).default(d)) as never;
 
-const modelRef = (d: string): z.ZodType<ModelRef, z.ZodTypeDef, unknown> =>
-  z.preprocess(emptyAsUnset, z.string().default(d)).transform((s, ctx) => {
-    try {
-      return parseModelRef(s);
-    } catch (e) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: (e as Error).message });
-      return z.NEVER;
-    }
-  }) as never;
-
-const allowlist = z.preprocess(emptyAsUnset, z.string().default('')).transform((s, ctx) => {
+const refList = (s: string, ctx: z.RefinementCtx): ModelRef[] => {
   const refs: ModelRef[] = [];
   for (const part of s
     .split(',')
@@ -88,7 +93,14 @@ const allowlist = z.preprocess(emptyAsUnset, z.string().default('')).transform((
     }
   }
   return refs;
-});
+};
+
+const modelList = (d: string): z.ZodType<ModelRef[], z.ZodTypeDef, unknown> =>
+  z.preprocess(emptyAsUnset, z.string().default(d)).transform(refList) as never;
+
+const allowlist = z.preprocess(emptyAsUnset, z.string().default('')).transform(refList);
+
+const emptyDefault = z.preprocess(emptyAsUnset, z.string().default(''));
 
 /** Environment schema for model-gateway. */
 export const configSchema = z
@@ -100,12 +112,18 @@ export const configSchema = z
     GRPC_TLS_CA: optional,
     VAULT_ADDR: optional,
     VAULT_TOKEN: optional,
-    ANTHROPIC_SECRET_PATH: withDefault(DEFAULT_ANTHROPIC_SECRET_PATH),
-    OPENAI_SECRET_PATH: withDefault(DEFAULT_OPENAI_SECRET_PATH),
-    OPENROUTER_SECRET_PATH: withDefault(DEFAULT_OPENROUTER_SECRET_PATH),
+    ANTHROPIC_OAUTH_CLIENT_ID: emptyDefault,
+    ANTHROPIC_OAUTH_AUTHORIZE_URL: withDefault(DEFAULT_ANTHROPIC_OAUTH_AUTHORIZE_URL),
+    ANTHROPIC_OAUTH_TOKEN_URL: withDefault(DEFAULT_ANTHROPIC_OAUTH_TOKEN_URL),
+    ANTHROPIC_OAUTH_REDIRECT_URI: withDefault(DEFAULT_ANTHROPIC_OAUTH_REDIRECT_URI),
+    OPENAI_OAUTH_CLIENT_ID: emptyDefault,
+    OPENAI_OAUTH_AUTHORIZE_URL: withDefault(DEFAULT_OPENAI_OAUTH_AUTHORIZE_URL),
+    OPENAI_OAUTH_TOKEN_URL: withDefault(DEFAULT_OPENAI_OAUTH_TOKEN_URL),
+    OPENAI_OAUTH_REDIRECT_URI: withDefault(DEFAULT_OPENAI_OAUTH_REDIRECT_URI),
+    CHATGPT_BASE_URL: withDefault(DEFAULT_CHATGPT_BASE_URL),
     OPENROUTER_BASE_URL: withDefault(DEFAULT_OPENROUTER_BASE_URL),
-    MODEL_FRONTIER: modelRef(DEFAULT_MODEL_FRONTIER),
-    MODEL_CHEAP: modelRef(DEFAULT_MODEL_CHEAP),
+    MODEL_FRONTIER: modelList(DEFAULT_MODEL_FRONTIER),
+    MODEL_CHEAP: modelList(DEFAULT_MODEL_CHEAP),
     MODEL_ALLOWLIST: allowlist,
     ANTHROPIC_CACHE_TTL: z.preprocess(emptyAsUnset, z.enum(['5m', '1h']).default('5m')),
     LOG_LEVEL: z.string().default('info'),

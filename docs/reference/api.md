@@ -57,5 +57,15 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **PUT** | `/v1/agents/:id/notification-prefs` | Set an agent's quiet hours and batch window |
 | **GET** | `/v1/models` | List the model catalogue (listModels) |
 | **GET** | `/v1/agents/:id` | Read a single agent owned by the caller (Agents.getAgent) |
+| **GET** | `/v1/model-providers` | Caller's provider connections |
+| **PUT** | `/v1/model-providers/:provider/api-key` | Connect via API key |
+| **POST** | `/v1/model-providers/:provider/subscription/start` | Begin subscription sign-in |
+| **POST** | `/v1/model-providers/:provider/subscription/complete` | Finish subscription sign-in with pasted code |
+| **DELETE** | `/v1/model-providers/:provider` | Disconnect provider |
+| **PUT** | `/v1/model-providers/:provider/api-key` | Set the user's own API key for a model provider |
+| **DELETE** | `/v1/model-providers/:provider` | Disconnect the user's model provider (called by the Web App's disconnectProvider) |
+| **GET** | `/v1/model-providers` | List model providers available to the user (used by the Web App's modelProvidersApi.listModelProviders). |
+| **POST** | `/v1/model-providers/:provider/subscription/start` | Begin a vendor subscription sign-in for a model provider (called by Web App startProviderSubscription) |
+| **POST** | `/v1/model-providers/:provider/subscription/complete` | Complete a model-provider subscription link by submitting the code the user pasted from the provider |
 | **PUT** | `/v1/agents/:id/model` | Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas. |
 <!-- generated:end comp:platform-api -->

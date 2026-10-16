@@ -1,43 +1,58 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
+import type { ListModelsRequest } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
-import type { GenerateDeps } from './generate.js';
+import type { GenerateDeps } from './deps.js';
 import { createListModels } from './list-models.js';
-import { VaultKeyNotFoundError } from './vault.js';
+import type { Credential } from './vault.js';
 
-const okVault = () => ({ getApiKey: vi.fn(async () => 'k'), invalidate: vi.fn() });
-const noKeyVault = () => ({
-  getApiKey: vi.fn(async () => {
-    throw new VaultKeyNotFoundError('vault secret secret/llm/x not found');
-  }),
-  invalidate: vi.fn(),
+const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const OTHER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
+
+const key: Credential = { kind: 'api_key', apiKey: 'k', keyHint: 'k', connectedAt: 1 };
+const sub = (status: 'active' | 'needs_reauth'): Credential => ({
+  kind: 'subscription',
+  accessToken: 'a',
+  refreshToken: 'r',
+  expiresAt: 1,
+  label: 'l',
+  connectedAt: 1,
+  status,
 });
+const all = (user = ID): Record<string, Credential> => ({
+  [`${user}/anthropic`]: key,
+  [`${user}/openai`]: key,
+  [`${user}/openrouter`]: key,
+});
+const reqOf = (userId = ID): ListModelsRequest => ({ userId }) as ListModelsRequest;
 
-function deps(over: Partial<GenerateDeps> = {}) {
+function deps(creds: Record<string, Credential> = all(), over: Partial<GenerateDeps> = {}) {
   const warn = vi.fn();
-  const adapter = { generate: vi.fn() };
-  const d: GenerateDeps = {
-    providers: {
-      anthropic: { vault: okVault(), adapter },
-      openai: { vault: okVault(), adapter },
-      openrouter: { vault: okVault(), adapter },
-    },
+  const map = new Map(Object.entries(creds));
+  const store = { get: vi.fn(async (u: string, p: string) => map.get(`${u}/${p}`)) };
+  const d = {
+    store,
+    adapters: {},
+    oauth: {},
+    subscriptionProviders: [],
     defaults: {
-      frontier: { provider: 'anthropic', model: 'big' },
-      cheap: { provider: 'openai', model: 'small' },
+      frontier: [{ provider: 'anthropic', model: 'big' }],
+      cheap: [{ provider: 'openai', model: 'small' }],
     },
     allowlist: new Set(['openai:gpt-5', 'openrouter:meta/llama:free']),
     sleep: vi.fn(async () => undefined),
     logger: { info: vi.fn(), warn },
     ...over,
-  };
-  return { d, warn };
+  } as unknown as GenerateDeps;
+  return { d, warn, store };
 }
+
+const names = (res: { models: { provider: string; model: string }[] }): string[] =>
+  res.models.map((m) => `${m.provider}:${m.model}`);
 
 describe('ListModels', () => {
   it('lists defaults first, tagged, then the allowlist in order', async () => {
-    const { d } = deps();
-    const res = await createListModels(d)();
+    const res = await createListModels(deps().d)(reqOf());
     expect(res.models).toEqual([
       {
         provider: 'anthropic',
@@ -57,9 +72,10 @@ describe('ListModels', () => {
   });
 
   it('removes duplicates between the allowlist and the defaults', async () => {
-    const { d } = deps({ allowlist: new Set(['anthropic:big', 'openai:small', 'openai:gpt-5']) });
-    const res = await createListModels(d)();
-    expect(res.models.map((m) => `${m.provider}:${m.model}`)).toEqual([
+    const { d } = deps(all(), {
+      allowlist: new Set(['anthropic:big', 'openai:small', 'openai:gpt-5']),
+    });
+    expect(names(await createListModels(d)(reqOf()))).toEqual([
       'anthropic:big',
       'openai:small',
       'openai:gpt-5',
@@ -68,8 +84,9 @@ describe('ListModels', () => {
 
   it('tags one model with both classes when it is both defaults', async () => {
     const ref = { provider: 'anthropic' as const, model: 'big' };
-    const { d } = deps({ defaults: { frontier: ref, cheap: ref }, allowlist: new Set() });
-    const res = await createListModels(d)();
+    const defaults = { frontier: [ref], cheap: [ref] };
+    const { d } = deps(all(), { defaults, allowlist: new Set() });
+    const res = await createListModels(d)(reqOf());
     expect(res.models).toEqual([
       {
         provider: 'anthropic',
@@ -80,41 +97,58 @@ describe('ListModels', () => {
     ]);
   });
 
-  it('omits providers with no key in Vault and logs only the provider', async () => {
-    const { d, warn } = deps();
-    d.providers.openai.vault = noKeyVault();
-    const res = await createListModels(d)();
-    expect(res.models.map((m) => m.provider)).toEqual(['anthropic', 'openrouter']);
-    expect(warn).toHaveBeenCalledWith({ provider: 'openai' }, expect.any(String));
+  it('filters per user: only that user’s connected providers', async () => {
+    const creds = { ...all(ID), [`${OTHER}/openrouter`]: key };
+    const { d, store } = deps(creds);
+    const handler = createListModels(d);
+    expect(names(await handler(reqOf(OTHER)))).toEqual(['openrouter:meta/llama:free']);
+    expect(names(await handler(reqOf(ID)))).toHaveLength(4);
+    expect(new Set(store.get.mock.calls.map((c) => c[0]))).toEqual(new Set([ID, OTHER]));
+  });
+
+  it('tags the first connected list entry as the class default', async () => {
+    const defaults = {
+      frontier: [
+        { provider: 'anthropic' as const, model: 'big' },
+        { provider: 'openai' as const, model: 'gpt-5' },
+      ],
+      cheap: [{ provider: 'openai' as const, model: 'small' }],
+    };
+    const { d } = deps({ [`${ID}/openai`]: key }, { defaults });
+    const res = await createListModels(d)(reqOf());
+    const gpt = res.models.find((m) => m.model === 'gpt-5');
+    expect(gpt?.defaultFor).toEqual([TaskClass.COORDINATOR]);
+  });
+
+  it('omits a needs_reauth subscription provider', async () => {
+    const { d } = deps({ [`${ID}/anthropic`]: sub('needs_reauth'), [`${ID}/openai`]: key });
+    const listed = names(await createListModels(d)(reqOf()));
+    expect(listed.every((n) => n.startsWith('openai'))).toBe(true);
+  });
+
+  it('returns empty when the user has no connection', async () => {
+    const { d } = deps({});
+    expect((await createListModels(d)(reqOf())).models).toEqual([]);
+  });
+
+  it('requires a ULID user_id before touching Vault', async () => {
+    const { d, store } = deps();
+    const err = await createListModels(d)(reqOf('')).catch((e: unknown) => e);
+    expect((err as ConnectError).code).toBe(Code.InvalidArgument);
+    expect(store.get).not.toHaveBeenCalled();
   });
 
   it.each([
     ['sealed', new Error('vault read failed: HTTP 503')],
     ['unreachable', new TypeError('fetch failed')],
     ['timeout', new DOMException('timed out', 'TimeoutError')],
-    ['auth denied', new Error('vault read failed: HTTP 403')],
   ])('fails Unavailable without leaking details when Vault is %s', async (_name, cause) => {
-    const { d, warn } = deps();
-    d.providers.openai.vault = {
-      getApiKey: vi.fn(async () => {
-        throw cause;
-      }),
-      invalidate: vi.fn(),
-    };
-    const err = await createListModels(d)().catch((e: unknown) => e);
+    const { d, warn, store } = deps();
+    store.get.mockRejectedValue(cause);
+    const err = await createListModels(d)(reqOf()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConnectError);
     expect((err as ConnectError).code).toBe(Code.Unavailable);
     expect((err as ConnectError).message).not.toContain(cause.message);
-    expect(warn).toHaveBeenCalledWith({ provider: 'openai' }, expect.any(String));
-  });
-
-  it('checks each provider key once and returns empty when no keys exist', async () => {
-    const { d } = deps();
-    d.providers.anthropic.vault = noKeyVault();
-    d.providers.openai.vault = noKeyVault();
-    d.providers.openrouter.vault = noKeyVault();
-    const res = await createListModels(d)();
-    expect(res.models).toEqual([]);
-    expect(d.providers.openai.vault.getApiKey).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith({ provider: expect.any(String) }, expect.any(String));
   });
 });

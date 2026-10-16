@@ -1,3 +1,5 @@
+import { modelProvidersApi } from './modelProvidersApi';
+import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
 
 const HTTP_BAD_REQUEST = 400;
@@ -7,6 +9,7 @@ export const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
+const HTTP_NO_CONTENT = 204;
 
 /** Categories of API failure. */
 export type ApiCode =
@@ -43,6 +46,8 @@ export interface Me {
   userId: string;
   username: string;
   defaultAgentId: string | null;
+  /** Whether a model provider is connected; null when unknown. */
+  modelProvidersReady: boolean | null;
 }
 
 /** Agent as returned by GET /v1/agents; it also returns the version and model pin. */
@@ -202,8 +207,10 @@ export interface ChannelsApi {
   putNotificationPrefs(agentId: string, prefs: NotificationPrefs): Promise<NotificationPrefs>;
 }
 
+export type { ModelProvider, ModelProviderStatus, ModelProvidersApi } from './modelProviderTypes';
+
 /** Backend access used by the UI. */
-export interface Api extends ChannelsApi, ModelsApi {
+export interface Api extends ChannelsApi, ModelsApi, ModelProvidersApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -231,12 +238,20 @@ function codeFor(status: number, serverCode: unknown): ApiCode {
   return 'unknown';
 }
 
+function reasonOf(status: number, body: { code?: unknown; error?: unknown } | null): string {
+  if (typeof body?.code === 'string') return body.code;
+  // Model-provider routes report `{ error: code }`; auth statuses keep their own mapping.
+  const auth = status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN;
+  return !auth && typeof body?.error === 'string' ? body.error : '';
+}
+
 async function toError(res: Response): Promise<ApiError> {
   const body = (await res.json().catch(() => null)) as {
     code?: unknown;
+    error?: unknown;
     message?: unknown;
   } | null;
-  const reason = typeof body?.code === 'string' ? body.code : '';
+  const reason = reasonOf(res.status, body);
   return new ApiError(res.status, codeFor(res.status, body?.code), reason, body);
 }
 
@@ -266,6 +281,7 @@ export async function send<T>(
   }
   const res = await fetch(url, init);
   if (!res.ok) throw await toError(res);
+  if (res.status === HTTP_NO_CONTENT) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -312,7 +328,9 @@ function channelsApi(config: ApiConfig): ChannelsApi {
   };
 }
 
-function coreApi(config: ApiConfig): Omit<Api, keyof ChannelsApi | keyof ModelsApi> {
+function coreApi(
+  config: ApiConfig,
+): Omit<Api, keyof ChannelsApi | keyof ModelsApi | keyof ModelProvidersApi> {
   const { apiUrl, ingestionUrl } = config;
   return {
     getMe: () => send<Me>(config, `${apiUrl}/v1/me`),
@@ -342,7 +360,12 @@ function coreApi(config: ApiConfig): Omit<Api, keyof ChannelsApi | keyof ModelsA
  * @returns the API client.
  */
 export function createApi(config: ApiConfig): Api {
-  return { ...coreApi(config), ...channelsApi(config), ...modelsApi(config) };
+  return {
+    ...coreApi(config),
+    ...channelsApi(config),
+    ...modelsApi(config),
+    ...modelProvidersApi(config),
+  };
 }
 
 const ERROR_TEXT: Record<ApiCode, string> = {

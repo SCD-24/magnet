@@ -86,7 +86,7 @@ graph TD
     mobile-apps -->|OIDC (login, step-up)| identity-provider
     mobile-apps -->|HTTPS / WebSocket (OIDC bearer)| platform-api
     model-gateway -->|HTTPS (authenticated)| llm-providers
-    model-gateway -->|Credential read| secrets-vault
+    model-gateway -->|Per-user credential read/write (secret/users/<uid>/llm/*)| secrets-vault
     oauth-broker -->|OAuth 2.0 (HTTPS)| connected-apps
     oauth-broker -->|Token read / write| secrets-vault
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
@@ -95,7 +95,7 @@ graph TD
     platform-api -->|SQL read / LISTEN (live stream, user-scoped)| event-log
     platform-api -->|JWKS token validation| identity-provider
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
-    platform-api -->|gRPC (ListModels model catalogue)| model-gateway
+    platform-api -->|gRPC (ListModels per user; ProviderConnections, platform-api peer only)| model-gateway
     platform-api -->|SQL read (task board; RLS by user_id)| operational-store
     platform-api -->|gRPC (approval decisions, policy rules)| policy-engine
     platform-api -->|gRPC (tool & MCP registration)| tool-mcp-registry
@@ -210,7 +210,7 @@ graph TD
 - [mobile-apps → identity-provider](interactions/mobile-apps--identity-provider.md) via `OIDC (login, step-up)`
 - [mobile-apps → platform-api](interactions/mobile-apps--platform-api.md) via `HTTPS / WebSocket (OIDC bearer)`
 - [model-gateway → llm-providers](interactions/model-gateway--llm-providers.md) via `HTTPS (authenticated)`
-- [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Credential read`
+- [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Per-user credential read/write (secret/users/<uid>/llm/*)`
 - [oauth-broker → connected-apps](interactions/oauth-broker--connected-apps.md) via `OAuth 2.0 (HTTPS)`
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `Token read / write`
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
@@ -219,7 +219,7 @@ graph TD
 - [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped)`
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
-- [platform-api → model-gateway](interactions/platform-api--model-gateway.md) via `gRPC (ListModels model catalogue)`
+- [platform-api → model-gateway](interactions/platform-api--model-gateway.md) via `gRPC (ListModels per user; ProviderConnections, platform-api peer only)`
 - [platform-api → operational-store](interactions/platform-api--operational-store.md) via `SQL read (task board; RLS by user_id)`
 - [platform-api → policy-engine](interactions/platform-api--policy-engine.md) via `gRPC (approval decisions, policy rules)`
 - [platform-api → tool-mcp-registry](interactions/platform-api--tool-mcp-registry.md) via `gRPC (tool & MCP registration)`

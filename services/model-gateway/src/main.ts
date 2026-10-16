@@ -7,12 +7,15 @@ import type { HealthServer } from '@magnet/service-kit';
 import { configSchema, modelKey } from './config.js';
 import type { Config, Provider } from './config.js';
 import { registerModelGateway } from './generate.js';
-import type { GenerateDeps, ProviderBackend } from './generate.js';
-import { createAnthropicAdapter } from './providers/anthropic.js';
+import type { GenerateDeps } from './generate.js';
+import { anthropicClientOptions, createAnthropicAdapter } from './providers/anthropic.js';
 import type { AnthropicClient } from './providers/anthropic.js';
+import { createChatgptAdapter } from './providers/openai-chatgpt.js';
 import { createOpenAICompatAdapter } from './providers/openai-compat.js';
 import type { Flavour, OaiClient } from './providers/openai-compat.js';
-import { createVault } from './vault.js';
+import type { ProviderAuth } from './providers/types.js';
+import { createSubscriptionOAuth } from './subscription-oauth.js';
+import { createCredentialStore } from './vault.js';
 
 const SERVICE_NAME = 'model-gateway';
 
@@ -33,19 +36,14 @@ function tlsOf(config: Config): Tls | undefined {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function compatBackend(
-  flavour: Flavour,
-  vault: ProviderBackend['vault'],
-  logger: Logger,
-  baseURL?: string,
-): ProviderBackend {
+function compatAdapter(flavour: Flavour, logger: Logger, baseURL?: string) {
   const createClient = (apiKey: string): OaiClient =>
     new OpenAI({
       apiKey,
       maxRetries: 0,
       ...(baseURL === undefined ? {} : { baseURL }),
     }) as unknown as OaiClient;
-  return { vault, adapter: createOpenAICompatAdapter({ flavour, createClient, logger }) };
+  return createOpenAICompatAdapter({ flavour, createClient, logger });
 }
 
 function buildDeps(
@@ -54,38 +52,46 @@ function buildDeps(
   vaultAddr: string,
   vaultToken: string,
 ): GenerateDeps {
-  const vaultFor = (secretPath: string) =>
-    createVault({ addr: vaultAddr, token: vaultToken, secretPath });
-  const providers: Record<Provider, ProviderBackend> = {
-    anthropic: anthropicBackend(vaultFor(config.ANTHROPIC_SECRET_PATH), config.ANTHROPIC_CACHE_TTL),
-    openai: compatBackend('openai', vaultFor(config.OPENAI_SECRET_PATH), logger),
-    openrouter: compatBackend(
-      'openrouter',
-      vaultFor(config.OPENROUTER_SECRET_PATH),
-      logger,
-      config.OPENROUTER_BASE_URL,
-    ),
+  const store = createCredentialStore({ addr: vaultAddr, token: vaultToken });
+  const adapters = {
+    anthropic: anthropicAdapter(config.ANTHROPIC_CACHE_TTL),
+    openai: compatAdapter('openai', logger),
+    openrouter: compatAdapter('openrouter', logger, config.OPENROUTER_BASE_URL),
+    chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
-  const defaults = { frontier: config.MODEL_FRONTIER, cheap: config.MODEL_CHEAP };
-  return { providers, defaults, allowlist: buildAllowlist(config), sleep, logger };
+  return {
+    store,
+    adapters,
+    oauth: createSubscriptionOAuth({ store, config }),
+    subscriptionProviders: subscriptionProviders(config),
+    defaults: { frontier: config.MODEL_FRONTIER, cheap: config.MODEL_CHEAP },
+    allowlist: buildAllowlist(config),
+    sleep,
+    logger,
+  };
 }
 
-/** Anthropic backend: SDK retries off, the gateway owns the retry loop. */
-function anthropicBackend(
-  vault: ProviderBackend['vault'],
-  cacheTtl: Config['ANTHROPIC_CACHE_TTL'],
-): ProviderBackend {
-  const createClient = (apiKey: string): AnthropicClient =>
-    new Anthropic({ apiKey, maxRetries: 0 }) as unknown as AnthropicClient;
-  return { vault, adapter: createAnthropicAdapter({ createClient, cacheTtl }) };
+/** Providers whose subscription sign-in is configured (non-empty OAuth client id). */
+function subscriptionProviders(config: Config): Provider[] {
+  const out: Provider[] = [];
+  if (config.ANTHROPIC_OAUTH_CLIENT_ID !== '') out.push('anthropic');
+  if (config.OPENAI_OAUTH_CLIENT_ID !== '') out.push('openai');
+  return out;
+}
+
+/** Anthropic adapter: SDK retries off, the gateway owns the retry loop. */
+function anthropicAdapter(cacheTtl: Config['ANTHROPIC_CACHE_TTL']) {
+  const createClient = (auth: ProviderAuth): AnthropicClient =>
+    new Anthropic({ maxRetries: 0, ...anthropicClientOptions(auth) }) as unknown as AnthropicClient;
+  return createAnthropicAdapter({ createClient, cacheTtl });
 }
 
 /** Explicitly allowlisted models plus the two task-class defaults, as provider:model keys. */
 function buildAllowlist(config: Config): Set<string> {
   return new Set([
     ...config.MODEL_ALLOWLIST.map(modelKey),
-    modelKey(config.MODEL_FRONTIER),
-    modelKey(config.MODEL_CHEAP),
+    ...config.MODEL_FRONTIER.map(modelKey),
+    ...config.MODEL_CHEAP.map(modelKey),
   ]);
 }
 

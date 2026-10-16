@@ -2,7 +2,7 @@
 # Interaction: Model Gateway → Secrets Vault
 
 - **Participants:** `model-gateway` → `secrets-vault`
-- **Transport:** `Credential read`
+- **Transport:** `Per-user credential read/write (secret/users/<uid>/llm/*)`
 <!-- generated:end edge:model-gateway→secrets-vault -->
 
 ## Contract

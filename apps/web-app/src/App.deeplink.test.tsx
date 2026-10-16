@@ -19,9 +19,11 @@ const approval = {
   decidedAt: null,
 };
 
+const ME = { userId: 'U', username: 's', defaultAgentId: null, modelProvidersReady: null };
+
 function makeApi(approvals: unknown[]) {
   return {
-    getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 's', defaultAgentId: null }),
+    getMe: jest.fn().mockResolvedValue(ME),
     listAgents: jest.fn().mockResolvedValue({ agents: [ATLAS, BOLT], nextPageToken: null }),
     listModels: jest.fn().mockResolvedValue({ models: [] }),
     setAgentModel: jest.fn(),

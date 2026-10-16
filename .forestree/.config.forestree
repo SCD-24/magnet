@@ -433,7 +433,7 @@
         "widgets": [
           {
             "data": {
-              "text": "A single internal gRPC service (its own TypeScript deployment unit) in front of all model providers: Anthropic, OpenAI, and open-weight models via self-hostable vLLM. It routes by task class (frontier model for planner and coordinator, cheap model for triage, summarisation and proactive scans). It owns prompt caching, retries, rate limits, per-user and per-agent token budgets and cost metering, and runs user prompt tools with no network access. The Policy Guard's intent judge gets a reserved quota that agent load cannot starve."
+              "text": "A single internal gRPC service (its own TypeScript deployment unit) in front of all model providers: Anthropic, OpenAI, and open-weight models via self-hostable vLLM. It routes by task class (frontier model for planner and coordinator, cheap model for triage, summarisation and proactive scans). It owns prompt caching, retries, rate limits, per-user and per-agent token budgets and cost metering, and runs user prompt tools with no network access. The Policy Guard's intent judge gets a reserved quota that agent load cannot starve. It also owns linking a user's own model-provider account: the ProviderConnections gRPC service (StartSubscriptionLink / CompleteSubscriptionLink, callable only by the Platform API) runs the Claude and ChatGPT subscription sign-in flows (enabled by ANTHROPIC_OAUTH_CLIENT_ID / OPENAI_OAUTH_CLIENT_ID) and stores the resulting per-user credentials in the Secrets Vault. OAuth consent for Connected Applications stays with the OAuth Broker."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -461,6 +461,39 @@
             "w": 350,
             "x": 60,
             "y": 60
+          },
+          {
+            "data": {
+              "vars": [
+                {
+                  "desc": "Ordered list; first entry whose provider the user connected wins",
+                  "example": "anthropic:claude-sonnet-4-5,openai:gpt-5",
+                  "key": "MODEL_FRONTIER"
+                },
+                {
+                  "desc": "Ordered list; first connected provider wins",
+                  "example": "anthropic:claude-haiku-4-5,openai:gpt-5-mini",
+                  "key": "MODEL_CHEAP"
+                },
+                {
+                  "desc": "Claude subscription sign-in client id; empty disables it",
+                  "example": "",
+                  "key": "ANTHROPIC_OAUTH_CLIENT_ID"
+                },
+                {
+                  "desc": "ChatGPT subscription sign-in client id; empty disables it",
+                  "example": "",
+                  "key": "OPENAI_OAUTH_CLIENT_ID"
+                }
+              ]
+            },
+            "h": 200,
+            "id": "widget-config-model-gateway",
+            "title": "Configuration",
+            "type": "config",
+            "w": 350,
+            "x": 0,
+            "y": 0
           }
         ]
       },
@@ -2534,6 +2567,56 @@
                   "path": "/v1/agents/:id"
                 },
                 {
+                  "desc": "Caller's provider connections",
+                  "method": "GET",
+                  "path": "/v1/model-providers"
+                },
+                {
+                  "desc": "Connect via API key",
+                  "method": "PUT",
+                  "path": "/v1/model-providers/:provider/api-key"
+                },
+                {
+                  "desc": "Begin subscription sign-in",
+                  "method": "POST",
+                  "path": "/v1/model-providers/:provider/subscription/start"
+                },
+                {
+                  "desc": "Finish subscription sign-in with pasted code",
+                  "method": "POST",
+                  "path": "/v1/model-providers/:provider/subscription/complete"
+                },
+                {
+                  "desc": "Disconnect provider",
+                  "method": "DELETE",
+                  "path": "/v1/model-providers/:provider"
+                },
+                {
+                  "desc": "Set the user's own API key for a model provider",
+                  "method": "PUT",
+                  "path": "/v1/model-providers/:provider/api-key"
+                },
+                {
+                  "desc": "Disconnect the user's model provider (called by the Web App's disconnectProvider)",
+                  "method": "DELETE",
+                  "path": "/v1/model-providers/:provider"
+                },
+                {
+                  "desc": "List model providers available to the user (used by the Web App's modelProvidersApi.listModelProviders).",
+                  "method": "GET",
+                  "path": "/v1/model-providers"
+                },
+                {
+                  "desc": "Begin a vendor subscription sign-in for a model provider (called by Web App startProviderSubscription)",
+                  "method": "POST",
+                  "path": "/v1/model-providers/:provider/subscription/start"
+                },
+                {
+                  "desc": "Complete a model-provider subscription link by submitting the code the user pasted from the provider",
+                  "method": "POST",
+                  "path": "/v1/model-providers/:provider/subscription/complete"
+                },
+                {
                   "desc": "Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/model"
@@ -2745,7 +2828,7 @@
     },
     {
       "from": "model-gateway",
-      "protocol": "Credential read",
+      "protocol": "Per-user credential read/write (secret/users/<uid>/llm/*)",
       "to": "secrets-vault"
     },
     {
@@ -3075,7 +3158,7 @@
     },
     {
       "from": "platform-api",
-      "protocol": "gRPC (ListModels model catalogue)",
+      "protocol": "gRPC (ListModels per user; ProviderConnections, platform-api peer only)",
       "to": "model-gateway"
     },
     {

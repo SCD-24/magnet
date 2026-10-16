@@ -55,13 +55,13 @@ pnpm --filter @magnet/platform-api dev
 ## Run the message path locally
 
 1. Start the dev stack and migrate: copy `.env.example` to `.env`, fill it in, then `pnpm infra:up` and `pnpm db:migrate` (needs `DATABASE_URL`, see Database migrations).
-2. Seed the model key in Vault: `vault kv put secret/llm/anthropic api_key=sk-ant-...`; optionally `vault kv put secret/llm/openai api_key=...` and `vault kv put secret/llm/openrouter api_key=...` for those providers (see `services/model-gateway/README.md`).
+2. Model credentials are per user: each user connects a provider (API key or subscription sign-in) through platform-api, which stores it in Vault at `secret/users/<uid>/llm/<provider>`. There are no operator keys (see `services/model-gateway/README.md`).
 3. Start each service and the web app in its own shell with `pnpm --filter @magnet/<name> dev`, in the order below. `.env` is not loaded automatically: run `set -a; . ./.env; set +a` in each shell first. Every service reads its database URL from `DATABASE_URL`, so map the per-service key from `.env.example` when starting it, e.g. `DATABASE_URL=$EVENT_INGESTION_DATABASE_URL pnpm --filter @magnet/event-ingestion dev`. Env each service reads:
    - agent-registry: `DATABASE_URL` (from `AGENT_REGISTRY_DATABASE_URL`), `PORT` (4060), `GRPC_PORT` (4101).
-   - model-gateway: `VAULT_ADDR`, `VAULT_TOKEN`, `ANTHROPIC_SECRET_PATH`, `OPENAI_SECRET_PATH`, `OPENROUTER_SECRET_PATH`, `OPENROUTER_BASE_URL`, `MODEL_FRONTIER`, `MODEL_CHEAP`, `MODEL_ALLOWLIST`, `ANTHROPIC_CACHE_TTL`, `PORT` (4090), `GRPC_PORT` (4102).
+   - model-gateway: `VAULT_ADDR`, `VAULT_TOKEN`, `ANTHROPIC_OAUTH_CLIENT_ID`, `OPENAI_OAUTH_CLIENT_ID` (plus the `*_OAUTH_AUTHORIZE_URL`/`_TOKEN_URL`/`_REDIRECT_URI` overrides), `CHATGPT_BASE_URL`, `OPENROUTER_BASE_URL`, `MODEL_FRONTIER`, `MODEL_CHEAP`, `MODEL_ALLOWLIST`, `ANTHROPIC_CACHE_TTL`, `PORT` (4090), `GRPC_PORT` (4102).
    - memory-engine: `DATABASE_URL` (from `MEMORY_ENGINE_DATABASE_URL`), `PORT` (4080), `GRPC_PORT` (4103).
    - event-ingestion: `DATABASE_URL` (from `EVENT_INGESTION_DATABASE_URL`), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `WEB_ORIGIN`, `PORT` (4010).
-   - platform-api: `DATABASE_URL` (from `PLATFORM_API_DATABASE_URL`), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `WEB_ORIGIN`, `PORT` (4000).
+   - platform-api: `DATABASE_URL` (from `PLATFORM_API_DATABASE_URL`), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `MODEL_GATEWAY_URL` (`http://localhost:4102`), `WEB_ORIGIN`, `PORT` (4000).
    - agent-runtime: `DATABASE_URL` (from `RUNTIME_DATABASE_URL`), `REGISTRY_URL`, `MEMORY_ENGINE_URL`, `TEMPORAL_ADDRESS` (default `localhost:7233`), `TEMPORAL_NAMESPACE`, `PORT` (4030).
    - agent-worker: `DATABASE_URL` (from `AGENT_WORKER_DATABASE_URL`), `MODEL_GATEWAY_URL`, `TEMPORAL_ADDRESS` (default `localhost:7233`), `TEMPORAL_NAMESPACE`, `PORT` (4040).
    - web (`@magnet/web-app`): `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID`, `VITE_PLATFORM_API_URL`, `VITE_PLATFORM_WS_URL`, `VITE_EVENT_INGESTION_URL`, read at dev/build start from the environment or `apps/web-app/.env.local`.

@@ -54,7 +54,13 @@ export interface ProviderReply {
   usage: ProviderUsage;
 }
 
+/** Credentials presented to a provider. */
+export type ProviderAuth =
+  { kind: 'api_key'; apiKey: string } | { kind: 'oauth'; accessToken: string; accountId?: string };
+
 /** A provider backend. Errors thrown keep the SDK `.status`. */
 export interface ProviderAdapter {
-  generate(apiKey: string, req: ProviderRequest): Promise<ProviderReply>;
+  generate(auth: ProviderAuth, req: ProviderRequest): Promise<ProviderReply>;
+  /** Cheap auth check; rejects with an error carrying `.status` on auth failure. */
+  verify(auth: ProviderAuth): Promise<void>;
 }

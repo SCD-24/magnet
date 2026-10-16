@@ -45,14 +45,19 @@ function fail(res: ServerResponse, err: unknown): void {
 /**
  * List the model catalogue from the ModelGateway.
  * @param deps - ModelGateway client (may be absent).
+ * @param userId - authenticated caller whose connected providers filter the catalogue.
  * @param res - response.
  */
-export async function listModels(deps: ModelsDeps, res: ServerResponse): Promise<void> {
+export async function listModels(
+  deps: ModelsDeps,
+  userId: string,
+  res: ServerResponse,
+): Promise<void> {
   if (deps.models === undefined) {
     return sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway not configured');
   }
   try {
-    const r = await deps.models.listModels({});
+    const r = await deps.models.listModels({ userId });
     const models: ListModelsResponse['models'] = r.models.map((m) => ({
       provider: m.provider,
       model: m.model,

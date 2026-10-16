@@ -2,6 +2,7 @@ import type {
   NeutralMessage,
   ParamBlock,
   ProviderAdapter,
+  ProviderAuth,
   ProviderReply,
   ProviderRequest,
   ReplyBlock,
@@ -60,6 +61,7 @@ export interface OaiReply {
 /** Minimal structural slice of the OpenAI SDK client. */
 export interface OaiClient {
   chat: { completions: { create(params: OaiParams): Promise<OaiReply> } };
+  models: { list(): Promise<unknown> };
 }
 
 /** Options for {@link createOpenAICompatAdapter}. */
@@ -207,6 +209,11 @@ export function fromOaiReply(
   };
 }
 
+function apiKeyOf(auth: ProviderAuth): string {
+  if (auth.kind !== 'api_key') throw new Error('oauth credentials are not supported here');
+  return auth.apiKey;
+}
+
 /**
  * Create an OpenAI / OpenRouter Chat Completions adapter.
  * @param opts - flavour, client factory and logger.
@@ -214,10 +221,13 @@ export function fromOaiReply(
  */
 export function createOpenAICompatAdapter(opts: OpenAICompatOptions): ProviderAdapter {
   return {
-    async generate(apiKey, req) {
-      const client = opts.createClient(apiKey);
+    async generate(auth, req) {
+      const client = opts.createClient(apiKeyOf(auth));
       const reply = await client.chat.completions.create(buildOaiParams(opts.flavour, req));
       return fromOaiReply(reply, opts.logger);
+    },
+    async verify(auth) {
+      await opts.createClient(apiKeyOf(auth)).models.list();
     },
   };
 }

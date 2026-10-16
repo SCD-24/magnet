@@ -19,13 +19,27 @@ describe('parseModelRef', () => {
 describe('configSchema models', () => {
   it('applies defaults, treating empty strings as unset', () => {
     const c = configSchema.parse({ MODEL_FRONTIER: '', MODEL_ALLOWLIST: '' });
-    expect(c.MODEL_FRONTIER).toEqual({ provider: 'anthropic', model: 'claude-sonnet-4-5' });
-    expect(c.MODEL_CHEAP).toEqual({ provider: 'anthropic', model: 'claude-haiku-4-5' });
+    expect(c.MODEL_FRONTIER).toEqual([
+      { provider: 'anthropic', model: 'claude-sonnet-4-5' },
+      { provider: 'openai', model: 'gpt-5' },
+      { provider: 'openrouter', model: 'anthropic/claude-sonnet-4.5' },
+    ]);
+    expect(c.MODEL_CHEAP).toHaveLength(3);
     expect(c.MODEL_ALLOWLIST).toEqual([]);
-    expect(c.OPENAI_SECRET_PATH).toBe('secret/llm/openai');
-    expect(c.OPENROUTER_SECRET_PATH).toBe('secret/llm/openrouter');
+    expect(c.ANTHROPIC_OAUTH_CLIENT_ID).toBe('');
+    expect(c.OPENAI_OAUTH_REDIRECT_URI).toBe('http://localhost:1455/auth/callback');
+    expect(c.CHATGPT_BASE_URL).toBe('https://chatgpt.com/backend-api');
     expect(c.OPENROUTER_BASE_URL).toBe('https://openrouter.ai/api/v1');
     expect(c.ANTHROPIC_CACHE_TTL).toBe('5m');
+  });
+
+  it('parses comma lists and a single value', () => {
+    const c = configSchema.parse({
+      MODEL_FRONTIER: 'openai:gpt-5, anthropic:x',
+      MODEL_CHEAP: 'openai:m',
+    });
+    expect(c.MODEL_FRONTIER.map((r) => r.provider)).toEqual(['openai', 'anthropic']);
+    expect(c.MODEL_CHEAP).toEqual([{ provider: 'openai', model: 'm' }]);
   });
 
   it('parses the allowlist and cache ttl', () => {

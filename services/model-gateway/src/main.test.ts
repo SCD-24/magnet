@@ -15,4 +15,20 @@ describe('model-gateway', () => {
       await handle.close();
     }
   });
+
+  it('builds deps and starts gRPC when Vault is configured (no operator keys)', async () => {
+    const config = configSchema.parse({
+      PORT: '0',
+      GRPC_PORT: '0',
+      LOG_LEVEL: 'silent',
+      VAULT_ADDR: 'http://127.0.0.1:1',
+      VAULT_TOKEN: 't',
+    });
+    const handle = await start(config);
+    try {
+      expect(handle.grpcPort).toBeGreaterThan(0);
+    } finally {
+      await handle.close();
+    }
+  });
 });

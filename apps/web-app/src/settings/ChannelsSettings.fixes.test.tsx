@@ -20,6 +20,7 @@ const PREFS: {
 function makeApi(prefs = PREFS) {
   return {
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
+    listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
     previewChannelLink: jest.fn().mockResolvedValue(PREVIEW),
     confirmChannelLink: jest.fn().mockResolvedValue({}),
     listModels: jest.fn().mockResolvedValue({ models: [] }),

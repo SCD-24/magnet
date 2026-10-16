@@ -10,7 +10,263 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/model.proto.
  */
 export const file_platform_v1_model: GenFile = /*@__PURE__*/
-  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEiSAoIVG9vbFNwZWMSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCSI3CgdUb29sVXNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKaW5wdXRfanNvbhgDIAEoCSJECgpUb29sUmVzdWx0EhMKC3Rvb2xfdXNlX2lkGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSEAoIaXNfZXJyb3IYAyABKAgigQEKDENvbnRlbnRCbG9jaxIOCgR0ZXh0GAEgASgJSAASKAoIdG9vbF91c2UYAiABKAsyFC5wbGF0Zm9ybS52MS5Ub29sVXNlSAASLgoLdG9vbF9yZXN1bHQYAyABKAsyFy5wbGF0Zm9ybS52MS5Ub29sUmVzdWx0SABCBwoFYmxvY2sibgoLQ2hhdE1lc3NhZ2USJgoEcm9sZRgBIAEoDjIYLnBsYXRmb3JtLnYxLk1lc3NhZ2VSb2xlEgwKBHRleHQYAiABKAkSKQoGYmxvY2tzGAMgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrIpkCCg9HZW5lcmF0ZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEioKCnRhc2tfY2xhc3MYBCABKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSDgoGc3lzdGVtGAUgASgJEioKCG1lc3NhZ2VzGAYgAygLMhgucGxhdGZvcm0udjEuQ2hhdE1lc3NhZ2USEgoKbWF4X3Rva2VucxgHIAEoBRIkCgV0b29scxgIIAMoCzIVLnBsYXRmb3JtLnYxLlRvb2xTcGVjEhAKCHByb3ZpZGVyGAkgASgJEg0KBW1vZGVsGAogASgJEg8KB2NvbnRleHQYCyABKAkiEwoRTGlzdE1vZGVsc1JlcXVlc3QicQoLTW9kZWxPcHRpb24SEAoIcHJvdmlkZXIYASABKAkSDQoFbW9kZWwYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJEisKC2RlZmF1bHRfZm9yGAQgAygOMhYucGxhdGZvcm0udjEuVGFza0NsYXNzIj4KEkxpc3RNb2RlbHNSZXNwb25zZRIoCgZtb2RlbHMYASADKAsyGC5wbGF0Zm9ybS52MS5Nb2RlbE9wdGlvbiLlAQoQR2VuZXJhdGVSZXNwb25zZRIMCgR0ZXh0GAEgASgJEg0KBW1vZGVsGAIgASgJEhQKDGlucHV0X3Rva2VucxgDIAEoBRIVCg1vdXRwdXRfdG9rZW5zGAQgASgFEikKBmJsb2NrcxgFIAMoCzIZLnBsYXRmb3JtLnYxLkNvbnRlbnRCbG9jaxITCgtzdG9wX3JlYXNvbhgGIAEoCRIZChFjYWNoZV9yZWFkX3Rva2VucxgHIAEoBRIaChJjYWNoZV93cml0ZV90b2tlbnMYCCABKAUSEAoIcHJvdmlkZXIYCSABKAkqWgoJVGFza0NsYXNzEhoKFlRBU0tfQ0xBU1NfVU5TUEVDSUZJRUQQABIaChZUQVNLX0NMQVNTX0NPT1JESU5BVE9SEAESFQoRVEFTS19DTEFTU19UUklBR0UQAipeCgtNZXNzYWdlUm9sZRIcChhNRVNTQUdFX1JPTEVfVU5TUEVDSUZJRUQQABIVChFNRVNTQUdFX1JPTEVfVVNFUhABEhoKFk1FU1NBR0VfUk9MRV9BU1NJU1RBTlQQAjKmAQoMTW9kZWxHYXRld2F5EkcKCEdlbmVyYXRlEhwucGxhdGZvcm0udjEuR2VuZXJhdGVSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2VuZXJhdGVSZXNwb25zZRJNCgpMaXN0TW9kZWxzEh4ucGxhdGZvcm0udjEuTGlzdE1vZGVsc1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5MaXN0TW9kZWxzUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEicQoSUHJvdmlkZXJDb25uZWN0aW9uEhAKCHByb3ZpZGVyGAEgASgJEhEKCWF1dGhfa2luZBgCIAEoCRIQCghrZXlfaGludBgDIAEoCRIUCgxjb25uZWN0ZWRfYXQYBCABKAkSDgoGc3RhdHVzGAUgASgJIikKFkxpc3RDb25uZWN0aW9uc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJvChdMaXN0Q29ubmVjdGlvbnNSZXNwb25zZRI0Cgtjb25uZWN0aW9ucxgBIAMoCzIfLnBsYXRmb3JtLnYxLlByb3ZpZGVyQ29ubmVjdGlvbhIeChZzdWJzY3JpcHRpb25fcHJvdmlkZXJzGAIgAygJIkYKEFB1dEFwaUtleVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIPCgdhcGlfa2V5GAMgASgJIkgKEVB1dEFwaUtleVJlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5wbGF0Zm9ybS52MS5Qcm92aWRlckNvbm5lY3Rpb24iQQocU3RhcnRTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJIjYKHVN0YXJ0U3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEhUKDWF1dGhvcml6ZV91cmwYASABKAkiUgofQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEgwKBGNvZGUYAyABKAkiVwogQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USMwoKY29ubmVjdGlvbhgBIAEoCzIfLnBsYXRmb3JtLnYxLlByb3ZpZGVyQ29ubmVjdGlvbiI8ChdEZWxldGVDb25uZWN0aW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJIhoKGERlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZSJICghUb29sU3BlYxIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhkKEWlucHV0X3NjaGVtYV9qc29uGAMgASgJIjcKB1Rvb2xVc2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgppbnB1dF9qc29uGAMgASgJIkQKClRvb2xSZXN1bHQSEwoLdG9vbF91c2VfaWQYASABKAkSDwoHY29udGVudBgCIAEoCRIQCghpc19lcnJvchgDIAEoCCKBAQoMQ29udGVudEJsb2NrEg4KBHRleHQYASABKAlIABIoCgh0b29sX3VzZRgCIAEoCzIULnBsYXRmb3JtLnYxLlRvb2xVc2VIABIuCgt0b29sX3Jlc3VsdBgDIAEoCzIXLnBsYXRmb3JtLnYxLlRvb2xSZXN1bHRIAEIHCgVibG9jayJuCgtDaGF0TWVzc2FnZRImCgRyb2xlGAEgASgOMhgucGxhdGZvcm0udjEuTWVzc2FnZVJvbGUSDAoEdGV4dBgCIAEoCRIpCgZibG9ja3MYAyADKAsyGS5wbGF0Zm9ybS52MS5Db250ZW50QmxvY2simQIKD0dlbmVyYXRlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSKgoKdGFza19jbGFzcxgEIAEoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcxIOCgZzeXN0ZW0YBSABKAkSKgoIbWVzc2FnZXMYBiADKAsyGC5wbGF0Zm9ybS52MS5DaGF0TWVzc2FnZRISCgptYXhfdG9rZW5zGAcgASgFEiQKBXRvb2xzGAggAygLMhUucGxhdGZvcm0udjEuVG9vbFNwZWMSEAoIcHJvdmlkZXIYCSABKAkSDQoFbW9kZWwYCiABKAkSDwoHY29udGV4dBgLIAEoCSIkChFMaXN0TW9kZWxzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJInEKC01vZGVsT3B0aW9uEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIrCgtkZWZhdWx0X2ZvchgEIAMoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcyI+ChJMaXN0TW9kZWxzUmVzcG9uc2USKAoGbW9kZWxzGAEgAygLMhgucGxhdGZvcm0udjEuTW9kZWxPcHRpb24i5QEKEEdlbmVyYXRlUmVzcG9uc2USDAoEdGV4dBgBIAEoCRINCgVtb2RlbBgCIAEoCRIUCgxpbnB1dF90b2tlbnMYAyABKAUSFQoNb3V0cHV0X3Rva2VucxgEIAEoBRIpCgZibG9ja3MYBSADKAsyGS5wbGF0Zm9ybS52MS5Db250ZW50QmxvY2sSEwoLc3RvcF9yZWFzb24YBiABKAkSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAUSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAggASgFEhAKCHByb3ZpZGVyGAkgASgJKloKCVRhc2tDbGFzcxIaChZUQVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASGgoWVEFTS19DTEFTU19DT09SRElOQVRPUhABEhUKEVRBU0tfQ0xBU1NfVFJJQUdFEAIqXgoLTWVzc2FnZVJvbGUSHAoYTUVTU0FHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFQoRTUVTU0FHRV9ST0xFX1VTRVIQARIaChZNRVNTQUdFX1JPTEVfQVNTSVNUQU5UEAIyiQQKE1Byb3ZpZGVyQ29ubmVjdGlvbnMSXAoPTGlzdENvbm5lY3Rpb25zEiMucGxhdGZvcm0udjEuTGlzdENvbm5lY3Rpb25zUmVxdWVzdBokLnBsYXRmb3JtLnYxLkxpc3RDb25uZWN0aW9uc1Jlc3BvbnNlEkoKCVB1dEFwaUtleRIdLnBsYXRmb3JtLnYxLlB1dEFwaUtleVJlcXVlc3QaHi5wbGF0Zm9ybS52MS5QdXRBcGlLZXlSZXNwb25zZRJuChVTdGFydFN1YnNjcmlwdGlvbkxpbmsSKS5wbGF0Zm9ybS52MS5TdGFydFN1YnNjcmlwdGlvbkxpbmtSZXF1ZXN0GioucGxhdGZvcm0udjEuU3RhcnRTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USdwoYQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rEiwucGxhdGZvcm0udjEuQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBotLnBsYXRmb3JtLnYxLkNvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEl8KEERlbGV0ZUNvbm5lY3Rpb24SJC5wbGF0Zm9ybS52MS5EZWxldGVDb25uZWN0aW9uUmVxdWVzdBolLnBsYXRmb3JtLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZTKmAQoMTW9kZWxHYXRld2F5EkcKCEdlbmVyYXRlEhwucGxhdGZvcm0udjEuR2VuZXJhdGVSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2VuZXJhdGVSZXNwb25zZRJNCgpMaXN0TW9kZWxzEh4ucGxhdGZvcm0udjEuTGlzdE1vZGVsc1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5MaXN0TW9kZWxzUmVzcG9uc2ViBnByb3RvMw");
+
+/**
+ * ProviderConnection is the non-secret state of one connected provider.
+ *
+ * @generated from message platform.v1.ProviderConnection
+ */
+export type ProviderConnection = Message<"platform.v1.ProviderConnection"> & {
+  /**
+   * 'anthropic' | 'openai' | 'openrouter'.
+   *
+   * @generated from field: string provider = 1;
+   */
+  provider: string;
+
+  /**
+   * 'api_key' | 'subscription'.
+   *
+   * @generated from field: string auth_kind = 2;
+   */
+  authKind: string;
+
+  /**
+   * Non-secret hint: last 4 chars of an API key, or the subscription account label.
+   *
+   * @generated from field: string key_hint = 3;
+   */
+  keyHint: string;
+
+  /**
+   * When the connection was made (RFC3339).
+   *
+   * @generated from field: string connected_at = 4;
+   */
+  connectedAt: string;
+
+  /**
+   * 'active' | 'needs_reauth'.
+   *
+   * @generated from field: string status = 5;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message platform.v1.ProviderConnection.
+ * Use `create(ProviderConnectionSchema)` to create a new message.
+ */
+export const ProviderConnectionSchema: GenMessage<ProviderConnection> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 0);
+
+/**
+ * @generated from message platform.v1.ListConnectionsRequest
+ */
+export type ListConnectionsRequest = Message<"platform.v1.ListConnectionsRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message platform.v1.ListConnectionsRequest.
+ * Use `create(ListConnectionsRequestSchema)` to create a new message.
+ */
+export const ListConnectionsRequestSchema: GenMessage<ListConnectionsRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 1);
+
+/**
+ * @generated from message platform.v1.ListConnectionsResponse
+ */
+export type ListConnectionsResponse = Message<"platform.v1.ListConnectionsResponse"> & {
+  /**
+   * @generated from field: repeated platform.v1.ProviderConnection connections = 1;
+   */
+  connections: ProviderConnection[];
+
+  /**
+   * Providers whose subscription sign-in is configured on this deployment.
+   *
+   * @generated from field: repeated string subscription_providers = 2;
+   */
+  subscriptionProviders: string[];
+};
+
+/**
+ * Describes the message platform.v1.ListConnectionsResponse.
+ * Use `create(ListConnectionsResponseSchema)` to create a new message.
+ */
+export const ListConnectionsResponseSchema: GenMessage<ListConnectionsResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 2);
+
+/**
+ * @generated from message platform.v1.PutApiKeyRequest
+ */
+export type PutApiKeyRequest = Message<"platform.v1.PutApiKeyRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string api_key = 3;
+   */
+  apiKey: string;
+};
+
+/**
+ * Describes the message platform.v1.PutApiKeyRequest.
+ * Use `create(PutApiKeyRequestSchema)` to create a new message.
+ */
+export const PutApiKeyRequestSchema: GenMessage<PutApiKeyRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 3);
+
+/**
+ * @generated from message platform.v1.PutApiKeyResponse
+ */
+export type PutApiKeyResponse = Message<"platform.v1.PutApiKeyResponse"> & {
+  /**
+   * @generated from field: platform.v1.ProviderConnection connection = 1;
+   */
+  connection?: ProviderConnection | undefined;
+};
+
+/**
+ * Describes the message platform.v1.PutApiKeyResponse.
+ * Use `create(PutApiKeyResponseSchema)` to create a new message.
+ */
+export const PutApiKeyResponseSchema: GenMessage<PutApiKeyResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 4);
+
+/**
+ * @generated from message platform.v1.StartSubscriptionLinkRequest
+ */
+export type StartSubscriptionLinkRequest = Message<"platform.v1.StartSubscriptionLinkRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+};
+
+/**
+ * Describes the message platform.v1.StartSubscriptionLinkRequest.
+ * Use `create(StartSubscriptionLinkRequestSchema)` to create a new message.
+ */
+export const StartSubscriptionLinkRequestSchema: GenMessage<StartSubscriptionLinkRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 5);
+
+/**
+ * @generated from message platform.v1.StartSubscriptionLinkResponse
+ */
+export type StartSubscriptionLinkResponse = Message<"platform.v1.StartSubscriptionLinkResponse"> & {
+  /**
+   * URL the user opens to authorize; the pasted code completes the link.
+   *
+   * @generated from field: string authorize_url = 1;
+   */
+  authorizeUrl: string;
+};
+
+/**
+ * Describes the message platform.v1.StartSubscriptionLinkResponse.
+ * Use `create(StartSubscriptionLinkResponseSchema)` to create a new message.
+ */
+export const StartSubscriptionLinkResponseSchema: GenMessage<StartSubscriptionLinkResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 6);
+
+/**
+ * @generated from message platform.v1.CompleteSubscriptionLinkRequest
+ */
+export type CompleteSubscriptionLinkRequest = Message<"platform.v1.CompleteSubscriptionLinkRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * Authorization code (or code#state) pasted by the user.
+   *
+   * @generated from field: string code = 3;
+   */
+  code: string;
+};
+
+/**
+ * Describes the message platform.v1.CompleteSubscriptionLinkRequest.
+ * Use `create(CompleteSubscriptionLinkRequestSchema)` to create a new message.
+ */
+export const CompleteSubscriptionLinkRequestSchema: GenMessage<CompleteSubscriptionLinkRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 7);
+
+/**
+ * @generated from message platform.v1.CompleteSubscriptionLinkResponse
+ */
+export type CompleteSubscriptionLinkResponse = Message<"platform.v1.CompleteSubscriptionLinkResponse"> & {
+  /**
+   * @generated from field: platform.v1.ProviderConnection connection = 1;
+   */
+  connection?: ProviderConnection | undefined;
+};
+
+/**
+ * Describes the message platform.v1.CompleteSubscriptionLinkResponse.
+ * Use `create(CompleteSubscriptionLinkResponseSchema)` to create a new message.
+ */
+export const CompleteSubscriptionLinkResponseSchema: GenMessage<CompleteSubscriptionLinkResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 8);
+
+/**
+ * @generated from message platform.v1.DeleteConnectionRequest
+ */
+export type DeleteConnectionRequest = Message<"platform.v1.DeleteConnectionRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+};
+
+/**
+ * Describes the message platform.v1.DeleteConnectionRequest.
+ * Use `create(DeleteConnectionRequestSchema)` to create a new message.
+ */
+export const DeleteConnectionRequestSchema: GenMessage<DeleteConnectionRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 9);
+
+/**
+ * @generated from message platform.v1.DeleteConnectionResponse
+ */
+export type DeleteConnectionResponse = Message<"platform.v1.DeleteConnectionResponse"> & {
+};
+
+/**
+ * Describes the message platform.v1.DeleteConnectionResponse.
+ * Use `create(DeleteConnectionResponseSchema)` to create a new message.
+ */
+export const DeleteConnectionResponseSchema: GenMessage<DeleteConnectionResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 10);
 
 /**
  * ToolSpec advertises one callable tool to the model.
@@ -45,7 +301,7 @@ export type ToolSpec = Message<"platform.v1.ToolSpec"> & {
  * Use `create(ToolSpecSchema)` to create a new message.
  */
 export const ToolSpecSchema: GenMessage<ToolSpec> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 0);
+  messageDesc(file_platform_v1_model, 11);
 
 /**
  * ToolUse is a model request to call a tool.
@@ -80,7 +336,7 @@ export type ToolUse = Message<"platform.v1.ToolUse"> & {
  * Use `create(ToolUseSchema)` to create a new message.
  */
 export const ToolUseSchema: GenMessage<ToolUse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 1);
+  messageDesc(file_platform_v1_model, 12);
 
 /**
  * ToolResult is the outcome of a ToolUse, sent back to the model.
@@ -115,7 +371,7 @@ export type ToolResult = Message<"platform.v1.ToolResult"> & {
  * Use `create(ToolResultSchema)` to create a new message.
  */
 export const ToolResultSchema: GenMessage<ToolResult> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 2);
+  messageDesc(file_platform_v1_model, 13);
 
 /**
  * ContentBlock is one piece of message content.
@@ -152,7 +408,7 @@ export type ContentBlock = Message<"platform.v1.ContentBlock"> & {
  * Use `create(ContentBlockSchema)` to create a new message.
  */
 export const ContentBlockSchema: GenMessage<ContentBlock> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 3);
+  messageDesc(file_platform_v1_model, 14);
 
 /**
  * ChatMessage is one conversation turn.
@@ -185,7 +441,7 @@ export type ChatMessage = Message<"platform.v1.ChatMessage"> & {
  * Use `create(ChatMessageSchema)` to create a new message.
  */
 export const ChatMessageSchema: GenMessage<ChatMessage> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 4);
+  messageDesc(file_platform_v1_model, 15);
 
 /**
  * GenerateRequest is a completion request.
@@ -264,14 +520,20 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
  * Use `create(GenerateRequestSchema)` to create a new message.
  */
 export const GenerateRequestSchema: GenMessage<GenerateRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 5);
+  messageDesc(file_platform_v1_model, 16);
 
 /**
- * ListModelsRequest takes no parameters.
+ * ListModelsRequest scopes the listing to one user's connected providers.
  *
  * @generated from message platform.v1.ListModelsRequest
  */
 export type ListModelsRequest = Message<"platform.v1.ListModelsRequest"> & {
+  /**
+   * Owner whose connected providers filter the result (ULID).
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
 };
 
 /**
@@ -279,7 +541,7 @@ export type ListModelsRequest = Message<"platform.v1.ListModelsRequest"> & {
  * Use `create(ListModelsRequestSchema)` to create a new message.
  */
 export const ListModelsRequestSchema: GenMessage<ListModelsRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 6);
+  messageDesc(file_platform_v1_model, 17);
 
 /**
  * ModelOption is one selectable provider/model pair.
@@ -321,7 +583,7 @@ export type ModelOption = Message<"platform.v1.ModelOption"> & {
  * Use `create(ModelOptionSchema)` to create a new message.
  */
 export const ModelOptionSchema: GenMessage<ModelOption> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 7);
+  messageDesc(file_platform_v1_model, 18);
 
 /**
  * ListModelsResponse lists the selectable models.
@@ -340,7 +602,7 @@ export type ListModelsResponse = Message<"platform.v1.ListModelsResponse"> & {
  * Use `create(ListModelsResponseSchema)` to create a new message.
  */
 export const ListModelsResponseSchema: GenMessage<ListModelsResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 8);
+  messageDesc(file_platform_v1_model, 19);
 
 /**
  * GenerateResponse is the completion and its usage.
@@ -411,7 +673,7 @@ export type GenerateResponse = Message<"platform.v1.GenerateResponse"> & {
  * Use `create(GenerateResponseSchema)` to create a new message.
  */
 export const GenerateResponseSchema: GenMessage<GenerateResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 9);
+  messageDesc(file_platform_v1_model, 20);
 
 /**
  * TaskClass selects the model tier.
@@ -470,6 +732,66 @@ export const MessageRoleSchema: GenEnum<MessageRole> = /*@__PURE__*/
   enumDesc(file_platform_v1_model, 1);
 
 /**
+ * ProviderConnections manages a user's own LLM provider credentials. Callable by
+ * platform-api only. No RPC ever returns secret material.
+ *
+ * @generated from service platform.v1.ProviderConnections
+ */
+export const ProviderConnections: GenService<{
+  /**
+   * ListConnections returns the user's connected providers.
+   *
+   * @generated from rpc platform.v1.ProviderConnections.ListConnections
+   */
+  listConnections: {
+    methodKind: "unary";
+    input: typeof ListConnectionsRequestSchema;
+    output: typeof ListConnectionsResponseSchema;
+  },
+  /**
+   * PutApiKey stores an API key for a provider (replaces any existing connection).
+   *
+   * @generated from rpc platform.v1.ProviderConnections.PutApiKey
+   */
+  putApiKey: {
+    methodKind: "unary";
+    input: typeof PutApiKeyRequestSchema;
+    output: typeof PutApiKeyResponseSchema;
+  },
+  /**
+   * StartSubscriptionLink begins a subscription OAuth (PKCE) flow.
+   *
+   * @generated from rpc platform.v1.ProviderConnections.StartSubscriptionLink
+   */
+  startSubscriptionLink: {
+    methodKind: "unary";
+    input: typeof StartSubscriptionLinkRequestSchema;
+    output: typeof StartSubscriptionLinkResponseSchema;
+  },
+  /**
+   * CompleteSubscriptionLink exchanges the pasted code for tokens and stores them.
+   *
+   * @generated from rpc platform.v1.ProviderConnections.CompleteSubscriptionLink
+   */
+  completeSubscriptionLink: {
+    methodKind: "unary";
+    input: typeof CompleteSubscriptionLinkRequestSchema;
+    output: typeof CompleteSubscriptionLinkResponseSchema;
+  },
+  /**
+   * DeleteConnection removes the user's credential for a provider.
+   *
+   * @generated from rpc platform.v1.ProviderConnections.DeleteConnection
+   */
+  deleteConnection: {
+    methodKind: "unary";
+    input: typeof DeleteConnectionRequestSchema;
+    output: typeof DeleteConnectionResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_platform_v1_model, 0);
+
+/**
  * ModelGateway is the only path to model providers.
  *
  * @generated from service platform.v1.ModelGateway
@@ -489,7 +811,7 @@ export const ModelGateway: GenService<{
    * ListModels returns the models a caller may select explicitly in GenerateRequest:
    * the allowlist plus the task-class defaults, without duplicates, in a stable order
    * (frontier default, cheap default, then the allowlist in configured order). Models
-   * of providers with no usable key in Vault are omitted.
+   * the user has not connected are omitted.
    *
    * @generated from rpc platform.v1.ModelGateway.ListModels
    */
@@ -499,5 +821,5 @@ export const ModelGateway: GenService<{
     output: typeof ListModelsResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_platform_v1_model, 0);
+  serviceDesc(file_platform_v1_model, 1);
 

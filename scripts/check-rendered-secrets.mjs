@@ -28,7 +28,7 @@ const LINE_RULES = [
 ];
 
 const SENSITIVE_NAME = /PASSWORD|TOKEN|SECRET|KEY/;
-// Names that hold locations/durations, not credentials (e.g. ANTHROPIC_SECRET_PATH).
+// Names that hold locations/durations, not credentials (e.g. VAULT_SECRET_PATH).
 const LOCATION_NAME = /_(PATH|DIR|FILE|URL|TTL)$/;
 const NAME_LINE = /^\s*-\s*name:\s*["']?([A-Za-z0-9_]+)["']?\s*$/;
 const VALUE_LINE = /^\s*value:\s*(.*?)\s*$/;

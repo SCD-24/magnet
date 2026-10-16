@@ -1,123 +1,184 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@magnet/service-kit';
-import { CACHE_TTL_MS, VAULT_TIMEOUT_MS, VaultKeyNotFoundError, createVault } from './vault.js';
+import {
+  CACHE_MAX_ENTRIES,
+  CACHE_TTL_MS,
+  VAULT_TIMEOUT_MS,
+  createCredentialStore,
+} from './vault.js';
+import type { Credential } from './vault.js';
 
 const SECRET = 'sk-ant-super-secret';
+const UID = '01HZX3K8M2N4P5Q6R7S8T9V0WX';
+const CRED: Credential = { kind: 'api_key', apiKey: SECRET, keyHint: '…cret', connectedAt: 1 };
 
 function reply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
-function setup(body: unknown = { data: { data: { api_key: SECRET } } }) {
+function setup(body: unknown = { data: { data: CRED } }) {
   const fetchMock = vi.fn(async () => reply(body));
   let t = 0;
-  const vault = createVault({
+  const store = createCredentialStore({
     addr: 'http://vault:8200/',
     token: 'tok',
-    secretPath: 'secret/llm/anthropic',
     fetch: fetchMock as unknown as typeof fetch,
     now: () => t,
   });
-  return { vault, fetchMock, advance: (ms: number) => (t += ms) };
+  return { store, fetchMock, advance: (ms: number) => (t += ms) };
 }
 
-describe('vault', () => {
-  it('fetches KV v2 path with token and caches', async () => {
-    const { vault, fetchMock } = setup();
-    expect(await vault.getApiKey()).toBe(SECRET);
-    expect(await vault.getApiKey()).toBe(SECRET);
+describe('credential store', () => {
+  it('gets from the per-user KV v2 path with token and caches', async () => {
+    const { store, fetchMock } = setup();
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://vault:8200/v1/secret/data/llm/anthropic');
+    expect(url).toBe(`http://vault:8200/v1/secret/data/users/${UID}/llm/anthropic`);
     expect(init.headers).toEqual({ 'X-Vault-Token': 'tok' });
   });
 
   it('refetches after expiry and after invalidate', async () => {
-    const { vault, fetchMock, advance } = setup();
-    await vault.getApiKey();
+    const { store, fetchMock, advance } = setup();
+    await store.get(UID, 'openai');
     advance(CACHE_TTL_MS + 1);
-    await vault.getApiKey();
+    await store.get(UID, 'openai');
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    vault.invalidate();
-    await vault.getApiKey();
+    store.invalidate(UID, 'openai');
+    await store.get(UID, 'openai');
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('errors clearly on missing field without leaking', async () => {
-    const { vault } = setup({ data: { data: { other: 'x' } } });
-    await expect(vault.getApiKey()).rejects.toThrow(/no api_key field/);
+  it('puts data wrapped for KV v2 and warms the cache', async () => {
+    const { store, fetchMock } = setup();
+    await store.put(UID, 'openrouter', CRED);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`http://vault:8200/v1/secret/data/users/${UID}/llm/openrouter`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ data: CRED });
+    await store.get(UID, 'openrouter');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('treats a 404 with empty errors as key not found and does not cache it', async () => {
-    const { vault, fetchMock } = setup();
+  it('deletes via KV v2 metadata and clears the cache', async () => {
+    const { store, fetchMock } = setup();
+    await store.get(UID, 'anthropic');
+    fetchMock.mockImplementationOnce(async () => new Response(null, { status: 204 }));
+    await store.delete(UID, 'anthropic');
+    const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe(`http://vault:8200/v1/secret/metadata/users/${UID}/llm/anthropic`);
+    expect(init.method).toBe('DELETE');
+    await store.get(UID, 'anthropic');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('stores, reads and deletes pending flows under llm-pending', async () => {
+    const flow = { verifier: 'v', state: 's', expiresAt: 5 };
+    const { store, fetchMock } = setup({ data: { data: flow } });
+    await store.putPending(UID, 'anthropic', flow);
+    expect(await store.getPending(UID, 'anthropic')).toEqual(flow);
+    await store.deletePending(UID, 'anthropic');
+    const urls = fetchMock.mock.calls.map((c) => (c as unknown[])[0]);
+    expect(urls[0]).toBe(`http://vault:8200/v1/secret/data/users/${UID}/llm-pending/anthropic`);
+    expect(urls[2]).toBe(`http://vault:8200/v1/secret/metadata/users/${UID}/llm-pending/anthropic`);
+  });
+
+  it('returns undefined for a 404 with empty errors, without caching', async () => {
+    const { store, fetchMock } = setup();
     fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
-    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
-    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
+    expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    expect(await store.get(UID, 'anthropic')).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('returns undefined for a 404 without an errors key or a malformed secret', async () => {
+    const { store, fetchMock } = setup({ data: { data: { other: 'x' } } });
+    expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    fetchMock.mockImplementation(async () => reply({ data: null }, 404));
+    expect(await store.get(UID, 'openai')).toBeUndefined();
+  });
+
   it('treats a 404 with route errors as a plain failure', async () => {
-    const { vault, fetchMock } = setup();
+    const { store, fetchMock } = setup();
     fetchMock.mockImplementation(async () => reply({ errors: ['no handler for route "x"'] }, 404));
-    const err = await vault.getApiKey().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect(err).not.toBeInstanceOf(VaultKeyNotFoundError);
-    expect((err as Error).message).toBe('vault read failed: HTTP 404');
+    await expect(store.get(UID, 'anthropic')).rejects.toThrow('vault read failed: HTTP 404');
+  });
+
+  it('treats a non-JSON 404 as a plain failure', async () => {
+    const { store, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => new Response('<html>nope</html>', { status: 404 }));
+    await expect(store.get(UID, 'anthropic')).rejects.toThrow('vault read failed: HTTP 404');
   });
 
   it.each([503, 403])('treats HTTP %i as a plain failure', async (status) => {
-    const { vault, fetchMock } = setup();
+    const { store, fetchMock } = setup();
     fetchMock.mockImplementation(async () => reply({ errors: [] }, status));
-    const err = await vault.getApiKey().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect(err).not.toBeInstanceOf(VaultKeyNotFoundError);
+    await expect(store.get(UID, 'anthropic')).rejects.toThrow(`HTTP ${status}`);
+    await expect(store.put(UID, 'anthropic', CRED)).rejects.toThrow(`HTTP ${status}`);
   });
 
-  it('treats a secret without api_key as key not found', async () => {
-    const { vault } = setup({ data: { data: { other: 'x' } } });
-    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
+  it('rejects invalid user ids and providers before any request', async () => {
+    const { store, fetchMock } = setup();
+    await expect(store.get('../x', 'anthropic')).rejects.toThrow('invalid user id');
+    await expect(store.get(UID, 'bogus')).rejects.toThrow('invalid provider');
+    await expect(store.put('nope', 'openai', CRED)).rejects.toThrow('invalid user id');
+    await expect(store.delete(UID, '../a')).rejects.toThrow('invalid provider');
+    await expect(store.getPending('x', 'openai')).rejects.toThrow('invalid user id');
+    expect(() => store.invalidate(UID, 'zzz')).toThrow('invalid provider');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('bounds the cache by evicting the oldest entry', async () => {
+    const { store, fetchMock } = setup();
+    for (let i = 0; i <= CACHE_MAX_ENTRIES; i++) {
+      await store.put(`01HZX3K8M2N4P5Q6R7S8${String(i).padStart(6, '0')}`, 'openai', CRED);
+    }
+    await store.get('01HZX3K8M2N4P5Q6R7S8000000', 'openai');
+    expect(fetchMock).toHaveBeenCalledTimes(CACHE_MAX_ENTRIES + 2);
+  });
+
+  it('does not cache a get that was in flight when delete happened', async () => {
+    const { store, fetchMock } = setup();
+    let release: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((res) => (release = res)));
+    const pending = store.get(UID, 'anthropic');
+    fetchMock.mockImplementationOnce(async () => new Response(null, { status: 204 }));
+    await store.delete(UID, 'anthropic');
+    release(reply({ data: { data: CRED } }));
+    await pending;
+    await store.get(UID, 'anthropic');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns the value but skips caching when an unrelated mutation happens mid-get', async () => {
+    const { store, fetchMock } = setup();
+    let release: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((res) => (release = res)));
+    const pending = store.get(UID, 'anthropic');
+    store.invalidate(UID, 'openai');
+    release(reply({ data: { data: CRED } }));
+    expect(await pending).toEqual(CRED);
+    await store.get(UID, 'anthropic');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('passes a VAULT_TIMEOUT_MS abort signal to fetch', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
-    const { vault, fetchMock } = setup();
-    await vault.getApiKey();
+    const { store, fetchMock } = setup();
+    await store.get(UID, 'anthropic');
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(timeout).toHaveBeenCalledWith(VAULT_TIMEOUT_MS);
     timeout.mockRestore();
   });
 
-  it('treats a 404 without an errors key as key not found', async () => {
-    const { vault, fetchMock } = setup();
-    fetchMock.mockImplementation(async () => reply({ data: null }, 404));
-    await expect(vault.getApiKey()).rejects.toBeInstanceOf(VaultKeyNotFoundError);
-  });
-
-  it('treats a non-JSON 404 as a plain failure', async () => {
-    const { vault, fetchMock } = setup();
-    fetchMock.mockImplementation(async () => new Response('<html>nope</html>', { status: 404 }));
-    const err = await vault.getApiKey().catch((e: unknown) => e);
-    expect(err).not.toBeInstanceOf(VaultKeyNotFoundError);
-    expect((err as Error).message).toBe('vault read failed: HTTP 404');
-  });
-
-  it('rejects a secret path without mount and path', async () => {
-    const vault = createVault({
-      addr: 'http://vault:8200',
-      token: 't',
-      secretPath: 'secret',
-      fetch: vi.fn() as unknown as typeof fetch,
-    });
-    await expect(vault.getApiKey()).rejects.toThrow('secret path must be <mount>/<path>');
-  });
-
   it('never writes the key to logs', async () => {
     const chunks: string[] = [];
     const logger = createLogger('t', 'debug', { write: (s: string) => void chunks.push(s) });
-    const { vault } = setup();
+    const { store } = setup();
     logger.info({ ok: true }, 'got key');
-    await vault.getApiKey();
+    await store.get(UID, 'anthropic');
     expect(chunks.join('')).not.toContain(SECRET);
   });
 });

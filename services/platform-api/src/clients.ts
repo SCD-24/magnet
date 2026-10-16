@@ -6,6 +6,7 @@ import {
   ChannelLinks,
   ModelGateway,
   PolicyGuard,
+  ProviderConnections,
   UserDirectory,
 } from '@magnet/guard-proto';
 import { createGrpcClient } from '@magnet/service-kit';
@@ -35,6 +36,7 @@ export type Clients = {
   channels: Client<typeof ChannelLinks> | undefined;
   agentAdmin: Client<typeof AgentAdmin> | undefined;
   models: Client<typeof ModelGateway> | undefined;
+  providerConnections: Client<typeof ProviderConnections> | undefined;
 };
 
 /**
@@ -71,13 +73,14 @@ function mtlsClient<S extends Service>(service: S, url?: string, tls?: TlsFiles)
 }
 
 /**
- * Build the ModelGateway client; mTLS only for an https:// URL.
+ * Build a model-gateway client; mTLS only for an https:// URL.
+ * @param service - service descriptor.
  * @param url - gateway URL.
  * @param tls - TLS file paths.
  */
-function modelsClient(url?: string, tls?: TlsFiles) {
+function modelsClient<S extends Service>(service: S, url?: string, tls?: TlsFiles) {
   if (!url) return undefined;
-  return createGrpcClient(ModelGateway, {
+  return createGrpcClient(service, {
     baseUrl: url,
     ...(tls && url.startsWith('https://') ? { tls: readTls(tls) } : {}),
   });
@@ -93,6 +96,7 @@ export function buildClients(deps: ClientDeps): Clients {
     guard: mtlsClient(PolicyGuard, deps.guardUrl, deps.tls),
     channels: mtlsClient(ChannelLinks, deps.registryMtls, deps.tls),
     agentAdmin: mtlsClient(AgentAdmin, deps.registryMtls, deps.tls),
-    models: modelsClient(deps.modelGatewayUrl, deps.tls),
+    models: modelsClient(ModelGateway, deps.modelGatewayUrl, deps.tls),
+    providerConnections: modelsClient(ProviderConnections, deps.modelGatewayUrl, deps.tls),
   };
 }

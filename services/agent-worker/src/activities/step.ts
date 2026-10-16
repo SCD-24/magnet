@@ -8,6 +8,7 @@ import type {
   StepResult,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -20,6 +21,8 @@ export const MAX_TOKENS = 1024;
 /** Max model calls per step. */
 export const MAX_TOOL_ROUNDS = 8;
 const TOO_MANY_ROUNDS_TEXT = 'I stopped after too many tool calls without reaching an answer.';
+/** Temporal failure type when the user has no usable model provider. */
+export const MODEL_PROVIDER_NOT_CONNECTED = 'ModelProviderNotConnected';
 const EVENT_SOURCE = 'agent-worker';
 const EVENT_TRUST = 'untrusted';
 
@@ -282,11 +285,23 @@ function addUsage(total: UsageTotal, res: GenerateResult): void {
   total.cacheWriteTokens += res.cacheWriteTokens ?? 0;
 }
 
+/** Call the gateway; a FailedPrecondition (no usable provider) is non-retryable. */
+async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise<GenerateResult> {
+  try {
+    return await deps.model.generate(req);
+  } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.FailedPrecondition) {
+      throw ApplicationFailure.nonRetryable(err.rawMessage, MODEL_PROVIDER_NOT_CONNECTED);
+    }
+    throw err;
+  }
+}
+
 async function loop(ctx: ToolContext, deps: ActivityDeps, input: RunAgentStepInput): Promise<Loop> {
   const messages = await startMessages(ctx, input);
   const total = emptyUsage();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const res = await deps.model.generate(buildGenerateRequest(input, messages));
+    const res = await generateOrFail(deps, buildGenerateRequest(input, messages));
     addUsage(total, res);
     const blocks = toModelBlocks(res.blocks, res.text);
     const uses = blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');

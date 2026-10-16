@@ -3,6 +3,7 @@ import type {
   NeutralTool,
   ParamBlock,
   ProviderAdapter,
+  ProviderAuth,
   ProviderReply,
   ProviderRequest,
   ReplyBlock,
@@ -44,11 +45,31 @@ export interface AnthropicReply {
 /** Minimal structural slice of the Anthropic SDK client. */
 export interface AnthropicClient {
   messages: { create(params: AnthropicParams): Promise<AnthropicReply> };
+  models: { list(): Promise<unknown> };
+}
+
+/** Beta header required for OAuth (subscription) bearer tokens. */
+export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
+
+/**
+ * SDK constructor options for a credential (no retries; the gateway owns retry policy).
+ * @param auth - api key or oauth token.
+ * @returns options for `new Anthropic(...)`.
+ */
+export function anthropicClientOptions(auth: ProviderAuth): Record<string, unknown> {
+  if (auth.kind === 'oauth') {
+    return {
+      authToken: auth.accessToken,
+      defaultHeaders: { 'anthropic-beta': ANTHROPIC_OAUTH_BETA },
+      maxRetries: 0,
+    };
+  }
+  return { apiKey: auth.apiKey };
 }
 
 /** Options for {@link createAnthropicAdapter}. */
 export interface AnthropicOptions {
-  createClient: (apiKey: string) => AnthropicClient;
+  createClient: (auth: ProviderAuth) => AnthropicClient;
   cacheTtl?: CacheTtl;
 }
 
@@ -147,9 +168,12 @@ export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
 export function createAnthropicAdapter(opts: AnthropicOptions): ProviderAdapter {
   const ttl = opts.cacheTtl ?? '5m';
   return {
-    async generate(apiKey, req) {
-      const client = opts.createClient(apiKey);
+    async generate(auth, req) {
+      const client = opts.createClient(auth);
       return fromAnthropicReply(await client.messages.create(buildAnthropicParams(req, ttl)));
+    },
+    async verify(auth) {
+      await opts.createClient(auth).models.list();
     },
   };
 }

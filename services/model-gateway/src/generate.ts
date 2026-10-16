@@ -1,91 +1,38 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
-import { MessageRole, ModelGateway, TaskClass } from '@magnet/guard-proto';
+import { MessageRole, ModelGateway, ProviderConnections } from '@magnet/guard-proto';
 import type { ChatMessage, ContentBlock, GenerateRequest } from '@magnet/guard-proto';
-import { PROVIDERS, modelKey } from './config.js';
-import type { ModelRef, Provider } from './config.js';
+import type { ModelRef } from './config.js';
+import { callProvider } from './call-provider.js';
+import { loadConnections, resolveModel } from './connected.js';
+import { createProviderConnections } from './connections.js';
+import { isUlid } from './deps.js';
+import type { GenerateDeps } from './deps.js';
+import { createListModels } from './list-models.js';
 import { canonicalTools, prefixHash } from './providers/cache.js';
 import type {
   NeutralMessage,
   NeutralTool,
   ParamBlock,
-  ProviderAdapter,
   ProviderReply,
   ProviderRequest,
   ToolSchema,
 } from './providers/types.js';
-import { createListModels } from './list-models.js';
-import type { Vault } from './vault.js';
 
 export type { ParamBlock, ToolSchema } from './providers/types.js';
+export type { Adapters, GenerateDeps } from './deps.js';
+export { BACKOFF_BASE_MS, MAX_RETRIES } from './call-provider.js';
+export { resolveModel } from './connected.js';
 
 /** max_tokens used when the request leaves it 0. */
 export const DEFAULT_MAX_TOKENS = 1024;
-/** Retries after the first attempt on 429/5xx. */
-export const MAX_RETRIES = 2;
-/** First backoff delay; doubles per retry. */
-export const BACKOFF_BASE_MS = 500;
-/** Exponential backoff multiplier per retry. */
-const BACKOFF_FACTOR = 2;
-
-const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_RATE_LIMITED = 429;
-const HTTP_SERVER_ERROR_MIN = 500;
 
 /** Max tools accepted per request. */
 export const MAX_TOOLS = 64;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
-/** Vault and adapter for one provider. */
-export interface ProviderBackend {
-  vault: Vault;
-  adapter: ProviderAdapter;
-}
-
-/** Dependencies of the Generate handler. */
-export interface GenerateDeps {
-  providers: Record<Provider, ProviderBackend>;
-  defaults: { frontier: ModelRef; cheap: ModelRef };
-  /** Allowed explicit `provider:model` keys (class defaults are always allowed). */
-  allowlist: Set<string>;
-  sleep: (ms: number) => Promise<void>;
-  logger: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void };
-}
-
 function invalid(msg: string): ConnectError {
   return new ConnectError(msg, Code.InvalidArgument);
-}
-
-function classDefault(taskClass: TaskClass, defaults: GenerateDeps['defaults']): ModelRef {
-  if (taskClass === TaskClass.COORDINATOR) return defaults.frontier;
-  if (taskClass === TaskClass.TRIAGE) return defaults.cheap;
-  throw invalid('task_class must be COORDINATOR or TRIAGE');
-}
-
-function explicitModel(provider: string, model: string, deps: GenerateDeps): ModelRef {
-  if (!(PROVIDERS as readonly string[]).includes(provider)) throw invalid('unknown provider');
-  const ref: ModelRef = { provider: provider as Provider, model };
-  const key = modelKey(ref);
-  const isDefault = [deps.defaults.frontier, deps.defaults.cheap].some((d) => modelKey(d) === key);
-  if (!isDefault && !deps.allowlist.has(key)) {
-    throw new ConnectError('model not allowed', Code.PermissionDenied);
-  }
-  return ref;
-}
-
-/**
- * Pick the provider and model: an allowlisted explicit pair, else the task-class default.
- * @param req - the request.
- * @param deps - defaults and allowlist.
- * @returns the resolved model reference.
- */
-export function resolveModel(req: GenerateRequest, deps: GenerateDeps): ModelRef {
-  const provider = req.provider ?? '';
-  const model = req.model ?? '';
-  if (provider !== '' && model !== '') return explicitModel(provider, model, deps);
-  if (provider !== '' || model !== '') throw invalid('provider and model must be set together');
-  return classDefault(req.taskClass, deps.defaults);
 }
 
 function parseJson(raw: string, what: string): unknown {
@@ -138,8 +85,7 @@ function toTools(req: GenerateRequest): NeutralTool[] {
 }
 
 function buildRequest(req: GenerateRequest, ref: ModelRef): ProviderRequest {
-  if (!ULID.test(req.userId)) throw invalid('user_id must be a ULID');
-  if (!ULID.test(req.agentId)) throw invalid('agent_id must be a ULID');
+  if (!isUlid(req.agentId)) throw invalid('agent_id must be a ULID');
   if (req.messages.length === 0) throw invalid('messages must not be empty');
   const messages = req.messages.map(toMessage);
   const tools = canonicalTools(toTools(req));
@@ -161,55 +107,6 @@ function toOutBlocks(content: ProviderReply['content']): { block: ContentBlock['
     const value = { id: b.id, name: b.name, inputJson: JSON.stringify(b.input ?? {}) };
     return { block: { case: 'toolUse', value } as ContentBlock['block'] };
   });
-}
-
-function statusOf(err: unknown): number | undefined {
-  const status = (err as { status?: unknown } | null)?.status;
-  return typeof status === 'number' ? status : undefined;
-}
-
-function isRetryable(status: number | undefined): boolean {
-  if (status === undefined) return false;
-  return status === HTTP_RATE_LIMITED || status >= HTTP_SERVER_ERROR_MIN;
-}
-
-function toConnectError(status: number | undefined): ConnectError {
-  if (status === HTTP_RATE_LIMITED) {
-    return new ConnectError('model provider rate limited', Code.ResourceExhausted);
-  }
-  return new ConnectError('model provider unavailable', Code.Unavailable);
-}
-
-/** Log a terminal provider failure (metadata only) and map it to a ConnectError. */
-function failProvider(deps: GenerateDeps, ref: ModelRef, status: number | undefined): ConnectError {
-  deps.logger.warn({ ...ref, status }, 'model provider call failed');
-  return toConnectError(status);
-}
-
-async function callProvider(
-  deps: GenerateDeps,
-  ref: ModelRef,
-  request: ProviderRequest,
-): Promise<ProviderReply> {
-  const { vault, adapter } = deps.providers[ref.provider];
-  let retries = 0;
-  let reauthed = false;
-  for (;;) {
-    try {
-      return await adapter.generate(await vault.getApiKey(), request);
-    } catch (err) {
-      const status = statusOf(err);
-      if (status === HTTP_UNAUTHORIZED && !reauthed) {
-        reauthed = true;
-        vault.invalidate();
-      } else if (isRetryable(status) && retries < MAX_RETRIES) {
-        await deps.sleep(BACKOFF_BASE_MS * BACKOFF_FACTOR ** retries);
-        retries += 1;
-      } else {
-        throw failProvider(deps, ref, status);
-      }
-    }
-  }
 }
 
 /** Log completion metadata only: never system, context, messages or keys. */
@@ -237,14 +134,17 @@ function logComplete(
 }
 
 /**
- * Build the Generate RPC implementation.
- * @param deps - providers, defaults, allowlist, sleep and logger.
+ * Build the Generate RPC implementation. The user id is validated before any Vault access
+ * and only that user's credentials are ever used.
+ * @param deps - store, adapters, oauth, defaults, allowlist, sleep and logger.
  * @returns an async handler from request to response.
  */
 export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest) => {
-    const ref = resolveModel(req, deps);
-    const reply = await callProvider(deps, ref, buildRequest(req, ref));
+    if (!isUlid(req.userId)) throw invalid('user_id must be a ULID');
+    const connected = await loadConnections(deps.store, deps.logger, req.userId);
+    const ref = resolveModel(req, connected, deps);
+    const reply = await callProvider(deps, req.userId, ref, buildRequest(req, ref));
     const text = reply.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     const blocks = toOutBlocks(reply.content);
     const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = reply.usage;
@@ -264,13 +164,14 @@ export function createGenerate(deps: GenerateDeps) {
 }
 
 /**
- * Register the ModelGateway service on a Connect router.
+ * Register the ModelGateway and ProviderConnections services on a Connect router.
  * @param router - the router.
- * @param deps - Generate and ListModels dependencies.
+ * @param deps - gateway dependencies.
  */
 export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps): void {
   router.service(ModelGateway, {
     generate: createGenerate(deps),
     listModels: createListModels(deps),
   });
+  router.service(ProviderConnections, createProviderConnections(deps));
 }

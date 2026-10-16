@@ -2,7 +2,7 @@
 # Interaction: Platform API → Model Gateway
 
 - **Participants:** `platform-api` → `model-gateway`
-- **Transport:** `gRPC (ListModels model catalogue)`
+- **Transport:** `gRPC (ListModels per user; ProviderConnections, platform-api peer only)`
 <!-- generated:end edge:platform-api→model-gateway -->
 
 ## Contract

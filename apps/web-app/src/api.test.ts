@@ -23,7 +23,7 @@ beforeEach(() => {
 
 describe('api', () => {
   it('sends the bearer token on getMe', async () => {
-    const me = { userId: 'u', username: 'n', defaultAgentId: null };
+    const me = { userId: 'u', username: 'n', defaultAgentId: null, modelProvidersReady: null };
     reply(200, me);
     await expect(api.getMe()).resolves.toEqual(me);
     const [url, init] = fetchMock.mock.calls[0];

@@ -1,0 +1,50 @@
+import type { ModelRef, Provider } from './config.js';
+import type { ProviderAdapter } from './providers/types.js';
+import type { SubscriptionOAuth } from './subscription-oauth.js';
+import type { Credential, CredentialStore } from './vault.js';
+
+const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+/** True when the value is a ULID. */
+export const isUlid = (v: string): boolean => ULID_RE.test(v);
+
+/** Provider adapters; `chatgpt` serves OpenAI subscription (OAuth) credentials. */
+export interface Adapters {
+  anthropic: ProviderAdapter;
+  openai: ProviderAdapter;
+  openrouter: ProviderAdapter;
+  chatgpt: ProviderAdapter;
+}
+
+/** Dependencies shared by the ModelGateway and ProviderConnections handlers. */
+export interface GenerateDeps {
+  store: CredentialStore;
+  adapters: Adapters;
+  oauth: SubscriptionOAuth;
+  /** Providers with a configured OAuth client id (subscription sign-in available). */
+  subscriptionProviders: readonly Provider[];
+  /** Ordered preference lists; the first entry whose provider the user connected wins. */
+  defaults: { frontier: ModelRef[]; cheap: ModelRef[] };
+  /** Allowed explicit `provider:model` keys (class defaults are always allowed). */
+  allowlist: Set<string>;
+  sleep: (ms: number) => Promise<void>;
+  /** Clock in epoch ms (default Date.now). */
+  now?: () => number;
+  logger: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void };
+}
+
+/**
+ * Pick the adapter for a credential (OpenAI subscriptions use the ChatGPT backend).
+ * @param adapters - all adapters.
+ * @param provider - the provider.
+ * @param cred - the stored credential.
+ * @returns the adapter to call.
+ */
+export function adapterFor(
+  adapters: Adapters,
+  provider: Provider,
+  cred: Credential,
+): ProviderAdapter {
+  if (provider === 'openai' && cred.kind === 'subscription') return adapters.chatgpt;
+  return adapters[provider];
+}

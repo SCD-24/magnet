@@ -18,11 +18,19 @@ export interface Session {
   phase: Phase;
   agents: Agent[];
   error: string | null;
+  /** False when no model provider is connected; null when unknown. */
+  modelProvidersReady: boolean | null;
   username: string;
 }
 
-const LOADING: Session = { phase: 'loading', agents: [], error: null, username: '' };
-const SIGNED_OUT: Session = { phase: 'signedOut', agents: [], error: null, username: '' };
+const LOADING: Session = {
+  phase: 'loading',
+  agents: [],
+  error: null,
+  modelProvidersReady: null,
+  username: '',
+};
+const SIGNED_OUT: Session = { ...LOADING, phase: 'signedOut' };
 const NOT_PROVISIONED = 'Your account is not set up yet.';
 const LOAD_FAILED = 'Could not load your agents.';
 
@@ -47,14 +55,21 @@ export async function loadSession(api: Api): Promise<Session> {
   const agents = await fetchAllAgents(api);
   const rank = (agent: Agent): number => Number(agent.id !== me.defaultAgentId);
   const sorted = [...agents].sort((a, b) => rank(a) - rank(b));
-  return { phase: 'ready', agents: sorted, error: null, username: me.username };
+  const modelProvidersReady = me.modelProvidersReady ?? null;
+  return {
+    phase: 'ready',
+    agents: sorted,
+    error: null,
+    modelProvidersReady,
+    username: me.username,
+  };
 }
 
 function failed(error: unknown): Session {
   if (error instanceof ApiError && error.code === 'unauthorized') return SIGNED_OUT;
   const notProvisioned = error instanceof ApiError && error.code === 'not_provisioned';
   const message = notProvisioned ? NOT_PROVISIONED : LOAD_FAILED;
-  return { phase: 'error', agents: [], error: message, username: '' };
+  return { ...LOADING, phase: 'error', error: message };
 }
 
 function watchAuth(
@@ -85,6 +100,8 @@ function watchAuth(
 /** The session plus a way to drop to signed-out when the backend rejects the token. */
 export interface SessionControl extends Session {
   expire: () => void;
+  /** Re-reads whether a model provider is connected, or applies a value the caller already knows. */
+  refreshProviders: (knownReady?: boolean) => void;
   /** Updates one agent's version and model pin in the ready session; unknown ids are ignored. */
   applyAgent: (id: string, pin: AgentPin) => void;
   /**
@@ -122,6 +139,26 @@ function useRefresh(
   }, [api, expire, setSession]);
 }
 
+function useRefreshProviders(
+  api: Api,
+  setSession: Dispatch<SetStateAction<Session>>,
+): (knownReady?: boolean) => void {
+  const latest = useRef(0);
+  return useCallback(
+    (knownReady?: boolean) => {
+      const id = ++latest.current;
+      const apply = (ready: boolean | null): void =>
+        setSession((cur) => ({ ...cur, modelProvidersReady: ready }));
+      if (knownReady !== undefined) return apply(knownReady);
+      api
+        .getMe()
+        .then((me) => id === latest.current && apply(me.modelProvidersReady ?? null))
+        .catch(() => undefined);
+    },
+    [api, setSession],
+  );
+}
+
 /**
  * Tracks sign-in state and loads the user and agents when a token appears.
  * @param auth - auth client.
@@ -142,6 +179,7 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
     });
   }, []);
   const refresh = useRefresh(api, expire, setSession);
+  const refreshProviders = useRefreshProviders(api, setSession);
   useEffect(() => watchAuth(auth, api, signed, setSession), [auth, api]);
-  return { ...session, expire, applyAgent, refresh };
+  return { ...session, expire, refreshProviders, applyAgent, refresh };
 }

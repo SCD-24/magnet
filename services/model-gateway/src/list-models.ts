@@ -1,9 +1,12 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
+import type { ListModelsRequest } from '@magnet/guard-proto';
 import { modelKey, parseModelRef } from './config.js';
-import type { ModelRef, Provider } from './config.js';
-import type { GenerateDeps } from './generate.js';
-import { VaultKeyNotFoundError } from './vault.js';
+import type { ModelRef } from './config.js';
+import { firstConnected, isUsable, loadConnections } from './connected.js';
+import type { Connected } from './connected.js';
+import { isUlid } from './deps.js';
+import type { GenerateDeps } from './deps.js';
 
 /** One selectable model, shaped like platform.v1.ModelOption. */
 export interface ModelOptionOut {
@@ -14,61 +17,48 @@ export interface ModelOptionOut {
 }
 
 /**
- * Selectable models in stable order: frontier default, cheap default, then the allowlist in
- * configured order, without duplicates. Each carries the task classes it is the default for.
+ * Candidate models in stable order: the frontier list, the cheap list, then the allowlist in
+ * configured order, without duplicates and untagged.
  * @param deps - defaults and allowlist.
- * @returns the candidate options, before the Vault key filter.
+ * @returns the candidate refs, before the per-user connection filter.
  */
-export function candidateModels(
-  deps: Pick<GenerateDeps, 'defaults' | 'allowlist'>,
-): ModelOptionOut[] {
-  const byKey = new Map<string, ModelOptionOut>();
-  const add = (ref: ModelRef, taskClass?: TaskClass): void => {
-    const key = modelKey(ref);
-    let opt = byKey.get(key);
-    if (opt === undefined) {
-      opt = { provider: ref.provider, model: ref.model, displayName: ref.model, defaultFor: [] };
-      byKey.set(key, opt);
-    }
-    if (taskClass !== undefined && !opt.defaultFor.includes(taskClass)) {
-      opt.defaultFor.push(taskClass);
-    }
-  };
-  add(deps.defaults.frontier, TaskClass.COORDINATOR);
-  add(deps.defaults.cheap, TaskClass.TRIAGE);
-  for (const key of deps.allowlist) add(parseModelRef(key));
+export function candidateModels(deps: Pick<GenerateDeps, 'defaults' | 'allowlist'>): ModelRef[] {
+  const byKey = new Map<string, ModelRef>();
+  const refs = [
+    ...deps.defaults.frontier,
+    ...deps.defaults.cheap,
+    ...[...deps.allowlist].map(parseModelRef),
+  ];
+  for (const ref of refs) if (!byKey.has(modelKey(ref))) byKey.set(modelKey(ref), ref);
   return [...byKey.values()];
 }
 
-async function hasKey(deps: GenerateDeps, provider: Provider): Promise<boolean> {
-  try {
-    await deps.providers[provider].vault.getApiKey();
-    return true;
-  } catch (err) {
-    if (err instanceof VaultKeyNotFoundError) {
-      deps.logger.warn({ provider }, 'provider has no usable key; omitted from ListModels');
-      return false;
+function tagDefaults(deps: GenerateDeps, connected: Connected, refs: ModelRef[]) {
+  const frontier = firstConnected(deps.defaults.frontier, connected);
+  const cheap = firstConnected(deps.defaults.cheap, connected);
+  return refs.map((ref): ModelOptionOut => {
+    const key = modelKey(ref);
+    const defaultFor: TaskClass[] = [];
+    if (frontier !== undefined && modelKey(frontier) === key) {
+      defaultFor.push(TaskClass.COORDINATOR);
     }
-    deps.logger.warn({ provider }, 'vault unavailable; failing ListModels');
-    throw new ConnectError('vault unavailable', Code.Unavailable);
-  }
+    if (cheap !== undefined && modelKey(cheap) === key) defaultFor.push(TaskClass.TRIAGE);
+    return { provider: ref.provider, model: ref.model, displayName: ref.model, defaultFor };
+  });
 }
 
 /**
- * Build the ListModels RPC implementation.
- * @param deps - providers (for the Vault key check), defaults, allowlist and logger.
- * @returns an async handler returning the selectable models.
+ * Build the ListModels RPC implementation: only models whose provider the user connected.
+ * @param deps - store, defaults, allowlist and logger.
+ * @returns an async handler returning the user's selectable models.
  */
 export function createListModels(deps: GenerateDeps) {
-  return async () => {
-    const candidates = candidateModels(deps);
-    const providers = [...new Set(candidates.map((c) => c.provider as Provider))];
-    const usable = new Set<string>();
-    await Promise.all(
-      providers.map(async (p) => {
-        if (await hasKey(deps, p)) usable.add(p);
-      }),
-    );
-    return { models: candidates.filter((c) => usable.has(c.provider)) };
+  return async (req: ListModelsRequest) => {
+    if (!isUlid(req.userId)) {
+      throw new ConnectError('user_id must be a ULID', Code.InvalidArgument);
+    }
+    const connected = await loadConnections(deps.store, deps.logger, req.userId);
+    const usable = candidateModels(deps).filter((r) => isUsable(connected, r.provider));
+    return { models: tagDefaults(deps, connected, usable) };
   };
 }

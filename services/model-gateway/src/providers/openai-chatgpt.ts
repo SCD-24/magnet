@@ -1,0 +1,230 @@
+import type {
+  NeutralMessage,
+  ParamBlock,
+  ProviderAdapter,
+  ProviderAuth,
+  ProviderReply,
+  ProviderRequest,
+  ReplyBlock,
+} from './types.js';
+
+const HTTP_OK_MIN = 200;
+const HTTP_OK_MAX = 299;
+const SSE_EVENT_SEPARATOR = /\r?\n\r?\n/;
+
+/** Options for {@link createChatgptAdapter}. */
+export interface ChatgptOptions {
+  /** ChatGPT backend base URL, e.g. `https://chatgpt.com/backend-api`. */
+  baseUrl: string;
+  fetch?: typeof fetch;
+  logger: { warn(obj: object, msg: string): void };
+}
+
+/** Responses API input item. */
+export type ResponsesItem =
+  | { type: 'message'; role: 'user'; content: { type: 'input_text'; text: string }[] }
+  | { type: 'message'; role: 'assistant'; content: { type: 'output_text'; text: string }[] }
+  | { type: 'function_call'; call_id: string; name: string; arguments: string }
+  | { type: 'function_call_output'; call_id: string; output: string };
+
+interface SseEvent {
+  type?: string;
+  item?: {
+    type?: string;
+    call_id?: string;
+    name?: string;
+    arguments?: string;
+    content?: { type?: string; text?: string }[];
+  };
+  response?: {
+    usage?: {
+      input_tokens?: number;
+      output_tokens?: number;
+      input_tokens_details?: { cached_tokens?: number } | null;
+    } | null;
+    error?: { message?: string } | null;
+  };
+}
+
+const textOf = (blocks: ParamBlock[]): string =>
+  blocks.map((b) => (b.type === 'text' ? b.text : '')).join('');
+
+function blockItems(role: 'user' | 'assistant', blocks: ParamBlock[]): ResponsesItem[] {
+  const out: ResponsesItem[] = [];
+  const text = textOf(blocks);
+  if (text !== '') {
+    out.push(
+      role === 'user'
+        ? { type: 'message', role, content: [{ type: 'input_text', text }] }
+        : { type: 'message', role, content: [{ type: 'output_text', text }] },
+    );
+  }
+  for (const b of blocks) {
+    if (b.type === 'tool_use') {
+      const args = JSON.stringify(b.input);
+      out.push({ type: 'function_call', call_id: b.id, name: b.name, arguments: args });
+    } else if (b.type === 'tool_result') {
+      const output = b.is_error ? `Error: ${b.content}` : b.content;
+      out.push({ type: 'function_call_output', call_id: b.tool_use_id, output });
+    }
+  }
+  return out;
+}
+
+/**
+ * Translate Anthropic-shaped messages to Responses API input items.
+ * @param messages - neutral messages.
+ * @returns input items.
+ */
+export function toResponsesInput(messages: NeutralMessage[]): ResponsesItem[] {
+  return messages.flatMap((m) => {
+    const blocks: ParamBlock[] =
+      typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+    return blockItems(m.role, blocks);
+  });
+}
+
+/**
+ * Build the Responses API request body (streamed, stateless).
+ * @param req - neutral request.
+ * @returns JSON-serialisable body.
+ */
+export function buildResponsesBody(req: ProviderRequest): Record<string, unknown> {
+  const instructions = [req.system, req.context].filter((s) => s !== '').join('\n\n');
+  const body: Record<string, unknown> = {
+    model: req.model,
+    instructions,
+    input: toResponsesInput(req.messages),
+    stream: true,
+    store: false,
+    prompt_cache_key: req.prefixHash,
+  };
+  if (req.tools.length > 0) {
+    body.tools = req.tools.map((t) => ({
+      type: 'function',
+      name: t.name,
+      description: t.description,
+      parameters: t.input_schema,
+    }));
+  }
+  return body;
+}
+
+function headersFor(auth: ProviderAuth): Record<string, string> {
+  if (auth.kind !== 'oauth') throw new Error('chatgpt adapter requires oauth credentials');
+  const h: Record<string, string> = { Authorization: `Bearer ${auth.accessToken}` };
+  if (auth.accountId !== undefined) h['chatgpt-account-id'] = auth.accountId;
+  return h;
+}
+
+async function ensureOk(res: Response): Promise<void> {
+  if (res.status >= HTTP_OK_MIN && res.status <= HTTP_OK_MAX) return;
+  await res.text().catch(() => '');
+  throw Object.assign(new Error(`chatgpt request failed: HTTP ${res.status}`), {
+    status: res.status,
+  });
+}
+
+function parseEvents(raw: string, logger: ChatgptOptions['logger']): SseEvent[] {
+  const events: SseEvent[] = [];
+  for (const chunk of raw.split(SSE_EVENT_SEPARATOR)) {
+    const data = chunk
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('data:'))
+      .map((l) => l.slice('data:'.length).trim())
+      .join('');
+    if (data === '' || data === '[DONE]') continue;
+    try {
+      events.push(JSON.parse(data) as SseEvent);
+    } catch {
+      logger.warn({}, 'unparseable chatgpt stream event');
+    }
+  }
+  return events;
+}
+
+function parseArgs(raw: string | undefined, logger: ChatgptOptions['logger']): unknown {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '{}');
+    if (typeof parsed === 'object' && parsed !== null) return parsed;
+  } catch {
+    // fall through to the warning below
+  }
+  logger.warn({}, 'unparseable tool call arguments');
+  return {};
+}
+
+function itemBlocks(item: NonNullable<SseEvent['item']>, log: ChatgptOptions['logger']) {
+  const out: ReplyBlock[] = [];
+  if (item.type === 'message') {
+    const text = (item.content ?? []).map((c) => (c.type === 'output_text' ? c.text : '')).join('');
+    if (text !== '') out.push({ type: 'text', text });
+  } else if (item.type === 'function_call') {
+    const input = parseArgs(item.arguments, log);
+    out.push({ type: 'tool_use', id: item.call_id ?? '', name: item.name ?? '', input });
+  }
+  return out;
+}
+
+/**
+ * Fold a Responses SSE stream into a neutral reply.
+ * @param raw - full SSE body text.
+ * @param logger - logger for warnings (never receives content).
+ * @returns neutral reply.
+ * @throws Error when the stream reports `response.failed`.
+ */
+export function replyFromStream(raw: string, logger: ChatgptOptions['logger']): ProviderReply {
+  const content: ReplyBlock[] = [];
+  let stopReason = 'end_turn';
+  let usage: RawUsage;
+  for (const ev of parseEvents(raw, logger)) {
+    if (ev.type === 'response.failed') {
+      throw new Error(`chatgpt response failed: ${ev.response?.error?.message ?? 'unknown'}`);
+    }
+    if (ev.type === 'response.output_item.done' && ev.item !== undefined) {
+      content.push(...itemBlocks(ev.item, logger));
+    } else if (ev.type === 'response.incomplete') stopReason = 'max_tokens';
+    if (ev.response?.usage) usage = ev.response.usage;
+  }
+  if (content.some((b) => b.type === 'tool_use')) stopReason = 'tool_use';
+  return { content, stopReason, usage: mapUsage(usage) };
+}
+
+type RawUsage = NonNullable<SseEvent['response']>['usage'];
+
+function mapUsage(usage: RawUsage): ProviderReply['usage'] {
+  return {
+    inputTokens: usage?.input_tokens ?? 0,
+    outputTokens: usage?.output_tokens ?? 0,
+    cacheReadTokens: usage?.input_tokens_details?.cached_tokens ?? 0,
+    cacheWriteTokens: 0,
+  };
+}
+
+/**
+ * Create the OpenAI subscription (ChatGPT backend, Responses API) adapter.
+ * @param opts - base URL, optional fetch and logger.
+ * @returns the adapter (oauth credentials only).
+ */
+export function createChatgptAdapter(opts: ChatgptOptions): ProviderAdapter {
+  const doFetch = opts.fetch ?? fetch;
+  const base = opts.baseUrl.replace(/\/+$/, '');
+  return {
+    async generate(auth, req) {
+      const res = await doFetch(`${base}/codex/responses`, {
+        method: 'POST',
+        headers: {
+          ...headersFor(auth),
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify(buildResponsesBody(req)),
+      });
+      await ensureOk(res);
+      return replyFromStream(await res.text(), opts.logger);
+    },
+    async verify(auth) {
+      await ensureOk(await doFetch(`${base}/codex/models`, { headers: headersFor(auth) }));
+    },
+  };
+}

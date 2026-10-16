@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildOaiParams, createOpenAICompatAdapter, toOaiMessages } from './openai-compat.js';
 import type { OaiParams, OaiReply } from './openai-compat.js';
-import type { ProviderRequest } from './types.js';
+import type { ProviderAuth, ProviderRequest } from './types.js';
+
+const auth: ProviderAuth = { kind: 'api_key', apiKey: 'k' };
+const models = { list: vi.fn(async () => ({})) };
 
 const tool = { name: 't', description: 'd', input_schema: { type: 'object' as const } };
 
@@ -24,7 +27,7 @@ function run(reply: OaiReply, flavour: 'openai' | 'openrouter' = 'openai') {
   const create = vi.fn<(p: OaiParams) => Promise<OaiReply>>(async () => reply);
   const adapter = createOpenAICompatAdapter({
     flavour,
-    createClient: () => ({ chat: { completions: { create } } }),
+    createClient: () => ({ chat: { completions: { create } }, models }),
     logger: { warn },
   });
   return { adapter, warn, create };
@@ -130,7 +133,7 @@ describe('adapter reply mapping', () => {
         prompt_tokens_details: { cached_tokens: 64, cache_write_tokens: 8 },
       },
     });
-    const out = await adapter.generate('k', req());
+    const out = await adapter.generate(auth, req());
     expect(out.content).toEqual([
       { type: 'text', text: 'hey' },
       { type: 'tool_use', id: 'c', name: 'n', input: { a: 1 } },
@@ -151,7 +154,7 @@ describe('adapter reply mapping', () => {
       ['weird', 'weird'],
     ] as const) {
       const { adapter } = run({ choices: [{ message: { content: 'x' }, finish_reason: raw }] });
-      const out = await adapter.generate('k', req());
+      const out = await adapter.generate(auth, req());
       expect(out.stopReason).toBe(mapped);
       expect(out.usage).toEqual({
         inputTokens: 0,
@@ -174,7 +177,7 @@ describe('adapter reply mapping', () => {
         },
       ],
     });
-    const out = await adapter.generate('k', req());
+    const out = await adapter.generate(auth, req());
     expect(out.content).toEqual([{ type: 'tool_use', id: 'c', name: 'n', input: {} }]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(warn.mock.calls)).not.toContain('SECRET');
@@ -184,9 +187,19 @@ describe('adapter reply mapping', () => {
     const err = Object.assign(new Error('x'), { status: 429 });
     const adapter = createOpenAICompatAdapter({
       flavour: 'openai',
-      createClient: () => ({ chat: { completions: { create: vi.fn().mockRejectedValue(err) } } }),
+      createClient: () => ({
+        chat: { completions: { create: vi.fn().mockRejectedValue(err) } },
+        models,
+      }),
       logger: { warn: vi.fn() },
     });
-    await expect(adapter.generate('k', req())).rejects.toMatchObject({ status: 429 });
+    await expect(adapter.generate(auth, req())).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('rejects oauth auth and verifies via models.list', async () => {
+    const { adapter } = run({ choices: [] });
+    await expect(adapter.generate({ kind: 'oauth', accessToken: 't' }, req())).rejects.toThrow();
+    await expect(adapter.verify({ kind: 'oauth', accessToken: 't' })).rejects.toThrow();
+    await expect(adapter.verify(auth)).resolves.toBeUndefined();
   });
 });

@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildAnthropicParams, createAnthropicAdapter } from './anthropic.js';
+import {
+  anthropicClientOptions,
+  buildAnthropicParams,
+  createAnthropicAdapter,
+} from './anthropic.js';
 import type { AnthropicParams, AnthropicReply } from './anthropic.js';
-import type { ProviderRequest } from './types.js';
+import type { ProviderAuth, ProviderRequest } from './types.js';
+
+const auth: ProviderAuth = { kind: 'api_key', apiKey: 'k' };
+const models = { list: vi.fn(async () => ({})) };
 
 const tool = { name: 't', description: 'd', input_schema: { type: 'object' as const } };
 
@@ -80,8 +87,10 @@ describe('createAnthropicAdapter', () => {
       },
     };
     const create = vi.fn<(p: AnthropicParams) => Promise<typeof reply>>(async () => reply);
-    const adapter = createAnthropicAdapter({ createClient: () => ({ messages: { create } }) });
-    const out = await adapter.generate('k', req());
+    const adapter = createAnthropicAdapter({
+      createClient: () => ({ messages: { create }, models }),
+    });
+    const out = await adapter.generate(auth, req());
     expect(out.usage).toEqual({
       inputTokens: 60,
       outputTokens: 4,
@@ -100,12 +109,36 @@ describe('createAnthropicAdapter', () => {
       content: [],
       usage: { input_tokens: 1, output_tokens: 2 },
     }));
-    const a = createAnthropicAdapter({ createClient: () => ({ messages: { create: ok } }) });
-    expect((await a.generate('k', req())).usage.cacheReadTokens).toBe(0);
+    const a = createAnthropicAdapter({
+      createClient: () => ({ messages: { create: ok }, models }),
+    });
+    expect((await a.generate(auth, req())).usage.cacheReadTokens).toBe(0);
     const err = Object.assign(new Error('x'), { status: 503 });
     const bad = createAnthropicAdapter({
-      createClient: () => ({ messages: { create: vi.fn().mockRejectedValue(err) } }),
+      createClient: () => ({ messages: { create: vi.fn().mockRejectedValue(err) }, models }),
     });
-    await expect(bad.generate('k', req())).rejects.toMatchObject({ status: 503 });
+    await expect(bad.generate(auth, req())).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('verify lists models and propagates the auth error status', async () => {
+    const err = Object.assign(new Error('x'), { status: 401 });
+    const list = vi.fn().mockRejectedValue(err);
+    const a = createAnthropicAdapter({
+      createClient: () => ({ messages: { create: vi.fn() }, models: { list } }),
+    });
+    await expect(a.verify(auth)).rejects.toMatchObject({ status: 401 });
+    list.mockResolvedValue({});
+    await expect(a.verify(auth)).resolves.toBeUndefined();
+  });
+});
+
+describe('anthropicClientOptions', () => {
+  it('uses authToken and the oauth beta header for oauth', () => {
+    expect(anthropicClientOptions({ kind: 'oauth', accessToken: 't' })).toEqual({
+      authToken: 't',
+      defaultHeaders: { 'anthropic-beta': 'oauth-2025-04-20' },
+      maxRetries: 0,
+    });
+    expect(anthropicClientOptions(auth)).toEqual({ apiKey: 'k' });
   });
 });

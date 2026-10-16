@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createPool } from '@magnet/db';
-import type { Agents } from '@magnet/guard-proto';
+import type { Agents, ProviderConnections } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -63,7 +63,78 @@ afterAll(async () => {
 describe('routes', () => {
   it('GET /v1/me returns the caller', async () => {
     const res = await get('/v1/me');
-    expect(await res.json()).toEqual({ userId: USER_A, username: 'u-a', defaultAgentId: USER_A });
+    expect(await res.json()).toEqual({
+      userId: USER_A,
+      username: 'u-a',
+      defaultAgentId: USER_A,
+      modelProvidersReady: null,
+    });
+  });
+
+  it('GET /v1/me reports modelProvidersReady true/false/null', async () => {
+    const listConnections = vi.fn();
+    const srv = await startHttpServer({
+      service: 'platform-api',
+      port: 0,
+      host: '127.0.0.1',
+      logger: createLogger('test', 'silent'),
+      handler: createRoutes({
+        verifier: stubVerifier,
+        userDirectory: stubDirectory({ a: USER_A }, ''),
+        agents: stubAgents(listAgents),
+        pool,
+        webOrigin: ORIGIN,
+        providerConnections: { listConnections } as unknown as Client<typeof ProviderConnections>,
+      }),
+    });
+    const ready = async (): Promise<unknown> => {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/v1/me`, {
+        headers: { authorization: 'Bearer good-a' },
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { modelProvidersReady: unknown }).modelProvidersReady;
+    };
+    try {
+      listConnections.mockResolvedValueOnce({ connections: [{ status: 'active' }] });
+      expect(await ready()).toBe(true);
+      listConnections.mockResolvedValueOnce({ connections: [{ status: 'needs_reauth' }] });
+      expect(await ready()).toBe(false);
+      listConnections.mockResolvedValueOnce({ connections: [] });
+      expect(await ready()).toBe(false);
+      listConnections.mockRejectedValueOnce(new ConnectError('x', Code.Unavailable));
+      expect(await ready()).toBeNull();
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('GET /v1/me answers modelProvidersReady null when ListConnections hangs', async () => {
+    const listConnections = vi.fn(() => new Promise<never>(() => undefined));
+    const srv = await startHttpServer({
+      service: 'platform-api',
+      port: 0,
+      host: '127.0.0.1',
+      logger: createLogger('test', 'silent'),
+      handler: createRoutes({
+        verifier: stubVerifier,
+        userDirectory: stubDirectory({ a: USER_A }, ''),
+        agents: stubAgents(listAgents),
+        pool,
+        webOrigin: ORIGIN,
+        providersTimeoutMs: 20,
+        providerConnections: { listConnections } as unknown as Client<typeof ProviderConnections>,
+      }),
+    });
+    try {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/v1/me`, {
+        headers: { authorization: 'Bearer good-a' },
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { modelProvidersReady: unknown };
+      expect(body.modelProvidersReady).toBeNull();
+    } finally {
+      await srv.close();
+    }
   });
 
   it('GET /v1/me returns null defaultAgentId when empty', async () => {
@@ -84,7 +155,12 @@ describe('routes', () => {
       const res = await fetch(`http://127.0.0.1:${srv.port}/v1/me`, {
         headers: { authorization: 'Bearer good-a' },
       });
-      expect(await res.json()).toEqual({ userId: USER_A, username: 'u-a', defaultAgentId: null });
+      expect(await res.json()).toEqual({
+        userId: USER_A,
+        username: 'u-a',
+        defaultAgentId: null,
+        modelProvidersReady: null,
+      });
     } finally {
       await srv.close();
     }

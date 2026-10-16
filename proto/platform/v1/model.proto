@@ -2,6 +2,83 @@ syntax = "proto3";
 
 package platform.v1;
 
+// ProviderConnections manages a user's own LLM provider credentials. Callable by
+// platform-api only. No RPC ever returns secret material.
+service ProviderConnections {
+  // ListConnections returns the user's connected providers.
+  rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse);
+  // PutApiKey stores an API key for a provider (replaces any existing connection).
+  rpc PutApiKey(PutApiKeyRequest) returns (PutApiKeyResponse);
+  // StartSubscriptionLink begins a subscription OAuth (PKCE) flow.
+  rpc StartSubscriptionLink(StartSubscriptionLinkRequest) returns (StartSubscriptionLinkResponse);
+  // CompleteSubscriptionLink exchanges the pasted code for tokens and stores them.
+  rpc CompleteSubscriptionLink(CompleteSubscriptionLinkRequest) returns (CompleteSubscriptionLinkResponse);
+  // DeleteConnection removes the user's credential for a provider.
+  rpc DeleteConnection(DeleteConnectionRequest) returns (DeleteConnectionResponse);
+}
+
+// ProviderConnection is the non-secret state of one connected provider.
+message ProviderConnection {
+  // 'anthropic' | 'openai' | 'openrouter'.
+  string provider = 1;
+  // 'api_key' | 'subscription'.
+  string auth_kind = 2;
+  // Non-secret hint: last 4 chars of an API key, or the subscription account label.
+  string key_hint = 3;
+  // When the connection was made (RFC3339).
+  string connected_at = 4;
+  // 'active' | 'needs_reauth'.
+  string status = 5;
+}
+
+message ListConnectionsRequest {
+  string user_id = 1;
+}
+
+message ListConnectionsResponse {
+  repeated ProviderConnection connections = 1;
+  // Providers whose subscription sign-in is configured on this deployment.
+  repeated string subscription_providers = 2;
+}
+
+message PutApiKeyRequest {
+  string user_id = 1;
+  string provider = 2;
+  string api_key = 3;
+}
+
+message PutApiKeyResponse {
+  ProviderConnection connection = 1;
+}
+
+message StartSubscriptionLinkRequest {
+  string user_id = 1;
+  string provider = 2;
+}
+
+message StartSubscriptionLinkResponse {
+  // URL the user opens to authorize; the pasted code completes the link.
+  string authorize_url = 1;
+}
+
+message CompleteSubscriptionLinkRequest {
+  string user_id = 1;
+  string provider = 2;
+  // Authorization code (or code#state) pasted by the user.
+  string code = 3;
+}
+
+message CompleteSubscriptionLinkResponse {
+  ProviderConnection connection = 1;
+}
+
+message DeleteConnectionRequest {
+  string user_id = 1;
+  string provider = 2;
+}
+
+message DeleteConnectionResponse {}
+
 // ModelGateway is the only path to model providers.
 service ModelGateway {
   // Generate produces one completion.
@@ -9,7 +86,7 @@ service ModelGateway {
   // ListModels returns the models a caller may select explicitly in GenerateRequest:
   // the allowlist plus the task-class defaults, without duplicates, in a stable order
   // (frontier default, cheap default, then the allowlist in configured order). Models
-  // of providers with no usable key in Vault are omitted.
+  // the user has not connected are omitted.
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
 }
 
@@ -96,8 +173,11 @@ message GenerateRequest {
   string context = 11;
 }
 
-// ListModelsRequest takes no parameters.
-message ListModelsRequest {}
+// ListModelsRequest scopes the listing to one user's connected providers.
+message ListModelsRequest {
+  // Owner whose connected providers filter the result (ULID).
+  string user_id = 1;
+}
 
 // ModelOption is one selectable provider/model pair.
 message ModelOption {

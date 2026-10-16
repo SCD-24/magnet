@@ -37,8 +37,8 @@ const cleanExternalSecret = [
   '              key: DATABASE_URL',
   '        - name: GUARD_TLS_KEY',
   '          value: "/var/run/magnet/tls/tls.key"',
-  '        - name: ANTHROPIC_SECRET_PATH',
-  '          value: secret/llm/anthropic',
+  '        - name: CONFIG_SECRET_PATH',
+  '          value: secret/example/path',
   '',
 ].join('\n');
 

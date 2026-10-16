@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
@@ -250,6 +251,35 @@ describe('runAgentStep events', () => {
       cacheReadTokens: 7,
       cacheWriteTokens: 3,
     });
+  });
+});
+
+describe('runAgentStep provider errors', () => {
+  const rejecting = (e: Error) =>
+    createActivities({
+      pool: fakePool().pool,
+      model: { generate: () => Promise.reject(e) },
+    });
+
+  it('fails non-retryably on FailedPrecondition', async () => {
+    const e = new ConnectError('provider_not_connected', Code.FailedPrecondition);
+    const err: unknown = await rejecting(e)
+      .runAgentStep(base)
+      .catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect(err).toMatchObject({
+      message: 'provider_not_connected',
+      type: 'ModelProviderNotConnected',
+      nonRetryable: true,
+    });
+  });
+
+  it('propagates Unavailable unchanged', async () => {
+    const e = new ConnectError('down', Code.Unavailable);
+    const err: unknown = await rejecting(e)
+      .runAgentStep(base)
+      .catch((x: unknown) => x);
+    expect(err).toBe(e);
   });
 });
 
