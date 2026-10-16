@@ -10,6 +10,8 @@ const base: AgentSpec = {
   tools: [{ tool_id: 't1', version: 1, actions: ['send'] }],
 };
 
+const unpinned: AgentSpec = { name: 'a', instructions: 'do x', tools: base.tools };
+
 function codeOf(fn: () => unknown): Code | undefined {
   try {
     fn();
@@ -38,10 +40,18 @@ describe('validateSpec', () => {
   });
   it('accepts each supported provider and rejects an unknown one', () => {
     for (const provider of ['anthropic', 'openai', 'openrouter']) {
-      expect(validateSpec({ ...base, model: { provider, id: 'm' } }).model.provider).toBe(provider);
+      const spec = validateSpec({ ...base, model: { provider, id: 'm' } });
+      expect(spec.model?.provider).toBe(provider);
     }
     const bad = { ...base, model: { provider: 'acme', id: 'm' } };
     expect(codeOf(() => validateSpec(bad))).toBe(Code.InvalidArgument);
+  });
+  it('accepts a spec without model and rejects a half model object', () => {
+    expect(validateSpec(unpinned).model).toBeUndefined();
+    expect(codeOf(() => validateSpec({ ...base, model: { provider: 'openai' } }))).toBe(
+      Code.InvalidArgument,
+    );
+    expect(codeOf(() => validateSpec({ ...base, model: { id: 'm' } }))).toBe(Code.InvalidArgument);
   });
   it('rejects a name over 80 chars', () => {
     expect(codeOf(() => validateSpec({ ...base, name: 'n'.repeat(81) }))).toBe(
@@ -100,6 +110,11 @@ describe('isRisky', () => {
   });
   it('action change is risky', () => {
     expect(isRisky(base, { ...base, tools: tool(1, ['send', 'delete']) })).toBe(true);
+  });
+  it('pin to unpin and unpin to pin are risky; unpinned to unpinned is not', () => {
+    expect(isRisky(base, unpinned)).toBe(true);
+    expect(isRisky(unpinned, base)).toBe(true);
+    expect(isRisky(unpinned, unpinned)).toBe(false);
   });
   it('model change is risky', () => {
     expect(isRisky(base, { ...base, model: { provider: 'anthropic', id: 'm2' } })).toBe(true);

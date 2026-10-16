@@ -23,6 +23,7 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 | GetDefinition           | platform-api, agent-runtime, task-scheduler |
 | DeployDefinition        | platform-api                                |
 | RollbackDeployment      | platform-api                                |
+| SetAgentModel           | platform-api                                |
 | RecordEvalResult        | evals-analytics                             |
 | CreateAgentRequest      | policy-guard                                |
 | ListAgentRequests       | platform-api                                |

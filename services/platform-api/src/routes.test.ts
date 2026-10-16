@@ -1,4 +1,7 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
 import { createPool } from '@magnet/db';
+import type { Agents } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -7,12 +10,25 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from './routes.js';
 import { insertMessage, stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
+const getAgent = vi.fn();
+
 const USER_A = ulid();
 const USER_B = ulid();
 const ORIGIN = 'https://app.example';
 const hasDb = Boolean(process.env.DATABASE_URL);
 const listAgents = vi.fn(() => ({
-  agents: [{ id: 'a1', handle: 'h', status: 'active', modelClass: 'triage', instructions: 'x' }],
+  agents: [
+    {
+      id: 'a1',
+      handle: 'h',
+      status: 'active',
+      modelClass: 'triage',
+      instructions: 'x',
+      definitionVersion: '3',
+      modelProvider: 'anthropic',
+      modelId: 'm1',
+    },
+  ],
   nextPageToken: 'next',
 }));
 const pool = hasDb ? createPool(process.env.DATABASE_URL ?? '') : ({} as pg.Pool);
@@ -31,7 +47,7 @@ beforeAll(async () => {
     handler: createRoutes({
       verifier: stubVerifier,
       userDirectory: stubDirectory({ a: USER_A, b: USER_B }, USER_A),
-      agents: stubAgents(listAgents),
+      agents: { ...stubAgents(listAgents), getAgent } as unknown as Client<typeof Agents>,
       pool,
       webOrigin: ORIGIN,
     }),
@@ -63,12 +79,87 @@ describe('routes', () => {
   it('lists agents passing pagination through and capping limit', async () => {
     const res = await get('/v1/agents?pageToken=tok&limit=7');
     expect(await res.json()).toEqual({
-      agents: [{ id: 'a1', handle: 'h', status: 'active', modelClass: 'triage' }],
+      agents: [
+        {
+          id: 'a1',
+          handle: 'h',
+          status: 'active',
+          modelClass: 'triage',
+          version: 3,
+          model_provider: 'anthropic',
+          model_id: 'm1',
+        },
+      ],
       nextPageToken: 'next',
     });
     expect(listAgents).toHaveBeenLastCalledWith({ userId: USER_A, pageSize: 7, pageToken: 'tok' });
     await get('/v1/agents?limit=9999');
     expect(listAgents).toHaveBeenLastCalledWith({ userId: USER_A, pageSize: 100, pageToken: '' });
+  });
+
+  it('answers invalid_limit with code and message', async () => {
+    const res = await get('/v1/agents?limit=0');
+    expect([res.status, await res.json()]).toEqual([
+      400,
+      { code: 'invalid_limit', message: 'limit must be a positive integer' },
+    ]);
+  });
+
+  it('GET /v1/agents/:id returns one agent', async () => {
+    const id = ulid();
+    getAgent.mockResolvedValueOnce({
+      id,
+      handle: 'h',
+      status: 'active',
+      modelClass: 'triage',
+      definitionVersion: '',
+      modelProvider: '',
+      modelId: '',
+    });
+    const res = await get(`/v1/agents/${id}`);
+    expect([res.status, await res.json()]).toEqual([
+      200,
+      {
+        id,
+        handle: 'h',
+        status: 'active',
+        modelClass: 'triage',
+        version: null,
+        model_provider: null,
+        model_id: null,
+      },
+    ]);
+    expect(getAgent).toHaveBeenLastCalledWith({ userId: USER_A, agentId: id });
+  });
+
+  it('GET /v1/agents/:id validates and maps errors', async () => {
+    const bad = await get('/v1/agents/nope');
+    expect([bad.status, await bad.json()]).toEqual([
+      400,
+      { code: 'invalid_id', message: 'invalid agent id' },
+    ]);
+    getAgent.mockRejectedValueOnce(new ConnectError('x', Code.NotFound));
+    const missing = await get(`/v1/agents/${ulid()}`);
+    expect([missing.status, await missing.json()]).toEqual([
+      404,
+      { code: 'not_found', message: 'agent not found' },
+    ]);
+    getAgent.mockRejectedValueOnce(new ConnectError('x', Code.Unavailable));
+    const down = await get(`/v1/agents/${ulid()}`);
+    expect([down.status, await down.json()]).toEqual([
+      502,
+      { code: 'registry_unavailable', message: 'registry unavailable' },
+    ]);
+  });
+
+  it('answers unauthenticated agent routes with code and message', async () => {
+    const expected = [401, { code: 'unauthorized', message: 'authentication required' }];
+    for (const path of ['/v1/agents', `/v1/agents/${ulid()}`]) {
+      const res = await fetch(`${base}${path}`);
+      expect([res.status, await res.json()]).toEqual(expected);
+    }
+    const prefs = await fetch(`${base}/v1/agents/${ulid()}/notification-prefs`);
+    expect([prefs.status, await prefs.json()]).toEqual([401, { error: 'unauthorized' }]);
   });
 
   it('validates thread events params', async () => {

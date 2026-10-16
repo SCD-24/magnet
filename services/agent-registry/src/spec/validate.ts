@@ -26,7 +26,7 @@ export interface AgentSpec {
   name: string;
   description?: string;
   instructions: string;
-  model: { provider: string; id: string };
+  model?: { provider: string; id: string };
   tools: AgentToolSpec[];
   triggers?: { crons?: CronTrigger[]; event_filters?: EventFilter[] };
   memory?: object;
@@ -110,6 +110,6 @@ function toolActions(spec: AgentSpec): string {
 export function isRisky(prev: AgentSpec | undefined, next: AgentSpec): boolean {
   if (prev === undefined) return false;
   const modelChanged =
-    prev.model.provider !== next.model.provider || prev.model.id !== next.model.id;
+    prev.model?.provider !== next.model?.provider || prev.model?.id !== next.model?.id;
   return modelChanged || toolActions(prev) !== toolActions(next);
 }

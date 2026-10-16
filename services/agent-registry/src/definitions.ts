@@ -1,16 +1,21 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { DefinitionSchema, DeploymentSchema } from '@magnet/guard-proto';
+import type {
+  DefinitionSchema,
+  DeploymentSchema,
+  SetAgentModelResponseSchema,
+} from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
-import { loadAgent } from './agents.js';
+import { loadAgent, toAgent } from './agents.js';
 import { newId, notFound, parseInput, ulidSchema } from './common.js';
 import { isRisky, parseSpec } from './spec/validate.js';
 import type { AgentSpec } from './spec/validate.js';
 
 type DefinitionInit = MessageInitShape<typeof DefinitionSchema>;
 type DeploymentInit = MessageInitShape<typeof DeploymentSchema>;
+type SetModelInit = MessageInitShape<typeof SetAgentModelResponseSchema>;
 
 interface DefinitionRow {
   agent_id: string;
@@ -32,6 +37,8 @@ interface DeploymentRow {
 const DEF_COLUMNS = 'agent_id, version, spec, risky, created_at';
 const DEP_COLUMNS = 'id, agent_id, version, kind, previous_version, eval_status';
 
+const MAX_MODEL_LEN = 256;
+const MODEL_PROVIDERS = ['anthropic', 'openai', 'openrouter'];
 const base = { userId: ulidSchema, agentId: ulidSchema };
 const versionSchema = z.number().int().min(0);
 const createSchema = z.object({ ...base, specJson: z.instanceof(Uint8Array) });
@@ -42,6 +49,20 @@ const deploySchema = z.object({
   acknowledgeUnevaluated: z.boolean(),
 });
 const rollbackSchema = z.object(base);
+const setModelSchema = z
+  .object({
+    ...base,
+    provider: z.string(),
+    model: z.string().max(MAX_MODEL_LEN),
+    expectedVersion: z.number().int().min(1),
+  })
+  .superRefine((v, ctx) => {
+    if ((v.provider === '') !== (v.model === '')) {
+      ctx.addIssue({ code: 'custom', message: 'model_incomplete' });
+    } else if (v.provider !== '' && !MODEL_PROVIDERS.includes(v.provider)) {
+      ctx.addIssue({ code: 'custom', message: 'unknown_provider' });
+    }
+  });
 const evalSchema = z.object({
   ...base,
   version: z.number().int().min(1),
@@ -84,6 +105,25 @@ async function findDefinition(
   return row;
 }
 
+async function insertNextVersion(
+  client: pg.PoolClient,
+  agentId: string,
+  userId: string,
+  spec: AgentSpec,
+  risky: boolean,
+): Promise<DefinitionRow> {
+  const latest = await client.query<{ version: number }>(
+    'SELECT max(version)::int AS version FROM registry.agent_definition WHERE agent_id = $1',
+    [agentId],
+  );
+  const res = await client.query<DefinitionRow>(
+    `INSERT INTO registry.agent_definition (agent_id, version, spec, created_at, created_by, risky)
+     VALUES ($1, $2, $3, now(), $4, $5) RETURNING ${DEF_COLUMNS}`,
+    [agentId, (latest.rows[0]?.version ?? 0) + 1, JSON.stringify(spec), userId, risky],
+  );
+  return res.rows[0] as DefinitionRow;
+}
+
 /**
  * Create the next immutable definition version (agent row locked to serialize versions).
  * @param client - scoped client.
@@ -97,20 +137,58 @@ export async function createDefinitionVersionTx(
   const { userId, agentId, specJson } = parseInput(createSchema, req);
   const spec = parseSpec(specJson);
   const agent = await loadAgent(client, agentId, true);
-  const latest = await client.query<{ version: number }>(
-    'SELECT max(version)::int AS version FROM registry.agent_definition WHERE agent_id = $1',
-    [agentId],
-  );
   const active = agent.active_definition_version;
   const activeSpec =
     active === null ? undefined : (await findDefinition(client, agentId, active)).spec;
   const risky = isRisky(activeSpec, spec);
-  const res = await client.query<DefinitionRow>(
-    `INSERT INTO registry.agent_definition (agent_id, version, spec, created_at, created_by, risky)
-     VALUES ($1, $2, $3, now(), $4, $5) RETURNING ${DEF_COLUMNS}`,
-    [agentId, (latest.rows[0]?.version ?? 0) + 1, JSON.stringify(spec), userId, risky],
-  );
-  return toDefinition(res.rows[0] as DefinitionRow);
+  return toDefinition(await insertNextVersion(client, agentId, userId, spec, risky));
+}
+
+function requireActive(active: number | null, expected: number): number {
+  if (active === null) throw new ConnectError('no_active_definition', Code.FailedPrecondition);
+  if (active !== expected) throw new ConnectError('version_conflict', Code.Aborted);
+  return active;
+}
+
+function withModel(spec: AgentSpec, provider: string, id: string): AgentSpec {
+  const next: AgentSpec = { ...spec, model: { provider, id } };
+  if (provider === '') delete next.model;
+  return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
+}
+
+/**
+ * Swap the model of the active definition: create the next version and deploy it atomically.
+ * A risky change (any model change) needs a passed eval for the new version. Otherwise
+ * FailedPrecondition eval_required (or eval_failed) is thrown inside the transaction and the new
+ * version is rolled back. The new version is created in this call, so RecordEvalResult cannot
+ * evaluate it first: until an eval-before-create path exists, every model change is refused.
+ * Empty provider and model together unpin (remove spec.model); exactly one empty is invalid.
+ * The same model (or unpinning an unpinned agent) is a no-op.
+ * @param client - scoped client.
+ * @param req - request.
+ * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
+ */
+export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Promise<SetModelInit> {
+  const { userId, agentId, provider, model, expectedVersion } = parseInput(setModelSchema, req);
+  const agent = await loadAgent(client, agentId, true);
+  const active = requireActive(agent.active_definition_version, expectedVersion);
+  const activeRow = await findDefinition(client, agentId, active);
+  const cur = activeRow.spec.model;
+  if ((cur?.provider ?? '') === provider && (cur?.id ?? '') === model) {
+    return { agent: toAgent(agent), definition: toDefinition(activeRow), changed: false };
+  }
+  const spec = withModel(activeRow.spec, provider, model);
+  const risky = isRisky(activeRow.spec, spec);
+  const newRow = await insertNextVersion(client, agentId, userId, spec, risky);
+  const status = await evalStatusFor(client, newRow, false);
+  const dep = { agentId, ownerId: agent.owner_id, userId, version: newRow.version };
+  const deployment = await activate(client, dep, 'deploy', active, status);
+  return {
+    agent: toAgent(await loadAgent(client, agentId)),
+    definition: toDefinition(newRow),
+    deployment,
+    changed: true,
+  };
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   getDefinitionTx,
   recordEvalResultTx,
   rollbackDeploymentTx,
+  setAgentModelTx,
 } from './definitions.js';
 import { resolveHandle } from './handles.js';
 import { listTriggerSources } from './trigger-sources.js';
@@ -36,6 +37,7 @@ export const ALLOWED_CALLERS = {
   getDefinition: ids('platform-api', 'agent-runtime', 'task-scheduler'),
   deployDefinition: PLATFORM,
   rollbackDeployment: PLATFORM,
+  setAgentModel: PLATFORM,
   recordEvalResult: ids('evals-analytics'),
   createAgentRequest: ids('policy-guard'),
   listAgentRequests: PLATFORM,
@@ -88,6 +90,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     getDefinition: scoped(a.getDefinition, getDefinitionTx),
     deployDefinition: scoped(a.deployDefinition, deployDefinitionTx),
     rollbackDeployment: scoped(a.rollbackDeployment, rollbackDeploymentTx),
+    setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
     recordEvalResult: scoped(a.recordEvalResult, recordEvalResultTx),
     createAgentRequest: scoped(a.createAgentRequest, createAgentRequestTx),
     listAgentRequests: scoped(a.listAgentRequests, listAgentRequestsTx),

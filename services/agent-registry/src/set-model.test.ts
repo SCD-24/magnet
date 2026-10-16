@@ -1,0 +1,197 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { withUserContext } from '@magnet/db';
+import pg from 'pg';
+import { createAgentTx, getAgentTx } from './agents.js';
+import {
+  createDefinitionVersionTx,
+  deployDefinitionTx,
+  getDefinitionTx,
+  setAgentModelTx,
+} from './definitions.js';
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const TAIL_LEN = 25;
+const SUFFIX_LEN = 10;
+const unique = (): string =>
+  '0' + Array.from({ length: TAIL_LEN }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join('');
+const handleName = (): string => `@t${unique().slice(-SUFFIX_LEN).toLowerCase()}`;
+const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
+const spec = {
+  name: 'a',
+  instructions: 'x',
+  model: { provider: 'anthropic', id: 'm1' },
+  tools: [],
+};
+
+const LOCK_WAIT_TIMEOUT_MS = 3000;
+const LOCK_TEST_TIMEOUT_MS = 10_000;
+const LOCK_POLL_MS = 20;
+const hasDb = Boolean(process.env.DATABASE_URL);
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+
+type SetModelResult = { definition?: { version: number }; changed: boolean };
+
+// Skipped without DATABASE_URL: these tests need a migrated Postgres.
+describe.skipIf(!hasDb)('setAgentModel unpin and concurrency (requires DATABASE_URL)', () => {
+  const user = unique();
+  const run = <T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
+    withUserContext(pool, user, fn);
+  const mkAgent = async (s: object = spec): Promise<string> => {
+    const created = await run((c) =>
+      createAgentTx(c, { userId: user, handle: handleName(), specJson: bytes(s) }),
+    );
+    return created.id;
+  };
+  const setModel = (id: string, extra: object = {}): Promise<SetModelResult> =>
+    run((c) =>
+      setAgentModelTx(c, {
+        userId: user,
+        agentId: id,
+        provider: '',
+        model: '',
+        expectedVersion: 1,
+        ...extra,
+      }),
+    ) as Promise<SetModelResult>;
+  const errOf = async (p: Promise<unknown>): Promise<ConnectError> =>
+    ConnectError.from(await p.then(() => undefined).catch((e: unknown) => e));
+  const maxVersion = async (id: string): Promise<number> =>
+    (
+      await run((c) =>
+        c.query<{ v: number }>(
+          'SELECT max(version)::int AS v FROM registry.agent_definition WHERE agent_id = $1',
+          [id],
+        ),
+      )
+    ).rows[0]?.v ?? 0;
+  const activeVersion = async (id: string): Promise<number | undefined> =>
+    (await run((c) => getAgentTx(c, { userId: user, agentId: id }))).activeDefinitionVersion;
+  const specOf = async (id: string, version: number): Promise<Record<string, unknown>> => {
+    const def = await run((c) => getDefinitionTx(c, { userId: user, agentId: id, version }));
+    return JSON.parse(new TextDecoder().decode(def.specJson as Uint8Array)) as Record<
+      string,
+      unknown
+    >;
+  };
+
+  beforeAll(async () => {
+    await run((c) =>
+      c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [user, user]),
+    );
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  const expectRolledBack = async (id: string, extra: object, code: string): Promise<void> => {
+    const before = await specOf(id, 1);
+    const err = await errOf(setModel(id, extra));
+    expect(err).toMatchObject({ code: Code.FailedPrecondition, rawMessage: code });
+    expect(await maxVersion(id)).toBe(1);
+    expect(await activeVersion(id)).toBe(1);
+    expect(await specOf(id, 1)).toEqual(before);
+    expect((await specOf(id, 1)).model).toEqual(before.model);
+  };
+
+  it('refuses a model repin and unpin with eval_required and rolls back', async () => {
+    const id = await mkAgent();
+    await expectRolledBack(id, { provider: 'openai', model: 'b' }, 'eval_required');
+    await expectRolledBack(id, {}, 'eval_required');
+  });
+
+  it('refuses a model pin on an unpinned agent with eval_required', async () => {
+    const bare = { name: 'a', instructions: 'x', tools: [] };
+    const id = await mkAgent(bare);
+    await expectRolledBack(id, { provider: 'openai', model: 'b' }, 'eval_required');
+  });
+
+  it('refuses a model change with a failed eval as eval_failed and rolls back', async () => {
+    const id = await mkAgent();
+    await run((c) =>
+      c.query(
+        'INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed) VALUES ($1, 2, $2, false)',
+        [id, user],
+      ),
+    );
+    await expectRolledBack(id, { provider: 'openai', model: 'b' }, 'eval_failed');
+  });
+
+  it('is a no-op for the same model and for unpinning an unpinned agent', async () => {
+    const id = await mkAgent();
+    const same = await setModel(id, { provider: 'anthropic', model: 'm1' });
+    expect(same.changed).toBe(false);
+    expect(await maxVersion(id)).toBe(1);
+    expect(await activeVersion(id)).toBe(1);
+    const bare = { name: 'a', instructions: 'x', tools: [] };
+    const bareId = await mkAgent(bare);
+    expect((await setModel(bareId)).changed).toBe(false);
+    expect(await maxVersion(bareId)).toBe(1);
+    expect(await activeVersion(bareId)).toBe(1);
+  });
+
+  it('rejects half-set and unknown providers', async () => {
+    const id = await mkAgent();
+    const cases = [
+      { provider: 'openai', model: '' },
+      { provider: '', model: 'gpt-x' },
+      { provider: 'nope', model: 'x' },
+    ];
+    for (const c of cases) {
+      expect((await errOf(setModel(id, c))).code).toBe(Code.InvalidArgument);
+    }
+    expect((await errOf(setModel(id, cases[0]))).rawMessage).toBe('model_incomplete');
+    expect((await errOf(setModel(id, cases[2]))).rawMessage).toBe('unknown_provider');
+    expect(await maxVersion(id)).toBe(1);
+  });
+
+  it('rejects a stale expected version with Aborted', async () => {
+    const id = await mkAgent();
+    const err = await errOf(setModel(id, { expectedVersion: 5 }));
+    expect(err).toMatchObject({ code: Code.Aborted, rawMessage: 'version_conflict' });
+  });
+
+  const waitForLockWaiter = async (holderPid: number): Promise<void> => {
+    const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const res = await pool.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+        [holderPid],
+      );
+      if ((res.rows[0]?.n ?? 0) >= 1) return;
+      await new Promise((r) => setTimeout(r, LOCK_POLL_MS));
+    }
+    throw new Error('second call never started waiting on the agent row lock');
+  };
+
+  it(
+    'serializes concurrent calls: the waiter gets version_conflict',
+    async () => {
+      const id = await mkAgent();
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query("SELECT set_config('app.user_id', $1, true)", [user]);
+        const locked = await holder.query('SELECT 1 FROM registry.agent WHERE id = $1 FOR UPDATE', [
+          id,
+        ]);
+        expect(locked.rowCount).toBe(1);
+        const pidRes = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        const holderPid = pidRes.rows[0]?.pid ?? 0;
+        const waiter = errOf(setModel(id, { provider: 'openai', model: 'b' }));
+        await waitForLockWaiter(holderPid);
+        const req = { userId: user, agentId: id };
+        await createDefinitionVersionTx(holder, { ...req, specJson: bytes(spec) });
+        await deployDefinitionTx(holder, { ...req, version: 2, acknowledgeUnevaluated: false });
+        await holder.query('COMMIT');
+        expect(await waiter).toMatchObject({ code: Code.Aborted, rawMessage: 'version_conflict' });
+      } finally {
+        await holder.query('ROLLBACK').catch(() => undefined);
+        holder.release();
+      }
+      expect(await maxVersion(id)).toBe(2);
+    },
+    LOCK_TEST_TIMEOUT_MS,
+  );
+});

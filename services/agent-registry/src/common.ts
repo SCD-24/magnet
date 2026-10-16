@@ -24,7 +24,9 @@ export function parseInput<T extends z.ZodTypeAny>(schema: T, input: unknown): z
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     throw new ConnectError(
-      parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; '),
+      parsed.error.issues
+        .map((i) => (i.path.length === 0 ? i.message : `${i.path.join('.')} ${i.message}`))
+        .join('; '),
       Code.InvalidArgument,
     );
   }

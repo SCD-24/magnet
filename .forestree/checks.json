@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "checks": [
+    {
+      "id": "rust",
+      "name": "Rust fmt/clippy/test (ci.yml)",
+      "kind": "external",
+      "command": "PATH=\"$HOME/.cargo/bin:$PATH\" sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'",
+      "enabled": true,
+      "scope": "repo"
+    },
+    {
+      "id": "lint",
+      "name": "Lint (ci.yml)",
+      "kind": "lint",
+      "command": "COREPACK_HOME=/tmp/corepack pnpm exec prettier --check . && COREPACK_HOME=/tmp/corepack pnpm -r --if-present lint",
+      "enabled": true,
+      "scope": "repo"
+    },
+    {
+      "id": "test",
+      "name": "Tests (ci.yml)",
+      "kind": "test",
+      "command": "COREPACK_HOME=/tmp/corepack pnpm -r --if-present test",
+      "enabled": true,
+      "scope": "repo"
+    },
+    {
+      "id": "typecheck",
+      "name": "Typecheck (ci.yml)",
+      "kind": "external",
+      "command": "COREPACK_HOME=/tmp/corepack pnpm typecheck",
+      "enabled": true,
+      "scope": "repo"
+    }
+  ]
+}

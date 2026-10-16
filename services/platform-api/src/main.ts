@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
-import { Agents, ChannelLinks, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
+import { AgentAdmin, Agents, ChannelLinks, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
 import {
   createBearerVerifier,
   createGrpcClient,
@@ -60,7 +60,11 @@ function buildClients(deps: FullDeps) {
     deps.registryMtls && tls
       ? createGrpcClient(ChannelLinks, { baseUrl: deps.registryMtls, tls: readTls(tls) })
       : undefined;
-  return { userDirectory, agents, guard, channels };
+  const agentAdmin =
+    deps.registryMtls && tls
+      ? createGrpcClient(AgentAdmin, { baseUrl: deps.registryMtls, tls: readTls(tls) })
+      : undefined;
+  return { userDirectory, agents, guard, channels, agentAdmin };
 }
 
 function buildFull(logger: Logger, deps: FullDeps) {

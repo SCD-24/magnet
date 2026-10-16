@@ -3,7 +3,7 @@
   "$id": "https://magnet.local/schemas/agent-definition.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "instructions", "model", "tools"],
+  "required": ["name", "instructions", "tools"],
   "properties": {
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "type": "string" },

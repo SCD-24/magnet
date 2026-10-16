@@ -1,8 +1,16 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { AuthError, applyCors, createBearerVerifier, sendJson } from '@magnet/service-kit';
-import type { Agents, ChannelLinks, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
+import type {
+  AgentAdmin,
+  Agents,
+  ChannelLinks,
+  PolicyGuard,
+  UserDirectory,
+} from '@magnet/guard-proto';
 import type pg from 'pg';
+import { AGENT_MODEL_PATH, putAgentModel, sendError, toAgentJson } from './agent-model.js';
 import { APPROVALS_PATH, DECISION_PATH, decideApproval, listApprovals } from './approvals.js';
 import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
@@ -21,6 +29,8 @@ export interface RoutesDeps {
   guard?: Client<typeof PolicyGuard> | undefined;
   /** Registry ChannelLinks client; absent in dev, channel routes then answer 503. */
   channels?: Client<typeof ChannelLinks> | undefined;
+  /** Registry AgentAdmin client; absent without REGISTRY_MTLS_URL, model route then answers 503. */
+  agentAdmin?: Client<typeof AgentAdmin> | undefined;
 }
 
 interface Caller {
@@ -34,6 +44,7 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
+const HTTP_BAD_GATEWAY = 502;
 /** Default page size for list endpoints. */
 export const DEFAULT_LIMIT = 50;
 /** Maximum page size for event lists. */
@@ -41,8 +52,11 @@ export const MAX_LIMIT = 200;
 /** Maximum page size for agent lists (registry cap). */
 export const MAX_AGENT_LIMIT = 100;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const AGENT_PATH = /^\/v1\/agents\/([^/]+)$/;
 const EVENTS_PATH = /^\/v1\/threads\/([^/]+)\/events$/;
 const BASE = 'http://localhost';
+/** Agent routes answer auth failures with {code, message}. */
+const AGENTS_AUTH_PATH = /^\/v1\/agents(\/[^/]+(\/model)?)?$/;
 
 function parseLimit(raw: string | null, max: number): number | undefined {
   if (raw === null) return DEFAULT_LIMIT;
@@ -72,19 +86,36 @@ async function listAgents(
   res: ServerResponse,
 ): Promise<void> {
   const limit = parseLimit(q.get('limit'), MAX_AGENT_LIMIT);
-  if (limit === undefined) return badRequest(res, 'invalid_limit');
+  if (limit === undefined) {
+    return sendError(res, HTTP_BAD_REQUEST, 'invalid_limit', 'limit must be a positive integer');
+  }
   const page = await deps.agents.listAgents({
     userId: c.userId,
     pageSize: limit,
     pageToken: q.get('pageToken') ?? '',
   });
-  const agents = page.agents.map((a) => ({
-    id: a.id,
-    handle: a.handle,
-    status: a.status,
-    modelClass: a.modelClass,
-  }));
+  const agents = page.agents.map(toAgentJson);
   sendJson(res, HTTP_OK, { agents, nextPageToken: page.nextPageToken });
+}
+
+async function getAgentRoute(
+  deps: RoutesDeps,
+  c: Caller,
+  agentId: string,
+  res: ServerResponse,
+): Promise<void> {
+  if (!ULID.test(agentId)) {
+    return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
+  }
+  try {
+    const agent = await deps.agents.getAgent({ userId: c.userId, agentId });
+    sendJson(res, HTTP_OK, toAgentJson(agent));
+  } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.NotFound) {
+      return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
+    }
+    sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
+  }
 }
 
 async function threadEvents(
@@ -107,9 +138,14 @@ async function threadEvents(
 
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isChannelRoute(req.method, path)) return true;
+  if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path);
   const known =
-    path === '/v1/me' || path === '/v1/agents' || path === APPROVALS_PATH || EVENTS_PATH.test(path);
+    path === '/v1/me' ||
+    path === '/v1/agents' ||
+    AGENT_PATH.test(path) ||
+    path === APPROVALS_PATH ||
+    EVENTS_PATH.test(path);
   return req.method === 'GET' && known;
 }
 
@@ -122,6 +158,8 @@ async function dispatch(
 ): Promise<void> {
   const q = new URL(req.url ?? '/', BASE).searchParams;
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
+  const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
+  if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
   const decision = DECISION_PATH.exec(path);
   if (decision !== null) return decideApproval(deps, decision[1] ?? '', req, res);
   if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
@@ -130,6 +168,8 @@ async function dispatch(
     return sendJson(res, HTTP_OK, { userId, username, defaultAgentId: defaultAgentId || null });
   }
   if (path === '/v1/agents') return listAgents(deps, c, q, res);
+  const agent = AGENT_PATH.exec(path);
+  if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);
   return threadEvents(deps, c, m?.[1] ?? '', q, res);
 }
@@ -151,7 +191,10 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
       caller = await authenticate(deps, req);
     } catch (err) {
       if (!(err instanceof AuthError)) throw err;
-      return sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
+      if (!AGENTS_AUTH_PATH.test(url.pathname)) {
+        return sendJson(res, HTTP_UNAUTHORIZED, { error: 'unauthorized' });
+      }
+      return sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
     }
     await dispatch(deps, caller, req, url.pathname, res);
   };

@@ -22,6 +22,9 @@ service AgentAdmin {
   rpc GetDefinition(GetDefinitionRequest) returns (Definition);
   rpc DeployDefinition(DeployDefinitionRequest) returns (Deployment);
   rpc RollbackDeployment(RollbackDeploymentRequest) returns (Deployment);
+  // SetAgentModel creates and deploys a new definition version with only spec.model replaced;
+  // caller is platform-api.
+  rpc SetAgentModel(SetAgentModelRequest) returns (SetAgentModelResponse);
   rpc RecordEvalResult(RecordEvalResultRequest) returns (RecordEvalResultResponse);
   rpc CreateAgentRequest(CreateAgentRequestRequest) returns (AgentRequest);
   rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
@@ -115,6 +118,28 @@ message DeployDefinitionRequest {
 message RollbackDeploymentRequest {
   string user_id = 1;
   string agent_id = 2;
+}
+
+message SetAgentModelRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // 'anthropic' | 'openai' | 'openrouter'. Both provider and model empty = unpin
+  // (remove spec.model); exactly one empty is invalid.
+  string provider = 3;
+  // Provider model id. Empty only together with an empty provider (unpin).
+  string model = 4;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 5;
+  reserved 6;
+  reserved "acknowledge_unevaluated";
+}
+
+message SetAgentModelResponse {
+  Agent agent = 1;
+  Definition definition = 2;
+  // Unset when unchanged.
+  Deployment deployment = 3;
+  bool changed = 4;
 }
 
 message RecordEvalResultRequest {

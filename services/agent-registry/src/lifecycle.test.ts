@@ -10,6 +10,7 @@ import {
   getDefinitionTx,
   recordEvalResultTx,
   rollbackDeploymentTx,
+  setAgentModelTx,
 } from './definitions.js';
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -145,6 +146,82 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
       recordEvalResultTx(c, req(id, { version: v4.version, passed: true, reportRef: '' })),
     );
     expect(await deploy(v4.version)).toMatchObject({ evalStatus: 'passed' });
+  });
+
+  describe('setAgentModel', () => {
+    type SetModelResult = { definition?: { version: number }; changed: boolean };
+    const setModel = (id: string, extra: object = {}, u = user): Promise<SetModelResult> =>
+      run(u, (c) =>
+        setAgentModelTx(c, {
+          userId: u,
+          agentId: id,
+          provider: 'openai',
+          model: 'gpt-x',
+          expectedVersion: 1,
+          ...extra,
+        }),
+      ) as Promise<SetModelResult>;
+    const missingV2 = async (id: string): Promise<void> => {
+      const gone = await run(user, (c) => getDefinitionTx(c, req(id, { version: 2 }))).catch(
+        (e: unknown) => e,
+      );
+      expect(ConnectError.from(gone).code).toBe(Code.NotFound);
+    };
+
+    it('creates and deploys a new version with only the model changed', async () => {
+      const id = await mkAgent();
+      await run(user, (c) =>
+        c.query(
+          'INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed) VALUES ($1, 2, $2, true)',
+          [id, user],
+        ),
+      );
+      const res = await setModel(id);
+      expect(res).toMatchObject({
+        changed: true,
+        definition: { version: 2, risky: true },
+        deployment: { evalStatus: 'passed', version: 2 },
+        agent: { activeDefinitionVersion: 2 },
+      });
+      const def = await run(user, (c) => getDefinitionTx(c, req(id, { version: 2 })));
+      const next = JSON.parse(new TextDecoder().decode(def.specJson as Uint8Array)) as object;
+      expect(next).toEqual({ ...spec, model: { provider: 'openai', id: 'gpt-x' } });
+    });
+
+    it('requires a passed eval and leaves no version behind', async () => {
+      const id = await mkAgent();
+      const err = await setModel(id).catch((e: unknown) => e);
+      expect(ConnectError.from(err)).toMatchObject({
+        code: Code.FailedPrecondition,
+        rawMessage: 'eval_required',
+      });
+      await missingV2(id);
+    });
+
+    it('rejects a stale expected version', async () => {
+      const id = await mkAgent();
+      const err = await setModel(id, { expectedVersion: 5 }).catch((e: unknown) => e);
+      expect(ConnectError.from(err).code).toBe(Code.Aborted);
+    });
+
+    it('is a no-op for the same model', async () => {
+      const id = await mkAgent();
+      const res = await setModel(id, { provider: 'anthropic', model: 'm1' });
+      expect(res.changed).toBe(false);
+      await missingV2(id);
+    });
+
+    it('rejects an invalid provider', async () => {
+      const id = await mkAgent();
+      const err = await setModel(id, { provider: 'nope' }).catch((e: unknown) => e);
+      expect(ConnectError.from(err).code).toBe(Code.InvalidArgument);
+    });
+
+    it('hides other users agents', async () => {
+      const id = await mkAgent();
+      const err = await setModel(id, {}, other).catch((e: unknown) => e);
+      expect(ConnectError.from(err).code).toBe(Code.NotFound);
+    });
   });
 
   it('deploying the active version is a no-op and rollback re-pins the previous one', async () => {

@@ -2522,6 +2522,11 @@
                   "desc": "Set an agent's quiet hours and batch window",
                   "method": "PUT",
                   "path": "/v1/agents/:id/notification-prefs"
+                },
+                {
+                  "desc": "Read a single agent owned by the caller (Agents.getAgent)",
+                  "method": "GET",
+                  "path": "/v1/agents/:id"
                 }
               ]
             },
