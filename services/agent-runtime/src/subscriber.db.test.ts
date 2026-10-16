@@ -91,7 +91,10 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
         'SELECT last_event_id FROM runtime.subscription_cursor WHERE name = $1',
         [cursorName],
       );
-      expect(cursor.rows[0]?.last_event_id).toBe(eventId);
+      // Other packages' DB tests append events concurrently (pnpm -r runs packages in
+      // parallel), so the cursor may legitimately advance past ours; ULIDs sort by time.
+      const lastEventId = String(cursor.rows[0]?.last_event_id ?? '');
+      expect(lastEventId >= eventId).toBe(true);
     },
     TIMEOUT_MS,
   );

@@ -12,6 +12,7 @@ const envText = read('../.env.example');
 
 interface Service {
   image?: string;
+  build?: { context: string; args?: Record<string, string> };
   environment?: Record<string, unknown> | string[];
 }
 const services = (parse(composeText) as { services: Record<string, Service> }).services;
@@ -62,6 +63,13 @@ describe('docker-compose.yml', () => {
       expect(tag, name).toBeTruthy();
       expect(tag, name).not.toBe('latest');
     }
+  });
+
+  it('builds minio from source with the image tag matching MINIO_RELEASE', () => {
+    const minio = services.minio;
+    expect(minio?.build?.context).toBe('./infra/minio');
+    const image = minio?.image ?? '';
+    expect(image.slice(image.lastIndexOf(':') + 1)).toBe(minio?.build?.args?.MINIO_RELEASE);
   });
 
   it('sources secret-like env values from variables', () => {
