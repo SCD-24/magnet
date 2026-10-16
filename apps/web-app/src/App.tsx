@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { AccountMenu } from './account/AccountMenu';
+import { SettingsModal } from './account/SettingsModal';
 import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatView } from './chat/ChatView';
@@ -45,12 +47,11 @@ function SignedOut({ auth, signInError }: Pick<AppProps, 'auth' | 'signInError'>
   );
 }
 
-type View = 'chat' | 'settings';
-
 type BodyProps = AppProps & {
   session: Session;
   onUnauthorized: () => void;
-  view: View;
+  settingsOpen: boolean;
+  onSettingsOpen: (open: boolean) => void;
   deepLink: DeepLink;
 };
 
@@ -63,9 +64,28 @@ function Status({ text }: { text: string }) {
 }
 
 function Chat(props: BodyProps) {
-  const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink } = props;
-  if (session.agents.length === 0) return <p className="notice">{NO_AGENTS}</p>;
+  const { session, auth, deepLink } = props;
+  const menu = (
+    <AccountMenu
+      username={session.username}
+      onSettings={() => props.onSettingsOpen(true)}
+      onSignOut={() => void auth.signOut()}
+    />
+  );
+  if (session.agents.length === 0) {
+    return (
+      <>
+        <p className="notice">{NO_AGENTS}</p>
+        <div className="account-fallback">{menu}</div>
+      </>
+    );
+  }
   if (deepLink.phase === 'loading') return <Status text="Opening approval…" />;
+  return <ChatReady {...props} menu={menu} />;
+}
+
+function ChatReady(props: BodyProps & { menu: ReactNode }) {
+  const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
   return (
     <>
       {deepLink.notice && <Status text={deepLink.notice} />}
@@ -78,20 +98,21 @@ function Chat(props: BodyProps) {
         onUnauthorized={onUnauthorized}
         resume={resume?.returnTo === undefined ? resume : undefined}
         focus={deepLink.target}
+        railFooter={menu}
       />
     </>
   );
 }
 
 function Ready(props: BodyProps) {
-  const { session, auth, api, onUnauthorized, resume, view } = props;
+  const { session, auth, api, onUnauthorized, resume, settingsOpen, onSettingsOpen } = props;
   return (
     <>
-      <div className="view" hidden={view !== 'chat'}>
+      <div className="view">
         <Chat {...props} />
       </div>
-      {view === 'settings' && (
-        <div className="view">
+      {settingsOpen && (
+        <SettingsModal onClose={() => onSettingsOpen(false)}>
           <ChannelsSettings
             api={api}
             agents={session.agents}
@@ -99,7 +120,7 @@ function Ready(props: BodyProps) {
             onUnauthorized={onUnauthorized}
             linkCode={resume?.linkCode}
           />
-        </div>
+        </SettingsModal>
       )}
     </>
   );
@@ -127,30 +148,6 @@ function Body(props: BodyProps) {
   return <Ready {...props} />;
 }
 
-interface ActionsProps {
-  auth: AuthClient;
-  view: View;
-  onView: (view: View) => void;
-}
-
-function HeaderActions({ auth, view, onView }: ActionsProps) {
-  const toSettings = view === 'chat';
-  return (
-    <div className="app-actions">
-      <button
-        type="button"
-        className="button"
-        onClick={() => onView(toSettings ? 'settings' : 'chat')}
-      >
-        {toSettings ? 'Settings' : 'Back to chat'}
-      </button>
-      <button type="button" className="button" onClick={() => void auth.signOut()}>
-        Sign out
-      </button>
-    </div>
-  );
-}
-
 /**
  * Agent console: orchestrates auth state and renders sign-in, empty or chat views.
  * @param props - injected auth, api, stream and id generator.
@@ -158,17 +155,21 @@ function HeaderActions({ auth, view, onView }: ActionsProps) {
  */
 export function App(props: AppProps) {
   const { expire, ...session } = useSession(props.auth, props.api);
-  const [view, setView] = useState<View>(props.resume?.returnTo ?? 'chat');
+  const [settingsOpen, setSettingsOpen] = useState(props.resume?.returnTo === 'settings');
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
     <main className="app">
       <header className="app-header">
         <h1>Magnet Agent Console</h1>
-        {session.phase === 'ready' && (
-          <HeaderActions auth={props.auth} view={view} onView={setView} />
-        )}
       </header>
-      <Body {...props} session={session} onUnauthorized={expire} view={view} deepLink={deepLink} />
+      <Body
+        {...props}
+        session={session}
+        onUnauthorized={expire}
+        settingsOpen={settingsOpen}
+        onSettingsOpen={setSettingsOpen}
+        deepLink={deepLink}
+      />
     </main>
   );
 }

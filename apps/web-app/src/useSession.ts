@@ -10,10 +10,11 @@ export interface Session {
   phase: Phase;
   agents: Agent[];
   error: string | null;
+  username: string;
 }
 
-const LOADING: Session = { phase: 'loading', agents: [], error: null };
-const SIGNED_OUT: Session = { phase: 'signedOut', agents: [], error: null };
+const LOADING: Session = { phase: 'loading', agents: [], error: null, username: '' };
+const SIGNED_OUT: Session = { phase: 'signedOut', agents: [], error: null, username: '' };
 const NOT_PROVISIONED = 'Your account is not set up yet.';
 const LOAD_FAILED = 'Could not load your agents.';
 
@@ -38,13 +39,14 @@ export async function loadSession(api: Api): Promise<Session> {
   const agents = await fetchAllAgents(api);
   const rank = (agent: Agent): number => Number(agent.id !== me.defaultAgentId);
   const sorted = [...agents].sort((a, b) => rank(a) - rank(b));
-  return { phase: 'ready', agents: sorted, error: null };
+  return { phase: 'ready', agents: sorted, error: null, username: me.username };
 }
 
 function failed(error: unknown): Session {
   if (error instanceof ApiError && error.code === 'unauthorized') return SIGNED_OUT;
   const notProvisioned = error instanceof ApiError && error.code === 'not_provisioned';
-  return { phase: 'error', agents: [], error: notProvisioned ? NOT_PROVISIONED : LOAD_FAILED };
+  const message = notProvisioned ? NOT_PROVISIONED : LOAD_FAILED;
+  return { phase: 'error', agents: [], error: message, username: '' };
 }
 
 function watchAuth(

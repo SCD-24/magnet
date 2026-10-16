@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { App } from './App';
 import { ApiError, type Agent, type ApiEvent } from './api';
 import type { StepUpState } from './auth';
@@ -294,16 +294,31 @@ describe('App', () => {
     expect(screen.queryByLabelText('Conversation with @atlas')).not.toBeInTheDocument();
   });
 
-  it('toggles between chat and settings from the header, keeping the chat', async () => {
+  it('opens settings in a modal from the account menu, keeping the chat', async () => {
     renderApp(makeApi([ATLAS]));
     await typeAndEnter('keep me');
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu for sam' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
     expect(
-      await screen.findByRole('heading', { name: 'Channels and notifications' }),
+      await within(dialog).findByRole('heading', { name: 'Channels and notifications' }),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     expect(screen.queryByRole('heading', { name: 'Channels and notifications' })).toBeNull();
     expect(screen.getByText('keep me')).toBeVisible();
+  });
+
+  it('signs out from the account menu', async () => {
+    const { auth } = renderApp(makeApi([ATLAS]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Account menu for sam' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(auth.signOut).toHaveBeenCalled();
+  });
+
+  it('shows the account button when there are no agents', async () => {
+    renderApp(makeApi([]));
+    await screen.findByText(/You have no agents yet/);
+    expect(screen.getByRole('button', { name: 'Account menu for sam' })).toBeInTheDocument();
   });
 
   it('reopens settings with the code after a link step-up', async () => {

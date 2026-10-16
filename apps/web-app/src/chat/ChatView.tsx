@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
@@ -20,6 +20,8 @@ export interface ChatViewProps {
   resume?: StepUpState;
   /** Deep-linked approval to open and focus. */
   focus?: StepUpState;
+  /** Rendered at the bottom of the agent rail. */
+  railFooter?: ReactNode;
 }
 
 interface ConversationProps extends ChatViewProps {
@@ -70,7 +72,12 @@ export function ChatView(props: ChatViewProps) {
   const agent = props.agents.find((candidate) => candidate.id === selectedId) ?? props.agents[0];
   return (
     <div className="chat">
-      <AgentRail agents={props.agents} selectedId={agent.id} onSelect={select} />
+      <AgentRail
+        agents={props.agents}
+        selectedId={agent.id}
+        onSelect={select}
+        footer={props.railFooter}
+      />
       <Conversation key={agent.id} {...props} agent={agent} resume={resume} focus={focus} />
     </div>
   );

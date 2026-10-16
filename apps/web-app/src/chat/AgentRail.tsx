@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
@@ -8,6 +9,8 @@ export interface AgentRailProps {
   agents: Agent[];
   selectedId: string;
   onSelect: (id: string) => void;
+  /** Pinned to the bottom of the rail. */
+  footer?: ReactNode;
 }
 
 function RailList({ agents, selectedId, onSelect }: AgentRailProps) {
@@ -62,6 +65,7 @@ export function AgentRail(props: AgentRailProps) {
       </div>
       <RailList {...props} />
       <RailSelect {...props} />
+      {props.footer && <div className="rail-footer">{props.footer}</div>}
     </nav>
   );
 }
