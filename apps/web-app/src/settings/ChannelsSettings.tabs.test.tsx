@@ -1,18 +1,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { Agent } from '../api';
 import { SETTINGS_ROWS, type SettingsTarget } from '../settingsLink';
 import { ChannelsSettings } from './ChannelsSettings';
 import { HIGHLIGHT_MS } from './useRowHighlight';
-
-const AGENTS: Agent[] = [{ id: 'A1', handle: 'atlas', status: 'active' }];
-const PREFS = { quietStartMin: null, quietEndMin: null, timezone: 'UTC', batchWindowSecs: 900 };
 
 function makeApi() {
   return {
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
-    getNotificationPrefs: jest.fn().mockResolvedValue(PREFS),
-    putNotificationPrefs: jest.fn(),
   };
 }
 
@@ -20,7 +14,6 @@ function setup(target?: SettingsTarget) {
   return render(
     <ChannelsSettings
       api={makeApi() as never}
-      agents={AGENTS}
       stepUp={jest.fn()}
       onUnauthorized={jest.fn()}
       target={target}
@@ -51,9 +44,9 @@ describe('ChannelsSettings tabs', () => {
   it('opens the target tab, scrolls to the row and highlights it briefly', async () => {
     const scrollIntoView = jest.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
-    setup({ tab: 'notifications', row: 'notifications-per-agent' });
-    const row = document.getElementById('notifications-per-agent') as HTMLElement;
-    expect(selected()).toHaveTextContent('Notifications');
+    setup({ tab: 'appearance', row: 'appearance-theme' });
+    const row = document.getElementById('appearance-theme') as HTMLElement;
+    expect(selected()).toHaveTextContent('Appearance');
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
     expect(scrollIntoView.mock.contexts[0]).toBe(row);
     expect(row).toHaveAttribute('data-highlighted');
@@ -68,6 +61,19 @@ describe('ChannelsSettings tabs', () => {
     setup({ tab: 'about' });
     expect(selected()).toHaveTextContent('About');
     expect(document.querySelector('[data-highlighted]')).toBeNull();
+    await act(async () => undefined);
+  });
+
+  it('offers only Account, Appearance and About, with no notification controls', async () => {
+    setup();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Account',
+      'Appearance',
+      'About',
+    ]);
+    expect(screen.queryByRole('tab', { name: 'Notifications' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Time zone')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save notification settings' })).toBeNull();
     await act(async () => undefined);
   });
 

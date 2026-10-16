@@ -6,7 +6,6 @@ import type { SettingsTabId } from '../settingsLink';
 const PANELS = {
   account: <p>acc</p>,
   appearance: <p>app</p>,
-  notifications: <p>not</p>,
   about: <p>abo</p>,
 };
 
@@ -33,9 +32,9 @@ describe('SettingsTabs', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
       'Account',
       'Appearance',
-      'Notifications',
       'About',
     ]);
+    expect(screen.queryByRole('tab', { name: 'Notifications' })).not.toBeInTheDocument();
     expect(tab('Account')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Account')).toHaveAttribute('tabindex', '0');
     expect(tab('About')).toHaveAttribute('aria-selected', 'false');
@@ -49,7 +48,7 @@ describe('SettingsTabs', () => {
 
   it('keeps all panels mounted and shows only the active one', () => {
     render(<Harness />);
-    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(4);
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(3);
     expect(document.getElementById('settings-panel-account')).not.toHaveAttribute('hidden');
     expect(document.getElementById('settings-panel-about')).toHaveAttribute('hidden');
     expect(screen.getByText('abo')).toBeInTheDocument();
@@ -79,7 +78,7 @@ describe('SettingsTabs', () => {
     render(<Harness onSelect={onSelect} />);
     fireEvent.keyDown(tab('Account'), { key: 'a' });
     expect(onSelect).not.toHaveBeenCalled();
-    fireEvent.click(tab('Notifications'));
-    expect(onSelect).toHaveBeenCalledWith('notifications');
+    fireEvent.click(tab('Appearance'));
+    expect(onSelect).toHaveBeenCalledWith('appearance');
   });
 });

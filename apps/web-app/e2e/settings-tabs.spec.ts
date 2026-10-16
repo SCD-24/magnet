@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const USERNAME = 'e2e-user';
-const TAB_NAMES = ['Account', 'Appearance', 'Notifications', 'About'];
+const TAB_NAMES = ['Account', 'Appearance', 'About'];
 /** Longer than the 2s row highlight so its removal can be observed. */
 const HIGHLIGHT_GONE_MS = 5000;
 
@@ -38,7 +38,9 @@ test('switches tabs with the keyboard', async ({ page }) => {
   await expect(dialog.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
   await expect(page.locator('#settings-panel-account')).toBeHidden();
   await page.keyboard.press('ArrowRight');
-  await selectedTab(page, 'Notifications');
+  await selectedTab(page, 'About');
+  await page.keyboard.press('ArrowRight');
+  await selectedTab(page, 'Account');
   await page.keyboard.press('End');
   await selectedTab(page, 'About');
   await page.keyboard.press('Home');
@@ -65,6 +67,18 @@ test('deep link opens the row on the right tab', async ({ page }) => {
   expect(new URL(page.url()).pathname).toBe('/');
   expect(errors).toEqual([]);
 });
+
+for (const hash of ['notifications', 'notifications-per-agent']) {
+  test(`removed #${hash} deep link falls back to Account`, async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.routeWebSocket(/\/v1\/stream/, () => undefined);
+    await page.goto(`/settings#${hash}`);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+    await selectedTab(page, 'Account');
+    await expect(tab(page, 'Notifications')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('deep link to the theme row selects Appearance', async ({ page }) => {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);

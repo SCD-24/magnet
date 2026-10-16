@@ -120,6 +120,12 @@ describe('useAgentPanel section', () => {
     expect(result.current.section).toBeNull();
   });
 
+  it('records the notifications section too', () => {
+    const { result } = renderHook(() => useAgentPanel());
+    act(() => result.current.toggle(null, 'notifications'));
+    expect(result.current.section).toBe('notifications');
+  });
+
   it('opens without a section from the shortcut', () => {
     const { result } = renderHook(() => useAgentPanel());
     press({ key: 'i', ctrlKey: true, shiftKey: true });

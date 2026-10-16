@@ -15,12 +15,6 @@ function makeApi() {
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
-    getNotificationPrefs: jest.fn().mockResolvedValue({
-      quietStartMin: null,
-      quietEndMin: null,
-      timezone: 'UTC',
-      batchWindowSecs: 300,
-    }),
   };
 }
 
@@ -60,11 +54,22 @@ describe('settings deep link', () => {
   });
 
   it('opens a tab named in the hash', async () => {
-    open('/settings#notifications');
+    open('/settings#appearance');
     await screen.findByRole('dialog', { name: 'Settings' });
-    expect(selected()).toHaveTextContent('Notifications');
+    expect(selected()).toHaveTextContent('Appearance');
     expect(document.querySelector('[data-highlighted]')).toBeNull();
   });
+
+  it.each(['#notifications', '#notifications-per-agent'])(
+    'falls back to Account for the removed %s hash',
+    async (hash) => {
+      open(`/settings${hash}`);
+      await screen.findByRole('dialog', { name: 'Settings' });
+      expect(selected()).toHaveTextContent('Account');
+      expect(screen.queryByRole('tab', { name: 'Notifications' })).toBeNull();
+      expect(document.querySelector('[data-highlighted]')).toBeNull();
+    },
+  );
 
   it('opens Account for an unknown hash', async () => {
     open('/settings#nope');

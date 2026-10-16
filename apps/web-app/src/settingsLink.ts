@@ -1,11 +1,10 @@
 /** Identifier of a tab in the account Settings modal. */
-export type SettingsTabId = 'account' | 'appearance' | 'notifications' | 'about';
+export type SettingsTabId = 'account' | 'appearance' | 'about';
 
 /** Ordered tabs of the Settings modal. */
 export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string }> = [
   { id: 'account', label: 'Account' },
   { id: 'appearance', label: 'Appearance' },
-  { id: 'notifications', label: 'Notifications' },
   { id: 'about', label: 'About' },
 ];
 
@@ -15,7 +14,6 @@ export const SETTINGS_ROWS: Record<string, SettingsTabId> = {
   'link-channel': 'account',
   'linked-channels': 'account',
   'appearance-theme': 'appearance',
-  'notifications-per-agent': 'notifications',
   'about-app': 'about',
 };
 

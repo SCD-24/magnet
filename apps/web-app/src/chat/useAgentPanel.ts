@@ -8,7 +8,7 @@ const APPLE_PLATFORM = /Mac|iPhone|iPad/;
 const TRIGGER_SELECTOR = '[data-agent-panel-trigger]';
 
 /** Panel section a control asks to open on. */
-export type AgentPanelSection = 'model';
+export type AgentPanelSection = 'model' | 'notifications';
 
 /** State and controls of the agent panel. */
 export interface AgentPanel {

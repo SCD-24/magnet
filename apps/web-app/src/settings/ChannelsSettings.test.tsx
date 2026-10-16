@@ -1,11 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ApiError, type Agent, type ChannelIdentity } from '../api';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ApiError, type ChannelIdentity } from '../api';
 import { ChannelsSettings } from './ChannelsSettings';
 
-const AGENTS: Agent[] = [
-  { id: 'A1', handle: 'atlas', status: 'active' },
-  { id: 'A2', handle: 'bolt', status: 'active' },
-];
 const SLACK: ChannelIdentity = {
   id: 'I1',
   kind: 'slack',
@@ -21,12 +17,6 @@ const EMAIL: ChannelIdentity = {
   display: 'sam@x.io',
   isDefaultNotify: false,
 };
-const PREFS = {
-  quietStartMin: 1320,
-  quietEndMin: 420,
-  timezone: 'Europe/Paris',
-  batchWindowSecs: 900,
-};
 
 function makeApi(items: ChannelIdentity[] = []) {
   return {
@@ -38,8 +28,6 @@ function makeApi(items: ChannelIdentity[] = []) {
     confirmChannelLink: jest.fn().mockResolvedValue({ identity: SLACK }),
     unlinkChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
     setDefaultChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
-    getNotificationPrefs: jest.fn().mockResolvedValue(PREFS),
-    putNotificationPrefs: jest.fn().mockImplementation(async (_id, prefs) => prefs),
   };
 }
 
@@ -49,19 +37,12 @@ function setup(api = makeApi(), linkCode?: string) {
   render(
     <ChannelsSettings
       api={api as never}
-      agents={AGENTS}
       stepUp={stepUp}
       onUnauthorized={onUnauthorized}
       linkCode={linkCode}
     />,
   );
   return { api, stepUp, onUnauthorized };
-}
-
-function setupNotifications(api = makeApi()) {
-  const utils = setup(api);
-  fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
-  return utils;
 }
 
 function enterCode(value: string): void {
@@ -142,9 +123,11 @@ describe('ChannelsSettings link flow', () => {
 });
 
 describe('ChannelsSettings model picker', () => {
-  it('no longer renders a model section', async () => {
+  it('no longer renders a model section or notification controls', async () => {
     setup();
     await screen.findByText('No linked channels yet');
+    expect(screen.queryByRole('tab', { name: 'Notifications' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Time zone')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Model per agent' })).not.toBeInTheDocument();
   });
@@ -187,86 +170,5 @@ describe('ChannelsSettings identities', () => {
     api.listChannelIdentities.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
     const { onUnauthorized } = setup(api);
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
-  });
-});
-
-describe('ChannelsSettings notification prefs', () => {
-  it('loads the prefs of the first agent into labelled fields', async () => {
-    setupNotifications();
-    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('22:00'));
-    expect(screen.getByLabelText('To')).toHaveValue('07:00');
-    expect(screen.getByLabelText('Time zone')).toHaveValue('Europe/Paris');
-    expect(screen.getByLabelText('Batch notifications every')).toHaveValue('900');
-  });
-
-  it('saves minutes and seconds', async () => {
-    const { api } = setupNotifications();
-    await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '23:30' } });
-    fireEvent.change(screen.getByLabelText('Batch notifications every'), {
-      target: { value: '3600' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save notification settings' }));
-    expect(await screen.findByText('Saved.')).toBeInTheDocument();
-    expect(api.putNotificationPrefs).toHaveBeenCalledWith('A1', {
-      ...PREFS,
-      quietStartMin: 1410,
-      batchWindowSecs: 3600,
-    });
-  });
-
-  it('sends no quiet hours when both are cleared', async () => {
-    const { api } = setupNotifications();
-    await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save notification settings' }));
-    await screen.findByText('Saved.');
-    expect(api.putNotificationPrefs).toHaveBeenCalledWith(
-      'A1',
-      expect.objectContaining({ quietStartMin: null, quietEndMin: null }),
-    );
-  });
-
-  it('shows an inline error when only one quiet-hours time is set', async () => {
-    const { api } = setupNotifications();
-    await waitFor(() => expect(screen.getByLabelText('To')).toBeEnabled());
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save notification settings' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Set both a start and an end time');
-    expect(screen.getByLabelText('From')).toHaveAttribute('aria-invalid', 'true');
-    expect(api.putNotificationPrefs).not.toHaveBeenCalled();
-  });
-
-  it('shows a server 400 inline', async () => {
-    const api = makeApi();
-    api.putNotificationPrefs.mockRejectedValueOnce(
-      new ApiError(400, 'validation', 'invalid_prefs'),
-    );
-    setupNotifications(api);
-    await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Save notification settings' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('server rejected');
-  });
-
-  it('loads the prefs of another agent when selected', async () => {
-    const { api } = setupNotifications();
-    await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
-    const prefs = screen.getByRole('region', { name: 'Notifications per agent' });
-    fireEvent.change(within(prefs).getByLabelText('Agent'), { target: { value: 'A2' } });
-    await waitFor(() => expect(api.getNotificationPrefs).toHaveBeenCalledWith('A2'));
-  });
-
-  it('falls back to the browser zone for unsaved defaults', async () => {
-    const api = makeApi();
-    api.getNotificationPrefs.mockResolvedValue({
-      quietStartMin: null,
-      quietEndMin: null,
-      timezone: 'UTC',
-      batchWindowSecs: 60,
-    });
-    setupNotifications(api);
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    await waitFor(() => expect(screen.getByLabelText('Time zone')).toHaveValue(zone));
   });
 });

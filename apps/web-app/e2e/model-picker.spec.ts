@@ -39,6 +39,13 @@ async function openPanel(page: Page): Promise<Locator> {
   return page.getByRole('combobox', { name: 'Model' });
 }
 
+/** The Model section's status line (the Notifications section has its own). */
+function modelStatus(page: Page): Locator {
+  return page
+    .getByRole('region', { name: `Model for @${AGENT_HANDLE}` })
+    .locator('.settings-status');
+}
+
 async function setOutcome(request: APIRequestContext, outcome: Outcome): Promise<void> {
   const response = await request.post(`${MOCK_URL}/__mock/outcome`, { data: { outcome } });
   expect(response.ok()).toBe(true);
@@ -82,7 +89,7 @@ function successTests(): void {
     await pickAndSave(page, select, SONNET_LABEL);
     const body = (await put).postDataJSON() as { expected_version: number };
     expect(body.expected_version).toBe(PINNED_VERSION);
-    await expect(page.locator('.settings-status')).toHaveText('Model saved.');
+    await expect(modelStatus(page)).toHaveText('Model saved.');
     await expectBadges(page, 'claude-sonnet-4');
     expect(errors).toEqual([]);
   });
@@ -100,7 +107,7 @@ function unpinTest(): void {
       model: '',
       expected_version: PINNED_VERSION,
     });
-    await expect(page.locator('.settings-status')).toHaveText('Model unpinned.');
+    await expect(modelStatus(page)).toHaveText('Model unpinned.');
     await expect(select).toHaveValue('');
     await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeDisabled();
     await expectBadges(page, DEFAULT_BADGE);

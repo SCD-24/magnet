@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Agent, Api } from '../api';
 import { readFixture } from '../test/contractFixtures';
 import { ChatView } from './ChatView';
@@ -14,19 +14,36 @@ function stubMatchMedia(matches: boolean): void {
   })) as never;
 }
 
-async function renderChat(onAgentChanged = jest.fn()): Promise<void> {
+const PREFS = {
+  quietStartMin: 1320,
+  quietEndMin: 420,
+  timezone: 'Europe/Paris',
+  batchWindowSecs: 900,
+};
+const BOLT_PREFS = {
+  quietStartMin: 60,
+  quietEndMin: 120,
+  timezone: 'Asia/Tokyo',
+  batchWindowSecs: 3600,
+};
+
+async function renderChat(onAgentChanged = jest.fn()) {
   const api = {
     listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
     setAgentModel: jest.fn().mockResolvedValue(readFixture('set-model.200.json')),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
-  } as unknown as Api;
+    getNotificationPrefs: jest
+      .fn()
+      .mockImplementation(async (id: string) => (id === 'A2' ? BOLT_PREFS : PREFS)),
+    putNotificationPrefs: jest.fn().mockImplementation(async (_id, prefs) => prefs),
+  };
   await act(async () => {
     render(
       <ChatView
         agents={[ATLAS, BOLT]}
-        api={api}
+        api={api as unknown as Api}
         stream={() => () => undefined}
         newId={() => 'ID'}
         stepUp={jest.fn()}
@@ -35,6 +52,7 @@ async function renderChat(onAgentChanged = jest.fn()): Promise<void> {
       />,
     );
   });
+  return api;
 }
 
 function header() {
@@ -155,10 +173,63 @@ describe('ChatView agent panel model section', () => {
   });
 });
 
+describe('ChatView agent panel notifications section', () => {
+  beforeEach(() => stubMatchMedia(false));
+
+  async function openPanel() {
+    const api = await renderChat();
+    await act(async () => {
+      fireEvent.click(header().badge);
+    });
+    return api;
+  }
+
+  it('shows the section below Model with labelled controls', async () => {
+    const api = await openPanel();
+    const model = screen.getByRole('region', { name: 'Model for @atlas' });
+    const notifications = screen.getByRole('region', { name: 'Notifications for @atlas' });
+    expect(
+      model.compareDocumentPosition(notifications) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('22:00'));
+    expect(api.getNotificationPrefs).toHaveBeenCalledWith('A1');
+    expect(screen.getByLabelText('To')).toHaveValue('07:00');
+    expect(screen.getByLabelText('Time zone')).toHaveValue('Europe/Paris');
+    expect(screen.getByLabelText('Batch notifications every')).toHaveValue('900');
+    expect(screen.getByRole('button', { name: 'Save notification settings' })).toBeEnabled();
+  });
+
+  it('follows the agent selected in the rail and fetches its prefs', async () => {
+    const api = await openPanel();
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('22:00'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '@bolt' }));
+    });
+    expect(screen.getByRole('region', { name: 'Notifications for @bolt' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('01:00'));
+    expect(api.getNotificationPrefs).toHaveBeenCalledWith('A2');
+    expect(screen.getByLabelText('Time zone')).toHaveValue('Asia/Tokyo');
+  });
+
+  it('saves with the agent id', async () => {
+    const api = await openPanel();
+    await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Batch notifications every'), {
+      target: { value: '1800' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save notification settings' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(api.putNotificationPrefs).toHaveBeenCalledWith('A1', {
+      ...PREFS,
+      batchWindowSecs: 1800,
+    });
+  });
+});
+
 describe('ChatView agent panel placeholder sections', () => {
   beforeEach(() => stubMatchMedia(false));
 
-  it('renders Model, Routines and Computer in that order', async () => {
+  it('renders Model, Notifications, Routines and Computer in that order', async () => {
     await renderChat();
     await act(async () => {
       fireEvent.click(header().name);
@@ -167,8 +238,9 @@ describe('ChatView agent panel placeholder sections', () => {
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent ?? '');
     expect(names[0]).toBe('Model for @atlas');
-    expect(names[1]).toMatch(/^Routines/);
-    expect(names[2]).toMatch(/^Computer/);
+    expect(names[1]).toBe('Notifications for @atlas');
+    expect(names[2]).toMatch(/^Routines/);
+    expect(names[3]).toMatch(/^Computer/);
   });
 });
 

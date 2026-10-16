@@ -170,13 +170,12 @@ function Ready(props: BodyProps) {
 }
 
 function SettingsBody(props: BodyProps) {
-  const { session, auth, api, onUnauthorized, onProvidersChanged } = props;
+  const { auth, api, onUnauthorized, onProvidersChanged } = props;
   const { resume, refreshing } = props;
   if (refreshing) return <Status text="Refreshing your agents…" />;
   return (
     <ChannelsSettings
       api={api}
-      agents={session.agents}
       stepUp={auth.stepUp}
       onUnauthorized={onUnauthorized}
       linkCode={resume?.linkCode}

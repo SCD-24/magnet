@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Agent, Api } from '../api';
 import { formatHandle } from '../chat/handle';
 import { batchChoices, batchLabel, timeZones, type PrefsErrors, type PrefsForm } from './prefs';
 import { usePrefsEditor, type PrefsEditor } from './usePrefsEditor';
 
-/** Props of PrefsSection. */
-export interface PrefsSectionProps {
+/** Props of NotificationsSection. */
+export interface NotificationsSectionProps {
   api: Api;
-  agents: Agent[];
+  agent: Agent;
   onUnauthorized: () => void;
 }
 
@@ -167,52 +167,24 @@ function PrefsEditorForm({ api, agentId, onUnauthorized }: EditorProps) {
   );
 }
 
-interface AgentSelectProps {
-  agents: Agent[];
-  value: string;
-  onChange: (id: string) => void;
-}
-
-function AgentSelect({ agents, value, onChange }: AgentSelectProps) {
-  return (
-    <label className="field">
-      Agent
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {agents.map((agent) => (
-          <option key={agent.id} value={agent.id}>
-            {formatHandle(agent.handle)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 /**
- * Per-agent notification settings: quiet hours, time zone and batching.
- * @param props - backend, agents and unauthorized handler.
+ * Notification settings of one agent: quiet hours, time zone and batching. The editor is keyed by
+ * agent, so switching agents shows the loading state and then that agent's own values.
+ * @param props - backend, the agent and unauthorized handler.
  * @returns the section.
  */
-export function PrefsSection({ api, agents, onUnauthorized }: PrefsSectionProps) {
-  const [agentId, setAgentId] = useState(agents[0]?.id ?? '');
-  const empty = agentId === '';
+export function NotificationsSection({ api, agent, onUnauthorized }: NotificationsSectionProps) {
   return (
-    <section
-      id="notifications-per-agent"
-      className="settings-section"
-      aria-labelledby="prefs-heading"
-    >
-      <h3 id="prefs-heading">Notifications per agent</h3>
-      {empty && <p className="settings-help">You have no agents yet.</p>}
-      {!empty && <AgentSelect agents={agents} value={agentId} onChange={setAgentId} />}
-      {!empty && (
-        <PrefsEditorForm
-          key={agentId}
-          api={api}
-          agentId={agentId}
-          onUnauthorized={onUnauthorized}
-        />
-      )}
+    <section className="settings-section" aria-labelledby="notifications-heading">
+      <h3 id="notifications-heading" tabIndex={-1} data-panel-section="notifications">
+        {`Notifications for ${formatHandle(agent.handle)}`}
+      </h3>
+      <PrefsEditorForm
+        key={agent.id}
+        api={api}
+        agentId={agent.id}
+        onUnauthorized={onUnauthorized}
+      />
     </section>
   );
 }

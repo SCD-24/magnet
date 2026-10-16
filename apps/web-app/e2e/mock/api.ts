@@ -7,8 +7,9 @@ import {
   type Handler,
 } from './http.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
-import { getAgent, getCatalog, handlePutModel, hasAgents } from './model.js';
+import { getAgent, getAgents, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
+import { handlePrefs } from './prefs.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 
@@ -23,7 +24,7 @@ function routes(pathname: string): unknown {
     };
   }
   if (pathname === '/v1/agents') {
-    return { agents: hasAgents() ? [agent] : [], nextPageToken: null };
+    return { agents: getAgents(), nextPageToken: null };
   }
   if (pathname === '/v1/models') return getCatalog();
   if (pathname === '/v1/approvals') return { approvals: [], nextAfter: null };
@@ -52,6 +53,7 @@ export const handleApi: Handler = (req, res, url) => {
     sendJson(res, STATUS_UNAUTHORIZED, { code: 'unauthorized' });
     return true;
   }
+  if (handlePrefs(req, res, url.pathname)) return true;
   const target = req.method === 'PUT' ? AGENT_MODEL.exec(url.pathname) : null;
   if (target) {
     if (target[1] === getAgent().id) void handlePutModel(req, res);

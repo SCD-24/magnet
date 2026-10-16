@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import { ModelSection, type ModelSectionProps } from '../settings/ModelSection';
+import { NotificationsSection } from '../settings/NotificationsSection';
 import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import { AgentPanel } from './AgentPanel';
@@ -105,7 +106,7 @@ interface ChatPanelProps extends ChatViewProps {
   panel: ReturnType<typeof useAgentPanel>;
 }
 
-/** The open agent panel with the Model section of the selected agent and the placeholder sections. */
+/** The open agent panel: Model and Notifications of the selected agent, then placeholders. */
 function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPanelProps) {
   return (
     <AgentPanel
@@ -121,6 +122,7 @@ function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPa
         onUnauthorized={onUnauthorized}
         onAgentChanged={onAgentChanged}
       />
+      <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
       <PlaceholderSections />
     </AgentPanel>
   );

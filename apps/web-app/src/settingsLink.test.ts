@@ -22,10 +22,11 @@ describe('resolveSettingsTarget', () => {
       tab: 'appearance',
       row: 'appearance-theme',
     });
-    expect(resolveSettingsTarget('notifications-per-agent')).toEqual({
-      tab: 'notifications',
-      row: 'notifications-per-agent',
-    });
+  });
+
+  it('falls back to Account for the removed notifications ids', () => {
+    expect(resolveSettingsTarget('#notifications')).toEqual({ tab: 'account' });
+    expect(resolveSettingsTarget('#notifications-per-agent')).toEqual({ tab: 'account' });
   });
 
   it('falls back to Account for unknown, empty and malformed hashes', () => {

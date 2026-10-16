@@ -12,14 +12,15 @@ import {
   type Handler,
 } from './http.js';
 import { resetFaults } from './faults.js';
+import { SECOND_AGENT_ID, resetPrefs } from './prefs.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty';
-type Agents = 'none' | 'one';
+type Agents = 'none' | 'one' | 'two';
 
 const OUTCOMES: readonly string[] = ['ok', 'conflict', 'eval'];
 const CATALOGS: readonly string[] = ['ok', 'empty'];
-const AGENT_SETS: readonly string[] = ['none', 'one'];
+const AGENT_SETS: readonly string[] = ['none', 'one', 'two'];
 const CONFLICT_VERSION = 5;
 
 const initialAgent = () => loadModelSelectionFixture('set-model.200.json');
@@ -34,9 +35,24 @@ export function getCatalog(): ReturnType<typeof loadModelSelectionFixture> {
   return loadModelSelectionFixture(`list-models.${catalog}.json`);
 }
 
+const SECOND_AGENT = {
+  id: SECOND_AGENT_ID,
+  handle: 'second-bot',
+  status: 'active',
+  version: 1,
+  model_provider: null,
+  model_id: null,
+};
+
 /** Whether GET /v1/agents lists the mock agent (switchable via POST /__mock/seed). */
 export function hasAgents(): boolean {
-  return agents === 'one';
+  return agents !== 'none';
+}
+
+/** The agents served by GET /v1/agents: none, the mock agent, or it plus a second one. */
+export function getAgents(): unknown[] {
+  if (agents === 'none') return [];
+  return agents === 'two' ? [agent, SECOND_AGENT] : [agent];
 }
 
 /** The current mock agent (mutable by PUT /model and the control routes). */
@@ -122,7 +138,7 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
 /**
  * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
  * model catalog ({ models: 'ok' | 'empty' }), unpins the agent ({ pinned: false }) and/or lists
- * no agents ({ agents: 'none' | 'one' }),
+ * no agents or a second one ({ agents: 'none' | 'one' | 'two' }),
  * POST /__mock/reset restores all state.
  * @param req - the request.
  * @param res - the response.
@@ -145,6 +161,7 @@ export const handleControl: Handler = (req, res, url) => {
   catalog = 'ok';
   resetFaults();
   agents = 'one';
+  resetPrefs();
   res.writeHead(STATUS_NO_CONTENT).end();
   return true;
 };

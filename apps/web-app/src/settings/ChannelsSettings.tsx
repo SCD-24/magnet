@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { Agent, Api } from '../api';
+import type { Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { SettingsTabId, SettingsTarget } from '../settingsLink';
 import { AboutSection } from './AboutSection';
@@ -7,7 +7,6 @@ import { AppearanceSection } from './AppearanceSection';
 import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
 import { ModelProvidersSection } from './ModelProvidersSection';
-import { NotificationsTab } from './NotificationsTab';
 import { SettingsTabs } from './SettingsTabs';
 import { useIdentities } from './useIdentities';
 import { useRowHighlight } from './useRowHighlight';
@@ -17,7 +16,6 @@ const noop = (): void => undefined;
 /** Props of ChannelsSettings. */
 export interface ChannelsSettingsProps {
   api: Api;
-  agents: Agent[];
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
   /** Link code to re-enter after a step-up redirect. */
@@ -50,18 +48,16 @@ function buildPanels(
   props: ChannelsSettingsProps,
   identities: ReturnType<typeof useIdentities>,
 ): Record<SettingsTabId, ReactNode> {
-  const { api, agents, onUnauthorized } = props;
   return {
     account: accountPanel(props, identities),
     appearance: <AppearanceSection />,
-    notifications: <NotificationsTab {...{ api, agents, onUnauthorized }} />,
     about: <AboutSection />,
   };
 }
 
 /**
- * Settings page: tabs for account (providers, channels), appearance, notifications and about.
- * @param props - backend, agents, step-up trigger, unauthorized handler and optional target.
+ * Settings page: tabs for account (providers, channels), appearance and about.
+ * @param props - backend, step-up trigger, unauthorized handler and optional target.
  * @returns the page.
  */
 export function ChannelsSettings(props: ChannelsSettingsProps) {
