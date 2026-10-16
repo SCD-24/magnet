@@ -9,6 +9,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { handleControl } from './model.js';
 import { handleOidc } from './oidc.js';
 
 const health: Handler = (req, res, url) => {
@@ -17,7 +18,7 @@ const health: Handler = (req, res, url) => {
   return true;
 };
 
-const handlers: Handler[] = [health, handleOidc, handleApi];
+const handlers: Handler[] = [health, handleOidc, handleControl, handleApi];
 
 function cors(req: IncomingMessage, res: ServerResponse): void {
   const origin = req.headers.origin;

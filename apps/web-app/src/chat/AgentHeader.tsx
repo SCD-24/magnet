@@ -1,9 +1,8 @@
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
+import { modelLabel } from './modelLabel';
 import { AGENT_PANEL_ID, type AgentPanelSection } from './useAgentPanel';
-
-const DEFAULT_MODEL = 'Default model';
 
 /** Props of AgentHeader. */
 export interface AgentHeaderProps {
@@ -34,7 +33,7 @@ function triggerProps(open: boolean) {
  * @returns the header.
  */
 export function AgentHeader({ agent, open, onToggle }: AgentHeaderProps) {
-  const model = agent.model_id ?? DEFAULT_MODEL;
+  const model = modelLabel(agent);
   const trigger = triggerProps(open);
   return (
     <header className="chat-header">

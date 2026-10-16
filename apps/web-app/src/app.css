@@ -140,6 +140,24 @@ body {
   font-weight: var(--weight-medium);
 }
 
+.rail-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rail-item-model {
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-item[aria-current='true'] .rail-item-model {
+  color: inherit;
+}
+
 .agent-avatar {
   width: 32px;
   height: 32px;

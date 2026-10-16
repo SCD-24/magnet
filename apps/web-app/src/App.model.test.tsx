@@ -1,4 +1,12 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { App } from './App';
 import { ApiError, type Agent } from './api';
 import { readFixture } from './test/contractFixtures';
@@ -92,6 +100,13 @@ async function pickAndSave(value: string): Promise<HTMLElement> {
   return select;
 }
 
+/** The rail's model badge text for the only agent. */
+function railBadge(): HTMLElement {
+  const rail = screen.getByRole('navigation', { name: 'Agents' });
+  const item = within(rail).getByRole('button', { name: '@triage-bot' });
+  return item.querySelector('.rail-item-model') as HTMLElement;
+}
+
 function page(agent: unknown) {
   return { agents: [agent], nextPageToken: null };
 }
@@ -128,6 +143,7 @@ describe('App model picker in the agent panel', () => {
     await pickAndSave(OPENAI);
     await screen.findByText('Model saved.');
     expect(screen.getByRole('button', { name: 'Model: gpt-4o' })).toBeInTheDocument();
+    expect(railBadge()).toHaveTextContent('gpt-4o');
     await pickAndSave(ANTHROPIC);
     await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(2));
     expect(api.setAgentModel.mock.calls[1][1].expected_version).toBe(4);
@@ -143,6 +159,7 @@ describe('App model picker in the agent panel', () => {
     const select = await pickAndSave(ANTHROPIC);
     await screen.findByText(/changed elsewhere/);
     expect(screen.getByRole('button', { name: `Model: ${stale.model_id}` })).toBeInTheDocument();
+    expect(railBadge()).toHaveTextContent(stale.model_id as string);
     expect(select).toHaveValue(OPENAI);
     expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
   });
@@ -156,6 +173,7 @@ describe('App model picker in the agent panel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/needs a passing evaluation/);
     expect(select).toHaveValue('');
     expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
+    expect(railBadge()).toHaveTextContent('Default model');
   });
 
   it('shows an inline alert and keeps the badge on other errors', async () => {
@@ -166,6 +184,7 @@ describe('App model picker in the agent panel', () => {
     await pickAndSave(OPENAI);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the model.');
     expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
+    expect(railBadge()).toHaveTextContent('Default model');
   });
 
   it('has no model picker in the settings modal', async () => {

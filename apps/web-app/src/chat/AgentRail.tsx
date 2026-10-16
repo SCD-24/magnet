@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
+import { modelLabel } from './modelLabel';
 
 /** Props of AgentRail. */
 export interface AgentRailProps {
@@ -21,10 +22,16 @@ function RailList({ agents, selectedId, onSelect }: AgentRailProps) {
             type="button"
             className="rail-item"
             aria-current={agent.id === selectedId ? 'true' : undefined}
+            aria-describedby={`rail-model-${agent.id}`}
             onClick={() => onSelect(agent.id)}
           >
             <AgentAvatar agent={agent} />
-            <span>{formatHandle(agent.handle)}</span>
+            <span className="rail-item-text">
+              <span>{formatHandle(agent.handle)}</span>
+              <span id={`rail-model-${agent.id}`} className="rail-item-model" aria-hidden="true">
+                {modelLabel(agent)}
+              </span>
+            </span>
           </button>
         </li>
       ))}

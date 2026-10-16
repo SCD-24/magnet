@@ -6,12 +6,14 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { getAgent, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 
 const THREAD_EVENTS = /^\/v1\/threads\/[^/]+\/events$/;
+const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 
 function routes(pathname: string): unknown {
-  const agent = loadModelSelectionFixture('set-model.200.json');
+  const agent = getAgent();
   if (pathname === '/v1/me') {
     return {
       userId: 'e2e-user-id',
@@ -40,6 +42,12 @@ export const handleApi: Handler = (req, res, url) => {
   if (!url.pathname.startsWith('/v1/')) return false;
   if (req.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) {
     sendJson(res, STATUS_UNAUTHORIZED, { code: 'unauthorized' });
+    return true;
+  }
+  const target = req.method === 'PUT' ? AGENT_MODEL.exec(url.pathname) : null;
+  if (target) {
+    if (target[1] === getAgent().id) void handlePutModel(req, res);
+    else sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
     return true;
   }
   const body = req.method === 'GET' ? routes(url.pathname) : undefined;
