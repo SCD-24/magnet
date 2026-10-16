@@ -3,6 +3,7 @@ import { App } from './App';
 import { ApiError, type Agent, type ApiEvent } from './api';
 import type { StepUpState } from './auth';
 import type { StreamHandlers } from './stream';
+import { findComposer } from './test/composer';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active' };
@@ -88,7 +89,7 @@ async function sendAndGetThread(api: ReturnType<typeof makeApi>): Promise<string
 }
 
 async function typeAndEnter(text: string): Promise<HTMLElement> {
-  const box = await screen.findByLabelText('Message');
+  const box = await findComposer();
   fireEvent.change(box, { target: { value: text } });
   fireEvent.keyDown(box, { key: 'Enter' });
   return box;
@@ -113,7 +114,7 @@ describe('App', () => {
 
   it('returns to the sign-in prompt when the stream reports auth failure', async () => {
     renderApp(makeApi([ATLAS]));
-    await screen.findByLabelText('Message');
+    await findComposer();
     act(() => handlers.onAuthError());
     expect(await screen.findByText(SIGN_IN_PROMPT)).toBeInTheDocument();
   });
@@ -193,7 +194,7 @@ describe('App', () => {
   });
   it('shows the wordmark in the header instead of the text title', async () => {
     renderApp(makeApi([ATLAS]));
-    await screen.findByLabelText('Message');
+    await findComposer();
     const heading = screen.getByRole('heading', { level: 1 });
     expect(within(heading).getByRole('img', { name: 'magnet' })).toBeInTheDocument();
     expect(screen.queryByText('Magnet Agent Console')).toBeNull();
@@ -236,7 +237,8 @@ describe('App', () => {
 
   it('lists the default agent first and marks the selection', async () => {
     renderApp(makeApi([ATLAS, BOLT], 'A2'));
-    const nav = await screen.findByRole('navigation', { name: 'Agents' });
+    await findComposer();
+    const nav = screen.getByRole('navigation', { name: 'Agents' });
     const buttons = nav.querySelectorAll('button');
     expect(buttons[0]).toHaveTextContent('@bolt');
     expect(buttons[0]).toHaveAttribute('aria-current', 'true');
@@ -266,7 +268,7 @@ describe('App', () => {
   it('does not send on Shift+Enter or for other threads', async () => {
     const api = makeApi([ATLAS]);
     renderApp(api);
-    const box = await screen.findByLabelText('Message');
+    const box = await findComposer();
     fireEvent.change(box, { target: { value: 'draft' } });
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
     expect(api.postMessage).not.toHaveBeenCalled();

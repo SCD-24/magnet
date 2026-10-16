@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { App } from './App';
+import { findComposer } from './test/composer';
 
 const ATLAS = { id: 'A1', handle: 'atlas', status: 'active' };
 const GATE_TEXT = 'Connect a model provider to start using your agents.';
@@ -61,13 +62,13 @@ describe('App model provider gate', () => {
 
   it('keeps the wrapper layout-transparent when not gated', async () => {
     renderWith(true);
-    await screen.findByLabelText('Message');
+    await findComposer();
     expect(screen.getByTestId('chat-pane').style.display).toBe('contents');
   });
 
   it.each([true, null, undefined])('does not block when ready is %s', async (ready) => {
     renderWith(ready);
-    expect(await screen.findByLabelText('Message')).toBeInTheDocument();
+    expect(await findComposer()).toBeInTheDocument();
     expect(screen.queryByText(GATE_TEXT)).toBeNull();
   });
 });

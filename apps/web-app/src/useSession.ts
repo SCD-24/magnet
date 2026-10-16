@@ -119,6 +119,8 @@ export interface SessionControl extends Session {
    * (never shows loading). A 401 signs out; other errors keep the old list. Always resolves.
    */
   refresh: () => Promise<void>;
+  /** Reloads after a failed load: shows loading, then ready or error. No-op outside the error phase. */
+  retry: () => void;
 }
 
 /** Version and model pin of an agent. */
@@ -147,6 +149,41 @@ function useRefresh(
       if (current() && error instanceof ApiError && error.code === 'unauthorized') expire();
     }
   }, [api, expire, setSession]);
+}
+
+function useAlive(): MutableRefObject<boolean> {
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  return alive;
+}
+
+function useRetry(
+  api: Api,
+  signed: MutableRefObject<boolean | null>,
+  phase: Phase,
+  setSession: Dispatch<SetStateAction<Session>>,
+): () => void {
+  const alive = useAlive();
+  const latest = useRef(0);
+  const phaseRef = useRef<Phase>(phase);
+  phaseRef.current = phase;
+  return useCallback(() => {
+    if (phaseRef.current !== 'error') return;
+    phaseRef.current = 'loading';
+    const id = ++latest.current;
+    setSession(LOADING);
+    const current = (): boolean =>
+      alive.current && id === latest.current && signed.current === true;
+    const show = (next: Session): void => {
+      if (current()) setSession((s) => (s.phase === 'loading' ? next : s));
+    };
+    void loadSession(api).catch(failed).then(show);
+  }, [api, signed, setSession]);
 }
 
 function useRefreshProviders(
@@ -190,6 +227,7 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
   }, []);
   const refresh = useRefresh(api, expire, setSession);
   const refreshProviders = useRefreshProviders(api, setSession);
+  const retry = useRetry(api, signed, session.phase, setSession);
   useEffect(() => watchAuth(auth, api, signed, setSession), [auth, api]);
-  return { ...session, expire, refreshProviders, applyAgent, refresh };
+  return { ...session, expire, refreshProviders, applyAgent, refresh, retry };
 }

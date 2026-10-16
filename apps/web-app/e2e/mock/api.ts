@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http';
 import {
   STATUS_NOT_FOUND,
   STATUS_OK,
@@ -5,10 +6,10 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { getAgent, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 
-const THREAD_EVENTS = /^\/v1\/threads\/[^/]+\/events$/;
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 
 function routes(pathname: string): unknown {
@@ -32,6 +33,12 @@ function routes(pathname: string): unknown {
   return undefined;
 }
 
+function respond(res: ServerResponse, url: URL): void {
+  const body = routes(url.pathname);
+  if (body === undefined) sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  else sendJson(res, STATUS_OK, body);
+}
+
 /**
  * Serves the platform API fixtures; every route requires the stub bearer token.
  * @param req - the request.
@@ -51,8 +58,13 @@ export const handleApi: Handler = (req, res, url) => {
     else sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
     return true;
   }
-  const body = req.method === 'GET' ? routes(url.pathname) : undefined;
-  if (body === undefined) sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
-  else sendJson(res, STATUS_OK, body);
+  if (req.method !== 'GET') {
+    sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+    return true;
+  }
+  const fault = consumeFault(url.pathname);
+  if (fault && 'status' in fault) sendJson(res, fault.status, fault.body);
+  else if (fault) setTimeout(() => respond(res, url), fault.delayMs);
+  else respond(res, url);
   return true;
 };

@@ -11,6 +11,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { resetFaults } from './faults.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty';
@@ -142,6 +143,7 @@ export const handleControl: Handler = (req, res, url) => {
   agent = initialAgent();
   outcome = 'ok';
   catalog = 'ok';
+  resetFaults();
   agents = 'one';
   res.writeHead(STATUS_NO_CONTENT).end();
   return true;

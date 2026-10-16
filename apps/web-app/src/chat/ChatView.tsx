@@ -6,7 +6,8 @@ import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import { AgentPanel } from './AgentPanel';
 import { AgentRail } from './AgentRail';
-import { Composer } from './Composer';
+import { Composer, type ComposerDraft } from './Composer';
+import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PlaceholderSections } from './PlaceholderSections';
 import { Thread } from './Thread';
@@ -45,10 +46,18 @@ interface ConversationProps extends ChatViewProps {
   agent: Agent;
 }
 
+function useDraft() {
+  const [draft, setDraft] = useState<ComposerDraft | undefined>();
+  const pick = (text: string): void =>
+    setDraft((current) => ({ text, nonce: (current?.nonce ?? 0) + 1 }));
+  return { draft, pick };
+}
+
 function Conversation(props: ConversationProps) {
   const { agent, agents, api, stream, newId, stepUp, onUnauthorized, resume, focus } = props;
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, resume, focus });
   const { state, posting, send, approvals } = chat;
+  const { draft, pick } = useDraft();
   const handle = formatHandle(agent.handle);
   return (
     <section className="conversation" aria-label={`Conversation with ${handle}`}>
@@ -57,11 +66,15 @@ function Conversation(props: ConversationProps) {
         agents={agents}
         approvals={approvals}
         focusId={focus?.approvalId}
+        status={chat.history === 'idle' ? 'ready' : chat.history}
+        onRetry={chat.retryHistory}
+        errorMessage="Could not load this conversation."
+        empty={<EmptyChat agent={agent} onPick={pick} />}
       />
       <div className="status" aria-live="polite">
         {state.working && <p>{handle} is working…</p>}
       </div>
-      <Composer busy={posting} onSend={send} focusOnMount={props.focusComposer} />
+      <Composer busy={posting} onSend={send} draft={draft} focusOnMount={props.focusComposer} />
     </section>
   );
 }

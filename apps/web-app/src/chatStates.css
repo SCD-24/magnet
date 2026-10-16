@@ -1,0 +1,216 @@
+.skeleton {
+  display: block;
+  background-color: var(--color-surface-2);
+  border-radius: var(--radius-control);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+.skeleton-avatar {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+}
+
+.skeleton-line {
+  flex: 1;
+  height: var(--space-3);
+  max-width: 60%;
+}
+
+.skeleton-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.thread-skeleton {
+  max-width: var(--thread-max);
+  margin: 0 auto;
+}
+
+/* Same height as a one-line turn: padding + author line + text line. */
+.skeleton-row {
+  height: 72px;
+  border-radius: var(--radius-turn);
+}
+
+.skeleton-row-wide {
+  width: 100%;
+}
+
+.skeleton-row-narrow {
+  width: 65%;
+}
+
+/* Same box as a real .rail-item: padding, left border and 32px avatar. */
+.rail-item-skeleton {
+  cursor: default;
+  min-height: 48px;
+}
+
+.rail-item-skeleton .skeleton-line {
+  max-width: 70%;
+}
+
+/* Same height as the real .chat-header. */
+.chat-header.agent-header-skeleton {
+  min-height: 59px;
+}
+
+.chat-header.agent-header-skeleton .skeleton-line {
+  max-width: 160px;
+}
+
+.inline-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 160px;
+  max-width: var(--thread-max);
+  margin: 0 auto;
+  padding: var(--space-4);
+  border: 1px solid var(--color-destructive);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.inline-error-text {
+  margin: 0;
+  color: var(--color-destructive);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.inline-error .button:focus-visible,
+.prompt-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.empty-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  max-width: var(--thread-max);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+}
+
+.empty-chat .agent-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-card);
+  font-size: var(--font-size-md);
+}
+
+.empty-chat-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.empty-chat > p {
+  margin: 0;
+  color: var(--color-text-2);
+}
+
+.empty-chat-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prompt-chip {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.prompt-chip:hover,
+.prompt-chip:active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+@media (max-width: 720px) {
+  /* Collapsed rail: one bar the height of the select instead of the list rows. */
+  .rail[aria-busy='true'] .rail-list {
+    display: block;
+  }
+
+  .rail[aria-busy='true'] .rail-list > li:nth-child(n + 2) {
+    display: none;
+  }
+
+  .rail[aria-busy='true'] .rail-item-skeleton {
+    min-height: 40px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border-subtle);
+    border-left-width: 1px;
+  }
+
+  .rail[aria-busy='true'] .rail-item-skeleton .skeleton-avatar {
+    display: none;
+  }
+
+  .rail[aria-busy='true'] .rail-item-skeleton .skeleton-line {
+    max-width: 50%;
+  }
+
+  .skeleton-row-narrow {
+    width: 80%;
+  }
+
+  .inline-error .button {
+    min-height: 44px;
+  }
+
+  .empty-chat-prompts {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .prompt-chip {
+    width: 100%;
+    min-height: 44px;
+  }
+}

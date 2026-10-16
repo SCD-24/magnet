@@ -27,7 +27,14 @@ export interface Chat {
   posting: boolean;
   send: (text: string) => void;
   approvals: Approvals;
+  /** Status of loading a reopened thread's history ('idle' for a fresh thread). */
+  history: HistoryStatus;
+  /** Reloads the history after an error; no-op for a fresh thread. */
+  retryHistory: () => void;
 }
+
+/** Loading state of a reopened thread's history. */
+export type HistoryStatus = 'idle' | 'loading' | 'error';
 
 interface StreamArgs {
   stream: StreamFactory;
@@ -38,6 +45,7 @@ interface StreamArgs {
   refreshApprovals: () => void;
   /** True when reopening an existing thread whose history must be loaded. */
   resumed: boolean;
+  setHistory: Dispatch<HistoryStatus>;
 }
 
 function isUnauthorized(error: unknown): boolean {
@@ -78,30 +86,79 @@ function singleFlight(run: () => Promise<void>, isActive: () => boolean): () => 
   return () => void loop();
 }
 
-function useStreamEvents(args: StreamArgs) {
-  const { stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed } = args;
+interface LoaderArgs {
+  api: Api;
+  threadId: string;
+  feed: (event: ApiEvent) => void;
+  isActive: () => boolean;
+  onUnauthorized: () => void;
+  refreshApprovals: () => void;
+  setHistory: Dispatch<HistoryStatus>;
+}
+
+/** Loads the whole history and reports its status; only the latest load may report. */
+function makeHistoryLoader(a: LoaderArgs): () => void {
+  let latest = 0;
+  return () => {
+    latest += 1;
+    const mine = latest;
+    a.refreshApprovals();
+    pageThrough(a.api, a.threadId, a.feed, a.isActive)
+      .then((): HistoryStatus | null => 'idle')
+      .catch((error: unknown): HistoryStatus | null => {
+        if (!isUnauthorized(error)) return 'error';
+        if (a.isActive()) a.onUnauthorized();
+        return null;
+      })
+      .then((status) => {
+        if (status && a.isActive() && mine === latest) a.setHistory(status);
+      });
+  };
+}
+
+function makeCatchUp(a: LoaderArgs): () => void {
+  const guard = (error: unknown): void => {
+    // A stale catch-up (thread switched or effect torn down) must not sign the user out.
+    if (a.isActive() && isUnauthorized(error)) a.onUnauthorized();
+  };
+  return singleFlight(() => {
+    a.refreshApprovals();
+    return pageThrough(a.api, a.threadId, a.feed, a.isActive).catch(guard);
+  }, a.isActive);
+}
+
+function makeFeed(args: StreamArgs): (event: ApiEvent) => void {
+  const { dispatch, threadId, refreshApprovals } = args;
+  return (event) => {
+    if (event.type.startsWith(APPROVAL_EVENT_PREFIX)) refreshApprovals();
+    dispatch({ type: 'event', event, threadId });
+  };
+}
+
+function useStreamEvents(args: StreamArgs): () => void {
+  const { stream, api, threadId, dispatch, onUnauthorized, refreshApprovals } = args;
+  const { resumed, setHistory } = args;
+  const retryRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     let active = true;
     const isActive = (): boolean => active;
-    const feed = (event: ApiEvent): void => {
-      if (event.type.startsWith(APPROVAL_EVENT_PREFIX)) refreshApprovals();
-      dispatch({ type: 'event', event, threadId });
+    const feed = makeFeed(args);
+    const loader = { api, threadId, feed, isActive, onUnauthorized, refreshApprovals, setHistory };
+    const catchUp = makeCatchUp(loader);
+    const load = makeHistoryLoader(loader);
+    retryRef.current = () => {
+      if (!resumed) return;
+      setHistory('loading');
+      load();
     };
-    const guard = (error: unknown): void => {
-      // A stale catch-up (thread switched or effect torn down) must not sign the user out.
-      if (active && isUnauthorized(error)) onUnauthorized();
-    };
-    const catchUp = singleFlight(() => {
-      refreshApprovals();
-      return pageThrough(api, threadId, feed, isActive).catch(guard);
-    }, isActive);
-    if (resumed) catchUp();
+    if (resumed) load();
     const close = stream({ onEvent: feed, onAuthError: onUnauthorized, onReconnect: catchUp });
     return () => {
       active = false;
       close();
     };
-  }, [stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed]);
+  }, [stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed, setHistory]);
+  return useCallback(() => retryRef.current(), []);
 }
 
 function useMarkVerified(resume: StepUpState | undefined, approvals: Approvals): void {
@@ -155,8 +212,18 @@ export function useChat(deps: ChatDeps): Chat {
   const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
   const refreshApprovals = approvals.refresh;
   const resumed = reopened !== undefined;
-  useStreamEvents({ stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed });
+  const [history, setHistory] = useState<HistoryStatus>(resumed ? 'loading' : 'idle');
+  const retryHistory = useStreamEvents({
+    stream,
+    api,
+    threadId,
+    dispatch,
+    onUnauthorized,
+    refreshApprovals,
+    resumed,
+    setHistory,
+  });
   useMarkVerified(resume, approvals);
   const send = useSend({ deps, threadId, dispatch, setPosting });
-  return { state, posting, send, approvals };
+  return { state, posting, send, approvals, history, retryHistory };
 }

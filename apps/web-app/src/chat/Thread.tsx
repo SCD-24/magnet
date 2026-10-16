@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
 import type { Turn } from './chatState';
 import { formatHandle } from './handle';
+import { InlineError } from '../states/InlineError';
+import { ThreadSkeleton } from './ThreadSkeleton';
 
 /** Props of Thread. */
 export interface ThreadProps {
@@ -13,7 +15,17 @@ export interface ThreadProps {
   approvals?: Approvals;
   /** Approval to scroll to and focus once its card is rendered. */
   focusId?: string;
+  /** Defaults to 'ready'. */
+  status?: 'ready' | 'loading' | 'error';
+  onRetry?: () => void;
+  retrying?: boolean;
+  /** Rendered instead of the list when ready with no turns or approvals. */
+  empty?: ReactNode;
+  /** Defaults to 'Could not load this conversation.'. */
+  errorMessage?: string;
 }
+
+const noop = (): void => undefined;
 
 function useFocusApproval(focusId: string | undefined, approvals: Approvals | undefined): void {
   const done = useRef(false);
@@ -66,30 +78,49 @@ function TurnItem({ turn, agents }: { turn: Turn; agents: Agent[] }) {
   );
 }
 
+function ThreadList({ turns, agents, approvals }: ThreadProps) {
+  return (
+    <ol className="thread-list" aria-label="Conversation">
+      {turns.map((turn) => (
+        <TurnItem key={turn.id} turn={turn} agents={agents} />
+      ))}
+      {approvals?.state.approvals.map((approval) => (
+        <ApprovalCard
+          key={approval.id}
+          approval={approval}
+          ui={approvals.state.ui[approval.id] ?? IDLE}
+          handle={handleOf(approval.agentId, agents)}
+          onDecide={(approve, always) => approvals.decide(approval, approve, always)}
+          onVerify={() => approvals.verify(approval)}
+        />
+      ))}
+    </ol>
+  );
+}
+
+function ThreadBody(props: ThreadProps) {
+  const { status = 'ready', errorMessage, onRetry, retrying, empty, turns, approvals } = props;
+  if (status === 'loading') return <ThreadSkeleton />;
+  if (status === 'error') {
+    const message = errorMessage ?? 'Could not load this conversation.';
+    return <InlineError message={message} onRetry={onRetry ?? noop} retrying={retrying} />;
+  }
+  const isEmpty = turns.length === 0 && !approvals?.state.approvals.length;
+  if (isEmpty && empty) return <>{empty}</>;
+  return <ThreadList {...props} />;
+}
+
 /**
  * Plain-block list of turns; failures appear as alert entries after the turn they follow.
- * @param props - turns and the agents used to label them.
+ * Can instead show a loading skeleton, an inline error or an empty state.
+ * @param props - turns, the agents used to label them and optional state props.
  * @returns the thread.
  */
-export function Thread({ turns, agents, approvals, focusId }: ThreadProps) {
-  useFocusApproval(focusId, approvals);
+export function Thread(props: ThreadProps) {
+  useFocusApproval(props.focusId, props.approvals);
   return (
     <div className="thread">
-      <ol className="thread-list" aria-label="Conversation">
-        {turns.map((turn) => (
-          <TurnItem key={turn.id} turn={turn} agents={agents} />
-        ))}
-        {approvals?.state.approvals.map((approval) => (
-          <ApprovalCard
-            key={approval.id}
-            approval={approval}
-            ui={approvals.state.ui[approval.id] ?? IDLE}
-            handle={handleOf(approval.agentId, agents)}
-            onDecide={(approve, always) => approvals.decide(approval, approve, always)}
-            onVerify={() => approvals.verify(approval)}
-          />
-        ))}
-      </ol>
+      <ThreadBody {...props} />
     </div>
   );
 }

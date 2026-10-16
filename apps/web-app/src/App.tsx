@@ -4,6 +4,7 @@ import { SettingsModal } from './account/SettingsModal';
 import { useSettingsShortcut } from './account/useSettingsShortcut';
 import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
+import { ChatShell } from './chat/ChatShell';
 import { ChatView } from './chat/ChatView';
 import { Wordmark } from './chat/Wordmark';
 import { useDeepLink, type DeepLink } from './deepLink';
@@ -44,6 +45,7 @@ type BodyProps = AppProps & {
   /** Reloads the agents in the background (used by the first-run welcome). */
   onRefresh: () => Promise<void>;
   deepLink: DeepLink;
+  onRetry: () => void;
   settingsTarget?: SettingsTarget;
 };
 
@@ -186,15 +188,10 @@ function SettingsBody(props: BodyProps) {
 
 function Body(props: BodyProps) {
   const { session } = props;
-  if (session.phase === 'loading') {
-    return <Status text="Loading…" />;
-  }
+  if (session.phase === 'loading') return <ChatShell mode="loading" />;
   if (session.phase === 'error') {
-    return (
-      <p className="notice notice-error" role="alert">
-        {session.error}
-      </p>
-    );
+    const message = session.error ?? 'Could not load your agents.';
+    return <ChatShell mode="error" message={message} onRetry={props.onRetry} />;
   }
   if (session.phase === 'signedOut') {
     return (
@@ -294,6 +291,20 @@ function useSettingsWithShortcut(
   return settings;
 }
 
+/**
+ * Maps the settings state onto the body's settings props.
+ * @param settings - state from {@link useSettingsWithShortcut}.
+ * @returns the settings-related Body props.
+ */
+function settingsProps(settings: ReturnType<typeof useSettingsWithShortcut>) {
+  return {
+    settingsOpen: settings.settingsOpen,
+    onSettingsOpen: settings.setSettingsOpen,
+    refreshing: settings.refreshing,
+    onOpenSettings: settings.openSettings,
+  };
+}
+
 /** Console header carrying the product wordmark. */
 function AppHeader() {
   return (
@@ -312,7 +323,7 @@ function AppHeader() {
  */
 export function App(props: AppProps) {
   const control = useSession(props.auth, props.api);
-  const { expire, refreshProviders, applyAgent, refresh, ...session } = control;
+  const { expire, refreshProviders, applyAgent, refresh, retry, ...session } = control;
   const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
@@ -324,12 +335,10 @@ export function App(props: AppProps) {
         onUnauthorized={expire}
         onProvidersChanged={refreshProviders}
         onAgentChanged={applyAgent}
-        settingsOpen={settings.settingsOpen}
-        onSettingsOpen={settings.setSettingsOpen}
-        refreshing={settings.refreshing}
-        onOpenSettings={settings.openSettings}
+        {...settingsProps(settings)}
         onRefresh={refresh}
         deepLink={deepLink}
+        onRetry={retry}
         settingsTarget={settings.target}
       />
     </main>

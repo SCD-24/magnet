@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { App } from './App';
 import { ApiError } from './api';
+import { findComposer } from './test/composer';
 
 const PROMPT = 'Sign in to talk to your agents';
 const ATLAS = { id: 'A1', handle: 'atlas', status: 'active' };
@@ -78,7 +79,7 @@ describe('App signed-out behaviour', () => {
     const api = makeApi();
     api.postMessage.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
     open(auth, api);
-    const box = await screen.findByLabelText('Message');
+    const box = await findComposer();
     fireEvent.change(box, { target: { value: 'hi' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
@@ -88,7 +89,7 @@ describe('App signed-out behaviour', () => {
   it('shows the button without signIn after a stream auth error', async () => {
     const auth = makeAuth('tok');
     const { getStream } = open(auth);
-    await screen.findByLabelText('Message');
+    await findComposer();
     act(() => getStream()?.onAuthError());
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(auth.signIn).not.toHaveBeenCalled();
@@ -106,7 +107,7 @@ describe('App signed-out behaviour', () => {
   it('does not auto sign in when the token is cleared mid-session', async () => {
     const auth = makeAuth('tok');
     open(auth);
-    await screen.findByLabelText('Message');
+    await findComposer();
     act(() => auth.listener?.(null));
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(auth.signIn).not.toHaveBeenCalled();
