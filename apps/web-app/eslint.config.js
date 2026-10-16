@@ -5,7 +5,7 @@ import rootConfig from '../../eslint.config.js';
 
 export default [
   ...rootConfig,
-  { ignores: ['jest.config.cjs', 'public/**'] },
+  { ignores: ['jest.config.cjs', 'public/**', 'playwright-report/**', 'test-results/**'] },
   {
     files: ['**/*.tsx'],
     plugins: { react, 'react-hooks': reactHooks, 'jsx-a11y': jsxA11y },
