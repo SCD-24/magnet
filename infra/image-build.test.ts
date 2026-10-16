@@ -1,0 +1,194 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const read = (rel: string): string => readFileSync(`${root}${rel}`, 'utf8');
+
+interface BakeTarget {
+  dockerfile: string;
+  target?: string;
+  tags?: string[];
+  args?: Record<string, string>;
+  contexts?: Record<string, string>;
+  'cache-from': string[];
+}
+interface Bake {
+  group: { default: { targets: string[] } };
+  target: Record<string, BakeTarget>;
+}
+
+function listImages(...flags: string[]): unknown {
+  const result = spawnSync(process.execPath, ['deploy/ci/list-images.mjs', ...flags], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  expect(result.stderr).toBe('');
+  expect(result.status).toBe(0);
+  return JSON.parse(result.stdout);
+}
+
+/** Dockerfile instruction lines (comments dropped), with `\` continuations joined. */
+function instructions(dockerfile: string): string[] {
+  const lines: string[] = [];
+  let pending = '';
+  for (const raw of dockerfile.split('\n')) {
+    if (raw.trimStart().startsWith('#')) continue;
+    pending += raw.replace(/\\\s*$/, ' ');
+    if (!/\\\s*$/.test(raw)) {
+      if (pending.trim()) lines.push(pending.trim());
+      pending = '';
+    }
+  }
+  return lines;
+}
+
+describe('rust-service.Dockerfile compiles the workspace once', () => {
+  const lines = instructions(read('deploy/docker/rust-service.Dockerfile'));
+  const runs = lines.filter((line) => line.startsWith('RUN '));
+  const cook = runs.filter((line) => line.includes('cargo chef cook'));
+  const build = runs.filter((line) => /cargo build\b/.test(line));
+
+  it('has exactly one cook and one build, both whole-workspace and without -p', () => {
+    expect(cook).toHaveLength(1);
+    expect(build).toHaveLength(1);
+    for (const line of [...cook, ...build]) {
+      expect(line).toContain('--workspace');
+      expect(line).toContain('--locked');
+      expect(line).not.toMatch(/\s-p\s|--package/);
+    }
+  });
+
+  it('keeps every stage up to rust-bins independent of ARG BIN', () => {
+    const end = lines.indexOf('FROM scratch AS rust-bins');
+    expect(end).toBeGreaterThan(0);
+    expect(lines.slice(0, end + 2).filter((line) => /\bBIN\b|\$\{BIN\}/.test(line))).toEqual([]);
+  });
+
+  it('lets bake swap the compile for an external context via RUST_BINS', () => {
+    expect(lines).toContain('ARG RUST_BINS=rust-bins');
+    expect(lines).toContain('FROM ${RUST_BINS} AS bins-in');
+    expect(lines.some((line) => /^COPY --from=bins-in \/\$\{BIN\} /.test(line))).toBe(true);
+  });
+});
+
+describe('bake definition for the Kind smoke install', () => {
+  const bake = listImages('--bake') as Bake;
+  const inGroup = bake.group.default.targets;
+  const rustImages = inGroup.filter((name) =>
+    bake.target[name]?.dockerfile.endsWith('rust-service.Dockerfile'),
+  );
+
+  it('builds the Rust workspace in one target kept out of the group', () => {
+    const compilers = Object.keys(bake.target).filter(
+      (name) => bake.target[name]?.target === 'rust-bins',
+    );
+    expect(compilers).toEqual(['rust-bins']);
+    expect(inGroup).not.toContain('rust-bins');
+    expect(rustImages.length).toBeGreaterThan(0);
+  });
+
+  it('feeds every Rust image from that target', () => {
+    for (const name of rustImages) {
+      expect(bake.target[name]?.contexts).toEqual({ 'rust-bins-ext': 'target:rust-bins' });
+      expect(bake.target[name]?.args?.RUST_BINS).toBe('rust-bins-ext');
+    }
+  });
+
+  it('tags every image :ci with its own cache scope', () => {
+    const scopes = inGroup.map((name) => bake.target[name]?.['cache-from'][0]);
+    expect(new Set(scopes).size).toBe(inGroup.length);
+    for (const name of inGroup) expect(bake.target[name]?.tags?.[0]).toMatch(/:ci$/);
+  });
+
+  it('bakes exactly the images the smoke install deploys', () => {
+    const manifest = parse(read('deploy/services.yaml')) as {
+      services: { name: string; deploy?: { kubernetes?: boolean } }[];
+    };
+    const chart = parse(read('deploy/helm/magnet/values.yaml')) as {
+      services?: Record<string, { enabled?: boolean }>;
+    };
+    const kind = parse(read('deploy/helm/magnet/ci/kind-values.yaml')) as typeof chart;
+    const deployed = manifest.services
+      .filter((s) => s.deploy?.kubernetes)
+      .filter(
+        (s) => (kind.services?.[s.name]?.enabled ?? chart.services?.[s.name]?.enabled) !== false,
+      )
+      .map((s) => s.name);
+    expect([...inGroup].sort()).toEqual([...deployed, 'migrator'].sort());
+  });
+});
+
+describe('default image list (consumed by deploy.yml)', () => {
+  it('stays a plain array of image descriptors', () => {
+    const images = listImages() as Record<string, unknown>[];
+    expect(Array.isArray(images)).toBe(true);
+    for (const image of images) {
+      expect(Object.keys(image).sort()).toEqual(['buildArgs', 'dockerfile', 'name', 'repository']);
+    }
+  });
+});
+
+describe('smoke-kind workflow timeouts', () => {
+  const workflow = parse(read('.github/workflows/infra.yml')) as {
+    jobs: Record<
+      string,
+      { 'timeout-minutes'?: number; steps: { name?: string; 'timeout-minutes'?: number }[] }
+    >;
+  };
+  const job = workflow.jobs['smoke-kind'];
+
+  it('allows a cold build 25 minutes inside a 40 minute job', () => {
+    expect(job?.['timeout-minutes']).toBe(40);
+    const build = job?.steps.find((s) => s.name === 'Build and load images');
+    expect(build?.['timeout-minutes']).toBe(25);
+  });
+});
+
+describe('infra workflow triggers and gating', () => {
+  interface Job {
+    needs?: string | string[];
+    if?: string;
+    steps?: { id?: string; with?: { filters?: string } }[];
+  }
+  const workflow = parse(read('.github/workflows/infra.yml')) as {
+    on: Record<string, { paths?: string[]; cron?: string }[] | { paths?: string[] } | null>;
+    jobs: Record<string, Job>;
+  };
+  const filters = parse(
+    workflow.jobs.changes?.steps?.find((s) => s.id === 'filter')?.with?.filters ?? '',
+  ) as Record<string, string[]>;
+
+  it('runs on PRs, pushes, nightly and manual dispatch with no workflow-level paths', () => {
+    expect(workflow.on).toHaveProperty('schedule');
+    expect(workflow.on).toHaveProperty('workflow_dispatch');
+    expect(workflow.on).toHaveProperty('push');
+    expect(workflow.on.pull_request ?? {}).not.toHaveProperty('paths');
+  });
+
+  it('gates smoke-kind on the smoke output and every other job on the infra output', () => {
+    const smoke = workflow.jobs['smoke-kind'];
+    expect(smoke?.needs).toEqual(expect.arrayContaining(['changes', 'helm']));
+    expect(smoke?.if).toContain('needs.changes.outputs.smoke');
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      if (name === 'changes' || name === 'smoke-kind') continue;
+      expect(job.needs, name).toContain('changes');
+      expect(job.if, name).toContain('needs.changes.outputs.infra');
+    }
+  });
+
+  it('triggers smoke on deploy, infra, Dockerfile and workflow changes within infra', () => {
+    const smoke = filters.smoke ?? [];
+    const required = [
+      'deploy/**',
+      'infra/**',
+      'deploy/services.yaml',
+      '.github/workflows/infra.yml',
+    ];
+    for (const glob of required) expect(smoke).toContain(glob);
+    expect(smoke.some((glob) => glob.includes('Dockerfile'))).toBe(true);
+    for (const glob of smoke) expect(filters.infra).toContain(glob);
+  });
+});

@@ -5,19 +5,21 @@ name: Infra
 # Cloud access uses GitHub OIDC only (role ARNs and state bucket come from repository variables,
 # never secrets) and is skipped for fork PRs and for repositories without the variables.
 # Variables used: AWS_PLAN_ROLE_ARN, TOFU_STATE_BUCKET_STAGING, AWS_REGION (optional).
+#
+# Gating: the workflow triggers on every PR and push to main, and the `changes` job decides which
+# jobs run (dorny/paths-filter). Unrelated PRs and pushes see the jobs as skipped, which satisfies a
+# required check (a workflow-level `paths` filter would leave it pending). The expensive Kind smoke
+# install runs only when deploy/**, infra/**, a Dockerfile, deploy/services.yaml, this workflow or
+# the scripts it uses change; it also runs nightly and on manual dispatch, on main only.
 
 on:
   pull_request:
-    paths:
-      - infra/**
-      - deploy/**
-      - docker-compose.yml
-      - scripts/gen-deploy.mjs
-      - scripts/check-rendered-secrets.mjs
-      - .github/workflows/infra.yml
   push:
     branches:
       - main
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: infra-${{ github.event.pull_request.number || github.ref }}
@@ -27,8 +29,65 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      infra: ${{ steps.out.outputs.infra }}
+      smoke: ${{ steps.out.outputs.smoke }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Filter changed paths
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            infra:
+              - 'infra/**'
+              - 'deploy/**'
+              - 'deploy/services.yaml'
+              - 'docker-compose.yml'
+              - 'scripts/gen-deploy.mjs'
+              - 'scripts/check-rendered-secrets.mjs'
+              - '.github/workflows/infra.yml'
+              - '**/Dockerfile'
+              - '**/Dockerfile.*'
+              - '**/*.Dockerfile'
+            smoke:
+              - 'infra/**'
+              - 'deploy/**'
+              - 'deploy/services.yaml'
+              - '**/Dockerfile'
+              - '**/Dockerfile.*'
+              - '**/*.Dockerfile'
+              - 'scripts/gen-deploy.mjs'
+              - 'scripts/check-rendered-secrets.mjs'
+              - '.github/workflows/infra.yml'
+
+      # Scheduled and manual runs go everywhere, but only on main.
+      - name: Resolve outputs
+        id: out
+        env:
+          EVENT: ${{ github.event_name }}
+          INFRA: ${{ steps.filter.outputs.infra }}
+          SMOKE: ${{ steps.filter.outputs.smoke }}
+        run: |
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then INFRA=true; SMOKE=true; else INFRA=false; SMOKE=false; fi
+          fi
+          echo "infra=${INFRA:-false}" >>"$GITHUB_OUTPUT"
+          echo "smoke=${SMOKE:-false}" >>"$GITHUB_OUTPUT"
+
   tofu-static:
     name: OpenTofu static checks
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -75,7 +134,8 @@ jobs:
 
   tofu-plan-staging:
     name: OpenTofu plan (staging)
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -207,6 +267,8 @@ jobs:
 
   helm:
     name: Helm chart
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
     env:
       KUBECONFORM_VERSION: v0.6.7
@@ -255,15 +317,16 @@ jobs:
 
   smoke-kind:
     name: Kind smoke install
-    needs: helm
+    needs: [changes, helm]
+    if: needs.changes.outputs.smoke == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     env:
       CLUSTER: magnet-smoke
       # Dev-mode Vault root token: the Vault chart's documented dev default, never a real credential.
       VAULT_TOKEN: root
       TF_IN_AUTOMATION: '1'
-      # Minimum free space on / (GiB) required before each image build.
+      # Minimum free space on / (GiB) required before building the images.
       MIN_FREE_GB: '6'
     steps:
       - name: Checkout
@@ -306,39 +369,43 @@ jobs:
         with:
           cluster_name: ${{ env.CLUSTER }}
 
+      # max-parallelism caps concurrent BuildKit steps so the parallel bake (incl. Rust compiles)
+      # does not OOM the 4-core runner.
       - name: Setup Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          buildkitd-config-inline: |
+            [worker.oci]
+              max-parallelism = 4
 
-      # `docker buildx build` (unlike docker/build-push-action) needs the runtime cache credentials exported.
+      # `docker buildx bake` (unlike docker/build-push-action) needs the runtime cache credentials exported.
       - name: Expose GitHub cache runtime
         uses: crazy-max/ghaction-github-runtime@v3
 
+      # All images build in one parallel `buildx bake` (definition from deploy/ci/list-images.mjs --bake:
+      # one target per deployed image, per-image gha cache scope, loaded into the local daemon). The
+      # Rust workspace is compiled once in the shared rust-bins target (cached under scope magnet-rust)
+      # and every Rust image copies its binary from it. The step timeout fails a hung build before the
+      # job limit; 25m leaves room for a fully cold run.
       - name: Build and load images
+        timeout-minutes: 25
         run: |
-          images=$(node deploy/ci/list-images.mjs)
-          while IFS= read -r img; do
-            name=$(jq -r .name <<<"$img")
-            repo=$(jq -r .repository <<<"$img")
-            dockerfile=$(jq -r .dockerfile <<<"$img")
-            mapfile -t args < <(jq -r '.buildArgs | split("\n")[] | select(. != "") | "--build-arg=" + .' <<<"$img")
-            free_kb=$(df --output=avail -k / | tail -1 | tr -dc '0-9')
-            if [ "$free_kb" -lt $((MIN_FREE_GB * 1024 * 1024)) ]; then
-              echo "::error::only $((free_kb / 1024 / 1024))GiB free on / before building ${name} (need ${MIN_FREE_GB}GiB)"
-              docker system df || true
-              df -h || true
-              exit 1
-            fi
-            echo "::group::build ${name}"
-            docker buildx build --load -f "$dockerfile" -t "${repo}:ci" "${args[@]}" \
-              --cache-from "type=gha,scope=magnet-${name}" \
-              --cache-to "type=gha,mode=max,scope=magnet-${name},ignore-error=true" .
-            kind load docker-image "${repo}:ci" --name "$CLUSTER"
-            docker image rm "${repo}:ci" >/dev/null
-            # Drop local buildkit snapshots; the layers are already exported to the gha cache.
-            docker buildx prune -af >/dev/null
-            df -h /
-            echo "::endgroup::"
-          done < <(jq -c '.[]' <<<"$images")
+          free_kb=$(df --output=avail -k / | tail -1 | tr -dc '0-9')
+          if [ "$free_kb" -lt $((MIN_FREE_GB * 1024 * 1024)) ]; then
+            echo "::error::only $((free_kb / 1024 / 1024))GiB free on / before building images (need ${MIN_FREE_GB}GiB)"
+            docker system df || true
+            df -h || true
+            exit 1
+          fi
+          node deploy/ci/list-images.mjs --bake >"$RUNNER_TEMP/bake.json"
+          mapfile -t refs < <(jq -r '.group.default.targets[] as $t | .target[$t].tags[]' "$RUNNER_TEMP/bake.json")
+          echo "::group::buildx bake (${#refs[@]} images)"
+          docker buildx bake -f "$RUNNER_TEMP/bake.json" --progress=plain
+          echo "::endgroup::"
+          kind load docker-image "${refs[@]}" --name "$CLUSTER"
+          # Drop local buildkit snapshots; the layers are already exported to the gha cache.
+          docker buildx prune -af >/dev/null
+          df -h /
 
       # Two-phase apply (infra/tofu/smoke/main.tf): Vault first, then everything once Vault is reachable.
       # Local state lives in RUNNER_TEMP; the smoke root declares no backend.

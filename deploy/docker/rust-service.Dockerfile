@@ -4,16 +4,43 @@
 # The toolchain version matches rust-toolchain.toml.
 # Base images are pinned by digest; refresh deliberately (override with RUST_IMAGE / RUNTIME_IMAGE).
 # The distroless runtime has no shell or HTTP client, so no container healthcheck is defined.
+#
+# Single compile (cargo-chef): the whole workspace is built exactly once, in the `build` stage, and
+# the `rust-bins` stage holds only the resulting binaries. Third-party dependencies are compiled in
+# `cook` from a source-independent recipe, so they are rebuilt only when Cargo.toml/Cargo.lock
+# change. `cook` and `build` use the same flags (--release --locked --workspace, no -p) so cargo's
+# feature resolution matches and `build` reuses the cooked dependencies. None of the stages up to
+# `rust-bins` reference ARG BIN, so a plain `docker build` of any Rust service shares them.
+#
+# `docker buildx bake` (deploy/ci/list-images.mjs --bake) builds `rust-bins` once as its own target and
+# hands it to every Rust image as the named context `rust-bins-ext` by setting RUST_BINS=rust-bins-ext.
+# A named context cannot override a stage of the same name, hence the RUST_BINS indirection: by
+# default it names the local `rust-bins` stage, so a standalone build compiles in-place.
 ARG RUST_IMAGE=rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
 ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+ARG RUST_BINS=rust-bins
 
-FROM ${RUST_IMAGE} AS build
-ARG BIN
+FROM ${RUST_IMAGE} AS chef
+ENV CARGO_INCREMENTAL=0
+RUN cargo install --locked --version 0.1.71 cargo-chef
 WORKDIR /src
+
+FROM chef AS planner
 COPY . .
-RUN test -n "${BIN}" \
- && cargo build --release --locked -p "${BIN}" \
- && cp "target/release/${BIN}" /usr/local/bin/service
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS cook
+COPY --from=planner /src/recipe.json recipe.json
+RUN cargo chef cook --release --locked --workspace --recipe-path recipe.json
+
+FROM cook AS build
+COPY . .
+RUN cargo build --release --locked --workspace
+
+FROM scratch AS rust-bins
+COPY --from=build /src/target/release/policy-guard /src/target/release/egress-proxy /src/target/release/oauth-broker /src/target/release/vm-daemon /
+
+FROM ${RUST_BINS} AS bins-in
 
 FROM ${RUNTIME_IMAGE}
 ARG GIT_SHA=unknown
@@ -21,6 +48,6 @@ ARG BIN
 LABEL org.opencontainers.image.source="https://github.com/SCD-24/magnet" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.title="magnet-${BIN}"
-COPY --from=build /usr/local/bin/service /usr/local/bin/service
+COPY --from=bins-in /${BIN} /usr/local/bin/service
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/service"]

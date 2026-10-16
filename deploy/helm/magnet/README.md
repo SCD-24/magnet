@@ -55,6 +55,14 @@ chars fail the render; service names are limited to 32 chars (lowercase alphanum
 ending in `-`) by the schemas. Caveat: two releases in one namespace that share a long prefix could
 collide after truncation, so install one release per namespace.
 
+**Upgrading:** a name is truncated only when the release name is longer than `62 - len(suffix)`. With
+the shipped services the longest suffix is `policy-guard-files-0` (20 chars, so releases longer than
+42 chars are cut), then `channel-gateway-env`/`event-ingestion-env` (19, so 43), down to
+`db-bootstrap-env` and `policy-guard-tls` (16, so 46). Helm caps release names at 53 chars, so
+releases of 43-53 chars can get different object names on `helm upgrade`. Delete the stale old-named
+ExternalSecrets/Secrets (and any leftover hook Jobs) after upgrading, or use a release name of at
+most 42 chars, which never truncates.
+
 ## Adding a service
 
 Edit `deploy/services.yaml`, then run `pnpm deploy:gen`.

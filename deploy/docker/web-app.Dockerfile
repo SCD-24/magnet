@@ -15,8 +15,13 @@ ARG VITE_EVENT_INGESTION_URL
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
 RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 WORKDIR /app
+# Dependency layer: `pnpm fetch` needs only the lockfile, so the store is cached until it changes.
+# A plain layer (not a cache mount) so the store is exported with the layer cache.
+ENV npm_config_store_dir=/pnpm/store
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm fetch
 COPY . .
-RUN pnpm install --frozen-lockfile --filter . --filter "@magnet/web-app..." \
+RUN pnpm install --offline --frozen-lockfile --filter . --filter "@magnet/web-app..." \
  && pnpm --filter "@magnet/web-app" build
 
 FROM ${NGINX_IMAGE}

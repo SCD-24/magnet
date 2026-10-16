@@ -9,9 +9,14 @@ ARG SERVICE
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
 RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 WORKDIR /app
+# Dependency layer: `pnpm fetch` needs only the lockfile, so the store is cached until it changes.
+# A plain layer (not a cache mount) so the store is exported with the layer cache.
+ENV npm_config_store_dir=/pnpm/store
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm fetch
 COPY . .
 RUN test -n "${SERVICE}" \
- && pnpm install --frozen-lockfile --filter . --filter "@magnet/${SERVICE}..." \
+ && pnpm install --offline --frozen-lockfile --filter . --filter "@magnet/${SERVICE}..." \
  && pnpm --filter "@magnet/${SERVICE}..." build \
  && pnpm --filter "@magnet/${SERVICE}" deploy --prod /out \
  && rm -rf /out/dist \
