@@ -1,0 +1,76 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { Agent } from '../api';
+import { AgentPanel } from './AgentPanel';
+
+const BOLT: Agent = { id: 'A2', handle: 'dev-bolt', status: 'active' };
+
+describe('AgentPanel desktop', () => {
+  it('is a labelled complementary region with a close button focused on mount', () => {
+    const onClose = jest.fn();
+    render(<AgentPanel agent={BOLT} narrow={false} onClose={onClose} />);
+    const region = screen.getByRole('complementary', { name: '@dev-bolt details' });
+    expect(region).toHaveAttribute('id', 'agent-panel');
+    const close = screen.getByRole('button', { name: 'Close agent panel' });
+    expect(close).toHaveFocus();
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows the role logo, handle and role title', () => {
+    const { container } = render(<AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()} />);
+    expect(container.querySelector('img')).toHaveAttribute('src', '/brand/logo-agent-dev.svg');
+    expect(screen.getByText('@dev-bolt')).toBeInTheDocument();
+    expect(screen.getByText('Developer')).toBeInTheDocument();
+  });
+
+  it('renders children in the body and does not refocus when the agent changes', () => {
+    const { rerender } = render(
+      <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()}>
+        <p>slot</p>
+      </AgentPanel>,
+    );
+    expect(screen.getByText('slot').parentElement).toHaveClass('agent-panel-body');
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    rerender(
+      <AgentPanel
+        agent={{ ...BOLT, id: 'A3', handle: 'atlas' }}
+        narrow={false}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(other).toHaveFocus();
+    expect(screen.getByRole('complementary', { name: '@atlas details' })).toBeInTheDocument();
+    other.remove();
+  });
+});
+
+describe('AgentPanel narrow', () => {
+  it('is a modal dialog with a back button', () => {
+    const onClose = jest.fn();
+    render(<AgentPanel agent={BOLT} narrow onClose={onClose} />);
+    const dialog = screen.getByRole('dialog', { name: '@dev-bolt details' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const back = screen.getByRole('button', { name: 'Back to conversation' });
+    expect(back).toHaveFocus();
+    fireEvent.click(back);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('wraps Tab inside the dialog', () => {
+    render(
+      <AgentPanel agent={BOLT} narrow onClose={jest.fn()}>
+        <button type="button">last</button>
+      </AgentPanel>,
+    );
+    const back = screen.getByRole('button', { name: 'Back to conversation' });
+    const last = screen.getByRole('button', { name: 'last' });
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(back).toHaveFocus();
+    fireEvent.keyDown(back, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+  });
+});

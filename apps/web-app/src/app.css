@@ -88,6 +88,10 @@ body {
   min-height: 0;
 }
 
+.chat-panel-open {
+  grid-template-columns: var(--rail-width) 1fr var(--agent-panel-width);
+}
+
 .rail {
   padding: var(--space-4);
   border-right: 1px solid var(--color-border-subtle);
@@ -337,7 +341,8 @@ img.agent-avatar {
 }
 
 @media (max-width: 720px) {
-  .chat {
+  .chat,
+  .chat-panel-open {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
   }

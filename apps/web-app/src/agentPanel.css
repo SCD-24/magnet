@@ -1,0 +1,132 @@
+:root {
+  --agent-panel-width: 360px;
+}
+
+.chat-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.chat-main > .conversation {
+  flex: 1;
+}
+
+.chat-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+}
+
+.chat-header-name,
+.chat-header-model {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.chat-header-name {
+  font-family: var(--font-display);
+  font-weight: var(--weight-semibold);
+}
+
+.chat-header-model {
+  border-color: var(--color-border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.chat-header-name:hover,
+.chat-header-model:hover {
+  border-color: var(--color-border-strong);
+}
+
+.chat-header [aria-expanded='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.agent-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+}
+
+.agent-panel-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.agent-panel-close {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.agent-panel-identity {
+  min-width: 0;
+}
+
+.agent-panel-handle,
+.agent-panel-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-panel-handle {
+  font-family: var(--font-display);
+  font-weight: var(--weight-semibold);
+}
+
+.agent-panel-title {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.agent-panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+@media (max-width: 720px) {
+  .agent-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border-left: 0;
+  }
+}

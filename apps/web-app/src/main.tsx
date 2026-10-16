@@ -5,6 +5,7 @@ import './theme.css';
 import './app.css';
 import './settings.css';
 import './account.css';
+import './agentPanel.css';
 import { App } from './App';
 import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
 import { createApi } from './api';

@@ -2,10 +2,13 @@ import { useState, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
+import { AgentHeader } from './AgentHeader';
+import { AgentPanel } from './AgentPanel';
 import { AgentRail } from './AgentRail';
 import { Composer } from './Composer';
 import { formatHandle } from './handle';
 import { Thread } from './Thread';
+import { useAgentPanel } from './useAgentPanel';
 import { useChat } from './useChat';
 
 /** Props of ChatView. */
@@ -55,12 +58,7 @@ function initialAgentId({ agents, resume, focus }: ChatViewProps): string {
   return (resumed ?? agents[0]).id;
 }
 
-/**
- * Agent rail plus the conversation of the selected agent; each selection starts a new thread.
- * @param props - agents (default first), backend, stream, id generator and unauthorized handler.
- * @returns the chat layout.
- */
-export function ChatView(props: ChatViewProps) {
+function useSelection(props: ChatViewProps) {
   const [selectedId, setSelectedId] = useState(() => initialAgentId(props));
   const [resume, setResume] = useState(props.resume);
   const [focus, setFocus] = useState(props.focus);
@@ -70,15 +68,31 @@ export function ChatView(props: ChatViewProps) {
     setSelectedId(id);
   };
   const agent = props.agents.find((candidate) => candidate.id === selectedId) ?? props.agents[0];
+  return { agent, select, resume, focus };
+}
+
+/**
+ * Agent rail, a header and the conversation of the selected agent, plus an optional agent panel.
+ * Each selection starts a new thread; the panel stays open and follows the selected agent.
+ * @param props - agents (default first), backend, stream, id generator and unauthorized handler.
+ * @returns the chat layout.
+ */
+export function ChatView(props: ChatViewProps) {
+  const { agent, select, resume, focus } = useSelection(props);
+  const panel = useAgentPanel();
   return (
-    <div className="chat">
+    <div className={panel.open ? 'chat chat-panel-open' : 'chat'}>
       <AgentRail
         agents={props.agents}
         selectedId={agent.id}
         onSelect={select}
         footer={props.railFooter}
       />
-      <Conversation key={agent.id} {...props} agent={agent} resume={resume} focus={focus} />
+      <div className="chat-main">
+        <AgentHeader agent={agent} open={panel.open} onToggle={panel.toggle} />
+        <Conversation key={agent.id} {...props} agent={agent} resume={resume} focus={focus} />
+      </div>
+      {panel.open && <AgentPanel agent={agent} narrow={panel.narrow} onClose={panel.close} />}
     </div>
   );
 }

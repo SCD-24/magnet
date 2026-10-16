@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { Agent } from '../api';
 import { AgentRail } from './AgentRail';
 import { Thread } from './Thread';
-import { agentInitials, agentLogo } from './agentLogo';
+import { agentInitials, agentLogo, agentRoleTitle } from './agentLogo';
 
 const agent = (id: string, handle: string): Agent => ({ id, handle, status: 'active' });
 
@@ -36,6 +36,19 @@ describe('agentLogo', () => {
     expect(agentInitials('atlas')).toBe('AT');
     expect(agentInitials('front-end')).toBe('FE');
     expect(agentInitials('')).toBe('?');
+  });
+});
+
+describe('agentRoleTitle', () => {
+  it.each([
+    ['api-architect', 'Architect'],
+    ['frontend-dev', 'Developer'],
+    ['qa-bot', 'QA'],
+    ['product', 'Product manager'],
+    ['ux-lead', 'Designer'],
+    ['atlas', 'Agent'],
+  ])('titles %s as %s', (handle, title) => {
+    expect(agentRoleTitle(agent('1', handle))).toBe(title);
   });
 });
 

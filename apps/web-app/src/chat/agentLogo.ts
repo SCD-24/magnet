@@ -80,6 +80,25 @@ export function agentLogo(agent: Pick<Agent, 'id' | 'handle'>): AgentLogo {
   return { variant, src: logoSrc(variant), matched: false };
 }
 
+const ROLE_TITLES: Record<AgentRole, string> = {
+  architect: 'Architect',
+  dev: 'Developer',
+  qa: 'QA',
+  pm: 'Product manager',
+  design: 'Designer',
+};
+const NEUTRAL_TITLE = 'Agent';
+
+/**
+ * Human-readable role title derived from the agent's logo variant.
+ * @param agent - id and handle.
+ * @returns the role title, or "Agent" when no role matched.
+ */
+export function agentRoleTitle(agent: Pick<Agent, 'id' | 'handle'>): string {
+  const { variant } = agentLogo(agent);
+  return variant in ROLE_TITLES ? ROLE_TITLES[variant as AgentRole] : NEUTRAL_TITLE;
+}
+
 /**
  * Short text shown when a logo image cannot be displayed.
  * One word uses its first letters; several words use their initials.

@@ -1,33 +1,11 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { trapTab } from '../a11y/focusTrap';
 
 /** Props of SettingsModal. */
 export interface SettingsModalProps {
   onClose: () => void;
   children: ReactNode;
   labelledBy?: string;
-}
-
-const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-
-function trapTab(event: globalThis.KeyboardEvent, panel: HTMLElement | null): void {
-  const items = Array.from(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
-    (item) => !item.hasAttribute('disabled'),
-  );
-  const first = items[0];
-  const last = items[items.length - 1];
-  if (!first || !last) return;
-  const active = document.activeElement;
-  if (!panel?.contains(active)) {
-    // Focus escaped (e.g. the focused control was removed): pull it back in.
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
-  } else if (event.shiftKey && active === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
 }
 
 function useModalEvents(
