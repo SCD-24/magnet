@@ -11,6 +11,7 @@ import {
   getAgent,
   good,
   installHarness,
+  listModels,
   put,
   putJson,
   registryAgent,
@@ -34,6 +35,7 @@ describe('PUT /v1/agents/:id/model success', () => {
       provider: 'anthropic',
       model: 'claude-x',
       expectedVersion: 2,
+      acknowledge: false,
     });
     expect(getAgent).toHaveBeenCalledWith({ userId: USER_A, agentId: AGENT });
   });
@@ -57,7 +59,63 @@ describe('PUT /v1/agents/:id/model success', () => {
       provider: '',
       model: '',
       expectedVersion: 2,
+      acknowledge: false,
     });
+    expect(listModels).not.toHaveBeenCalled();
+  });
+
+  it('saves a valid OpenRouter model and forwards acknowledge', async () => {
+    setAgentModel.mockResolvedValue({ changed: true });
+    const model = 'meta-llama/llama-3.1-70b-instruct';
+    const res = await putJson({
+      provider: 'openrouter',
+      model,
+      expected_version: 2,
+      acknowledge: true,
+    });
+    expect(res.status).toBe(200);
+    expect(listModels).toHaveBeenCalledWith({ userId: USER_A });
+    expect(setAgentModel).toHaveBeenCalledWith({
+      userId: USER_A,
+      agentId: AGENT,
+      provider: 'openrouter',
+      model,
+      expectedVersion: 2,
+      acknowledge: true,
+    });
+  });
+});
+
+describe('PUT /v1/agents/:id/model catalogue validation', () => {
+  it('rejects a model outside the catalogue with the contract fixture body', async () => {
+    const res = await putJson({ ...good, model: 'nope' });
+    const name = 'set-model.400-model-not-available.json';
+    expect(await result(res)).toEqual([400, loadModelSelectionFixture(name)]);
+    expect(setAgentModel).not.toHaveBeenCalled();
+  });
+
+  it('requires the same provider as well as the model id', async () => {
+    const res = await putJson({ ...good, provider: 'openai' });
+    expect(res.status).toBe(400);
+    expect(setAgentModel).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the gateway is unavailable', async () => {
+    listModels.mockImplementationOnce(() => reject(Code.Unavailable, 'down'));
+    expect(await result(await putJson(good))).toEqual([
+      503,
+      { code: 'unavailable', message: 'model gateway unavailable' },
+    ]);
+    expect(setAgentModel).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 on any other gateway error', async () => {
+    listModels.mockImplementationOnce(() => reject(Code.Internal, 'boom'));
+    expect(await result(await putJson(good))).toEqual([
+      502,
+      { code: 'bad_gateway', message: 'model gateway error' },
+    ]);
+    expect(setAgentModel).not.toHaveBeenCalled();
   });
 });
 
@@ -185,6 +243,7 @@ describe('PUT /v1/agents/:id/model registry errors', () => {
       setAgentModel.mockImplementationOnce(() => reject(Code.FailedPrecondition, msg));
       expect(await result(await putJson(good))).toEqual([422, { code, message: msg }]);
     }
+    expect(setAgentModel.mock.calls[0]?.[0]).toMatchObject({ acknowledge: false });
   });
 
   it('answers 409 with the current agent on a stale save', async () => {

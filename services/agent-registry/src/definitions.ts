@@ -55,6 +55,7 @@ const setModelSchema = z
     provider: z.string(),
     model: z.string().max(MAX_MODEL_LEN),
     expectedVersion: z.number().int().min(1),
+    acknowledge: z.boolean().default(false),
   })
   .superRefine((v, ctx) => {
     if ((v.provider === '') !== (v.model === '')) {
@@ -161,7 +162,8 @@ function withModel(spec: AgentSpec, provider: string, id: string): AgentSpec {
  * A risky change (any model change) needs a passed eval for the new version. Otherwise
  * FailedPrecondition eval_required (or eval_failed) is thrown inside the transaction and the new
  * version is rolled back. The new version is created in this call, so RecordEvalResult cannot
- * evaluate it first: until an eval-before-create path exists, every model change is refused.
+ * evaluate it first: a model change is refused with eval_required unless `acknowledge` is set,
+ * in which case it deploys as acknowledged_unevaluated. A failed eval always throws eval_failed.
  * Empty provider and model together unpin (remove spec.model); exactly one empty is invalid.
  * The same model (or unpinning an unpinned agent) is a no-op.
  * @param client - scoped client.
@@ -169,7 +171,10 @@ function withModel(spec: AgentSpec, provider: string, id: string): AgentSpec {
  * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
  */
 export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Promise<SetModelInit> {
-  const { userId, agentId, provider, model, expectedVersion } = parseInput(setModelSchema, req);
+  const { userId, agentId, provider, model, expectedVersion, acknowledge } = parseInput(
+    setModelSchema,
+    req,
+  );
   const agent = await loadAgent(client, agentId, true);
   const active = requireActive(agent.active_definition_version, expectedVersion);
   const activeRow = await findDefinition(client, agentId, active);
@@ -180,7 +185,7 @@ export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Prom
   const spec = withModel(activeRow.spec, provider, model);
   const risky = isRisky(activeRow.spec, spec);
   const newRow = await insertNextVersion(client, agentId, userId, spec, risky);
-  const status = await evalStatusFor(client, newRow, false);
+  const status = await evalStatusFor(client, newRow, acknowledge);
   const dep = { agentId, ownerId: agent.owner_id, userId, version: newRow.version };
   const deployment = await activate(client, dep, 'deploy', active, status);
   return {

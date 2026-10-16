@@ -26,15 +26,22 @@ import {
 installHarness();
 
 type RequestName = 'set-model.request.json' | 'unpin.request.json';
+/** Contract-only fixtures: the wire shape is fixed but the routes do not produce/consume it yet. */
+type ContractOnlyName =
+  'set-model.request-acknowledged.json' | 'set-model.400-model-not-available.json';
 type AgentName = 'set-model.200.json' | 'unpin.200.json' | 'set-model.200-noop.json';
 type ResponseName = {
   [K in ModelSelectionFixtureName]: (typeof MODEL_SELECTION_FIXTURES)[K]['status'] extends null
     ? never
     : K;
-}[ModelSelectionFixtureName];
+}[Exclude<ModelSelectionFixtureName, ContractOnlyName>];
 type Driver = () => Promise<Response>;
 
 const REQUEST_NAMES: RequestName[] = ['set-model.request.json', 'unpin.request.json'];
+const CONTRACT_ONLY: ContractOnlyName[] = [
+  'set-model.request-acknowledged.json',
+  'set-model.400-model-not-available.json',
+];
 const FIXTURE_URL = new URL(
   '../../../packages/api-contract/fixtures/model-selection/',
   import.meta.url,
@@ -88,6 +95,15 @@ function okCatalogue(): unknown[] {
     model: m.model,
     displayName: m.display_name,
     defaultFor: m.default_for.map((name) => TaskClass[name]),
+    contextLength: m.context_length ?? 0,
+    ...(m.pricing
+      ? {
+          pricing: {
+            inputPerMillion: m.pricing.input_per_million,
+            outputPerMillion: m.pricing.output_per_million,
+          },
+        }
+      : {}),
   }));
 }
 
@@ -158,8 +174,18 @@ describe('model-selection fixture coverage', () => {
     const responses = Object.entries(MODEL_SELECTION_FIXTURES)
       .filter(([, f]) => f.status !== null)
       .map(([name]) => name)
+      .filter((name) => !(CONTRACT_ONLY as string[]).includes(name))
       .sort();
     expect([...RESPONSE_NAMES].sort()).toEqual(responses);
+  });
+
+  it('contract-only fixtures are mapped, parse, and a request without acknowledge still parses', () => {
+    for (const name of CONTRACT_ONLY) expect(name in MODEL_SELECTION_FIXTURES).toBe(true);
+    expect(loadModelSelectionFixture('set-model.request-acknowledged.json').acknowledge).toBe(true);
+    expect(loadModelSelectionFixture('set-model.request.json').acknowledge).toBeUndefined();
+    expect(loadModelSelectionFixture('set-model.400-model-not-available.json').code).toBe(
+      'model_not_available',
+    );
   });
 });
 
@@ -175,6 +201,7 @@ describe('PUT /v1/agents/{id}/model request fixtures', () => {
       provider: parsed.provider,
       model: parsed.model,
       expectedVersion: parsed.expected_version,
+      acknowledge: false,
     });
   });
 });

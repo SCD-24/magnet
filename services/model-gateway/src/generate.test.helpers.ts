@@ -1,0 +1,142 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { MessageRole, TaskClass } from '@magnet/guard-proto';
+import type { GenerateRequest } from '@magnet/guard-proto';
+import { vi } from 'vitest';
+import { REFRESH_SKEW_MS } from './call-provider.js';
+import { createGenerate } from './generate.js';
+import type { GenerateDeps } from './deps.js';
+import type { ProviderReply, ProviderRequest } from './providers/types.js';
+import type { Credential, CredentialStore } from './vault.js';
+
+export const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+export const OTHER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
+export const KEY = 'sk-ant-secret';
+export const NOW = 1_700_000_000_000;
+
+export const okReply: ProviderReply = {
+  content: [
+    { type: 'text', text: 'Hello' },
+    { type: 'text', text: ' world' },
+  ],
+  stopReason: 'end_turn',
+  usage: { inputTokens: 7, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0 },
+};
+
+/** An api-key credential fixture. */
+export const apiKey = (k = KEY): Credential => ({
+  kind: 'api_key',
+  apiKey: k,
+  keyHint: '',
+  connectedAt: 1,
+});
+/** A subscription credential fixture. */
+export const sub = (
+  over: Partial<Extract<Credential, { kind: 'subscription' }>> = {},
+): Credential => ({
+  kind: 'subscription',
+  accessToken: 'at-old',
+  refreshToken: 'rt',
+  expiresAt: NOW + 10 * REFRESH_SKEW_MS,
+  accountId: 'acc',
+  label: 'me',
+  connectedAt: 1,
+  status: 'active',
+  ...over,
+});
+/** Api-key credentials for every provider of one user. */
+export const allKeys = (user = ID): Record<string, Credential> => ({
+  [`${user}/anthropic`]: apiKey(),
+  [`${user}/openai`]: apiKey('sk-openai'),
+  [`${user}/openrouter`]: apiKey('sk-or'),
+});
+
+/**
+ * Build a GenerateRequest fixture.
+ * @param over - fields to override.
+ * @returns the request.
+ */
+export function req(over: Partial<GenerateRequest> = {}): GenerateRequest {
+  return {
+    userId: ID,
+    agentId: ID,
+    taskId: '',
+    taskClass: TaskClass.COORDINATOR,
+    system: 'sys',
+    maxTokens: 0,
+    messages: [{ role: MessageRole.USER, text: 'secret prompt' }],
+    ...over,
+  } as GenerateRequest;
+}
+/**
+ * Build an in-memory credential store fake.
+ * @param creds - credentials keyed by `user/provider`.
+ * @returns the fake store.
+ */
+export function fakeStore(creds: Record<string, Credential>) {
+  const map = new Map(Object.entries(creds));
+  const store = {
+    get: vi.fn(async (u: string, p: string) => map.get(`${u}/${p}`)),
+    put: vi.fn(async (u: string, p: string, c: Credential) => void map.set(`${u}/${p}`, c)),
+    delete: vi.fn(),
+    invalidate: vi.fn(),
+  };
+  return store;
+}
+/**
+ * Build a Generate handler wired to fakes.
+ * @param generate - the adapters' generate implementation.
+ * @param creds - stored credentials.
+ * @param catalog - optional model catalogue.
+ * @returns the handler and its fakes.
+ */
+export function setup(
+  generate: ReturnType<typeof vi.fn>,
+  creds = allKeys(),
+  catalog?: GenerateDeps['catalog'],
+) {
+  const lines: string[] = [];
+  const log = (o: object, m: string): void => void lines.push(JSON.stringify({ o, m }));
+  const adapter = () => ({ generate: vi.fn(generate), verify: vi.fn() });
+  const adapters = {
+    anthropic: adapter(),
+    openai: adapter(),
+    openrouter: adapter(),
+    chatgpt: adapter(),
+  };
+  const store = fakeStore(creds);
+  const oauth = {
+    start: vi.fn(),
+    complete: vi.fn(),
+    refresh: vi.fn(async () => sub({ accessToken: 'at-new' })),
+  };
+  const sleep = vi.fn(async () => undefined);
+  const handler = createGenerate({
+    store: store as unknown as CredentialStore,
+    adapters,
+    oauth,
+    subscriptionProviders: [],
+    defaults: {
+      frontier: [
+        { provider: 'anthropic', model: 'big' },
+        { provider: 'openai', model: 'gpt-5' },
+      ],
+      cheap: [{ provider: 'openai', model: 'small' }],
+    },
+    allowlist: new Set(['openai:gpt-5', 'openrouter:meta/llama:free']),
+    ...(catalog === undefined ? {} : { catalog }),
+    sleep,
+    now: () => NOW,
+    logger: { info: log, warn: log },
+  });
+  return { handler, adapters, store, oauth, sleep, lines };
+}
+/** An error carrying an HTTP status. */
+export const httpErr = (status: number): Error => Object.assign(new Error('x'), { status });
+/** The provider request of the first adapter call. */
+export const lastRequest = (g: ReturnType<typeof vi.fn>): ProviderRequest =>
+  (g.mock.calls[0] as unknown[])[1] as ProviderRequest;
+/** Await a promise expected to reject, as a ConnectError. */
+export const errOf = async (p: Promise<unknown>): Promise<ConnectError> =>
+  ConnectError.from(await p.catch((e: unknown) => e));
+/** Await a promise expected to reject, returning the Connect code. */
+export const codeOf = async (p: Promise<unknown>): Promise<Code> => (await errOf(p)).code;

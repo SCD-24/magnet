@@ -2,6 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ModelGateway } from '@magnet/guard-proto';
+import { ListModelsResponse } from '@magnet/api-contract';
 import { loadModelSelectionFixture } from '@magnet/api-contract/fixtures';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -75,6 +76,50 @@ describe('GET /v1/models', () => {
         { provider: 'openai', model: 'gpt-5', display_name: 'gpt-5', default_for: [] },
       ],
     });
+  });
+
+  it('maps context_length, pricing and degraded when present', async () => {
+    listModels.mockResolvedValueOnce({
+      degraded: true,
+      models: [
+        {
+          provider: 'openrouter',
+          model: 'meta-llama/llama-3.1-70b-instruct',
+          displayName: 'Llama',
+          defaultFor: [],
+          contextLength: 131072,
+          pricing: { inputPerMillion: 0.5, outputPerMillion: 0.75 },
+        },
+      ],
+    });
+    const json: unknown = await (await fetch(`${withClient}/v1/models`, { headers: auth })).json();
+    const body = ListModelsResponse.parse(json);
+    expect(body).toEqual({
+      degraded: true,
+      models: [
+        {
+          provider: 'openrouter',
+          model: 'meta-llama/llama-3.1-70b-instruct',
+          display_name: 'Llama',
+          default_for: [],
+          context_length: 131072,
+          pricing: { input_per_million: 0.5, output_per_million: 0.75 },
+        },
+      ],
+    });
+  });
+
+  it('omits context_length, pricing and degraded when unknown', async () => {
+    listModels.mockResolvedValueOnce({
+      degraded: false,
+      models: [{ provider: 'p', model: 'm', displayName: 'M', defaultFor: [], contextLength: 0 }],
+    });
+    const json: unknown = await (await fetch(`${withClient}/v1/models`, { headers: auth })).json();
+    const body = ListModelsResponse.parse(json);
+    expect(json).toEqual(body);
+    expect(json).not.toHaveProperty('degraded');
+    expect(body.models[0]).not.toHaveProperty('context_length');
+    expect(body.models[0]).not.toHaveProperty('pricing');
   });
 
   it('matches the contract list-models.503.json fixture', async () => {

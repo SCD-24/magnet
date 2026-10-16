@@ -36,6 +36,15 @@ export const DEFAULT_OPENAI_OAUTH_TOKEN_URL = 'https://auth.openai.com/oauth/tok
 /** Default OpenAI OAuth redirect URI. */
 export const DEFAULT_OPENAI_OAUTH_REDIRECT_URI = 'http://localhost:1455/auth/callback';
 
+/** Default Anthropic API base URL (model catalogue). */
+export const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
+
+/** Default OpenAI API base URL (model catalogue). */
+export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com';
+
+/** Default model catalogue cache lifetime in ms (1 hour). */
+export const DEFAULT_MODEL_CATALOG_TTL_MS = 3_600_000;
+
 /** Default ChatGPT backend base URL. */
 export const DEFAULT_CHATGPT_BASE_URL = 'https://chatgpt.com/backend-api';
 
@@ -122,6 +131,12 @@ export const configSchema = z
     OPENAI_OAUTH_REDIRECT_URI: withDefault(DEFAULT_OPENAI_OAUTH_REDIRECT_URI),
     CHATGPT_BASE_URL: withDefault(DEFAULT_CHATGPT_BASE_URL),
     OPENROUTER_BASE_URL: withDefault(DEFAULT_OPENROUTER_BASE_URL),
+    ANTHROPIC_BASE_URL: withDefault(DEFAULT_ANTHROPIC_BASE_URL),
+    OPENAI_BASE_URL: withDefault(DEFAULT_OPENAI_BASE_URL),
+    MODEL_CATALOG_TTL_MS: z.preprocess(
+      emptyAsUnset,
+      z.coerce.number().int().min(0).default(DEFAULT_MODEL_CATALOG_TTL_MS),
+    ),
     MODEL_FRONTIER: modelList(DEFAULT_MODEL_FRONTIER),
     MODEL_CHEAP: modelList(DEFAULT_MODEL_CHEAP),
     MODEL_ALLOWLIST: allowlist,

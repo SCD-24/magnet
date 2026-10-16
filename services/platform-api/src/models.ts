@@ -35,6 +35,31 @@ function taskClassNames(values: readonly TaskClass[]): TaskClassName[] {
   return [...known].sort((a, b) => a - b).map((value) => TaskClass[value] as TaskClassName);
 }
 
+type WireModel = ListModelsResponse['models'][number];
+type GatewayModel = Awaited<
+  ReturnType<Client<typeof ModelGateway>['listModels']>
+>['models'][number];
+
+/**
+ * Map one gateway model option to its wire shape; optional fields are omitted when unset.
+ * @param m - gateway model option.
+ * @returns the contract model option.
+ */
+function toWireModel(m: GatewayModel): WireModel {
+  const pricing = m.pricing && {
+    input_per_million: m.pricing.inputPerMillion,
+    output_per_million: m.pricing.outputPerMillion,
+  };
+  return {
+    provider: m.provider,
+    model: m.model,
+    display_name: m.displayName,
+    default_for: taskClassNames(m.defaultFor),
+    ...(m.contextLength > 0 ? { context_length: m.contextLength } : {}),
+    ...(pricing ? { pricing } : {}),
+  };
+}
+
 function fail(res: ServerResponse, err: unknown): void {
   if (err instanceof ConnectError && err.code === Code.Unavailable) {
     return sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway unavailable');
@@ -58,13 +83,9 @@ export async function listModels(
   }
   try {
     const r = await deps.models.listModels({ userId });
-    const models: ListModelsResponse['models'] = r.models.map((m) => ({
-      provider: m.provider,
-      model: m.model,
-      display_name: m.displayName,
-      default_for: taskClassNames(m.defaultFor),
-    }));
-    sendJson(res, HTTP_OK, { models });
+    const models = r.models.map(toWireModel);
+    const body: ListModelsResponse = { models, ...(r.degraded === true ? { degraded: true } : {}) };
+    sendJson(res, HTTP_OK, body);
   } catch (err) {
     fail(res, err);
   }

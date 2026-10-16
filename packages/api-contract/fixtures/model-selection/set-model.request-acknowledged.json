@@ -1,0 +1,1 @@
+{ "provider": "openai", "model": "gpt-4o", "expected_version": 3, "acknowledge": true }

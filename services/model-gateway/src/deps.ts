@@ -1,4 +1,5 @@
 import type { ModelRef, Provider } from './config.js';
+import type { ProviderCatalog } from './provider-catalog.js';
 import type { ProviderAdapter } from './providers/types.js';
 import type { SubscriptionOAuth } from './subscription-oauth.js';
 import type { Credential, CredentialStore } from './vault.js';
@@ -27,6 +28,8 @@ export interface GenerateDeps {
   defaults: { frontier: ModelRef[]; cheap: ModelRef[] };
   /** Allowed explicit `provider:model` keys (class defaults are always allowed). */
   allowlist: Set<string>;
+  /** Per-provider model catalogue; when absent only defaults and the allowlist apply. */
+  catalog?: ProviderCatalog;
   sleep: (ms: number) => Promise<void>;
   /** Clock in epoch ms (default Date.now). */
   now?: () => number;

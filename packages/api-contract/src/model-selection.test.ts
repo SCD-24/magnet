@@ -4,6 +4,7 @@ import {
   Agent,
   AgentReadFailedBody,
   EvalGateError,
+  ListModelsResponse,
   ModelOption,
   SetAgentModelRequest,
   SetModelEvalGateBody,
@@ -22,7 +23,7 @@ const README = readFileSync(
   new URL('../fixtures/model-selection/README.md', import.meta.url),
   'utf8',
 );
-const EXPECTED_COUNT = 16;
+const EXPECTED_COUNT = 18;
 const MODEL_MAX = 256;
 
 describe('fixture inventory', () => {
@@ -33,7 +34,7 @@ describe('fixture inventory', () => {
     expect(unmapped, `unmapped fixtures: ${unmapped.join(', ')}`).toEqual([]);
   });
 
-  it('has every mapped fixture on disk, exactly 16', () => {
+  it('has every mapped fixture on disk, exactly 18', () => {
     const onDisk = listModelSelectionFixtureFiles();
     expect(names.filter((n) => !onDisk.includes(n))).toEqual([]);
     expect(names).toHaveLength(EXPECTED_COUNT);
@@ -69,6 +70,46 @@ describe('fixture content', () => {
       models.some((m) => m.default_for.includes('COORDINATOR') && m.default_for.includes('TRIAGE')),
     ).toBe(true);
     expect(models.some((m) => m.default_for.length === 0)).toBe(true);
+  });
+
+  it('list-models.ok carries context_length and pricing on one entry', () => {
+    const { models } = loadModelSelectionFixture('list-models.ok.json');
+    expect(models[0]?.context_length).toBe(200000);
+    expect(models[0]?.pricing).toEqual({ input_per_million: 3, output_per_million: 15 });
+    expect(models[1]?.context_length).toBeUndefined();
+  });
+
+  it('acknowledged request carries acknowledge; plain request still parses without it', () => {
+    expect(loadModelSelectionFixture('set-model.request-acknowledged.json').acknowledge).toBe(true);
+    const plain = loadModelSelectionFixture('set-model.request.json');
+    expect(plain.acknowledge).toBeUndefined();
+    expect(SetAgentModelRequest.safeParse(plain).success).toBe(true);
+  });
+
+  it('model-not-available 400 body has the stable code', () => {
+    expect(loadModelSelectionFixture('set-model.400-model-not-available.json').code).toBe(
+      'model_not_available',
+    );
+  });
+
+  it('rejects invalid optional model fields', () => {
+    const ok = loadModelSelectionFixture('list-models.ok.json').models[0];
+    expect(ModelOption.safeParse({ ...ok, context_length: 0 }).success).toBe(false);
+    expect(ModelOption.safeParse({ ...ok, context_length: 1.5 }).success).toBe(false);
+    expect(
+      ModelOption.safeParse({ ...ok, pricing: { input_per_million: -1, output_per_million: 0 } })
+        .success,
+    ).toBe(false);
+    expect(ListModelsResponse.safeParse({ models: [], degraded: true }).success).toBe(true);
+    expect(ListModelsResponse.safeParse({ models: [], degraded: 'yes' }).success).toBe(false);
+    expect(
+      SetAgentModelRequest.safeParse({
+        provider: 'a',
+        model: 'b',
+        expected_version: 1,
+        acknowledge: 'true',
+      }).success,
+    ).toBe(false);
   });
 
   it('200-noop matches 200', () => {

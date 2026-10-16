@@ -1,12 +1,13 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ListModelsRequest } from '@magnet/guard-proto';
-import { modelKey, parseModelRef } from './config.js';
+import { PROVIDERS, modelKey, parseModelRef } from './config.js';
 import type { ModelRef } from './config.js';
 import { firstConnected, isUsable, loadConnections } from './connected.js';
 import type { Connected } from './connected.js';
 import { isUlid } from './deps.js';
 import type { GenerateDeps } from './deps.js';
+import type { CatalogModel } from './provider-catalog.js';
 
 /** One selectable model, shaped like platform.v1.ModelOption. */
 export interface ModelOptionOut {
@@ -14,6 +15,8 @@ export interface ModelOptionOut {
   model: string;
   displayName: string;
   defaultFor: TaskClass[];
+  contextLength?: number;
+  pricing?: { inputPerMillion: number; outputPerMillion: number };
 }
 
 /**
@@ -33,7 +36,12 @@ export function candidateModels(deps: Pick<GenerateDeps, 'defaults' | 'allowlist
   return [...byKey.values()];
 }
 
-function tagDefaults(deps: GenerateDeps, connected: Connected, refs: ModelRef[]) {
+function tagDefaults(
+  deps: GenerateDeps,
+  connected: Connected,
+  refs: ModelRef[],
+  info: Map<string, CatalogModel>,
+) {
   const frontier = firstConnected(deps.defaults.frontier, connected);
   const cheap = firstConnected(deps.defaults.cheap, connected);
   return refs.map((ref): ModelOptionOut => {
@@ -43,8 +51,40 @@ function tagDefaults(deps: GenerateDeps, connected: Connected, refs: ModelRef[])
       defaultFor.push(TaskClass.COORDINATOR);
     }
     if (cheap !== undefined && modelKey(cheap) === key) defaultFor.push(TaskClass.TRIAGE);
-    return { provider: ref.provider, model: ref.model, displayName: ref.model, defaultFor };
+    return describeModel(ref, defaultFor, info.get(key));
   });
+}
+
+function describeModel(
+  ref: ModelRef,
+  defaultFor: TaskClass[],
+  known: CatalogModel | undefined,
+): ModelOptionOut {
+  const out: ModelOptionOut = {
+    provider: ref.provider,
+    model: ref.model,
+    displayName: known?.displayName ?? ref.model,
+    defaultFor,
+  };
+  if (known?.contextLength !== undefined) out.contextLength = known.contextLength;
+  if (known?.pricing !== undefined) out.pricing = known.pricing;
+  return out;
+}
+
+/** Fetch each usable provider's catalogue with the user's credential (never throws). */
+async function loadCatalogues(deps: GenerateDeps, connected: Connected) {
+  const providers = PROVIDERS.filter((p) => isUsable(connected, p));
+  const results = await Promise.all(
+    providers.map(async (p) => {
+      const cred = connected.get(p);
+      if (deps.catalog === undefined || cred === undefined) return { models: [], degraded: false };
+      return deps.catalog.list(p, cred);
+    }),
+  );
+  return {
+    models: results.flatMap((r) => r.models),
+    degraded: results.some((r) => r.degraded),
+  };
 }
 
 /**
@@ -58,7 +98,14 @@ export function createListModels(deps: GenerateDeps) {
       throw new ConnectError('user_id must be a ULID', Code.InvalidArgument);
     }
     const connected = await loadConnections(deps.store, deps.logger, req.userId);
-    const usable = candidateModels(deps).filter((r) => isUsable(connected, r.provider));
-    return { models: tagDefaults(deps, connected, usable) };
+    const base = candidateModels(deps).filter((r) => isUsable(connected, r.provider));
+    const cat = await loadCatalogues(deps, connected);
+    const info = new Map(cat.models.map((m) => [modelKey(m), m] as const));
+    const refs = new Map(base.map((r) => [modelKey(r), r] as const));
+    for (const m of cat.models) {
+      if (!refs.has(modelKey(m))) refs.set(modelKey(m), { provider: m.provider, model: m.model });
+    }
+    const models = tagDefaults(deps, connected, [...refs.values()], info);
+    return { models, degraded: cat.degraded };
   };
 }

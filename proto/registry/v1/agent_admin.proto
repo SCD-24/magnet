@@ -132,6 +132,8 @@ message SetAgentModelRequest {
   int32 expected_version = 5;
   reserved 6;
   reserved "acknowledge_unevaluated";
+  // Caller acknowledges the model is not in the catalogue / not evaluated.
+  bool acknowledge = 7;
 }
 
 message SetAgentModelResponse {

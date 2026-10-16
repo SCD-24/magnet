@@ -15,7 +15,7 @@ const DIR = path.resolve(__dirname, '../../../../packages/api-contract/fixtures/
 /** Fixture name pattern and the schema that validates matching fixtures, first match wins. */
 const SCHEMAS: [RegExp, { parse: (raw: unknown) => unknown }][] = [
   [/^list-models\.(ok|empty)\.json$/, ListModelsResponse],
-  [/\.request\.json$/, SetAgentModelRequest],
+  [/\.request(-[a-z]+)?\.json$/, SetAgentModelRequest],
   [/^(set-model\.200|unpin\.200)/, Agent],
   [/^set-model\.409\.json$/, StaleModelSelectionBody],
   [/^set-model\.422-/, SetModelEvalGateBody],

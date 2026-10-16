@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Agent, Api } from '../api';
 import { formatHandle } from '../chat/handle';
+import { ModelCombobox } from './ModelCombobox';
 import {
   pinValue,
   useModelEditor,
@@ -24,43 +25,13 @@ const NO_MODELS = 'No models are available right now. This agent uses the platfo
 const NOT_LISTED =
   "This model isn't in the current list, so runs for this agent may fail. Choose another model or the platform default.";
 const DEFAULT_HELP = 'Choose a model for this agent, or use the platform default.';
-
-function groupByProvider(models: ModelOptions): [string, ModelOptions][] {
-  const groups = new Map<string, ModelOptions>();
-  for (const option of models) {
-    groups.set(option.provider, [...(groups.get(option.provider) ?? []), option]);
-  }
-  return [...groups];
-}
-
-/** Model id of an encoded, non-empty pin. */
-function savedModel(saved: string): string {
-  return (JSON.parse(saved) as [string, string])[1];
-}
+const DEGRADED = 'Some models could not be loaded; showing a partial list.';
+const CONFIRM_TEXT =
+  "This model hasn't been evaluated for this agent. Saving it will run this agent on it without a passing evaluation.";
 
 /** True when the saved pin is unpinned or present in the catalogue. */
 function isListed(models: ModelOptions, saved: string): boolean {
   return saved === '' || models.some((m) => pinValue(m.provider, m.model) === saved);
-}
-
-function Options({ models, saved }: { models: ModelOptions; saved: string }) {
-  const groups = useMemo(() => groupByProvider(models), [models]);
-  const known = isListed(models, saved);
-  return (
-    <>
-      <option value="">Platform default (not pinned)</option>
-      {groups.map(([provider, options]) => (
-        <optgroup key={provider} label={provider}>
-          {options.map((m) => (
-            <option key={m.model} value={pinValue(m.provider, m.model)}>
-              {m.display_name}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-      {saved !== '' && !known && <option value={saved}>{savedModel(saved)} (unavailable)</option>}
-    </>
-  );
 }
 
 interface FormProps {
@@ -68,34 +39,69 @@ interface FormProps {
   models: ModelOptions;
 }
 
-/** Help for the select; a pinned model is never said to fall back to the default. */
+/** Help for the combobox; a pinned model is never said to fall back to the default. */
 function helpText(models: ModelOptions, editor: ModelEditor): string {
   if (editor.version === null) return NO_DEFINITION;
   if (!isListed(models, editor.saved)) return NOT_LISTED;
   return models.length === 0 ? NO_MODELS : DEFAULT_HELP;
 }
 
-/** Labelled Model select, tied to the help text and any inline error. */
+/** Labelled Model combobox, tied to the help text and any inline error. */
 function ModelField({ editor, models }: FormProps) {
   const describedBy = editor.error ? 'model-error model-help' : 'model-help';
   return (
-    <div className="field">
-      <label htmlFor="model-select">Model</label>
-      <select
-        id="model-select"
-        value={editor.draft}
-        disabled={editor.saving}
-        aria-invalid={editor.invalid}
-        aria-describedby={describedBy}
-        onChange={(event) => editor.choose(event.target.value)}
-      >
-        <Options models={models} saved={editor.saved} />
-      </select>
+    <ModelCombobox
+      id="model-select"
+      label="Model"
+      models={models}
+      value={editor.draft}
+      savedValue={editor.saved}
+      disabled={editor.saving}
+      invalid={editor.invalid}
+      describedBy={describedBy}
+      onChange={editor.choose}
+    />
+  );
+}
+
+/** Inline confirm step shown after Save for a pinned model. */
+function ConfirmGroup({ editor }: { editor: ModelEditor }) {
+  return (
+    <div
+      role="group"
+      aria-labelledby="model-confirm-text"
+      className="model-confirm settings-confirm"
+    >
+      <p id="model-confirm-text" className="settings-help">
+        {CONFIRM_TEXT}
+      </p>
+      <ConfirmActions editor={editor} />
     </div>
   );
 }
 
-/** Help text and inline error referenced by the select's aria-describedby. */
+/** Confirm (focused on mount) and Cancel buttons. */
+function ConfirmActions({ editor }: { editor: ModelEditor }) {
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => confirmRef.current?.focus(), []);
+  return (
+    <>
+      <button
+        ref={confirmRef}
+        type="button"
+        className="button button-primary"
+        onClick={editor.confirm}
+      >
+        Confirm and save
+      </button>
+      <button type="button" className="button" onClick={editor.cancel}>
+        Cancel
+      </button>
+    </>
+  );
+}
+
+/** Help text and inline error referenced by the combobox's aria-describedby. */
 function FieldNotes({ editor, models }: FormProps) {
   return (
     <>
@@ -122,10 +128,11 @@ function ModelForm({ editor, models }: FormProps) {
     <form onSubmit={submit} aria-busy={editor.saving}>
       <ModelField editor={editor} models={models} />
       <FieldNotes editor={editor} models={models} />
+      {editor.confirming && <ConfirmGroup editor={editor} />}
       <button
         type="submit"
         className="button button-primary"
-        disabled={locked || unchanged || editor.saving}
+        disabled={locked || unchanged || editor.saving || editor.confirming}
       >
         Save model
       </button>
@@ -149,19 +156,29 @@ function ModelEditorForm({ api, agent, models, onUnauthorized, onApplied }: Edit
   return <ModelForm editor={editor} models={models} />;
 }
 
+/** Failure notice with a Retry button. */
+function LoadFailed({ retry }: { retry: () => void }) {
+  return (
+    <div>
+      <p className="field-error" role="alert">
+        Could not load the available models.
+      </p>
+      <button type="button" className="button" onClick={retry}>
+        Retry
+      </button>
+    </div>
+  );
+}
+
 /** Loading and failure states of the model catalogue. */
 function CatalogState({ catalog }: { catalog: ReturnType<typeof useModels> }) {
   return (
     <>
-      {catalog.failed && (
-        <div>
-          <p className="field-error" role="alert">
-            Could not load the available models.
-          </p>
-          <button type="button" className="button" onClick={catalog.retry}>
-            Retry
-          </button>
-        </div>
+      {catalog.failed && <LoadFailed retry={catalog.retry} />}
+      {catalog.degraded && !catalog.failed && (
+        <p role="status" className="settings-help">
+          {DEGRADED}
+        </p>
       )}
       {!catalog.failed && !catalog.models && (
         <p role="status" className="settings-status">

@@ -33,7 +33,17 @@ Signing in with a subscription (Claude Pro/Max, ChatGPT Plus/Pro) uses the vendo
 Providers: `anthropic`, `openai`, `openrouter`. Models are written `provider:model`, split on the first `:` (OpenRouter ids may contain `/` and `:`).
 
 - Task-class defaults: `MODEL_FRONTIER` (COORDINATOR) and `MODEL_CHEAP` (TRIAGE) are ordered comma lists of `provider:model`; the first entry whose provider the user has connected is used.
-- Per-agent selection: a request may set `provider` and `model` together. The pair must be in `MODEL_ALLOWLIST` (or in a class default list), else `PermissionDenied` (`model not allowed`). Setting only one, or an unknown provider, is `InvalidArgument`.
+- Per-agent selection: a request may set `provider` and `model` together. The pair must be in a class default list, in `MODEL_ALLOWLIST`, or in the provider catalogue fetched with the user's own credential (see below), else `PermissionDenied` (`model not allowed`). Setting only one, or an unknown provider, is `InvalidArgument`.
+
+### Provider catalogue
+
+`ListModels` and explicit selection use each connected provider's real model list, fetched with the user's credential:
+
+- OpenRouter: `GET {OPENROUTER_BASE_URL}/models` (Bearer). Only models that output text and support `tools` are kept; per-token prices are converted to USD per 1M tokens; `context_length` is passed through. Slug ids (`vendor/model:variant`) are kept as is.
+- Anthropic: `GET {ANTHROPIC_BASE_URL}/v1/models` (`x-api-key`, or Bearer + `anthropic-beta: oauth-2025-04-20` for subscriptions), paged with `after_id` while `has_more`.
+- OpenAI: `GET {OPENAI_BASE_URL}/v1/models` (Bearer); embedding, tts, whisper, dall-e, moderation, image, audio, realtime and transcribe ids are dropped. ChatGPT subscription credentials have no model-list endpoint, so only defaults/allowlist are served for them.
+
+Results are cached per provider and a SHA-256 fingerprint of the credential (never the credential itself) for `MODEL_CATALOG_TTL_MS`, with one in-flight fetch per key. If a refresh fails (network, non-2xx, bad JSON) the last good list is served; with none, that provider contributes no catalogue models and `ListModelsResponse.degraded` is `true` (defaults and allowlist are still listed). Failures log only the provider and HTTP status. Order in `ListModels`: class defaults (tagged `default_for`), allowlist, then catalogue models, without duplicates; `context_length` and `pricing` are filled when the catalogue knows them (0 / unset otherwise). No egress allowlist for model-gateway exists in-repo; outbound access to `openrouter.ai`, `api.anthropic.com` and `api.openai.com` is required.
 
 ## Environment
 
@@ -46,6 +56,8 @@ Providers: `anthropic`, `openai`, `openrouter`. Models are written `provider:mod
 - `OPENAI_OAUTH_AUTHORIZE_URL` (`https://auth.openai.com/oauth/authorize`), `OPENAI_OAUTH_TOKEN_URL` (`https://auth.openai.com/oauth/token`), `OPENAI_OAUTH_REDIRECT_URI` (`http://localhost:1455/auth/callback`).
 - `CHATGPT_BASE_URL` (`https://chatgpt.com/backend-api`): backend used for ChatGPT subscription calls.
 - `OPENROUTER_BASE_URL` (`https://openrouter.ai/api/v1`).
+- `ANTHROPIC_BASE_URL` (`https://api.anthropic.com`), `OPENAI_BASE_URL` (`https://api.openai.com`): bases for the model catalogue fetch.
+- `MODEL_CATALOG_TTL_MS` (`3600000`): catalogue cache lifetime.
 - `MODEL_FRONTIER` (`anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5`): ordered defaults for COORDINATOR.
 - `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5`): ordered defaults for TRIAGE.
 - `MODEL_ALLOWLIST` (empty): comma-separated `provider:model` pairs allowed for explicit selection; class defaults are always allowed.
@@ -81,7 +93,7 @@ Caches break when the instructions, tool set or schemas, or model change, when t
 `ListModels(ListModelsRequest) -> ListModelsResponse`
 
 - Requires `user_id` (`InvalidArgument` if bad). Lists the `provider`/`model` pairs the user may pass to `Generate`, limited to providers the user has connected.
-- Order: `MODEL_FRONTIER`, `MODEL_CHEAP`, then `MODEL_ALLOWLIST`, without duplicates. `default_for` marks the class defaults; `display_name` is the model id.
+- Order: `MODEL_FRONTIER`, `MODEL_CHEAP`, then `MODEL_ALLOWLIST`, then the provider catalogue, without duplicates. `default_for` marks the class defaults; `display_name` is the catalogue name when known, else the model id. `degraded` is true when any provider's catalogue fetch failed with no cached list.
 - Vault errors other than "not found" fail the call with `Unavailable`.
 
 ### platform.v1.ProviderConnections

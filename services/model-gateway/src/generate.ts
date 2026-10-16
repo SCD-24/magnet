@@ -143,7 +143,7 @@ export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest) => {
     if (!isUlid(req.userId)) throw invalid('user_id must be a ULID');
     const connected = await loadConnections(deps.store, deps.logger, req.userId);
-    const ref = resolveModel(req, connected, deps);
+    const ref = await resolveModel(req, connected, deps);
     const reply = await callProvider(deps, req.userId, ref, buildRequest(req, ref));
     const text = reply.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     const blocks = toOutBlocks(reply.content);

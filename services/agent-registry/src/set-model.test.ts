@@ -101,6 +101,34 @@ describe.skipIf(!hasDb)('setAgentModel unpin and concurrency (requires DATABASE_
     await expectRolledBack(id, {}, 'eval_required');
   });
 
+  it('deploys an acknowledged model change as acknowledged_unevaluated', async () => {
+    const id = await mkAgent();
+    const res = (await setModel(id, {
+      provider: 'openai',
+      model: 'b',
+      acknowledge: true,
+    })) as SetModelResult & { deployment?: { evalStatus?: string } };
+    expect(res.changed).toBe(true);
+    expect(res.deployment?.evalStatus).toBe('acknowledged_unevaluated');
+    expect(await activeVersion(id)).toBe(2);
+    expect(await specOf(id, 2)).toMatchObject({ model: { provider: 'openai', id: 'b' } });
+  });
+
+  it('still refuses an acknowledged model change with a failed eval', async () => {
+    const id = await mkAgent();
+    await run((c) =>
+      c.query(
+        'INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed) VALUES ($1, 2, $2, false)',
+        [id, user],
+      ),
+    );
+    await expectRolledBack(
+      id,
+      { provider: 'openai', model: 'b', acknowledge: true },
+      'eval_failed',
+    );
+  });
+
   it('refuses a model pin on an unpinned agent with eval_required', async () => {
     const bare = { name: 'a', instructions: 'x', tools: [] };
     const id = await mkAgent(bare);

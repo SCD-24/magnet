@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { SetAgentModelFields } from '@magnet/api-contract';
 import type { Agent } from '@magnet/api-contract';
-import type { AgentAdmin, Agents } from '@magnet/guard-proto';
+import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 
 /** Path of the agent model endpoint; capture 1 is the agent id. */
@@ -15,6 +15,8 @@ export interface AgentModelDeps {
   agents: Client<typeof Agents>;
   /** Registry AgentAdmin client; absent without REGISTRY_MTLS_URL (route answers 503). */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
+  /** ModelGateway client used to validate the model; validation is skipped when absent. */
+  models?: Client<typeof ModelGateway> | undefined;
 }
 
 /** Agent fields as the registry returns them. */
@@ -44,6 +46,8 @@ const MAX_BODY_BYTES = 4096;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const PROVIDERS = ['anthropic', 'openai', 'openrouter'];
+const MODEL_NOT_AVAILABLE =
+  'That model is not available for your connected providers. Pick one from the list.';
 const PRECONDITIONS = ['eval_required', 'eval_failed', 'no_active_definition'];
 
 /** Contract request fields (model length, version >= 1); this service adds only the int32 cap. */
@@ -125,6 +129,7 @@ interface ModelInput {
   provider: string;
   model: string;
   v: number;
+  acknowledge: boolean;
 }
 
 function validate(res: ServerResponse, raw: unknown): ModelInput | undefined {
@@ -135,7 +140,7 @@ function validate(res: ServerResponse, raw: unknown): ModelInput | undefined {
     sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
     return undefined;
   }
-  const { provider, model, expected_version: v } = parsed.data;
+  const { provider, model, expected_version: v, acknowledge = false } = parsed.data;
   const incomplete = (provider === '') !== (model === '');
   if (incomplete) {
     sendError(res, HTTP_BAD_REQUEST, 'model_incomplete', 'model_provider and model_id go together');
@@ -143,7 +148,7 @@ function validate(res: ServerResponse, raw: unknown): ModelInput | undefined {
     const msg = `provider must be one of ${PROVIDERS.join(', ')}`;
     sendError(res, HTTP_BAD_REQUEST, 'unknown_provider', msg);
   } else {
-    return { provider, model, v };
+    return { provider, model, v, acknowledge };
   }
   return undefined;
 }
@@ -172,7 +177,34 @@ export async function putAgentModel(
   }
   const input = validate(res, await body(req));
   if (input === undefined) return;
+  if (!(await modelAvailable(deps, userId, input, res))) return;
   await save(deps, admin, { userId, agentId, res }, input);
+}
+
+/**
+ * Check the model against the caller's catalogue; answers the error itself when it is not usable.
+ * @returns true when the save may proceed.
+ */
+async function modelAvailable(
+  deps: AgentModelDeps,
+  userId: string,
+  input: ModelInput,
+  res: ServerResponse,
+): Promise<boolean> {
+  const { provider, model } = input;
+  if (deps.models === undefined || (provider === '' && model === '')) return true;
+  try {
+    const r = await deps.models.listModels({ userId });
+    if (r.models.some((m) => m.provider === provider && m.model === model)) return true;
+    sendError(res, HTTP_BAD_REQUEST, 'model_not_available', MODEL_NOT_AVAILABLE);
+  } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.Unavailable) {
+      sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway unavailable');
+    } else {
+      sendError(res, HTTP_BAD_GATEWAY, 'bad_gateway', 'model gateway error');
+    }
+  }
+  return false;
 }
 
 async function save(
@@ -183,8 +215,8 @@ async function save(
 ): Promise<void> {
   const { userId, agentId, res } = c;
   try {
-    const { provider, model, v: expectedVersion } = input;
-    const req = { userId, agentId, provider, model, expectedVersion };
+    const { provider, model, v: expectedVersion, acknowledge } = input;
+    const req = { userId, agentId, provider, model, expectedVersion, acknowledge };
     await admin.setAgentModel(req);
   } catch (err) {
     return fail({ deps, userId, agentId, res }, err);

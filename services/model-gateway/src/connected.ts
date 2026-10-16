@@ -65,17 +65,29 @@ function requireUsable(ref: ModelRef, connected: Connected): void {
   if (!isUsable(connected, ref.provider)) throw failed('provider_needs_reauth');
 }
 
-function explicitModel(provider: string, model: string, deps: GenerateDeps): ModelRef {
+async function explicitModel(
+  provider: string,
+  model: string,
+  connected: Connected,
+  deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
+): Promise<ModelRef> {
   if (!(PROVIDERS as readonly string[]).includes(provider)) throw invalid('unknown provider');
   const ref: ModelRef = { provider: provider as Provider, model };
   const key = modelKey(ref);
   const isDefault = [...deps.defaults.frontier, ...deps.defaults.cheap].some(
     (d) => modelKey(d) === key,
   );
-  if (!isDefault && !deps.allowlist.has(key)) {
-    throw new ConnectError('model not allowed', Code.PermissionDenied);
+  if (isDefault || deps.allowlist.has(key)) return ref;
+  const cred = connected.get(ref.provider);
+  if (
+    cred !== undefined &&
+    isUsable(connected, ref.provider) &&
+    deps.catalog !== undefined &&
+    (await deps.catalog.has(ref.provider, cred, model))
+  ) {
+    return ref;
   }
-  return ref;
+  throw new ConnectError('model not allowed', Code.PermissionDenied);
 }
 
 function classDefault(
@@ -97,22 +109,23 @@ function classDefault(
 }
 
 /**
- * Pick the provider and model: an allowlisted explicit pair whose provider the user connected,
+ * Pick the provider and model: an explicit pair (default, allowlisted or in the user's provider
+ * catalogue) whose provider the user connected,
  * else the first connected entry of the task-class list.
  * @param req - the request.
  * @param connected - the requesting user's credentials.
  * @param deps - defaults and allowlist.
  * @returns the resolved model reference.
  */
-export function resolveModel(
+export async function resolveModel(
   req: GenerateRequest,
   connected: Connected,
-  deps: Pick<GenerateDeps, 'defaults' | 'allowlist'>,
-): ModelRef {
+  deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
+): Promise<ModelRef> {
   const provider = req.provider ?? '';
   const model = req.model ?? '';
   if (provider !== '' && model !== '') {
-    const ref = explicitModel(provider, model, deps as GenerateDeps);
+    const ref = await explicitModel(provider, model, connected, deps);
     requireUsable(ref, connected);
     return ref;
   }

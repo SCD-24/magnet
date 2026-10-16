@@ -2,61 +2,27 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { ApiError, type Agent } from '../api';
 import { readFixture } from '../test/contractFixtures';
 import { ModelSection } from './ModelSection';
+import {
+  AGENT,
+  ANTHROPIC,
+  ANTHROPIC_LABEL,
+  DEFAULT_LABEL,
+  OPENAI,
+  OPENAI_LABEL,
+  STALE_TEXT,
+  fixtureAgent,
+  makeApi,
+  pick,
+  reject,
+  save,
+  setup,
+} from './modelSectionTestHelpers';
 
-const STALE_TEXT = 'This agent was changed elsewhere. Showing its current model.';
-const OPENAI = JSON.stringify(['openai', 'gpt-4o']);
-const UNREAD_TEXT = "Saved, but couldn't reload the agent. Refresh to see the latest.";
+const DEGRADED_TEXT = 'Some models could not be loaded; showing a partial list.';
+const UNAVAILABLE_TEXT =
+  'That model is no longer available for your account. Choose another model.';
 const NOT_LISTED_TEXT = /isn't in the current list, so runs for this agent may fail/;
 const DEFAULT_CLAIM = /uses the platform default/;
-const ANTHROPIC = JSON.stringify(['anthropic', 'claude-sonnet-4']);
-const AGENT: Agent = {
-  id: '01J0000000000000000000AGNT',
-  handle: 'triage-bot',
-  status: 'active',
-  version: 3,
-  model_provider: null,
-  model_id: null,
-};
-
-function makeApi() {
-  return {
-    listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
-    setAgentModel: jest.fn(),
-    getAgent: jest.fn(),
-  };
-}
-
-function setup(api = makeApi(), agent: Agent = AGENT) {
-  const onUnauthorized = jest.fn();
-  const onAgentChanged = jest.fn();
-  render(
-    <ModelSection
-      api={api as never}
-      agent={agent}
-      onUnauthorized={onUnauthorized}
-      onAgentChanged={onAgentChanged}
-    />,
-  );
-  return { api, onUnauthorized, onAgentChanged };
-}
-
-function fixtureAgent(name: string): Agent {
-  return readFixture(name) as Agent;
-}
-
-async function pick(value: string) {
-  const select = await screen.findByRole('combobox', { name: 'Model' });
-  fireEvent.change(select, { target: { value } });
-  return select;
-}
-
-function save(): void {
-  fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
-}
-
-function reject(status: number, name: string): ApiError {
-  return new ApiError(status, 'unknown', '', readFixture(name));
-}
 
 describe('ModelSection list', () => {
   it('is a region named after the agent handle with a focusable section heading', () => {
@@ -68,14 +34,31 @@ describe('ModelSection list', () => {
     expect(screen.queryByRole('combobox', { name: 'Agent' })).not.toBeInTheDocument();
   });
 
-  it('renders optgroups and options under the accessible name Model', async () => {
+  it('renders a combobox named Model with grouped options and no select', async () => {
     setup();
     const select = await screen.findByRole('combobox', { name: 'Model' });
     expect(select).toHaveAttribute('aria-describedby');
-    expect(screen.getByRole('option', { name: 'Platform default (not pinned)' })).toHaveValue('');
+    expect(select).toHaveValue(DEFAULT_LABEL);
+    fireEvent.focus(select);
+    expect(screen.getByRole('option', { name: DEFAULT_LABEL })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'anthropic' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'openai' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'GPT-4o' })).toHaveValue(OPENAI);
+    expect(screen.getByRole('option', { name: /^GPT-4o/ })).toBeInTheDocument();
+    expect(document.querySelector('select')).toBeNull();
+  });
+
+  it('shows the degraded notice only for a degraded catalogue', async () => {
+    const api = makeApi();
+    const ok = readFixture('list-models.ok.json') as object;
+    api.listModels.mockResolvedValue({ ...ok, degraded: true });
+    setup(api);
+    expect(await screen.findByText(DEGRADED_TEXT)).toBeInTheDocument();
+  });
+
+  it('shows no degraded notice for a complete catalogue', async () => {
+    setup();
+    await screen.findByRole('combobox', { name: 'Model' });
+    expect(screen.queryByText(DEGRADED_TEXT)).not.toBeInTheDocument();
   });
 
   it('shows help and only the default option for an empty list', async () => {
@@ -84,7 +67,8 @@ describe('ModelSection list', () => {
     setup(api);
     expect(await screen.findByText(/No models are available right now/)).toBeInTheDocument();
     const select = screen.getByRole('combobox', { name: 'Model' });
-    expect(within(select).getAllByRole('option')).toHaveLength(1);
+    fireEvent.focus(select);
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
   });
 
   it('shows an alert on failure and Retry reloads', async () => {
@@ -105,6 +89,48 @@ describe('ModelSection list', () => {
   });
 });
 
+describe('ModelSection confirm step', () => {
+  it('asks for confirmation before saving and cancel returns to editing', async () => {
+    const api = makeApi();
+    setup(api);
+    const select = await pick(OPENAI);
+    fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
+    const group = screen.getByRole('group', { name: /hasn't been evaluated for this agent/ });
+    expect(group).toBeInTheDocument();
+    expect(api.setAgentModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: /hasn't been evaluated/ })).not.toBeInTheDocument();
+    expect(api.setAgentModel).not.toHaveBeenCalled();
+    expect(select).toHaveValue(OPENAI_LABEL);
+    expect(screen.getByRole('button', { name: 'Save model' })).toBeEnabled();
+  });
+
+  it('sends acknowledge: true only after Confirm and save', async () => {
+    const api = makeApi();
+    api.setAgentModel.mockResolvedValue(readFixture('set-model.200.json'));
+    setup(api);
+    await pick(OPENAI);
+    fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and save' }));
+    expect(await screen.findByText('Model saved.')).toBeInTheDocument();
+    expect(api.setAgentModel).toHaveBeenCalledWith(
+      AGENT.id,
+      readFixture('set-model.request-acknowledged.json'),
+    );
+  });
+
+  it('shows an inline message and keeps the previous model on model_not_available', async () => {
+    const api = makeApi();
+    api.setAgentModel.mockRejectedValue(reject(400, 'set-model.400-model-not-available.json'));
+    setup(api);
+    const select = await pick(OPENAI);
+    save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE_TEXT);
+    expect(select).toHaveValue(DEFAULT_LABEL);
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
 describe('ModelSection save', () => {
   it('sends the request-shaped args with the agent version', async () => {
     const api = makeApi();
@@ -113,7 +139,9 @@ describe('ModelSection save', () => {
     await pick(OPENAI);
     save();
     expect(await screen.findByText('Model saved.')).toBeInTheDocument();
-    expect(api.setAgentModel).toHaveBeenCalledWith(AGENT.id, readFixture('set-model.request.json'));
+    expect(api.setAgentModel.mock.calls[0][1]).toMatchObject(
+      readFixture('set-model.request.json') as object,
+    );
   });
 
   it('unpins with empty strings', async () => {
@@ -133,7 +161,7 @@ describe('ModelSection save', () => {
     const select = await pick(ANTHROPIC);
     save();
     expect(await screen.findByText(STALE_TEXT)).toHaveAttribute('role', 'status');
-    expect(select).toHaveValue(OPENAI);
+    expect(select).toHaveValue(OPENAI_LABEL);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -144,7 +172,7 @@ describe('ModelSection save', () => {
     const select = await pick(OPENAI);
     save();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the model.');
-    expect(select).toHaveValue(OPENAI);
+    expect(select).toHaveValue(OPENAI_LABEL);
     expect(select).not.toHaveAttribute('aria-invalid', 'true');
   });
 
@@ -160,7 +188,7 @@ describe('ModelSection save', () => {
     save();
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
     expect(screen.queryByText(STALE_TEXT)).not.toBeInTheDocument();
-    expect(select).toHaveValue('');
+    expect(select).toHaveValue(DEFAULT_LABEL);
     expect(select).toHaveAttribute('aria-invalid', 'true');
     await pick(OPENAI);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -214,84 +242,11 @@ describe('ModelSection applied pins', () => {
 
   it('labels a pin missing from the catalogue as unavailable and selects it', async () => {
     setup(makeApi(), { ...AGENT, model_provider: 'openai', model_id: 'retired-model' });
-    const option = await screen.findByRole('option', { name: 'retired-model (unavailable)' });
-    expect((option as HTMLOptionElement).selected).toBe(true);
-  });
-});
-
-describe('ModelSection read-back failure (502)', () => {
-  function unreadApi() {
-    const api = makeApi();
-    api.setAgentModel.mockRejectedValueOnce(reject(502, 'set-model.502-read-failed.json'));
-    api.setAgentModel.mockResolvedValue(readFixture('set-model.200.json'));
-    return api;
-  }
-
-  it('refetches the agent and applies it like a 200', async () => {
-    const api = unreadApi();
-    api.getAgent.mockResolvedValue(readFixture('set-model.200.json'));
-    const { onAgentChanged } = setup(api);
-    const select = await pick(OPENAI);
-    save();
-    expect(await screen.findByText('Model saved.')).toBeInTheDocument();
-    expect(api.getAgent).toHaveBeenCalledTimes(1);
-    expect(api.getAgent).toHaveBeenCalledWith(AGENT.id);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(select).toHaveValue(OPENAI);
-    expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
-    const returned = fixtureAgent('set-model.200.json');
-    expect(onAgentChanged).toHaveBeenCalledWith(AGENT.id, returned);
-    await pick(ANTHROPIC);
-    save();
-    await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(2));
-    expect(api.setAgentModel.mock.calls[1][1].expected_version).toBe(returned.version);
-  });
-
-  it('keeps the committed pin and the old version when the refetch fails', async () => {
-    const api = unreadApi();
-    api.getAgent.mockRejectedValue(new ApiError(503, 'unknown', '', null));
-    const { onAgentChanged } = setup(api);
-    const select = await pick(OPENAI);
-    save();
-    const status = await screen.findByText(UNREAD_TEXT);
-    expect(status).toHaveAttribute('role', 'status');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText('Could not save the model. Try again.')).not.toBeInTheDocument();
-    expect(select).not.toHaveAttribute('aria-invalid', 'true');
-    expect(select).toHaveValue(OPENAI);
-    expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
-    expect(onAgentChanged).toHaveBeenCalledWith(AGENT.id, {
-      model_provider: 'openai',
-      model_id: 'gpt-4o',
-      version: AGENT.version,
-    });
-    await pick(ANTHROPIC);
-    save();
-    await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(2));
-    expect(api.setAgentModel.mock.calls[1][1].expected_version).toBe(AGENT.version);
-  });
-
-  it('shows the generic alert for a 502 registry_unavailable and does not refetch', async () => {
-    const api = makeApi();
-    const body = { code: 'registry_unavailable', message: 'registry unavailable' };
-    api.setAgentModel.mockRejectedValue(new ApiError(502, 'unknown', body.code, body));
-    setup(api);
-    await pick(OPENAI);
-    save();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the model.');
-    expect(api.getAgent).not.toHaveBeenCalled();
-  });
-
-  it('calls onUnauthorized when the refetch gets a 401', async () => {
-    const api = unreadApi();
-    api.getAgent.mockRejectedValue(new ApiError(401, 'unauthorized', '', null));
-    const { onUnauthorized } = setup(api);
-    await pick(OPENAI);
-    save();
-    await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save model' })).toBeEnabled());
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText(UNREAD_TEXT)).not.toBeInTheDocument();
+    const input = await screen.findByRole('combobox', { name: 'Model' });
+    expect(input).toHaveValue('retired-model (unavailable)');
+    fireEvent.focus(input);
+    const option = screen.getByRole('option', { name: /retired-model \(unavailable\)/ });
+    expect(option).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -360,7 +315,7 @@ describe('ModelSection refresh of the agent', () => {
     const { rerenderWith } = mount();
     const select = await screen.findByRole('combobox', { name: 'Model' });
     rerenderWith(NEWER);
-    await waitFor(() => expect(select).toHaveValue(OPENAI));
+    await waitFor(() => expect(select).toHaveValue(OPENAI_LABEL));
     expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
   });
 
@@ -370,9 +325,9 @@ describe('ModelSection refresh of the agent', () => {
     const { rerenderWith } = mount(api);
     const select = await pick(ANTHROPIC);
     rerenderWith(NEWER);
-    expect(select).toHaveValue(ANTHROPIC);
+    expect(select).toHaveValue(ANTHROPIC_LABEL);
     save();
     expect(await screen.findByText(STALE_TEXT)).toBeInTheDocument();
-    expect(select).toHaveValue(OPENAI);
+    expect(select).toHaveValue(OPENAI_LABEL);
   });
 });

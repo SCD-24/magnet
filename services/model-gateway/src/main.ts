@@ -8,6 +8,7 @@ import { configSchema, modelKey } from './config.js';
 import type { Config, Provider } from './config.js';
 import { registerModelGateway } from './generate.js';
 import type { GenerateDeps } from './generate.js';
+import { createProviderCatalog } from './provider-catalog.js';
 import { anthropicClientOptions, createAnthropicAdapter } from './providers/anthropic.js';
 import type { AnthropicClient } from './providers/anthropic.js';
 import { createChatgptAdapter } from './providers/openai-chatgpt.js';
@@ -66,9 +67,22 @@ function buildDeps(
     subscriptionProviders: subscriptionProviders(config),
     defaults: { frontier: config.MODEL_FRONTIER, cheap: config.MODEL_CHEAP },
     allowlist: buildAllowlist(config),
+    catalog: catalogOf(config, logger),
     sleep,
     logger,
   };
+}
+
+function catalogOf(config: Config, logger: Logger) {
+  return createProviderCatalog({
+    fetch,
+    now: Date.now,
+    ttlMs: config.MODEL_CATALOG_TTL_MS,
+    openrouterBaseUrl: config.OPENROUTER_BASE_URL,
+    anthropicBaseUrl: config.ANTHROPIC_BASE_URL,
+    openaiBaseUrl: config.OPENAI_BASE_URL,
+    logger,
+  });
 }
 
 /** Providers whose subscription sign-in is configured (non-empty OAuth client id). */

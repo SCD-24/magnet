@@ -1,0 +1,112 @@
+import { capResults, filterModels, groupByProvider, type SearchableModels } from './modelSearch';
+import { pinValue } from './useModelPicker';
+
+const DEFAULT_LABEL = 'Platform default (not pinned)';
+const THOUSAND = 1000;
+
+/** Props of ModelCombobox. */
+export interface ModelComboboxProps {
+  id: string;
+  label: string;
+  models: SearchableModels;
+  /** Encoded pin of the draft ('' = platform default). */
+  value: string;
+  /** Encoded pin last saved; shown as unavailable when it is not in the catalogue. */
+  savedValue: string;
+  disabled?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+  onChange: (value: string) => void;
+}
+
+export interface Item {
+  value: string;
+  label: string;
+  detail?: string;
+}
+
+function modelId(pin: string): string {
+  return (JSON.parse(pin) as [string, string])[1];
+}
+
+function contextText(length?: number): string | undefined {
+  if (length === undefined) return undefined;
+  return `${length >= THOUSAND ? `${Math.round(length / THOUSAND)}k` : length} context`;
+}
+
+function toItem(m: SearchableModels[number]): Item {
+  const detail = [m.model, contextText(m.context_length)].filter(Boolean).join(' · ');
+  return { value: pinValue(m.provider, m.model), label: m.display_name, detail };
+}
+
+function matches(item: Item, query: string): boolean {
+  return `${item.label} ${item.detail ?? ''}`.toLowerCase().includes(query.trim().toLowerCase());
+}
+
+export interface View {
+  lead: Item[];
+  groups: [string, Item[]][];
+  hidden: number;
+  flat: Item[];
+}
+
+/** Filtered, capped and grouped rows for a query. */
+export function buildView(models: SearchableModels, saved: string, query: string): View {
+  const listed = saved === '' || models.some((m) => pinValue(m.provider, m.model) === saved);
+  const lead = [{ value: '', label: DEFAULT_LABEL }];
+  if (!listed) lead.push({ value: saved, label: `${modelId(saved)} (unavailable)` });
+  const shownLead = lead.filter((item) => query.trim() === '' || matches(item, query));
+  const { shown, hidden } = capResults(filterModels(models, query));
+  const groups = groupByProvider(shown).map(
+    ([provider, list]) => [provider, list.map(toItem)] as [string, Item[]],
+  );
+  const flat = [...shownLead, ...groups.flatMap(([, g]) => g)];
+  return { lead: shownLead, groups, hidden, flat };
+}
+
+/** Text shown in the input for a pin. */
+export function labelOf(models: SearchableModels, value: string): string {
+  if (value === '') return DEFAULT_LABEL;
+  const found = models.find((m) => pinValue(m.provider, m.model) === value);
+  if (found) return found.display_name;
+  return `${modelId(value)} (unavailable)`;
+}
+
+/** Live-region text for an empty or truncated list. */
+export function statusText(view: View): string {
+  if (view.flat.length === 0) return 'No matching models.';
+  if (view.hidden > 0) return `${view.hidden} more – keep typing to narrow the list.`;
+  return '';
+}
+
+export interface Nav {
+  open: boolean;
+  query: string | null;
+  active: number;
+}
+
+export const CLOSED: Nav = { open: false, query: null, active: 0 };
+
+/** Open state with the active row on the current value. */
+export function openNav(models: SearchableModels, saved: string, value: string): Nav {
+  const at = buildView(models, saved, '').flat.findIndex((i) => i.value === value);
+  return { open: true, query: null, active: Math.max(at, 0) };
+}
+
+/** Active row after a navigation key, or null when the key does not move. */
+export function nextActive(key: string, active: number, count: number): number | null {
+  if (count === 0) return null;
+  const last = count - 1;
+  const moves: Record<string, number> = {
+    ArrowDown: Math.min(active + 1, last),
+    ArrowUp: Math.max(active - 1, 0),
+    Home: 0,
+    End: last,
+  };
+  return key in moves ? moves[key] : null;
+}
+
+/** DOM id of an option row. */
+export function optionId(id: string, view: View, item: Item): string {
+  return `${id}-option-${view.flat.indexOf(item)}`;
+}

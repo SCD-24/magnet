@@ -1,0 +1,201 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createProviderCatalog } from './provider-catalog.js';
+import type { Credential } from './vault.js';
+
+const SECRET = 'sk-super-secret-key';
+const key = (k = SECRET): Credential => ({
+  kind: 'api_key',
+  apiKey: k,
+  keyHint: '',
+  connectedAt: 1,
+});
+const sub = (): Credential => ({
+  kind: 'subscription',
+  accessToken: 'oauth-token',
+  refreshToken: 'r',
+  expiresAt: 1,
+  label: 'l',
+  connectedAt: 1,
+  status: 'active',
+});
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status });
+
+function setup(responder: (url: string, init: RequestInit) => Response | Promise<Response>) {
+  let t = 1_000;
+  const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) =>
+    responder(String(url), init ?? {}),
+  );
+  const lines: string[] = [];
+  const logger = { warn: (o: object, m: string) => void lines.push(JSON.stringify({ o, m })) };
+  const catalog = createProviderCatalog({
+    fetch: fetchFn as unknown as typeof fetch,
+    now: () => t,
+    ttlMs: 100,
+    openrouterBaseUrl: 'https://or.test/api/v1/',
+    anthropicBaseUrl: 'https://ant.test',
+    openaiBaseUrl: 'https://oai.test',
+    logger,
+  });
+  return { catalog, fetchFn, lines, advance: (ms: number) => void (t += ms) };
+}
+
+const orModel = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  name: `Name ${id}`,
+  context_length: 8192,
+  pricing: { prompt: '0.000003', completion: '0.000015' },
+  architecture: { output_modalities: ['text'] },
+  supported_parameters: ['tools', 'temperature'],
+  ...over,
+});
+
+describe('ProviderCatalog', () => {
+  it('openrouter: keeps slug ids, converts pricing, filters non-text and non-tool models', async () => {
+    const data = Array.from({ length: 120 }, (_, i) => orModel(`vendor/model-${i}:v`));
+    data.push(
+      orModel('meta-llama/llama-3.1-70b-instruct'),
+      orModel('img/only', { architecture: { output_modalities: ['image'] } }),
+      orModel('no/tools', { supported_parameters: ['temperature'] }),
+    );
+    const { catalog, fetchFn } = setup(() => json({ data }));
+    const res = await catalog.list('openrouter', key());
+    expect(res.degraded).toBe(false);
+    expect(res.models).toHaveLength(121);
+    const llama = res.models.find((m) => m.model === 'meta-llama/llama-3.1-70b-instruct');
+    expect(llama).toEqual({
+      provider: 'openrouter',
+      model: 'meta-llama/llama-3.1-70b-instruct',
+      displayName: 'Name meta-llama/llama-3.1-70b-instruct',
+      contextLength: 8192,
+      pricing: { inputPerMillion: 3, outputPerMillion: 15 },
+    });
+    expect(res.models.some((m) => m.model === 'img/only' || m.model === 'no/tools')).toBe(false);
+    const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://or.test/api/v1/models');
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SECRET}`);
+  });
+
+  it('anthropic: pages with after_id while has_more, api key header', async () => {
+    const { catalog, fetchFn } = setup((url) =>
+      url.includes('after_id=b')
+        ? json({ data: [{ id: 'c', display_name: 'C' }], has_more: false, last_id: 'c' })
+        : json({
+            data: [
+              { id: 'a', display_name: 'A' },
+              { id: 'b', display_name: 'B' },
+            ],
+            has_more: true,
+            last_id: 'b',
+          }),
+    );
+    const res = await catalog.list('anthropic', key());
+    expect(res.models.map((m) => [m.model, m.displayName])).toEqual([
+      ['a', 'A'],
+      ['b', 'B'],
+      ['c', 'C'],
+    ]);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/v1/models?limit=1000');
+    expect(init.headers).toEqual({ 'x-api-key': SECRET, 'anthropic-version': '2023-06-01' });
+  });
+
+  it('anthropic: oauth credential uses bearer and the beta header', async () => {
+    const { catalog, fetchFn } = setup(() => json({ data: [], has_more: false }));
+    await catalog.list('anthropic', sub());
+    const init = fetchFn.mock.calls[0]?.[1] as RequestInit;
+    expect(init.headers).toEqual({
+      Authorization: 'Bearer oauth-token',
+      'anthropic-beta': 'oauth-2025-04-20',
+      'anthropic-version': '2023-06-01',
+    });
+  });
+
+  it('openai: drops non-chat models', async () => {
+    const ids = [
+      'gpt-5',
+      'o3',
+      'text-embedding-3-small',
+      'tts-1',
+      'whisper-1',
+      'dall-e-3',
+      'omni-moderation-latest',
+      'gpt-image-1',
+      'gpt-4o-audio-preview',
+      'gpt-4o-realtime-preview',
+      'gpt-4o-transcribe',
+    ];
+    const { catalog } = setup(() => json({ data: ids.map((id) => ({ id })) }));
+    const res = await catalog.list('openai', key());
+    expect(res.models.map((m) => m.model)).toEqual(['gpt-5', 'o3']);
+  });
+
+  it('openai subscription: no fetch, empty and not degraded', async () => {
+    const { catalog, fetchFn } = setup(() => json({}));
+    expect(await catalog.list('openai', sub())).toEqual({ models: [], degraded: false });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('caches within the TTL and refetches after it', async () => {
+    const { catalog, fetchFn, advance } = setup(() => json({ data: [{ id: 'gpt-5' }] }));
+    await catalog.list('openai', key());
+    advance(99);
+    await catalog.list('openai', key());
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    advance(2);
+    await catalog.list('openai', key());
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('keys the cache per credential', async () => {
+    const { catalog, fetchFn } = setup(() => json({ data: [{ id: 'gpt-5' }] }));
+    await catalog.list('openai', key('a'));
+    await catalog.list('openai', key('b'));
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('single-flights concurrent misses', async () => {
+    const { catalog, fetchFn } = setup(() => json({ data: [{ id: 'gpt-5' }] }));
+    const results = await Promise.all([
+      catalog.list('openai', key()),
+      catalog.list('openai', key()),
+      catalog.has('openai', key(), 'gpt-5'),
+    ]);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(results[2]).toBe(true);
+  });
+
+  it('serves the stale list when a refresh fails', async () => {
+    let fail = false;
+    const { catalog, advance, lines } = setup(() =>
+      fail ? json({}, 500) : json({ data: [{ id: 'gpt-5' }] }),
+    );
+    await catalog.list('openai', key());
+    fail = true;
+    advance(500);
+    const res = await catalog.list('openai', key());
+    expect(res).toEqual({
+      models: [{ provider: 'openai', model: 'gpt-5', displayName: 'gpt-5' }],
+      degraded: false,
+    });
+    expect(lines.join('')).toContain('"status":500');
+  });
+
+  it.each([
+    ['non-2xx', () => json({}, 503)],
+    ['bad json', () => new Response('<html>', { status: 200 })],
+    ['network error', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('degraded with an empty list when there is no prior list (%s)', async (_n, responder) => {
+    const { catalog } = setup(responder);
+    expect(await catalog.list('openrouter', key())).toEqual({ models: [], degraded: true });
+    expect(await catalog.has('openrouter', key(), 'x')).toBe(false);
+  });
+
+  it('never logs the credential', async () => {
+    const { catalog, lines } = setup(() => json({}, 401));
+    await catalog.list('anthropic', key());
+    expect(lines).not.toHaveLength(0);
+    expect(lines.join('')).not.toContain(SECRET);
+  });
+});

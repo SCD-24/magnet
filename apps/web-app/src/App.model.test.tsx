@@ -22,6 +22,7 @@ const AGENT = {
 } as Agent;
 const OPENAI = JSON.stringify(['openai', 'gpt-4o']);
 const ANTHROPIC = JSON.stringify(['anthropic', 'claude-sonnet-4']);
+const LABELS: Record<string, string> = { [OPENAI]: 'GPT-4o', [ANTHROPIC]: 'Claude Sonnet 4' };
 const DEFAULT_BADGE = 'Model: Default model';
 const SETTINGS_HEADING = 'Settings';
 
@@ -94,10 +95,15 @@ async function openPanelFromBadge(): Promise<HTMLElement> {
 }
 
 async function pickAndSave(value: string): Promise<HTMLElement> {
-  const select = await screen.findByRole('combobox', { name: 'Model' });
-  fireEvent.change(select, { target: { value } });
+  const input = await screen.findByRole('combobox', { name: 'Model' });
+  fireEvent.focus(input);
+  const options = await screen.findAllByRole('option');
+  const name = LABELS[value] as string;
+  fireEvent.click(options.find((o) => o.textContent?.startsWith(name)) as HTMLElement);
   fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
-  return select;
+  const confirm = screen.queryByRole('button', { name: 'Confirm and save' });
+  if (confirm) fireEvent.click(confirm);
+  return input;
 }
 
 /** The rail's model badge text for the only agent. */
@@ -160,7 +166,7 @@ describe('App model picker in the agent panel', () => {
     await screen.findByText(/changed elsewhere/);
     expect(screen.getByRole('button', { name: `Model: ${stale.model_id}` })).toBeInTheDocument();
     expect(railBadge()).toHaveTextContent(stale.model_id as string);
-    expect(select).toHaveValue(OPENAI);
+    expect(select).toHaveValue('GPT-4o');
     expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
   });
 
@@ -171,7 +177,7 @@ describe('App model picker in the agent panel', () => {
     await openPanelFromBadge();
     const select = await pickAndSave(OPENAI);
     expect(await screen.findByRole('alert')).toHaveTextContent(/needs a passing evaluation/);
-    expect(select).toHaveValue('');
+    expect(select).toHaveValue('Platform default (not pinned)');
     expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
     expect(railBadge()).toHaveTextContent('Default model');
   });

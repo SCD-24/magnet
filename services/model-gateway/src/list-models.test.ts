@@ -131,6 +131,82 @@ describe('ListModels', () => {
     expect((await createListModels(d)(reqOf())).models).toEqual([]);
   });
 
+  describe('with a provider catalogue', () => {
+    const cm = (provider: string, model: string, extra: object = {}) => ({
+      provider,
+      model,
+      displayName: `N ${model}`,
+      ...extra,
+    });
+    const catalogOf = (
+      per: Record<string, { models: object[]; degraded: boolean }>,
+    ): GenerateDeps['catalog'] =>
+      ({
+        list: vi.fn(async (p: string) => per[p] ?? { models: [], degraded: false }),
+        has: vi.fn(),
+      }) as unknown as GenerateDeps['catalog'];
+
+    it('lists defaults, then allowlist, then catalogue models, de-duplicated and enriched', async () => {
+      const pricing = { inputPerMillion: 3, outputPerMillion: 15 };
+      const catalog = catalogOf({
+        anthropic: {
+          models: [
+            cm('anthropic', 'big', { contextLength: 200000, pricing }),
+            cm('anthropic', 'x'),
+          ],
+          degraded: false,
+        },
+        openai: { models: [cm('openai', 'gpt-5'), cm('openai', 'o3')], degraded: false },
+        openrouter: { models: [cm('openrouter', 'meta/llama:free')], degraded: false },
+      });
+      const { d } = deps(all(), { catalog });
+      const res = await createListModels(d)(reqOf());
+      expect(names(res)).toEqual([
+        'anthropic:big',
+        'openai:small',
+        'openai:gpt-5',
+        'openrouter:meta/llama:free',
+        'anthropic:x',
+        'openai:o3',
+      ]);
+      expect(res.degraded).toBe(false);
+      expect(res.models[0]).toEqual({
+        provider: 'anthropic',
+        model: 'big',
+        displayName: 'N big',
+        defaultFor: [TaskClass.COORDINATOR],
+        contextLength: 200000,
+        pricing,
+      });
+      expect(res.models[1]?.defaultFor).toEqual([TaskClass.TRIAGE]);
+    });
+
+    it('flags degraded and keeps defaults/allowlist for the failed provider', async () => {
+      const catalog = catalogOf({
+        openai: { models: [], degraded: true },
+        openrouter: { models: [cm('openrouter', 'a/b')], degraded: false },
+      });
+      const { d } = deps(all(), { catalog });
+      const res = await createListModels(d)(reqOf());
+      expect(res.degraded).toBe(true);
+      expect(names(res)).toEqual([
+        'anthropic:big',
+        'openai:small',
+        'openai:gpt-5',
+        'openrouter:meta/llama:free',
+        'openrouter:a/b',
+      ]);
+    });
+
+    it('only queries providers the user can use', async () => {
+      const catalog = catalogOf({});
+      const creds = { [`${ID}/openai`]: key, [`${ID}/anthropic`]: sub('needs_reauth') };
+      const { d } = deps(creds, { catalog });
+      await createListModels(d)(reqOf());
+      expect(vi.mocked(catalog!.list).mock.calls.map((c) => c[0])).toEqual(['openai']);
+    });
+  });
+
   it('requires a ULID user_id before touching Vault', async () => {
     const { d, store } = deps();
     const err = await createListModels(d)(reqOf('')).catch((e: unknown) => e);

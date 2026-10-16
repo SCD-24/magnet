@@ -1,5 +1,5 @@
 import { loadModelSelectionFixture } from '@magnet/api-contract/fixtures';
-import { SetAgentModelRequest } from '@magnet/api-contract';
+import { SetAgentModelRequest, type ListModelsResponse } from '@magnet/api-contract';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   STATUS_BAD_REQUEST,
@@ -15,12 +15,18 @@ import { resetFaults } from './faults.js';
 import { SECOND_AGENT_ID, resetPrefs } from './prefs.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
-type Catalog = 'ok' | 'empty';
+type Catalog = 'ok' | 'empty' | 'large';
 type Agents = 'none' | 'one' | 'two';
 
 const OUTCOMES: readonly string[] = ['ok', 'conflict', 'eval'];
-const CATALOGS: readonly string[] = ['ok', 'empty'];
+const CATALOGS: readonly string[] = ['ok', 'empty', 'large'];
 const AGENT_SETS: readonly string[] = ['none', 'one', 'two'];
+const LARGE_SIZE = 500;
+const LLAMA_SLUGS = [
+  'meta-llama/llama-3.1-70b-instruct',
+  'meta-llama/llama-3.1-8b-instruct',
+  'meta-llama/llama-3.3-70b-instruct',
+];
 const CONFLICT_VERSION = 5;
 
 const initialAgent = () => loadModelSelectionFixture('set-model.200.json');
@@ -30,9 +36,34 @@ let outcome: Outcome = 'ok';
 let catalog: Catalog = 'ok';
 let agents: Agents = 'one';
 
+/** A provider-grouped catalogue of LARGE_SIZE models including openrouter llama slugs. */
+function largeCatalog(): ListModelsResponse {
+  const base = loadModelSelectionFixture('list-models.ok.json').models;
+  const llama = LLAMA_SLUGS.map((slug) => ({
+    provider: 'openrouter',
+    model: slug,
+    display_name: slug.split('/')[1] ?? slug,
+    default_for: [],
+    context_length: 131072,
+  }));
+  const filler = Array.from({ length: LARGE_SIZE - base.length - llama.length }, (_, i) => ({
+    provider: 'openrouter',
+    model: `vendor-${i}/model-${i}`,
+    display_name: `Vendor ${i} Model ${i}`,
+    default_for: [],
+  }));
+  return { models: [...base, ...llama, ...filler] };
+}
+
 /** The model list served by GET /v1/models (switchable via POST /__mock/seed). */
-export function getCatalog(): ReturnType<typeof loadModelSelectionFixture> {
+export function getCatalog(): ListModelsResponse {
+  if (catalog === 'large') return largeCatalog();
   return loadModelSelectionFixture(`list-models.${catalog}.json`);
+}
+
+function inCatalog(body: SetAgentModelRequest): boolean {
+  if (body.model === '') return true;
+  return getCatalog().models.some((m) => m.provider === body.provider && m.model === body.model);
 }
 
 const SECOND_AGENT = {
@@ -95,6 +126,9 @@ export async function handlePutModel(req: IncomingMessage, res: ServerResponse):
   } else if (outcome === 'eval') {
     const gate = loadModelSelectionFixture('set-model.422-eval-required.json');
     sendJson(res, STATUS_UNPROCESSABLE, gate);
+  } else if (!inCatalog(body)) {
+    const error = loadModelSelectionFixture('set-model.400-model-not-available.json');
+    sendJson(res, STATUS_BAD_REQUEST, error);
   } else {
     const version = (agent.version ?? 0) + 1;
     agent = {
@@ -137,8 +171,8 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
 /**
  * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
- * model catalog ({ models: 'ok' | 'empty' }), unpins the agent ({ pinned: false }) and/or lists
- * no agents or a second one ({ agents: 'none' | 'one' | 'two' }),
+ * model catalog ({ models: 'ok' | 'empty' | 'large' }), unpins the agent ({ pinned: false })
+ * and/or lists no agents or a second one ({ agents: 'none' | 'one' | 'two' }),
  * POST /__mock/reset restores all state.
  * @param req - the request.
  * @param res - the response.

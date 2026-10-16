@@ -5,18 +5,31 @@ export const TaskClass = z.enum(['COORDINATOR', 'TRIAGE']);
 /** Inferred type of {@link TaskClass}. */
 export type TaskClass = z.infer<typeof TaskClass>;
 
-/** One selectable model offered by a provider. */
+/** List pricing in USD per 1M tokens. */
+export const ModelPricing = z.object({
+  input_per_million: z.number().min(0),
+  output_per_million: z.number().min(0),
+});
+/** Inferred type of {@link ModelPricing}. */
+export type ModelPricing = z.infer<typeof ModelPricing>;
+
+/** One selectable model offered by a provider; context_length and pricing are omitted when unknown. */
 export const ModelOption = z.object({
   provider: z.string().min(1),
   model: z.string().min(1),
   display_name: z.string(),
   default_for: z.array(TaskClass),
+  context_length: z.number().int().min(1).optional(),
+  pricing: ModelPricing.optional(),
 });
 /** Inferred type of {@link ModelOption}. */
 export type ModelOption = z.infer<typeof ModelOption>;
 
-/** Response body of the list-models call. */
-export const ListModelsResponse = z.object({ models: z.array(ModelOption) });
+/** Response body of the list-models call; `degraded` is true when the catalogue is a fallback. */
+export const ListModelsResponse = z.object({
+  models: z.array(ModelOption),
+  degraded: z.boolean().optional(),
+});
 /** Inferred type of {@link ListModelsResponse}. */
 export type ListModelsResponse = z.infer<typeof ListModelsResponse>;
 
@@ -34,6 +47,7 @@ export const SetAgentModelFields = z.object({
   provider: z.string(),
   model: z.string().max(MODEL_NAME_MAX),
   expected_version: z.number().int().min(1),
+  acknowledge: z.boolean().optional(),
 });
 
 /** Request body for PUT /v1/agents/{id}/model; empty provider and model unpins. */

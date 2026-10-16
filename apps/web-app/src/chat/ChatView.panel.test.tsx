@@ -162,9 +162,11 @@ describe('ChatView agent panel model section', () => {
     await act(async () => {
       fireEvent.click(header().badge);
     });
-    const select = await screen.findByRole('combobox', { name: 'Model' });
-    fireEvent.change(select, { target: { value: JSON.stringify(['openai', 'gpt-4o']) } });
+    fireEvent.focus(await screen.findByRole('combobox', { name: 'Model' }));
+    const options = await screen.findAllByRole('option');
+    fireEvent.click(options.find((o) => o.textContent?.startsWith('GPT-4o')) as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and save' }));
     await screen.findByText('Model saved.');
     expect(onAgentChanged).toHaveBeenCalledWith(
       'A1',

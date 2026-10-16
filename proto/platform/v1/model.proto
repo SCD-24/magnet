@@ -189,11 +189,17 @@ message ModelOption {
   string display_name = 3;
   // Task classes this model is the default for (empty when not a class default).
   repeated TaskClass default_for = 4;
+  // Maximum context window in tokens (0 = unknown).
+  int32 context_length = 5;
+  // List pricing for the model; unset when unknown.
+  ModelPricing pricing = 6;
 }
 
 // ListModelsResponse lists the selectable models.
 message ListModelsResponse {
   repeated ModelOption models = 1;
+  // True when the catalogue is a fallback because a provider fetch failed.
+  bool degraded = 2;
 }
 
 // GenerateResponse is the completion and its usage.
@@ -213,4 +219,12 @@ message GenerateResponse {
   int32 cache_write_tokens = 8;
   // Provider that served the request.
   string provider = 9;
+}
+
+// ModelPricing is a model's list price in USD per 1M tokens.
+message ModelPricing {
+  // USD per 1M input tokens.
+  double input_per_million = 1;
+  // USD per 1M output tokens.
+  double output_per_million = 2;
 }

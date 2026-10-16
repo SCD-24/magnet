@@ -1,113 +1,25 @@
-import { Code, ConnectError } from '@connectrpc/connect';
-import { MessageRole, TaskClass } from '@magnet/guard-proto';
-import type { GenerateRequest } from '@magnet/guard-proto';
+import { Code } from '@connectrpc/connect';
+import { TaskClass } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import { REFRESH_SKEW_MS } from './call-provider.js';
-import { BACKOFF_BASE_MS, DEFAULT_MAX_TOKENS, MAX_RETRIES, createGenerate } from './generate.js';
-import type { ProviderReply, ProviderRequest } from './providers/types.js';
-import type { Credential, CredentialStore } from './vault.js';
-
-const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
-const OTHER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
-const KEY = 'sk-ant-secret';
-const NOW = 1_700_000_000_000;
-
-const okReply: ProviderReply = {
-  content: [
-    { type: 'text', text: 'Hello' },
-    { type: 'text', text: ' world' },
-  ],
-  stopReason: 'end_turn',
-  usage: { inputTokens: 7, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0 },
-};
-
-const apiKey = (k = KEY): Credential => ({
-  kind: 'api_key',
-  apiKey: k,
-  keyHint: '',
-  connectedAt: 1,
-});
-const sub = (over: Partial<Extract<Credential, { kind: 'subscription' }>> = {}): Credential => ({
-  kind: 'subscription',
-  accessToken: 'at-old',
-  refreshToken: 'rt',
-  expiresAt: NOW + 10 * REFRESH_SKEW_MS,
-  accountId: 'acc',
-  label: 'me',
-  connectedAt: 1,
-  status: 'active',
-  ...over,
-});
-const allKeys = (user = ID): Record<string, Credential> => ({
-  [`${user}/anthropic`]: apiKey(),
-  [`${user}/openai`]: apiKey('sk-openai'),
-  [`${user}/openrouter`]: apiKey('sk-or'),
-});
-
-function req(over: Partial<GenerateRequest> = {}): GenerateRequest {
-  return {
-    userId: ID,
-    agentId: ID,
-    taskId: '',
-    taskClass: TaskClass.COORDINATOR,
-    system: 'sys',
-    maxTokens: 0,
-    messages: [{ role: MessageRole.USER, text: 'secret prompt' }],
-    ...over,
-  } as GenerateRequest;
-}
-function fakeStore(creds: Record<string, Credential>) {
-  const map = new Map(Object.entries(creds));
-  const store = {
-    get: vi.fn(async (u: string, p: string) => map.get(`${u}/${p}`)),
-    put: vi.fn(async (u: string, p: string, c: Credential) => void map.set(`${u}/${p}`, c)),
-    delete: vi.fn(),
-    invalidate: vi.fn(),
-  };
-  return store;
-}
-function setup(generate: ReturnType<typeof vi.fn>, creds = allKeys()) {
-  const lines: string[] = [];
-  const log = (o: object, m: string): void => void lines.push(JSON.stringify({ o, m }));
-  const adapter = () => ({ generate: vi.fn(generate), verify: vi.fn() });
-  const adapters = {
-    anthropic: adapter(),
-    openai: adapter(),
-    openrouter: adapter(),
-    chatgpt: adapter(),
-  };
-  const store = fakeStore(creds);
-  const oauth = {
-    start: vi.fn(),
-    complete: vi.fn(),
-    refresh: vi.fn(async () => sub({ accessToken: 'at-new' })),
-  };
-  const sleep = vi.fn(async () => undefined);
-  const handler = createGenerate({
-    store: store as unknown as CredentialStore,
-    adapters,
-    oauth,
-    subscriptionProviders: [],
-    defaults: {
-      frontier: [
-        { provider: 'anthropic', model: 'big' },
-        { provider: 'openai', model: 'gpt-5' },
-      ],
-      cheap: [{ provider: 'openai', model: 'small' }],
-    },
-    allowlist: new Set(['openai:gpt-5', 'openrouter:meta/llama:free']),
-    sleep,
-    now: () => NOW,
-    logger: { info: log, warn: log },
-  });
-  return { handler, adapters, store, oauth, sleep, lines };
-}
-const httpErr = (status: number): Error => Object.assign(new Error('x'), { status });
-const lastRequest = (g: ReturnType<typeof vi.fn>): ProviderRequest =>
-  (g.mock.calls[0] as unknown[])[1] as ProviderRequest;
-const errOf = async (p: Promise<unknown>): Promise<ConnectError> =>
-  ConnectError.from(await p.catch((e: unknown) => e));
-const codeOf = async (p: Promise<unknown>): Promise<Code> => (await errOf(p)).code;
+import { BACKOFF_BASE_MS, DEFAULT_MAX_TOKENS, MAX_RETRIES } from './generate.js';
+import type { GenerateDeps } from './deps.js';
+import {
+  ID,
+  KEY,
+  NOW,
+  OTHER,
+  allKeys,
+  apiKey,
+  codeOf,
+  errOf,
+  httpErr,
+  lastRequest,
+  okReply,
+  req,
+  setup,
+  sub,
+} from './generate.test.helpers.js';
 
 describe('Generate', () => {
   it('succeeds with the user key, maps model, defaults max_tokens, logs no prompt/key', async () => {
@@ -195,6 +107,34 @@ describe('Generate', () => {
     expect((await handler(req({ provider: 'anthropic', model: 'big' }))).model).toBe('big');
     const denied = handler(req({ provider: 'openai', model: 'gpt-evil' }));
     expect(await codeOf(denied)).toBe(Code.PermissionDenied);
+  });
+
+  it('accepts a catalogue model that is neither default nor allowlisted', async () => {
+    const has = vi.fn(async (_p: string, _c: unknown, m: string) => m === 'claude-new');
+    const catalog = { list: vi.fn(), has } as unknown as GenerateDeps['catalog'];
+    const { handler, adapters } = setup(
+      vi.fn(async () => okReply),
+      allKeys(),
+      catalog,
+    );
+    const res = await handler(req({ provider: 'anthropic', model: 'claude-new' }));
+    expect([res.provider, res.model]).toEqual(['anthropic', 'claude-new']);
+    expect(has).toHaveBeenCalledWith('anthropic', apiKey(), 'claude-new');
+    expect(adapters.anthropic.generate).toHaveBeenCalledTimes(1);
+    const denied = handler(req({ provider: 'anthropic', model: 'claude-unknown' }));
+    expect(await codeOf(denied)).toBe(Code.PermissionDenied);
+  });
+
+  it('denies a catalogue-only model when the catalogue is unavailable', async () => {
+    const has = vi.fn(async () => false);
+    const catalog = { list: vi.fn(), has } as unknown as GenerateDeps['catalog'];
+    const { handler } = setup(
+      vi.fn(async () => okReply),
+      allKeys(),
+      catalog,
+    );
+    const err = await errOf(handler(req({ provider: 'openai', model: 'o3' })));
+    expect([err.code, err.rawMessage]).toEqual([Code.PermissionDenied, 'model not allowed']);
   });
 
   it("never uses user A's credential for user B", async () => {
@@ -299,102 +239,5 @@ describe('Generate', () => {
     expect(adapters.anthropic.generate).toHaveBeenCalledTimes(2);
     const again = setup(vi.fn().mockRejectedValue(httpErr(401)));
     expect(await codeOf(again.handler(req()))).toBe(Code.Unavailable);
-  });
-
-  it('maps tools and returns tool_use blocks with stop_reason', async () => {
-    const generate = vi.fn(async () => ({
-      ...okReply,
-      content: [{ type: 'tool_use' as const, id: 'tu1', name: 'fs_read', input: { path: '/a' } }],
-      stopReason: 'tool_use',
-    }));
-    const { handler, lines, adapters } = setup(generate);
-    const tools = [{ name: 'fs_read', description: 'd', inputSchemaJson: '{"type":"object"}' }];
-    const res = await handler(req({ tools } as Partial<GenerateRequest>));
-    expect(lastRequest(adapters.anthropic.generate).tools).toEqual([
-      { name: 'fs_read', description: 'd', input_schema: { type: 'object' } },
-    ]);
-    expect(res.stopReason).toBe('tool_use');
-    expect(res.text).toBe('');
-    expect(res.blocks).toEqual([
-      {
-        block: {
-          case: 'toolUse',
-          value: { id: 'tu1', name: 'fs_read', inputJson: '{"path":"/a"}' },
-        },
-      },
-    ]);
-    expect(lines.join('')).not.toMatch(/\/a/);
-  });
-
-  it('maps tool_use and tool_result blocks into array content', async () => {
-    const generate = vi.fn(async () => okReply);
-    const { handler, adapters } = setup(generate);
-    const messages = [
-      {
-        role: MessageRole.ASSISTANT,
-        text: 'ignored',
-        blocks: [
-          { block: { case: 'toolUse', value: { id: 'tu1', name: 'x', inputJson: '{"a":1}' } } },
-        ],
-      },
-      {
-        role: MessageRole.USER,
-        text: '',
-        blocks: [
-          {
-            block: {
-              case: 'toolResult',
-              value: { toolUseId: 'tu1', content: 'ok', isError: true },
-            },
-          },
-        ],
-      },
-    ];
-    await handler(req({ messages } as unknown as Partial<GenerateRequest>));
-    expect(lastRequest(adapters.anthropic.generate).messages).toEqual([
-      {
-        role: 'assistant',
-        content: [{ type: 'tool_use', id: 'tu1', name: 'x', input: { a: 1 } }],
-      },
-      {
-        role: 'user',
-        content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'ok', is_error: true }],
-      },
-    ]);
-  });
-
-  it('rejects bad tool schema, bad tool name, too many tools, bad input_json', async () => {
-    const { handler } = setup(vi.fn());
-    const tool = (name: string, s = '{}') => ({ name, description: '', inputSchemaJson: s });
-    const many = Array.from({ length: 65 }, (_, i) => tool(`t${i}`));
-    const badUse = {
-      role: MessageRole.USER,
-      text: '',
-      blocks: [{ block: { case: 'toolUse', value: { id: 'i', name: 'n', inputJson: '{' } } }],
-    };
-    const cases = [
-      { tools: [tool('ok', '{nope')] },
-      { tools: [tool('ok', '{}')] },
-      { tools: [tool('ok', '[]')] },
-      { tools: [tool('bad name', '{"type":"object"}')] },
-      { tools: many },
-      { messages: [badUse] },
-    ];
-    for (const c of cases) {
-      const p = handler(req(c as unknown as Partial<GenerateRequest>));
-      expect(await codeOf(p)).toBe(Code.InvalidArgument);
-    }
-  });
-
-  it('rejects bad ids, unspecified class and empty messages', async () => {
-    const { handler } = setup(vi.fn());
-    for (const bad of [
-      req({ userId: 'nope' }),
-      req({ agentId: '' }),
-      req({ taskClass: TaskClass.UNSPECIFIED }),
-      req({ messages: [] }),
-    ]) {
-      expect(await codeOf(handler(bad))).toBe(Code.InvalidArgument);
-    }
   });
 });

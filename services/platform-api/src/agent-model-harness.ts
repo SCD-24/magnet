@@ -38,6 +38,21 @@ export const agentJson = {
   model_provider: 'anthropic',
   model_id: 'claude-x',
 };
+const LONG_MODEL_LENGTH = 256;
+const option = (provider: string, model: string): Record<string, unknown> => ({
+  provider,
+  model,
+  displayName: model,
+  defaultFor: [],
+  contextLength: 0,
+});
+/** Default gateway catalogue: contains the `good` model and a few others. */
+export const CATALOGUE = [
+  option('anthropic', 'claude-x'),
+  option('openai', 'gpt-4o'),
+  option('openrouter', 'meta-llama/llama-3.1-70b-instruct'),
+  option('anthropic', 'm'.repeat(LONG_MODEL_LENGTH)),
+];
 export const INCOMPLETE = {
   code: 'model_incomplete',
   message: 'model_provider and model_id go together',
@@ -99,6 +114,7 @@ export function installHarness(): void {
     setAgentModel.mockReset();
     getAgent.mockReset();
     listModels.mockReset();
+    listModels.mockResolvedValue({ models: CATALOGUE, degraded: false });
     getAgent.mockResolvedValue(registryAgent);
   });
 }

@@ -7,6 +7,7 @@ import { usePatchState } from './usePatchState';
 const STALE = 'This agent was changed elsewhere. Showing its current model.';
 const SAVE_FAILED = 'Could not save the model. Try again.';
 const UNREAD = "Saved, but couldn't reload the agent. Refresh to see the latest.";
+const UNAVAILABLE = 'That model is no longer available for your account. Choose another model.';
 const EVAL_TEXT = {
   eval_required:
     'This model needs a passing evaluation before it can be used. Your previous model is still active.',
@@ -33,7 +34,29 @@ export function pinValue(provider?: string | null, model?: string | null): strin
 export interface ModelCatalog {
   models: ModelOptions | null;
   failed: boolean;
+  /** True when the catalogue is a partial fallback because a provider could not be loaded. */
+  degraded: boolean;
   retry: () => void;
+}
+
+type CatalogData = Pick<ModelCatalog, 'models' | 'failed' | 'degraded'>;
+
+/** Loads the catalogue and patches the result unless the effect is no longer live. */
+function fetchCatalog(
+  api: Api,
+  patch: (change: Partial<CatalogData>) => void,
+  isLive: () => boolean,
+  unauthorized: { current: () => void },
+): void {
+  patch({ failed: false });
+  api
+    .listModels()
+    .then((res) => isLive() && patch({ models: res.models, degraded: res.degraded === true }))
+    .catch((error: unknown) => {
+      if (!isLive()) return;
+      if (error instanceof ApiError && error.code === 'unauthorized') unauthorized.current();
+      patch({ failed: true });
+    });
 }
 
 /**
@@ -43,24 +66,17 @@ export interface ModelCatalog {
  * @returns the catalogue state.
  */
 export function useModels(api: Api, onUnauthorized: () => void): ModelCatalog {
-  const [state, patch] = usePatchState<{ models: ModelOptions | null; failed: boolean }>({
+  const [state, patch] = usePatchState<CatalogData>({
     models: null,
     failed: false,
+    degraded: false,
   });
   const [attempt, setAttempt] = useState(0);
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
   useEffect(() => {
     let live = true;
-    patch({ failed: false });
-    api
-      .listModels()
-      .then((res) => live && patch({ models: res.models }))
-      .catch((error: unknown) => {
-        if (!live) return;
-        if (error instanceof ApiError && error.code === 'unauthorized') unauthorized.current();
-        patch({ failed: true });
-      });
+    fetchCatalog(api, patch, () => live, unauthorized);
     return () => {
       live = false;
     };
@@ -73,6 +89,8 @@ interface EditorState {
   version: number | null;
   draft: string;
   saving: boolean;
+  /** True while the inline confirm step is shown before saving. */
+  confirming: boolean;
   status: string;
   error: string;
   /** True only while the error comes from the evaluation gate (422). */
@@ -89,12 +107,17 @@ function seed(agent: Pinned): Pick<EditorState, 'saved' | 'draft' | 'version'> {
 /** What useModelEditor returns. */
 export interface ModelEditor extends EditorState {
   choose: (value: string) => void;
+  /** Asks for confirmation (a pin) or unpins straight away. */
   save: () => void;
+  /** Saves the confirmed draft with acknowledge. */
+  confirm: () => void;
+  cancel: () => void;
 }
 
-function toRequest(draft: string, version: number): SetAgentModelRequest {
+function toRequest(draft: string, version: number, acknowledge: boolean): SetAgentModelRequest {
   const [provider, model] = draft === '' ? ['', ''] : (JSON.parse(draft) as [string, string]);
-  return { provider, model, expected_version: version };
+  const request = { provider, model, expected_version: version };
+  return acknowledge ? { ...request, acknowledge: true } : request;
 }
 
 interface SaveDeps {
@@ -113,12 +136,12 @@ function applySaved(next: Pinned, patch: Patch, onApplied: (next: Pinned) => voi
 }
 
 /** Sends the draft with the saved version and applies the outcome. */
-function saveDraft(deps: SaveDeps, state: EditorState): void {
+function saveDraft(deps: SaveDeps, state: EditorState, acknowledge: boolean): void {
   const { api, agentId, patch, onApplied } = deps;
   if (state.version === null || state.saving) return;
-  patch({ saving: true, status: '', error: '', invalid: false });
+  patch({ saving: true, confirming: false, status: '', error: '', invalid: false });
   api
-    .setAgentModel(agentId, toRequest(state.draft, state.version))
+    .setAgentModel(agentId, toRequest(state.draft, state.version, acknowledge))
     .then((next) => applySaved(next, patch, onApplied))
     .catch((error: unknown) => failSave(deps, error, state))
     .finally(() => patch({ saving: false }));
@@ -156,15 +179,29 @@ export function useModelEditor(
   const [state, patch] = usePatchState<EditorState>({
     ...seed(agent),
     saving: false,
+    confirming: false,
     status: '',
     error: '',
     invalid: false,
   });
   useReseed(agent, state, patch);
   const deps = { api, agentId: agent.id, patch, onUnauthorized, onApplied };
-  const save = (): void => saveDraft(deps, state);
-  const choose = (draft: string): void => patch({ draft, status: '', error: '', invalid: false });
-  return { ...state, choose, save };
+  return { ...state, ...editorActions(deps, state) };
+}
+
+/** The editor's actions over the current state. */
+function editorActions(deps: SaveDeps, state: EditorState) {
+  const { patch } = deps;
+  const save = (): void => {
+    if (state.saving || state.version === null) return;
+    if (state.draft === '') return saveDraft(deps, state, false);
+    patch({ confirming: true, status: '', error: '', invalid: false });
+  };
+  const confirm = (): void => saveDraft(deps, state, true);
+  const cancel = (): void => patch({ confirming: false });
+  const choose = (draft: string): void =>
+    patch({ draft, confirming: false, status: '', error: '', invalid: false });
+  return { choose, save, confirm, cancel };
 }
 
 /** The draft as a pin, at the version the editor last knew (a later save recovers via 409). */
@@ -197,6 +234,9 @@ function failSave(deps: SaveDeps, error: unknown, state: EditorState): void | Pr
   if (result.kind === 'stale') {
     onApplied(result.agent);
     return patch({ ...seed(result.agent), status: STALE });
+  }
+  if (result.kind === 'unavailable') {
+    return patch({ draft: state.saved, error: UNAVAILABLE, invalid: true });
   }
   if (result.kind === 'eval') {
     return patch({ draft: state.saved, error: EVAL_TEXT[result.code], invalid: true });
