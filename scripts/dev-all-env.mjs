@@ -1,0 +1,121 @@
+/**
+ * Pure `.env` helpers for `pnpm dev:all`: dotenv parsing, validation against `.env.example`,
+ * error reporting and Docker Compose style `${VAR}` interpolation. Performs no I/O.
+ */
+
+const QUOTES = ['"', "'"];
+const EXPORT_PREFIX = /^export\s+/;
+const INLINE_COMMENT = /(^|\s)#.*$/;
+const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?])([^}]*))?\}/g;
+const MIN_QUOTED_LENGTH = 2;
+
+/**
+ * Keys that may be empty or absent in `.env`: documented as optional in `.env.example`
+ * (POSTGRES_PORT, MAGNET_IMAGE_TAG, SLACK_*), treated as unset when empty by the model-gateway
+ * config (MODEL_ALLOWLIST), or the SPIRE bootstrap token (SPIRE_JOIN_TOKEN). MAGNET_TLS_DIR is
+ * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all.
+ */
+export const OPTIONAL_ENV_KEYS = Object.freeze([
+  'POSTGRES_PORT',
+  'MAGNET_IMAGE_TAG',
+  'SLACK_SIGNING_SECRET',
+  'SLACK_BOT_TOKEN',
+  'MODEL_ALLOWLIST',
+  'SPIRE_JOIN_TOKEN',
+  'MAGNET_TLS_DIR',
+]);
+
+/**
+ * Parse the value part of an assignment: strip one pair of matching quotes, or else a trailing
+ * ` # comment`.
+ * @param {string} raw - text after the first `=`.
+ * @returns {string} the value.
+ */
+function parseValue(raw) {
+  const trimmed = raw.trim();
+  const first = trimmed.charAt(0);
+  const quoted =
+    trimmed.length >= MIN_QUOTED_LENGTH && QUOTES.includes(first) && trimmed.endsWith(first);
+  if (quoted) return trimmed.slice(1, -1);
+  return trimmed.replace(INLINE_COMMENT, '').trim();
+}
+
+/**
+ * Parse dotenv text. Blank lines and `#` comments are ignored; later duplicates win.
+ * @param {string} text - file content.
+ * @returns {Record<string, string>} variables in file order.
+ */
+export function parseEnv(text) {
+  const env = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    const eq = trimmed.indexOf('=');
+    if (trimmed.startsWith('#') || eq === -1) continue;
+    const key = trimmed.slice(0, eq).replace(EXPORT_PREFIX, '').trim();
+    if (key !== '') env[key] = parseValue(trimmed.slice(eq + 1));
+  }
+  return env;
+}
+
+/**
+ * Compare `.env` against `.env.example`: every example key must be present and non-blank.
+ * @param {string} exampleText - `.env.example` content.
+ * @param {string} envText - `.env` content.
+ * @param {readonly string[]} [optional] - keys never reported.
+ * @returns {{ missing: string[], empty: string[] }} offending keys, in example order.
+ */
+export function validateEnv(exampleText, envText, optional = OPTIONAL_ENV_KEYS) {
+  const env = parseEnv(envText);
+  const missing = [];
+  const empty = [];
+  for (const key of Object.keys(parseEnv(exampleText))) {
+    if (optional.includes(key)) continue;
+    if (!Object.hasOwn(env, key)) missing.push(key);
+    else if (env[key].trim() === '') empty.push(key);
+  }
+  return { missing, empty };
+}
+
+/**
+ * Render a validation result as a human-readable message.
+ * @param {{ missing: string[], empty: string[] }} result - output of {@link validateEnv}.
+ * @returns {string} multi-line message, or '' when nothing is wrong.
+ */
+export function formatEnvReport({ missing, empty }) {
+  if (missing.length === 0 && empty.length === 0) return '';
+  const lines = ['.env is incomplete (compare with .env.example):'];
+  if (missing.length > 0) lines.push(`  missing keys (${missing.length}): ${missing.join(', ')}`);
+  if (empty.length > 0) lines.push(`  empty keys (${empty.length}): ${empty.join(', ')}`);
+  lines.push('Fill them in and re-run `pnpm dev:all`.');
+  return lines.join('\n');
+}
+
+/**
+ * Resolve one `${NAME<op>arg}` reference.
+ * @param {string} name - variable name.
+ * @param {string | undefined} op - `:-`, `-`, `:?`, `?` or undefined.
+ * @param {string | undefined} arg - default value or error message.
+ * @param {Record<string, string>} env - variables.
+ * @returns {string} the replacement text.
+ * @throws {Error} when a `?` / `:?` variable is unset.
+ */
+function resolveReference(name, op, arg, env) {
+  const found = Object.hasOwn(env, name) ? env[name] : undefined;
+  if (op === undefined) return found ?? '';
+  const unset = found === undefined || (op.startsWith(':') && found === '');
+  if (!unset) return found;
+  if (op.endsWith('?')) throw new Error(`${name}: ${arg || 'is required'}`);
+  return arg ?? '';
+}
+
+/**
+ * Expand Compose style references: `${VAR}`, `${VAR:-d}`, `${VAR-d}`, `${VAR:?msg}`, `${VAR?msg}`.
+ * Colon variants treat an empty value as unset; the others only treat an absent value as unset.
+ * @param {string} value - text with references.
+ * @param {Record<string, string>} env - variables.
+ * @returns {string} expanded text.
+ * @throws {Error} when a `?` / `:?` variable is unset.
+ */
+export function interpolate(value, env) {
+  return value.replace(REFERENCE, (_match, name, op, arg) => resolveReference(name, op, arg, env));
+}

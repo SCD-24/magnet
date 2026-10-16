@@ -1,0 +1,396 @@
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import {
+  OPTIONAL_ENV_KEYS,
+  formatEnvReport,
+  interpolate,
+  parseEnv,
+  validateEnv,
+} from '../scripts/dev-all-env.mjs';
+import {
+  buildServiceList,
+  createLinePrefixer,
+  missingInfra,
+  parseServiceLines,
+} from '../scripts/dev-all-services.mjs';
+
+interface Service {
+  name: string;
+  build?: { args?: Record<string, string> };
+  compose?: { env?: Record<string, string> };
+  [key: string]: unknown;
+}
+
+const read = (relative: string): string =>
+  readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
+
+const manifest = parse(read('../deploy/services.yaml')) as { services: Service[] };
+const exampleText = read('../.env.example');
+const exampleKeys = Object.keys(parseEnv(exampleText));
+const composeDir = '/repo/deploy/compose';
+const defaultTlsBase = resolve(composeDir, '../../infra/tls/dev-all');
+
+const filled = (): Record<string, string> =>
+  Object.fromEntries(exampleKeys.map((key) => [key, `${key.toLowerCase()}-value`]));
+
+/** Filled .env minus the keys that would override localized values or TLS/port defaults. */
+const localDotenv = (extra: Record<string, string> = {}): Record<string, string> => {
+  const dotenv = filled();
+  for (const key of ['REGISTRY_URL', 'TEMPORAL_ADDRESS', 'VAULT_ADDR', 'MAGNET_TLS_DIR']) {
+    delete dotenv[key];
+  }
+  delete dotenv.POSTGRES_PORT;
+  return { ...dotenv, ...extra };
+};
+
+const build = (dotenv: Record<string, string>) =>
+  buildServiceList(manifest, dotenv, { composeDir });
+
+const forService = (name: string, dotenv = localDotenv()) => {
+  const found = build(dotenv).find((spec) => spec.name === name);
+  if (found === undefined) throw new Error(`no spec for ${name}`);
+  return found;
+};
+
+describe('parseEnv', () => {
+  it('ignores comments and blank lines and strips export', () => {
+    const text = '# comment\n\nA=1\n   \n  # indented\nexport B=2\nexport  C=3\n';
+    expect(parseEnv(text)).toEqual({ A: '1', B: '2', C: '3' });
+  });
+
+  it('unwraps matching quotes and keeps # inside them', () => {
+    const text = 'A="x y"\nB=\'z # not a comment\'\nC="a # b"\n';
+    expect(parseEnv(text)).toEqual({ A: 'x y', B: 'z # not a comment', C: 'a # b' });
+  });
+
+  it('strips an inline " # comment" on unquoted values only', () => {
+    expect(parseEnv('A=val # comment\nB=val#hash\nC=# all comment')).toEqual({
+      A: 'val',
+      B: 'val#hash',
+      C: '',
+    });
+  });
+
+  it('keeps empty values and "=" inside values, handles CRLF, later duplicates win', () => {
+    expect(parseEnv('KEY=\nURL=a=b=c\r\nKEY=2\r\n=oops\nnot an assignment')).toEqual({
+      KEY: '2',
+      URL: 'a=b=c',
+    });
+  });
+});
+
+describe('validateEnv', () => {
+  const example = 'A=\nB=\nC=\nD=\n';
+
+  it('is ok when every key is filled', () => {
+    expect(validateEnv(example, 'A=1\nB=2\nC=3\nD=4')).toEqual({ missing: [], empty: [] });
+  });
+
+  it('reports a missing key', () => {
+    expect(validateEnv(example, 'A=1\nB=2\nD=4')).toEqual({ missing: ['C'], empty: [] });
+  });
+
+  it('reports empty and whitespace-only keys', () => {
+    expect(validateEnv(example, 'A=\nB="  "\nC=3\nD=4')).toEqual({
+      missing: [],
+      empty: ['A', 'B'],
+    });
+  });
+
+  it('lists both kinds in .env.example order', () => {
+    expect(validateEnv(example, 'D=\nB=\nA=1')).toEqual({ missing: ['C'], empty: ['B', 'D'] });
+    expect(validateEnv(example, 'C=\nA=')).toEqual({ missing: ['B', 'D'], empty: ['A', 'C'] });
+  });
+
+  it('ignores extra keys in .env', () => {
+    expect(validateEnv(example, 'A=1\nB=2\nC=3\nD=4\nEXTRA=\nOTHER=5')).toEqual({
+      missing: [],
+      empty: [],
+    });
+  });
+
+  it('allows each optional key to be empty or missing, incl. MAGNET_TLS_DIR', () => {
+    expect(OPTIONAL_ENV_KEYS).toContain('MAGNET_TLS_DIR');
+    expect(validateEnv('MAGNET_TLS_DIR=\n', '')).toEqual({ missing: [], empty: [] });
+    for (const key of OPTIONAL_ENV_KEYS) {
+      expect(validateEnv(`A=\n${key}=\n`, 'A=1')).toEqual({ missing: [], empty: [] });
+      expect(validateEnv(`A=\n${key}=\n`, `A=1\n${key}=`)).toEqual({ missing: [], empty: [] });
+    }
+  });
+
+  it('honours a custom optional list', () => {
+    expect(validateEnv(example, 'A=1', ['B', 'C', 'D'])).toEqual({ missing: [], empty: [] });
+    expect(validateEnv('POSTGRES_PORT=\n', '', []).missing).toEqual(['POSTGRES_PORT']);
+  });
+
+  it('passes a .env built from the real .env.example keys with "x" values', () => {
+    const envText = exampleKeys.map((key) => `${key}=x`).join('\n');
+    expect(validateEnv(exampleText, envText)).toEqual({ missing: [], empty: [] });
+  });
+
+  it('flags every required key of the real .env.example when blank', () => {
+    const required = exampleKeys.filter((key) => !OPTIONAL_ENV_KEYS.includes(key));
+    expect(validateEnv(exampleText, '')).toEqual({ missing: required, empty: [] });
+    expect(validateEnv(exampleText, exampleText)).toEqual({ missing: [], empty: required });
+  });
+});
+
+describe('formatEnvReport', () => {
+  it('is an empty string when nothing is wrong', () => {
+    expect(formatEnvReport({ missing: [], empty: [] })).toBe('');
+  });
+
+  it('names every missing and empty key', () => {
+    const expected = [
+      '.env is incomplete (compare with .env.example):',
+      '  missing keys (2): A, B',
+      '  empty keys (1): C',
+      'Fill them in and re-run `pnpm dev:all`.',
+    ].join('\n');
+    expect(formatEnvReport({ missing: ['A', 'B'], empty: ['C'] })).toBe(expected);
+  });
+});
+
+describe('interpolate', () => {
+  it('substitutes plain references; unset becomes empty', () => {
+    expect(interpolate('a ${X} b $X', { X: '1' })).toBe('a 1 b $X');
+    expect(interpolate('x${MISSING}y', {})).toBe('xy');
+  });
+
+  it('uses the default of :- when unset or empty, and - only when unset', () => {
+    expect(interpolate('${X:-d}', {})).toBe('d');
+    expect(interpolate('${X:-d}', { X: '' })).toBe('d');
+    expect(interpolate('${X:-d}', { X: 'v' })).toBe('v');
+    expect(interpolate('${X-d}', {})).toBe('d');
+    expect(interpolate('${X-d}', { X: '' })).toBe('');
+  });
+
+  it('throws with the message for :? when unset or empty', () => {
+    expect(() => interpolate('${X:?boom}', {})).toThrow('X: boom');
+    expect(() => interpolate('${X:?boom}', { X: '' })).toThrow('X: boom');
+    expect(() => interpolate('${X:?}', {})).toThrow('X: is required');
+    expect(interpolate('${X:?boom}', { X: 'v' })).toBe('v');
+  });
+
+  it('expands several references in one string', () => {
+    expect(interpolate('${A}-${B:-z}-${C}', { A: 'a', C: 'c' })).toBe('a-z-c');
+  });
+});
+
+describe('buildServiceList over the real manifest', () => {
+  it('returns one spec per manifest service, in manifest order', () => {
+    const names = build(localDotenv()).map((spec) => spec.name);
+    expect(names).toEqual(manifest.services.map((svc) => svc.name));
+    expect(names).toContain('web-app');
+    expect(names).toContain('vm-daemon');
+  });
+
+  it('uses pnpm for node and static services and cargo for rust', () => {
+    const cmd = (name: string) => {
+      const { command, args } = forService(name);
+      return [command, ...args];
+    };
+    expect(cmd('platform-api')).toEqual(['pnpm', '--filter', '@magnet/platform-api', 'dev']);
+    expect(cmd('web-app')).toEqual(['pnpm', '--filter', '@magnet/web-app', 'dev']);
+    expect(cmd('policy-guard')).toEqual(['cargo', 'run', '-p', 'policy-guard']);
+  });
+
+  it('builds a localhost DATABASE_URL with POSTGRES_PORT defaulting to 5432', () => {
+    expect(forService('platform-api').env.DATABASE_URL).toBe(
+      'postgres://magnet_platform_api:platform_api_db_password-value@localhost:5432/magnet',
+    );
+    const env = forService('platform-api', localDotenv({ POSTGRES_PORT: '5433' })).env;
+    expect(env.DATABASE_URL).toBe(
+      'postgres://magnet_platform_api:platform_api_db_password-value@localhost:5433/magnet',
+    );
+  });
+
+  it('gives every database-backed service its own DATABASE_URL, never the .env one', () => {
+    const specs = build(localDotenv());
+    const expected = manifest.services
+      .filter((svc) => svc.compose?.env?.DATABASE_URL !== undefined)
+      .map((svc) => svc.name);
+    const withDb = specs.filter((spec) => spec.env.DATABASE_URL !== undefined);
+    expect(withDb.map((spec) => spec.name)).toEqual(expected);
+    const urls = withDb.map((spec) => spec.env.DATABASE_URL);
+    expect(new Set(urls).size).toBe(urls.length);
+    for (const url of urls) expect(url).toMatch(/^postgres:\/\/.+@localhost:5432\/magnet$/);
+    expect(forService('policy-guard').env.DATABASE_URL).toBe(
+      'postgres://magnet:magnet_db_password-value@localhost:5432/magnet',
+    );
+    for (const spec of specs) expect(Object.values(spec.env)).not.toContain('database_url-value');
+  });
+
+  it('gives tool-mcp-registry no DATABASE_URL and sets PORT and GRPC_PORT', () => {
+    const { env } = forService('tool-mcp-registry');
+    expect(env.DATABASE_URL).toBeUndefined();
+    expect(env.PORT).toBe('4070');
+    expect(env.GRPC_PORT).toBe('4111');
+  });
+
+  it('localizes REGISTRY_URL, TEMPORAL_ADDRESS and VAULT_ADDR', () => {
+    expect(forService('platform-api').env.REGISTRY_URL).toBe('http://localhost:4101');
+    expect(forService('agent-runtime').env.TEMPORAL_ADDRESS).toBe('localhost:7233');
+    expect(forService('model-gateway').env.VAULT_ADDR).toBe('http://localhost:8200');
+  });
+
+  it('takes VAULT_TOKEN from VAULT_DEV_ROOT_TOKEN', () => {
+    expect(forService('model-gateway').env.VAULT_TOKEN).toBe('vault_dev_root_token-value');
+  });
+
+  it('lets a .env override of REGISTRY_URL win without localizing it', () => {
+    const dotenv = localDotenv({ REGISTRY_URL: 'http://agent-registry:9' });
+    expect(forService('platform-api', dotenv).env.REGISTRY_URL).toBe('http://agent-registry:9');
+  });
+
+  it('maps policy-guard TLS under infra/tls/dev-all; tlsDir wins; MAGNET_TLS_DIR ignored', () => {
+    const { env } = forService('policy-guard', localDotenv({ MAGNET_TLS_DIR: '/srv/tls' }));
+    expect(env.GUARD_TLS_CERT).toBe(join(defaultTlsBase, 'policy-guard', 'tls.crt'));
+    expect(env.GUARD_SIGNING_KEY_DIR).toBe(join(defaultTlsBase, 'policy-guard', 'guard-keys'));
+    const guard = buildServiceList(manifest, localDotenv(), { composeDir, tlsDir: '/x/tls' });
+    expect(guard.find((s) => s.name === 'policy-guard')?.env.GUARD_TLS_CERT).toBe(
+      join('/x/tls', 'policy-guard', 'tls.crt'),
+    );
+  });
+
+  it('maps egress-proxy TLS and localizes policy-guard EGRESS_KEYS_URL keeping https', () => {
+    const { env } = forService('egress-proxy');
+    expect(env.EGRESS_TLS_CERT).toBe(join(defaultTlsBase, 'egress-proxy', 'tls.crt'));
+    expect(forService('policy-guard').env.EGRESS_KEYS_URL).toBe('https://localhost:4211');
+  });
+
+  it('drops manifest values that are empty', () => {
+    const api = forService('platform-api').env;
+    for (const key of ['GUARD_URL', 'GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA']) {
+      expect(api).not.toHaveProperty(key);
+    }
+    const runtime = forService('agent-runtime').env;
+    for (const key of ['TOOL_REGISTRY_URL', 'RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY']) {
+      expect(runtime).not.toHaveProperty(key);
+    }
+  });
+
+  it('gives web-app exactly the non-empty VITE_* build args and no PORT', () => {
+    const args = manifest.services.find((svc) => svc.name === 'web-app')?.build?.args ?? {};
+    const expected = Object.fromEntries(
+      Object.keys(args).map((key) => [key, `${key.toLowerCase()}-value`]),
+    );
+    expect(Object.keys(expected).length).toBeGreaterThan(0);
+    expect(forService('web-app').env).toEqual(expected);
+    const web = manifest.services.filter((svc) => svc.name === 'web-app');
+    const [only] = buildServiceList({ services: web }, {}, { composeDir });
+    expect(only.env).toEqual({});
+  });
+
+  it('throws naming the service and variable when a :? variable is missing or empty', () => {
+    const dotenv = localDotenv();
+    delete dotenv.PLATFORM_API_DB_PASSWORD;
+    expect(() => build(dotenv)).toThrow(/platform-api: PLATFORM_API_DB_PASSWORD: set in \.env/);
+    expect(() => build(localDotenv({ VAULT_DEV_ROOT_TOKEN: '' }))).toThrow(
+      /model-gateway: VAULT_DEV_ROOT_TOKEN/,
+    );
+  });
+});
+
+describe('buildServiceList precedence (fixture manifest)', () => {
+  const fixture = {
+    services: [
+      {
+        name: 'fixture',
+        language: 'node',
+        package: '@x/fixture',
+        ports: { http: 1000, grpc: 1001 },
+        env: {
+          A: 'manifest',
+          B: 'manifest',
+          C: 'manifest',
+          D: 'manifest',
+          E: 'manifest',
+          PORT: 'manifest',
+          PEER: 'http://other:1',
+          EMPTY: '',
+        },
+        compose: { env: { C: '${C_SRC}', D: '${NOPE:-}' } },
+      },
+      { name: 'other', language: 'node', package: '@x/other', env: {} },
+    ],
+  };
+  const run = (dotenv: Record<string, string>) =>
+    buildServiceList(fixture, dotenv, { composeDir }).find((spec) => spec.name === 'fixture');
+
+  it('orders manifest env < derived ports < same-name .env < compose.env', () => {
+    const env = run({ B: 'dotenv', C: 'dotenv', C_SRC: 'compose', E: '', UNLISTED: 'u' })?.env;
+    expect(env).toEqual({
+      A: 'manifest',
+      B: 'dotenv',
+      C: 'compose',
+      D: 'manifest',
+      E: 'manifest',
+      PORT: '1000',
+      GRPC_PORT: '1001',
+      PEER: 'http://localhost:1',
+    });
+  });
+
+  it('lets a same-name .env value beat the derived port', () => {
+    expect(run({ PORT: '9999', C_SRC: 'c' })?.env.PORT).toBe('9999');
+  });
+});
+
+describe('missingInfra', () => {
+  it('returns [] when nothing is missing', () => {
+    expect(missingInfra(['postgres', 'vault'], ['vault', 'postgres', 'extra'])).toEqual([]);
+  });
+
+  it('returns the missing names in expected order', () => {
+    expect(missingInfra(['postgres', 'vault', 'temporal'], ['vault'])).toEqual([
+      'postgres',
+      'temporal',
+    ]);
+    expect(missingInfra(['b', 'a'], [])).toEqual(['b', 'a']);
+  });
+});
+
+describe('parseServiceLines', () => {
+  it('trims and drops blank lines', () => {
+    const lines = parseServiceLines('postgres\n  vault \n\ntemporal\n');
+    expect(lines).toEqual(['postgres', 'vault', 'temporal']);
+    expect(parseServiceLines('')).toEqual([]);
+  });
+});
+
+describe('createLinePrefixer', () => {
+  const setup = () => {
+    const lines: string[] = [];
+    return { lines, prefixer: createLinePrefixer('[svc]', (line) => lines.push(line)) };
+  };
+
+  it('buffers lines split across chunks', () => {
+    const { lines, prefixer } = setup();
+    prefixer.push('ab');
+    expect(lines).toEqual([]);
+    prefixer.push('c\nde');
+    expect(lines).toEqual(['[svc] abc']);
+    prefixer.push('f\ng\n');
+    expect(lines).toEqual(['[svc] abc', '[svc] def', '[svc] g']);
+  });
+
+  it('strips \\r from CRLF lines', () => {
+    const { lines, prefixer } = setup();
+    prefixer.push('x\r\ny\r\n');
+    expect(lines).toEqual(['[svc] x', '[svc] y']);
+  });
+
+  it('flushes a trailing partial line once; an empty flush is a no-op', () => {
+    const { lines, prefixer } = setup();
+    prefixer.flush();
+    expect(lines).toEqual([]);
+    prefixer.push('tail\r');
+    prefixer.flush();
+    prefixer.flush();
+    expect(lines).toEqual(['[svc] tail']);
+  });
+});

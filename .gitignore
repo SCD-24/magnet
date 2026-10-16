@@ -12,3 +12,4 @@ target
 *.tfplan
 crash.log
 deploy/helm/magnet/charts/
+infra/tls/

@@ -49,28 +49,38 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 pnpm install
 pnpm lint
 pnpm test
+pnpm dev:all
 pnpm --filter @magnet/platform-api dev
 ```
 
 ## Run the message path locally
 
-1. Start the dev stack and migrate: copy `.env.example` to `.env`, fill it in, then `pnpm infra:up` and `pnpm db:migrate` (needs `DATABASE_URL`, see Database migrations).
-2. Model credentials are per user: each user connects a provider (API key or subscription sign-in) through platform-api, which stores it in Vault at `secret/users/<uid>/llm/<provider>`. There are no operator keys (see `services/model-gateway/README.md`).
-3. Start each service and the web app in its own shell with `pnpm --filter @magnet/<name> dev`, in the order below. `.env` is not loaded automatically: run `set -a; . ./.env; set +a` in each shell first. Every service reads its database URL from `DATABASE_URL`, so map the per-service key from `.env.example` when starting it, e.g. `DATABASE_URL=$EVENT_INGESTION_DATABASE_URL pnpm --filter @magnet/event-ingestion dev`. Env each service reads:
-   - agent-registry: `DATABASE_URL` (from `AGENT_REGISTRY_DATABASE_URL`), `PORT` (4060), `GRPC_PORT` (4101).
-   - model-gateway: `VAULT_ADDR`, `VAULT_TOKEN`, `ANTHROPIC_OAUTH_CLIENT_ID`, `OPENAI_OAUTH_CLIENT_ID` (plus the `*_OAUTH_AUTHORIZE_URL`/`_TOKEN_URL`/`_REDIRECT_URI` overrides), `CHATGPT_BASE_URL`, `OPENROUTER_BASE_URL`, `MODEL_FRONTIER`, `MODEL_CHEAP`, `MODEL_ALLOWLIST`, `ANTHROPIC_CACHE_TTL`, `PORT` (4090), `GRPC_PORT` (4102).
-   - memory-engine: `DATABASE_URL` (from `MEMORY_ENGINE_DATABASE_URL`), `PORT` (4080), `GRPC_PORT` (4103).
-   - event-ingestion: `DATABASE_URL` (from `EVENT_INGESTION_DATABASE_URL`), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `WEB_ORIGIN`, `PORT` (4010).
-   - platform-api: `DATABASE_URL` (from `PLATFORM_API_DATABASE_URL`), `OIDC_ISSUER`, `OIDC_AUDIENCE`, `REGISTRY_URL`, `MODEL_GATEWAY_URL` (`http://localhost:4102`), `WEB_ORIGIN`, `PORT` (4000).
-   - agent-runtime: `DATABASE_URL` (from `RUNTIME_DATABASE_URL`), `REGISTRY_URL`, `MEMORY_ENGINE_URL`, `TEMPORAL_ADDRESS` (default `localhost:7233`), `TEMPORAL_NAMESPACE`, `PORT` (4030).
-   - agent-worker: `DATABASE_URL` (from `AGENT_WORKER_DATABASE_URL`), `MODEL_GATEWAY_URL`, `TEMPORAL_ADDRESS` (default `localhost:7233`), `TEMPORAL_NAMESPACE`, `PORT` (4040).
-   - web (`@magnet/web-app`): `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID`, `VITE_PLATFORM_API_URL`, `VITE_PLATFORM_WS_URL`, `VITE_EVENT_INGESTION_URL`, read at dev/build start from the environment or `apps/web-app/.env.local`.
+1. Create your env file with `cp .env.example .env` and fill it in. Use example values for `OIDC_*` (issuer `http://localhost:8080/realms/magnet`, audience `magnet-api`), the `REGISTRY_URL`, `MEMORY_ENGINE_URL` and `MODEL_GATEWAY_URL` gRPC URLs (the gRPC ports `4101`, `4103` and `4102` on `localhost`) and the `VITE_*` values (Keycloak issuer, client `magnet-web`, and the local platform-api and event-ingestion URLs). Optional keys that may stay blank: `POSTGRES_PORT`, `MAGNET_IMAGE_TAG`, `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN`, `SPIRE_JOIN_TOKEN` and `MAGNET_TLS_DIR` (only used by `docker compose --profile apps`). Like Compose, `pnpm dev:all` only maps `.env` keys the service manifest declares, so `MODEL_ALLOWLIST` (not in `deploy/services.yaml`) has no effect under `dev:all`.
+2. Start the dev infrastructure with `pnpm infra:up`.
+3. Start every service with `pnpm dev:all`.
 
-   Example values: `OIDC_ISSUER=http://localhost:8080/realms/magnet`, `OIDC_AUDIENCE=magnet-api` (the audience mapper in `infra/keycloak/magnet-realm.json`), `WEB_ORIGIN=http://localhost:5173`, `REGISTRY_URL`, `MEMORY_ENGINE_URL` and `MODEL_GATEWAY_URL` = the plaintext HTTP/2 (h2c) gRPC base URLs of those services, `REGISTRY_URL=http://localhost:4101`, `MEMORY_ENGINE_URL=http://localhost:4103`, `MODEL_GATEWAY_URL=http://localhost:4102` (the default `GRPC_PORT` of each service; use `http://`, `https://` is only for mTLS), `VITE_OIDC_ISSUER=http://localhost:8080/realms/magnet`, `VITE_OIDC_CLIENT_ID=magnet-web`, `VITE_PLATFORM_API_URL=http://localhost:4000`, `VITE_PLATFORM_WS_URL=ws://localhost:4000`, `VITE_EVENT_INGESTION_URL=http://localhost:4010`.
+```sh
+cp .env.example .env
+# (fill in .env)
+pnpm infra:up
+pnpm dev:all
+```
 
-4. Open the web app at http://localhost:5173 and use **Sign in**, then Register a user in Keycloak (realm `magnet`, client `magnet-web`, self-registration enabled). The first login provisions the user.
-5. Seed an agent for that user. `DATABASE_URL` must be a role that may `SET ROLE registry_owner`, i.e. the migrator URL used for `pnpm db:migrate` (the `DATABASE_URL` in `.env`, not a per-service one): `pnpm --filter @magnet/agent-registry seed:agent --username <u> --suffix <s>`.
-6. Reload the app, pick the agent and send a message.
+`pnpm dev:all` does the following:
+
+- Validates `.env` against `.env.example` and lists missing or empty keys.
+- Checks that the infra containers are up; otherwise it tells you to run `pnpm infra:up`.
+- If `infra/tls/dev-all/` lacks the mTLS material that `policy-guard` and `egress-proxy` need, it generates a local dev CA, per-service certificates and the policy-guard signing key there with `openssl` (needs `openssl` on PATH). `dev:all` always uses this directory, independent of `MAGNET_TLS_DIR`, so it never collides with Compose material owned by uid 65532. It skips this when the files exist; delete the directory to regenerate. It is git-ignored via `infra/tls/` (the CA and signing keys are private). The script prints where the files went. `ca.crt` and `ca.key` can mint agent SVIDs via `scripts/dev-agent-svid.mjs`.
+- Runs `pnpm db:migrate` (`DATABASE_URL` from `.env`).
+- Starts every service in `deploy/services.yaml`, including `web-app`, with prefixed, colored logs. Per-service environment comes from the manifest (`env`, `compose.env`, `build.args`) and `.env`, with container host names mapped to `localhost`, `DATABASE_URL` built from each `*_DB_PASSWORD`, and mTLS paths mapped under `infra/tls/dev-all/`.
+- Ctrl+C (SIGINT), or a first SIGTERM/SIGHUP, stops every service's process group with SIGTERM and SIGKILLs any still running after a 5 s grace period. Further Ctrl+C presses during shutdown are ignored, while a second SIGTERM or SIGHUP force-kills immediately. A crashing service does not stop the others.
+
+`vm-daemon` normally runs inside agent VMs. A single service can still run with `pnpm --filter @magnet/<name> dev`.
+
+4. Model credentials are per user: each user connects a provider (API key or subscription sign-in) through platform-api, which stores it in Vault at `secret/users/<uid>/llm/<provider>`. There are no operator keys (see `services/model-gateway/README.md`).
+5. Open the web app at http://localhost:5173 and use **Sign in**, then Register a user in Keycloak (realm `magnet`, client `magnet-web`, self-registration enabled). The first login provisions the user.
+6. Seed an agent for that user. `DATABASE_URL` must be a role that may `SET ROLE registry_owner`, i.e. the migrator URL used for `pnpm db:migrate` (the `DATABASE_URL` in `.env`, or the one `pnpm dev:all` derives from `MAGNET_DB_PASSWORD`; not a per-service one): `pnpm --filter @magnet/agent-registry seed:agent --username <u> --suffix <s>`.
+7. Reload the app, pick the agent and send a message.
 
    Step-up auth: the `magnet` realm maps `acr` values `basic` (LoA 1) and `stepup` (LoA 2) via `acr.loa.map`. A normal login (password) yields `acr` `1`/`basic` and no WebAuthn prompt. Starting the authorization request with `acr_values=stepup` forces WebAuthn re-authentication (max age 300 s) and the access token then carries `acr=stepup` and a fresh `auth_time`. A user without a credential is asked to enrol one via the `webauthn-register` required action on that first step-up (or in the Keycloak account console). The guard's `STEP_UP_ACR` default `stepup` must equal this value.
 

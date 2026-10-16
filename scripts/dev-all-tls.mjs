@@ -1,0 +1,276 @@
+/**
+ * Local dev mTLS material for `pnpm dev:all`: a throw-away CA, per-service server/client certs and
+ * Ed25519 guard signing keys. Layout mirrors the Compose bind mounts (scripts/gen-deploy.mjs):
+ * <tlsDir>/<service>/<tls files> and <tlsDir>/<service>/<mount basename>/<secret files>.
+ * Everything is derived from deploy/services.yaml. Existing material is never overwritten
+ * unless a whole service target is incomplete and a CA is available to re-sign it.
+ */
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+
+export const DEV_ALL_TLS_DIR = '../../infra/tls/dev-all';
+
+const VALIDITY_DAYS = 365;
+const SECONDS_PER_HOUR = 3600;
+const SECONDS_PER_DAY = 86400;
+const MS_PER_SECOND = 1000;
+const MODE_PRIVATE = 0o600;
+const MODE_PUBLIC = 0o644;
+const TLS_ENV_SUFFIXES = ['CERT', 'KEY', 'BUNDLE'];
+const CURVE = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
+
+/**
+ * Directory holding the dev:all TLS material. dev:all keeps its own directory so host-owned 0600
+ * keys never collide with the uid-65532 Compose material.
+ * @param {string} composeDir - deploy/compose directory the path is relative to.
+ * @returns {string} absolute directory.
+ */
+export function resolveTlsDir(composeDir) {
+  return resolve(composeDir, DEV_ALL_TLS_DIR);
+}
+
+/**
+ * File basenames for a service's mTLS env entries (cert, key, bundle order).
+ * @param {any} svc - manifest service.
+ * @returns {string[]} basenames; empty when the service has no mtls.
+ */
+function mtlsFiles(svc) {
+  if (!svc.mtls) return [];
+  const names = TLS_ENV_SUFFIXES.map((suffix) => svc.env?.[`${svc.mtls.prefix}_TLS_${suffix}`]);
+  if (names.some((value) => !value)) {
+    throw new Error(`${svc.name}: env must define ${svc.mtls.prefix}_TLS_CERT/KEY/BUNDLE`);
+  }
+  return names.map((value) => basename(value));
+}
+
+/**
+ * Expected TLS material per manifest service.
+ * @param {any} manifest - parsed deploy/services.yaml.
+ * @returns {{name: string, files: string[], secretDirs: {dir: string, keys: string[]}[]}[]} targets.
+ */
+export function tlsTargets(manifest) {
+  return (manifest.services ?? [])
+    .filter((svc) => svc.mtls || svc.secretFiles)
+    .map((svc) => ({
+      name: svc.name,
+      files: mtlsFiles(svc),
+      secretDirs: (svc.secretFiles ?? []).map((file) => ({
+        dir: basename(file.mountPath),
+        keys: [...file.keys],
+      })),
+    }));
+}
+
+/**
+ * Absolute paths a target is expected to contain.
+ * @param {string} tlsDir - TLS directory.
+ * @param {{name: string, files: string[], secretDirs: {dir: string, keys: string[]}[]}} target - target.
+ * @returns {string[]} absolute paths.
+ */
+function expectedPaths(tlsDir, target) {
+  const base = join(tlsDir, target.name);
+  const files = target.files.map((file) => join(base, file));
+  const secrets = target.secretDirs.flatMap(({ dir, keys }) =>
+    keys.map((key) => join(base, dir, key)),
+  );
+  return [...files, ...secrets];
+}
+
+/**
+ * Expected per-service files that do not exist.
+ * @param {string} tlsDir - TLS directory.
+ * @param {{name: string, files: string[], secretDirs: {dir: string, keys: string[]}[]}[]} targets - targets.
+ * @returns {string[]} absolute paths of missing files.
+ */
+export function missingTlsFiles(tlsDir, targets) {
+  return targets.flatMap((target) => expectedPaths(tlsDir, target)).filter((p) => !existsSync(p));
+}
+
+/**
+ * Default openssl runner.
+ * @param {string} file - executable.
+ * @param {string[]} args - arguments.
+ * @returns {Buffer} captured stdout.
+ */
+function defaultExec(file, args) {
+  return execFileSync(file, args, { stdio: 'pipe' });
+}
+
+/**
+ * Build an openssl runner that reports a missing binary helpfully and never echoes output.
+ * @param {Function} exec - (file, args) runner.
+ * @param {string} tlsDir - TLS directory (for the error message).
+ * @returns {(args: string[]) => void} runner.
+ */
+function makeOpenssl(exec, tlsDir) {
+  return (args) => {
+    try {
+      exec('openssl', args);
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      throw new Error(
+        `openssl is required to generate dev TLS material under ${tlsDir} (install openssl, or provide the files yourself)`,
+      );
+    }
+  };
+}
+
+/**
+ * Create the dev CA.
+ * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} tlsDir - TLS directory.
+ * @returns {string[]} created paths relative to tlsDir.
+ */
+function createCa(openssl, tlsDir) {
+  const cert = join(tlsDir, 'ca.crt');
+  const key = join(tlsDir, 'ca.key');
+  mkdirSync(tlsDir, { recursive: true });
+  const req = ['req', '-x509', ...CURVE, '-days', String(VALIDITY_DAYS), '-keyout', key];
+  req.push('-out', cert, '-subj', '/CN=magnet-dev-ca');
+  req.push('-addext', 'basicConstraints=critical,CA:TRUE');
+  req.push('-addext', 'keyUsage=critical,keyCertSign,cRLSign');
+  openssl(req);
+  chmodSync(key, MODE_PRIVATE);
+  chmodSync(cert, MODE_PUBLIC);
+  return ['ca.crt', 'ca.key'];
+}
+
+/**
+ * Generate a leaf key + CA-signed certificate in a temp dir workspace.
+ * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} tlsDir - TLS directory holding the CA.
+ * @param {string} name - service name (SAN DNS name).
+ * @param {{cert: string, key: string}} out - output paths.
+ * @returns {void}
+ */
+function signLeaf(openssl, tlsDir, name, out) {
+  const tmp = mkdtempSync(join(tmpdir(), 'magnet-tls-'));
+  try {
+    const ext = join(tmp, 'ext.cnf');
+    const csr = join(tmp, 'req.csr');
+    const san = `subjectAltName=DNS:${name},DNS:localhost,IP:127.0.0.1`;
+    const usage = 'extendedKeyUsage=serverAuth,clientAuth\nbasicConstraints=CA:FALSE\n';
+    writeFileSync(ext, `${san}\n${usage}`);
+    openssl(['req', ...CURVE, '-keyout', out.key, '-out', csr, '-subj', `/CN=${name}`]);
+    const sign = ['x509', '-req', '-in', csr, '-CA', join(tlsDir, 'ca.crt')];
+    sign.push('-CAkey', join(tlsDir, 'ca.key'), '-CAserial', join(tmp, 'ca.srl'));
+    sign.push('-CAcreateserial', '-out', out.cert, '-days', String(VALIDITY_DAYS));
+    openssl([...sign, '-extfile', ext]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Issue the cert/key/bundle files of a target.
+ * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} tlsDir - TLS directory.
+ * @param {{name: string, files: string[]}} target - target with cert, key, bundle names.
+ * @returns {string[]} created paths relative to tlsDir.
+ */
+function issueLeaf(openssl, tlsDir, target) {
+  if (target.files.length === 0) return [];
+  const [cert, key, bundle] = target.files.map((file) => join(tlsDir, target.name, file));
+  mkdirSync(dirname(cert), { recursive: true });
+  signLeaf(openssl, tlsDir, target.name, { cert, key });
+  copyFileSync(join(tlsDir, 'ca.crt'), bundle);
+  chmodSync(key, MODE_PRIVATE);
+  chmodSync(cert, MODE_PUBLIC);
+  chmodSync(bundle, MODE_PUBLIC);
+  return [cert, key, bundle].map((file) => relative(tlsDir, file));
+}
+
+/**
+ * Write one guard secret file (Ed25519 PEM or validity-window JSON).
+ * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} path - destination.
+ * @param {number} now - unix seconds.
+ * @returns {void}
+ */
+function writeSecretFile(openssl, path, now) {
+  if (path.endsWith('.pem')) {
+    openssl(['genpkey', '-algorithm', 'ed25519', '-out', path]);
+    chmodSync(path, MODE_PRIVATE);
+  } else if (path.endsWith('.json')) {
+    const notAfter = now + VALIDITY_DAYS * SECONDS_PER_DAY;
+    const window = { not_before: now - SECONDS_PER_HOUR, not_after: notAfter };
+    writeFileSync(path, `${JSON.stringify(window)}\n`);
+    chmodSync(path, MODE_PUBLIC);
+  } else {
+    throw new Error(`unsupported secret file ${basename(path)}: expected .pem or .json`);
+  }
+}
+
+/**
+ * Create the secret directories of a target.
+ * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} tlsDir - TLS directory.
+ * @param {{name: string, secretDirs: {dir: string, keys: string[]}[]}} target - target.
+ * @param {number} now - unix seconds.
+ * @returns {string[]} created paths relative to tlsDir.
+ */
+function issueSecretDirs(openssl, tlsDir, target, now) {
+  const created = [];
+  for (const { dir, keys } of target.secretDirs) {
+    mkdirSync(join(tlsDir, target.name, dir), { recursive: true });
+    for (const key of keys) {
+      const path = join(tlsDir, target.name, dir, key);
+      writeSecretFile(openssl, path, now);
+      created.push(relative(tlsDir, path));
+    }
+  }
+  return created;
+}
+
+/**
+ * Ensure the CA exists or can be created; throws on a partially provided directory.
+ * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} tlsDir - TLS directory.
+ * @param {any[]} targets - all targets.
+ * @returns {{hasCa: boolean, created: string[]}} CA state.
+ */
+function prepareCa(openssl, tlsDir, targets) {
+  if (existsSync(join(tlsDir, 'ca.crt')) && existsSync(join(tlsDir, 'ca.key'))) {
+    return { hasCa: true, created: [] };
+  }
+  if (targets.some((target) => expectedPaths(tlsDir, target).some((p) => existsSync(p)))) {
+    throw new Error(
+      `incomplete TLS material in ${tlsDir} and no ca.crt/ca.key to sign the rest; remove the directory to regenerate, or provide every file`,
+    );
+  }
+  return { hasCa: false, created: createCa(openssl, tlsDir) };
+}
+
+/**
+ * Generate missing dev TLS material for the manifest's mTLS / secretFiles services.
+ * @param {{manifest: any, tlsDir: string, exec?: Function, now?: () => number}} options - inputs.
+ * @returns {{status: 'skipped' | 'generated', dir: string, services: string[], created: string[]}} result.
+ */
+export function ensureDevTls({
+  manifest,
+  tlsDir,
+  exec = defaultExec,
+  now = () => Math.floor(Date.now() / MS_PER_SECOND),
+}) {
+  const targets = tlsTargets(manifest);
+  const skipped = { status: 'skipped', dir: tlsDir, services: [], created: [] };
+  if (targets.length === 0 || missingTlsFiles(tlsDir, targets).length === 0) return skipped;
+  const openssl = makeOpenssl(exec, tlsDir);
+  const { hasCa, created } = prepareCa(openssl, tlsDir, targets);
+  const todo = hasCa ? targets.filter((t) => missingTlsFiles(tlsDir, [t]).length > 0) : targets;
+  for (const target of todo) {
+    created.push(...issueLeaf(openssl, tlsDir, target));
+    created.push(...issueSecretDirs(openssl, tlsDir, target, now()));
+  }
+  return { status: 'generated', dir: tlsDir, services: todo.map((t) => t.name), created };
+}
