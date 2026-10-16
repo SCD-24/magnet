@@ -29,7 +29,6 @@ function collectPageErrors(page: Page): string[] {
 async function signIn(page: Page): Promise<void> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('.chat-header-model')).toBeVisible();
 }
 

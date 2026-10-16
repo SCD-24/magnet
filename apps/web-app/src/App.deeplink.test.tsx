@@ -67,6 +67,28 @@ describe('approval deep link across sign-in', () => {
     expect(window.sessionStorage.getItem('magnet.pendingApproval')).toBeNull();
   });
 
+  it('remembers the pending approval before the automatic sign-in', async () => {
+    window.history.replaceState({}, '', `/?approval=${ID}`);
+    let stored: string | null = null;
+    const signIn = jest.fn(async () => {
+      stored = window.sessionStorage.getItem('magnet.pendingApproval');
+    });
+    const auth = {
+      load: jest.fn().mockResolvedValue(null),
+      getToken: () => null,
+      signIn,
+      signOut: jest.fn(),
+      completeSignIn: jest.fn(),
+      stepUp: jest.fn(),
+      onChange: jest.fn(() => () => undefined),
+    };
+    const api = makeApi([]) as never;
+    render(<App auth={auth} api={api} stream={() => () => undefined} newId={() => 'N1'} />);
+    await screen.findByText('Redirecting to sign-in…');
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(stored).toBe(ID);
+  });
+
   it('does not store a malformed id', () => {
     window.history.replaceState({}, '', '/?approval=nope');
     rememberPendingApproval();

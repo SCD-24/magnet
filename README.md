@@ -80,7 +80,7 @@ The CI workflow `Dev-all smoke` runs the stack with a generated `.env` and requi
 `vm-daemon` normally runs inside agent VMs. A single service can still run with `pnpm --filter @magnet/<name> dev`.
 
 4. Model credentials are per user: each user connects a provider (API key or subscription sign-in) through platform-api, which stores it in Vault at `secret/users/<uid>/llm/<provider>`. There are no operator keys (see `services/model-gateway/README.md`).
-5. Open the web app at http://localhost:5173 and use **Sign in**, then Register a user in Keycloak (realm `magnet`, client `magnet-web`, self-registration enabled). The first login provisions the user.
+5. Open the web app at http://localhost:5173 and the app redirects to the Keycloak sign-in, where you register a user (realm `magnet`, client `magnet-web`, self-registration enabled). The first login provisions the user.
 6. Seed an agent for that user. `DATABASE_URL` must be a role that may `SET ROLE registry_owner`, i.e. the migrator URL used for `pnpm db:migrate` (the `DATABASE_URL` in `.env`, or the one `pnpm dev:all` derives from `MAGNET_DB_PASSWORD`; not a per-service one): `pnpm --filter @magnet/agent-registry seed:agent --username <u> --suffix <s>`.
 7. Reload the app, pick the agent and send a message.
 

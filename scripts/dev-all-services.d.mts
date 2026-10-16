@@ -14,5 +14,10 @@ export function buildServiceList(
   options: { composeDir: string; tlsDir?: string },
 ): ServiceSpec[];
 export function missingInfra(expected: string[], running: string[]): string[];
+export function infraServices(
+  composeServices: string[],
+  manifest: { services?: { name: string }[] },
+): string[];
+export function composeUpArgs(services: string[]): string[];
 export function parseServiceLines(text: string): string[];
 export function createLinePrefixer(label: string, write: (line: string) => void): LinePrefixer;

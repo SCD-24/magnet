@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { ApiError } from './api';
 import { useSession } from './useSession';
 
 type Me = { defaultAgentId: null; modelProvidersReady?: boolean };
@@ -48,5 +49,57 @@ describe('useSession.refreshProviders', () => {
     act(() => result.current.refreshProviders(true));
     expect(result.current.modelProvidersReady).toBe(true);
     expect(getMe).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Renders the hook with a controllable auth token and a ready-able api. */
+function setupAuth(
+  token: string | null,
+  getMe = jest.fn().mockResolvedValue({ defaultAgentId: null }),
+) {
+  let change: (next: string | null) => void = () => undefined;
+  const api = {
+    getMe,
+    listAgents: jest.fn().mockResolvedValue({ agents: [], nextPageToken: null }),
+  };
+  const auth = {
+    load: jest.fn().mockResolvedValue(token),
+    onChange: jest.fn((cb: (next: string | null) => void) => {
+      change = cb;
+      return () => undefined;
+    }),
+  };
+  const hook = renderHook(() => useSession(auth as never, api as never));
+  return { hook, change: (next: string | null) => change(next) };
+}
+
+describe('useSession signedOutReason', () => {
+  it('is noSession when load finds no token', async () => {
+    const { hook } = setupAuth(null);
+    await waitFor(() => expect(hook.result.current.phase).toBe('signedOut'));
+    expect(hook.result.current.signedOutReason).toBe('noSession');
+  });
+
+  it('is ended when the token is lost after loading', async () => {
+    const { hook, change } = setupAuth('tok');
+    await waitFor(() => expect(hook.result.current.phase).toBe('ready'));
+    expect(hook.result.current.signedOutReason).toBeNull();
+    act(() => change(null));
+    expect(hook.result.current.phase).toBe('signedOut');
+    expect(hook.result.current.signedOutReason).toBe('ended');
+  });
+
+  it('is ended when getMe is unauthorized at startup', async () => {
+    const getMe = jest.fn().mockRejectedValue(new ApiError(401, 'unauthorized'));
+    const { hook } = setupAuth('tok', getMe);
+    await waitFor(() => expect(hook.result.current.phase).toBe('signedOut'));
+    expect(hook.result.current.signedOutReason).toBe('ended');
+  });
+
+  it('is ended after expire()', async () => {
+    const { hook } = setupAuth('tok');
+    await waitFor(() => expect(hook.result.current.phase).toBe('ready'));
+    act(() => hook.result.current.expire());
+    expect(hook.result.current.signedOutReason).toBe('ended');
   });
 });

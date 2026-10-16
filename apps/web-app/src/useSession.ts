@@ -21,7 +21,12 @@ export interface Session {
   /** False when no model provider is connected; null when unknown. */
   modelProvidersReady: boolean | null;
   username: string;
+  /** Why the user is signed out: never had a session, or it ended; null when not signed out. */
+  signedOutReason: SignedOutReason | null;
 }
+
+/** Cause of the signed-out phase. */
+export type SignedOutReason = 'noSession' | 'ended';
 
 const LOADING: Session = {
   phase: 'loading',
@@ -29,8 +34,10 @@ const LOADING: Session = {
   error: null,
   modelProvidersReady: null,
   username: '',
+  signedOutReason: null,
 };
-const SIGNED_OUT: Session = { ...LOADING, phase: 'signedOut' };
+const SIGNED_OUT: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'ended' };
+const NO_SESSION: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'noSession' };
 const NOT_PROVISIONED = 'Your account is not set up yet.';
 const LOAD_FAILED = 'Could not load your agents.';
 
@@ -62,6 +69,7 @@ export async function loadSession(api: Api): Promise<Session> {
     error: null,
     modelProvidersReady,
     username: me.username,
+    signedOutReason: null,
   };
 }
 
@@ -82,10 +90,12 @@ function watchAuth(
   const show = (next: Session): void => {
     if (alive) setSession(next);
   };
+  /** Applies a token change; the first null is 'noSession', any later null is 'ended'. */
   const apply = (token: string | null): void => {
+    const first = signed.current === null;
     if (signed.current === (token !== null)) return;
     signed.current = token !== null;
-    if (!signed.current) return setSession(SIGNED_OUT);
+    if (!signed.current) return setSession(first ? NO_SESSION : SIGNED_OUT);
     setSession(LOADING);
     void loadSession(api).catch(failed).then(show);
   };

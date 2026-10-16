@@ -5,8 +5,9 @@ import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatView } from './chat/ChatView';
 import { Wordmark } from './chat/Wordmark';
-import { rememberPendingApproval, useDeepLink, type DeepLink } from './deepLink';
+import { useDeepLink, type DeepLink } from './deepLink';
 import { ChannelsSettings } from './settings/ChannelsSettings';
+import { SignedOut } from './SignedOut';
 import type { StreamFactory } from './stream';
 import { useSession, type Session, type SessionControl } from './useSession';
 
@@ -24,29 +25,6 @@ export interface AppProps {
 
 const NO_AGENTS =
   'You have no agents yet. Create one with pnpm --filter @magnet/agent-registry seed:agent.';
-
-function SignedOut({ auth, signInError }: Pick<AppProps, 'auth' | 'signInError'>) {
-  return (
-    <div className="notice">
-      {signInError && (
-        <p className="notice-error" role="alert">
-          {signInError}
-        </p>
-      )}
-      <p>Sign in to talk to your agents</p>
-      <button
-        type="button"
-        className="button button-primary"
-        onClick={() => {
-          rememberPendingApproval();
-          void auth.signIn();
-        }}
-      >
-        Sign in
-      </button>
-    </div>
-  );
-}
 
 type BodyProps = AppProps & {
   session: Session;
@@ -186,11 +164,7 @@ function SettingsBody(props: BodyProps) {
 function Body(props: BodyProps) {
   const { session } = props;
   if (session.phase === 'loading') {
-    return (
-      <p className="notice" role="status">
-        Loading…
-      </p>
-    );
+    return <Status text="Loading…" />;
   }
   if (session.phase === 'error') {
     return (
@@ -200,7 +174,13 @@ function Body(props: BodyProps) {
     );
   }
   if (session.phase === 'signedOut') {
-    return <SignedOut auth={props.auth} signInError={props.signInError} />;
+    return (
+      <SignedOut
+        auth={props.auth}
+        signInError={props.signInError}
+        reason={session.signedOutReason}
+      />
+    );
   }
   return <Ready {...props} />;
 }

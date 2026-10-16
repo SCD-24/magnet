@@ -199,11 +199,11 @@ describe('App', () => {
     expect(screen.queryByText('Magnet Agent Console')).toBeNull();
   });
 
-  it('shows the sign-in prompt when signed out', async () => {
+  it('redirects to sign-in automatically when there is no session', async () => {
     const { auth } = renderApp(makeApi([]), makeAuth(null));
-    expect(await screen.findByText('Sign in to talk to your agents')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(auth.signIn).toHaveBeenCalled();
+    expect(await screen.findByText('Redirecting to sign-in…')).toHaveAttribute('role', 'status');
+    expect(auth.signIn).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
   });
 
   it('explains how to create an agent when there are none', async () => {

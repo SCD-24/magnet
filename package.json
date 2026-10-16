@@ -18,7 +18,7 @@
     "db:migrate": "pnpm --filter @magnet/db migrate",
     "deploy:gen": "node scripts/gen-deploy.mjs",
     "deploy:check": "node scripts/gen-deploy.mjs --check",
-    "infra:up": "docker compose up -d",
+    "infra:up": "node scripts/infra-up.mjs",
     "infra:down": "docker compose down",
     "dev:all": "node scripts/dev-all.mjs",
     "dev:all:smoke": "node scripts/dev-all-smoke.mjs"

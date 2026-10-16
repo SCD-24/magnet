@@ -20,8 +20,6 @@ test('signs in through the stubbed OIDC provider and lists the agent', async ({ 
   const errors = collectPageErrors(page);
   await stubStream(page);
   await page.goto('/');
-  await expect(page.getByText(SIGN_IN_PROMPT)).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in' }).click();
   const rail = page.getByRole('navigation', { name: 'Agents' });
   await expect(rail.getByRole('button', { name: new RegExp(AGENT_HANDLE) })).toBeVisible();
   await expect(page.getByText(SIGN_IN_PROMPT)).toHaveCount(0);

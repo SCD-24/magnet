@@ -198,6 +198,27 @@ export function missingInfra(expected, running) {
 }
 
 /**
+ * Compose services that are pure infrastructure: not manifest app services, not `migrate`.
+ * @param {string[]} composeServices - names from `docker compose config --services`.
+ * @param {{ services?: { name: string }[] }} manifest - parsed deploy manifest.
+ * @returns {string[]} infra service names, original order.
+ */
+export function infraServices(composeServices, manifest) {
+  const skip = new Set((manifest.services ?? []).map((svc) => svc.name));
+  skip.add('migrate');
+  return composeServices.filter((name) => !skip.has(name));
+}
+
+/**
+ * Arguments for `docker compose` that build and start only the given services.
+ * @param {string[]} services - service names to start.
+ * @returns {string[]} args after `docker`.
+ */
+export function composeUpArgs(services) {
+  return ['compose', 'up', '-d', '--build', '--wait', ...services];
+}
+
+/**
  * Parse `docker compose ... --services` output.
  * @param {string} text - raw output.
  * @returns {string[]} trimmed non-empty lines.

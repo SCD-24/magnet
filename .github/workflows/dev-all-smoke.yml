@@ -1,8 +1,8 @@
 name: Dev-all smoke
 
-# Boots the Compose dev infrastructure, runs `pnpm dev:all` with a generated throw-away .env and
-# requires every service in deploy/services.yaml to answer HTTP 200 on its healthPath
-# (scripts/dev-all-smoke.mjs). dev:all must also stay alive while the checks run.
+# Boots only the Compose dev infrastructure (`pnpm infra:up`: no app services, no migrate),
+# runs `pnpm dev:all` with a generated throw-away .env and requires every service in
+# deploy/services.yaml to answer HTTP 200 on its healthPath (scripts/dev-all-smoke.mjs). dev:all must also stay alive while the checks run.
 #
 # Gating: the workflow triggers on every PR and push to main, and the `changes` job decides whether
 # the smoke job runs (dorny/paths-filter). Unrelated PRs and pushes see the job as skipped, which
@@ -120,7 +120,7 @@ jobs:
         run: node scripts/dev-all-smoke-env.mjs
 
       - name: Start infrastructure
-        run: docker compose up -d --build --wait
+        run: pnpm infra:up
 
       - name: Wait for Keycloak realm
         run: |

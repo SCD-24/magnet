@@ -14,7 +14,12 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { runServices } from './dev-all-run.mjs';
 import { formatEnvReport, parseEnv, validateEnv } from './dev-all-env.mjs';
-import { buildServiceList, missingInfra, parseServiceLines } from './dev-all-services.mjs';
+import {
+  buildServiceList,
+  infraServices,
+  missingInfra,
+  parseServiceLines,
+} from './dev-all-services.mjs';
 import { ensureDevTls, resolveTlsDir } from './dev-all-tls.mjs';
 import { preferRustup } from './rustup-path.mjs';
 
@@ -73,10 +78,11 @@ function dockerServices(args) {
 
 /**
  * Fail unless every infra container is running.
+ * @param {{ services?: { name: string }[] }} manifest - parsed deploy manifest.
  * @returns {void}
  */
-function checkInfra() {
-  const expected = dockerServices(['config', '--services']);
+function checkInfra(manifest) {
+  const expected = infraServices(dockerServices(['config', '--services']), manifest);
   const running = dockerServices(['ps', '--status', 'running', '--services']);
   const missing = missingInfra(expected, running);
   if (missing.length === 0) return;
@@ -138,8 +144,8 @@ function startServices(manifest, dotenv) {
 function main() {
   preferRustup();
   const dotenv = loadEnv();
-  checkInfra();
   const manifest = parse(read('deploy/services.yaml'));
+  checkInfra(manifest);
   prepareTls(manifest);
   migrate(dotenv);
   startServices(manifest, dotenv);

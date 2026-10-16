@@ -2,6 +2,14 @@
   "version": 2,
   "checks": [
     {
+      "id": "test",
+      "name": "Tests (ci.yml)",
+      "kind": "test",
+      "command": "COREPACK_HOME=/tmp/corepack node scripts/run-tests.mjs",
+      "enabled": true,
+      "scope": "repo"
+    },
+    {
       "id": "rust",
       "name": "Rust fmt/clippy/test (ci.yml)",
       "kind": "external",
@@ -14,14 +22,6 @@
       "name": "Lint (ci.yml)",
       "kind": "lint",
       "command": "COREPACK_HOME=/tmp/corepack pnpm exec prettier --check . && COREPACK_HOME=/tmp/corepack pnpm -r --if-present lint",
-      "enabled": true,
-      "scope": "repo"
-    },
-    {
-      "id": "test",
-      "name": "Tests (ci.yml)",
-      "kind": "test",
-      "command": "COREPACK_HOME=/tmp/corepack pnpm -r --if-present test",
       "enabled": true,
       "scope": "repo"
     },
