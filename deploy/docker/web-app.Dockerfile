@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # Web app image (Vite build served by unprivileged nginx on 5173). Build from the repo root:
 #   docker build -f deploy/docker/web-app.Dockerfile --build-arg VITE_OIDC_ISSUER=... .
+# Build context is narrowed by web-app.Dockerfile.dockerignore (replaces the root .dockerignore).
 # VITE_* values are public client configuration baked into the bundle; never pass secrets.
 # Base images are pinned by digest; refresh deliberately (override with NODE_IMAGE / NGINX_IMAGE).
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392

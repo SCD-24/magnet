@@ -74,6 +74,42 @@ describe('rust-service.Dockerfile compiles the workspace once', () => {
   });
 });
 
+describe('node-service.Dockerfile builds the workspace once', () => {
+  const lines = instructions(read('deploy/docker/node-service.Dockerfile'));
+  const installs = lines.filter((line) => line.startsWith('RUN ') && line.includes('pnpm install'));
+
+  it('has exactly one unfiltered pnpm install', () => {
+    expect(installs).toHaveLength(1);
+    expect(installs[0]?.split('&&')[0]).not.toContain('--filter');
+  });
+
+  it('keeps every stage before workspace-in independent of SERVICE', () => {
+    const end = lines.indexOf('FROM ${NODE_WORKSPACE} AS workspace-in');
+    expect(end).toBeGreaterThan(0);
+    expect(lines.slice(0, end).filter((line) => /\bSERVICE\b/.test(line))).toEqual([]);
+    expect(lines).toContain('ARG NODE_WORKSPACE=node-workspace');
+  });
+});
+
+describe('per-Dockerfile ignore files', () => {
+  it('exist for the node and web-app images', () => {
+    for (const name of ['node-service', 'web-app']) {
+      expect(read(`deploy/docker/${name}.Dockerfile.dockerignore`)).toContain('crates');
+    }
+  });
+
+  it('re-includes every Cargo workspace member for the Rust image', () => {
+    const block = /members\s*=\s*\[([^\]]*)\]/.exec(read('Cargo.toml'))?.[1] ?? '';
+    const members = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? '');
+    const ignore = read('deploy/docker/rust-service.Dockerfile.dockerignore');
+    expect(members.length).toBeGreaterThan(0);
+    for (const member of members) {
+      const dir = member.startsWith('services/') ? member : member.split('/')[0];
+      expect(ignore).toMatch(new RegExp(`^!${dir}/`, 'm'));
+    }
+  });
+});
+
 describe('bake definition for the Kind smoke install', () => {
   const bake = listImages('--bake') as Bake;
   const inGroup = bake.group.default.targets;
@@ -94,6 +130,24 @@ describe('bake definition for the Kind smoke install', () => {
     for (const name of rustImages) {
       expect(bake.target[name]?.contexts).toEqual({ 'rust-bins-ext': 'target:rust-bins' });
       expect(bake.target[name]?.args?.RUST_BINS).toBe('rust-bins-ext');
+    }
+  });
+
+  it('builds the Node workspace in one target kept out of the group', () => {
+    const builders = Object.keys(bake.target).filter(
+      (name) => bake.target[name]?.target === 'node-workspace',
+    );
+    expect(builders).toEqual(['node-workspace']);
+    expect(inGroup).not.toContain('node-workspace');
+    const nodeImages = inGroup.filter((name) =>
+      bake.target[name]?.dockerfile.endsWith('node-service.Dockerfile'),
+    );
+    expect(nodeImages.length).toBeGreaterThan(0);
+    for (const name of nodeImages) {
+      expect(bake.target[name]?.contexts).toEqual({
+        'node-workspace-ext': 'target:node-workspace',
+      });
+      expect(bake.target[name]?.args?.NODE_WORKSPACE).toBe('node-workspace-ext');
     }
   });
 
@@ -123,10 +177,21 @@ describe('bake definition for the Kind smoke install', () => {
 
 describe('default image list (consumed by deploy.yml)', () => {
   it('stays a plain array of image descriptors', () => {
-    const images = listImages() as Record<string, unknown>[];
+    const images = listImages() as Record<string, string>[];
     expect(Array.isArray(images)).toBe(true);
+    const scopes: Record<string, string> = {
+      'deploy/docker/rust-service.Dockerfile': 'magnet-rust',
+      'deploy/docker/node-service.Dockerfile': 'magnet-node',
+    };
     for (const image of images) {
-      expect(Object.keys(image).sort()).toEqual(['buildArgs', 'dockerfile', 'name', 'repository']);
+      expect(Object.keys(image).sort()).toEqual([
+        'buildArgs',
+        'dockerfile',
+        'name',
+        'repository',
+        'sharedCacheScope',
+      ]);
+      expect(image.sharedCacheScope).toBe(scopes[image.dockerfile ?? ''] ?? '');
     }
   });
 });

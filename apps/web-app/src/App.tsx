@@ -233,6 +233,17 @@ function useSettings(resume: StepUpState | undefined, refresh: () => Promise<voi
   return { settingsOpen, setSettingsOpen, refreshing, openSettings };
 }
 
+/** Console header carrying the product wordmark. */
+function AppHeader() {
+  return (
+    <header className="app-header">
+      <h1 className="app-title">
+        <Wordmark />
+      </h1>
+    </header>
+  );
+}
+
 /**
  * Agent console: orchestrates auth state and renders sign-in, empty or chat views.
  * @param props - injected auth, api, stream and id generator.
@@ -245,11 +256,7 @@ export function App(props: AppProps) {
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
     <main className="app">
-      <header className="app-header">
-        <h1 className="app-title">
-          <Wordmark />
-        </h1>
-      </header>
+      <AppHeader />
       <Body
         {...props}
         session={session}

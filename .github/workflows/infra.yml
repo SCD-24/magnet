@@ -385,7 +385,8 @@ jobs:
       # All images build in one parallel `buildx bake` (definition from deploy/ci/list-images.mjs --bake:
       # one target per deployed image, per-image gha cache scope, loaded into the local daemon). The
       # Rust workspace is compiled once in the shared rust-bins target (cached under scope magnet-rust)
-      # and every Rust image copies its binary from it. The step timeout fails a hung build before the
+      # and every Rust image copies its binary from it; likewise the Node workspace is installed and
+      # built once in the shared node-workspace target (scope magnet-node). The step timeout fails a hung build before the
       # job limit; 25m leaves room for a fully cold run.
       - name: Build and load images
         timeout-minutes: 25
@@ -527,18 +528,6 @@ jobs:
             echo "$left"
             exit 1
           fi
-
-      - name: Destroy smoke add-ons
-        working-directory: infra/tofu/smoke
-        run: |
-          kubectl port-forward -n vault svc/vault 8200:8200 >/dev/null 2>&1 &
-          pf=$!
-          trap 'kill "$pf" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8200/v1/sys/health >/dev/null 2>&1 && break
-            sleep 1
-          done
-          tofu destroy -auto-approve -input=false -state="$RUNNER_TEMP/smoke.tfstate"
 
       - name: Diagnostics
         if: failure()

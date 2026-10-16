@@ -2,10 +2,18 @@
 # Node service image. Build from the repo root:
 #   docker build -f deploy/docker/node-service.Dockerfile --build-arg SERVICE=platform-api .
 # Base image is pinned by digest; refresh it deliberately (override with --build-arg NODE_IMAGE=...).
+# Build context is narrowed by node-service.Dockerfile.dockerignore (replaces the root .dockerignore).
+#
+# Single build: the whole Node workspace (packages/* and services/*) is installed and built once in
+# the `node-workspace` stage; `build` only runs `pnpm deploy` for one service. No stage up to and
+# including `node-workspace` references ARG SERVICE, so every Node service shares them.
+# `docker buildx bake` (deploy/ci/list-images.mjs --bake) builds `node-workspace` as its own target and
+# hands it to every Node image as the named context `node-workspace-ext` by setting NODE_WORKSPACE.
+# A named context cannot override a stage of the same name, hence the indirection (default: local stage).
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
+ARG NODE_WORKSPACE=node-workspace
 
-FROM ${NODE_IMAGE} AS build
-ARG SERVICE
+FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
 RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 WORKDIR /app
@@ -14,10 +22,19 @@ WORKDIR /app
 ENV npm_config_store_dir=/pnpm/store
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch
+
+FROM base AS node-workspace
 COPY . .
+RUN pnpm install --offline --frozen-lockfile \
+ && pnpm --filter "./packages/*" --filter "./services/*" build
+
+FROM ${NODE_WORKSPACE} AS workspace-in
+
+FROM workspace-in AS build
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH npm_config_store_dir=/pnpm/store
+WORKDIR /app
+ARG SERVICE
 RUN test -n "${SERVICE}" \
- && pnpm install --offline --frozen-lockfile --filter . --filter "@magnet/${SERVICE}..." \
- && pnpm --filter "@magnet/${SERVICE}..." build \
  && pnpm --filter "@magnet/${SERVICE}" deploy --prod /out \
  && rm -rf /out/dist \
  && cp -r "services/${SERVICE}/dist" /out/dist

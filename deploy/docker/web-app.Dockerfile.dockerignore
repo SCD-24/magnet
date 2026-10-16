@@ -1,0 +1,28 @@
+# Replaces the root .dockerignore for deploy/docker/web-app.Dockerfile only.
+# Root entries, plus everything the web build never reads (Rust, docs, CI, deploy, infra).
+node_modules
+**/node_modules
+target
+dist
+**/dist
+coverage
+.env
+.env.*
+!.env.example
+.git
+.forestree
+crates
+proto
+Cargo.toml
+Cargo.lock
+rust-toolchain.toml
+services/policy-guard
+services/egress-proxy
+services/oauth-broker
+services/vm-daemon
+docs
+.github
+deploy
+infra/**
+!infra/package.json
+package-lock.json

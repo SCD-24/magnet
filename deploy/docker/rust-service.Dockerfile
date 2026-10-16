@@ -2,6 +2,7 @@
 # Rust service image. Build from the repo root:
 #   docker build -f deploy/docker/rust-service.Dockerfile --build-arg BIN=policy-guard .
 # The toolchain version matches rust-toolchain.toml.
+# Build context is narrowed by rust-service.Dockerfile.dockerignore (allowlist; list new Cargo members there).
 # Base images are pinned by digest; refresh deliberately (override with RUST_IMAGE / RUNTIME_IMAGE).
 # The distroless runtime has no shell or HTTP client, so no container healthcheck is defined.
 #
