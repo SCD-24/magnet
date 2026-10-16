@@ -8,6 +8,7 @@ import { ChatView } from './chat/ChatView';
 import { Wordmark } from './chat/Wordmark';
 import { useDeepLink, type DeepLink } from './deepLink';
 import { ChannelsSettings } from './settings/ChannelsSettings';
+import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
 import {
   clearSettingsLink,
@@ -31,9 +32,6 @@ export interface AppProps {
   resume?: StepUpState;
 }
 
-const NO_AGENTS =
-  'You have no agents yet. Create one with pnpm --filter @magnet/agent-registry seed:agent.';
-
 type BodyProps = AppProps & {
   session: Session;
   onUnauthorized: () => void;
@@ -43,6 +41,8 @@ type BodyProps = AppProps & {
   onSettingsOpen: (open: boolean) => void;
   refreshing: boolean;
   onOpenSettings: () => void;
+  /** Reloads the agents in the background (used by the first-run welcome). */
+  onRefresh: () => Promise<void>;
   deepLink: DeepLink;
   settingsTarget?: SettingsTarget;
 };
@@ -95,15 +95,26 @@ function Chat(props: BodyProps) {
   return <ChatGate {...props} menu={menu} />;
 }
 
+/** True once the welcome panel has been shown, so the first agent's composer can take focus. */
+function useWelcomed(show: boolean): boolean {
+  const [welcomed, setWelcomed] = useState(false);
+  useEffect(() => {
+    if (show) setWelcomed(true);
+  }, [show]);
+  return welcomed;
+}
+
 function ChatGate(props: BodyProps & { menu: ReactNode }) {
   const { session, deepLink, menu, onOpenSettings } = props;
   const gated = session.modelProvidersReady === false;
   const notice = <GatedNotice menu={menu} onConnect={onOpenSettings} />;
-  if (session.agents.length === 0) {
+  const empty = session.agents.length === 0;
+  const welcomed = useWelcomed(empty && !gated);
+  if (empty) {
     if (gated) return notice;
     return (
       <WithMenu menu={menu}>
-        <p className="notice">{NO_AGENTS}</p>
+        <WelcomePanel onCheck={props.onRefresh} />
       </WithMenu>
     );
   }
@@ -113,15 +124,15 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
       {gated && notice}
       {!gated && deepLink.notice && <Status text={deepLink.notice} />}
       <div data-testid="chat-pane" style={{ display: gated ? 'none' : 'contents' }}>
-        <ChatPane {...props} />
+        <ChatPane {...props} focusComposer={welcomed} />
       </div>
     </>
   );
 }
 
-function ChatPane(props: BodyProps & { menu: ReactNode }) {
+function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }) {
   const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
-  const { onAgentChanged } = props;
+  const { onAgentChanged, focusComposer } = props;
   return (
     <ChatView
       agents={session.agents}
@@ -134,6 +145,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode }) {
       focus={deepLink.target}
       railFooter={menu}
       onAgentChanged={onAgentChanged}
+      focusComposer={focusComposer}
       storageScope={session.username}
     />
   );
@@ -316,6 +328,7 @@ export function App(props: AppProps) {
         onSettingsOpen={settings.setSettingsOpen}
         refreshing={settings.refreshing}
         onOpenSettings={settings.openSettings}
+        onRefresh={refresh}
         deepLink={deepLink}
         settingsTarget={settings.target}
       />

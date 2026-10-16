@@ -206,13 +206,32 @@ describe('App', () => {
     expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
   });
 
-  it('explains how to create an agent when there are none', async () => {
+  it('welcomes a new account and explains how to create an agent', async () => {
     const api = makeApi([]);
     renderApp(api);
-    expect(await screen.findByText(/You have no agents yet/)).toHaveTextContent(
-      'pnpm --filter @magnet/agent-registry seed:agent',
-    );
+    expect(await screen.findByRole('region', { name: 'Welcome to Magnet' })).toBeInTheDocument();
+    expect(screen.queryByText(/You have no agents yet/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create your first agent' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create your first agent' });
+    expect(dialog).toHaveTextContent('pnpm --filter @magnet/agent-registry seed:agent');
     expect(api.getMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('focuses the composer once the first agent appears', async () => {
+    const api = makeApi([]);
+    renderApp(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create your first agent' }));
+    api.listAgents.mockResolvedValue({ agents: [ATLAS], nextPageToken: null });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Check for my agent' }));
+    });
+    expect(await screen.findByLabelText('Message')).toHaveFocus();
+    expect(screen.queryByRole('region', { name: 'Welcome to Magnet' })).toBeNull();
+  });
+
+  it('does not steal focus when the account already has an agent', async () => {
+    renderApp(makeApi([ATLAS]));
+    expect(await screen.findByLabelText('Message')).not.toHaveFocus();
   });
 
   it('lists the default agent first and marks the selection', async () => {
@@ -333,7 +352,7 @@ describe('App', () => {
 
   it('shows the account button when there are no agents', async () => {
     renderApp(makeApi([]));
-    await screen.findByText(/You have no agents yet/);
+    await screen.findByRole('region', { name: 'Welcome to Magnet' });
     expect(screen.getByRole('button', { name: /Account menu for sam$/ })).toBeInTheDocument();
   });
 

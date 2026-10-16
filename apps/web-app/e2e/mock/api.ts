@@ -5,7 +5,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
-import { getAgent, getCatalog, handlePutModel } from './model.js';
+import { getAgent, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 
 const THREAD_EVENTS = /^\/v1\/threads\/[^/]+\/events$/;
@@ -17,11 +17,13 @@ function routes(pathname: string): unknown {
     return {
       userId: 'e2e-user-id',
       username: 'e2e-user',
-      defaultAgentId: agent.id,
+      defaultAgentId: hasAgents() ? agent.id : null,
       modelProvidersReady: true,
     };
   }
-  if (pathname === '/v1/agents') return { agents: [agent], nextPageToken: null };
+  if (pathname === '/v1/agents') {
+    return { agents: hasAgents() ? [agent] : [], nextPageToken: null };
+  }
   if (pathname === '/v1/models') return getCatalog();
   if (pathname === '/v1/approvals') return { approvals: [], nextAfter: null };
   if (pathname === '/v1/model-providers') return { providers: [] };

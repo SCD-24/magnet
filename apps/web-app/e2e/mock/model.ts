@@ -14,9 +14,11 @@ import {
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty';
+type Agents = 'none' | 'one';
 
 const OUTCOMES: readonly string[] = ['ok', 'conflict', 'eval'];
 const CATALOGS: readonly string[] = ['ok', 'empty'];
+const AGENT_SETS: readonly string[] = ['none', 'one'];
 const CONFLICT_VERSION = 5;
 
 const initialAgent = () => loadModelSelectionFixture('set-model.200.json');
@@ -24,10 +26,16 @@ const initialAgent = () => loadModelSelectionFixture('set-model.200.json');
 let agent = initialAgent();
 let outcome: Outcome = 'ok';
 let catalog: Catalog = 'ok';
+let agents: Agents = 'one';
 
 /** The model list served by GET /v1/models (switchable via POST /__mock/seed). */
 export function getCatalog(): ReturnType<typeof loadModelSelectionFixture> {
   return loadModelSelectionFixture(`list-models.${catalog}.json`);
+}
+
+/** Whether GET /v1/agents lists the mock agent (switchable via POST /__mock/seed). */
+export function hasAgents(): boolean {
+  return agents === 'one';
 }
 
 /** The current mock agent (mutable by PUT /model and the control routes). */
@@ -93,19 +101,27 @@ async function setOutcome(req: IncomingMessage, res: ServerResponse): Promise<vo
 }
 
 async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const parsed = JSON.parse((await readBody(req)) || '{}') as { models?: string; pinned?: boolean };
-  if (parsed.models !== undefined && !CATALOGS.includes(parsed.models)) {
+  const parsed = JSON.parse((await readBody(req)) || '{}') as {
+    models?: string;
+    pinned?: boolean;
+    agents?: string;
+  };
+  const badCatalog = parsed.models !== undefined && !CATALOGS.includes(parsed.models);
+  const badAgents = parsed.agents !== undefined && !AGENT_SETS.includes(parsed.agents);
+  if (badCatalog || badAgents) {
     sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
     return;
   }
   if (parsed.models) catalog = parsed.models as Catalog;
+  if (parsed.agents) agents = parsed.agents as Agents;
   if (parsed.pinned === false) agent = loadModelSelectionFixture('unpin.200.json');
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
 /**
  * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
- * model catalog ({ models: 'ok' | 'empty' }) and/or unpins the agent ({ pinned: false }),
+ * model catalog ({ models: 'ok' | 'empty' }), unpins the agent ({ pinned: false }) and/or lists
+ * no agents ({ agents: 'none' | 'one' }),
  * POST /__mock/reset restores all state.
  * @param req - the request.
  * @param res - the response.
@@ -126,6 +142,7 @@ export const handleControl: Handler = (req, res, url) => {
   agent = initialAgent();
   outcome = 'ok';
   catalog = 'ok';
+  agents = 'one';
   res.writeHead(STATUS_NO_CONTENT).end();
   return true;
 };

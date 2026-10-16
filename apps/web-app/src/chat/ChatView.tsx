@@ -32,6 +32,11 @@ export interface ChatViewProps {
   railFooter?: ReactNode;
   /** Called with an agent's pin after a model save, a stale conflict or a refetch. */
   onAgentChanged?: ModelSectionProps['onAgentChanged'];
+  /**
+   * Focus the first conversation's composer when the view mounts. One-shot: picking another agent
+   * does not move focus.
+   */
+  focusComposer?: boolean;
   /** Whose hidden/unread rail preferences to use (the username); defaults to 'default'. */
   storageScope?: string;
 }
@@ -56,7 +61,7 @@ function Conversation(props: ConversationProps) {
       <div className="status" aria-live="polite">
         {state.working && <p>{handle} is working…</p>}
       </div>
-      <Composer busy={posting} onSend={send} />
+      <Composer busy={posting} onSend={send} focusOnMount={props.focusComposer} />
     </section>
   );
 }
@@ -71,13 +76,15 @@ function useSelection(props: ChatViewProps) {
   const [selectedId, setSelectedId] = useState(() => initialAgentId(props));
   const [resume, setResume] = useState(props.resume);
   const [focus, setFocus] = useState(props.focus);
+  const [focusComposer, setFocusComposer] = useState(props.focusComposer === true);
   const select = (id: string): void => {
     setResume(undefined);
     setFocus(undefined);
+    setFocusComposer(false);
     setSelectedId(id);
   };
   const agent = props.agents.find((candidate) => candidate.id === selectedId) ?? props.agents[0];
-  return { agent, select, resume, focus };
+  return { select, selected: { agent, resume, focus, focusComposer } };
 }
 
 interface ChatPanelProps extends ChatViewProps {
@@ -145,7 +152,8 @@ function useRailMenu(
  * @returns the chat layout.
  */
 export function ChatView(props: ChatViewProps) {
-  const { agent, select, resume, focus } = useSelection(props);
+  const { select, selected } = useSelection(props);
+  const { agent } = selected;
   const panel = useAgentPanel();
   const railMenu = useRailMenu(props, { agent, select }, panel);
   return (
@@ -153,7 +161,7 @@ export function ChatView(props: ChatViewProps) {
       <AgentRail {...railMenu} selectedId={agent.id} onSelect={select} footer={props.railFooter} />
       <div className="chat-main">
         <AgentHeader agent={agent} open={panel.open} onToggle={panel.toggle} />
-        <Conversation key={agent.id} {...props} agent={agent} resume={resume} focus={focus} />
+        <Conversation key={agent.id} {...props} {...selected} />
       </div>
       {panel.open && <ChatPanel {...props} panel={panel} agent={agent} />}
     </div>
