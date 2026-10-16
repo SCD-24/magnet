@@ -287,20 +287,25 @@ img.agent-avatar {
   margin: var(--space-2) 0;
   padding: var(--space-3);
   border: 1px solid var(--color-approval-border);
-  border-radius: var(--radius-turn);
+  border-radius: var(--radius-card);
   background: var(--color-approval-bg);
   overflow-wrap: anywhere;
 }
 
 .approval-pending {
-  --approval-edge-width: 3px;
-  border-left: var(--approval-edge-width) solid var(--color-warning);
+  border-left: var(--space-1) solid var(--color-warning);
+}
+
+.approval:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
 }
 
 .approval-title {
   margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
   font-size: var(--font-size-md);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
 
 .approval-row {

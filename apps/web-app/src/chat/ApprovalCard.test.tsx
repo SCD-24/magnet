@@ -98,6 +98,71 @@ describe('ApprovalCard', () => {
     expect(approve.tagName).toBe('BUTTON');
   });
 
+  it('labels the article by its title', () => {
+    setup();
+    const article = screen.getByRole('article', { name: 'Needs your approval' });
+    const heading = screen.getByRole('heading', { name: 'Needs your approval' });
+    expect(article.getAttribute('aria-labelledby')).toBe(heading.id);
+    expect(heading.id).not.toBe('');
+  });
+
+  it('describes Approve and Deny by the action summary', () => {
+    setup();
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    const deny = screen.getByRole('button', { name: 'Deny' });
+    expect(approve).toHaveAccessibleDescription(/mail\.send/);
+    expect(deny).toHaveAccessibleDescription(/mail\.send/);
+  });
+
+  it('describes Verify and approve by the action summary', () => {
+    setup({ phase: 'step_up_required' });
+    const verify = screen.getByRole('button', { name: 'Verify and approve' });
+    expect(verify).toHaveAccessibleDescription(/mail\.send/);
+  });
+
+  it('groups the decision buttons under the card title', () => {
+    setup();
+    const group = screen.getByRole('group', { name: 'Needs your approval' });
+    expect(group).toContainElement(screen.getByRole('button', { name: 'Approve' }));
+    expect(group).toContainElement(screen.getByRole('button', { name: 'Deny' }));
+  });
+
+  it('keeps Approve and Deny tabbable plain buttons', () => {
+    setup();
+    for (const name of ['Approve', 'Deny']) {
+      const button = screen.getByRole('button', { name });
+      expect(button.tabIndex).not.toBe(-1);
+      expect(button.tagName).toBe('BUTTON');
+      expect(button).toHaveAttribute('type', 'button');
+    }
+  });
+
+  it('gives two cards distinct ids that still name their articles', () => {
+    const other = { ...APPROVAL, id: 'P2' };
+    const noop = jest.fn();
+    render(
+      <ul>
+        {[APPROVAL, other].map((approval) => (
+          <ApprovalCard
+            key={approval.id}
+            approval={approval}
+            ui={{ phase: 'idle' }}
+            handle="@atlas"
+            onDecide={noop}
+            onVerify={noop}
+            now={NOW}
+          />
+        ))}
+      </ul>,
+    );
+    const articles = screen.getAllByRole('article', { name: 'Needs your approval' });
+    expect(articles).toHaveLength(2);
+    expect(articles[0].id).not.toBe(articles[1].id);
+    expect(articles[0].getAttribute('aria-labelledby')).not.toBe(
+      articles[1].getAttribute('aria-labelledby'),
+    );
+  });
+
   it('shows the ruleError note after Approved inside the live region', () => {
     setup({ phase: 'resolved', outcome: 'approved', ruleError: 'x' });
     const note = screen.getByText(/Always allow couldn't be saved/);

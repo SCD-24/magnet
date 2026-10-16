@@ -28,6 +28,14 @@ export function approvalDomId(approvalId: string): string {
   return `approval-${approvalId}`;
 }
 
+function titleDomId(approvalId: string): string {
+  return `${approvalDomId(approvalId)}-title`;
+}
+
+function summaryDomId(approvalId: string): string {
+  return `${approvalDomId(approvalId)}-summary`;
+}
+
 /** Props of ApprovalCard. */
 export interface ApprovalCardProps {
   approval: Approval;
@@ -102,7 +110,12 @@ function statusText(ui: CardUi): string {
   return ui.outcome === 'expired' ? EXPIRED_TEXT : 'Already decided';
 }
 
-interface ActionsProps {
+interface LabelIds {
+  titleId: string;
+  summaryId: string;
+}
+
+interface ActionsProps extends LabelIds {
   ui: CardUi;
   handle: string;
   onDecide: ApprovalCardProps['onDecide'];
@@ -111,20 +124,33 @@ interface ActionsProps {
 
 interface ChoiceProps {
   busy: boolean;
+  summaryId: string;
   onClick: () => void;
 }
 
-function ApproveButton({ busy, onClick }: ChoiceProps) {
+function ApproveButton({ busy, summaryId, onClick }: ChoiceProps) {
   return (
-    <button type="button" className="button button-primary" disabled={busy} onClick={onClick}>
+    <button
+      type="button"
+      className="button button-primary"
+      disabled={busy}
+      aria-describedby={summaryId}
+      onClick={onClick}
+    >
       {busy ? 'Approving…' : 'Approve'}
     </button>
   );
 }
 
-function DenyButton({ busy, onClick }: ChoiceProps) {
+function DenyButton({ busy, summaryId, onClick }: ChoiceProps) {
   return (
-    <button type="button" className="button button-deny" disabled={busy} onClick={onClick}>
+    <button
+      type="button"
+      className="button button-deny"
+      disabled={busy}
+      aria-describedby={summaryId}
+      onClick={onClick}
+    >
       Deny
     </button>
   );
@@ -151,46 +177,64 @@ function AlwaysAllow({ handle, checked, disabled, onChange }: AlwaysProps) {
   );
 }
 
-interface DecideProps {
+interface DecideProps extends LabelIds {
   busy: boolean;
   handle: string;
   onDecide: ApprovalCardProps['onDecide'];
 }
 
-function DecideControls({ busy, handle, onDecide }: DecideProps) {
+function DecideControls({ busy, handle, onDecide, titleId, summaryId }: DecideProps) {
   const [always, setAlways] = useState(false);
   return (
-    <div className="approval-actions">
-      <ApproveButton busy={busy} onClick={() => onDecide(true, always)} />
-      <DenyButton busy={busy} onClick={() => onDecide(false, false)} />
+    <div className="approval-actions" role="group" aria-labelledby={titleId}>
+      <ApproveButton busy={busy} summaryId={summaryId} onClick={() => onDecide(true, always)} />
+      <DenyButton busy={busy} summaryId={summaryId} onClick={() => onDecide(false, false)} />
       <AlwaysAllow handle={handle} checked={always} disabled={busy} onChange={setAlways} />
     </div>
   );
 }
 
-function Actions({ ui, handle, onDecide, onVerify }: ActionsProps) {
+function VerifyButton({ summaryId, onVerify }: { summaryId: string; onVerify: () => void }) {
+  return (
+    <button
+      type="button"
+      className="button button-primary"
+      aria-describedby={summaryId}
+      onClick={onVerify}
+    >
+      Verify and approve
+    </button>
+  );
+}
+
+function Actions({ ui, handle, onDecide, onVerify, titleId, summaryId }: ActionsProps) {
   if (ui.phase === 'resolved') return null;
   if (ui.phase === 'step_up_required') {
-    return (
-      <button type="button" className="button button-primary" onClick={onVerify}>
-        Verify and approve
-      </button>
-    );
+    return <VerifyButton summaryId={summaryId} onVerify={onVerify} />;
   }
-  return <DecideControls busy={ui.phase === 'submitting'} handle={handle} onDecide={onDecide} />;
+  return (
+    <DecideControls
+      busy={ui.phase === 'submitting'}
+      handle={handle}
+      onDecide={onDecide}
+      titleId={titleId}
+      summaryId={summaryId}
+    />
+  );
 }
 
 interface DetailsProps {
+  summaryId: string;
   approval: Approval;
   handle: string;
   now: number;
 }
 
-function Details({ approval, handle, now }: DetailsProps) {
+function Details({ approval, handle, now, summaryId }: DetailsProps) {
   const { action } = approval;
   return (
     <>
-      <p className="approval-row">
+      <p id={summaryId} className="approval-row">
         {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
       </p>
       <Arguments args={action.arguments} />
@@ -213,12 +257,7 @@ function StatusRow({ ui }: { ui: CardUi }) {
   );
 }
 
-/**
- * One pending approval: what the agent wants to do and the controls to decide.
- * @param props - approval, card state, agent handle and callbacks.
- * @returns the card as a list item.
- */
-export function ApprovalCard({
+function CardBody({
   approval,
   ui,
   handle,
@@ -226,18 +265,38 @@ export function ApprovalCard({
   onVerify,
   now = Date.now(),
 }: ApprovalCardProps) {
+  const titleId = titleDomId(approval.id);
+  const summaryId = summaryDomId(approval.id);
+  const labels = { titleId, summaryId };
+  return (
+    <>
+      <h3 id={titleId} className="approval-title">
+        Needs your approval
+      </h3>
+      <Details approval={approval} handle={handle} now={now} summaryId={summaryId} />
+      <StatusRow ui={ui} />
+      <Actions ui={ui} handle={handle} onDecide={onDecide} onVerify={onVerify} {...labels} />
+    </>
+  );
+}
+
+/**
+ * One pending approval: what the agent wants to do and the controls to decide.
+ * @param props - approval, card state, agent handle and callbacks.
+ * @returns the card as a list item.
+ */
+export function ApprovalCard(props: ApprovalCardProps) {
+  const { approval, ui } = props;
   const pending = ui.phase !== 'resolved';
   return (
     <li>
       <article
         id={approvalDomId(approval.id)}
         tabIndex={-1}
+        aria-labelledby={titleDomId(approval.id)}
         className={`approval${pending ? ' approval-pending' : ''}`}
       >
-        <h3 className="approval-title">Needs your approval</h3>
-        <Details approval={approval} handle={handle} now={now} />
-        <StatusRow ui={ui} />
-        <Actions ui={ui} handle={handle} onDecide={onDecide} onVerify={onVerify} />
+        <CardBody {...props} />
       </article>
     </li>
   );
