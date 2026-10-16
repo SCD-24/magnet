@@ -1,1 +1,4 @@
-{ "code": "invalid_argument", "message": "unknown provider: acme" }
+{
+  "code": "unknown_provider",
+  "message": "provider must be one of anthropic, openai, openrouter"
+}

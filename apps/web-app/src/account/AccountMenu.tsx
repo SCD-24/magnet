@@ -86,6 +86,7 @@ export function AccountMenu(props: AccountMenuProps) {
         ref={button}
         type="button"
         className="account-button"
+        data-account-menu-trigger=""
         aria-label={`Account menu for ${props.username}`}
         aria-haspopup="menu"
         aria-expanded={open}

@@ -1,3 +1,5 @@
+import { modelsApi, type ModelsApi } from './modelsApi';
+
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 /** HTTP status for a forbidden request. */
@@ -23,13 +25,16 @@ export class ApiError extends Error {
   readonly code: ApiCode;
   /** Server error string (e.g. 'already_decided'), kept for conflicts. */
   readonly reason: string;
+  /** Parsed JSON error body, or null when there was none. */
+  readonly body: unknown;
 
-  constructor(status: number, code: ApiCode, reason = '') {
+  constructor(status: number, code: ApiCode, reason = '', body: unknown = undefined) {
     super(`request failed (${status}, ${code})`);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.body = body;
   }
 }
 
@@ -40,12 +45,15 @@ export interface Me {
   defaultAgentId: string | null;
 }
 
-/** Agent as returned by GET /v1/agents. */
+/** Agent as returned by GET /v1/agents; it also returns the version and model pin. */
 export interface Agent {
   id: string;
   handle: string;
   status: string;
   modelClass?: string;
+  version?: number | null;
+  model_provider?: string | null;
+  model_id?: string | null;
 }
 
 /** Page of agents. */
@@ -195,7 +203,7 @@ export interface ChannelsApi {
 }
 
 /** Backend access used by the UI. */
-export interface Api extends ChannelsApi {
+export interface Api extends ChannelsApi, ModelsApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -229,12 +237,20 @@ async function toError(res: Response): Promise<ApiError> {
     message?: unknown;
   } | null;
   const reason = typeof body?.code === 'string' ? body.code : '';
-  return new ApiError(res.status, codeFor(res.status, body?.code), reason);
+  return new ApiError(res.status, codeFor(res.status, body?.code), reason, body);
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
-async function send<T>(
+/**
+ * Sends an authenticated JSON request and returns the parsed response.
+ * @param config - base URLs and token getter.
+ * @param url - absolute request URL.
+ * @param body - optional JSON body.
+ * @param method - HTTP method; defaults to GET, or POST with a body.
+ * @returns the parsed response body.
+ */
+export async function send<T>(
   config: ApiConfig,
   url: string,
   body?: unknown,
@@ -296,7 +312,7 @@ function channelsApi(config: ApiConfig): ChannelsApi {
   };
 }
 
-function coreApi(config: ApiConfig): Omit<Api, keyof ChannelsApi> {
+function coreApi(config: ApiConfig): Omit<Api, keyof ChannelsApi | keyof ModelsApi> {
   const { apiUrl, ingestionUrl } = config;
   return {
     getMe: () => send<Me>(config, `${apiUrl}/v1/me`),
@@ -326,7 +342,7 @@ function coreApi(config: ApiConfig): Omit<Api, keyof ChannelsApi> {
  * @returns the API client.
  */
 export function createApi(config: ApiConfig): Api {
-  return { ...coreApi(config), ...channelsApi(config) };
+  return { ...coreApi(config), ...channelsApi(config), ...modelsApi(config) };
 }
 
 const ERROR_TEXT: Record<ApiCode, string> = {

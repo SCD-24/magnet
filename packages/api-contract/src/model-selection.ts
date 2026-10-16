@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Task classes a model can be the default for. */
-export const TaskClass = z.enum(['coordinator', 'triage']);
+export const TaskClass = z.enum(['COORDINATOR', 'TRIAGE']);
 /** Inferred type of {@link TaskClass}. */
 export type TaskClass = z.infer<typeof TaskClass>;
 
@@ -20,29 +20,43 @@ export const ListModelsResponse = z.object({ models: z.array(ModelOption) });
 /** Inferred type of {@link ListModelsResponse}. */
 export type ListModelsResponse = z.infer<typeof ListModelsResponse>;
 
+/**
+ * Maximum model name length. Not exported: the main entry exports only zod schemas, so
+ * servers read the bound from `SetAgentModelFields.shape.model`.
+ */
+const MODEL_NAME_MAX = 256;
+
+/**
+ * Unrefined request fields for PUT /v1/agents/{id}/model; servers may extend them.
+ * `model` is at most 256 characters; `expected_version` is an integer >= 1.
+ */
+export const SetAgentModelFields = z.object({
+  provider: z.string(),
+  model: z.string().max(MODEL_NAME_MAX),
+  expected_version: z.number().int().min(1),
+});
+
 /** Request body for PUT /v1/agents/{id}/model; empty provider and model unpins. */
-export const SetAgentModelRequest = z
-  .object({
-    provider: z.string(),
-    model: z.string(),
-    expected_version: z.number().int().nonnegative(),
-  })
-  .superRefine((value, ctx) => {
-    if ((value.provider === '') !== (value.model === '')) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'provider and model must both be set or both be empty',
-      });
-    }
-  });
+export const SetAgentModelRequest = SetAgentModelFields.superRefine((value, ctx) => {
+  if ((value.provider === '') !== (value.model === '')) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'provider and model must both be set or both be empty',
+    });
+  }
+});
 /** Inferred type of {@link SetAgentModelRequest}. */
 export type SetAgentModelRequest = z.infer<typeof SetAgentModelRequest>;
 
-/** Agent as returned after a model selection change. */
+/** Agent as the platform API returns it; unpinned or unversioned fields are null. */
 export const Agent = z.object({
-  model_provider: z.string(),
-  model_id: z.string(),
-  version: z.number().int().nonnegative(),
+  id: z.string(),
+  handle: z.string(),
+  status: z.string(),
+  modelClass: z.string(),
+  version: z.number().int().min(1).nullable(),
+  model_provider: z.string().min(1).nullable(),
+  model_id: z.string().min(1).nullable(),
 });
 /** Inferred type of {@link Agent}. */
 export type Agent = z.infer<typeof Agent>;
@@ -57,23 +71,22 @@ export const EvalGateError = z.enum(['eval_required', 'eval_failed']);
 /** Inferred type of {@link EvalGateError}. */
 export type EvalGateError = z.infer<typeof EvalGateError>;
 
-/**
- * 409 body: the selection was stale; carries the current agent.
- * Code must not be an eval code. Strict.
- */
+/** 409 body: the selection was stale; carries the current agent. Strict. */
 export const StaleModelSelectionBody = ErrorBody.extend({
-  code: z
-    .string()
-    .min(1)
-    .refine((c) => !EvalGateError.safeParse(c).success, {
-      message: '409 must not carry an eval code',
-    }),
+  code: z.literal('version_conflict'),
   agent: Agent,
 }).strict();
 /** Inferred type of {@link StaleModelSelectionBody}. */
 export type StaleModelSelectionBody = z.infer<typeof StaleModelSelectionBody>;
 
+/** 502 body: the save committed but the agent could not be read back. Strict. */
+export const AgentReadFailedBody = z
+  .object({ code: z.literal('agent_read_failed'), message: z.string() })
+  .strict();
+/** Inferred type of {@link AgentReadFailedBody}. */
+export type AgentReadFailedBody = z.infer<typeof AgentReadFailedBody>;
+
 /** 422 body: eval gate rejected the save (rolled back); no agent body. Strict. */
-export const SetModelEvalGateBody = z.object({ error: EvalGateError }).strict();
+export const SetModelEvalGateBody = z.object({ code: EvalGateError, message: z.string() }).strict();
 /** Inferred type of {@link SetModelEvalGateBody}. */
 export type SetModelEvalGateBody = z.infer<typeof SetModelEvalGateBody>;

@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
+import { SetAgentModelFields } from '@magnet/api-contract';
+import type { Agent } from '@magnet/api-contract';
 import type { AgentAdmin, Agents } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
-import { z } from 'zod';
 
 /** Path of the agent model endpoint; capture 1 is the agent id. */
 export const AGENT_MODEL_PATH = /^\/v1\/agents\/([^/]+)\/model$/;
@@ -27,16 +28,8 @@ export interface AgentLike {
   modelId: string;
 }
 
-/** Public JSON shape of an agent. */
-export interface AgentJson {
-  id: string;
-  handle: string;
-  status: string;
-  modelClass: string;
-  version: number | null;
-  model_provider: string | null;
-  model_id: string | null;
-}
+/** Public JSON shape of an agent; the contract's Agent type. */
+export type AgentJson = Agent;
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -48,19 +41,15 @@ const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const READ_BACK_MESSAGE = 'model saved; re-read the agent with GET /v1/agents/:id';
 const MAX_BODY_BYTES = 4096;
-const MAX_MODEL_LEN = 256;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const PROVIDERS = ['anthropic', 'openai', 'openrouter'];
 const PRECONDITIONS = ['eval_required', 'eval_failed', 'no_active_definition'];
 
-const modelBody = z
-  .object({
-    model_provider: z.string(),
-    model_id: z.string().max(MAX_MODEL_LEN),
-    expected_version: z.number().int().min(1).max(MAX_INT32),
-  })
-  .strict();
+/** Contract request fields (model length, version >= 1); this service adds only the int32 cap. */
+const modelBody = SetAgentModelFields.extend({
+  expected_version: SetAgentModelFields.shape.expected_version.max(MAX_INT32),
+}).strict();
 
 /**
  * Serialize a registry agent to the public snake_case JSON shape.
@@ -146,7 +135,7 @@ function validate(res: ServerResponse, raw: unknown): ModelInput | undefined {
     sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
     return undefined;
   }
-  const { model_provider: provider, model_id: model, expected_version: v } = parsed.data;
+  const { provider, model, expected_version: v } = parsed.data;
   const incomplete = (provider === '') !== (model === '');
   if (incomplete) {
     sendError(res, HTTP_BAD_REQUEST, 'model_incomplete', 'model_provider and model_id go together');

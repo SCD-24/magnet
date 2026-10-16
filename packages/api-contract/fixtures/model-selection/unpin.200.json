@@ -1,1 +1,9 @@
-{ "model_provider": "", "model_id": "", "version": 5 }
+{
+  "id": "01J0000000000000000000AGNT",
+  "handle": "triage-bot",
+  "status": "active",
+  "modelClass": "triage",
+  "version": 5,
+  "model_provider": null,
+  "model_id": null
+}

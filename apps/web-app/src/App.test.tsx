@@ -23,6 +23,9 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     confirmChannelLink: jest.fn(),
     unlinkChannelIdentity: jest.fn(),
     setDefaultChannelIdentity: jest.fn(),
+    listModels: jest.fn().mockResolvedValue({ models: [] }),
+    setAgentModel: jest.fn(),
+    getAgent: jest.fn(),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       quietStartMin: null,
       quietEndMin: null,

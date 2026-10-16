@@ -4,7 +4,7 @@
       "provider": "anthropic",
       "model": "claude-sonnet-4",
       "display_name": "Claude Sonnet 4",
-      "default_for": ["coordinator", "triage"]
+      "default_for": ["COORDINATOR", "TRIAGE"]
     },
     {
       "provider": "openai",

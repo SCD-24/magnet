@@ -1,5 +1,13 @@
 {
-  "code": "aborted",
-  "message": "stale model selection",
-  "agent": { "model_provider": "openai", "model_id": "gpt-4o", "version": 4 }
+  "code": "version_conflict",
+  "message": "version_conflict",
+  "agent": {
+    "id": "01J0000000000000000000AGNT",
+    "handle": "triage-bot",
+    "status": "active",
+    "modelClass": "triage",
+    "version": 4,
+    "model_provider": "openai",
+    "model_id": "gpt-4o"
+  }
 }

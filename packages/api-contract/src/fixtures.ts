@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import {
   Agent,
+  AgentReadFailedBody,
   ErrorBody,
   ListModelsResponse,
   SetAgentModelRequest,
@@ -19,6 +20,7 @@ const FORBIDDEN = 403;
 const NOT_FOUND = 404;
 const CONFLICT = 409;
 const UNPROCESSABLE = 422;
+const BAD_GATEWAY = 502;
 const UNAVAILABLE = 503;
 
 /** Every fixture file, its schema, and the HTTP status (null for request bodies). */
@@ -38,6 +40,7 @@ export const MODEL_SELECTION_FIXTURES = {
   'set-model.409.json': { schema: StaleModelSelectionBody, status: CONFLICT },
   'set-model.422-eval-required.json': { schema: SetModelEvalGateBody, status: UNPROCESSABLE },
   'set-model.422-eval-failed.json': { schema: SetModelEvalGateBody, status: UNPROCESSABLE },
+  'set-model.502-read-failed.json': { schema: AgentReadFailedBody, status: BAD_GATEWAY },
 } as const;
 
 /** Name of a mapped model-selection fixture file. */

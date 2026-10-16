@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   Agent,
+  AgentReadFailedBody,
   EvalGateError,
   ModelOption,
   SetAgentModelRequest,
@@ -21,7 +22,8 @@ const README = readFileSync(
   new URL('../fixtures/model-selection/README.md', import.meta.url),
   'utf8',
 );
-const EXPECTED_COUNT = 15;
+const EXPECTED_COUNT = 16;
+const MODEL_MAX = 256;
 
 describe('fixture inventory', () => {
   it('maps every fixture on disk', () => {
@@ -31,7 +33,7 @@ describe('fixture inventory', () => {
     expect(unmapped, `unmapped fixtures: ${unmapped.join(', ')}`).toEqual([]);
   });
 
-  it('has every mapped fixture on disk, exactly 15', () => {
+  it('has every mapped fixture on disk, exactly 16', () => {
     const onDisk = listModelSelectionFixtureFiles();
     expect(names.filter((n) => !onDisk.includes(n))).toEqual([]);
     expect(names).toHaveLength(EXPECTED_COUNT);
@@ -64,7 +66,7 @@ describe('fixture content', () => {
   it('list-models.ok has coordinator+triage default and an empty default', () => {
     const { models } = loadModelSelectionFixture('list-models.ok.json');
     expect(
-      models.some((m) => m.default_for.includes('coordinator') && m.default_for.includes('triage')),
+      models.some((m) => m.default_for.includes('COORDINATOR') && m.default_for.includes('TRIAGE')),
     ).toBe(true);
     expect(models.some((m) => m.default_for.length === 0)).toBe(true);
   });
@@ -91,8 +93,8 @@ describe('unpin response', () => {
   it('unpin.200 is an unpinned Agent with bumped version', () => {
     const agent = loadModelSelectionFixture('unpin.200.json');
     const request = loadModelSelectionFixture('unpin.request.json');
-    expect(agent.model_provider).toBe('');
-    expect(agent.model_id).toBe('');
+    expect(agent.model_provider).toBeNull();
+    expect(agent.model_id).toBeNull();
     expect(agent.version).toBe(request.expected_version + 1);
   });
 });
@@ -100,12 +102,41 @@ describe('unpin response', () => {
 describe('negatives', () => {
   it('rejects half-set requests', () => {
     expect(
-      SetAgentModelRequest.safeParse({ provider: 'anthropic', model: '', expected_version: 0 })
+      SetAgentModelRequest.safeParse({ provider: 'anthropic', model: '', expected_version: 1 })
         .success,
     ).toBe(false);
     expect(
-      SetAgentModelRequest.safeParse({ provider: '', model: 'x', expected_version: 0 }).success,
+      SetAgentModelRequest.safeParse({ provider: '', model: 'x', expected_version: 1 }).success,
     ).toBe(false);
+  });
+
+  it('rejects expected_version below 1 and accepts 1', () => {
+    const base = { provider: 'anthropic', model: 'x' };
+    expect(SetAgentModelRequest.safeParse({ ...base, expected_version: 0 }).success).toBe(false);
+    expect(SetAgentModelRequest.safeParse({ ...base, expected_version: -1 }).success).toBe(false);
+    expect(SetAgentModelRequest.safeParse({ ...base, expected_version: 1 }).success).toBe(true);
+  });
+
+  it('bounds model at 256 characters', () => {
+    const req = (model: string) => ({ provider: 'anthropic', model, expected_version: 1 });
+    expect(SetAgentModelRequest.safeParse(req('m'.repeat(MODEL_MAX))).success).toBe(true);
+    expect(SetAgentModelRequest.safeParse(req('m'.repeat(MODEL_MAX + 1))).success).toBe(false);
+  });
+
+  it('still accepts unpin at version 1', () => {
+    expect(
+      SetAgentModelRequest.safeParse({ provider: '', model: '', expected_version: 1 }).success,
+    ).toBe(true);
+  });
+
+  it('502 read-failed fixture parses and rejects other shapes', () => {
+    const body = loadModelSelectionFixture('set-model.502-read-failed.json');
+    expect(AgentReadFailedBody.safeParse(body).success).toBe(true);
+    expect(AgentReadFailedBody.safeParse({ ...body, code: 'registry_unavailable' }).success).toBe(
+      false,
+    );
+    expect(AgentReadFailedBody.safeParse({ ...body, extra: 1 }).success).toBe(false);
+    expect(AgentReadFailedBody.safeParse({ code: body.code }).success).toBe(false);
   });
 
   it('rejects default_for as a string', () => {
@@ -115,7 +146,8 @@ describe('negatives', () => {
 
   it('rejects prefixed task class names', () => {
     expect(TaskClass.safeParse(['TASK', 'CLASS', 'COORDINATOR'].join('_')).success).toBe(false);
-    expect(TaskClass.safeParse('COORDINATOR').success).toBe(false);
+    expect(TaskClass.safeParse('coordinator').success).toBe(false);
+    expect(TaskClass.safeParse('COORDINATOR').success).toBe(true);
   });
 
   it('422 fixtures parse and reject an agent key', () => {
@@ -125,8 +157,9 @@ describe('negatives', () => {
     ] as const) {
       const body = loadModelSelectionFixture(name);
       expect(SetModelEvalGateBody.safeParse(body).success).toBe(true);
-      const agent = { model_provider: 'a', model_id: 'b', version: 1 };
+      const agent = loadModelSelectionFixture('set-model.200.json');
       expect(SetModelEvalGateBody.safeParse({ ...body, agent }).success).toBe(false);
+      expect(Object.keys(body)).not.toContain('error');
     }
   });
 
@@ -134,8 +167,10 @@ describe('negatives', () => {
     const body = loadModelSelectionFixture('set-model.409.json');
     for (const value of EvalGateError.options) {
       expect(StaleModelSelectionBody.safeParse({ ...body, code: value }).success).toBe(false);
-      expect(StaleModelSelectionBody.safeParse({ ...body, error: value }).success).toBe(false);
     }
     expect(EvalGateError.safeParse(body.code).success).toBe(false);
+    expect(StaleModelSelectionBody.safeParse({ ...body, error: 'eval_required' }).success).toBe(
+      false,
+    );
   });
 });

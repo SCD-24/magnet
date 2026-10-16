@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react';
 import { ApiError, type Agent, type Api } from './api';
 import type { AuthClient } from './auth';
 
@@ -77,6 +85,41 @@ function watchAuth(
 /** The session plus a way to drop to signed-out when the backend rejects the token. */
 export interface SessionControl extends Session {
   expire: () => void;
+  /** Updates one agent's version and model pin in the ready session; unknown ids are ignored. */
+  applyAgent: (id: string, pin: AgentPin) => void;
+  /**
+   * Reloads the agents in the background and swaps them in only while the session is still ready
+   * (never shows loading). A 401 signs out; other errors keep the old list. Always resolves.
+   */
+  refresh: () => Promise<void>;
+}
+
+/** Version and model pin of an agent. */
+export type AgentPin = Pick<Agent, 'version' | 'model_provider' | 'model_id'>;
+
+function useRefresh(
+  api: Api,
+  expire: () => void,
+  setSession: Dispatch<SetStateAction<Session>>,
+): () => Promise<void> {
+  const alive = useRef(true);
+  const latest = useRef(0);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  return useCallback(async () => {
+    const id = ++latest.current;
+    const current = (): boolean => alive.current && id === latest.current;
+    try {
+      const next = await loadSession(api);
+      if (current()) setSession((s) => (s.phase === 'ready' ? next : s));
+    } catch (error) {
+      if (current() && error instanceof ApiError && error.code === 'unauthorized') expire();
+    }
+  }, [api, expire, setSession]);
 }
 
 /**
@@ -92,6 +135,13 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
     signed.current = false;
     setSession(SIGNED_OUT);
   }, []);
+  const applyAgent = useCallback((id: string, pin: AgentPin) => {
+    setSession((s) => {
+      if (s.phase !== 'ready') return s;
+      return { ...s, agents: s.agents.map((a) => (a.id === id ? { ...a, ...pin } : a)) };
+    });
+  }, []);
+  const refresh = useRefresh(api, expire, setSession);
   useEffect(() => watchAuth(auth, api, signed, setSession), [auth, api]);
-  return { ...session, expire };
+  return { ...session, expire, applyAgent, refresh };
 }

@@ -56,7 +56,13 @@ function useFocusRestore(target: RefObject<HTMLElement>) {
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     target.current?.focus();
-    return () => previous?.focus();
+    return () => {
+      // The saved element can unmount while open (the account menu moves between layouts).
+      const next = previous?.isConnected
+        ? previous
+        : document.querySelector<HTMLElement>('[data-account-menu-trigger]');
+      next?.focus();
+    };
   }, [target]);
 }
 

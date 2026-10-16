@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccountMenu } from './account/AccountMenu';
 import { SettingsModal } from './account/SettingsModal';
 import type { Api } from './api';
@@ -7,7 +7,7 @@ import { ChatView } from './chat/ChatView';
 import { rememberPendingApproval, useDeepLink, type DeepLink } from './deepLink';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import type { StreamFactory } from './stream';
-import { useSession, type Session } from './useSession';
+import { useSession, type Session, type SessionControl } from './useSession';
 
 /** Injected dependencies of the app. */
 export interface AppProps {
@@ -50,8 +50,11 @@ function SignedOut({ auth, signInError }: Pick<AppProps, 'auth' | 'signInError'>
 type BodyProps = AppProps & {
   session: Session;
   onUnauthorized: () => void;
+  onAgentChanged: SessionControl['applyAgent'];
   settingsOpen: boolean;
   onSettingsOpen: (open: boolean) => void;
+  refreshing: boolean;
+  onOpenSettings: () => void;
   deepLink: DeepLink;
 };
 
@@ -68,7 +71,7 @@ function Chat(props: BodyProps) {
   const menu = (
     <AccountMenu
       username={session.username}
-      onSettings={() => props.onSettingsOpen(true)}
+      onSettings={props.onOpenSettings}
       onSignOut={() => void auth.signOut()}
     />
   );
@@ -105,7 +108,7 @@ function ChatReady(props: BodyProps & { menu: ReactNode }) {
 }
 
 function Ready(props: BodyProps) {
-  const { session, auth, api, onUnauthorized, resume, settingsOpen, onSettingsOpen } = props;
+  const { settingsOpen, onSettingsOpen } = props;
   return (
     <>
       <div className="view">
@@ -113,16 +116,25 @@ function Ready(props: BodyProps) {
       </div>
       {settingsOpen && (
         <SettingsModal onClose={() => onSettingsOpen(false)}>
-          <ChannelsSettings
-            api={api}
-            agents={session.agents}
-            stepUp={auth.stepUp}
-            onUnauthorized={onUnauthorized}
-            linkCode={resume?.linkCode}
-          />
+          <SettingsBody {...props} />
         </SettingsModal>
       )}
     </>
+  );
+}
+
+function SettingsBody(props: BodyProps) {
+  const { session, auth, api, onUnauthorized, onAgentChanged, resume, refreshing } = props;
+  if (refreshing) return <Status text="Refreshing your agents…" />;
+  return (
+    <ChannelsSettings
+      api={api}
+      agents={session.agents}
+      stepUp={auth.stepUp}
+      onUnauthorized={onUnauthorized}
+      linkCode={resume?.linkCode}
+      onAgentChanged={onAgentChanged}
+    />
   );
 }
 
@@ -149,13 +161,42 @@ function Body(props: BodyProps) {
 }
 
 /**
+ * Settings modal state. User-opened settings refetch the agents first; the initial open from a
+ * redirect resume does not.
+ * @param resume - step-up state returned by a redirect callback.
+ * @param refresh - reloads the session's agents in the background.
+ * @returns open/refreshing flags and the open/close handlers.
+ */
+function useSettings(resume: StepUpState | undefined, refresh: () => Promise<void>) {
+  const [settingsOpen, setSettingsOpen] = useState(resume?.returnTo === 'settings');
+  const [refreshing, setRefreshing] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const latest = useRef(0);
+  const openSettings = (): void => {
+    const id = ++latest.current;
+    setRefreshing(true);
+    setSettingsOpen(true);
+    void refresh().finally(() => {
+      if (mounted.current && id === latest.current) setRefreshing(false);
+    });
+  };
+  return { settingsOpen, setSettingsOpen, refreshing, openSettings };
+}
+
+/**
  * Agent console: orchestrates auth state and renders sign-in, empty or chat views.
  * @param props - injected auth, api, stream and id generator.
  * @returns the console.
  */
 export function App(props: AppProps) {
-  const { expire, ...session } = useSession(props.auth, props.api);
-  const [settingsOpen, setSettingsOpen] = useState(props.resume?.returnTo === 'settings');
+  const { expire, applyAgent, refresh, ...session } = useSession(props.auth, props.api);
+  const settings = useSettings(props.resume, refresh);
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
     <main className="app">
@@ -166,8 +207,11 @@ export function App(props: AppProps) {
         {...props}
         session={session}
         onUnauthorized={expire}
-        settingsOpen={settingsOpen}
-        onSettingsOpen={setSettingsOpen}
+        onAgentChanged={applyAgent}
+        settingsOpen={settings.settingsOpen}
+        onSettingsOpen={settings.setSettingsOpen}
+        refreshing={settings.refreshing}
+        onOpenSettings={settings.openSettings}
         deepLink={deepLink}
       />
     </main>

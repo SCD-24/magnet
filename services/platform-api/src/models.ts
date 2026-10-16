@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
+import type { ListModelsResponse } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ModelGateway } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
@@ -14,6 +15,9 @@ export interface ModelsDeps {
   models?: Client<typeof ModelGateway> | undefined;
 }
 
+/** Task class name as the contract spells it. */
+type TaskClassName = ListModelsResponse['models'][number]['default_for'][number];
+
 const HTTP_OK = 200;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
@@ -23,12 +27,12 @@ const HTTP_UNAVAILABLE = 503;
  * @param values - task class enum values.
  * @returns names sorted by enum value.
  */
-function taskClassNames(values: readonly TaskClass[]): string[] {
+function taskClassNames(values: readonly TaskClass[]): TaskClassName[] {
   const known = new Set<TaskClass>();
   for (const value of values) {
     if (value !== TaskClass.UNSPECIFIED && TaskClass[value] !== undefined) known.add(value);
   }
-  return [...known].sort((a, b) => a - b).map((value) => TaskClass[value] as string);
+  return [...known].sort((a, b) => a - b).map((value) => TaskClass[value] as TaskClassName);
 }
 
 function fail(res: ServerResponse, err: unknown): void {
@@ -49,7 +53,7 @@ export async function listModels(deps: ModelsDeps, res: ServerResponse): Promise
   }
   try {
     const r = await deps.models.listModels({});
-    const models = r.models.map((m) => ({
+    const models: ListModelsResponse['models'] = r.models.map((m) => ({
       provider: m.provider,
       model: m.model,
       display_name: m.displayName,

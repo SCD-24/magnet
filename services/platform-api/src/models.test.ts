@@ -2,6 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ModelGateway } from '@magnet/guard-proto';
+import { loadModelSelectionFixture } from '@magnet/api-contract/fixtures';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -73,6 +74,28 @@ describe('GET /v1/models', () => {
         { provider: 'openai', model: 'gpt-5', display_name: 'gpt-5', default_for: [] },
       ],
     });
+  });
+
+  it('matches the contract list-models.ok.json fixture', async () => {
+    const fixture = loadModelSelectionFixture('list-models.ok.json');
+    listModels.mockResolvedValueOnce({
+      models: fixture.models.map((m) => ({
+        provider: m.provider,
+        model: m.model,
+        displayName: m.display_name,
+        defaultFor: m.default_for.map((name) => TaskClass[name]),
+      })),
+    });
+    const res = await fetch(`${withClient}/v1/models`, { headers: auth });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(fixture);
+  });
+
+  it('matches the contract list-models.503.json fixture', async () => {
+    listModels.mockRejectedValueOnce(new ConnectError('down', Code.Unavailable));
+    const res = await fetch(`${withClient}/v1/models`, { headers: auth });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual(loadModelSelectionFixture('list-models.503.json'));
   });
 
   it('de-duplicates, drops UNSPECIFIED/unknown and orders default_for by enum value', async () => {

@@ -1,0 +1,4 @@
+{
+  "code": "agent_read_failed",
+  "message": "model saved; re-read the agent with GET /v1/agents/:id"
+}

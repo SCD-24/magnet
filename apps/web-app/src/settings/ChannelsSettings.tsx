@@ -2,6 +2,7 @@ import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
+import { ModelSection, type ModelSectionProps } from './ModelSection';
 import { PrefsSection } from './PrefsSection';
 import { useIdentities } from './useIdentities';
 
@@ -13,6 +14,8 @@ export interface ChannelsSettingsProps {
   onUnauthorized: () => void;
   /** Link code to re-enter after a step-up redirect. */
   linkCode?: string;
+  /** Called with an agent's new pin after a model save or conflict. */
+  onAgentChanged?: ModelSectionProps['onAgentChanged'];
 }
 
 /**
@@ -21,7 +24,7 @@ export interface ChannelsSettingsProps {
  * @returns the page.
  */
 export function ChannelsSettings(props: ChannelsSettingsProps) {
-  const { api, agents, stepUp, onUnauthorized, linkCode } = props;
+  const { api, agents, stepUp, onUnauthorized, linkCode, onAgentChanged } = props;
   const identities = useIdentities(api, onUnauthorized);
   return (
     <div className="settings">
@@ -36,6 +39,7 @@ export function ChannelsSettings(props: ChannelsSettingsProps) {
         />
         <IdentitiesSection identities={identities} />
         <PrefsSection api={api} agents={agents} onUnauthorized={onUnauthorized} />
+        <ModelSection {...{ api, agents, onUnauthorized, onAgentChanged }} />
       </div>
     </div>
   );

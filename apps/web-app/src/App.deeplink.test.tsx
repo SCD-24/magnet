@@ -23,6 +23,9 @@ function makeApi(approvals: unknown[]) {
   return {
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 's', defaultAgentId: null }),
     listAgents: jest.fn().mockResolvedValue({ agents: [ATLAS, BOLT], nextPageToken: null }),
+    listModels: jest.fn().mockResolvedValue({ models: [] }),
+    setAgentModel: jest.fn(),
+    getAgent: jest.fn(),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals, nextAfter: null }),

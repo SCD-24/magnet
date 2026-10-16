@@ -1,1 +1,9 @@
-{ "model_provider": "openai", "model_id": "gpt-4o", "version": 4 }
+{
+  "id": "01J0000000000000000000AGNT",
+  "handle": "triage-bot",
+  "status": "active",
+  "modelClass": "triage",
+  "version": 4,
+  "model_provider": "openai",
+  "model_id": "gpt-4o"
+}

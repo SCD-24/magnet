@@ -1,85 +1,32 @@
-import { Code, ConnectError } from '@connectrpc/connect';
-import type { Client } from '@connectrpc/connect';
-import type { AgentAdmin, Agents } from '@magnet/guard-proto';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
-import type { HttpServer } from '@magnet/service-kit';
-import type pg from 'pg';
-import { ulid } from 'ulid';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRoutes } from './routes.js';
-import { stubDirectory, stubVerifier } from './test-helpers.js';
+import { Code } from '@connectrpc/connect';
+import {
+  MODEL_SELECTION_FIXTURES,
+  loadModelSelectionFixture,
+  type ModelSelectionFixtureName,
+} from '@magnet/api-contract/fixtures';
+import { describe, expect, it } from 'vitest';
+import {
+  AGENT,
+  INCOMPLETE,
+  UNAVAILABLE,
+  USER_A,
+  agentJson,
+  baseUrl,
+  getAgent,
+  good,
+  installHarness,
+  put,
+  putJson,
+  registryAgent,
+  reject,
+  result,
+  setAgentModel,
+  start,
+} from './agent-model-harness.js';
 
-const USER_A = ulid();
-const AGENT = ulid();
-const setAgentModel = vi.fn();
-const getAgent = vi.fn();
-const agentAdmin = { setAgentModel } as unknown as Client<typeof AgentAdmin>;
-const agents = { getAgent, listAgents: vi.fn() } as unknown as Client<typeof Agents>;
-const good = { model_provider: 'anthropic', model_id: 'claude-x', expected_version: 2 };
-const registryAgent = {
-  id: AGENT,
-  handle: 'h',
-  status: 'active',
-  modelClass: 'triage',
-  definitionVersion: '3',
-  modelProvider: 'anthropic',
-  modelId: 'claude-x',
-};
-const agentJson = {
-  id: AGENT,
-  handle: 'h',
-  status: 'active',
-  modelClass: 'triage',
-  version: 3,
-  model_provider: 'anthropic',
-  model_id: 'claude-x',
-};
-const INCOMPLETE = {
-  code: 'model_incomplete',
-  message: 'model_provider and model_id go together',
-};
-const UNAVAILABLE = { code: 'registry_unavailable', message: 'registry unavailable' };
-let server: HttpServer;
-let base: string;
+const MODEL_MAX = 256;
 
-function start(withAdmin: boolean): Promise<HttpServer> {
-  return startHttpServer({
-    service: 'platform-api',
-    port: 0,
-    host: '127.0.0.1',
-    logger: createLogger('test', 'silent'),
-    handler: createRoutes({
-      verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: USER_A }, USER_A),
-      agents,
-      pool: {} as pg.Pool,
-      webOrigin: 'https://app.example',
-      agentAdmin: withAdmin ? agentAdmin : undefined,
-    }),
-  });
-}
-
-const put = (raw: string, id = AGENT, auth = 'Bearer good-a', origin = base): Promise<Response> =>
-  fetch(`${origin}/v1/agents/${id}/model`, {
-    method: 'PUT',
-    headers: { authorization: auth, 'content-type': 'application/json' },
-    body: raw,
-  });
-const putJson = (b: unknown, id = AGENT): Promise<Response> => put(JSON.stringify(b), id);
-const reject = (code: Code, msg = 'x'): Promise<never> =>
-  Promise.reject(new ConnectError(msg, code));
-const result = async (res: Response): Promise<[number, unknown]> => [res.status, await res.json()];
-
-beforeAll(async () => {
-  server = await start(true);
-  base = `http://127.0.0.1:${server.port}`;
-});
-afterAll(() => server.close());
-beforeEach(() => {
-  setAgentModel.mockReset();
-  getAgent.mockReset();
-  getAgent.mockResolvedValue(registryAgent);
-});
+installHarness();
 
 describe('PUT /v1/agents/:id/model success', () => {
   it('sets the model and returns the full agent', async () => {
@@ -103,7 +50,7 @@ describe('PUT /v1/agents/:id/model success', () => {
   it('unpins with empty provider and model', async () => {
     setAgentModel.mockResolvedValue({ changed: true });
     getAgent.mockResolvedValue({ ...registryAgent, modelProvider: '', modelId: '' });
-    const res = await putJson({ model_provider: '', model_id: '', expected_version: 2 });
+    const res = await putJson({ provider: '', model: '', expected_version: 2 });
     expect(await result(res)).toEqual([
       200,
       { ...agentJson, model_provider: null, model_id: null },
@@ -121,8 +68,8 @@ describe('PUT /v1/agents/:id/model success', () => {
 describe('PUT /v1/agents/:id/model validation', () => {
   it('rejects half-set models', async () => {
     for (const b of [
-      { ...good, model_id: '' },
-      { ...good, model_provider: '' },
+      { ...good, model: '' },
+      { ...good, provider: '' },
     ]) {
       expect(await result(await putJson(b))).toEqual([400, INCOMPLETE]);
     }
@@ -130,12 +77,12 @@ describe('PUT /v1/agents/:id/model validation', () => {
   });
 
   it('checks half-set before the provider name', async () => {
-    const res = await putJson({ ...good, model_provider: 'bogus', model_id: '' });
+    const res = await putJson({ ...good, provider: 'bogus', model: '' });
     expect(await result(res)).toEqual([400, INCOMPLETE]);
   });
 
   it('rejects an unknown provider', async () => {
-    expect(await result(await putJson({ ...good, model_provider: 'x' }))).toEqual([
+    expect(await result(await putJson({ ...good, provider: 'x' }))).toEqual([
       400,
       {
         code: 'unknown_provider',
@@ -148,7 +95,7 @@ describe('PUT /v1/agents/:id/model validation', () => {
     const bads = [
       JSON.stringify({ provider: 'openai', model: 'm', expectedVersion: 2 }),
       JSON.stringify({ ...good, acknowledge_unevaluated: true }),
-      JSON.stringify({ model_provider: 'openai', model_id: 'm' }),
+      JSON.stringify({ provider: 'openai', model: 'm' }),
       JSON.stringify({ ...good, expected_version: 2147483648 }),
       'not json',
     ];
@@ -162,9 +109,41 @@ describe('PUT /v1/agents/:id/model validation', () => {
     expect(setAgentModel).not.toHaveBeenCalled();
   });
 
+  it('rejects expected_version 0 as invalid_body naming the field', async () => {
+    const res = await putJson({ ...good, expected_version: 0 });
+    expect(await result(res)).toEqual([
+      400,
+      { code: 'invalid_body', message: 'invalid fields: expected_version' },
+    ]);
+    expect(setAgentModel).not.toHaveBeenCalled();
+  });
+
+  it('rejects a 257-char model as invalid_body', async () => {
+    const res = await putJson({ ...good, model: 'm'.repeat(MODEL_MAX + 1) });
+    expect(await result(res)).toEqual([
+      400,
+      { code: 'invalid_body', message: 'invalid fields: model' },
+    ]);
+    expect(setAgentModel).not.toHaveBeenCalled();
+  });
+
+  it('accepts a 256-char model', async () => {
+    setAgentModel.mockResolvedValue({ changed: true });
+    const res = await putJson({ ...good, model: 'm'.repeat(MODEL_MAX) });
+    expect(res.status).toBe(200);
+  });
+
   it('names the bad fields', async () => {
-    const res = await put(JSON.stringify({ model_provider: 'openai', model_id: 'm' }));
+    const res = await put(JSON.stringify({ provider: 'openai', model: 'm' }));
     expect(((await res.json()) as { message: string }).message).toContain('expected_version');
+  });
+
+  it('rejects the legacy model_provider/model_id body', async () => {
+    const legacy = { model_provider: 'anthropic', model_id: 'claude-x', expected_version: 2 };
+    const [status, json] = await result(await putJson(legacy));
+    expect(status).toBe(400);
+    expect(json).toMatchObject({ code: 'invalid_body' });
+    expect(setAgentModel).not.toHaveBeenCalled();
   });
 
   it('rejects a non-ULID id', async () => {
@@ -175,7 +154,7 @@ describe('PUT /v1/agents/:id/model validation', () => {
   });
 
   it('rejects an oversized body', async () => {
-    const res = await putJson({ ...good, model_id: 'x'.repeat(5000) });
+    const res = await putJson({ ...good, model: 'x'.repeat(5000) });
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({
       code: 'payload_too_large',
@@ -229,13 +208,21 @@ describe('PUT /v1/agents/:id/model registry errors', () => {
   it('answers 502 agent_read_failed when the read-back fails after a committed save', async () => {
     setAgentModel.mockResolvedValueOnce({ changed: true });
     getAgent.mockImplementationOnce(() => reject(Code.Aborted, 'version_conflict'));
-    expect(await result(await putJson(good))).toEqual([
-      502,
-      {
-        code: 'agent_read_failed',
-        message: 'model saved; re-read the agent with GET /v1/agents/:id',
-      },
-    ]);
+    const name = 'set-model.502-read-failed.json';
+    const [status, json] = await result(await putJson(good));
+    expect(status).toBe(MODEL_SELECTION_FIXTURES[name].status);
+    expect(json).toEqual(loadModelSelectionFixture(name));
+    expect(json).toEqual({
+      code: 'agent_read_failed',
+      message: 'model saved; re-read the agent with GET /v1/agents/:id',
+    });
+  });
+
+  it('registry_unavailable 502 is not the read-failed fixture', async () => {
+    setAgentModel.mockImplementationOnce(() => reject(Code.Unavailable));
+    const [status, json] = await result(await putJson(good));
+    expect(status).toBe(MODEL_SELECTION_FIXTURES['set-model.502-read-failed.json'].status);
+    expect(json).not.toEqual(loadModelSelectionFixture('set-model.502-read-failed.json'));
   });
 
   it('surfaces registry Aborted for the losing save without retrying', async () => {
@@ -279,9 +266,103 @@ describe('PUT /v1/agents/:id/model access', () => {
   });
 
   it('answers 404 for GET', async () => {
-    const res = await fetch(`${base}/v1/agents/${AGENT}/model`, {
+    const res = await fetch(`${baseUrl()}/v1/agents/${AGENT}/model`, {
       headers: { authorization: 'Bearer good-a' },
     });
     expect(await result(res)).toEqual([404, { code: 'not_found', message: expect.any(String) }]);
+  });
+});
+
+type AgentFixtureName = 'set-model.200.json' | 'unpin.200.json' | 'set-model.409.json';
+
+/** Registry-shaped agent that serializes to the fixture's agent. */
+function registryFrom(name: AgentFixtureName): typeof registryAgent {
+  const loaded = loadModelSelectionFixture(name);
+  const a = 'agent' in loaded ? loaded.agent : loaded;
+  return {
+    id: a.id,
+    handle: a.handle,
+    status: a.status,
+    modelClass: a.modelClass,
+    definitionVersion: a.version === null ? '' : String(a.version),
+    modelProvider: a.model_provider ?? '',
+    modelId: a.model_id ?? '',
+  };
+}
+
+const statusOf = (name: ModelSelectionFixtureName): number | null =>
+  MODEL_SELECTION_FIXTURES[name].status;
+
+/** Sends a request fixture and expects the response fixture body with its status. */
+async function expectFixture(
+  request: ModelSelectionFixtureName,
+  response: ModelSelectionFixtureName,
+): Promise<void> {
+  const res = await putJson(loadModelSelectionFixture(request));
+  expect([res.status, await res.json()]).toEqual([
+    statusOf(response),
+    loadModelSelectionFixture(response),
+  ]);
+}
+
+describe('contract fixtures', () => {
+  it('accepts set-model.request.json and answers set-model.200.json', async () => {
+    setAgentModel.mockResolvedValue({ changed: true });
+    getAgent.mockResolvedValue(registryFrom('set-model.200.json'));
+    await expectFixture('set-model.request.json', 'set-model.200.json');
+    const req = loadModelSelectionFixture('set-model.request.json');
+    expect(setAgentModel).toHaveBeenCalledWith({
+      userId: USER_A,
+      agentId: AGENT,
+      provider: req.provider,
+      model: req.model,
+      expectedVersion: req.expected_version,
+    });
+  });
+
+  it('accepts unpin.request.json and answers unpin.200.json', async () => {
+    setAgentModel.mockResolvedValue({ changed: true });
+    getAgent.mockResolvedValue(registryFrom('unpin.200.json'));
+    await expectFixture('unpin.request.json', 'unpin.200.json');
+  });
+
+  it('answers the no-op fixture like the 200 fixture', async () => {
+    setAgentModel.mockResolvedValue({ changed: false });
+    getAgent.mockResolvedValue(registryFrom('set-model.200.json'));
+    await expectFixture('set-model.request.json', 'set-model.200-noop.json');
+  });
+
+  it('answers the half-set fixture', async () => {
+    const half = { ...loadModelSelectionFixture('set-model.request.json'), model: '' };
+    const res = await putJson(half);
+    expect([res.status, await res.json()]).toEqual([
+      statusOf('set-model.400-half-set.json'),
+      loadModelSelectionFixture('set-model.400-half-set.json'),
+    ]);
+  });
+
+  it('answers the unknown-provider fixture', async () => {
+    const bad = { ...loadModelSelectionFixture('set-model.request.json'), provider: 'acme' };
+    const res = await putJson(bad);
+    expect([res.status, await res.json()]).toEqual([
+      statusOf('set-model.400-unknown-provider.json'),
+      loadModelSelectionFixture('set-model.400-unknown-provider.json'),
+    ]);
+  });
+
+  it('maps registry errors onto the error fixtures', async () => {
+    // Literal messages the registry raises today, so a drifted fixture fails here.
+    const cases: [Code, string, ModelSelectionFixtureName][] = [
+      [Code.PermissionDenied, 'caller_not_allowed', 'set-model.403.json'],
+      [Code.NotFound, 'agent not found', 'set-model.404.json'],
+      [Code.Aborted, 'version_conflict', 'set-model.409.json'],
+      [Code.FailedPrecondition, 'eval_required', 'set-model.422-eval-required.json'],
+      [Code.FailedPrecondition, 'eval_failed', 'set-model.422-eval-failed.json'],
+    ];
+    for (const [code, message, name] of cases) {
+      setAgentModel.mockImplementationOnce(() => reject(code, message));
+      getAgent.mockResolvedValue(registryFrom('set-model.409.json'));
+      await expectFixture('set-model.request.json', name);
+    }
   });
 });

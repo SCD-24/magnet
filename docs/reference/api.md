@@ -57,4 +57,5 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **PUT** | `/v1/agents/:id/notification-prefs` | Set an agent's quiet hours and batch window |
 | **GET** | `/v1/models` | List the model catalogue (listModels) |
 | **GET** | `/v1/agents/:id` | Read a single agent owned by the caller (Agents.getAgent) |
+| **PUT** | `/v1/agents/:id/model` | Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas. |
 <!-- generated:end comp:platform-api -->

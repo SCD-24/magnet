@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type Agent, type ChannelIdentity } from '../api';
 import { ChannelsSettings } from './ChannelsSettings';
 
@@ -37,6 +37,9 @@ function makeApi(items: ChannelIdentity[] = []) {
     confirmChannelLink: jest.fn().mockResolvedValue({ identity: SLACK }),
     unlinkChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
     setDefaultChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
+    listModels: jest.fn().mockResolvedValue({ models: [] }),
+    setAgentModel: jest.fn(),
+    getAgent: jest.fn(),
     getNotificationPrefs: jest.fn().mockResolvedValue(PREFS),
     putNotificationPrefs: jest.fn().mockImplementation(async (_id, prefs) => prefs),
   };
@@ -236,7 +239,8 @@ describe('ChannelsSettings notification prefs', () => {
   it('loads the prefs of another agent when selected', async () => {
     const { api } = setup();
     await waitFor(() => expect(screen.getByLabelText('From')).toBeEnabled());
-    fireEvent.change(screen.getByLabelText('Agent'), { target: { value: 'A2' } });
+    const prefs = screen.getByRole('region', { name: 'Notifications per agent' });
+    fireEvent.change(within(prefs).getByLabelText('Agent'), { target: { value: 'A2' } });
     await waitFor(() => expect(api.getNotificationPrefs).toHaveBeenCalledWith('A2'));
   });
 
