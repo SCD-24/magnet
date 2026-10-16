@@ -20,7 +20,8 @@
     "deploy:check": "node scripts/gen-deploy.mjs --check",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
-    "dev:all": "node scripts/dev-all.mjs"
+    "dev:all": "node scripts/dev-all.mjs",
+    "dev:all:smoke": "node scripts/dev-all-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

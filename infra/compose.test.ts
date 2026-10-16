@@ -14,6 +14,8 @@ interface Service {
   image?: string;
   build?: { context: string; args?: Record<string, string> };
   environment?: Record<string, unknown> | string[];
+  volumes?: string[];
+  healthcheck?: { test?: string[] };
 }
 const services = (parse(composeText) as { services: Record<string, Service> }).services;
 const generated = (parse(generatedText) as { services: Record<string, Service> }).services;
@@ -70,6 +72,25 @@ describe('docker-compose.yml', () => {
     expect(minio?.build?.context).toBe('./infra/minio');
     const image = minio?.image ?? '';
     expect(image.slice(image.lastIndexOf(':') + 1)).toBe(minio?.build?.args?.MINIO_RELEASE);
+  });
+
+  it('mounts the spire-server volume at its data_dir, a path the image owns', () => {
+    const conf = read('../infra/spire/server.conf');
+    const dataDir = /data_dir\s*=\s*"([^"]+)"/.exec(conf)?.[1] ?? '';
+    // /opt/spire/data is absent from the image: Docker makes that mount root-owned and the
+    // non-root server cannot mkdir inside it. /var/lib/spire/server is pre-created for uid 1000.
+    expect(dataDir).toBe('/var/lib/spire/server');
+    expect(services['spire-server']?.volumes).toContain(`spire-server-data:${dataDir}`);
+    const paths = [/connection_string\s*=\s*"([^"]+)"/, /keys_path\s*=\s*"([^"]+)"/];
+    for (const pattern of paths) {
+      expect(pattern.exec(conf)?.[1]?.startsWith(`${dataDir}/`)).toBe(true);
+    }
+  });
+
+  it('gives spire-server an exec-form healthcheck (the image has no shell)', () => {
+    const test = services['spire-server']?.healthcheck?.test ?? [];
+    expect(test[0]).toBe('CMD');
+    expect(test).toContain('/opt/spire/bin/spire-server');
   });
 
   it('sources secret-like env values from variables', () => {

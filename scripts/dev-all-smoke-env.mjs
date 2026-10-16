@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+/**
+ * Generates a throw-away `.env` for the CI `Dev-all smoke` workflow from `.env.example`:
+ * random URL-safe secrets, local endpoints and placeholder model/OAuth settings.
+ * Usage: `node scripts/dev-all-smoke-env.mjs [--force]` (refuses to overwrite an existing `.env`).
+ */
+import { randomBytes } from 'node:crypto';
+import console from 'node:console';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { OPTIONAL_ENV_KEYS, parseEnv } from './dev-all-env.mjs';
+
+const EXIT_FAIL = 1;
+/** `process.argv` entries before the user's arguments (node binary, script path). */
+const ARGV_SKIP = 2;
+const SECRET_BYTES = 24;
+const DB_PASSWORD_SUFFIX = '_DB_PASSWORD';
+const KEYCLOAK_ISSUER = 'http://localhost:8080/realms/magnet';
+const PLACEHOLDER_HOST = 'https://example.invalid';
+
+/** Keys (besides `*_DB_PASSWORD`) whose value is a random secret. */
+const SECRET_KEYS = Object.freeze([
+  'POSTGRES_PASSWORD',
+  'KEYCLOAK_ADMIN_PASSWORD',
+  'VAULT_DEV_ROOT_TOKEN',
+  'MINIO_ROOT_PASSWORD',
+]);
+
+/** Keys with a fixed value (local endpoints, usernames, placeholders). */
+const FIXED_VALUES = Object.freeze({
+  POSTGRES_USER: 'postgres',
+  KEYCLOAK_ADMIN_USER: 'admin',
+  MINIO_ROOT_USER: 'minioadmin',
+  OIDC_ISSUER: KEYCLOAK_ISSUER,
+  OIDC_AUDIENCE: 'magnet-api',
+  REGISTRY_URL: 'http://localhost:4101',
+  MODEL_GATEWAY_URL: 'http://localhost:4102',
+  MEMORY_ENGINE_URL: 'http://localhost:4103',
+  TEMPORAL_ADDRESS: 'localhost:7233',
+  VAULT_ADDR: 'http://localhost:8200',
+  MODEL_FRONTIER: 'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5',
+  MODEL_CHEAP: 'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5',
+  ANTHROPIC_OAUTH_CLIENT_ID: 'smoke-placeholder-anthropic',
+  ANTHROPIC_OAUTH_AUTHORIZE_URL: `${PLACEHOLDER_HOST}/anthropic/authorize`,
+  ANTHROPIC_OAUTH_TOKEN_URL: `${PLACEHOLDER_HOST}/anthropic/token`,
+  ANTHROPIC_OAUTH_REDIRECT_URI: `${PLACEHOLDER_HOST}/anthropic/callback`,
+  OPENAI_OAUTH_CLIENT_ID: 'smoke-placeholder-openai',
+  OPENAI_OAUTH_AUTHORIZE_URL: `${PLACEHOLDER_HOST}/openai/authorize`,
+  OPENAI_OAUTH_TOKEN_URL: `${PLACEHOLDER_HOST}/openai/token`,
+  OPENAI_OAUTH_REDIRECT_URI: 'http://localhost:1455/auth/callback',
+  CHATGPT_BASE_URL: `${PLACEHOLDER_HOST}/chatgpt`,
+  OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
+  ANTHROPIC_CACHE_TTL: '5m',
+  WEB_ORIGIN: 'http://localhost:5173',
+  VITE_OIDC_ISSUER: KEYCLOAK_ISSUER,
+  VITE_OIDC_CLIENT_ID: 'magnet-web',
+  VITE_PLATFORM_API_URL: 'http://localhost:4000',
+  VITE_PLATFORM_WS_URL: 'ws://localhost:4000',
+  VITE_EVENT_INGESTION_URL: 'http://localhost:4010',
+});
+
+/**
+ * Whether a key holds a random secret.
+ * @param {string} key - env key.
+ * @returns {boolean} true for passwords, tokens and root credentials.
+ */
+function isSecretKey(key) {
+  return key.endsWith(DB_PASSWORD_SUFFIX) || SECRET_KEYS.includes(key);
+}
+
+/**
+ * Default secret generator.
+ * @returns {string} URL-safe random hex.
+ */
+function defaultRandomHex() {
+  return randomBytes(SECRET_BYTES).toString('hex');
+}
+
+/**
+ * Value for a non-secret key.
+ * @param {string} key - env key.
+ * @param {Record<string, string>} secrets - generated secrets by key.
+ * @returns {string} the value.
+ * @throws {Error} when the key is unknown to this builder.
+ */
+function valueFor(key, secrets) {
+  if (Object.hasOwn(FIXED_VALUES, key)) return FIXED_VALUES[key];
+  if (OPTIONAL_ENV_KEYS.includes(key)) return '';
+  if (key === 'VAULT_TOKEN') return secrets.VAULT_DEV_ROOT_TOKEN;
+  if (key === 'DATABASE_URL') {
+    return `postgres://magnet:${secrets.MAGNET_DB_PASSWORD}@localhost:5432/magnet`;
+  }
+  throw new Error(
+    `dev-all-smoke-env: no smoke value for ${key}; add it to scripts/dev-all-smoke-env.mjs`,
+  );
+}
+
+/**
+ * Build the smoke `.env` text.
+ * @param {string} exampleText - `.env.example` content.
+ * @param {() => string} [randomHex] - secret generator (one call per secret key).
+ * @returns {string} dotenv text with a trailing newline.
+ * @throws {Error} naming a key the builder does not know.
+ */
+export function buildSmokeEnv(exampleText, randomHex = defaultRandomHex) {
+  const keys = Object.keys(parseEnv(exampleText));
+  const secrets = {};
+  for (const key of keys) if (isSecretKey(key)) secrets[key] = randomHex();
+  const lines = keys.map((key) => `${key}=${secrets[key] ?? valueFor(key, secrets)}`);
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * CLI: write the repo-root `.env` from `.env.example`.
+ * @param {string[]} argv - arguments after the script path.
+ * @returns {number} exit code.
+ */
+function cli(argv) {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const target = resolve(root, '.env');
+  if (existsSync(target) && !argv.includes('--force')) {
+    console.error(`${target} already exists; pass --force to overwrite it.`);
+    return EXIT_FAIL;
+  }
+  const text = buildSmokeEnv(readFileSync(resolve(root, '.env.example'), 'utf8'));
+  writeFileSync(target, text);
+  console.log(`Wrote ${target} (${Object.keys(parseEnv(text)).length} keys)`);
+  return 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = cli(process.argv.slice(ARGV_SKIP));
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = EXIT_FAIL;
+  }
+}

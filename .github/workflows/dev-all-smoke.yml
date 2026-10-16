@@ -1,0 +1,159 @@
+name: Dev-all smoke
+
+# Boots the Compose dev infrastructure, runs `pnpm dev:all` with a generated throw-away .env and
+# requires every service in deploy/services.yaml to answer HTTP 200 on its healthPath
+# (scripts/dev-all-smoke.mjs). dev:all must also stay alive while the checks run.
+#
+# Gating: the workflow triggers on every PR and push to main, and the `changes` job decides whether
+# the smoke job runs (dorny/paths-filter). Unrelated PRs and pushes see the job as skipped, which
+# satisfies a required check (a workflow-level `paths` filter would leave it pending). The smoke
+# runs only when scripts, the service manifest, the Compose/infra configs, application code,
+# dependency locks or this workflow change; it also runs nightly and on manual dispatch, on main only.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: dev-all-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      smoke: ${{ steps.out.outputs.smoke }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Filter changed paths
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            smoke:
+              - 'scripts/**'
+              - 'deploy/services.yaml'
+              - 'deploy/compose/**'
+              - 'docker-compose.yml'
+              - '.env.example'
+              - 'infra/postgres/**'
+              - 'infra/keycloak/**'
+              - 'infra/spire/**'
+              - 'infra/minio/**'
+              - 'db/**'
+              - 'apps/**'
+              - 'services/**'
+              - 'packages/**'
+              - 'crates/**'
+              - 'Cargo.*'
+              - 'rust-toolchain.toml'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - '.github/workflows/dev-all-smoke.yml'
+
+      # Scheduled and manual runs go everywhere, but only on main.
+      - name: Resolve outputs
+        id: out
+        env:
+          EVENT: ${{ github.event_name }}
+          SMOKE: ${{ steps.filter.outputs.smoke }}
+        run: |
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then SMOKE=true; else SMOKE=false; fi
+          fi
+          echo "smoke=${SMOKE:-false}" >>"$GITHUB_OUTPUT"
+
+  smoke:
+    name: dev:all smoke
+    needs: changes
+    if: needs.changes.outputs.smoke == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Installs the toolchain and components pinned in rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup toolchain install && rustup show
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-dev-all
+
+      # Compile up front so the health probe timeout covers service startup, not compilation.
+      - name: Build Rust services
+        run: cargo build -p policy-guard -p egress-proxy -p oauth-broker -p vm-daemon
+
+      - name: Generate .env
+        run: node scripts/dev-all-smoke-env.mjs
+
+      - name: Start infrastructure
+        run: docker compose up -d --build --wait
+
+      - name: Wait for Keycloak realm
+        run: |
+          url=http://localhost:8080/realms/magnet/.well-known/openid-configuration
+          for _ in $(seq 1 90); do
+            if curl -fsS -o /dev/null "$url"; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::Keycloak realm discovery ($url) not ready after 3 minutes"
+          exit 1
+
+      - name: Run dev:all smoke
+        env:
+          SMOKE_LOG: ${{ runner.temp }}/dev-all-smoke.log
+        run: node scripts/dev-all-smoke.mjs
+
+      - name: Diagnostics
+        if: failure()
+        env:
+          SMOKE_LOG: ${{ runner.temp }}/dev-all-smoke.log
+        run: |
+          docker compose ps || true
+          docker compose logs --tail=100 || true
+          tail -n 200 "$SMOKE_LOG" || true
+
+      - name: Upload smoke log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-all-smoke-log
+          path: ${{ runner.temp }}/dev-all-smoke.log
+          if-no-files-found: ignore
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

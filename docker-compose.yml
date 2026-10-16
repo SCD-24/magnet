@@ -124,7 +124,15 @@ services:
       - '8081:8081'
     volumes:
       - ./infra/spire/server.conf:/opt/spire/conf/server/server.conf:ro
-      - spire-server-data:/opt/spire/data
+      # Must target a directory the image pre-creates owned by its non-root user (uid 1000): a path
+      # missing from the image makes a root-owned volume and the server's mkdir fails.
+      - spire-server-data:/var/lib/spire/server
+    healthcheck:
+      test: ['CMD', '/opt/spire/bin/spire-server', 'healthcheck']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   spire-agent:
     image: ghcr.io/spiffe/spire-agent:1.11.0
