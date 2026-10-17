@@ -28,6 +28,8 @@ describe('main entry is browser-safe', () => {
       'ComputerStreamClose',
       'AGENT_USAGE_DEFAULT_DAYS',
       'AGENT_USAGE_MAX_DAYS',
+      'AGENT_TITLE_MAX',
+      'AGENT_INSTRUCTIONS_MAX',
     ]);
     for (const [name, value] of Object.entries(main)) {
       if (plainConstants.has(name)) {

@@ -17,6 +17,7 @@
     "da00bc93",
     "de0d5b20",
     "ce4c64c6",
+    "2e8c3eb0",
     "5f25144e"
   ],
   "dismissals": [],
@@ -194,6 +195,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T23:06:34.214Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "2e8c3eb0",
+      "title": "Platform API gains PATCH /v1/agents/:id (agent profile update) that is not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T23:12:18.837Z",
         "verified": false
       }
     }

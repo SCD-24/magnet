@@ -27,6 +27,7 @@ const USER_B = ulid();
 const PRIVATE_MODEL = 'a-private-model';
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
 const HANDLE_SUFFIX_LEN = 10;
 const resolveModel = vi.fn();
 const listModels = vi.fn();
@@ -270,6 +271,58 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
       }),
     );
     expect(set.code).toBe(Code.NotFound);
+    const profile = await errOf(
+      admin.updateAgentProfile({
+        userId: USER_B,
+        agentId: agentA,
+        expectedVersion: 1,
+        name: 'hijacked',
+      }),
+    );
+    expect(profile.code).toBe(Code.NotFound);
     expect(await snapshotA()).toEqual(before);
+  });
+
+  it('user B PATCH of another user agent is 404 and changes nothing', async () => {
+    const before = await snapshotA();
+    const attempt = { expected_version: 1, title: 'hijacked', instructions: 'pwned' };
+    const res = await http('PATCH', `/v1/agents/${agentA}`, 'b', attempt);
+    const text = await res.text();
+    expect(res.status).toBe(HTTP_NOT_FOUND);
+    expect(text).not.toContain(PRIVATE_MODEL);
+    const missing = await http('PATCH', `/v1/agents/${ulid()}`, 'b', attempt);
+    expect(missing.status).toBe(HTTP_NOT_FOUND);
+    expect(await missing.text()).toBe(text);
+    expect(await snapshotA()).toEqual(before);
+  });
+
+  it('owner PATCH changes the profile, keeps the pinned model and bumps the version', async () => {
+    const res = await http('PATCH', `/v1/agents/${agentA}`, 'a', {
+      expected_version: 1,
+      title: 'Renamed',
+      description: 'now described',
+      instructions: 'new instructions',
+    });
+    expect(res.status).toBe(HTTP_OK);
+    expect(await res.json()).toMatchObject({
+      id: agentA,
+      title: 'Renamed',
+      description: 'now described',
+      instructions: 'new instructions',
+      model_provider: 'anthropic',
+      model_id: PRIVATE_MODEL,
+      version: 2,
+    });
+    const stale = await http('PATCH', `/v1/agents/${agentA}`, 'a', {
+      expected_version: 1,
+      title: 'Again',
+    });
+    expect(stale.status).toBe(HTTP_CONFLICT);
+    expect(await stale.json()).toMatchObject({
+      code: 'version_conflict',
+      agent: { title: 'Renamed', version: 2 },
+    });
+    const got = await http('GET', `/v1/agents/${agentA}`, 'a');
+    expect(await got.json()).toMatchObject({ title: 'Renamed', version: 2 });
   });
 });

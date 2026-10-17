@@ -19,6 +19,7 @@ import {
   recordEvalResultTx,
   rollbackDeploymentTx,
   setAgentModelTx,
+  updateAgentProfileTx,
 } from './definitions.js';
 import { resolveHandle } from './handles.js';
 import { listTriggerSources } from './trigger-sources.js';
@@ -38,6 +39,7 @@ export const ALLOWED_CALLERS = {
   deployDefinition: PLATFORM,
   rollbackDeployment: PLATFORM,
   setAgentModel: PLATFORM,
+  updateAgentProfile: PLATFORM,
   recordEvalResult: ids('evals-analytics'),
   createAgentRequest: ids('policy-guard'),
   listAgentRequests: PLATFORM,
@@ -69,6 +71,14 @@ function triggerSourcesHandler(pool: pg.Pool) {
   };
 }
 
+/** ResolveHandle handler: unscoped (no acting user), restricted to its allowed callers. */
+function resolveHandleHandler(pool: pg.Pool) {
+  return (req: { handle: string }, ctx: HandlerContext) => {
+    requireCaller(ctx, ALLOWED_CALLERS.resolveHandle);
+    return resolveHandle(pool, req.handle);
+  };
+}
+
 /**
  * Build the AgentAdmin handlers backed by Postgres (RLS-scoped per acting user).
  * @param pool - pg pool.
@@ -82,15 +92,13 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     getAgent: scoped(a.getAgent, getAgentTx),
     listAgents: scoped(a.listAgents, listAgentsTx),
     renameHandle: scoped(a.renameHandle, renameHandleTx),
-    resolveHandle: (req, ctx) => {
-      requireCaller(ctx, a.resolveHandle);
-      return resolveHandle(pool, req.handle);
-    },
+    resolveHandle: resolveHandleHandler(pool),
     createDefinitionVersion: scoped(a.createDefinitionVersion, createDefinitionVersionTx),
     getDefinition: scoped(a.getDefinition, getDefinitionTx),
     deployDefinition: scoped(a.deployDefinition, deployDefinitionTx),
     rollbackDeployment: scoped(a.rollbackDeployment, rollbackDeploymentTx),
     setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
+    updateAgentProfile: scoped(a.updateAgentProfile, updateAgentProfileTx),
     recordEvalResult: scoped(a.recordEvalResult, recordEvalResultTx),
     createAgentRequest: scoped(a.createAgentRequest, createAgentRequestTx),
     listAgentRequests: scoped(a.listAgentRequests, listAgentRequestsTx),

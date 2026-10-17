@@ -25,6 +25,10 @@ service AgentAdmin {
   // SetAgentModel creates and deploys a new definition version with only spec.model replaced;
   // caller is platform-api.
   rpc SetAgentModel(SetAgentModelRequest) returns (SetAgentModelResponse);
+  // UpdateAgentProfile creates and activates a new definition version with only spec.name,
+  // spec.description and spec.instructions replaced (model and tools carried over exactly);
+  // caller is platform-api.
+  rpc UpdateAgentProfile(UpdateAgentProfileRequest) returns (UpdateAgentProfileResponse);
   rpc RecordEvalResult(RecordEvalResultRequest) returns (RecordEvalResultResponse);
   rpc CreateAgentRequest(CreateAgentRequestRequest) returns (AgentRequest);
   rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
@@ -137,6 +141,29 @@ message SetAgentModelRequest {
 }
 
 message SetAgentModelResponse {
+  Agent agent = 1;
+  Definition definition = 2;
+  // Unset when unchanged.
+  Deployment deployment = 3;
+  bool changed = 4;
+}
+
+// UpdateAgentProfileRequest changes the profile fields of the active definition. Each optional
+// field left unset is unchanged; at least one must be set. name is the agent's title.
+message UpdateAgentProfileRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 3;
+  // 1-80 characters.
+  optional string name = 4;
+  // May be empty (clears the description).
+  optional string description = 5;
+  // Up to 32768 characters.
+  optional string instructions = 6;
+}
+
+message UpdateAgentProfileResponse {
   Agent agent = 1;
   Definition definition = 2;
   // Unset when unchanged.

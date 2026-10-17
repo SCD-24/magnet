@@ -192,6 +192,8 @@ interface RuntimeAgentRow {
   model_class: string | null;
   model_provider: string | null;
   model_id: string | null;
+  name: string | null;
+  description: string | null;
   tools: ToolSpecRow[] | null;
 }
 
@@ -222,6 +224,7 @@ const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   a.active_definition_version AS definition_version,
   d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class,
   d.spec->'model'->>'provider' AS model_provider, d.spec->'model'->>'id' AS model_id,
+  d.spec->>'name' AS name, d.spec->>'description' AS description,
   CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools' ELSE '[]'::jsonb END AS tools
   FROM registry.agent a
   LEFT JOIN registry.agent_definition d
@@ -233,7 +236,7 @@ function requireUlid(value: string, name: string): void {
   }
 }
 
-function toRuntimeAgent(row: RuntimeAgentRow): {
+interface RuntimeAgentOut {
   id: string;
   handle: string;
   status: string;
@@ -242,8 +245,12 @@ function toRuntimeAgent(row: RuntimeAgentRow): {
   modelClass: string;
   modelProvider: string;
   modelId: string;
+  name: string;
+  description: string;
   tools: ToolRef[];
-} {
+}
+
+function toRuntimeAgent(row: RuntimeAgentRow): RuntimeAgentOut {
   return {
     id: row.id,
     handle: row.handle ?? '',
@@ -253,6 +260,8 @@ function toRuntimeAgent(row: RuntimeAgentRow): {
     modelClass: row.model_class ?? '',
     modelProvider: row.model_provider ?? '',
     modelId: row.model_id ?? '',
+    name: row.name ?? '',
+    description: row.description ?? '',
     tools: toToolRefs(row.tools),
   };
 }

@@ -26,6 +26,9 @@ export interface AgentLike {
   id: string;
   handle: string;
   status: string;
+  name: string;
+  description: string;
+  instructions: string;
   modelClass: string;
   definitionVersion: string;
   modelProvider: string;
@@ -44,6 +47,8 @@ const HTTP_UNPROCESSABLE = 422;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const READ_BACK_MESSAGE = 'model saved; re-read the agent with GET /v1/agents/:id';
+/** 502 message when a profile save committed but the agent could not be read back. */
+export const PROFILE_READ_BACK_MESSAGE = 'profile saved; re-read the agent with GET /v1/agents/:id';
 const MAX_BODY_BYTES = 4096;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -67,6 +72,9 @@ export function toAgentJson(a: AgentLike): AgentJson {
     id: a.id,
     handle: a.handle,
     status: a.status,
+    title: a.name,
+    description: a.description,
+    instructions: a.instructions,
     modelClass: a.modelClass,
     version: a.definitionVersion === '' ? null : Number(a.definitionVersion),
     model_provider: a.modelProvider === '' ? null : a.modelProvider,
@@ -143,7 +151,8 @@ async function body(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-interface FailCtx {
+/** What {@link failRegistry} needs to answer a failed registry call. */
+export interface FailCtx {
   deps: AgentModelDeps;
   userId: string;
   agentId: string;
@@ -182,7 +191,14 @@ const REGISTRY_ERRORS: Partial<Record<Code, (c: FailCtx) => Promise<void>>> = {
   [Code.FailedPrecondition]: precondition,
 };
 
-async function fail(c: Omit<FailCtx, 'err'>, err: unknown): Promise<void> {
+/**
+ * Answer a failed AgentAdmin write: InvalidArgument 400, PermissionDenied 403, NotFound 404,
+ * Aborted 409 `version_conflict` carrying the current agent, FailedPrecondition 422, anything
+ * else 502, or 503 with Retry-After when the registry is unreachable.
+ * @param c - deps, caller, agent id and response.
+ * @param err - what the registry call threw.
+ */
+export async function failRegistry(c: Omit<FailCtx, 'err'>, err: unknown): Promise<void> {
   const handler = err instanceof ConnectError ? REGISTRY_ERRORS[err.code] : undefined;
   if (handler !== undefined && err instanceof ConnectError) return handler({ ...c, err });
   sendUpstreamError(c.res, err, 'registry_unavailable');
@@ -310,7 +326,7 @@ async function save(
     const req = { userId, agentId, provider, model, expectedVersion, acknowledge };
     await admin.setAgentModel(req);
   } catch (err) {
-    return fail({ deps, userId, agentId, res }, err);
+    return failRegistry({ deps, userId, agentId, res }, err);
   }
   // The save is committed: a read-back failure must not be reported as a failed save.
   try {

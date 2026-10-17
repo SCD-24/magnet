@@ -5,6 +5,7 @@ import type {
   DefinitionSchema,
   DeploymentSchema,
   SetAgentModelResponseSchema,
+  UpdateAgentProfileResponseSchema,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -16,6 +17,7 @@ import type { AgentSpec } from './spec/validate.js';
 type DefinitionInit = MessageInitShape<typeof DefinitionSchema>;
 type DeploymentInit = MessageInitShape<typeof DeploymentSchema>;
 type SetModelInit = MessageInitShape<typeof SetAgentModelResponseSchema>;
+type UpdateProfileInit = MessageInitShape<typeof UpdateAgentProfileResponseSchema>;
 
 interface DefinitionRow {
   agent_id: string;
@@ -62,6 +64,20 @@ const setModelSchema = z
       ctx.addIssue({ code: 'custom', message: 'model_incomplete' });
     } else if (v.provider !== '' && !MODEL_PROVIDERS.includes(v.provider)) {
       ctx.addIssue({ code: 'custom', message: 'unknown_provider' });
+    }
+  });
+// Length limits (name 1-80, instructions <= 32768) are enforced by the spec JSON Schema.
+const updateProfileSchema = z
+  .object({
+    ...base,
+    expectedVersion: z.number().int().min(1),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    instructions: z.string().optional(),
+  })
+  .superRefine((v, ctx) => {
+    if ([v.name, v.description, v.instructions].every((f) => f === undefined)) {
+      ctx.addIssue({ code: 'custom', message: 'profile_empty' });
     }
   });
 const evalSchema = z.object({
@@ -188,6 +204,59 @@ export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Prom
   const status = await evalStatusFor(client, newRow, acknowledge);
   const dep = { agentId, ownerId: agent.owner_id, userId, version: newRow.version };
   const deployment = await activate(client, dep, 'deploy', active, status);
+  return {
+    agent: toAgent(await loadAgent(client, agentId)),
+    definition: toDefinition(newRow),
+    deployment,
+    changed: true,
+  };
+}
+
+type ProfileFields = { name?: string; description?: string; instructions?: string };
+
+function profileChanged(spec: AgentSpec, f: ProfileFields): boolean {
+  return (
+    (f.name !== undefined && f.name !== spec.name) ||
+    (f.description !== undefined && f.description !== (spec.description ?? '')) ||
+    (f.instructions !== undefined && f.instructions !== spec.instructions)
+  );
+}
+
+function withProfile(spec: AgentSpec, f: ProfileFields): AgentSpec {
+  const next: AgentSpec = { ...spec };
+  if (f.name !== undefined) next.name = f.name;
+  if (f.instructions !== undefined) next.instructions = f.instructions;
+  if (f.description !== undefined) {
+    if (f.description === '') delete next.description;
+    else next.description = f.description;
+  }
+  return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
+}
+
+/**
+ * Replace the name (title), description and/or instructions of the active definition: create the
+ * next version and activate it atomically. Model and tools are carried over exactly, so the
+ * change is never risky and needs no eval. Fields left unset are unchanged; an empty description
+ * removes it. Values equal to the current ones are a no-op (changed=false, nothing written).
+ * @param client - scoped client.
+ * @param req - request.
+ * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
+ */
+export async function updateAgentProfileTx(
+  client: pg.PoolClient,
+  req: unknown,
+): Promise<UpdateProfileInit> {
+  const { userId, agentId, expectedVersion, ...fields } = parseInput(updateProfileSchema, req);
+  const agent = await loadAgent(client, agentId, true);
+  const active = requireActive(agent.active_definition_version, expectedVersion);
+  const activeRow = await findDefinition(client, agentId, active);
+  if (!profileChanged(activeRow.spec, fields)) {
+    return { agent: toAgent(agent), definition: toDefinition(activeRow), changed: false };
+  }
+  const spec = withProfile(activeRow.spec, fields);
+  const newRow = await insertNextVersion(client, agentId, userId, spec, false);
+  const dep = { agentId, ownerId: agent.owner_id, userId, version: newRow.version };
+  const deployment = await activate(client, dep, 'deploy', active, 'not_required');
   return {
     agent: toAgent(await loadAgent(client, agentId)),
     definition: toDefinition(newRow),

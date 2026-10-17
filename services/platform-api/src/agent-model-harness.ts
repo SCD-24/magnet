@@ -14,7 +14,9 @@ export const USER_A = ulid();
 export const AGENT = ulid();
 export const setAgentModel = vi.fn();
 export const getAgent = vi.fn();
-const agentAdmin = { setAgentModel } as unknown as Client<typeof AgentAdmin>;
+/** Mock AgentAdmin.updateAgentProfile, wired into the harness server. */
+export const updateAgentProfile = vi.fn();
+const agentAdmin = { setAgentModel, updateAgentProfile } as unknown as Client<typeof AgentAdmin>;
 export const listAgents = vi.fn();
 const agents = { getAgent, listAgents } as unknown as Client<typeof Agents>;
 /** Mock ModelGateway.listModels, wired into the harness server. */
@@ -27,6 +29,9 @@ export const registryAgent = {
   id: AGENT,
   handle: 'h',
   status: 'active',
+  name: 'Triage Bot',
+  description: 'Sorts the inbox',
+  instructions: 'Be brief.',
   modelClass: 'triage',
   definitionVersion: '3',
   modelProvider: 'anthropic',
@@ -36,6 +41,9 @@ export const agentJson = {
   id: AGENT,
   handle: 'h',
   status: 'active',
+  title: 'Triage Bot',
+  description: 'Sorts the inbox',
+  instructions: 'Be brief.',
   modelClass: 'triage',
   version: 3,
   model_provider: 'anthropic',
@@ -115,6 +123,7 @@ export function installHarness(): void {
   afterAll(() => server.close());
   beforeEach(() => {
     setAgentModel.mockReset();
+    updateAgentProfile.mockReset();
     getAgent.mockReset();
     listModels.mockReset();
     resolveModel.mockReset();

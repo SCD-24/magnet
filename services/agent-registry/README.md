@@ -24,6 +24,7 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 | DeployDefinition        | platform-api                                |
 | RollbackDeployment      | platform-api                                |
 | SetAgentModel           | platform-api                                |
+| UpdateAgentProfile      | platform-api                                |
 | RecordEvalResult        | evals-analytics                             |
 | CreateAgentRequest      | policy-guard                                |
 | ListAgentRequests       | platform-api                                |

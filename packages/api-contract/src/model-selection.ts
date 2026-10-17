@@ -62,11 +62,18 @@ export const SetAgentModelRequest = SetAgentModelFields.superRefine((value, ctx)
 /** Inferred type of {@link SetAgentModelRequest}. */
 export type SetAgentModelRequest = z.infer<typeof SetAgentModelRequest>;
 
-/** Agent as the platform API returns it; unpinned or unversioned fields are null. */
+/**
+ * Agent as the platform API returns it; unpinned or unversioned fields are null. `title`,
+ * `description` and `instructions` are the active definition's name, description and
+ * instructions (empty strings when absent).
+ */
 export const Agent = z.object({
   id: z.string(),
   handle: z.string(),
   status: z.string(),
+  title: z.string(),
+  description: z.string(),
+  instructions: z.string(),
   modelClass: z.string(),
   version: z.number().int().min(1).nullable(),
   model_provider: z.string().min(1).nullable(),

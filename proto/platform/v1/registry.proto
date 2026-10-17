@@ -64,6 +64,10 @@ message Agent {
   string model_provider = 8;
   // Pinned definition spec.model id; empty when absent.
   string model_id = 9;
+  // Active definition spec.name (the agent's title); empty when absent.
+  string name = 10;
+  // Active definition spec.description; empty when absent.
+  string description = 11;
 }
 
 // AgentToolRef pins a tool version and the actions an agent may use.

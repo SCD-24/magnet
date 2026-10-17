@@ -28,6 +28,7 @@ import {
   toAgentDetailJson,
   toAgentJson,
 } from './agent-model.js';
+import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import { AGENT_USAGE_PATH, handleAgentUsage } from './agent-usage.js';
 import {
@@ -198,6 +199,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   if (isFeatureRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
+  if (req.method === 'PATCH') return AGENT_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path) || isAgentCreatePath(path);
   const known =
     path === '/v1/me' ||
@@ -212,7 +214,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
 }
 
 /**
- * Handle the create-agent, PUT agent-model and approval-decision routes.
+ * Handle the create-agent, PUT agent-model, PATCH agent and approval-decision routes.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
  * @param req - request.
@@ -231,6 +233,8 @@ function dispatchMutation(
   if (req.method === 'POST' && path === BOOTSTRAP_PATH) return handleBootstrap(deps, c, res);
   const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
   if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
+  const profile = req.method === 'PATCH' ? AGENT_PATH.exec(path) : null;
+  if (profile !== null) return patchAgentProfile(deps, c.userId, profile[1] ?? '', req, res);
   const decision = DECISION_PATH.exec(path);
   if (decision !== null) return decideApproval(deps, decision[1] ?? '', req, res);
   return null;
