@@ -1,11 +1,13 @@
-import { useRef, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { Agent } from '../api';
-import type { RoutinesApi } from '../routinesApi';
+import type { RoutineJson, RoutinesApi } from '../routinesApi';
+import { RoutineDialog } from './RoutineDialog';
 import { RoutineRow } from './RoutineRow';
 import { useRoutines, type RoutinesModel } from './useRoutines';
 
-/** Shows a "New routine" button in the Routines section; creating routines is not built yet. */
-export const SHOW_ROUTINE_CREATE = false;
+/** Which dialog is open: none, a new routine, or an edit of an existing one. */
+type DialogState = null | 'new' | RoutineJson;
 
 /** Props of RoutinesSection. */
 export interface RoutinesSectionProps {
@@ -18,6 +20,7 @@ export interface RoutinesSectionProps {
 
 interface BodyProps extends RoutinesSectionProps {
   headingRef: RefObject<HTMLHeadingElement>;
+  onEdit: (routine: RoutineJson) => void;
 }
 
 function Empty() {
@@ -43,7 +46,7 @@ function LoadFailed({ retry }: { retry: () => void }) {
 }
 
 function List({ model, headingRef, ...rest }: BodyProps & { model: RoutinesModel }) {
-  const { api, onUnauthorized, onOpenThread } = rest;
+  const { api, onUnauthorized, onOpenThread, onEdit } = rest;
   return (
     <ul className="routine-list">
       {model.routines.map((routine) => (
@@ -54,6 +57,7 @@ function List({ model, headingRef, ...rest }: BodyProps & { model: RoutinesModel
           model={model}
           onUnauthorized={onUnauthorized}
           onOpenThread={onOpenThread}
+          onEdit={onEdit}
           onRemoved={() => headingRef.current?.focus()}
         />
       ))}
@@ -74,38 +78,60 @@ function Content(props: BodyProps & { model: RoutinesModel }) {
   return model.routines.length === 0 ? <Empty /> : <List {...props} />;
 }
 
-function Body(props: BodyProps) {
-  const model = useRoutines(props.api, props.agent.id, props.onUnauthorized);
-  return (
-    <>
-      <p role="status" aria-live="polite" className="visually-hidden">
-        {model.announcement}
-      </p>
-      <Content {...props} model={model} />
-    </>
+interface DialogHostProps extends RoutinesSectionProps {
+  dialog: DialogState;
+  model: RoutinesModel;
+  onClose: () => void;
+}
+
+function DialogHost({ dialog, model, onClose, ...rest }: DialogHostProps) {
+  if (!dialog) return null;
+  // Rendered on the body so the agent panel's Escape handler sees another modal is open.
+  return createPortal(
+    <RoutineDialog
+      api={rest.api}
+      agentId={rest.agent.id}
+      routine={dialog === 'new' ? undefined : dialog}
+      onUnauthorized={rest.onUnauthorized}
+      onClose={onClose}
+      onSaved={(saved) => {
+        model.upsert(saved);
+        onClose();
+      }}
+      onStale={() => void model.reload()}
+    />,
+    document.body,
   );
 }
 
-/**
- * Routines of one agent: schedule, next run, pause/resume, run history and delete.
- * @param props - routines client, the agent and handlers.
- * @returns the section.
- */
-export function RoutinesSection(props: RoutinesSectionProps) {
+function Loaded(props: RoutinesSectionProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const model = useRoutines(props.api, props.agent.id, props.onUnauthorized);
   return (
     <section className="settings-section routines-section" aria-labelledby="routines-heading">
       <div className="routines-head">
         <h3 id="routines-heading" ref={headingRef} tabIndex={-1}>
           Routines
         </h3>
-        {SHOW_ROUTINE_CREATE && (
-          <button type="button" className="button button-sm">
-            New routine
-          </button>
-        )}
+        <button type="button" className="button button-sm" onClick={() => setDialog('new')}>
+          New routine
+        </button>
       </div>
-      <Body key={props.agent.id} {...props} headingRef={headingRef} />
+      <p role="status" aria-live="polite" className="visually-hidden">
+        {model.announcement}
+      </p>
+      <Content {...props} model={model} headingRef={headingRef} onEdit={setDialog} />
+      <DialogHost {...props} dialog={dialog} model={model} onClose={() => setDialog(null)} />
     </section>
   );
+}
+
+/**
+ * Routines of one agent: schedule, next run, pause/resume, run history, create, edit and delete.
+ * @param props - routines client, the agent and handlers.
+ * @returns the section.
+ */
+export function RoutinesSection(props: RoutinesSectionProps) {
+  return <Loaded key={props.agent.id} {...props} />;
 }

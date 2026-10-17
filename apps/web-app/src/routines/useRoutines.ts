@@ -37,6 +37,10 @@ interface Ctx {
 export interface RoutinesModel extends Meta {
   routines: RoutineJson[];
   retry: () => void;
+  /** Adds a saved routine (newest first) or replaces the one with the same id. */
+  upsert: (routine: RoutineJson) => void;
+  /** Fetches the list again, for example after a save was rejected as stale. */
+  reload: () => Promise<void>;
   toggle: (routine: RoutineJson) => Promise<Outcome>;
   remove: (routine: RoutineJson) => Promise<Outcome>;
 }
@@ -56,6 +60,13 @@ function loadedText(count: number): string {
 
 function put(ctx: Ctx, routine: RoutineJson): void {
   ctx.setRoutines((list) => list.map((item) => (item.id === routine.id ? routine : item)));
+}
+
+function upsertRoutine(ctx: Ctx, routine: RoutineJson, existing: boolean): void {
+  ctx.setRoutines((list) =>
+    existing ? list.map((item) => (item.id === routine.id ? routine : item)) : [routine, ...list],
+  );
+  ctx.announce(`${routine.name} ${existing ? 'saved' : 'created'}`);
 }
 
 async function refresh(ctx: Ctx): Promise<void> {
@@ -148,10 +159,22 @@ export function useRoutines(
     [api, agentId, announce, onUnauthorized],
   );
   useLoad(ctx, attempt, patch);
+  const retry = (): void => setAttempt((n) => n + 1);
+  return { ...meta, routines, retry, ...actionsOf(ctx, routines) };
+}
+
+function actionsOf(
+  ctx: Ctx,
+  routines: RoutineJson[],
+): Pick<RoutinesModel, 'upsert' | 'reload' | 'toggle' | 'remove'> {
   return {
-    ...meta,
-    routines,
-    retry: () => setAttempt((n) => n + 1),
+    upsert: (routine) =>
+      upsertRoutine(
+        ctx,
+        routine,
+        routines.some((r) => r.id === routine.id),
+      ),
+    reload: () => refresh(ctx),
     toggle: (routine) => toggleRoutine(ctx, routine),
     remove: (routine) => deleteRow(ctx, routine),
   };

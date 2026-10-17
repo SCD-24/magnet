@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type Agent } from '../api';
 import type { RoutineJson } from '../routinesApi';
-import { RoutinesSection, SHOW_ROUTINE_CREATE } from './RoutinesSection';
+import { RoutinesSection } from './RoutinesSection';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 const BASE = {
@@ -74,12 +74,11 @@ function deferred<T>() {
 }
 
 describe('RoutinesSection list', () => {
-  it('is a Routines region with the hidden create button off', async () => {
+  it('is a Routines region with a New routine button', async () => {
     setup();
     expect(screen.getByRole('region', { name: 'Routines' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Routines', level: 3 })).toBeInTheDocument();
-    expect(SHOW_ROUTINE_CREATE).toBe(false);
-    expect(screen.queryByRole('button', { name: 'New routine' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New routine' })).toBeInTheDocument();
     await loaded();
   });
 

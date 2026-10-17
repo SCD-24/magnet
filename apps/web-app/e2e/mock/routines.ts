@@ -3,6 +3,7 @@ import { consumeTarget, type RoutineTarget } from './faults.js';
 import {
   STATUS_BAD_REQUEST,
   STATUS_CONFLICT,
+  STATUS_CREATED,
   STATUS_NOT_FOUND,
   STATUS_NO_CONTENT,
   STATUS_OK,
@@ -10,151 +11,14 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
-import { AGENT_A_ID, FIXED_TIME, fixtureId } from './ids.js';
+import { fixtureId } from './ids.js';
+import { ROUTINE_LIMIT, full, seeded, type Stored } from './routineSeed.js';
 
 const AGENT_ROUTINES = /^\/v1\/agents\/([^/]+)\/routines$/;
 const ROUTINE = /^\/v1\/routines\/([^/]+)$/;
 const ROUTINE_RUNS = /^\/v1\/routines\/([^/]+)\/runs$/;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 200;
-const DAY_MS = 86_400_000;
-const MINUTE_MS = 60_000;
-const RUN_HOUR_UTC = 9;
-const LONG_HISTORY = 25;
-const SKIPPED_INDEX = 1;
-const CREATED_AT = '2026-02-01T08:00:00.000Z';
-
-interface Run {
-  task_id: string | null;
-  status: string | null;
-  started_at: string;
-  finished_at: string | null;
-  skipped: boolean;
-  reason: string | null;
-  thread_id: string | null;
-}
-
-interface Stored {
-  routine: Record<string, unknown> & { id: string; enabled: boolean; version: number };
-  /** Next fire reported while the routine is enabled. */
-  nextFire: string | null;
-  runs: Run[];
-}
-
-interface Spec {
-  n: number;
-  name: string;
-  kind: 'schedule' | 'event';
-  cron: string | null;
-  timezone: string;
-  enabled: boolean;
-  nextFire: string | null;
-  runs: Run[];
-}
-
-function pastRun(index: number, status: string): Run {
-  const started = new Date(Date.parse(FIXED_TIME) - (index + 1) * DAY_MS);
-  started.setUTCHours(RUN_HOUR_UTC, 0, 0, 0);
-  return {
-    task_id: `task-${String(index)}`,
-    status,
-    started_at: started.toISOString(),
-    finished_at: new Date(started.getTime() + MINUTE_MS).toISOString(),
-    skipped: false,
-    reason: null,
-    thread_id: `thread-run-${String(index)}`,
-  };
-}
-
-function skippedRun(index: number): Run {
-  const run = pastRun(index, '');
-  return {
-    ...run,
-    task_id: null,
-    status: null,
-    finished_at: null,
-    skipped: true,
-    reason: 'overlap',
-    thread_id: null,
-  };
-}
-
-function longHistory(): Run[] {
-  return Array.from({ length: LONG_HISTORY }, (_, i) => {
-    if (i === SKIPPED_INDEX) return skippedRun(i);
-    return pastRun(i, i === 0 ? 'running' : 'completed');
-  });
-}
-
-function build(spec: Spec): Stored {
-  const { n, nextFire, runs, ...rest } = spec;
-  const routine = {
-    id: fixtureId('routine', n),
-    agent_id: AGENT_A_ID,
-    event_filter: spec.kind === 'event' ? { type: 'github.pull_request' } : null,
-    prompt: `Run ${spec.name}`,
-    created_at: CREATED_AT,
-    updated_at: CREATED_AT,
-    version: 1,
-    next_fire_at: spec.enabled ? nextFire : null,
-    ...rest,
-  };
-  return { routine, nextFire, runs };
-}
-
-const SCHEDULE = { kind: 'schedule', enabled: true } as const;
-
-function daily(): Stored {
-  return build({
-    ...SCHEDULE,
-    n: 1,
-    name: 'Morning digest',
-    cron: '0 9 * * *',
-    timezone: 'Europe/London',
-    nextFire: '2026-03-05T09:00:00.000Z',
-    runs: longHistory(),
-  });
-}
-
-function weekdays(): Stored {
-  return build({
-    ...SCHEDULE,
-    n: 2,
-    name: 'Standup prep',
-    cron: '30 8 * * 1-5',
-    timezone: 'America/New_York',
-    nextFire: '2026-03-05T13:30:00.000Z',
-    runs: [pastRun(0, 'completed'), pastRun(1, 'failed')],
-  });
-}
-
-function onEvent(): Stored {
-  return build({
-    n: 3,
-    name: 'Triage new PRs',
-    kind: 'event',
-    cron: null,
-    timezone: 'UTC',
-    enabled: true,
-    nextFire: null,
-    runs: [pastRun(0, 'completed')],
-  });
-}
-
-function paused(): Stored {
-  return build({
-    ...SCHEDULE,
-    n: 4,
-    name: 'Inbox sweep',
-    enabled: false,
-    cron: '0 */2 * * *',
-    timezone: 'UTC',
-    nextFire: '2026-03-04T10:00:00.000Z',
-    runs: [],
-  });
-}
-
-const seeded = (): Stored[] => [daily(), weekdays(), onEvent(), paused()];
 
 let store = seeded();
 
@@ -217,14 +81,25 @@ function apply(entry: Stored, enabled: boolean): void {
 }
 
 interface PatchBody {
-  enabled: boolean;
+  enabled?: boolean;
+  name?: string;
+  prompt?: string;
+  cron?: string;
+  timezone?: string;
   expected_version: number;
 }
+
+const EDITABLE = ['name', 'prompt', 'cron', 'timezone'] as const;
+const DEFAULT_NEXT_FIRE = '2026-03-05T09:00:00.000Z';
 
 function parsePatch(raw: string): PatchBody | undefined {
   try {
     const body = JSON.parse(raw) as Partial<PatchBody>;
-    const valid = typeof body.enabled === 'boolean' && typeof body.expected_version === 'number';
+    const enabledOk = body.enabled === undefined || typeof body.enabled === 'boolean';
+    const textOk = EDITABLE.every(
+      (key) => body[key] === undefined || typeof body[key] === 'string',
+    );
+    const valid = enabledOk && textOk && typeof body.expected_version === 'number';
     return valid ? (body as PatchBody) : undefined;
   } catch {
     return undefined;
@@ -239,8 +114,67 @@ function applyPatch(res: ServerResponse, entry: Stored, body: PatchBody, conflic
     sendJson(res, STATUS_CONFLICT, { code: 'version_conflict', message });
     return;
   }
-  apply(entry, body.enabled);
+  for (const key of EDITABLE) {
+    if (body[key] !== undefined) entry.routine[key] = body[key];
+  }
+  apply(entry, body.enabled ?? entry.routine.enabled);
   sendJson(res, STATUS_OK, entry.routine);
+}
+
+interface CreateBody {
+  name: string;
+  prompt: string;
+  cron: string;
+  timezone: string;
+  enabled: boolean;
+}
+
+function parseCreate(raw: string): CreateBody | undefined {
+  try {
+    const body = JSON.parse(raw) as Partial<CreateBody> & { kind?: unknown };
+    const text = [body.name, body.prompt, body.cron, body.timezone].every(
+      (value) => typeof value === 'string' && value !== '',
+    );
+    const valid = text && body.kind === 'schedule' && typeof body.enabled === 'boolean';
+    return valid ? (body as CreateBody) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+let createdCount = 0;
+const CREATED_ID_BASE = 1000;
+
+function created(body: CreateBody, agentId: string): Stored {
+  const now = new Date().toISOString();
+  createdCount += 1;
+  const routine = {
+    id: fixtureId('routine', CREATED_ID_BASE + createdCount),
+    agent_id: agentId,
+    kind: 'schedule',
+    event_filter: null,
+    created_at: now,
+    updated_at: now,
+    version: 1,
+    next_fire_at: body.enabled ? DEFAULT_NEXT_FIRE : null,
+    ...body,
+  };
+  return { routine, nextFire: DEFAULT_NEXT_FIRE, runs: [] };
+}
+
+async function create(req: IncomingMessage, res: ServerResponse, agentId: string): Promise<void> {
+  const raw = await readBody(req);
+  gated(res, 'routine-create', () => {
+    const body = parseCreate(raw);
+    if (!body) return sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
+    if (store.length >= ROUTINE_LIMIT) {
+      const message = 'routine limit reached';
+      return sendJson(res, STATUS_CONFLICT, { code: 'routine_limit', message });
+    }
+    const entry = created(body, agentId);
+    store = [entry, ...store];
+    sendJson(res, STATUS_CREATED, entry.routine);
+  });
 }
 
 async function patch(req: IncomingMessage, res: ServerResponse, id: string): Promise<void> {
@@ -272,6 +206,7 @@ function route(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   const history = ROUTINE_RUNS.exec(pathname);
   const one = ROUTINE.exec(pathname);
   if (agent && req.method === 'GET') list(res, url, arg(agent));
+  else if (agent && req.method === 'POST') void create(req, res, arg(agent));
   else if (history && req.method === 'GET') runs(res, url, arg(history));
   else if (one && req.method === 'PATCH') void patch(req, res, arg(one));
   else if (one && req.method === 'DELETE') remove(res, arg(one));
@@ -298,6 +233,7 @@ interface ControlBody {
 function applyControl(body: ControlBody): void {
   if (body.routines === 'empty') store = [];
   else if (body.routines === 'default') store = seeded();
+  else if (body.routines === 'full') store = full();
   else if (body.routines !== undefined) throw new Error('unknown routines seed');
   const { external } = body;
   if (!external) return;
@@ -316,7 +252,7 @@ async function control(req: IncomingMessage, res: ServerResponse): Promise<void>
 }
 
 /**
- * Test-only route: POST /__mock/routines with { routines: 'empty' | 'default' } replaces the
+ * Test-only route: POST /__mock/routines with { routines: 'empty' | 'default' | 'full' } replaces the
  * routine list, and { external: { name, enabled } } changes a routine out-of-band (bumping its
  * version), as another client would.
  * @param req - the request.

@@ -2,7 +2,8 @@ import { STATUS_BAD_REQUEST, STATUS_NO_CONTENT, readBody, sendJson, type Handler
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 /** Fault targets of the routines routes (any method). */
-export type RoutineTarget = 'routines' | 'routine-patch' | 'routine-delete' | 'routine-runs';
+export type RoutineTarget =
+  'routines' | 'routine-create' | 'routine-patch' | 'routine-delete' | 'routine-runs';
 type Target = 'agents' | 'events' | RoutineTarget;
 /** 'conflict' (routine-patch only) answers one 409 version_conflict; 'unauthorized' answers 401. */
 type Mode = 'ok' | 'fail-once' | 'fail' | 'delay' | 'conflict' | 'unauthorized';
@@ -21,6 +22,7 @@ const TARGETS: readonly string[] = [
   'agents',
   'events',
   'routines',
+  'routine-create',
   'routine-patch',
   'routine-delete',
   'routine-runs',
@@ -95,7 +97,7 @@ async function setFault(req: IncomingMessage, res: ServerResponse): Promise<void
 
 /**
  * Test-only route: POST /__mock/fault with { target: 'agents' | 'events' | 'routines' |
- * 'routine-patch' | 'routine-delete' | 'routine-runs', mode, ms? } injects a failure or delay into
+ * 'routine-create' | 'routine-patch' | 'routine-delete' | 'routine-runs', mode, ms? } injects a failure or delay into
  * the matching route (mode 'conflict' answers one 409 on routine-patch; 'unauthorized' a 401).
  * @param req - the request.
  * @param res - the response.

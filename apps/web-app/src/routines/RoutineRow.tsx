@@ -13,6 +13,8 @@ export interface RoutineRowProps {
   model: Pick<RoutinesModel, 'toggle' | 'remove'>;
   onUnauthorized: () => void;
   onOpenThread?: (threadId: string) => void;
+  /** Opens the edit dialog for this routine. */
+  onEdit: (routine: RoutineJson) => void;
   /** Called after the routine was deleted and its row is gone. */
   onRemoved: () => void;
 }
@@ -109,20 +111,30 @@ interface ActionsProps {
   patch: Patch;
   panelId: string;
   deleteRef: RefObject<HTMLButtonElement>;
+  onEdit: () => void;
 }
 
-function RowActions({ state, patch, panelId, deleteRef }: ActionsProps) {
+function HistoryButton({ state, patch, panelId }: Omit<ActionsProps, 'deleteRef' | 'onEdit'>) {
+  return (
+    <button
+      type="button"
+      className="button button-sm"
+      aria-expanded={state.open}
+      aria-controls={panelId}
+      onClick={() => patch({ open: !state.open, seen: true })}
+    >
+      Run history
+    </button>
+  );
+}
+
+function RowActions({ state, patch, panelId, deleteRef, onEdit }: ActionsProps) {
   return (
     <div className="routine-actions">
-      <button
-        type="button"
-        className="button button-sm"
-        aria-expanded={state.open}
-        aria-controls={panelId}
-        onClick={() => patch({ open: !state.open, seen: true })}
-      >
-        Run history
+      <button type="button" className="button button-sm" onClick={onEdit}>
+        Edit
       </button>
+      <HistoryButton state={state} patch={patch} panelId={panelId} />
       <button
         ref={deleteRef}
         type="button"
@@ -193,7 +205,7 @@ function RowNotes({ name, state, patch, onDelete }: NotesProps) {
  * @returns the list item.
  */
 export function RoutineRow(props: RoutineRowProps) {
-  const { routine, api, onUnauthorized, onOpenThread } = props;
+  const { routine, api, onUnauthorized, onOpenThread, onEdit } = props;
   const { state, patch, deleteRef } = useRowState();
   const { toggle, remove } = useRowActions(props, patch);
   const panelId = `routine-runs-${routine.id}`;
@@ -201,7 +213,7 @@ export function RoutineRow(props: RoutineRowProps) {
   return (
     <li className="routine-row" aria-busy={state.busy}>
       <RowMain routine={routine} busy={state.busy} onToggle={() => void toggle()} />
-      <RowActions state={state} patch={patch} panelId={panelId} deleteRef={deleteRef} />
+      <RowActions {...{ state, patch, panelId, deleteRef }} onEdit={() => onEdit(routine)} />
       <RowNotes name={routine.name} state={state} patch={patch} onDelete={() => void remove()} />
       <div id={panelId} hidden={!state.open}>
         {state.seen && <RoutineRuns {...runs} />}

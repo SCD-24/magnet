@@ -46,6 +46,18 @@ export interface RoutinesQuery {
   limit?: number;
 }
 
+/** The fields a schedule routine is created with. */
+export interface NewRoutine {
+  name: string;
+  prompt: string;
+  cron: string;
+  timezone: string;
+  enabled: boolean;
+}
+
+/** Editable fields of a routine; an event routine only takes `name` and `prompt`. */
+export type RoutineChanges = Partial<NewRoutine>;
+
 /** Calls of the routines API. Failures reject with an ApiError. */
 export interface RoutinesApi {
   /** One page of an agent's routines. */
@@ -54,6 +66,10 @@ export interface RoutinesApi {
   listAllRoutines(agentId: string): Promise<RoutineJson[]>;
   /** Pauses or resumes a routine; a stale `expectedVersion` answers 409 `version_conflict`. */
   setRoutineEnabled(id: string, enabled: boolean, expectedVersion: number): Promise<RoutineJson>;
+  /** Creates a schedule routine for an agent. */
+  createRoutine(agentId: string, routine: NewRoutine): Promise<RoutineJson>;
+  /** Saves changes to a routine; a stale `expectedVersion` answers 409 `version_conflict`. */
+  updateRoutine(id: string, changes: RoutineChanges, expectedVersion: number): Promise<RoutineJson>;
   /** Deletes a routine. */
   deleteRoutine(id: string): Promise<void>;
   /** One page of a routine's runs. */
@@ -106,6 +122,15 @@ export function routinesApi(config: ApiConfig): RoutinesApi {
     listRoutines,
     listRoutineRuns,
     listAllRoutines: (agentId) => listEverything(listRoutines, agentId),
+    createRoutine: async (agentId, routine) => {
+      const url = `${config.apiUrl}/v1/agents/${encodeURIComponent(agentId)}/routines`;
+      const body = { ...routine, kind: 'schedule' };
+      return RoutineJson.parse(await send<unknown>(config, url, body, 'POST'));
+    },
+    updateRoutine: async (id, changes, expectedVersion) => {
+      const body = { ...changes, expected_version: expectedVersion };
+      return RoutineJson.parse(await send<unknown>(config, routineUrl(id), body, 'PATCH'));
+    },
     setRoutineEnabled: async (id, enabled, expectedVersion) => {
       const body = { enabled, expected_version: expectedVersion };
       return RoutineJson.parse(await send<unknown>(config, routineUrl(id), body, 'PATCH'));

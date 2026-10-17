@@ -103,6 +103,46 @@ describe('setRoutineEnabled', () => {
   });
 });
 
+describe('createRoutine', () => {
+  const input = {
+    name: 'Daily digest',
+    prompt: 'Summarise',
+    cron: '0 9 * * *',
+    timezone: 'Europe/Paris',
+    enabled: true,
+  };
+
+  it('POSTs a schedule routine to the agent and parses it', async () => {
+    reply(201, ROUTINE);
+    const routine = await api.createRoutine('A 1', input);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/agents/A%201/routines');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ ...input, kind: 'schedule' });
+    expect(routine.id).toBe('R1');
+  });
+
+  it('keeps the routine_limit reason on a 409', async () => {
+    reply(409, { code: 'routine_limit', message: 'at most 20' });
+    await expect(api.createRoutine('A1', input)).rejects.toMatchObject({
+      status: 409,
+      reason: 'routine_limit',
+    });
+  });
+});
+
+describe('updateRoutine', () => {
+  it('PATCHes the changes with expected_version and parses the routine', async () => {
+    reply(200, { ...ROUTINE, name: 'New', version: 4 });
+    const routine = await api.updateRoutine('R1', { name: 'New', cron: '0 8 * * *' }, 3);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/routines/R1');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body)).toEqual({ name: 'New', cron: '0 8 * * *', expected_version: 3 });
+    expect(routine).toMatchObject({ name: 'New', version: 4 });
+  });
+});
+
 describe('deleteRoutine', () => {
   it('DELETEs and resolves on 204', async () => {
     reply(204);

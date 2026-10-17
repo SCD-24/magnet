@@ -49,7 +49,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.test.*', '**/*-harness.ts'],
+    files: ['**/*.test.*', '**/*-harness.ts', '**/e2e/**/*.spec.ts'],
     rules: {
       'no-magic-numbers': 'off',
       'max-lines-per-function': 'off',
