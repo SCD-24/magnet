@@ -33,6 +33,7 @@ import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
+import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
@@ -170,7 +171,7 @@ async function threadEvents(
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isSharedFilesRoute(req.method, path)) return true;
   if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
-  if (isRoutineRoute(req.method, path)) return true;
+  if (isRoutineRoute(req.method, path) || isRoomRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path) || path === AGENTS_PATH;
@@ -300,6 +301,7 @@ async function dispatch(
     return handleModelProviders(deps, c.userId, req, path, res);
   }
   if (isRoutineRoute(req.method, path)) return handleRoutines(deps, c.userId, req, path, q, res);
+  if (isRoomRoute(req.method, path)) return handleRooms(deps, c.userId, req, path, q, res);
   const notifications = AGENT_NOTIFICATIONS_PATH.exec(path);
   if (notifications !== null) {
     return handleAgentNotifications(deps, c.userId, notifications[1] ?? '', req, res);

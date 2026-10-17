@@ -25,6 +25,7 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const BEARER_PATTERN = /^Bearer\s+\S+/i;
 const MENTION_PATTERN = /@([a-z0-9-]+)/g;
@@ -35,6 +36,16 @@ const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, NULL, NULL, $2, $3::jsonb, now(), $4, $5, 'user')`;
 const WEB_SOURCE = 'web-app';
+// A room IS a thread (room.id = threadId). RLS limits both reads to the caller's own rooms.
+const ROOM_SQL = 'SELECT archived_at FROM runtime.room WHERE id = $1';
+const MEMBER_SQL = 'SELECT 1 FROM runtime.room_member WHERE room_id = $1 AND agent_id = $2';
+
+/** Why a message to a room was refused. */
+interface Rejection {
+  status: number;
+  code: string;
+  message: string;
+}
 
 /** Dependencies of the messages handler. */
 export interface MessagesDeps {
@@ -121,27 +132,63 @@ export async function insertMessageEvent(
   source: string,
   payload: Record<string, unknown>,
 ): Promise<string> {
+  return withUserContext(pool, userId, (client) =>
+    appendMessageEvent(client, userId, source, payload),
+  );
+}
+
+async function appendMessageEvent(
+  client: pg.PoolClient,
+  userId: string,
+  source: string,
+  payload: Record<string, unknown>,
+): Promise<string> {
   const eventId = ulid();
-  await withUserContext(pool, userId, async (client) => {
-    await client.query(INSERT_SQL, [
-      eventId,
-      EVENT_TYPES.messageReceived,
-      JSON.stringify(payload),
-      userId,
-      source,
-    ]);
-  });
+  const type = EVENT_TYPES.messageReceived;
+  await client.query(INSERT_SQL, [eventId, type, JSON.stringify(payload), userId, source]);
   return eventId;
+}
+
+/**
+ * When the thread is one of the caller's rooms, refuse an archived room (409) and a target agent
+ * that is not a member (400). Any other thread id is an ordinary thread and passes.
+ */
+async function checkRoom(
+  client: pg.PoolClient,
+  threadId: string,
+  targetAgentId: string | undefined,
+): Promise<Rejection | null> {
+  const room = await client.query<{ archived_at: Date | null }>(ROOM_SQL, [threadId]);
+  const found = room.rows[0];
+  if (found === undefined) return null;
+  if (found.archived_at !== null) {
+    return { status: HTTP_CONFLICT, code: 'room_archived', message: 'room is archived' };
+  }
+  if (targetAgentId === undefined) return null;
+  const member = await client.query(MEMBER_SQL, [threadId, targetAgentId]);
+  if ((member.rowCount ?? 0) > 0) return null;
+  const message = 'targetAgentId is not a member of the room';
+  return { status: HTTP_BAD_REQUEST, code: 'invalid_target_agent', message };
+}
+
+interface WebMessage {
+  text: string;
+  threadId: string;
+  targetAgentId?: string | undefined;
 }
 
 function insertEvent(
   pool: pg.Pool,
   userId: string,
-  body: { text: string } & Record<string, unknown>,
-): Promise<string> {
+  body: WebMessage,
+): Promise<{ eventId: string } | Rejection> {
   const text = body.text.trim();
   const payload = { ...body, text, mentions: extractMentions(text) };
-  return insertMessageEvent(pool, userId, WEB_SOURCE, payload);
+  return withUserContext(pool, userId, async (client) => {
+    const rejected = await checkRoom(client, body.threadId, body.targetAgentId);
+    if (rejected !== null) return rejected;
+    return { eventId: await appendMessageEvent(client, userId, WEB_SOURCE, payload) };
+  });
 }
 
 async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: ServerResponse) {
@@ -179,7 +226,12 @@ export function createMessagesHandler(deps: MessagesDeps): RequestListener {
     if (userId === undefined) return;
     const body = await parseBody(req, res, bodySchema);
     if (body === undefined) return;
-    const eventId = await insertEvent(deps.pool, userId, body);
+    const inserted = await insertEvent(deps.pool, userId, body);
+    if ('status' in inserted) {
+      sendError(res, inserted.status, inserted.code, inserted.message);
+      return;
+    }
+    const { eventId } = inserted;
     deps.logger.info(
       { event: 'message.accepted', eventId, userId, threadId: body.threadId },
       'message accepted',
