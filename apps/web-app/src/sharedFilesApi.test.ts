@@ -1,0 +1,194 @@
+import { ApiError } from './api';
+import { sharedFileUrl, sharedFilesApi } from './sharedFilesApi';
+
+const SHA = 'a'.repeat(64);
+const fileRow = (path: string, version = 1) => ({
+  path,
+  size: 5,
+  sha256: SHA,
+  version,
+  updated_at: '2025-01-02T03:04:05.000Z',
+  last_actor: { kind: 'user', id: 'u1' },
+});
+
+const fetchMock = jest.fn();
+const api = sharedFilesApi({
+  apiUrl: 'http://api',
+  ingestionUrl: 'http://i',
+  getToken: () => 'tok',
+});
+
+function reply(status: number, body: unknown): void {
+  fetchMock.mockResolvedValueOnce({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    blob: async () => new Blob(['hello']),
+  });
+}
+
+interface FakeXhr {
+  method?: string;
+  url?: string;
+  headers: Record<string, string>;
+  sent?: Blob;
+  status: number;
+  responseText: string;
+  upload: { onprogress?: (e: { loaded: number }) => void };
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+}
+
+let xhr: FakeXhr;
+
+class XhrStub {
+  constructor() {
+    xhr = { headers: {}, status: 0, responseText: '', upload: {} };
+    return new Proxy(this, {
+      get: (_t, key: string) => {
+        if (key === 'open') {
+          return (method: string, url: string) => Object.assign(xhr, { method, url });
+        }
+        if (key === 'setRequestHeader') return (n: string, v: string) => (xhr.headers[n] = v);
+        if (key === 'send') return (blob: Blob) => (xhr.sent = blob);
+        if (key === 'abort') return () => xhr.onabort?.();
+        return (xhr as unknown as Record<string, unknown>)[key];
+      },
+      set: (_t, key: string, value: unknown) => {
+        (xhr as unknown as Record<string, unknown>)[key] = value;
+        return true;
+      },
+    });
+  }
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
+  (globalThis as unknown as { XMLHttpRequest: unknown }).XMLHttpRequest = XhrStub;
+});
+
+describe('sharedFileUrl', () => {
+  it('encodes each segment but keeps the separators', () => {
+    expect(sharedFileUrl('http://api', 'a b/c#d/é.txt')).toBe(
+      'http://api/v1/shared-files/a%20b/c%23d/%C3%A9.txt',
+    );
+  });
+});
+
+describe('listSharedFiles', () => {
+  it('sends the query and the bearer token and parses the page', async () => {
+    reply(200, { files: [fileRow('a/b.txt')], nextPageToken: null });
+    const page = await api.listSharedFiles({ prefix: 'a', limit: 10 });
+    expect(page.files[0]?.path).toBe('a/b.txt');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/shared-files?prefix=a&limit=10');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+  });
+
+  it('rejects a body that does not match the contract', async () => {
+    reply(200, { files: [{ path: 'x' }], nextPageToken: null });
+    await expect(api.listSharedFiles()).rejects.toThrow();
+  });
+
+  it('keeps the error code as the reason', async () => {
+    reply(503, { code: 'shared_files_unavailable', message: 'x' });
+    const error = (await api.listSharedFiles().catch((e: unknown) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect([error.status, error.reason]).toEqual([503, 'shared_files_unavailable']);
+  });
+
+  it('rejects as unauthorized without a token', async () => {
+    const anon = sharedFilesApi({ apiUrl: 'http://api', ingestionUrl: 'x', getToken: () => null });
+    await expect(anon.listSharedFiles()).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('listAllSharedFiles', () => {
+  it('follows nextPageToken to the last page', async () => {
+    reply(200, { files: [fileRow('a')], nextPageToken: 'tok2' });
+    reply(200, { files: [fileRow('b')], nextPageToken: null });
+    const files = await api.listAllSharedFiles('p');
+    expect(files.map((f) => f.path)).toEqual(['a', 'b']);
+    expect((fetchMock.mock.calls[1] as [string])[0]).toContain('pageToken=tok2');
+    expect((fetchMock.mock.calls[1] as [string])[0]).toContain('prefix=p');
+  });
+});
+
+describe('uploadSharedFile', () => {
+  const blob = new Blob(['hello'], { type: 'text/plain' });
+
+  it('creates with If-None-Match and reports progress', async () => {
+    const progress = jest.fn();
+    const done = api.uploadSharedFile('docs/a b.txt', blob, { onProgress: progress });
+    expect(xhr.method).toBe('PUT');
+    expect(xhr.url).toBe('http://api/v1/shared-files/docs/a%20b.txt');
+    expect(xhr.headers).toMatchObject({
+      'If-None-Match': '*',
+      Authorization: 'Bearer tok',
+      'Content-Type': 'text/plain',
+    });
+    xhr.upload.onprogress?.({ loaded: 2 });
+    xhr.status = 201;
+    xhr.responseText = JSON.stringify(fileRow('docs/a b.txt'));
+    xhr.onload?.();
+    await expect(done).resolves.toMatchObject({ path: 'docs/a b.txt', version: 1 });
+    expect(progress.mock.calls).toEqual([
+      [2, 5],
+      [5, 5],
+    ]);
+  });
+
+  it('overwrites with If-Match', async () => {
+    const done = api.uploadSharedFile('a.txt', blob, { replaceVersion: 3 });
+    expect(xhr.headers['If-Match']).toBe('"3"');
+    expect(xhr.headers['If-None-Match']).toBeUndefined();
+    xhr.status = 200;
+    xhr.responseText = JSON.stringify(fileRow('a.txt', 4));
+    xhr.onload?.();
+    await expect(done).resolves.toMatchObject({ version: 4 });
+  });
+
+  it('rejects a 412 with the version_mismatch reason', async () => {
+    const done = api.uploadSharedFile('a.txt', blob);
+    xhr.status = 412;
+    xhr.responseText = JSON.stringify({ code: 'version_mismatch', message: 'stale' });
+    xhr.onload?.();
+    await expect(done).rejects.toMatchObject({ status: 412, reason: 'version_mismatch' });
+  });
+
+  it('rejects with status 0 on a network error and on abort', async () => {
+    const failed = api.uploadSharedFile('a.txt', blob);
+    xhr.onerror?.();
+    await expect(failed).rejects.toMatchObject({ status: 0 });
+    const controller = new AbortController();
+    const aborted = api.uploadSharedFile('a.txt', blob, { signal: controller.signal });
+    controller.abort();
+    await expect(aborted).rejects.toMatchObject({ status: 0, reason: 'aborted' });
+  });
+});
+
+describe('downloadSharedFile and deleteSharedFile', () => {
+  it('downloads the bytes with the last segment as the name', async () => {
+    reply(200, null);
+    const file = await api.downloadSharedFile('docs/a.txt');
+    expect(file.name).toBe('a.txt');
+    expect(file.blob.size).toBe(5);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://api/v1/shared-files/docs/a.txt');
+  });
+
+  it('deletes, sending If-Match only when a version is given', async () => {
+    reply(204, null);
+    await api.deleteSharedFile('a.txt', 2);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/shared-files/a.txt');
+    expect(init.method).toBe('DELETE');
+    expect((init.headers as Record<string, string>)['If-Match']).toBe('"2"');
+    reply(204, null);
+    await api.deleteSharedFile('a.txt');
+    const second = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect((second[1].headers as Record<string, string>)['If-Match']).toBeUndefined();
+  });
+});

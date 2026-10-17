@@ -1,0 +1,289 @@
+/* Shared files view: a header, a folder trail, a table of files and the upload list. */
+
+.files-view {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-5);
+  overflow-y: auto;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.files-dragging {
+  outline: var(--focus-width) dashed var(--color-accent);
+  outline-offset: calc(-1 * var(--space-2));
+  background: var(--color-accent-soft);
+}
+
+.files-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.files-title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.files-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-label);
+}
+
+.files-crumbs li + li::before {
+  content: '/';
+  margin-right: var(--space-1);
+  color: var(--color-text-2);
+}
+
+.files-crumb,
+.files-folder {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.files-crumb:hover,
+.files-folder:hover {
+  color: var(--color-accent-strong);
+  text-decoration: underline;
+}
+
+.files-crumb-current {
+  font-weight: var(--weight-semibold);
+}
+
+.files-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  font-size: var(--font-size-label);
+}
+
+.files-table th,
+.files-table td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.files-table thead th {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-medium);
+}
+
+.files-table tbody th {
+  font-weight: var(--weight-regular);
+}
+
+.files-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.files-folder,
+.files-file,
+.files-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.files-folder {
+  font-weight: var(--weight-medium);
+}
+
+.files-file-name {
+  overflow-wrap: anywhere;
+}
+
+.files-agent .agent-avatar {
+  width: var(--avatar-size-account);
+  height: var(--avatar-size-account);
+}
+
+.files-size,
+.files-when {
+  color: var(--color-text-2);
+  white-space: nowrap;
+}
+
+.files-actions {
+  text-align: right;
+}
+
+.files-meta {
+  display: none;
+  margin-top: var(--space-1);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.files-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-7) var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-card);
+  color: var(--color-text-2);
+  text-align: center;
+}
+
+.files-empty p {
+  margin: 0;
+}
+
+.files-error {
+  color: var(--color-destructive);
+}
+
+.files-drop-hint {
+  position: absolute;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: var(--weight-medium);
+}
+
+.upload-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  font-size: var(--font-size-label);
+}
+
+.upload-name {
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-medium);
+}
+
+.upload-progress {
+  flex: 1 1 8rem;
+  accent-color: var(--color-accent);
+}
+
+.upload-status {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.upload-row[data-status='error'] .upload-status,
+.upload-row[data-status='exists'] .upload-status {
+  color: var(--color-destructive);
+}
+
+.upload-row[data-status='done'] .upload-status {
+  color: var(--color-positive);
+}
+
+/* Under 720px the name leads with its size and date below it; the agent stays visible. */
+@media (max-width: 719px) {
+  .files-view {
+    padding: var(--space-4);
+  }
+
+  .files-table .files-size,
+  .files-table .files-when {
+    display: none;
+  }
+
+  .files-table .files-meta {
+    display: block;
+  }
+
+  .files-table th,
+  .files-table td {
+    padding: var(--space-3);
+  }
+
+  .files-table .button {
+    min-height: var(--control-height-touch);
+  }
+}
+
+/* Rail item that opens the view; on the icon rail only the folder icon shows. */
+.rail-shared-files {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  margin-top: auto;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--motion-fast);
+}
+
+.rail-shared-files:hover {
+  background: var(--color-surface-2);
+}
+
+.rail-shared-files + .rail-footer {
+  margin-top: var(--space-2);
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .rail-shared-files {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .rail-shared-files-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

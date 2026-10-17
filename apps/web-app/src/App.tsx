@@ -9,6 +9,9 @@ import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
 import { ChatView } from './chat/ChatView';
 import { useDeepLink, type DeepLink } from './deepLink';
+import { SharedFilesView } from './files/SharedFilesView';
+import { useSharedRoute, type SharedRoute } from './files/useSharedRoute';
+import type { SharedFilesApi } from './sharedFilesApi';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
@@ -27,6 +30,8 @@ export interface AppProps {
   auth: AuthClient;
   api: Api;
   stream: StreamFactory;
+  /** Shared files client; without it the Shared files view is not offered. */
+  sharedFiles?: SharedFilesApi;
   newId: () => string;
   /** Shown on the sign-in prompt, e.g. after a failed redirect callback. */
   signInError?: string;
@@ -45,6 +50,7 @@ type BodyProps = AppProps & {
   onOpenSettings: () => void;
   newAgent: NewAgentControl;
   deepLink: DeepLink;
+  sharedRoute: SharedRoute;
   onRetry: () => void;
   settingsTarget?: SettingsTarget;
 };
@@ -146,6 +152,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       resume={resume?.returnTo === undefined ? resume : undefined}
       focus={deepLink.target}
       railFooter={menu}
+      onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
       onAgentChanged={onAgentChanged}
       focusComposer={focusComposer}
       storageScope={session.username}
@@ -155,13 +162,24 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
   );
 }
 
-function Ready(props: BodyProps) {
+function SharedView(props: BodyProps & { sharedApi: SharedFilesApi }) {
+  return (
+    <div className="view">
+      <SharedFilesView
+        api={props.sharedApi}
+        agents={props.session.agents}
+        stream={props.stream}
+        onUnauthorized={props.onUnauthorized}
+        onBack={props.sharedRoute.hide}
+      />
+    </div>
+  );
+}
+
+function Overlays(props: BodyProps) {
   const { settingsOpen, onSettingsOpen, newAgent, session } = props;
   return (
     <>
-      <div className="view">
-        <Chat {...props} />
-      </div>
       {newAgent.open && (
         <NewAgentModal
           api={props.api}
@@ -176,6 +194,19 @@ function Ready(props: BodyProps) {
           <SettingsBody {...props} />
         </SettingsModal>
       )}
+    </>
+  );
+}
+
+function Ready(props: BodyProps) {
+  const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
+  return (
+    <>
+      <div className="view" hidden={sharedApi !== undefined}>
+        <Chat {...props} />
+      </div>
+      {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
+      <Overlays {...props} />
     </>
   );
 }
@@ -326,6 +357,7 @@ export function App(props: AppProps) {
   const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
   const newAgent = useNewAgent(control, settings.settingsOpen);
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
+  const sharedRoute = useSharedRoute(session.phase === 'ready');
   return (
     <main className="app">
       <Body
@@ -337,6 +369,7 @@ export function App(props: AppProps) {
         {...settingsProps(settings)}
         newAgent={newAgent}
         deepLink={deepLink}
+        sharedRoute={sharedRoute}
         onRetry={retry}
         settingsTarget={settings.target}
       />

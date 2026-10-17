@@ -49,6 +49,8 @@ export interface ChatViewProps {
   storageScope?: string;
   /** Opens the New agent modal; shows the '+ New agent' button at the top of the rail. */
   onNewAgent?: () => void;
+  /** Opens the Shared files view; adds a 'Shared files' rail item and a link in the agent panel. */
+  onOpenSharedFiles?: () => void;
   /**
    * Agent to open with the composer focused. A new nonce re-applies the request; the value present
    * at mount is ignored (the first conversation follows focusComposer instead).
@@ -187,7 +189,8 @@ interface ChatPanelProps extends ChatViewProps {
 }
 
 /** The open agent panel: Model and Notifications of the selected agent, then placeholders. */
-function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPanelProps) {
+function ChatPanel(props: ChatPanelProps) {
+  const { panel, agent, api, onUnauthorized, onAgentChanged } = props;
   return (
     <AgentPanel
       agent={agent}
@@ -203,7 +206,7 @@ function ChatPanel({ panel, agent, api, onUnauthorized, onAgentChanged }: ChatPa
         onAgentChanged={onAgentChanged}
       />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
-      <PlaceholderSections />
+      <PlaceholderSections onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)} />
     </AgentPanel>
   );
 }
@@ -262,6 +265,15 @@ function useRailMenu(props: ChatViewProps, selection: SelectionControl, controls
   };
 }
 
+/** Wraps `action` so `close` runs first; undefined when there is no action. */
+function thenClose(close: () => unknown, action?: () => void): (() => void) | undefined {
+  const run = (): void => {
+    close();
+    action?.();
+  };
+  return action && run;
+}
+
 /** Rail callbacks that also close the phone drawer. */
 function drawerHandlers(
   props: ChatViewProps,
@@ -279,6 +291,7 @@ function drawerHandlers(
         props.onNewAgent?.();
         if (drawer.open) drawer.close();
       }),
+    onSharedFiles: thenClose(drawer.release, props.onOpenSharedFiles),
   };
 }
 
@@ -286,7 +299,7 @@ function drawerHandlers(
 function useRailLayout(props: ChatViewProps, selection: SelectionControl, controls: RailControls) {
   const { agent, select } = selection;
   const railMenu = useRailMenu(props, selection, controls);
-  const { onSelect, onNewAgent } = drawerHandlers(props, select, controls.drawer);
+  const { onSelect, onNewAgent, onSharedFiles } = drawerHandlers(props, select, controls.drawer);
   return {
     working: railMenu.working,
     rail: (
@@ -296,6 +309,7 @@ function useRailLayout(props: ChatViewProps, selection: SelectionControl, contro
         onSelect={onSelect}
         footer={props.railFooter}
         onNewAgent={onNewAgent}
+        onSharedFiles={onSharedFiles}
       />
     ),
   };

@@ -18,6 +18,7 @@ import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
 import { resetAudit, sendAfterDelay } from './audit.js';
 import { resetOidc } from './oidc.js';
 import { resetPrefs } from './prefs.js';
+import { resetSharedFiles } from './sharedFiles.js';
 import { isSeededAgentMessage, resetThread, setAgentMessages, setThreadSeeded } from './thread.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
@@ -261,6 +262,7 @@ export const handleControl: Handler = (req, res, url) => {
   agents = 'one';
   resetCreated();
   resetPrefs();
+  resetSharedFiles();
   resetAudit();
   resetThread();
   resetOidc();

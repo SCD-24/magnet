@@ -14,10 +14,12 @@ import './railDrawer.css';
 import './iconRail.css';
 import './newAgent.css';
 import './workingFor.css';
+import './files.css';
 import { App } from './App';
 import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
 import { createApi } from './api';
 import { getEnv, type Env } from './env';
+import { sharedFilesApi } from './sharedFilesApi';
 import { openStream, type StreamFactory } from './stream';
 
 const SIGN_IN_FAILED = 'Sign-in failed. Try again.';
@@ -59,11 +61,13 @@ async function bootstrap(container: HTMLElement): Promise<void> {
   const { signInError, resume } = await handleCallback(auth);
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
   const api = createApi({ apiUrl, ingestionUrl, getToken: auth.getToken });
+  const sharedFiles = sharedFilesApi({ apiUrl, ingestionUrl, getToken: auth.getToken });
   createRoot(container).render(
     <StrictMode>
       <App
         auth={auth}
         api={api}
+        sharedFiles={sharedFiles}
         stream={streamFor(env, auth)}
         newId={ulid}
         signInError={signInError}

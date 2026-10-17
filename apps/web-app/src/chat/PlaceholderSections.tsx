@@ -1,6 +1,11 @@
 import { enabledPlaceholderSections, type PlaceholderSectionDef } from './placeholderSections';
 
-function PlaceholderSection({ id, title, description }: PlaceholderSectionDef) {
+interface SectionProps extends PlaceholderSectionDef {
+  /** Adds a 'Shared files' link to the Computer section. */
+  onOpenSharedFiles?: () => void;
+}
+
+function PlaceholderSection({ id, title, description, onOpenSharedFiles }: SectionProps) {
   return (
     <section
       className="settings-section placeholder-section"
@@ -12,6 +17,11 @@ function PlaceholderSection({ id, title, description }: PlaceholderSectionDef) {
         <span className="placeholder-tag">Coming soon</span>
       </div>
       <p className="settings-help">{description}</p>
+      {id === 'computer' && onOpenSharedFiles && (
+        <button type="button" className="button button-sm" onClick={onOpenSharedFiles}>
+          Shared files
+        </button>
+      )}
     </section>
   );
 }
@@ -19,13 +29,14 @@ function PlaceholderSection({ id, title, description }: PlaceholderSectionDef) {
 /**
  * Control-free "Coming soon" sections (Routines, Computer) for the agent panel body: a heading,
  * one line of text and a badge, with no toggle.
+ * @param props - optional callback; when given the Computer section links to Shared files.
  * @returns the enabled placeholder sections.
  */
-export function PlaceholderSections() {
+export function PlaceholderSections({ onOpenSharedFiles }: { onOpenSharedFiles?: () => void }) {
   return (
     <>
       {enabledPlaceholderSections().map((section) => (
-        <PlaceholderSection key={section.id} {...section} />
+        <PlaceholderSection key={section.id} {...section} onOpenSharedFiles={onOpenSharedFiles} />
       ))}
     </>
   );

@@ -12,6 +12,7 @@ import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { getAgent, getAgents, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
+import { handleSharedFiles } from './sharedFiles.js';
 import { MESSAGE_EVENT_ID, getApprovals, getThreadEvents } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
@@ -73,7 +74,7 @@ export const handleApi: Handler = (req, res, url) => {
     return true;
   }
   recordWrite(req.method, url.pathname);
-  if (handlePrefs(req, res, url.pathname)) return true;
+  if (handlePrefs(req, res, url.pathname) || handleSharedFiles(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname)) return true;
   const target = req.method === 'PUT' ? AGENT_MODEL.exec(url.pathname) : null;
   if (target) {

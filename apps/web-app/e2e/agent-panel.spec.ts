@@ -136,7 +136,8 @@ function placeholderTests(): void {
       const section = panel.getByRole('region', { name, exact: true });
       await expect(section.getByRole('heading', { name, exact: true })).toBeVisible();
       await expect(section.getByText('Coming soon')).toBeVisible();
-      await expect(section.getByRole('button')).toHaveCount(0);
+      // Computer links to the Shared files view; Routines has no control.
+      await expect(section.getByRole('button')).toHaveCount(name === 'Computer' ? 1 : 0);
       await expect(section.locator('[aria-expanded]')).toHaveCount(0);
       await expect(section).toHaveCSS('border-top-width', '1px');
       await expect(section).toHaveCSS('border-left-width', '0px');

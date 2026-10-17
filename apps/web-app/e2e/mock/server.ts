@@ -13,6 +13,7 @@ import {
 import { handleFaultControl } from './faults.js';
 import { handleControl } from './model.js';
 import { handleOidc } from './oidc.js';
+import { handleSharedFilesControl } from './sharedFiles.js';
 
 const health: Handler = (req, res, url) => {
   if (req.method !== 'GET' || url.pathname !== '/healthz') return false;
@@ -26,6 +27,7 @@ const handlers: Handler[] = [
   handleFaultControl,
   handleAudit,
   handleControl,
+  handleSharedFilesControl,
   handleApi,
 ];
 
@@ -33,7 +35,10 @@ function cors(req: IncomingMessage, res: ServerResponse): void {
   const origin = req.headers.origin;
   if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Authorization, Content-Type, If-Match, If-None-Match',
+  );
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
 }
 

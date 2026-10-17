@@ -1,0 +1,140 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  collectPageErrors,
+  expectNoSeriousViolations,
+  signInWithStream,
+  type PushEvent,
+} from './support/a11y';
+
+const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const AGENT_HANDLE = 'triage-bot';
+const EMPTY_TEXT = 'Files your agents share show up here';
+const NARROW = { width: 390, height: 844 };
+
+interface Seed {
+  path: string;
+  content?: string;
+  actor?: 'user' | 'agent';
+}
+
+async function seedFiles(request: APIRequestContext, files: Seed[]): Promise<void> {
+  const response = await request.post(`${MOCK_URL}/__mock/shared-files`, { data: { files } });
+  expect(response.ok()).toBe(true);
+}
+
+async function openView(page: Page): Promise<PushEvent> {
+  const push = await signInWithStream(page);
+  await page.getByRole('button', { name: 'Shared files' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Shared files', level: 1 })).toBeVisible();
+  return push;
+}
+
+async function openFolderByKeyboard(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'notes' }).focus();
+  await page.keyboard.press('Enter');
+}
+
+test.beforeEach(async ({ request }) => {
+  await request.post(`${MOCK_URL}/__mock/reset`);
+});
+test.afterEach(async ({ request }) => {
+  await request.post(`${MOCK_URL}/__mock/reset`);
+});
+
+test('shows an empty state with an upload button', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await openView(page);
+  await expect(page.getByText(EMPTY_TEXT)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upload files' })).toBeVisible();
+  await expectNoSeriousViolations(page, '[data-testid="shared-files"]');
+  expect(errors).toEqual([]);
+});
+
+test('lists files in an accessible table and browses folders by keyboard', async ({
+  page,
+  request,
+}) => {
+  await seedFiles(request, [
+    { path: 'report.txt', actor: 'agent' },
+    { path: 'notes/todo.txt', actor: 'user' },
+  ]);
+  await openView(page);
+  const table = page.getByRole('table');
+  for (const name of ['Name', 'Size', 'Last changed', 'Changed by']) {
+    await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  }
+  const report = table.getByRole('row', { name: /report\.txt/ });
+  await expect(report).toContainText(`@${AGENT_HANDLE}`);
+  await expect(table.getByRole('row', { name: /notes/ })).toContainText('1 file');
+  await openFolderByKeyboard(page);
+  const crumbs = page.getByRole('navigation', { name: 'Folder path' });
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText('notes');
+  const todo = page.getByRole('row', { name: /todo\.txt/ });
+  await expect(todo).toContainText('You');
+  await crumbs.getByRole('button').first().click();
+  await expect(page.getByRole('row', { name: /report\.txt/ })).toBeVisible();
+  await expectNoSeriousViolations(page, '[data-testid="shared-files"]');
+});
+
+test('downloads a file', async ({ page, request }) => {
+  await seedFiles(request, [{ path: 'report.txt', content: 'hello' }]);
+  await openView(page);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report.txt' }).click();
+  expect((await download).suggestedFilename()).toBe('report.txt');
+});
+
+test('uploads through the button with progress and refreshes the list', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await openView(page);
+  await page.getByTestId('files-input').setInputFiles({
+    name: 'upload.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('some bytes'),
+  });
+  const uploads = page.getByRole('list', { name: 'Uploads' });
+  await expect(uploads.getByText('Uploaded')).toBeVisible();
+  await expect(
+    uploads.getByRole('progressbar', { name: 'Upload progress for upload.txt' }),
+  ).toBeVisible();
+  const row = page.getByRole('row', { name: /upload\.txt/ });
+  await expect(row).toContainText('You');
+  await expect(page.getByText(EMPTY_TEXT)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('offers Replace when the file already exists', async ({ page, request }) => {
+  await seedFiles(request, [{ path: 'dup.txt', content: 'old' }]);
+  await openView(page);
+  await page.getByTestId('files-input').setInputFiles({
+    name: 'dup.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('new content'),
+  });
+  const uploads = page.getByRole('list', { name: 'Uploads' });
+  await expect(uploads.getByRole('alert')).toBeVisible();
+  await uploads.getByRole('button', { name: 'Replace dup.txt' }).click();
+  await expect(uploads.getByText('Uploaded')).toBeVisible();
+});
+
+test('updates live when a shared_file event arrives', async ({ page, request }) => {
+  const push = await openView(page);
+  await expect(page.getByText(EMPTY_TEXT)).toBeVisible();
+  await seedFiles(request, [{ path: 'fresh.txt', actor: 'agent' }]);
+  push({ id: 'evt-shared-1', type: 'shared_file.created', payload: { path: 'fresh.txt' } });
+  await expect(page.getByRole('row', { name: /fresh\.txt/ })).toBeVisible();
+});
+
+test('keeps name and agent visible on a narrow screen', async ({ page, request }) => {
+  await seedFiles(request, [{ path: 'report.txt', actor: 'agent' }]);
+  await openView(page);
+  await page.setViewportSize(NARROW);
+  const row = page.getByRole('row', { name: /report\.txt/ });
+  await expect(row.locator('.files-file-name')).toBeVisible();
+  await expect(row.locator('.files-by')).toBeVisible();
+  await expect(page.locator('.files-table th.files-size')).toBeHidden();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(false);
+});

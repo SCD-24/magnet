@@ -252,7 +252,8 @@ function reasonOf(status: number, body: { code?: unknown; error?: unknown } | nu
   return !auth && typeof body?.error === 'string' ? body.error : '';
 }
 
-async function toError(res: Response): Promise<ApiError> {
+/** Converts a non-2xx response into an ApiError; the JSON error body's `code` is the reason. */
+export async function toError(res: Response): Promise<ApiError> {
   const body = (await res.json().catch(() => null)) as {
     code?: unknown;
     error?: unknown;
