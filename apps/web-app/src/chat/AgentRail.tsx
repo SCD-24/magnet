@@ -7,6 +7,9 @@ import { RailMenuHost, useRailFocus, type RailMenuHandlers } from './RailMenuHos
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 import { RailBrand } from './Wordmark';
 
+/** Section label above the agent rows. */
+export const RAIL_LABEL = 'TEAMMATES';
+
 /** Props of AgentRail. */
 export interface AgentRailProps extends RailMenuHandlers {
   agents: Agent[];
@@ -46,7 +49,7 @@ function RailItem({ agent, selected, unread, onSelect, menuProps }: ItemProps) {
     >
       <AgentAvatar agent={agent} />
       <span className="rail-item-text">
-        <span>{formatHandle(agent.handle)}</span>
+        <span className="rail-item-name">{formatHandle(agent.handle)}</span>
         <span className="rail-item-model" aria-hidden="true">
           <ModelBadge agent={agent} compact labelId={`rail-model-${agent.id}`} />
         </span>
@@ -110,6 +113,7 @@ export function AgentRail(props: AgentRailProps) {
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
       <RailBrand />
+      <p className="rail-label">{RAIL_LABEL}</p>
       <RailList {...props} rowProps={enabled ? rowProps : undefined} />
       <RailSelect {...props} />
       {enabled && target && (

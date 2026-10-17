@@ -15,7 +15,7 @@
 .rail-footer {
   position: relative;
   margin-top: auto;
-  padding-top: var(--space-3);
+  padding-top: var(--space-2);
   border-top: 1px solid var(--color-border-subtle);
 }
 
@@ -23,22 +23,57 @@
   position: relative;
 }
 
+/* Footer row: avatar, username, chevron. */
 .account-button {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: var(--account-row-height);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
   color: var(--color-text);
-  font-family: var(--font-display);
-  font-size: var(--font-size-xs);
-  font-weight: var(--weight-semibold);
+  font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+  text-align: left;
   cursor: pointer;
 }
 
 .account-button:hover {
-  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+}
+
+.account-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--avatar-size-account);
+  height: var(--avatar-size-account);
+  border-radius: 25%;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+  font-family: var(--font-display);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.account-username {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-chevron {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--color-text-2);
 }
 
 .account-menu {
@@ -137,6 +172,19 @@
     margin-top: 0;
     padding-top: 0;
     border-top: 0;
+  }
+
+  /* Compact on a phone: the avatar alone. */
+  .account-button {
+    justify-content: center;
+    width: var(--icon-button-size);
+    height: var(--icon-button-size);
+    padding: 0;
+  }
+
+  .account-username,
+  .account-chevron {
+    display: none;
   }
 
   /* The rail sits at the top on mobile, so the menu opens downward. */

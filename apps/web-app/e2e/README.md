@@ -37,6 +37,14 @@ name ends in `visual.spec.ts`, so the visual projects pick it up and `chromium` 
 runs only under the two desktop ones (`visual-desktop-light`, `visual-desktop-dark`); it skips on mobile. Baselines are
 named `<state>-<project>-linux.png` in `e2e/button-input-states.visual.spec.ts-snapshots/`.
 
+### Sidebar rows and account row
+
+`sidebar-rail.spec.ts` (project `chromium`) asserts computed styles of `docs/design/visual-spec.md`
+section 3: the `TEAMMATES` label, 52px rail rows (8/12 padding, 12px gap, 8px radius, no left
+border), the active row's accent-soft fill and semibold name, the secondary-colour model badge,
+and the 48px account row (28px avatar, 14/500 username, top hairline, menu opening upward). The
+rail and account rows appear in every screen, so a change to them shifts all the visual baselines.
+
 ### Updating baselines
 
 Baselines must come from Linux Chromium at the Playwright version pinned in `pnpm-lock.yaml`, the

@@ -40,8 +40,8 @@
 .rail-item[data-unread]::after {
   content: '';
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: var(--unread-dot-size);
+  height: var(--unread-dot-size);
   margin-left: auto;
   border-radius: var(--radius-pill);
   background: var(--color-accent);

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import type { Agent } from '../api';
-import { AgentRail } from './AgentRail';
+import { AgentRail, RAIL_LABEL } from './AgentRail';
 
 const PINNED = { id: '1', handle: 'bolt', status: 'active', model_id: 'gpt-4o' } as Agent;
 const UNPINNED = { id: '2', handle: 'atlas', status: 'active', model_id: null } as Agent;
@@ -10,6 +10,40 @@ function renderRail(agents: Agent[]) {
   const view = render(<AgentRail agents={agents} {...props} />);
   return (next: Agent[]) => view.rerender(<AgentRail agents={next} {...props} />);
 }
+
+describe('AgentRail rows', () => {
+  it('labels the section TEAMMATES', () => {
+    renderRail([PINNED]);
+    expect(RAIL_LABEL).toBe('TEAMMATES');
+    expect(screen.getByText('TEAMMATES')).toHaveClass('rail-label');
+  });
+
+  it('marks only the selected row current and puts the handle in the name element', () => {
+    renderRail([PINNED, UNPINNED]);
+    const selected = screen.getByRole('button', { name: '@bolt' });
+    expect(selected).toHaveAttribute('aria-current', 'true');
+    expect(selected.querySelector('.rail-item-name')).toHaveTextContent('@bolt');
+    expect(screen.getByRole('button', { name: '@atlas' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('flags unread rows with data-unread, which draws the dot', () => {
+    const props = { selectedId: '1', onSelect: () => undefined };
+    render(<AgentRail agents={[PINNED, UNPINNED]} unreadIds={new Set(['2'])} {...props} />);
+    expect(screen.getByRole('button', { name: '@atlas' })).toHaveAttribute('data-unread');
+    expect(screen.getByRole('button', { name: '@bolt' })).not.toHaveAttribute('data-unread');
+  });
+
+  it('gives the badge the family of the pinned model', () => {
+    renderRail([PINNED, UNPINNED]);
+    const family = (name: string) =>
+      screen
+        .getByRole('button', { name })
+        .querySelector('.model-badge')
+        ?.getAttribute('data-model');
+    expect(family('@bolt')).toBe('gpt');
+    expect(family('@atlas')).toBe('local');
+  });
+});
 
 describe('AgentRail model badge', () => {
   it('shows the pinned model id, or Default model when unpinned', () => {

@@ -13,7 +13,15 @@ describe('AccountMenu', () => {
   it('includes its visible initials in the accessible name (WCAG 2.5.3)', () => {
     const { button } = setup();
     expect(button).toHaveTextContent('SA');
-    expect(button).toHaveAccessibleName('SA: Account menu for sam');
+    expect(button).toHaveAccessibleName('SA sam: Account menu for sam');
+  });
+
+  it('shows the avatar initials, the username and a decorative chevron in the row', () => {
+    const { button } = setup();
+    expect(button.querySelector('.account-avatar')).toHaveTextContent('SA');
+    expect(button.querySelector('.account-avatar')).toHaveAttribute('aria-hidden', 'true');
+    expect(button.querySelector('.account-username')).toHaveTextContent('sam');
+    expect(button.querySelector('.account-chevron')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('opens and focuses the first item', () => {

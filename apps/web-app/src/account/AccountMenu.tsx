@@ -73,8 +73,22 @@ function useAccountMenu() {
   return { open, setOpen, root, button, close };
 }
 
+function RowContent({ initials, username }: { initials: string; username: string }) {
+  return (
+    <>
+      <span className="account-avatar" aria-hidden="true">
+        {initials}
+      </span>{' '}
+      <span className="account-username">{username}</span>
+      <svg className="account-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    </>
+  );
+}
+
 /**
- * Avatar button that opens a menu with Settings and Sign out.
+ * Account row (avatar, username, chevron) that opens a menu with Settings and Sign out.
  * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
  * @param props - username and the two action callbacks.
  * @returns the account menu.
@@ -89,12 +103,12 @@ export function AccountMenu(props: AccountMenuProps) {
         type="button"
         className="account-button"
         data-account-menu-trigger=""
-        aria-label={`${initials}: Account menu for ${props.username}`}
+        aria-label={`${initials} ${props.username}: Account menu for ${props.username}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        {initials}
+        <RowContent initials={initials} username={props.username} />
       </button>
       {open && <MenuPopover {...props} root={root} close={close} />}
     </div>

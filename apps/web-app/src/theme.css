@@ -63,6 +63,12 @@
   --shadow-1: 0 1px 2px rgb(23 21 43 / 0.06), 0 1px 1px rgb(23 21 43 / 0.04);
   --shadow-2: 0 6px 20px rgb(23 21 43 / 0.1);
   --rail-width: 248px;
+  --rail-row-height: 52px;
+  --rail-row-line: 18px;
+  --account-row-height: 48px;
+  --avatar-size: 32px;
+  --avatar-size-account: 28px;
+  --unread-dot-size: 8px;
   --thread-max: 760px;
   --thread-gutter: 24px;
   --thread-column: calc(var(--thread-max) + 2 * var(--thread-gutter));

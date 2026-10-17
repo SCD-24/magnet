@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Skeleton } from '../states/Skeleton';
+import { RAIL_LABEL } from './AgentRail';
 import { RailBrand } from './Wordmark';
 
 /** Props of RailSkeleton. */
@@ -22,6 +23,9 @@ export function RailSkeleton({ footer }: RailSkeletonProps) {
       <span className="visually-hidden" role="status">
         Loading agents…
       </span>
+      <p className="rail-label" aria-hidden="true">
+        {RAIL_LABEL}
+      </p>
       <ul className="rail-list" aria-hidden="true">
         {ROWS.map((row) => (
           <li key={row}>
