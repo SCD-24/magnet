@@ -20,6 +20,7 @@ import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat'
 import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { useRailState } from './useRailState';
+import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatus';
 
 const DEFAULT_SCOPE = 'default';
 
@@ -177,7 +178,7 @@ function useSelection(props: ChatViewProps) {
   };
   const openAgentChat = (link: AgentChatLink): void => select(link.agentId, link);
   const agent = props.agents.find((candidate) => candidate.id === selectedId) ?? props.agents[0];
-  return { select, openAgentChat, selected: { agent, ...target, reopen } };
+  return { select, openAgentChat, agent, selected: { agent, ...target, reopen } };
 }
 
 interface ChatPanelProps extends ChatViewProps {
@@ -255,8 +256,29 @@ function useRailMenu(props: ChatViewProps, selection: SelectionControl, controls
   return {
     agents: visible,
     unreadIds: rail.unreadIds,
+    working: workingStatuses(rail.workingFor, agents),
     canHide: (id: string): boolean => visible.some((a) => a.id !== id),
     ...railActions({ agent, select, visible, rail }, controls),
+  };
+}
+
+/** Rail callbacks that also close the phone drawer. */
+function drawerHandlers(
+  props: ChatViewProps,
+  select: (id: string) => void,
+  drawer: RailDrawerState,
+) {
+  return {
+    onSelect: (id: string): void => {
+      select(id);
+      if (drawer.open) drawer.close();
+    },
+    onNewAgent:
+      props.onNewAgent &&
+      (() => {
+        props.onNewAgent?.();
+        if (drawer.open) drawer.close();
+      }),
   };
 }
 
@@ -264,26 +286,19 @@ function useRailMenu(props: ChatViewProps, selection: SelectionControl, controls
 function useRailLayout(props: ChatViewProps, selection: SelectionControl, controls: RailControls) {
   const { agent, select } = selection;
   const railMenu = useRailMenu(props, selection, controls);
-  const { drawer } = controls;
-  const onSelect = (id: string): void => {
-    select(id);
-    if (drawer.open) drawer.close();
+  const { onSelect, onNewAgent } = drawerHandlers(props, select, controls.drawer);
+  return {
+    working: railMenu.working,
+    rail: (
+      <AgentRail
+        {...railMenu}
+        selectedId={agent.id}
+        onSelect={onSelect}
+        footer={props.railFooter}
+        onNewAgent={onNewAgent}
+      />
+    ),
   };
-  const onNewAgent =
-    props.onNewAgent &&
-    (() => {
-      props.onNewAgent?.();
-      if (drawer.open) drawer.close();
-    });
-  return (
-    <AgentRail
-      {...railMenu}
-      selectedId={agent.id}
-      onSelect={onSelect}
-      footer={props.railFooter}
-      onNewAgent={onNewAgent}
-    />
-  );
 }
 
 /** The phone agent drawer around the rail while it is open. */
@@ -301,11 +316,18 @@ interface ChatMainProps {
   panel: ReturnType<typeof useAgentPanel>;
   drawer: RailDrawerState;
   mobile: boolean;
+  /** Set while the agent works for another agent. */
+  working?: WorkingStatus;
+  /** Opens a message in the working agent's chat. */
+  onOpenAgentChat: (link: AgentChatLink) => void;
   children: ReactNode;
 }
 
 /** The header of the selected agent above its conversation; on phones the header opens the drawer. */
-function ChatMain({ agent, panel, drawer, mobile, children }: ChatMainProps) {
+function ChatMain(props: ChatMainProps) {
+  const { agent, panel, drawer, mobile, working, onOpenAgentChat, children } = props;
+  const onView = (status: WorkingStatus): void =>
+    onOpenAgentChat({ agentId: agent.id, threadId: status.threadId, messageId: status.messageId });
   return (
     <div className="chat-main">
       <AgentHeader
@@ -315,9 +337,18 @@ function ChatMain({ agent, panel, drawer, mobile, children }: ChatMainProps) {
         onMenu={mobile ? drawer.show : undefined}
         menuOpen={drawer.open}
       />
+      <WorkingLine status={working} onView={onView} />
       {children}
     </div>
   );
+}
+
+/** The agent panel, the phone breakpoint and the phone drawer. */
+function useChatLayout() {
+  const panel = useAgentPanel();
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const drawer = useRailDrawer(mobile);
+  return { panel, mobile, drawer };
 }
 
 /**
@@ -328,16 +359,18 @@ function ChatMain({ agent, panel, drawer, mobile, children }: ChatMainProps) {
  * @returns the chat layout.
  */
 export function ChatView(props: ChatViewProps) {
-  const { select, openAgentChat, selected } = useSelection(props);
-  const { agent } = selected;
-  const panel = useAgentPanel();
-  const mobile = useMediaQuery(MOBILE_QUERY);
-  const drawer = useRailDrawer(mobile);
-  const rail = useRailLayout(props, { agent, select }, { panel, drawer });
+  const { select, openAgentChat, selected, agent } = useSelection(props);
+  const layout = useChatLayout();
+  const { rail, working } = useRailLayout(props, { agent, select }, layout);
   return (
-    <div className={panel.open ? 'chat chat-panel-open' : 'chat'}>
-      {!mobile && rail}
-      <ChatMain agent={agent} panel={panel} drawer={drawer} mobile={mobile}>
+    <div className={layout.panel.open ? 'chat chat-panel-open' : 'chat'}>
+      {!layout.mobile && rail}
+      <ChatMain
+        {...layout}
+        agent={agent}
+        working={working[agent.id]}
+        onOpenAgentChat={openAgentChat}
+      >
         <Conversation
           key={`${agent.id}:${String(selected.reopen?.nonce ?? 0)}`}
           {...props}
@@ -345,8 +378,8 @@ export function ChatView(props: ChatViewProps) {
           onOpenAgentChat={openAgentChat}
         />
       </ChatMain>
-      <DrawerSlot drawer={drawer}>{rail}</DrawerSlot>
-      {panel.open && <ChatPanel {...props} panel={panel} agent={agent} />}
+      <DrawerSlot drawer={layout.drawer}>{rail}</DrawerSlot>
+      {layout.panel.open && <ChatPanel {...props} panel={layout.panel} agent={agent} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   type Dispatch,
@@ -11,6 +12,7 @@ import type { Agent, ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { StreamFactory } from '../stream';
 import { loadIds, saveIds, type RailIdKind } from './railPrefs';
+import { initialWorkingFor, workingForReducer, type WorkingFor } from './workingFor';
 
 /** Stream event type of an agent reply; mirrors TYPE_AGENT_REPLY in chat/chatState.ts. */
 export const AGENT_REPLY_EVENT = 'agent.reply';
@@ -28,6 +30,8 @@ export interface RailStateOptions {
 export interface RailState {
   hiddenIds: ReadonlySet<string>;
   unreadIds: ReadonlySet<string>;
+  /** Agents working for another agent right now, by agent id. */
+  workingFor: Readonly<Record<string, WorkingFor>>;
   hide: (id: string) => void;
   markRead: (id: string) => void;
 }
@@ -60,7 +64,11 @@ function usePersistedIds(kind: RailIdKind, scope: string): [IdSet, SetIds] {
   return [ids, setIds];
 }
 
-function useUnreadStream(opts: RailStateOptions, setUnread: SetIds): void {
+function useRailStream(
+  opts: RailStateOptions,
+  setUnread: SetIds,
+  feedWork: Dispatch<ThreadItem>,
+): void {
   const { agents, selectedId, stream } = opts;
   const latest = useRef({ agents, selectedId });
   useEffect(() => {
@@ -70,6 +78,7 @@ function useUnreadStream(opts: RailStateOptions, setUnread: SetIds): void {
   // chat stays the most recent handler registered with the stream factory.
   useLayoutEffect(() => {
     const onEvent = (event: ThreadItem): void => {
+      feedWork(event);
       if (isAgentMessageItem(event) || event.type === 'agent_message') return;
       const id = replyAgentId(event);
       const { agents: known, selectedId: current } = latest.current;
@@ -77,25 +86,27 @@ function useUnreadStream(opts: RailStateOptions, setUnread: SetIds): void {
       if (known.some((agent) => agent.id === id)) setUnread((prev) => withId(prev, id));
     };
     return stream({ onEvent, onAuthError: noop, onReconnect: noop });
-  }, [stream, setUnread]);
+  }, [stream, setUnread, feedWork]);
 }
 
 /**
  * Client-only hidden and unread flags per agent, persisted per user in localStorage. An agent
- * becomes unread when it replies while another agent is selected, and read when selected.
+ * becomes unread when it replies while another agent is selected, and read when selected. Also
+ * tracks which agents are working for another agent, from the same stream subscription.
  * @param opts - agents, selected id, stream factory and the storage scope.
- * @returns the hidden and unread id sets and the hide / mark-read actions.
+ * @returns the hidden and unread id sets, the working-for map and the hide / mark-read actions.
  */
 export function useRailState(opts: RailStateOptions): RailState {
   const { scope, selectedId } = opts;
   const [hiddenIds, setHidden] = usePersistedIds('hidden', scope);
   const [unreadIds, setUnread] = usePersistedIds('unread', scope);
-  useUnreadStream(opts, setUnread);
+  const [work, feedWork] = useReducer(workingForReducer, initialWorkingFor);
+  useRailStream(opts, setUnread, feedWork);
   useEffect(() => setUnread((prev) => withoutId(prev, selectedId)), [selectedId, setUnread]);
   const hide = useCallback((id: string) => setHidden((prev) => withId(prev, id)), [setHidden]);
   const markRead = useCallback(
     (id: string) => setUnread((prev) => withoutId(prev, id)),
     [setUnread],
   );
-  return { hiddenIds, unreadIds, hide, markRead };
+  return { hiddenIds, unreadIds, workingFor: work.active, hide, markRead };
 }

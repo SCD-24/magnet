@@ -45,6 +45,20 @@ describe('AgentRail rows', () => {
   });
 });
 
+describe('AgentRail working-for rows', () => {
+  it('replaces the model badge with the status text and flags the row', () => {
+    const working = { '2': { label: 'Working for @bolt', threadId: 'T', messageId: 'M' } };
+    const props = { selectedId: '1', onSelect: () => undefined };
+    render(<AgentRail agents={[PINNED, UNPINNED]} working={working} {...props} />);
+    const row = screen.getByRole('button', { name: /@atlas/ });
+    expect(row).toHaveAttribute('data-working');
+    expect(row).toHaveTextContent('Working for @bolt');
+    expect(row.querySelector('.model-badge')).toBeNull();
+    expect(row.querySelector('.working-dot')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('button', { name: '@bolt' })).not.toHaveAttribute('data-working');
+  });
+});
+
 describe('AgentRail New agent button', () => {
   it('shows a button above the section label only when a handler is given', () => {
     const props = { agents: [PINNED], selectedId: '1', onSelect: () => undefined };

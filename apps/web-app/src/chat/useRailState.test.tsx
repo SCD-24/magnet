@@ -17,7 +17,8 @@ function fakeStream() {
   const emit = (event: Partial<ApiEvent>): void =>
     act(() => handlers?.onEvent({ id: 'E', type: 'agent.reply', payload: {}, ...event }));
   const emitItem = (item: ThreadItem): void => act(() => handlers?.onEvent(item));
-  return { stream, emit, emitItem, close };
+  const reconnect = (): void => act(() => handlers?.onReconnect());
+  return { stream, emit, emitItem, reconnect, close };
 }
 
 function setup(selectedId = 'a', scope = 'ann') {
@@ -114,5 +115,55 @@ describe('useRailState unread', () => {
     expect(close).not.toHaveBeenCalled();
     unmount();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useRailState working-for', () => {
+  const message = {
+    type: 'agent_message' as const,
+    id: 'M1',
+    thread_id: 'th',
+    sender_agent_id: 'b',
+    recipient_agent_id: 'a',
+    correlation_id: 'C1',
+    hop: 0,
+    text: 'hi',
+    created_at: '2026-01-02T03:04:05.000Z',
+  };
+  const created = {
+    type: 'task.created',
+    payload: { taskId: 'T1', ownerAgentId: 'a', threadId: 'th' },
+  };
+
+  it('starts on the woken task and clears on completion without a second subscription', () => {
+    const fake = fakeStream();
+    const subscribe = jest.fn(fake.stream);
+    const { result } = renderHook(() =>
+      useRailState({ agents: [A, B], selectedId: 'b', stream: subscribe, scope: 'ann' }),
+    );
+    expect(result.current.workingFor).toEqual({});
+    fake.emitItem(message);
+    fake.emit(created);
+    expect(result.current.workingFor).toEqual({
+      a: { senderAgentId: 'b', messageId: 'M1', threadId: 'th', taskId: 'T1' },
+    });
+    fake.emit({ id: 'D1', type: 'task.completed', payload: { taskId: 'T1' } });
+    expect(result.current.workingFor).toEqual({});
+    expect(subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the unread behaviour while tracking', () => {
+    const { result, emitItem, emit } = setup('b');
+    emitItem(message);
+    emit({ payload: { agentId: 'a', taskId: 'T1' } });
+    expect(result.current.unreadIds.has('a')).toBe(true);
+  });
+
+  it('keeps a status across a reconnect, such as a silent token renewal', () => {
+    const { result, emitItem, emit, reconnect } = setup('b');
+    emitItem(message);
+    emit(created);
+    reconnect();
+    expect(Object.keys(result.current.workingFor)).toEqual(['a']);
   });
 });

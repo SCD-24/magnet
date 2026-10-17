@@ -12,6 +12,7 @@ import {
 } from './RailTooltip';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 import { RailBrand } from './Wordmark';
+import { WorkingDot, type WorkingStatus } from './WorkingStatus';
 
 /** Section label above the agent rows. */
 export const RAIL_LABEL = 'TEAMMATES';
@@ -23,6 +24,8 @@ export interface AgentRailProps extends RailMenuHandlers {
   onSelect: (id: string) => void;
   /** Ids of agents with unread replies; their rows show a dot. */
   unreadIds?: ReadonlySet<string>;
+  /** Agents working for another agent, by id; their rows show a dot and the status text. */
+  working?: Readonly<Record<string, WorkingStatus>>;
   /** Pinned to the bottom of the rail. */
   footer?: ReactNode;
   /** Shows the '+ New agent' button at the top of the rail. */
@@ -39,21 +42,40 @@ interface ItemProps {
   agent: Agent;
   selected: boolean;
   unread: boolean;
+  working?: WorkingStatus;
   onSelect: (id: string) => void;
   menuProps?: RowMenuProps;
   tipProps: RailTipHandlers;
 }
 
-function RailItem({ agent, selected, unread, onSelect, menuProps, tipProps }: ItemProps) {
+/** Second line of a row: the model badge, or the working-for status while the agent works. */
+function RailSecondLine({ agent, working }: { agent: Agent; working?: WorkingStatus }) {
+  if (working) {
+    return (
+      <span className="rail-item-working">
+        <WorkingDot />
+        <span className="rail-item-working-text">{working.label}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="rail-item-model" aria-hidden="true">
+      <ModelBadge agent={agent} compact labelId={`rail-model-${agent.id}`} />
+    </span>
+  );
+}
+
+function RailItem({ agent, selected, unread, working, onSelect, menuProps, tipProps }: ItemProps) {
   return (
     <button
       type="button"
       className="rail-item"
       data-agent-id={agent.id}
       data-unread={unread ? '' : undefined}
+      data-working={working ? '' : undefined}
       aria-haspopup={menuProps ? 'menu' : undefined}
       aria-current={selected ? 'true' : undefined}
-      aria-describedby={`rail-model-${agent.id}`}
+      aria-describedby={working ? undefined : `rail-model-${agent.id}`}
       onClick={() => onSelect(agent.id)}
       {...tipProps}
       {...menuProps}
@@ -61,15 +83,14 @@ function RailItem({ agent, selected, unread, onSelect, menuProps, tipProps }: It
       <AgentAvatar agent={agent} />
       <span className="rail-item-text">
         <span className="rail-item-name">{formatHandle(agent.handle)}</span>
-        <span className="rail-item-model" aria-hidden="true">
-          <ModelBadge agent={agent} compact labelId={`rail-model-${agent.id}`} />
-        </span>
+        <RailSecondLine agent={agent} working={working} />
       </span>
     </button>
   );
 }
 
-function RailList({ agents, selectedId, onSelect, unreadIds, rowProps, tooltip }: ListProps) {
+function RailList(props: ListProps) {
+  const { agents, selectedId, onSelect, unreadIds, working, rowProps, tooltip } = props;
   return (
     <ul className="rail-list">
       {agents.map((agent) => (
@@ -78,6 +99,7 @@ function RailList({ agents, selectedId, onSelect, unreadIds, rowProps, tooltip }
             agent={agent}
             selected={agent.id === selectedId}
             unread={unreadIds?.has(agent.id) ?? false}
+            working={working?.[agent.id]}
             onSelect={onSelect}
             menuProps={rowProps?.(agent.id)}
             tipProps={tooltip.handlers(agent)}

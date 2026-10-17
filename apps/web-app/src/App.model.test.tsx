@@ -249,7 +249,8 @@ describe('App settings refresh edge cases', () => {
     renderApp(api);
     await screen.findByRole('button', { name: /Account menu for s$/ });
     chooseSettings();
-    expect(screen.getByRole('status')).toHaveTextContent(REFRESHING);
+    const statuses = screen.getAllByRole('status');
+    expect(statuses.some((el) => el.textContent === REFRESHING)).toBe(true);
     await act(async () => refresh.resolve(page(AGENT)));
     await waitFor(() => expect(screen.queryByText(REFRESHING)).not.toBeInTheDocument());
   });

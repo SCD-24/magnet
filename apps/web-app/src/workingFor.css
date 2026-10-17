@@ -1,0 +1,126 @@
+/* Working-for status (sidebar row, chat header) and the loop-guard note in the thread. */
+
+.working-dot {
+  display: inline-block;
+  flex: none;
+  width: var(--badge-dot-size);
+  height: var(--badge-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  animation: working-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes working-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.4;
+    transform: scale(0.7);
+  }
+}
+
+/* Replaces the model badge in the row's second line, so the row keeps its height. */
+.rail-item-working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--badge-height-compact);
+  overflow: hidden;
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--badge-height-compact);
+}
+
+.rail-item-working-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Header status strip under the 56px chat header; it has no box while nobody is working. */
+.chat-working-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--thread-gutter);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.chat-working-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-working-link {
+  flex: none;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.chat-working-link:hover {
+  text-decoration: underline;
+}
+
+/* Loop-guard note: a muted inline line, not a bubble. */
+.turn-note {
+  margin: 0;
+  padding-left: var(--turn-indent);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height);
+}
+
+.turn + .turn-note {
+  margin-top: var(--space-2);
+}
+
+.turn-note + .turn {
+  margin-top: var(--space-2);
+}
+
+/* Tablet icon rail: the row text is hidden, so a dot on the avatar carries the state. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .rail-item[data-working] {
+    position: relative;
+  }
+
+  .rail-item[data-working]::before {
+    content: '';
+    position: absolute;
+    right: var(--space-1);
+    bottom: var(--space-1);
+    width: var(--badge-dot-size);
+    height: var(--badge-dot-size);
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
+    animation: working-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+/* Reduced motion: the pulse becomes a static dot. */
+@media (prefers-reduced-motion: reduce) {
+  .working-dot,
+  .rail-item[data-working]::before {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -1,5 +1,12 @@
 import type { ThreadItem } from '../api';
-import { chatReducer, initialChatState } from './chatState';
+import {
+  DROP_NOTE_FALLBACK,
+  DROP_NOTE_TEXT,
+  chatReducer,
+  initialChatState,
+  type DropReason,
+} from './chatState';
+import { DROPPED_FIXTURES, DROPPED_SENDER_TASK, droppedEvent } from './droppedFixtures';
 
 const THREAD = 'th';
 
@@ -123,6 +130,54 @@ describe('chatReducer', () => {
       for (const malformed of bad) {
         expect(apply(malformed as never)).toBe(initialChatState);
       }
+    });
+  });
+
+  describe('dropped-message notes', () => {
+    const created = {
+      id: 'C1',
+      type: 'task.created',
+      payload: { taskId: DROPPED_SENDER_TASK, threadId: THREAD },
+    };
+    const inThread = apply(created);
+
+    it.each(Object.entries(DROP_NOTE_TEXT))('shows a note for %s', (reason, text) => {
+      const next = apply(DROPPED_FIXTURES[reason as DropReason], inThread);
+      expect(next.turns).toEqual([
+        {
+          id: `dropped-note-dropped-${reason}`,
+          role: 'note',
+          text,
+          reason,
+          at: '2026-01-02T03:04:05.000Z',
+        },
+      ]);
+    });
+
+    it('words hop_limit as too many hand-offs in a row', () => {
+      expect(DROP_NOTE_TEXT.hop_limit).toBe('Stopped: too many hand-offs in a row');
+    });
+
+    it('falls back to generic copy for an unknown reason', () => {
+      expect(apply(droppedEvent('mystery'), inThread).turns[0].text).toBe(DROP_NOTE_FALLBACK);
+    });
+
+    it('places the note after the turns that came before it', () => {
+      const reply = { id: 'R1', type: 'agent.reply', payload: { threadId: THREAD, text: 'hi' } };
+      const next = apply(DROPPED_FIXTURES.rate_limit, apply(reply, inThread));
+      expect(next.turns.map((t) => t.role)).toEqual(['agent', 'note']);
+    });
+
+    it('ignores a drop of a task this thread did not create', () => {
+      expect(apply(DROPPED_FIXTURES.hop_limit).turns).toEqual([]);
+    });
+
+    it('shows a note once and keeps a note whose payload names the thread', () => {
+      const once = apply(DROPPED_FIXTURES.hop_limit, inThread);
+      expect(apply(DROPPED_FIXTURES.hop_limit, once)).toBe(once);
+      const named = droppedEvent('hop_limit', 'N1');
+      named.payload = { ...named.payload, threadId: THREAD };
+      expect(apply(named).turns).toHaveLength(1);
     });
   });
 

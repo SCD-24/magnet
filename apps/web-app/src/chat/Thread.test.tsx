@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { Turn } from './chatState';
+import { DROP_NOTE_TEXT, type Turn } from './chatState';
 import { Thread } from './Thread';
 
 const TURN = { id: 't1', role: 'user', text: 'hello there' } as Turn;
@@ -179,6 +179,34 @@ describe('Thread', () => {
       const { rerender } = render(<Thread turns={[TURN, error]} agents={[]} />);
       expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
       rerender(<Thread turns={[error]} agents={[]} onResend={jest.fn()} />);
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('loop-guard notes', () => {
+    it.each(Object.entries(DROP_NOTE_TEXT))('renders a muted line for %s', (reason, text) => {
+      const note = { id: `n-${reason}`, role: 'note', text, reason } as Turn;
+      render(<Thread turns={[TURN, note]} agents={[]} />);
+      const line = screen.getByText(text);
+      expect(line.tagName).toBe('LI');
+      expect(line).toHaveClass('turn-note');
+      expect(line).toHaveAttribute('data-reason', reason);
+      expect(line.closest('.turn-bubble')).toBeNull();
+      expect(line.previousElementSibling).toHaveClass('turn-user');
+    });
+
+    it('keeps the note after the turn it follows and before the next one', () => {
+      const note = { id: 'n1', role: 'note', text: DROP_NOTE_TEXT.hop_limit } as Turn;
+      const after = { id: 't2', role: 'user', text: 'later' } as Turn;
+      render(<Thread turns={[TURN, note, after]} agents={[]} />);
+      const items = screen.getAllByRole('listitem').map((li) => li.textContent);
+      expect(items.findIndex((t) => t?.includes('Stopped'))).toBe(1);
+      expect(items).toHaveLength(3);
+    });
+
+    it('does not offer Retry for a note', () => {
+      const note = { id: 'n1', role: 'note', text: DROP_NOTE_TEXT.rate_limit } as Turn;
+      render(<Thread turns={[TURN, note]} agents={[]} onResend={jest.fn()} />);
       expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     });
   });

@@ -1,0 +1,99 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { Agent, Api, ApiEvent, ThreadItem } from '../api';
+import type { StreamFactory, StreamHandlers } from '../stream';
+import { ChatView } from './ChatView';
+
+const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active', version: 3 };
+const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 3 };
+
+const MESSAGE: ThreadItem = {
+  type: 'agent_message',
+  id: 'M1',
+  thread_id: 'TH1',
+  sender_agent_id: 'A1',
+  recipient_agent_id: 'A2',
+  correlation_id: 'C1',
+  hop: 0,
+  text: 'please review',
+  created_at: '2026-01-02T03:04:05.000Z',
+};
+
+function setup() {
+  Element.prototype.scrollIntoView = jest.fn();
+  const subscribers: StreamHandlers[] = [];
+  const stream: StreamFactory = (handlers) => {
+    subscribers.push(handlers);
+    return () => undefined;
+  };
+  const emit = (item: ThreadItem | ApiEvent): void =>
+    act(() => subscribers.forEach((handlers) => handlers.onEvent(item)));
+  const getThreadEvents = jest.fn().mockImplementation(async (threadId: string) => ({
+    events: threadId === 'TH1' ? [MESSAGE] : [],
+    nextAfter: null,
+  }));
+  const api = {
+    getThreadEvents,
+    postMessage: jest.fn(),
+    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+  } as unknown as Api;
+  const view = render(
+    <ChatView
+      agents={[ATLAS, BOLT]}
+      api={api}
+      stream={stream}
+      newId={() => 'ID'}
+      stepUp={jest.fn()}
+      onUnauthorized={jest.fn()}
+    />,
+  );
+  return { emit, getThreadEvents, ...view };
+}
+
+const created: ApiEvent = {
+  id: 'E1',
+  type: 'task.created',
+  payload: { taskId: 'T1', ownerAgentId: 'A2', threadId: 'TH1' },
+} as ApiEvent;
+const completed: ApiEvent = {
+  id: 'E2',
+  type: 'task.completed',
+  payload: { taskId: 'T1' },
+} as ApiEvent;
+
+describe('ChatView working-for status', () => {
+  it('shows the dot-and-text status in the row, and clears it on completion', async () => {
+    const { emit } = setup();
+    await act(async () => undefined);
+    emit(MESSAGE);
+    emit(created);
+    const row = screen.getByRole('button', { name: /@bolt/ });
+    expect(within(row).getByText('Working for @atlas')).toBeInTheDocument();
+    expect(row.querySelector('.working-dot')).toHaveAttribute('aria-hidden', 'true');
+    expect(row.querySelector('.model-badge')).toBeNull();
+    emit(completed);
+    expect(screen.queryByText('Working for @atlas')).toBeNull();
+    expect(screen.getByRole('button', { name: '@bolt' })).toBeInTheDocument();
+  });
+
+  it('shows a status region in the header and View message opens the message', async () => {
+    const { emit, getThreadEvents } = setup();
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: '@bolt' }));
+    emit(MESSAGE);
+    emit(created);
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Working for @atlas');
+    const before = getThreadEvents.mock.calls.length;
+    await act(async () => {
+      fireEvent.click(within(status).getByRole('button', { name: 'View message' }));
+    });
+    expect(getThreadEvents.mock.calls.length).toBeGreaterThan(before);
+    expect(getThreadEvents).toHaveBeenLastCalledWith('TH1', expect.anything());
+  });
+
+  it('has no header status while nobody works', async () => {
+    setup();
+    await act(async () => undefined);
+    expect(screen.queryByText('View message')).toBeNull();
+  });
+});

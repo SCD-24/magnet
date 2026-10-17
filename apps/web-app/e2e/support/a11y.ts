@@ -36,14 +36,19 @@ export type PushEvent = (event: {
  * @returns a function that delivers an event on the live stream.
  */
 export async function signInWithStream(page: Page): Promise<PushEvent> {
-  let socket: WebSocketRoute | undefined;
+  // The app opens one socket per subscriber (the chat and the rail); the real stream sends every
+  // event to each of them, so an event is pushed to every socket that is still open.
+  const sockets = new Set<WebSocketRoute>();
   await page.routeWebSocket(/\/v1\/stream/, (route) => {
-    socket = route;
+    sockets.add(route);
+    void route.onClose(() => sockets.delete(route));
   });
   await page.goto('/');
   await expect(page.locator('.chat-header-name')).toBeVisible();
-  await expect.poll(() => socket !== undefined).toBe(true);
-  return (event) => socket?.send(JSON.stringify({ type: 'event', event }));
+  await expect.poll(() => sockets.size > 0).toBe(true);
+  return (event) => {
+    for (const socket of sockets) socket.send(JSON.stringify({ type: 'event', event }));
+  };
 }
 
 /**

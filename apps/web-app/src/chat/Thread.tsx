@@ -102,6 +102,14 @@ function UserTurn({ turn }: { turn: Turn }) {
   );
 }
 
+function NoteTurn({ turn }: { turn: Turn }) {
+  return (
+    <li className="turn-note" data-reason={turn.reason || undefined}>
+      {turn.text}
+    </li>
+  );
+}
+
 function AuthorLine({ name, at }: { name: string; at?: string }) {
   const time = timeOf(at);
   return (
@@ -179,6 +187,7 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
   if (turn.role === 'agent') return <AgentTurn turn={turn} agents={agents} />;
+  if (turn.role === 'note') return <NoteTurn turn={turn} />;
   const previous = previousUserText(turns, index);
   const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
