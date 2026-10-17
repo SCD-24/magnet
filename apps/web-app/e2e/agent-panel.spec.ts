@@ -15,6 +15,9 @@ const MAC_USER_AGENT =
 const LOGO_SRC = /\/brand\/logo-agent-[\w-]+\.svg$/;
 const TAB_PRESSES = 6;
 const PLACEHOLDER_COUNT = 2;
+const PANEL_WIDTH = 360;
+const HEADER_HEIGHT = 56;
+const CLOSE_SIZE = 32;
 
 /** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
@@ -121,17 +124,69 @@ function macShortcutTests(): void {
 }
 
 function placeholderTests(): void {
-  test('shows collapsed Routines and Computer sections that expand', async ({ page }) => {
+  test('shows Routines and Computer as unboxed headings with a Coming soon badge', async ({
+    page,
+  }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     await openPanel(page);
+    const panel = page.getByRole('complementary', { name: PANEL_NAME });
     for (const name of ['Routines', 'Computer']) {
-      const toggle = page.getByRole('button', { name, exact: true });
-      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const section = panel.getByRole('region', { name, exact: true });
+      await expect(section.getByRole('heading', { name, exact: true })).toBeVisible();
+      await expect(section.getByText('Coming soon')).toBeVisible();
+      await expect(section.getByRole('button')).toHaveCount(0);
+      await expect(section.locator('[aria-expanded]')).toHaveCount(0);
+      await expect(section).toHaveCSS('border-top-width', '1px');
+      await expect(section).toHaveCSS('border-left-width', '0px');
     }
     await expect(page.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
+    expect(errors).toEqual([]);
+  });
+}
+
+function layoutTests(): void {
+  test('is 360 wide with a 56px header, a ghost close button and 20px body padding', async ({
+    page,
+  }) => {
+    const errors = collectPageErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page);
+    await openPanel(page);
+    const panel = page.getByRole('complementary', { name: PANEL_NAME });
+    expect((await panel.boundingBox())?.width).toBe(PANEL_WIDTH);
+    expect((await panel.locator('header').boundingBox())?.height).toBe(HEADER_HEIGHT);
+    const close = panel.getByRole('button', { name: 'Close agent panel' });
+    const box = await close.boundingBox();
+    expect([box?.width, box?.height]).toEqual([CLOSE_SIZE, CLOSE_SIZE]);
+    await expect(close).toHaveCSS('border-top-width', '1px');
+    await expect(close).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    await expect(panel.locator('.agent-panel-body')).toHaveCSS('padding-left', '20px');
+    expect(errors).toEqual([]);
+  });
+}
+
+function sectionTests(): void {
+  test('separates the Notifications section from Model with a hairline', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    await openPanel(page);
+    const section = page.getByRole('region', { name: `Notifications for @${AGENT_HANDLE}` });
+    await expect(section).toHaveCSS('border-top-width', '1px');
+    await expect(section).toHaveCSS('padding-top', '24px');
+    await expect(section.getByRole('heading')).toHaveCSS('text-transform', 'uppercase');
+    expect(errors).toEqual([]);
+  });
+
+  test('shows Save model only once the selection differs from the saved one', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    await openPanel(page);
+    const save = page.getByRole('button', { name: 'Save model' });
+    await expect(save).toBeHidden();
+    await page.getByRole('combobox', { name: 'Model' }).click();
+    await page.getByRole('option').nth(1).click();
+    await expect(save).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
@@ -144,10 +199,10 @@ function mobilePlaceholderTests(): void {
     await signIn(page);
     await page.locator('.chat-header-toggle').click();
     const dialog = page.getByRole('dialog', { name: PANEL_NAME });
-    const toggle = page.getByRole('button', { name: 'Computer', exact: true });
-    await toggle.scrollIntoViewIfNeeded();
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const heading = dialog.getByRole('heading', { name: 'Computer', exact: true });
+    await heading.scrollIntoViewIfNeeded();
+    await expect(heading).toBeVisible();
+    await expect(dialog.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
     const body = dialog.locator('.agent-panel-body');
     const overflow = await body.evaluate((node) => node.scrollWidth - node.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -288,6 +343,8 @@ test.describe('agent panel (breakpoint)', breakpointTests);
 test.describe('agent panel (header)', headerTests);
 test.describe('agent panel (agent switching)', switchingTests);
 test.describe('agent panel (placeholder sections)', placeholderTests);
+test.describe('agent panel (layout)', layoutTests);
+test.describe('agent panel (sections)', sectionTests);
 test.describe('agent panel (mobile placeholders)', mobilePlaceholderTests);
 test.describe('agent panel (mobile sheet)', mobileTests);
 test.describe('agent panel (mobile escape)', mobileEscapeTests);

@@ -90,6 +90,22 @@ describe('NotificationsSection loading and display', () => {
   });
 });
 
+describe('NotificationsSection dirty state', () => {
+  it('is clean after load, dirty after an edit and clean again after a save', async () => {
+    setup();
+    await ready();
+    const form = screen.getByRole('button', { name: SAVE }).closest('form');
+    expect(form).toHaveAttribute('data-dirty', 'false');
+    fireEvent.change(screen.getByLabelText('Batch notifications every'), {
+      target: { value: '3600' },
+    });
+    expect(form).toHaveAttribute('data-dirty', 'true');
+    save();
+    await screen.findByText('Saved.');
+    expect(form).toHaveAttribute('data-dirty', 'false');
+  });
+});
+
 describe('NotificationsSection saving', () => {
   it('saves minutes and seconds for the agent', async () => {
     const { api } = setup();

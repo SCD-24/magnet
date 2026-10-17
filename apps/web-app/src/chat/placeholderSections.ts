@@ -14,13 +14,13 @@ export interface PlaceholderSectionDef {
 const ROUTINES: PlaceholderSectionDef = {
   id: 'routines',
   title: 'Routines',
-  description: 'Scheduled and recurring work for this agent will be managed here.',
+  description: 'Scheduled and recurring work for this agent.',
 };
 
 const COMPUTER: PlaceholderSectionDef = {
   id: 'computer',
   title: 'Computer',
-  description: 'Computer access for this agent will be configured here.',
+  description: 'Computer access for this agent.',
 };
 
 /**

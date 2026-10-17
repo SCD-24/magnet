@@ -154,7 +154,7 @@ function PrefsEditorForm({ api, agentId, onUnauthorized }: EditorProps) {
     editor.save();
   };
   return (
-    <form onSubmit={submit} aria-busy={editor.saving}>
+    <form onSubmit={submit} aria-busy={editor.saving} data-dirty={editor.dirty}>
       {form && <Fields form={form} errors={errors} edit={edit} busy={editor.saving} />}
       <FieldError id="form-error" text={errors.form} />
       <button type="submit" className="button button-primary" disabled={!form || editor.saving}>

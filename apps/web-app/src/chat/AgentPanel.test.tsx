@@ -24,6 +24,21 @@ describe('AgentPanel desktop', () => {
     expect(screen.getByText('Developer')).toBeInTheDocument();
   });
 
+  it('puts the ghost close icon button last in the header and back first when narrow', () => {
+    const { container, rerender } = render(
+      <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()} />,
+    );
+    const header = container.querySelector('header');
+    const close = screen.getByRole('button', { name: 'Close agent panel' });
+    expect(header?.lastElementChild).toBe(close);
+    expect(close).toHaveClass('button-icon');
+    expect(close.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    rerender(<AgentPanel agent={BOLT} narrow onClose={jest.fn()} />);
+    expect(container.querySelector('header')?.firstElementChild).toBe(
+      screen.getByRole('button', { name: 'Back to conversation' }),
+    );
+  });
+
   it('renders children in the body and does not refocus when the agent changes', () => {
     const { rerender } = render(
       <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()}>

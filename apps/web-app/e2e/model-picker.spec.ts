@@ -129,7 +129,7 @@ function unpinTest(): void {
     });
     await expect(modelStatus(page)).toHaveText('Model unpinned.');
     await expect(select).toHaveValue(UNPINNED_LABEL);
-    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeDisabled();
+    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeHidden();
     await expectBadges(page, DEFAULT_BADGE);
     expect(errors).toEqual([]);
   });
@@ -147,7 +147,7 @@ function emptyUnpinnedTest(): void {
     await expect(options).toHaveText(UNPINNED_LABEL);
     await expect(select).toHaveValue(UNPINNED_LABEL);
     await expect(page.getByText(NO_MODELS_TEXT)).toBeVisible();
-    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeDisabled();
+    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeHidden();
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expectBadges(page, DEFAULT_BADGE);
     expect(errors).toEqual([]);
@@ -179,7 +179,8 @@ function failureTests(): void {
     await expect(page.getByText(/changed elsewhere/)).toBeVisible();
     await expect(select).toHaveValue(ANTHROPIC_LABEL);
     await expectBadges(page, 'claude-sonnet-4');
-    await expect(page.getByRole('button', { name: 'Save model' })).toBeDisabled();
+    // Save is shown only while the selection is dirty, and the winning agent leaves it clean.
+    await expect(page.getByRole('button', { name: 'Save model' })).toBeHidden();
     expect(errors).toEqual([]);
   });
 

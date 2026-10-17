@@ -256,8 +256,9 @@ describe('ChatView agent panel (narrow)', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const back = screen.getByRole('button', { name: 'Back to conversation' });
     expect(back).toHaveFocus();
+    const last = screen.getByRole('button', { name: 'Save notification settings' });
+    await waitFor(() => expect(last).toBeEnabled());
     fireEvent.keyDown(back, { key: 'Tab', shiftKey: true });
-    const last = screen.getByRole('button', { name: 'Computer' });
     expect(last).toHaveFocus();
     fireEvent.keyDown(last, { key: 'Tab' });
     expect(back).toHaveFocus();

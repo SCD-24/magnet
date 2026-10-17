@@ -95,113 +95,130 @@
 
 .agent-panel-header {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  height: var(--chat-header-height);
+  padding: 0 var(--space-4) 0 var(--agent-panel-padding);
   border-bottom: 1px solid var(--color-border-subtle);
 }
 
-.agent-panel-close {
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--font-size-lg);
-  line-height: 1;
-  cursor: pointer;
-}
-
 .agent-panel-identity {
+  flex: 1;
   min-width: 0;
 }
 
 .agent-panel-handle,
 .agent-panel-title {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-panel-handle {
-  font-family: var(--font-display);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size-md);
   font-weight: var(--weight-semibold);
+  line-height: var(--line-height);
 }
 
 .agent-panel-title {
   color: var(--color-text-2);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height);
+}
+
+.agent-panel-close {
+  flex: none;
+}
+
+.agent-panel-close-leading {
+  margin-left: calc(var(--space-2) * -1);
+}
+
+.agent-panel-icon {
+  width: var(--icon-size-button);
+  height: var(--icon-size-button);
 }
 
 .agent-panel-body {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
   min-height: 0;
-  padding: var(--space-4);
+  padding: var(--agent-panel-padding);
   overflow-y: auto;
 }
 
 .agent-panel-body .settings-section {
-  margin-bottom: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.agent-panel-body .settings-section + .settings-section {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.agent-panel-body .settings-section h3 {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agent-panel-body form {
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-panel-body form [type='submit'] {
+  align-self: flex-end;
+  margin-top: var(--space-2);
+}
+
+.agent-panel-body form[data-dirty='false'] [type='submit'] {
+  display: none;
 }
 
 .agent-panel-body .placeholder-section h3 {
+  margin: 0;
+}
+
+.placeholder-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  margin: 0;
-}
-
-.placeholder-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-
-.placeholder-toggle:hover {
-  border-color: var(--color-border-strong);
-}
-
-.placeholder-chevron {
-  display: inline-block;
-  width: var(--space-2);
-  height: var(--space-2);
-  border-right: 2px solid currentcolor;
-  border-bottom: 2px solid currentcolor;
-  transform: rotate(-45deg);
-  transition: transform var(--motion-fast);
-}
-
-.placeholder-toggle[aria-expanded='true'] .placeholder-chevron {
-  transform: rotate(45deg);
+  margin-bottom: var(--space-1);
 }
 
 .placeholder-tag {
+  display: inline-flex;
+  align-items: center;
+  height: var(--badge-height);
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-pill);
-  background: var(--color-surface-2);
+  background: var(--color-surface);
   color: var(--color-text-2);
-  font-size: var(--font-size-sm);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
   font-weight: var(--weight-medium);
-  cursor: default;
+  white-space: nowrap;
 }
 
 .placeholder-section .settings-help {
-  margin: var(--space-2) 0 0;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 

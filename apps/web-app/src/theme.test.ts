@@ -40,6 +40,8 @@ describe('theme.css', () => {
     expect(light['--control-height-touch']).toBe('44px');
     expect(light['--control-icon-size']).toBe('32px');
     expect(light['--icon-size-chevron']).toBe('16px');
+    expect(light['--icon-size-button']).toBe('18px');
+    expect(light['--agent-panel-padding']).toBe('20px');
     expect(light['--opacity-disabled']).toBe('0.4');
     expect(light['--icon-chevron']).toContain('data:image/svg+xml');
     expect(dark['--icon-chevron']).toContain('data:image/svg+xml');

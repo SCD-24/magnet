@@ -125,7 +125,7 @@ function ModelForm({ editor, models }: FormProps) {
   const locked = editor.version === null;
   const unchanged = editor.draft === editor.saved;
   return (
-    <form onSubmit={submit} aria-busy={editor.saving}>
+    <form onSubmit={submit} aria-busy={editor.saving} data-dirty={!unchanged}>
       <ModelField editor={editor} models={models} />
       <FieldNotes editor={editor} models={models} />
       {editor.confirming && <ConfirmGroup editor={editor} />}

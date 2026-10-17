@@ -89,6 +89,18 @@ describe('ModelSection list', () => {
   });
 });
 
+describe('ModelSection dirty state', () => {
+  it('marks the form clean until the draft differs from the saved model', async () => {
+    setup();
+    const form = (await screen.findByRole('button', { name: 'Save model' })).closest('form');
+    expect(form).toHaveAttribute('data-dirty', 'false');
+    await pick(OPENAI);
+    expect(form).toHaveAttribute('data-dirty', 'true');
+    await pick('');
+    expect(form).toHaveAttribute('data-dirty', 'false');
+  });
+});
+
 describe('ModelSection confirm step', () => {
   it('asks for confirmation before saving and cancel returns to editing', async () => {
     const api = makeApi();

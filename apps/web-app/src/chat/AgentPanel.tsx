@@ -41,26 +41,62 @@ function useInitialFocus(closeButton: RefObject<HTMLElement>, section?: AgentPan
   }, []);
 }
 
+const ICON_PATHS = {
+  close: 'M4 4l10 10M14 4L4 14',
+  back: 'M15 9H3m5-5L3 9l5 5',
+};
+
+/** 18px stroke icon drawn in the current text colour. */
+function Icon({ name }: { name: keyof typeof ICON_PATHS }) {
+  return (
+    <svg
+      className="agent-panel-icon"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={ICON_PATHS[name]} />
+    </svg>
+  );
+}
+
+/** Ghost icon button: a close X at the right of the header, or a leading back arrow when narrow. */
+function CloseButton({
+  narrow,
+  onClose,
+  buttonRef,
+}: Pick<AgentPanelProps, 'narrow' | 'onClose'> & { buttonRef: RefObject<HTMLButtonElement> }) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className={`button button-icon agent-panel-close${narrow ? ' agent-panel-close-leading' : ''}`}
+      aria-label={narrow ? 'Back to conversation' : 'Close agent panel'}
+      onClick={onClose}
+    >
+      <Icon name={narrow ? 'back' : 'close'} />
+    </button>
+  );
+}
+
 function PanelContent({ agent, narrow, onClose, section, children }: AgentPanelProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
   useInitialFocus(closeButton, section);
+  const close = <CloseButton narrow={narrow} onClose={onClose} buttonRef={closeButton} />;
   return (
     <>
       <header className="agent-panel-header">
-        <button
-          ref={closeButton}
-          type="button"
-          className="agent-panel-close"
-          aria-label={narrow ? 'Back to conversation' : 'Close agent panel'}
-          onClick={onClose}
-        >
-          <span aria-hidden="true">{narrow ? '←' : '×'}</span>
-        </button>
+        {narrow && close}
         <AgentAvatar agent={agent} />
         <div className="agent-panel-identity">
           <p className="agent-panel-handle">{formatHandle(agent.handle)}</p>
           <p className="agent-panel-title">{agentRoleTitle(agent)}</p>
         </div>
+        {!narrow && close}
       </header>
       <div className="agent-panel-body">{children}</div>
     </>
