@@ -113,6 +113,14 @@ pub fn user_name(lower_id: &str) -> String {
     format!("agent-{lower_id}")
 }
 
+/// The agent id (uppercase ULID) behind a Linux user name made by [`user_name`]; `None` for any
+/// other user.
+#[must_use]
+pub fn agent_id_of_user(user: &str) -> Option<String> {
+    let id = user.strip_prefix("agent-")?.to_ascii_uppercase();
+    is_ulid(&id).then_some(id)
+}
+
 fn service_name(lower_id: &str) -> String {
     format!("magnet-desktop-{lower_id}.service")
 }

@@ -15,7 +15,8 @@
     "eb7add28",
     "b5e5e24a",
     "da00bc93",
-    "de0d5b20"
+    "de0d5b20",
+    "ce4c64c6"
   ],
   "dismissals": [],
   "decisions": [
@@ -170,6 +171,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T20:57:24.867Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ce4c64c6",
+      "title": "VM daemon transfers files directly to presigned object-store URLs",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T22:11:36.708Z",
         "verified": false
       }
     }

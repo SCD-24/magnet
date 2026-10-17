@@ -5,9 +5,11 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use service_kit::mtls::MtlsConfig;
+use tonic::transport::Channel;
 use vm_daemon::api::{DesktopService, TLS_ENV_PREFIX};
 use vm_daemon::desktop::{DesktopConfig, DesktopManager};
 use vm_daemon::host::SystemHost;
+use vm_daemon::sync::SyncConfig;
 
 /// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "vm-daemon";
@@ -15,6 +17,8 @@ const SERVICE_NAME: &str = "vm-daemon";
 const DEFAULT_PORT: u16 = 4230;
 /// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4231;
+/// TLS server name of the Computer Runtime when `VM_DAEMON_SYNC_TLS_DOMAIN` is not set.
+const DEFAULT_SYNC_TLS_DOMAIN: &str = "computer-runtime";
 /// Default log level.
 const DEFAULT_LOG_LEVEL: &str = "info";
 
@@ -31,6 +35,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         shutdown(),
     ));
     if let Ok(tls) = MtlsConfig::from_env(TLS_ENV_PREFIX) {
+        match sync_from_env(&tls) {
+            Ok(Some((cfg, channel))) => {
+                tokio::spawn(vm_daemon::sync::serve(cfg, channel, shutdown()));
+            }
+            Ok(None) => tracing::warn!("VM_DAEMON_SYNC_URL not set: /shared sync disabled"),
+            Err(e) => tracing::error!(error = %e, "invalid /shared sync settings: sync disabled"),
+        }
         let manager = Arc::new(DesktopManager::new(
             Arc::new(SystemHost),
             DesktopConfig::default(),
@@ -45,6 +56,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     health.await??;
     Ok(())
+}
+
+/// Settings of the `/shared` sync from the environment, `None` when it is not configured:
+/// `VM_DAEMON_SYNC_URL` (gRPC URL of the Computer Runtime), `VM_DAEMON_USER_ID`,
+/// `VM_DAEMON_VM_ID`, and optionally `VM_DAEMON_SYNC_TLS_DOMAIN` (default `computer-runtime`),
+/// `VM_DAEMON_SYNC_CURSOR` (default `/var/lib/magnet/shared.cursor`) and
+/// `VM_DAEMON_SYNC_AGENT_ID` (agent used for pulls and unattributed writes).
+fn sync_from_env(
+    tls: &MtlsConfig,
+) -> Result<Option<(SyncConfig, Channel)>, Box<dyn std::error::Error>> {
+    let Ok(url) = std::env::var("VM_DAEMON_SYNC_URL") else {
+        return Ok(None);
+    };
+    let need = |key: &str| std::env::var(key).map_err(|_| format!("{key} is not set"));
+    let mut cfg = SyncConfig::new(need("VM_DAEMON_USER_ID")?, need("VM_DAEMON_VM_ID")?);
+    if let Ok(path) = std::env::var("VM_DAEMON_SYNC_CURSOR") {
+        cfg.cursor_path = path.into();
+    }
+    cfg.default_agent = std::env::var("VM_DAEMON_SYNC_AGENT_ID").ok();
+    let domain = std::env::var("VM_DAEMON_SYNC_TLS_DOMAIN")
+        .unwrap_or_else(|_| DEFAULT_SYNC_TLS_DOMAIN.to_string());
+    let channel = Channel::from_shared(url)?
+        .tls_config(tls.client_tls(&domain))?
+        .connect_lazy();
+    Ok(Some((cfg, channel)))
 }
 
 async fn shutdown() {
