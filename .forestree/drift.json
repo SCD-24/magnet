@@ -6,7 +6,9 @@
     "90bb7c6c",
     "cd302562",
     "36b5c734",
-    "e1e4b750"
+    "e1e4b750",
+    "26640848",
+    "8d5592fe"
   ],
   "dismissals": [],
   "decisions": [
@@ -62,6 +64,28 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T11:29:41.197Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "26640848",
+      "title": "Platform API adds routines CRUD endpoints that are not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T14:42:20.573Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "8d5592fe",
+      "title": "Platform API writes scheduling.routine in Operational State, but the edge is declared read-only",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T14:42:20.611Z",
         "verified": false
       }
     }

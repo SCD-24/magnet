@@ -1,9 +1,7 @@
 import { INTERNAL_EVENT_TYPES } from '@magnet/runtime-contracts';
-import { CronExpressionParser } from 'cron-parser';
+import { parseSchedule } from '@magnet/runtime-contracts/schedule';
 import { z } from 'zod';
 
-/** Timezone used when a schedule has no `CRON_TZ=` prefix. */
-export const DEFAULT_CRON_TZ = 'UTC';
 /** Goal used for a schedule trigger that declares none. */
 export const DEFAULT_SCHEDULE_GOAL = 'Run your scheduled routine.';
 /** Goal used for an event trigger that declares none. */
@@ -18,8 +16,6 @@ export const MAX_ATTR_CHARS = 200;
 export const MAX_GOAL_CHARS_WITH_EVENT = 2000;
 /** Source stamped on events the scheduler emits. */
 export const SCHEDULER_SOURCE = 'task-scheduler';
-
-const TZ_PREFIX = /^CRON_TZ=(?<tz>\S+)\s+(?<expr>\S.*)$/;
 
 /** Filter an event trigger matches against. */
 export interface EventSpec {
@@ -53,28 +49,6 @@ const eventFilter = z.object({
   match: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
   goal: z.string().optional(),
 });
-
-function parseSchedule(schedule: string): { expression: string; tz: string } {
-  const m = TZ_PREFIX.exec(schedule.trim());
-  const tz = m?.groups?.tz ?? DEFAULT_CRON_TZ;
-  const expression = (m?.groups?.expr ?? schedule).trim();
-  if (expression === '') throw new Error('empty cron expression');
-  new Intl.DateTimeFormat('en-US', { timeZone: tz });
-  CronExpressionParser.parse(expression, { tz });
-  return { expression, tz };
-}
-
-/**
- * Next fire time of a schedule (optional `CRON_TZ=<zone> ` prefix, UTC default).
- * @param schedule - cron schedule text.
- * @param from - instant to search after.
- * @returns the next fire instant.
- * @throws Error when the schedule is invalid.
- */
-export function nextFireAt(schedule: string, from: Date): Date {
-  const { expression, tz } = parseSchedule(schedule);
-  return CronExpressionParser.parse(expression, { tz, currentDate: from }).next().toDate();
-}
 
 function cronRow(entry: unknown, index: number): DesiredTrigger | string {
   const parsed = cronObject.safeParse(typeof entry === 'string' ? { schedule: entry } : entry);

@@ -1,8 +1,9 @@
 import { withUserContext } from '@magnet/db';
+import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { encodeTime, ulid } from 'ulid';
-import { nextFireAt, parseTriggers } from './triggers.js';
+import { parseTriggers } from './triggers.js';
 import type { DesiredTrigger } from './triggers.js';
 
 /** Agents requested per ListTriggerSources page. */

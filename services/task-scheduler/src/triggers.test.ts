@@ -1,3 +1,4 @@
+import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_EVENT_GOAL,
@@ -6,7 +7,6 @@ import {
   buildUserText,
   isInternalEvent,
   matchesEvent,
-  nextFireAt,
   parseTriggers,
 } from './triggers.js';
 

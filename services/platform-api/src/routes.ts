@@ -33,6 +33,7 @@ import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
+import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
 
@@ -169,6 +170,7 @@ async function threadEvents(
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isSharedFilesRoute(req.method, path)) return true;
   if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
+  if (isRoutineRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path) || path === AGENTS_PATH;
@@ -297,6 +299,7 @@ async function dispatch(
   if (isModelProviderRoute(req.method, path)) {
     return handleModelProviders(deps, c.userId, req, path, res);
   }
+  if (isRoutineRoute(req.method, path)) return handleRoutines(deps, c.userId, req, path, q, res);
   const notifications = AGENT_NOTIFICATIONS_PATH.exec(path);
   if (notifications !== null) {
     return handleAgentNotifications(deps, c.userId, notifications[1] ?? '', req, res);
@@ -306,8 +309,8 @@ async function dispatch(
   return dispatchRead(deps, c, req, path, q, res);
 }
 
-/** Methods advertised on CORS preflight (channel routes use PUT and DELETE). */
-const CORS_METHODS = 'GET,POST,PUT,DELETE,OPTIONS';
+/** Methods advertised on CORS preflight (channel routes use PUT and DELETE, routines PATCH). */
+const CORS_METHODS = 'GET,POST,PUT,PATCH,DELETE,OPTIONS';
 
 /**
  * Build the platform-api HTTP request listener (CORS, bearer auth, /v1 routes).

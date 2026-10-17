@@ -5,6 +5,7 @@ import {
   TASK_WORKFLOW_NAME,
   workflowIdFor,
 } from '@magnet/runtime-contracts';
+import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import type {
   TaskCreatedPayload,
   TaskWorkflowInput,
@@ -19,7 +20,6 @@ import {
   DEFAULT_SCHEDULE_GOAL,
   SCHEDULER_SOURCE,
   buildUserText,
-  nextFireAt,
 } from './triggers.js';
 import type { EventLike } from './triggers.js';
 

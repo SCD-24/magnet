@@ -73,4 +73,8 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **PUT** | `/v1/shared-files/{path}` | Upload/overwrite a shared file (max 100 MiB; optional If-Match version; 412 version_mismatch, 413 too_large) |
 | **DELETE** | `/v1/shared-files/{path}` | Delete a shared file |
 | **POST** | `/v1/shared-files:move` | Move/rename a shared file (409 exists if destination present) |
+| **GET** | `/v1/agents/:id/routines` | List an agent's routines, newest first ({routines, nextPageToken}); each carries next_fire_at. 404 for another user's agent. |
+| **POST** | `/v1/agents/:id/routines` | Create a routine (CreateRoutine) → 201 Routine; 400 with field names; 409 routine_limit over 20 per agent. |
+| **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine; 409 on a stale version; 404 for another user's routine. |
+| **DELETE** | `/v1/routines/:rid` | Delete a routine → 204; 404 for another user's routine. |
 <!-- generated:end comp:platform-api -->
