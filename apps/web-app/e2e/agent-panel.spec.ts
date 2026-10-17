@@ -3,7 +3,16 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 /** Handle of the fixture agent served by the mock API (set-model.200.json). */
 const AGENT_HANDLE = 'triage-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
+const SECOND_HANDLE = 'second-bot';
+const MOCK_URL = 'http://localhost:4010';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
+/** Last viewport width where the panel is a modal sheet (useAgentPanel NARROW_QUERY). */
+const NARROW_MAX_WIDTH = 720;
+const WIDE_MIN_WIDTH = NARROW_MAX_WIDTH + 1;
+const VIEWPORT_HEIGHT = 844;
+const MAC_USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const LOGO_SRC = /\/brand\/logo-agent-[\w-]+\.svg$/;
 const TAB_PRESSES = 6;
 const PLACEHOLDER_COUNT = 2;
 
@@ -81,6 +90,36 @@ function desktopOpenTests(): void {
   });
 }
 
+function badgeFocusTests(): void {
+  test('Escape after opening from the badge returns focus to the badge', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    const badge = page.locator('.chat-header-model');
+    await badge.click();
+    await expect(page.getByRole('complementary', { name: PANEL_NAME })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('complementary', { name: PANEL_NAME })).toHaveCount(0);
+    await expect(badge).toBeFocused();
+    await expect(page.locator('.chat-header-name')).not.toBeFocused();
+    expect(errors).toEqual([]);
+  });
+}
+
+function macShortcutTests(): void {
+  test.use({ userAgent: MAC_USER_AGENT });
+
+  test('Meta+Shift+I toggles the panel open and closed', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    const panel = page.getByRole('complementary', { name: PANEL_NAME });
+    await page.keyboard.press('Meta+Shift+I');
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Meta+Shift+I');
+    await expect(panel).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
 function placeholderTests(): void {
   test('shows collapsed Routines and Computer sections that expand', async ({ page }) => {
     const errors = collectPageErrors(page);
@@ -141,8 +180,114 @@ function mobileTests(): void {
   });
 }
 
+function mobileEscapeTests(): void {
+  test.use({ viewport: MOBILE_VIEWPORT });
+
+  test('Escape closes the sheet and restores focus to the trigger', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    const trigger = page.locator('.chat-header-name');
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: PANEL_NAME });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+}
+
+function breakpointTests(): void {
+  test('is a complementary side panel at 721px', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.setViewportSize({ width: WIDE_MIN_WIDTH, height: VIEWPORT_HEIGHT });
+    await signIn(page);
+    await page.locator('.chat-header-name').click();
+    await expect(page.getByRole('complementary', { name: PANEL_NAME })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('is a modal dialog at 720px', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.setViewportSize({ width: NARROW_MAX_WIDTH, height: VIEWPORT_HEIGHT });
+    await signIn(page);
+    await page.locator('.chat-header-name').click();
+    const dialog = page.getByRole('dialog', { name: PANEL_NAME });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect(page.getByRole('complementary', { name: PANEL_NAME })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+/** Asserts the panel header shows the agent's logo, handle and role title. */
+async function expectHeader(panel: Locator, handle: string): Promise<void> {
+  const header = panel.locator('header');
+  const logo = header.locator('img.agent-avatar');
+  await expect(logo).toBeVisible();
+  await expect(logo).toHaveAttribute('src', LOGO_SRC);
+  await expect(header.locator('.agent-avatar-initials')).toHaveCount(0);
+  await expect(header.locator('.agent-panel-handle')).toHaveText(`@${handle}`);
+  await expect(header.locator('.agent-panel-title')).toHaveText('Agent');
+}
+
+function headerTests(): void {
+  test('header shows the agent logo, handle and title', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    await openPanel(page);
+    const panel = page.getByRole('complementary', { name: PANEL_NAME });
+    await expectHeader(panel, AGENT_HANDLE);
+    const logo = panel.locator('img.agent-avatar');
+    expect(await logo.evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+/** Resets the stateful mock API before and after each test in the enclosing describe. */
+function resetMockAroundTests(): void {
+  test.beforeEach(async ({ request }) => {
+    await request.post(`${MOCK_URL}/__mock/reset`);
+  });
+  test.afterEach(async ({ request }) => {
+    await request.post(`${MOCK_URL}/__mock/reset`);
+  });
+}
+
+function switchingTests(): void {
+  resetMockAroundTests();
+
+  test('switching agents updates the open panel with no stale content', async ({
+    page,
+    request,
+  }) => {
+    const errors = collectPageErrors(page);
+    const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { agents: 'two' } });
+    expect(seeded.ok()).toBe(true);
+    await signIn(page);
+    await openPanel(page);
+    await page
+      .getByRole('navigation', { name: 'Agents' })
+      .getByRole('button', { name: `@${SECOND_HANDLE}` })
+      .click();
+    const panel = page.getByRole('complementary', { name: `@${SECOND_HANDLE} details` });
+    await expect(panel).toBeVisible();
+    await expect(page.getByRole('complementary', { name: PANEL_NAME })).toHaveCount(0);
+    await expectHeader(panel, SECOND_HANDLE);
+    await expect(panel).not.toContainText(`@${AGENT_HANDLE}`);
+    expect(errors).toEqual([]);
+  });
+}
+
 test.describe('agent panel (desktop close)', desktopCloseTests);
 test.describe('agent panel (desktop open)', desktopOpenTests);
+test.describe('agent panel (badge focus)', badgeFocusTests);
+test.describe('agent panel (macOS shortcut)', macShortcutTests);
+test.describe('agent panel (breakpoint)', breakpointTests);
+test.describe('agent panel (header)', headerTests);
+test.describe('agent panel (agent switching)', switchingTests);
 test.describe('agent panel (placeholder sections)', placeholderTests);
 test.describe('agent panel (mobile placeholders)', mobilePlaceholderTests);
 test.describe('agent panel (mobile sheet)', mobileTests);
+test.describe('agent panel (mobile escape)', mobileEscapeTests);
