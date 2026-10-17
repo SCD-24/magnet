@@ -19,6 +19,7 @@ import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
 import { resetAudit, sendAfterDelay } from './audit.js';
 import { resetOidc } from './oidc.js';
 import { resetPrefs } from './prefs.js';
+import { resetRooms } from './rooms.js';
 import { resetSharedFiles } from './sharedFiles.js';
 import { isSeededAgentMessage, resetThread, setAgentMessages, setThreadSeeded } from './thread.js';
 
@@ -250,7 +251,14 @@ function resetAll(): void {
   outcome = 'ok';
   catalog = 'ok';
   agents = 'one';
-  for (const reset of [resetFaults, resetCreated, resetBootstrap, resetPrefs, resetSharedFiles]) {
+  for (const reset of [
+    resetFaults,
+    resetCreated,
+    resetBootstrap,
+    resetPrefs,
+    resetRooms,
+    resetSharedFiles,
+  ]) {
     reset();
   }
   for (const reset of [resetAudit, resetThread, resetOidc]) reset();

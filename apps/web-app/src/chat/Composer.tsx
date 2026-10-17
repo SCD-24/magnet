@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { autosize } from './autosize';
+import { useMentions, MentionList, hasMention, type MentionControl } from './mentions';
 
 /** Text to place in the composer; a new nonce applies it again. */
 export interface ComposerDraft {
@@ -24,6 +25,13 @@ export interface ComposerProps {
   focusOnMount?: boolean;
   /** Agent handle (e.g. "@dev") shown in the placeholder. */
   handle?: string;
+  /** Handles (without @) that '@' autocompletes; omit for no autocomplete. */
+  mentionHandles?: readonly string[];
+  /** Shown while the draft is not empty and mentions nobody. */
+  noMentionHint?: string;
+  /** Disables the box and Send; `disabledReason` replaces the placeholder. */
+  disabled?: boolean;
+  disabledReason?: string;
 }
 
 function useDraft(
@@ -45,7 +53,13 @@ function useDraft(
   }, [nonce]);
 }
 
-function useSend(value: string, busy: boolean, onSend: (text: string) => void, clear: () => void) {
+function useSend(
+  value: string,
+  busy: boolean,
+  onSend: (text: string) => void,
+  clear: () => void,
+  mentions: MentionControl,
+) {
   const canSend = value.trim().length > 0 && !busy;
   const submit = (): void => {
     if (!canSend) return;
@@ -57,6 +71,7 @@ function useSend(value: string, busy: boolean, onSend: (text: string) => void, c
     submit();
   };
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (mentions.onKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     submit();
@@ -64,9 +79,10 @@ function useSend(value: string, busy: boolean, onSend: (text: string) => void, c
   return { canSend, onSubmit, onKeyDown };
 }
 
-function useComposer({ busy, onSend, draft, focusOnMount }: ComposerProps) {
+function useComposer({ busy, onSend, draft, focusOnMount, mentionHandles }: ComposerProps) {
   const [value, setValue] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
+  const mentions = useMentions(mentionHandles, value, setValue, input);
   useDraft(draft, setValue, input);
   useLayoutEffect(() => {
     if (input.current) autosize(input.current);
@@ -74,35 +90,88 @@ function useComposer({ busy, onSend, draft, focusOnMount }: ComposerProps) {
   useEffect(() => {
     if (focusOnMount) input.current?.focus();
   }, [focusOnMount]);
-  const send = useSend(value, busy, onSend, () => setValue(''));
-  return { value, setValue, input, ...send };
+  const send = useSend(value, busy, onSend, () => setValue(''), mentions);
+  return { value, setValue, input, mentions, ...send };
+}
+
+interface InputProps {
+  composer: ReturnType<typeof useComposer>;
+  placeholder: string;
+  disabled: boolean;
+  describedBy?: string;
+}
+
+function MessageInput({ composer, placeholder, disabled, describedBy }: InputProps) {
+  const { value, setValue, input, mentions, onKeyDown } = composer;
+  return (
+    <textarea
+      ref={input}
+      rows={1}
+      aria-label="Message"
+      placeholder={placeholder}
+      value={value}
+      disabled={disabled}
+      aria-describedby={describedBy}
+      {...mentions.inputProps}
+      onChange={(event) => {
+        setValue(event.target.value);
+        mentions.onCaret(event.target.value, event.target.selectionStart);
+      }}
+      onClick={(event) => mentions.onCaret(value, event.currentTarget.selectionStart)}
+      onKeyDown={onKeyDown}
+    />
+  );
+}
+
+function placeholderFor(handle: string | undefined, reason: string | undefined): string {
+  if (reason) return reason;
+  return handle ? `Message ${handle}…` : 'Message…';
+}
+
+function SendButton({ disabled }: { disabled: boolean }) {
+  return (
+    <button type="submit" className="button button-primary composer-send" disabled={disabled}>
+      Send
+    </button>
+  );
+}
+
+function Hint({ warning }: { warning?: string }) {
+  if (warning === undefined) {
+    return <p className="composer-hint">Enter to send, Shift+Enter for newline</p>;
+  }
+  return (
+    <p id="composer-no-mention" className="composer-hint composer-hint-warn" role="status">
+      {warning}
+    </p>
+  );
 }
 
 /**
- * Docked message form: Enter sends, Shift+Enter inserts a newline.
- * @param props - busy flag, send callback, optional draft, handle and focus-on-mount flag.
+ * Docked message form: Enter sends, Shift+Enter inserts a newline. With mention handles, typing
+ * '@' offers them in a listbox (arrows move, Enter or Tab inserts, Escape closes).
+ * @param props - busy flag, send callback, optional draft, handle, mention and disabled options.
  * @returns the composer form.
  */
 export function Composer(props: ComposerProps) {
-  const { value, setValue, canSend, onSubmit, onKeyDown, input } = useComposer(props);
-  const placeholder = props.handle ? `Message ${props.handle}…` : 'Message…';
+  const composer = useComposer(props);
+  const { disabled = false, noMentionHint, handle, disabledReason } = props;
+  const placeholder = placeholderFor(handle, disabled ? disabledReason : undefined);
+  const text = composer.value.trim();
+  const warn = noMentionHint !== undefined && text !== '' && !hasMention(text);
   return (
-    <form className="composer" onSubmit={onSubmit}>
+    <form className="composer" onSubmit={composer.onSubmit}>
       <div className="composer-box">
-        <textarea
-          ref={input}
-          rows={1}
-          aria-label="Message"
+        <MessageInput
+          composer={composer}
           placeholder={placeholder}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          onKeyDown={onKeyDown}
+          disabled={disabled}
+          describedBy={warn ? 'composer-no-mention' : undefined}
         />
-        <button type="submit" className="button button-primary composer-send" disabled={!canSend}>
-          Send
-        </button>
+        <MentionList control={composer.mentions} />
+        <SendButton disabled={!composer.canSend || disabled} />
       </div>
-      <p className="composer-hint">Enter to send, Shift+Enter for newline</p>
+      <Hint warning={warn ? noMentionHint : undefined} />
     </form>
   );
 }

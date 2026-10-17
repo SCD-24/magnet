@@ -21,6 +21,11 @@ export interface ChatDeps {
   focus?: StepUpState;
   /** An agent message opened from a card: reopens its thread and loads the history. */
   reopen?: ReopenTarget;
+  /**
+   * Room to chat in: its id is the thread id, history is loaded, and messages carry no target
+   * agent (the Platform routes them by mention and lead).
+   */
+  room?: { id: string };
 }
 
 /** Thread to reopen and the message to scroll to in it. */
@@ -188,13 +193,14 @@ interface SendArgs {
 }
 
 function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send'] {
-  const { agent, api, newId, onUnauthorized } = deps;
+  const { agent, api, newId, onUnauthorized, room } = deps;
   return useCallback(
     (text: string) => {
-      dispatch({ type: 'sent', turn: { id: `user-${newId()}`, role: 'user', text } });
+      const quiet = room !== undefined;
+      dispatch({ type: 'sent', turn: { id: `user-${newId()}`, role: 'user', text }, quiet });
       setPosting(true);
       api
-        .postMessage({ threadId, text, targetAgentId: agent.id })
+        .postMessage(quiet ? { threadId, text } : { threadId, text, targetAgentId: agent.id })
         .catch((error: unknown) =>
           isUnauthorized(error)
             ? onUnauthorized()
@@ -202,7 +208,7 @@ function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send
         )
         .finally(() => setPosting(false));
     },
-    [api, agent.id, newId, threadId, onUnauthorized, dispatch, setPosting],
+    [api, agent.id, room, newId, threadId, onUnauthorized, dispatch, setPosting],
   );
 }
 
@@ -214,12 +220,12 @@ function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send
 export function useChat(deps: ChatDeps): Chat {
   const { api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen } = deps;
   const reopened = resume ?? focus ?? reopen;
-  const [threadId] = useState(() => reopened?.threadId ?? newId());
+  const [threadId] = useState(() => deps.room?.id ?? reopened?.threadId ?? newId());
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const [posting, setPosting] = useState(false);
   const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
   const refreshApprovals = approvals.refresh;
-  const resumed = reopened !== undefined;
+  const resumed = reopened !== undefined || deps.room !== undefined;
   const [history, setHistory] = useState<HistoryStatus>(resumed ? 'loading' : 'idle');
   const retryHistory = useStreamEvents({
     stream,

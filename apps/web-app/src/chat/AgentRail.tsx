@@ -10,6 +10,7 @@ import {
   type RailTipHandlers,
   type RailTooltipControl,
 } from './RailTooltip';
+import { RoomRailGroup, type RoomRailGroupProps } from './RoomRailGroup';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 import { RailBrand } from './Wordmark';
 import { WorkingDot, type WorkingStatus } from './WorkingStatus';
@@ -32,6 +33,8 @@ export interface AgentRailProps extends RailMenuHandlers {
   onNewAgent?: () => void;
   /** Shows a 'Shared files' item above the footer. */
   onSharedFiles?: () => void;
+  /** Shows the Rooms group under the agent rows. */
+  rooms?: RoomRailGroupProps;
 }
 
 interface ListProps extends AgentRailProps {
@@ -171,6 +174,13 @@ function hasMenu({ onOpenDetails, onMarkRead, onHide }: RailMenuHandlers): boole
   return Boolean(onOpenDetails ?? onMarkRead ?? onHide);
 }
 
+function useRailMenuState(props: AgentRailProps) {
+  const nav = useRef<HTMLElement>(null);
+  const { target, rowProps, close } = useRowContextMenu();
+  const restoreFocus = useRailFocus(nav);
+  return { nav, target, rowProps, close, restoreFocus, enabled: hasMenu(props) };
+}
+
 /**
  * Agent list: a nav rail on wide screens, an icon rail on tablets and the content of the agent
  * drawer on phones (see ChatView). When row actions are given, each row has a context menu
@@ -179,15 +189,13 @@ function hasMenu({ onOpenDetails, onMarkRead, onHide }: RailMenuHandlers): boole
  * @returns the rail.
  */
 export function AgentRail(props: AgentRailProps) {
-  const nav = useRef<HTMLElement>(null);
-  const { target, rowProps, close } = useRowContextMenu();
-  const restoreFocus = useRailFocus(nav);
+  const { nav, target, rowProps, close, restoreFocus, enabled } = useRailMenuState(props);
   const tooltip = useRailTooltip();
-  const enabled = hasMenu(props);
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
       <RailHeading onNewAgent={props.onNewAgent} />
       <RailList {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
+      {props.rooms && <RoomRailGroup {...props.rooms} />}
       <RailTooltip tip={tooltip.tip} />
       {enabled && target && (
         <RailMenuHost

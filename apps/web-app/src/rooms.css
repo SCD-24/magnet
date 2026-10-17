@@ -1,0 +1,140 @@
+/* Rooms: the rail group, the room header, the mention list and the create dialog. */
+
+.rail-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+/* Own classes (not .rail-list / .rail-item-model) so agent-rail selectors stay unique. */
+.room-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.room-rail-archived {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.room-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: var(--weight-semibold);
+}
+
+.room-item[data-archived] .rail-item-name {
+  color: var(--color-text-2);
+}
+
+.room-header {
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.room-badge {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
+.room-members {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.room-member {
+  display: inline-flex;
+}
+
+.room-lead {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+}
+
+.room-lead-label {
+  color: var(--color-text-2);
+}
+
+.room-empty {
+  margin: auto;
+  padding: var(--space-5);
+  color: var(--color-text-2);
+  text-align: center;
+}
+
+.mention-list {
+  position: absolute;
+  bottom: 100%;
+  left: var(--space-5);
+  z-index: 5;
+  min-width: 200px;
+  max-height: 220px;
+  margin: 0 0 var(--space-1);
+  padding: var(--space-1);
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+}
+
+.mention-option {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.mention-option[aria-selected='true'] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.composer-hint-warn {
+  color: var(--color-warning);
+}
+
+.create-room-members {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.create-room-member {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+.create-room-member-name {
+  color: var(--color-text);
+}
+
+@media (max-width: 719px) {
+  .room-members {
+    margin-left: 0;
+  }
+}

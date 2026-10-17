@@ -9,6 +9,8 @@ const TYPE_TASK_FAILED = 'task.failed';
 const TYPE_TASK_COMPLETED = 'task.completed';
 const TYPE_AGENT_MESSAGE = 'agent_message';
 const TYPE_DROPPED = 'agent.message.dropped';
+const TYPE_ROOM_WAKE_CAPPED = 'room.wake_capped';
+const TYPE_ROOM_MENTION_IGNORED = 'room.mention_ignored';
 const NOTE_PREFIX = 'dropped-note-';
 const NO_REASON = 'no reason was given';
 const SEND_ERROR_PREFIX = 'send-error-';
@@ -55,6 +57,14 @@ export interface Turn {
   at?: string;
   /** Reason of a 'note' turn, as the agent.message.dropped event carries it. */
   reason?: string;
+  /** Room 'note' turns: the event type, which selects the wording. */
+  roomEvent?: typeof TYPE_ROOM_WAKE_CAPPED | typeof TYPE_ROOM_MENTION_IGNORED;
+  /** room.wake_capped notes: members that were addressed but not woken. */
+  droppedAgentIds?: string[];
+  /** room.wake_capped notes: how many members one message may wake. */
+  limit?: number;
+  /** room.mention_ignored notes: the mentioned handle that is not a member. */
+  handle?: string;
 }
 
 /** State of one conversation. */
@@ -76,7 +86,11 @@ export interface ChatState {
 
 /** Actions accepted by chatReducer. */
 export type ChatAction =
-  | { type: 'sent'; turn: Turn }
+  | {
+      type: 'sent';
+      turn: Turn;
+      /** Rooms: no task is certain to start, so do not show 'working'. */ quiet?: boolean;
+    }
   | { type: 'sendFailed'; message: string }
   | { type: 'event'; event: ThreadItem; threadId: string };
 
@@ -157,6 +171,33 @@ function applyDropped(state: ChatState, event: ApiEvent, threadId: string): Chat
   return { ...state, turns: [...state.turns, turn] };
 }
 
+function strings(payload: Record<string, unknown>, key: string): string[] {
+  const value = payload[key];
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+/** A system note in a room: a mention that woke nobody, or members left asleep by the wake cap. */
+function applyRoomNote(state: ChatState, event: ApiEvent, roomId: string): ChatState {
+  const { payload } = event;
+  if (text(payload, 'roomId') !== roomId) return state;
+  const capped = event.type === TYPE_ROOM_WAKE_CAPPED;
+  const turn: Turn = {
+    id: `${NOTE_PREFIX}${event.id}`,
+    role: 'note',
+    text: capped ? 'Some members were not woken' : 'A mention was ignored',
+    roomEvent: capped ? TYPE_ROOM_WAKE_CAPPED : TYPE_ROOM_MENTION_IGNORED,
+  };
+  if (capped) {
+    turn.droppedAgentIds = strings(payload, 'droppedAgentIds');
+    turn.limit = typeof payload.limit === 'number' ? payload.limit : undefined;
+  } else {
+    turn.handle = text(payload, 'handle');
+  }
+  if (event.occurred_at) turn.at = event.occurred_at;
+  return { ...state, turns: [...state.turns, turn] };
+}
+
 function otherThread(event: ApiEvent, threadId: string): boolean {
   const own = text(event.payload, 'threadId');
   return own !== '' && own !== threadId;
@@ -171,6 +212,9 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
       return applyTaskCreated(state, event, threadId);
     case TYPE_DROPPED:
       return applyDropped(state, event, threadId);
+    case TYPE_ROOM_WAKE_CAPPED:
+    case TYPE_ROOM_MENTION_IGNORED:
+      return applyRoomNote(state, event, threadId);
     case TYPE_TASK_FAILED:
       if (otherThread(event, threadId)) return state;
       return closeTask(state, taskId, text(event.payload, 'error') || NO_REASON);
@@ -232,7 +276,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return settle({
         ...state,
         turns: [...state.turns, action.turn],
-        awaiting: state.awaiting + 1,
+        awaiting: action.quiet ? state.awaiting : state.awaiting + 1,
       });
     case 'sendFailed':
       return failSend(state, action.message);

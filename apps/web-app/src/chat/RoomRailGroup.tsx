@@ -1,0 +1,154 @@
+import { useRef, type RefObject } from 'react';
+import type { Room } from '@magnet/api-contract';
+import { MenuItem, MenuShell, type MenuCloseReason } from './AgentContextMenu';
+import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
+
+/** Section label above the room rows. */
+export const ROOMS_LABEL = 'ROOMS';
+
+/** Props of RoomRailGroup. */
+export interface RoomRailGroupProps {
+  rooms: Room[];
+  /** Id of the open room; its row is marked current. */
+  selectedRoomId?: string;
+  onSelect: (id: string) => void;
+  /** Shows the '+ New room' button. */
+  onNewRoom?: () => void;
+  /** Archives or unarchives a room; adds a context menu to the rows. */
+  onToggleArchive?: (room: Room) => void;
+}
+
+/** Closes the menu; after Escape the row it came from gets focus back. */
+function closeMenu(close: () => void, group: RefObject<HTMLDivElement>, roomId: string) {
+  return (reason: MenuCloseReason): void => {
+    close();
+    if (reason !== 'escape') return;
+    const row = group.current?.querySelector<HTMLElement>(`[data-room-id="${CSS.escape(roomId)}"]`);
+    window.setTimeout(() => row?.focus(), 0);
+  };
+}
+
+function RoomGlyph() {
+  return (
+    <span className="room-glyph" aria-hidden="true">
+      #
+    </span>
+  );
+}
+
+interface MenuProps {
+  room: Room;
+  x: number;
+  y: number;
+  onToggleArchive: (room: Room) => void;
+  onClose: (reason: MenuCloseReason) => void;
+}
+
+/**
+ * Context menu of a room row: archive or unarchive.
+ * @param props - the room, position and callbacks.
+ * @returns the menu popover.
+ */
+export function RoomContextMenu({ room, x, y, onToggleArchive, onClose }: MenuProps) {
+  const archived = room.archived_at !== null;
+  return (
+    <MenuShell x={x} y={y} label="Room actions" onClose={onClose}>
+      <MenuItem
+        label={archived ? 'Unarchive room' : 'Archive room'}
+        onChoose={() => {
+          onToggleArchive(room);
+          onClose('action');
+        }}
+      />
+    </MenuShell>
+  );
+}
+
+function NewRoomButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="rail-new-agent rail-new-room" onClick={onClick}>
+      <span className="rail-new-agent-plus" aria-hidden="true">
+        +
+      </span>
+      <span className="rail-new-agent-text">New room</span>
+    </button>
+  );
+}
+
+interface RowProps {
+  room: Room;
+  selected: boolean;
+  onSelect: (id: string) => void;
+  /** Context-menu handlers; absent without an archive action. */
+  menuProps?: RowMenuProps;
+}
+
+function RoomRow({ room, selected, onSelect, menuProps }: RowProps) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="rail-item room-item"
+        data-room-id={room.id}
+        data-archived={room.archived_at ? '' : undefined}
+        aria-current={selected ? 'true' : undefined}
+        aria-haspopup={menuProps ? 'menu' : undefined}
+        onClick={() => onSelect(room.id)}
+        {...menuProps}
+      >
+        <RoomGlyph />
+        <span className="rail-item-text">
+          <span className="rail-item-name">{room.title}</span>
+          {room.archived_at && <span className="room-rail-archived">Archived</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function RoomList(props: RoomRailGroupProps & { rowProps?: (id: string) => RowMenuProps }) {
+  const { rooms, selectedRoomId, onSelect, rowProps } = props;
+  return (
+    <ul className="room-list" aria-label="Rooms">
+      {rooms.map((room) => (
+        <RoomRow
+          key={room.id}
+          room={room}
+          selected={room.id === selectedRoomId}
+          onSelect={onSelect}
+          menuProps={rowProps?.(room.id)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The Rooms group of the rail: a label, the New room button and one row per room. Rows open the
+ * room; archived rooms say so. With `onToggleArchive`, rows have a context menu (right-click,
+ * Shift+F10, ContextMenu key, long-press).
+ * @param props - rooms, selection and callbacks.
+ * @returns the group.
+ */
+export function RoomRailGroup(props: RoomRailGroupProps) {
+  const { rooms, onNewRoom, onToggleArchive } = props;
+  const group = useRef<HTMLDivElement>(null);
+  const { target, rowProps, close } = useRowContextMenu();
+  const menuRoom = target && rooms.find((room) => room.id === target.agentId);
+  return (
+    <div ref={group} className="rail-rooms">
+      <p className="rail-label">{ROOMS_LABEL}</p>
+      {onNewRoom && <NewRoomButton onClick={onNewRoom} />}
+      <RoomList {...props} rowProps={onToggleArchive ? rowProps : undefined} />
+      {onToggleArchive && target && menuRoom && (
+        <RoomContextMenu
+          room={menuRoom}
+          x={target.x}
+          y={target.y}
+          onToggleArchive={onToggleArchive}
+          onClose={closeMenu(close, group, menuRoom.id)}
+        />
+      )}
+    </div>
+  );
+}

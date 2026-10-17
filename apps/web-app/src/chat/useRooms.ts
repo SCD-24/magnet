@@ -1,0 +1,118 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Room } from '@magnet/api-contract';
+import { ApiError, type Api } from '../api';
+import type { RoomDetail } from '../roomsApi';
+
+/** The signed-in user's rooms, archived ones included, and the ways to change the list. */
+export interface RoomList {
+  rooms: Room[];
+  /** Adds a freshly created room to the front of the list. */
+  add: (room: Room) => void;
+  /** Replaces a room (after an archive or lead change). */
+  replace: (room: Room) => void;
+}
+
+function isUnauthorized(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'unauthorized';
+}
+
+async function loadAll(api: Api): Promise<Room[]> {
+  const rooms: Room[] = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await api.listRooms({ includeArchived: true, pageToken });
+    rooms.push(...page.rooms);
+    pageToken = page.nextPageToken || undefined;
+  } while (pageToken);
+  return rooms;
+}
+
+/**
+ * Loads the user's rooms once. A failed load leaves the list empty: the rest of the chat works
+ * without rooms, and a new room can still be created.
+ * @param api - backend client.
+ * @param onUnauthorized - called when the session is no longer valid.
+ * @returns the rooms and list updaters.
+ */
+export function useRooms(api: Api, onUnauthorized: () => void): RoomList {
+  const [rooms, setRooms] = useState<Room[]>([]);
+  useEffect(() => {
+    let active = true;
+    // Promise.resolve().then also turns a missing method (a partial client) into a rejection.
+    Promise.resolve()
+      .then(() => loadAll(api))
+      .then((loaded) => {
+        if (active) setRooms((current) => merge(loaded, current));
+      })
+      .catch((error: unknown) => {
+        if (active && isUnauthorized(error)) onUnauthorized();
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, onUnauthorized]);
+  const add = useCallback((room: Room) => setRooms((current) => merge(current, [room])), []);
+  const replace = useCallback(
+    (room: Room) => setRooms((current) => current.map((r) => (r.id === room.id ? room : r))),
+    [],
+  );
+  return { rooms, add, replace };
+}
+
+/** Rooms in `extra` that are not in `base` first, then `base`. */
+function merge(base: Room[], extra: Room[]): Room[] {
+  const ids = new Set(base.map((room) => room.id));
+  return [...extra.filter((room) => !ids.has(room.id)), ...base];
+}
+
+/** Load state of one room's members. */
+export interface RoomMembers {
+  status: 'loading' | 'ready' | 'error';
+  detail: RoomDetail | null;
+  retry: () => void;
+}
+
+type MembersState = Pick<RoomMembers, 'status' | 'detail'>;
+
+function useLoadRoom(
+  api: Api,
+  roomId: string,
+  onUnauthorized: () => void,
+  attempt: number,
+  setState: (state: MembersState) => void,
+): void {
+  useEffect(() => {
+    let active = true;
+    Promise.resolve()
+      .then(() => api.getRoom(roomId))
+      .then((detail) => {
+        if (active) setState({ status: 'ready', detail });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (isUnauthorized(error)) onUnauthorized();
+        else setState({ status: 'error', detail: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, roomId, onUnauthorized, attempt, setState]);
+}
+
+/**
+ * Loads one room with its members.
+ * @param api - backend client.
+ * @param roomId - room to load.
+ * @param onUnauthorized - called when the session is no longer valid.
+ * @returns status, the room detail and a retry.
+ */
+export function useRoomMembers(api: Api, roomId: string, onUnauthorized: () => void): RoomMembers {
+  const [state, setState] = useState<MembersState>({ status: 'loading', detail: null });
+  const [attempt, setAttempt] = useState(0);
+  useLoadRoom(api, roomId, onUnauthorized, attempt, setState);
+  const retry = useCallback(() => {
+    setState({ status: 'loading', detail: null });
+    setAttempt((n) => n + 1);
+  }, []);
+  return { ...state, retry };
+}

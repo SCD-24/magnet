@@ -10,6 +10,7 @@ import type {
 import { modelProvidersApi } from './modelProvidersApi';
 import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
+import { roomsApi, type RoomsApi } from './roomsApi';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -191,7 +192,7 @@ export type {
 export type { ModelProvider, ModelProviderStatus, ModelProvidersApi } from './modelProviderTypes';
 
 /** Backend access used by the UI. */
-export interface Api extends AgentsApi, ChannelsApi, ModelsApi, ModelProvidersApi {
+export interface Api extends AgentsApi, ChannelsApi, ModelsApi, ModelProvidersApi, RoomsApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -237,7 +238,7 @@ export async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, codeFor(res.status, body?.code), reason, body);
 }
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
  * Sends an authenticated JSON request and returns the parsed response.
@@ -310,9 +311,9 @@ function channelsApi(config: ApiConfig): ChannelsApi {
   };
 }
 
-function coreApi(
-  config: ApiConfig,
-): Omit<Api, keyof AgentsApi | keyof ChannelsApi | keyof ModelsApi | keyof ModelProvidersApi> {
+type Split = AgentsApi & ChannelsApi & ModelsApi & ModelProvidersApi & RoomsApi;
+
+function coreApi(config: ApiConfig): Omit<Api, keyof Split> {
   const { apiUrl, ingestionUrl } = config;
   return {
     getMe: () => send<Me>(config, `${apiUrl}/v1/me`),
@@ -348,6 +349,7 @@ export function createApi(config: ApiConfig): Api {
     ...channelsApi(config),
     ...modelsApi(config),
     ...modelProvidersApi(config),
+    ...roomsApi(config),
   };
 }
 

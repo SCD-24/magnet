@@ -1,0 +1,85 @@
+import {
+  Room,
+  RoomMember,
+  type CreateRoom,
+  type RoomWake,
+  type UpdateRoom,
+} from '@magnet/api-contract';
+import { z } from 'zod';
+import { send, type ApiConfig } from './api';
+
+/** A room with its agent members, as GET /v1/rooms/:id and POST /v1/rooms return it. */
+export const RoomDetail = Room.extend({ members: z.array(RoomMember) });
+/** Inferred type of {@link RoomDetail}. */
+export type RoomDetail = z.infer<typeof RoomDetail>;
+
+const RoomsPage = z.object({ rooms: z.array(Room), nextPageToken: z.string() });
+
+/** Page of rooms; `nextPageToken` is empty on the last page. */
+export interface RoomsPageResult {
+  rooms: Room[];
+  nextPageToken: string;
+}
+
+/** Options of GET /v1/rooms. */
+export interface ListRoomsQuery {
+  includeArchived?: boolean;
+  pageToken?: string;
+  limit?: number;
+}
+
+/** Room calls. Failures reject with an ApiError (409 `version_conflict` carries the fresh room). */
+export interface RoomsApi {
+  listRooms(query?: ListRoomsQuery): Promise<RoomsPageResult>;
+  getRoom(roomId: string): Promise<RoomDetail>;
+  createRoom(input: z.input<typeof CreateRoom>): Promise<RoomDetail>;
+  updateRoom(roomId: string, expectedVersion: number, patch: UpdateRoom): Promise<Room>;
+  putRoomMember(roomId: string, agentId: string, wake: RoomWake): Promise<RoomMember>;
+  removeRoomMember(roomId: string, agentId: string): Promise<void>;
+}
+
+function roomUrl(config: ApiConfig, roomId: string): string {
+  return `${config.apiUrl}/v1/rooms/${encodeURIComponent(roomId)}`;
+}
+
+function memberUrl(config: ApiConfig, roomId: string, agentId: string): string {
+  return `${roomUrl(config, roomId)}/members/${encodeURIComponent(agentId)}`;
+}
+
+function listUrl(config: ApiConfig, query: ListRoomsQuery): string {
+  const params = new URLSearchParams();
+  if (query.includeArchived === true) params.set('include_archived', 'true');
+  if (query.pageToken) params.set('pageToken', query.pageToken);
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const text = params.toString();
+  return `${config.apiUrl}/v1/rooms${text ? `?${text}` : ''}`;
+}
+
+/**
+ * Creates the room calls.
+ * @param config - base URLs and token getter.
+ * @returns the rooms API.
+ */
+export function roomsApi(config: ApiConfig): RoomsApi {
+  return {
+    listRooms: async (query = {}) => {
+      return RoomsPage.parse(await send<unknown>(config, listUrl(config, query)));
+    },
+    getRoom: async (roomId) =>
+      RoomDetail.parse(await send<unknown>(config, roomUrl(config, roomId))),
+    createRoom: async (input) => {
+      return RoomDetail.parse(await send<unknown>(config, `${config.apiUrl}/v1/rooms`, input));
+    },
+    updateRoom: async (roomId, expectedVersion, patch) => {
+      const body = { ...patch, expected_version: expectedVersion };
+      return Room.parse(await send<unknown>(config, roomUrl(config, roomId), body, 'PATCH'));
+    },
+    putRoomMember: async (roomId, agentId, wake) => {
+      const url = memberUrl(config, roomId, agentId);
+      return RoomMember.parse(await send<unknown>(config, url, { wake }, 'PUT'));
+    },
+    removeRoomMember: async (roomId, agentId) => {
+      await send<unknown>(config, memberUrl(config, roomId, agentId), undefined, 'DELETE');
+    },
+  };
+}

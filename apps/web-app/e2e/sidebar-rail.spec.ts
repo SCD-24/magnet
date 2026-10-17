@@ -45,7 +45,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the section label reads TEAMMATES', async ({ page }) => {
-  await expect(rail(page).locator('.rail-label')).toHaveText(LABEL_TEXT);
+  await expect(rail(page).locator('.rail-label').first()).toHaveText(LABEL_TEXT);
 });
 
 test('rows are 52px with 8/12 padding, 12px gap, 8px radius and no left border', async ({

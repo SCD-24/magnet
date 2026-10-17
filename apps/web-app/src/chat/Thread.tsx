@@ -102,10 +102,23 @@ function UserTurn({ turn }: { turn: Turn }) {
   );
 }
 
-function NoteTurn({ turn }: { turn: Turn }) {
+function roomNoteText(turn: Turn, agents: Agent[]): string {
+  if (turn.roomEvent === 'room.mention_ignored') {
+    return `${formatHandle(turn.handle ?? 'agent')} is not in this room, so it was not woken.`;
+  }
+  const names = (turn.droppedAgentIds ?? []).map((id) => {
+    const agent = agents.find((candidate) => candidate.id === id);
+    return agent ? formatHandle(agent.handle) : 'another agent';
+  });
+  const limit = turn.limit === undefined ? 'a few' : String(turn.limit);
+  return `Only ${limit} agents are woken per message. Not woken: ${names.join(', ')}.`;
+}
+
+function NoteTurn({ turn, agents }: { turn: Turn; agents: Agent[] }) {
+  const body = turn.roomEvent ? roomNoteText(turn, agents) : turn.text;
   return (
-    <li className="turn-note" data-reason={turn.reason || undefined}>
-      {turn.text}
+    <li className="turn-note" data-reason={turn.reason || turn.roomEvent || undefined}>
+      {body}
     </li>
   );
 }
@@ -187,7 +200,7 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
   if (turn.role === 'agent') return <AgentTurn turn={turn} agents={agents} />;
-  if (turn.role === 'note') return <NoteTurn turn={turn} />;
+  if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} />;
   const previous = previousUserText(turns, index);
   const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;

@@ -1,0 +1,130 @@
+import { useMemo } from 'react';
+import type { Room } from '@magnet/api-contract';
+import type { Agent, Api } from '../api';
+import type { StepUpState } from '../auth';
+import type { StreamFactory } from '../stream';
+import { InlineError } from '../states/InlineError';
+import { Composer } from './Composer';
+import { RoomHeader } from './RoomHeader';
+import { Thread } from './Thread';
+import { ThreadSkeleton } from './ThreadSkeleton';
+import { useChat } from './useChat';
+import type { RailDrawer } from './useRailDrawer';
+import { useRoomMembers } from './useRooms';
+
+/** Hint shown while a draft would wake nobody. */
+export const NO_WAKE_HINT = 'No one will be woken. @mention an agent or set a lead';
+const ARCHIVED_REASON = 'This room is archived and read-only';
+
+/** Props of RoomPane. */
+export interface RoomPaneProps {
+  room: Room;
+  agents: Agent[];
+  /** Any known agent; required by useChat but unused for rooms. */
+  agent: Agent;
+  api: Api;
+  stream: StreamFactory;
+  newId: () => string;
+  stepUp: (state: StepUpState) => Promise<void>;
+  onUnauthorized: () => void;
+  mobile: boolean;
+  drawer: RailDrawer;
+  focusComposer?: boolean;
+}
+
+type Chat = ReturnType<typeof useChat>;
+
+interface ConversationProps extends RoomPaneProps {
+  members: Agent[];
+  wakesAll: boolean;
+}
+
+function RoomThread({
+  room,
+  agents,
+  chat,
+}: Pick<ConversationProps, 'room' | 'agents'> & { chat: Chat }) {
+  return (
+    <Thread
+      turns={chat.state.turns}
+      agents={agents}
+      approvals={chat.approvals}
+      status={chat.history === 'idle' ? 'ready' : chat.history}
+      onRetry={chat.retryHistory}
+      errorMessage="Could not load this room."
+      onResend={room.archived_at === null ? chat.send : undefined}
+      resendDisabled={chat.posting}
+      empty={<p className="room-empty">No messages yet. @mention a member to start.</p>}
+    />
+  );
+}
+
+function RoomConversation(props: ConversationProps) {
+  const { room, agents, members, wakesAll, focusComposer } = props;
+  const { agent, api, stream, newId, stepUp, onUnauthorized } = props;
+  const target = useMemo(() => ({ id: room.id }), [room.id]);
+  const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, room: target });
+  const noWake = room.lead_agent_id === null && !wakesAll;
+  return (
+    <section className="conversation" aria-label={`Room ${room.title}`}>
+      <RoomThread room={room} agents={agents} chat={chat} />
+      <div className="status" aria-live="polite">
+        {chat.state.working && <p>Members are working…</p>}
+      </div>
+      <Composer
+        busy={chat.posting}
+        onSend={chat.send}
+        handle={room.title}
+        mentionHandles={members.map((member) => member.handle.replace(/^@/, ''))}
+        noMentionHint={noWake ? NO_WAKE_HINT : undefined}
+        disabled={room.archived_at !== null}
+        disabledReason={ARCHIVED_REASON}
+        focusOnMount={focusComposer}
+      />
+    </section>
+  );
+}
+
+/** The agents of a room's members and whether any member wakes on every message. */
+function useMembers(props: RoomPaneProps) {
+  const { room, agents, api, onUnauthorized } = props;
+  const loaded = useRoomMembers(api, room.id, onUnauthorized);
+  const details = loaded.detail?.members ?? [];
+  const members = details
+    .map((member) => agents.find((agent) => agent.id === member.agent_id))
+    .filter((agent): agent is Agent => agent !== undefined);
+  return { loaded, members, wakesAll: details.some((member) => member.wake === 'all') };
+}
+
+/**
+ * A room: its header (title, member avatars, lead) above a conversation that reuses the thread
+ * and composer, with the room id as the thread id. The composer autocompletes only members and
+ * is disabled when the room is archived.
+ * @param props - the room, the agents, backend, stream and layout controls.
+ * @returns the room pane.
+ */
+export function RoomPane(props: RoomPaneProps) {
+  const { room, mobile, drawer } = props;
+  const { loaded, members, wakesAll } = useMembers(props);
+  return (
+    <div className="chat-main">
+      <RoomHeader
+        room={room}
+        members={members}
+        onMenu={mobile ? drawer.show : undefined}
+        menuOpen={drawer.open}
+      />
+      {loaded.status === 'loading' && (
+        <div className="conversation">
+          <ThreadSkeleton />
+        </div>
+      )}
+      {loaded.status === 'error' && (
+        <InlineError message="Could not load this room." onRetry={loaded.retry} />
+      )}
+      {loaded.status === 'ready' && (
+        <RoomConversation {...props} members={members} wakesAll={wakesAll} />
+      )}
+    </div>
+  );
+}

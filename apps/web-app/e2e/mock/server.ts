@@ -39,7 +39,7 @@ function cors(req: IncomingMessage, res: ServerResponse): void {
     'Access-Control-Allow-Headers',
     'Authorization, Content-Type, If-Match, If-None-Match',
   );
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
 }
 
 function dispatch(req: IncomingMessage, res: ServerResponse): void {

@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import type { Agent, Api } from '../api';
+import type { StepUpState } from '../auth';
+import type { StreamFactory } from '../stream';
+import type { AgentChatLink } from './AgentMessageCard';
+import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
+import { EmptyChat } from './EmptyChat';
+import { formatHandle } from './handle';
+import { Thread } from './Thread';
+import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
+
+/** The ChatViewProps a conversation uses. */
+export interface ConversationBaseProps {
+  agents: Agent[];
+  api: Api;
+  stream: StreamFactory;
+  newId: () => string;
+  stepUp: (state: StepUpState) => Promise<void>;
+  onUnauthorized: () => void;
+  resume?: StepUpState;
+  focus?: StepUpState;
+  focusComposer?: boolean;
+}
+
+export interface ConversationProps extends ConversationBaseProps {
+  agent: Agent;
+  /** Thread and message opened from a card's 'View @recipient's chat'. */
+  reopen?: ReopenTarget;
+  onOpenAgentChat: (link: AgentChatLink) => void;
+  /** When set, this agent shows the first-agent greeting empty state. */
+  greetAgentId?: string;
+}
+
+function useDraft() {
+  const [draft, setDraft] = useState<ComposerDraft | undefined>();
+  const pick = (text: string): void =>
+    setDraft((current) => ({ text, nonce: (current?.nonce ?? 0) + 1 }));
+  return { draft, pick };
+}
+
+interface ConversationThreadProps {
+  agent: Agent;
+  agents: Agent[];
+  chat: Chat;
+  focusId?: string;
+  focusMessageId?: string;
+  onOpenAgentChat: (link: AgentChatLink) => void;
+  onPick: (text: string) => void;
+  greeting?: boolean;
+}
+
+function ConversationThread(props: ConversationThreadProps) {
+  const { agent, agents, chat, focusId, onPick } = props;
+  const { state, posting, send, approvals } = chat;
+  return (
+    <Thread
+      turns={state.turns}
+      agents={agents}
+      approvals={approvals}
+      focusId={focusId}
+      focusMessageId={props.focusMessageId}
+      onOpenAgentChat={props.onOpenAgentChat}
+      status={chat.history === 'idle' ? 'ready' : chat.history}
+      onRetry={chat.retryHistory}
+      errorMessage="Could not load this conversation."
+      streaming={state.working ? agent : undefined}
+      onResend={send}
+      resendDisabled={posting}
+      empty={<EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />}
+    />
+  );
+}
+
+interface FooterProps {
+  working: boolean;
+  composer: ComposerProps;
+}
+
+function ConversationFooter({ working, composer }: FooterProps) {
+  return (
+    <>
+      <div className="status" aria-live="polite">
+        {working && <p>{composer.handle} is working…</p>}
+      </div>
+      <Composer {...composer} />
+    </>
+  );
+}
+
+function chatDeps(props: ConversationProps): ChatDeps {
+  const { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen } = props;
+  return { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen };
+}
+
+/**
+ * One agent's thread and composer.
+ * @param props - agent, backend, stream and focus targets.
+ * @returns the conversation.
+ */
+export function Conversation(props: ConversationProps) {
+  const { agent, agents, focus, reopen } = props;
+  const chat = useChat(chatDeps(props));
+  const { state, posting, send } = chat;
+  const { draft, pick } = useDraft();
+  const handle = formatHandle(agent.handle);
+  return (
+    <section className="conversation" aria-label={`Conversation with ${handle}`}>
+      <ConversationThread
+        agent={agent}
+        agents={agents}
+        chat={chat}
+        focusId={focus?.approvalId}
+        focusMessageId={reopen?.messageId}
+        onOpenAgentChat={props.onOpenAgentChat}
+        onPick={pick}
+        greeting={agent.id === props.greetAgentId}
+      />
+      <ConversationFooter
+        working={state.working}
+        composer={{ busy: posting, onSend: send, draft, handle, focusOnMount: props.focusComposer }}
+      />
+    </section>
+  );
+}

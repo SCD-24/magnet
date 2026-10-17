@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 /** Why the menu asks to close: Escape/Tab, a press outside, or a chosen action. */
 export type MenuCloseReason = 'escape' | 'outside' | 'action';
@@ -77,7 +77,12 @@ interface ItemProps {
   onChoose: () => void;
 }
 
-function Item({ label, disabled = false, onChoose }: ItemProps) {
+/**
+ * One menu entry; aria-disabled items stay focusable but do nothing.
+ * @param props - label, disabled flag and the chosen callback.
+ * @returns the menu item.
+ */
+export function MenuItem({ label, disabled = false, onChoose }: ItemProps) {
   return (
     <button
       type="button"
@@ -93,6 +98,40 @@ function Item({ label, disabled = false, onChoose }: ItemProps) {
   );
 }
 
+interface MenuShellProps {
+  x: number;
+  y: number;
+  label: string;
+  unread?: boolean;
+  onClose: CloseMenu;
+  children: ReactNode;
+}
+
+/**
+ * The popover frame shared by the rail context menus: positioning, initial focus, arrow-key
+ * navigation, Escape/Tab and outside-press dismissal.
+ * @param props - position, accessible name, close callback and the menu items.
+ * @returns the menu popover.
+ */
+export function MenuShell({ x, y, label, unread, onClose, children }: MenuShellProps) {
+  const root = useRef<HTMLDivElement>(null);
+  useMenuLifecycle(root, onClose);
+  return (
+    <div
+      ref={root}
+      role="menu"
+      aria-label={label}
+      tabIndex={-1}
+      className="rail-menu"
+      data-unread={unread ? '' : undefined}
+      style={{ position: 'fixed', left: x, top: y }}
+      onKeyDown={menuKeyHandler(root, onClose)}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * Context menu of a rail row with Open details, Mark read and Hide from sidebar.
  * @param props - position, row state and the action callbacks.
@@ -100,26 +139,15 @@ function Item({ label, disabled = false, onChoose }: ItemProps) {
  */
 export function AgentContextMenu(props: AgentContextMenuProps) {
   const { x, y, unread, canHide, onOpenDetails, onMarkRead, onHide, onClose } = props;
-  const root = useRef<HTMLDivElement>(null);
-  useMenuLifecycle(root, onClose);
   const choose = (action: () => void) => (): void => {
     action();
     onClose('action');
   };
   return (
-    <div
-      ref={root}
-      role="menu"
-      aria-label="Agent actions"
-      tabIndex={-1}
-      className="rail-menu"
-      data-unread={unread ? '' : undefined}
-      style={{ position: 'fixed', left: x, top: y }}
-      onKeyDown={menuKeyHandler(root, onClose)}
-    >
-      <Item label="Open details" onChoose={choose(onOpenDetails)} />
-      <Item label="Mark read" onChoose={choose(onMarkRead)} />
-      <Item label="Hide from sidebar" disabled={!canHide} onChoose={choose(onHide)} />
-    </div>
+    <MenuShell x={x} y={y} label="Agent actions" unread={unread} onClose={onClose}>
+      <MenuItem label="Open details" onChoose={choose(onOpenDetails)} />
+      <MenuItem label="Mark read" onChoose={choose(onMarkRead)} />
+      <MenuItem label="Hide from sidebar" disabled={!canHide} onChoose={choose(onHide)} />
+    </MenuShell>
   );
 }

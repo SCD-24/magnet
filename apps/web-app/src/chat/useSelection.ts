@@ -1,0 +1,62 @@
+import { useState } from 'react';
+import type { Agent } from '../api';
+import type { StepUpState } from '../auth';
+import type { AgentChatLink } from './AgentMessageCard';
+import type { ReopenTarget } from './useChat';
+
+/** The slice of ChatViewProps that decides the initial and requested selection. */
+export interface SelectionProps {
+  agents: Agent[];
+  resume?: StepUpState;
+  focus?: StepUpState;
+  focusComposer?: boolean;
+  openAgent?: { id: string; nonce: number };
+}
+
+function initialAgentId({ agents, resume, focus }: SelectionProps): string {
+  const target = resume ?? focus;
+  const resumed = agents.find((candidate) => candidate.id === target?.agentId);
+  return (resumed ?? agents[0]).id;
+}
+
+interface Selection {
+  agentId: string;
+  roomId?: string;
+  target: Pick<SelectionProps, 'resume' | 'focus' | 'focusComposer'>;
+  reopen?: ReopenTarget & { nonce: number };
+}
+
+function selectionOf(agentId: string, focusComposer: boolean): Selection {
+  return { agentId, target: { focusComposer } };
+}
+
+function initialSelection(props: SelectionProps): Selection {
+  const { resume, focus, focusComposer } = props;
+  return { agentId: initialAgentId(props), target: { resume, focus, focusComposer } };
+}
+
+/** Selected agent or room, with the reopen target of a card link. */
+export function useSelection(props: SelectionProps) {
+  const [sel, setSel] = useState<Selection>(() => initialSelection(props));
+  const [openedNonce, setOpenedNonce] = useState(props.openAgent?.nonce);
+  const request = props.openAgent;
+  // Adjusting state during render avoids a frame showing the previous agent.
+  if (request && request.nonce !== openedNonce && props.agents.some((a) => a.id === request.id)) {
+    setOpenedNonce(request.nonce);
+    setSel(selectionOf(request.id, true));
+  }
+  const select = (id: string, link?: ReopenTarget): void =>
+    setSel((cur) => ({
+      ...selectionOf(id, false),
+      reopen: link && { ...link, nonce: (cur.reopen?.nonce ?? 0) + 1 },
+    }));
+  const agent = props.agents.find((candidate) => candidate.id === sel.agentId) ?? props.agents[0];
+  return {
+    select,
+    openAgentChat: (link: AgentChatLink): void => select(link.agentId, link),
+    agent,
+    roomId: sel.roomId,
+    selectRoom: (roomId: string | undefined): void => setSel((cur) => ({ ...cur, roomId })),
+    selected: { agent, ...sel.target, reopen: sel.reopen },
+  };
+}

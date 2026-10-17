@@ -40,6 +40,12 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     }),
     putNotificationPrefs: jest.fn(),
     createAgent: jest.fn(),
+    listRooms: jest.fn().mockResolvedValue({ rooms: [], nextPageToken: '' }),
+    getRoom: jest.fn(),
+    createRoom: jest.fn(),
+    updateRoom: jest.fn(),
+    putRoomMember: jest.fn(),
+    removeRoomMember: jest.fn(),
     bootstrapAgent: jest.fn(),
   };
 }
