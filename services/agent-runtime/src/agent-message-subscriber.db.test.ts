@@ -1,4 +1,5 @@
 import { withUserContext } from '@magnet/db';
+import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import pg from 'pg';
@@ -280,6 +281,117 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
         expect(JSON.stringify(dropped)).not.toContain(SECRET);
       } finally {
         await resetCursor(hopCursor);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  // One agent.message row and event of a conversation, written as runtime_service.
+  const seedChainMessage = (chain: string): Promise<{ messageId: string; eventId: string }> => {
+    const ids = { messageId: ulid(), eventId: ulid() };
+    return withUserContext(runtime, userId, async (c) => {
+      await c.query(
+        `INSERT INTO runtime.agent_message
+           (id, user_id, sender_agent_id, recipient_agent_id, thread_id, correlation_id,
+            idempotency_key, hop, sender_task_id, text, event_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $10)`,
+        [
+          ...[ids.messageId, userId, senderId, recipientId, ulid(), chain],
+          ...[`k-${ids.messageId}`, ulid(), SECRET, ids.eventId],
+        ],
+      );
+      const payload = JSON.stringify({
+        userId,
+        senderAgentId: senderId,
+        recipientAgentId: recipientId,
+        threadId: ulid(),
+        correlationId: chain,
+        idempotencyKey: `k-${ids.messageId}`,
+        hop: 1,
+        senderTaskId: ulid(),
+        priority: 'normal',
+        messageId: ids.messageId,
+      });
+      await c.query(
+        `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, NULL, NULL, 'agent.message', $2, now(), $3, $4, 'untrusted')`,
+        [ids.eventId, payload, userId, `agent:${senderId}`],
+      );
+      return ids;
+    });
+  };
+
+  const chainTaskCount = (chain: string): Promise<number> =>
+    withUserContext(runtime, userId, async (c) => {
+      const r = await c.query('SELECT 1 FROM runtime.task WHERE correlation_id = $1', [chain]);
+      return r.rowCount ?? 0;
+    });
+
+  const wakeDropsOf = (chain: string): Promise<number> =>
+    withUserContext(runtime, userId, async (c) => {
+      const r = await c.query(
+        `SELECT 1 FROM event_log.event
+          WHERE type = 'agent.message.dropped' AND user_id = $1
+            AND payload->>'correlationId' = $2 AND payload->>'reason' = 'wake_limit'`,
+        [userId, chain],
+      );
+      return r.rowCount ?? 0;
+    });
+
+  it(
+    'caps wakes per conversation under parallel drains; user-originated tasks are not capped',
+    async () => {
+      const { maxWakesPerCorrelation: cap } = DEFAULT_AGENT_MESSAGE_LIMITS;
+      const extra = 2;
+      const chain = ulid();
+      for (let i = 0; i < cap + extra; i += 1) await seedChainMessage(chain);
+
+      const cursors = Array.from({ length: 4 }, (_, i) => `test-wake-${String(i)}-${suffix}`);
+      const start = vi.fn(() => Promise.resolve({}));
+      const common = {
+        pool: runtime,
+        listenClientFactory: () => Promise.reject(new Error('unused')),
+        agents: {
+          getAgent: vi.fn((r: { agentId: string }) => Promise.resolve({ id: r.agentId })),
+          resolveHandle: vi.fn().mockResolvedValue({ id: recipientId }),
+          getDefaultAgent: vi.fn().mockResolvedValue({ id: recipientId }),
+        },
+        temporal: { workflow: { start } },
+        logger: createLogger('test', 'silent'),
+      };
+      const subs = cursors.map((cursorName) =>
+        createAgentMessageSubscriber({ ...common, cursorName }),
+      );
+      try {
+        await Promise.all(subs.map((s) => s.drain()));
+        expect(await chainTaskCount(chain)).toBe(cap);
+        expect(await wakeDropsOf(chain)).toBe(extra);
+
+        // Redelivery on every cursor, again in parallel, changes nothing.
+        await Promise.all(cursors.map((name) => resetCursor(name)));
+        await Promise.all(subs.map((s) => s.drain()));
+        expect(await chainTaskCount(chain)).toBe(cap);
+        expect(await wakeDropsOf(chain)).toBe(extra);
+
+        // A user-originated task has no correlation id, so the capped chain does not affect it.
+        const userEvent = ulid();
+        await withUserContext(admin, userId, async (c) => {
+          const payload = JSON.stringify({ threadId: ulid(), text: 'hello', mentions: [] });
+          await c.query(
+            `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+             VALUES ($1, NULL, NULL, 'message.received', $2, now(), $3, 'web-app', 'user')`,
+            [userEvent, payload, userId],
+          );
+        });
+        const userCursorName = `test-wake-user-${suffix}`;
+        cursors.push(userCursorName);
+        await createSubscriber({ ...common, cursorName: userCursorName }).drain();
+        const userTasks = await tasksOf(userEvent);
+        expect(userTasks).toHaveLength(1);
+        expect(userTasks[0]).toMatchObject({ requested_by: 'user', correlation_id: null });
+        expect(await chainTaskCount(chain)).toBe(cap);
+      } finally {
+        await Promise.all(cursors.map((name) => resetCursor(name)));
       }
     },
     TIMEOUT_MS,

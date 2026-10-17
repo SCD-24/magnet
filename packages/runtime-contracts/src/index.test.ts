@@ -184,6 +184,15 @@ describe('agent message contracts', () => {
     }
   });
 
+  it('pins the default limits to the #77 spec', () => {
+    expect(DEFAULT_AGENT_MESSAGE_LIMITS).toEqual({
+      maxHops: 3,
+      maxWakesPerCorrelation: 10,
+      maxPerUserPerHour: 200,
+      maxFanOutPerTask: 5,
+    });
+  });
+
   it('parses a dropped payload without text and rejects unknown reasons', () => {
     const dropped = {
       reason: 'hop_limit',

@@ -29,10 +29,10 @@ export interface AgentMessageLimits {
 
 /** Default agent messaging caps. */
 export const DEFAULT_AGENT_MESSAGE_LIMITS: AgentMessageLimits = {
-  maxHops: 5,
-  maxWakesPerCorrelation: 20,
+  maxHops: 3,
+  maxWakesPerCorrelation: 10,
   maxFanOutPerTask: 5,
-  maxPerUserPerHour: 100,
+  maxPerUserPerHour: 200,
 };
 
 /** Zod schema of an agent message priority. */

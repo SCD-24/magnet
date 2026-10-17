@@ -12,6 +12,7 @@ const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const TEXT = 'a-message-body-that-must-not-reach-the-dropped-event';
 const MAX_FAN_OUT = 2;
+const MAX_FAN_OUT_CONCURRENT = DEFAULT_AGENT_MESSAGE_LIMITS.maxFanOutPerTask;
 
 describe.skipIf(!DATABASE_URL)('agent message caps against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
@@ -26,30 +27,44 @@ describe.skipIf(!DATABASE_URL)('agent message caps against postgres', () => {
   const limits = { ...DEFAULT_AGENT_MESSAGE_LIMITS, maxFanOutPerTask: MAX_FAN_OUT };
   const allow = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
   const proposeAction = vi.fn(() => Promise.resolve(allow));
-  const send = createSendAgentMessage({
-    pool: runtime,
-    agents: { resolveHandle: () => Promise.resolve({ id: recipientId }) },
-    guard: { proposeAction },
-    newId: ulid,
-    limits,
-  });
+  const sendWith = (l: typeof limits) =>
+    createSendAgentMessage({
+      pool: runtime,
+      agents: { resolveHandle: () => Promise.resolve({ id: recipientId }) },
+      guard: { proposeAction },
+      newId: ulid,
+      limits: l,
+    });
+  const send = sendWith(limits);
 
-  const request = (taskId: string, requestId: string): SendAgentMessageInput => ({
-    userId,
+  const request = (
+    taskId: string,
+    requestId: string,
+    user = userId,
+    sender = senderId,
+  ): SendAgentMessageInput => ({
+    userId: user,
     taskId,
-    senderAgentId: senderId,
+    senderAgentId: sender,
     definitionVersion: '1',
     requestId,
     input: { recipient: '@peer', text: TEXT },
   });
 
-  const insertTask = (c: pg.PoolClient, id: string, hop: number, corr: string | null) =>
+  const insertTask = (
+    c: pg.PoolClient,
+    id: string,
+    hop: number,
+    corr: string | null,
+    user = userId,
+    owner = senderId,
+  ) =>
     c.query(
       `INSERT INTO runtime.task
          (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth,
           source_event_id, requested_by, hop, correlation_id)
        VALUES ($1, $2, 'cap test', 'queued', $3, $4, 'normal', 0, $5, 'user', $6, $7)`,
-      [id, senderId, `wf-${id}`, userId, ulid(), hop, corr],
+      [id, owner, `wf-${id}`, user, ulid(), hop, corr],
     );
 
   beforeAll(async () => {
@@ -122,6 +137,94 @@ describe.skipIf(!DATABASE_URL)('agent message caps against postgres', () => {
         limit: MAX_FAN_OUT,
       });
       expect(JSON.stringify(dropped)).not.toContain(TEXT);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'holds the fan-out cap under concurrent sends from one task',
+    async () => {
+      const burst = 2 * MAX_FAN_OUT_CONCURRENT;
+      const taskId = ulid();
+      await withUserContext(runtime, userId, (c) => insertTask(c, taskId, 0, null));
+      const sendConcurrent = sendWith({
+        ...DEFAULT_AGENT_MESSAGE_LIMITS,
+        maxFanOutPerTask: MAX_FAN_OUT_CONCURRENT,
+      });
+      const results = await Promise.all(
+        Array.from({ length: burst }, () => sendConcurrent(request(taskId, ulid()))),
+      );
+      expect(results.filter((r) => r.status === 'sent')).toHaveLength(MAX_FAN_OUT_CONCURRENT);
+      const refused = results.filter((r) => r.status === 'rejected');
+      expect(refused).toHaveLength(burst - MAX_FAN_OUT_CONCURRENT);
+      for (const r of refused) {
+        expect(r.status === 'rejected' ? r.error : '').toContain('fanout_limit');
+      }
+      expect(await messageCount(taskId)).toBe(MAX_FAN_OUT_CONCURRENT);
+      const dropped = await droppedOf(taskId);
+      expect(dropped).toHaveLength(burst - MAX_FAN_OUT_CONCURRENT);
+      for (const d of dropped) {
+        expect(d.payload).toMatchObject({ reason: 'fanout_limit', stage: 'send' });
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'holds the hourly per-user cap under concurrent sends from many tasks',
+    async () => {
+      const hourlyUser = ulid();
+      const hourlySender = ulid();
+      const hourlyRecipient = ulid();
+      const burst = 8;
+      const cap = 3;
+      const taskIds = Array.from({ length: burst }, () => ulid());
+      await withUserContext(admin, hourlyUser, async (c) => {
+        await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          hourlyUser,
+          `caps-hourly-${hourlyUser}`,
+        ]);
+        for (const id of [hourlySender, hourlyRecipient]) {
+          await c.query(
+            `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`,
+            [id, hourlyUser],
+          );
+        }
+      });
+      await withUserContext(runtime, hourlyUser, async (c) => {
+        for (const id of taskIds) await insertTask(c, id, 0, null, hourlyUser, hourlySender);
+      });
+      const sendHourly = createSendAgentMessage({
+        pool: runtime,
+        agents: { resolveHandle: () => Promise.resolve({ id: hourlyRecipient }) },
+        guard: { proposeAction },
+        newId: ulid,
+        limits: { ...DEFAULT_AGENT_MESSAGE_LIMITS, maxPerUserPerHour: cap },
+      });
+      const results = await Promise.all(
+        taskIds.map((id) => sendHourly(request(id, ulid(), hourlyUser, hourlySender))),
+      );
+      expect(results.filter((r) => r.status === 'sent')).toHaveLength(cap);
+      const refused = results.filter((r) => r.status === 'rejected');
+      expect(refused).toHaveLength(burst - cap);
+      for (const r of refused) {
+        expect(r.status === 'rejected' ? r.error : '').toContain('rate_limit');
+      }
+      await withUserContext(runtime, hourlyUser, async (c) => {
+        const rows = await c.query('SELECT 1 FROM runtime.agent_message WHERE user_id = $1', [
+          hourlyUser,
+        ]);
+        expect(rows.rowCount).toBe(cap);
+        const drops = await c.query<{ payload: Record<string, unknown> }>(
+          `SELECT payload FROM event_log.event
+            WHERE type = 'agent.message.dropped' AND user_id = $1`,
+          [hourlyUser],
+        );
+        expect(drops.rows).toHaveLength(burst - cap);
+        for (const d of drops.rows) {
+          expect(d.payload).toMatchObject({ reason: 'rate_limit', stage: 'send', limit: cap });
+        }
+      });
     },
     TIMEOUT_MS,
   );
