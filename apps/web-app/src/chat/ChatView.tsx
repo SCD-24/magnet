@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import { ModelSection, type ModelSectionProps } from '../settings/ModelSection';
@@ -6,6 +6,7 @@ import { NotificationsSection } from '../settings/NotificationsSection';
 import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import { AgentPanel } from './AgentPanel';
+import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
 import { MOBILE_QUERY } from './breakpoints';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
@@ -15,7 +16,7 @@ import { PlaceholderSections } from './PlaceholderSections';
 import { RailDrawer } from './RailDrawer';
 import { Thread } from './Thread';
 import { useAgentPanel } from './useAgentPanel';
-import { useChat, type Chat } from './useChat';
+import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
 import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { useRailState } from './useRailState';
@@ -49,6 +50,9 @@ export interface ChatViewProps {
 
 interface ConversationProps extends ChatViewProps {
   agent: Agent;
+  /** Thread and message opened from a card's 'View @recipient's chat'. */
+  reopen?: ReopenTarget;
+  onOpenAgentChat: (link: AgentChatLink) => void;
 }
 
 function useDraft() {
@@ -63,10 +67,13 @@ interface ConversationThreadProps {
   agents: Agent[];
   chat: Chat;
   focusId?: string;
+  focusMessageId?: string;
+  onOpenAgentChat: (link: AgentChatLink) => void;
   onPick: (text: string) => void;
 }
 
-function ConversationThread({ agent, agents, chat, focusId, onPick }: ConversationThreadProps) {
+function ConversationThread(props: ConversationThreadProps) {
+  const { agent, agents, chat, focusId, onPick } = props;
   const { state, posting, send, approvals } = chat;
   return (
     <Thread
@@ -74,6 +81,8 @@ function ConversationThread({ agent, agents, chat, focusId, onPick }: Conversati
       agents={agents}
       approvals={approvals}
       focusId={focusId}
+      focusMessageId={props.focusMessageId}
+      onOpenAgentChat={props.onOpenAgentChat}
       status={chat.history === 'idle' ? 'ready' : chat.history}
       onRetry={chat.retryHistory}
       errorMessage="Could not load this conversation."
@@ -101,9 +110,14 @@ function ConversationFooter({ working, composer }: FooterProps) {
   );
 }
 
+function chatDeps(props: ConversationProps): ChatDeps {
+  const { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen } = props;
+  return { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen };
+}
+
 function Conversation(props: ConversationProps) {
-  const { agent, agents, api, stream, newId, stepUp, onUnauthorized, resume, focus } = props;
-  const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, resume, focus });
+  const { agent, agents, focus, reopen } = props;
+  const chat = useChat(chatDeps(props));
   const { state, posting, send } = chat;
   const { draft, pick } = useDraft();
   const handle = formatHandle(agent.handle);
@@ -114,6 +128,8 @@ function Conversation(props: ConversationProps) {
         agents={agents}
         chat={chat}
         focusId={focus?.approvalId}
+        focusMessageId={reopen?.messageId}
+        onOpenAgentChat={props.onOpenAgentChat}
         onPick={pick}
       />
       <ConversationFooter
@@ -135,14 +151,17 @@ function useSelection(props: ChatViewProps) {
   const [resume, setResume] = useState(props.resume);
   const [focus, setFocus] = useState(props.focus);
   const [focusComposer, setFocusComposer] = useState(props.focusComposer === true);
-  const select = (id: string): void => {
+  const [reopen, setReopen] = useState<ReopenTarget & { nonce: number }>();
+  const select = (id: string, link?: ReopenTarget): void => {
     setResume(undefined);
     setFocus(undefined);
     setFocusComposer(false);
+    setReopen((current) => link && { ...link, nonce: (current?.nonce ?? 0) + 1 });
     setSelectedId(id);
   };
+  const openAgentChat = (link: AgentChatLink): void => select(link.agentId, link);
   const agent = props.agents.find((candidate) => candidate.id === selectedId) ?? props.agents[0];
-  return { select, selected: { agent, resume, focus, focusComposer } };
+  return { select, openAgentChat, selected: { agent, resume, focus, focusComposer, reopen } };
 }
 
 interface ChatPanelProps extends ChatViewProps {
@@ -249,6 +268,30 @@ function DrawerSlot({ drawer, children }: { drawer: RailDrawerState; children: R
   );
 }
 
+interface ChatMainProps {
+  agent: ComponentProps<typeof AgentHeader>['agent'];
+  panel: ReturnType<typeof useAgentPanel>;
+  drawer: RailDrawerState;
+  mobile: boolean;
+  children: ReactNode;
+}
+
+/** The header of the selected agent above its conversation; on phones the header opens the drawer. */
+function ChatMain({ agent, panel, drawer, mobile, children }: ChatMainProps) {
+  return (
+    <div className="chat-main">
+      <AgentHeader
+        agent={agent}
+        open={panel.open}
+        onToggle={panel.toggle}
+        onMenu={mobile ? drawer.show : undefined}
+        menuOpen={drawer.open}
+      />
+      {children}
+    </div>
+  );
+}
+
 /**
  * Agent rail, a header and the conversation of the selected agent, plus an optional agent panel.
  * Each selection starts a new thread; the panel stays open and follows the selected agent.
@@ -257,7 +300,7 @@ function DrawerSlot({ drawer, children }: { drawer: RailDrawerState; children: R
  * @returns the chat layout.
  */
 export function ChatView(props: ChatViewProps) {
-  const { select, selected } = useSelection(props);
+  const { select, openAgentChat, selected } = useSelection(props);
   const { agent } = selected;
   const panel = useAgentPanel();
   const mobile = useMediaQuery(MOBILE_QUERY);
@@ -266,16 +309,14 @@ export function ChatView(props: ChatViewProps) {
   return (
     <div className={panel.open ? 'chat chat-panel-open' : 'chat'}>
       {!mobile && rail}
-      <div className="chat-main">
-        <AgentHeader
-          agent={agent}
-          open={panel.open}
-          onToggle={panel.toggle}
-          onMenu={mobile ? drawer.show : undefined}
-          menuOpen={drawer.open}
+      <ChatMain agent={agent} panel={panel} drawer={drawer} mobile={mobile}>
+        <Conversation
+          key={`${agent.id}:${String(selected.reopen?.nonce ?? 0)}`}
+          {...props}
+          {...selected}
+          onOpenAgentChat={openAgentChat}
         />
-        <Conversation key={agent.id} {...props} {...selected} />
-      </div>
+      </ChatMain>
       <DrawerSlot drawer={drawer}>{rail}</DrawerSlot>
       {panel.open && <ChatPanel {...props} panel={panel} agent={agent} />}
     </div>

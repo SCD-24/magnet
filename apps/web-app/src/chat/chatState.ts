@@ -1,6 +1,7 @@
 import type { ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { AgentMessageItem } from '@magnet/api-contract';
+import { messageKind, type MessageKind } from './actionVerb';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_TASK_CREATED = 'task.created';
@@ -27,6 +28,12 @@ export interface Turn {
   recipientAgentId?: string;
   /** Hop count of an 'agent-message' turn. */
   hop?: number;
+  /** Correlation id shared by every message of one delegation chain ('agent-message' turns). */
+  correlationId?: string;
+  /** Thread the 'agent-message' turn belongs to. */
+  threadId?: string;
+  /** Delegation or handoff, derived from the hop of an 'agent-message' turn. */
+  kind?: MessageKind;
   /** ISO time the agent replied, taken from the reply event when it carries one. */
   at?: string;
 }
@@ -138,6 +145,9 @@ function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: s
     senderAgentId: item.sender_agent_id,
     recipientAgentId: item.recipient_agent_id,
     hop: item.hop,
+    correlationId: item.correlation_id,
+    threadId: item.thread_id,
+    kind: messageKind(item.hop),
     at: item.created_at,
   };
   return { ...state, seen: [...state.seen, item.id], turns: [...state.turns, turn] };

@@ -39,6 +39,20 @@ export interface OpenOptions {
   thread?: boolean;
 }
 
+/**
+ * Installs the shared font override on the page so screenshots do not depend on host fonts.
+ * @param page - the Playwright page.
+ */
+export async function installStableFonts(page: Page): Promise<void> {
+  await page.addInitScript((css) => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent = css;
+      document.head.append(style);
+    });
+  }, FONT_OVERRIDE);
+}
+
 async function resetMock(request: APIRequestContext, thread: boolean): Promise<void> {
   expect((await request.post(`${MOCK_URL}/__mock/reset`)).ok()).toBe(true);
   if (!thread) return;
@@ -57,13 +71,7 @@ export async function openApp(
   options: OpenOptions = {},
 ): Promise<void> {
   await resetMock(request, options.thread ?? false);
-  await page.addInitScript((css) => {
-    document.addEventListener('DOMContentLoaded', () => {
-      const style = document.createElement('style');
-      style.textContent = css;
-      document.head.append(style);
-    });
-  }, FONT_OVERRIDE);
+  await installStableFonts(page);
   await signIn(page);
 }
 

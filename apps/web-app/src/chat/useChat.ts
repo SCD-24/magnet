@@ -19,6 +19,14 @@ export interface ChatDeps {
   resume?: StepUpState;
   /** Deep-linked approval: reopens its thread without marking it verified. */
   focus?: StepUpState;
+  /** An agent message opened from a card: reopens its thread and loads the history. */
+  reopen?: ReopenTarget;
+}
+
+/** Thread to reopen and the message to scroll to in it. */
+export interface ReopenTarget {
+  threadId: string;
+  messageId: string;
 }
 
 /** What useChat returns. */
@@ -204,8 +212,8 @@ function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send
  * @returns state plus a send function.
  */
 export function useChat(deps: ChatDeps): Chat {
-  const { api, stream, newId, stepUp, onUnauthorized, resume, focus } = deps;
-  const reopened = resume ?? focus;
+  const { api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen } = deps;
+  const reopened = resume ?? focus ?? reopen;
   const [threadId] = useState(() => reopened?.threadId ?? newId());
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const [posting, setPosting] = useState(false);

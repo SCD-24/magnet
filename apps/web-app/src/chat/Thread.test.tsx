@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Turn } from './chatState';
 import { Thread } from './Thread';
 
@@ -102,26 +102,70 @@ describe('Thread', () => {
       expect(onResend).toHaveBeenCalledWith('second');
     });
 
-    it('renders agent messages in order between bubbles, without an avatar', () => {
-      const agentTurn = { id: 'a1', role: 'agent', text: 'reply', agentId: 'A1' } as Turn;
-      const message = {
-        id: 'm1',
+    const agentMessage = (id: string, over: Partial<Turn> = {}) =>
+      ({
+        id,
         role: 'agent-message',
-        text: 'handoff text',
+        text: `text ${id}`,
         senderAgentId: 'A1',
         recipientAgentId: 'A2',
-      } as Turn;
-      const agents = [...AGENTS, { id: 'A2', handle: 'orion', status: 'active' }];
-      render(<Thread turns={[TURN, message, agentTurn]} agents={agents} />);
-      const items = screen.getAllByRole('listitem');
+        correlationId: 'C1',
+        threadId: 'TH',
+        kind: 'delegation',
+        ...over,
+      }) as Turn;
+    const PAIR = [...AGENTS, { id: 'A2', handle: 'orion', status: 'active' }];
+
+    it('renders an agent message card in order between bubbles', () => {
+      const agentTurn = { id: 'a1', role: 'agent', text: 'reply', agentId: 'A1' } as Turn;
+      const turns = [TURN, agentMessage('m1', { text: 'handoff text' }), agentTurn];
+      const { container } = render(<Thread turns={turns} agents={PAIR} />);
+      const items = Array.from(container.querySelectorAll('.thread-list > li'));
       expect(items.map((li) => li.className.split(' ')[1])).toEqual([
         'turn-user',
         'turn-agent-message',
         'turn-agent',
       ]);
-      expect(screen.getByRole('button', { name: /@atlas.*@orion/ })).toBeInTheDocument();
-      expect(items[1].querySelector('.turn-avatar, .agent-avatar, img')).toBeNull();
-      expect(screen.getByText('handoff text')).not.toBeVisible();
+      expect(items[1].querySelector('.agent-message-header')).toHaveTextContent(
+        '@atlas delegated to @orion',
+      );
+      expect(screen.getByText('handoff text')).toBeVisible();
+    });
+
+    it('groups messages sharing a correlation id into one card with a reply chain', () => {
+      const turns = [
+        agentMessage('m1'),
+        TURN,
+        agentMessage('m2', { senderAgentId: 'A2', recipientAgentId: 'A1' }),
+        agentMessage('m3', { correlationId: 'C2' }),
+      ];
+      const { container } = render(<Thread turns={turns} agents={PAIR} />);
+      expect(container.querySelectorAll('.agent-message-card')).toHaveLength(2);
+      const chain = within(screen.getByRole('list', { name: 'Replies' }));
+      expect(chain.getByText('text m2')).toBeInTheDocument();
+      expect(container.querySelectorAll('.thread-list > li')).toHaveLength(3);
+    });
+
+    it('passes the chat link and focuses the focused message', () => {
+      const onOpenAgentChat = jest.fn();
+      const scrollIntoView = jest.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      render(
+        <Thread
+          turns={[agentMessage('m1')]}
+          agents={PAIR}
+          onOpenAgentChat={onOpenAgentChat}
+          focusMessageId="m1"
+        />,
+      );
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+      expect(document.getElementById('agent-message-m1')).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: "View @orion's chat" }));
+      expect(onOpenAgentChat).toHaveBeenCalledWith({
+        agentId: 'A2',
+        threadId: 'TH',
+        messageId: 'm1',
+      });
     });
 
     it('disables Retry while a send is in flight', () => {

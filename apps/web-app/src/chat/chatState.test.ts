@@ -82,9 +82,16 @@ describe('chatReducer', () => {
           senderAgentId: 'A1',
           recipientAgentId: 'A2',
           hop: 1,
+          correlationId: 'C1',
+          threadId: THREAD,
+          kind: 'handoff',
           at: '2026-01-02T03:04:05.000Z',
         },
       ]);
+    });
+
+    it('marks a hop 0 message as a delegation', () => {
+      expect(apply(item('M1', { hop: 0 })).turns[0].kind).toBe('delegation');
     });
 
     it('renders an item once when applied from history and from the stream', () => {

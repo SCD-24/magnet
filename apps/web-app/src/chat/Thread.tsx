@@ -1,12 +1,14 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
-import { AgentMessageRow } from './AgentMessageRow';
+import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './AgentMessageCard';
+import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
 import type { Turn } from './chatState';
 import { formatHandle } from './handle';
 import { MessageText } from './MessageText';
+import { timeOf } from './turnTime';
 import { InlineError } from '../states/InlineError';
 import { ThreadSkeleton } from './ThreadSkeleton';
 
@@ -17,6 +19,10 @@ export interface ThreadProps {
   approvals?: Approvals;
   /** Approval to scroll to and focus once its card is rendered. */
   focusId?: string;
+  /** Agent message to scroll to and focus once rendered (expanding a collapsed reply). */
+  focusMessageId?: string;
+  /** Opens the recipient's conversation at a message (the card's 'View @recipient's chat'). */
+  onOpenAgentChat?: (link: AgentChatLink) => void;
   /** Defaults to 'ready'. */
   status?: 'ready' | 'loading' | 'error';
   onRetry?: () => void;
@@ -48,6 +54,18 @@ function useFocusApproval(focusId: string | undefined, approvals: Approvals | un
   }, [focusId, list]);
 }
 
+function useFocusMessage(focusMessageId: string | undefined, turns: Turn[]): void {
+  const done = useRef(false);
+  useEffect(() => {
+    if (focusMessageId === undefined || done.current) return;
+    const message = document.getElementById(agentMessageDomId(focusMessageId));
+    if (!message) return;
+    done.current = true;
+    if (typeof message.scrollIntoView === 'function') message.scrollIntoView({ block: 'center' });
+    message.focus();
+  }, [focusMessageId, turns]);
+}
+
 function authorOf(turn: Turn, agents: Agent[]): string {
   const agent = agents.find((candidate) => candidate.id === turn.agentId);
   return agent ? formatHandle(agent.handle) : 'Agent';
@@ -63,13 +81,6 @@ function turnAgent(turn: Turn, agents: Agent[]): Pick<Agent, 'id' | 'handle'> | 
   const known = agents.find((candidate) => candidate.id === turn.agentId);
   if (known) return known;
   return { id: turn.agentId ?? 'unknown', handle: 'agent' };
-}
-
-function timeOf(at: string | undefined): { iso: string; label: string } | undefined {
-  const date = at ? new Date(at) : undefined;
-  if (!date || Number.isNaN(date.getTime())) return undefined;
-  const label = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return { iso: date.toISOString(), label };
 }
 
 /** Text of the user turn a failure follows, if any. */
@@ -168,18 +179,33 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
   if (turn.role === 'agent') return <AgentTurn turn={turn} agents={agents} />;
-  if (turn.role === 'agent-message') return <AgentMessageRow turn={turn} agents={agents} />;
   const previous = previousUserText(turns, index);
   const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
+}
+
+function entryKey(entry: ThreadEntry): string {
+  return entry.type === 'turn' ? entry.turn.id : entry.chain.root.id;
+}
+
+function EntryItem({ entry, ...props }: { entry: ThreadEntry } & ThreadProps) {
+  if (entry.type === 'turn') return <TurnItem {...props} index={entry.index} />;
+  return (
+    <AgentMessageCard
+      chain={entry.chain}
+      agents={props.agents}
+      onOpenChat={props.onOpenAgentChat}
+      focusMessageId={props.focusMessageId}
+    />
+  );
 }
 
 function ThreadList(props: ThreadProps) {
   const { turns, approvals, agents, streaming } = props;
   return (
     <ol className="thread-list" aria-label="Conversation">
-      {turns.map((turn, index) => (
-        <TurnItem key={turn.id} {...props} index={index} />
+      {groupTurns(turns).map((entry) => (
+        <EntryItem key={entryKey(entry)} entry={entry} {...props} />
       ))}
       {streaming && <StreamingTurn agent={streaming} />}
       {approvals?.state.approvals.map((approval) => (
@@ -216,6 +242,7 @@ function ThreadBody(props: ThreadProps) {
  */
 export function Thread(props: ThreadProps) {
   useFocusApproval(props.focusId, props.approvals);
+  useFocusMessage(props.focusMessageId, props.turns);
   return (
     <div className="thread">
       <ThreadBody {...props} />
