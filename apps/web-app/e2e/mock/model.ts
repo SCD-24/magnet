@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   STATUS_BAD_REQUEST,
   STATUS_CONFLICT,
+  STATUS_NOT_FOUND,
   STATUS_NO_CONTENT,
   STATUS_OK,
   STATUS_UNPROCESSABLE,
@@ -12,8 +13,10 @@ import {
   type Handler,
 } from './http.js';
 import { resetFaults } from './faults.js';
+import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
+import { resetAudit, sendAfterDelay } from './audit.js';
 import { resetOidc } from './oidc.js';
-import { SECOND_AGENT_ID, resetPrefs } from './prefs.js';
+import { resetPrefs } from './prefs.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty' | 'large';
@@ -32,7 +35,27 @@ const CONFLICT_VERSION = 5;
 
 const initialAgent = () => loadModelSelectionFixture('set-model.200.json');
 
-let agent = initialAgent();
+/** An agent as served by the mock; agent B has no model class. */
+type MockAgent = Omit<ReturnType<typeof initialAgent>, 'modelClass'> & { modelClass?: string };
+
+/** Agent B: unpinned, version 1. */
+const initialSecond = (): MockAgent => ({
+  id: AGENT_B_ID,
+  handle: 'second-bot',
+  status: 'active',
+  version: 1,
+  model_provider: null,
+  model_id: null,
+});
+
+const initialPins = (): Map<string, MockAgent> =>
+  new Map([
+    [AGENT_A_ID, initialAgent()],
+    [AGENT_B_ID, initialSecond()],
+  ]);
+
+/** Model pin state per agent id: a save on one agent never touches another. */
+let pins = initialPins();
 let outcome: Outcome = 'ok';
 let catalog: Catalog = 'ok';
 let agents: Agents = 'one';
@@ -67,15 +90,6 @@ function inCatalog(body: SetAgentModelRequest): boolean {
   return getCatalog().models.some((m) => m.provider === body.provider && m.model === body.model);
 }
 
-const SECOND_AGENT = {
-  id: SECOND_AGENT_ID,
-  handle: 'second-bot',
-  status: 'active',
-  version: 1,
-  model_provider: null,
-  model_id: null,
-};
-
 /** Whether GET /v1/agents lists the mock agent (switchable via POST /__mock/seed). */
 export function hasAgents(): boolean {
   return agents !== 'none';
@@ -84,24 +98,26 @@ export function hasAgents(): boolean {
 /** The agents served by GET /v1/agents: none, the mock agent, or it plus a second one. */
 export function getAgents(): unknown[] {
   if (agents === 'none') return [];
-  return agents === 'two' ? [agent, SECOND_AGENT] : [agent];
+  const first = getAgent();
+  return agents === 'two' ? [first, pins.get(AGENT_B_ID)] : [first];
 }
 
-/** The current mock agent (mutable by PUT /model and the control routes). */
-export function getAgent(): ReturnType<typeof initialAgent> {
-  return agent;
+/** Agent A, the fixture agent (mutable by PUT /model and the control routes). */
+export function getAgent(): MockAgent {
+  return pins.get(AGENT_A_ID) ?? initialAgent();
 }
 
-function conflict(res: ServerResponse): void {
+/** The 409 outcome: another writer already pinned Claude Sonnet 4; applies to this agent only. */
+function conflict(current: MockAgent): [number, unknown] {
   const fixture = loadModelSelectionFixture('set-model.409.json');
   const winner = {
-    ...fixture.agent,
+    ...current,
     version: CONFLICT_VERSION,
     model_provider: 'anthropic',
     model_id: 'claude-sonnet-4',
   };
-  agent = { ...agent, ...winner };
-  sendJson(res, STATUS_CONFLICT, { ...fixture, agent: winner });
+  pins.set(current.id, winner);
+  return [STATUS_CONFLICT, { ...fixture, agent: winner }];
 }
 
 function parseRequest(raw: string): SetAgentModelRequest | undefined {
@@ -113,33 +129,51 @@ function parseRequest(raw: string): SetAgentModelRequest | undefined {
   }
 }
 
+function resolveSave(
+  current: MockAgent,
+  body: SetAgentModelRequest | undefined,
+): [number, unknown] {
+  if (!body) return [STATUS_BAD_REQUEST, { code: 'bad_request' }];
+  if (outcome === 'conflict') return conflict(current);
+  if (outcome === 'eval') {
+    return [STATUS_UNPROCESSABLE, loadModelSelectionFixture('set-model.422-eval-required.json')];
+  }
+  if (!inCatalog(body)) {
+    return [
+      STATUS_BAD_REQUEST,
+      loadModelSelectionFixture('set-model.400-model-not-available.json'),
+    ];
+  }
+  const next = {
+    ...current,
+    version: (current.version ?? 0) + 1,
+    model_provider: body.provider || null,
+    model_id: body.model || null,
+  };
+  pins.set(current.id, next);
+  return [STATUS_OK, next];
+}
+
 /**
- * Handles PUT /v1/agents/:id/model according to the selected outcome.
+ * Handles PUT /v1/agents/:id/model for one agent according to the selected outcome; only that
+ * agent's pin changes, and its response honours the agent's put delay.
  * @param req - the request.
  * @param res - the response.
+ * @param agentId - agent named in the path.
  */
-export async function handlePutModel(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const body = parseRequest(await readBody(req));
-  if (!body) {
-    sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
-  } else if (outcome === 'conflict') {
-    conflict(res);
-  } else if (outcome === 'eval') {
-    const gate = loadModelSelectionFixture('set-model.422-eval-required.json');
-    sendJson(res, STATUS_UNPROCESSABLE, gate);
-  } else if (!inCatalog(body)) {
-    const error = loadModelSelectionFixture('set-model.400-model-not-available.json');
-    sendJson(res, STATUS_BAD_REQUEST, error);
-  } else {
-    const version = (agent.version ?? 0) + 1;
-    agent = {
-      ...agent,
-      version,
-      model_provider: body.provider || null,
-      model_id: body.model || null,
-    };
-    sendJson(res, STATUS_OK, agent);
+export async function handlePutModel(
+  req: IncomingMessage,
+  res: ServerResponse,
+  agentId: string,
+): Promise<void> {
+  const raw = await readBody(req);
+  const current = pins.get(agentId);
+  if (!current || (agentId === AGENT_B_ID && agents !== 'two')) {
+    sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+    return;
   }
+  const [status, payload] = resolveSave(current, parseRequest(raw));
+  sendAfterDelay(res, agentId, status, payload);
 }
 
 async function setOutcome(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -166,7 +200,7 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   if (parsed.models) catalog = parsed.models as Catalog;
   if (parsed.agents) agents = parsed.agents as Agents;
-  if (parsed.pinned === false) agent = loadModelSelectionFixture('unpin.200.json');
+  if (parsed.pinned === false) pins.set(AGENT_A_ID, loadModelSelectionFixture('unpin.200.json'));
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
@@ -191,12 +225,13 @@ export const handleControl: Handler = (req, res, url) => {
     return true;
   }
   if (url.pathname !== '/__mock/reset') return false;
-  agent = initialAgent();
+  pins = initialPins();
   outcome = 'ok';
   catalog = 'ok';
   resetFaults();
   agents = 'one';
   resetPrefs();
+  resetAudit();
   resetOidc();
   res.writeHead(STATUS_NO_CONTENT).end();
   return true;

@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { handleApi } from './api.js';
+import { handleAudit } from './audit.js';
 import {
   ORIGIN,
   PORT,
@@ -19,7 +20,14 @@ const health: Handler = (req, res, url) => {
   return true;
 };
 
-const handlers: Handler[] = [health, handleOidc, handleFaultControl, handleControl, handleApi];
+const handlers: Handler[] = [
+  health,
+  handleOidc,
+  handleFaultControl,
+  handleAudit,
+  handleControl,
+  handleApi,
+];
 
 function cors(req: IncomingMessage, res: ServerResponse): void {
   const origin = req.headers.origin;

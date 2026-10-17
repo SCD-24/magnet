@@ -6,6 +6,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { recordWrite } from './audit.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { getAgent, getAgents, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
@@ -53,11 +54,11 @@ export const handleApi: Handler = (req, res, url) => {
     sendJson(res, STATUS_UNAUTHORIZED, { code: 'unauthorized' });
     return true;
   }
+  recordWrite(req.method, url.pathname);
   if (handlePrefs(req, res, url.pathname)) return true;
   const target = req.method === 'PUT' ? AGENT_MODEL.exec(url.pathname) : null;
   if (target) {
-    if (target[1] === getAgent().id) void handlePutModel(req, res);
-    else sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+    void handlePutModel(req, res, decodeURIComponent(target[1] as string));
     return true;
   }
   if (req.method !== 'GET') {
