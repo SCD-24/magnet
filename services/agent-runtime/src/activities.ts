@@ -1,8 +1,9 @@
 import { withUserContext } from '@magnet/db';
-import type { AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
+import type { AgentMessageLimits, AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
+import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
 
 const EVENT_SOURCE = 'agent-runtime';
@@ -56,6 +57,10 @@ export interface RuntimeActivityDeps {
     describeTools(req: { userId: string; refs: ToolRef[] }): Promise<{ tools: DescribedTool[] }>;
   };
   newId?: () => string;
+  /** Agent message caps; the contract defaults apply when unset. */
+  agentMessageLimits?: AgentMessageLimits;
+  /** Receives agent_message.capped warnings. */
+  logger?: CapLogger;
 }
 
 function toAgentTool(t: DescribedTool): AgentTool | undefined {
@@ -108,10 +113,14 @@ function messagingDeps(
   deps: RuntimeActivityDeps,
   newId: () => string,
 ): AgentMessageDeps | undefined {
-  const { guard, agents, pool } = deps;
+  const { guard, agents, pool, agentMessageLimits, logger } = deps;
   const resolveHandle = agents.resolveHandle?.bind(agents);
   if (guard === undefined || resolveHandle === undefined) return undefined;
-  return { pool, guard, agents: { resolveHandle }, newId };
+  return {
+    ...{ pool, guard, agents: { resolveHandle }, newId },
+    ...(agentMessageLimits === undefined ? {} : { limits: agentMessageLimits }),
+    ...(logger === undefined ? {} : { logger }),
+  };
 }
 
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {

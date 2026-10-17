@@ -7,6 +7,34 @@ export const MAX_AGENT_MESSAGE_TEXT_BYTES = 16384;
 /** Max length of a sender-scoped agent message idempotency key. */
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
 
+/** Why a message was refused at send or dropped at delivery. */
+export const AGENT_MESSAGE_DROP_REASONS = [
+  'hop_limit',
+  'wake_limit',
+  'fanout_limit',
+  'rate_limit',
+] as const;
+
+/** Tunable caps on agent messaging (runtime config overrides each; see agent-runtime config). */
+export interface AgentMessageLimits {
+  /** Highest hop a message may carry; a send that would exceed it is refused. */
+  maxHops: number;
+  /** Max recipient tasks woken per conversation (correlation id) by agent messages. */
+  maxWakesPerCorrelation: number;
+  /** Max messages one sender task may send. */
+  maxFanOutPerTask: number;
+  /** Max messages one user's agents may send per rolling hour. */
+  maxPerUserPerHour: number;
+}
+
+/** Default agent messaging caps. */
+export const DEFAULT_AGENT_MESSAGE_LIMITS: AgentMessageLimits = {
+  maxHops: 5,
+  maxWakesPerCorrelation: 20,
+  maxFanOutPerTask: 5,
+  maxPerUserPerHour: 100,
+};
+
 /** Zod schema of an agent message priority. */
 export const agentPrioritySchema = z.enum(['normal', 'high']);
 
@@ -49,6 +77,27 @@ export const agentMessageEventPayloadSchema = agentMessageSchema
 
 /** Payload of agent.message. */
 export type AgentMessageEventPayload = z.infer<typeof agentMessageEventPayloadSchema>;
+
+/**
+ * Zod schema of the agent.message.dropped event payload. The event is a system event
+ * (source 'agent-runtime') recording a message a cap refused at send or dropped at delivery;
+ * it never carries the message text. `messageId` is set only for a delivery drop.
+ */
+export const agentMessageDroppedPayloadSchema = z.object({
+  reason: z.enum(AGENT_MESSAGE_DROP_REASONS),
+  stage: z.enum(['send', 'delivery']),
+  userId: ulid,
+  senderAgentId: ulid,
+  recipientAgentId: ulid,
+  senderTaskId: ulid,
+  correlationId: ulid.optional(),
+  messageId: ulid.optional(),
+  hop: z.number().int().min(0),
+  limit: z.number().int().min(0),
+});
+
+/** Payload of agent.message.dropped. */
+export type AgentMessageDroppedPayload = z.infer<typeof agentMessageDroppedPayloadSchema>;
 
 /** Tool ref of the built-in send_agent_message tool (the Guard rule scope and `tool_ref`). */
 export const AGENT_MESSAGE_TOOL_REF = 'magnet.send_agent_message';

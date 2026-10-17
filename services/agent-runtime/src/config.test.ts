@@ -1,5 +1,6 @@
+import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { configSchema } from './config.js';
+import { agentMessageLimits, configSchema } from './config.js';
 
 const TLS = {
   TOOL_REGISTRY_URL: 'https://tools',
@@ -32,6 +33,26 @@ describe('configSchema', () => {
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);
     expect(res.success).toBe(false);
     expect(paths).toEqual(expect.arrayContaining(Object.keys(TLS)));
+  });
+
+  it('defaults the agent message limits', () => {
+    expect(agentMessageLimits(configSchema.parse({}))).toEqual(DEFAULT_AGENT_MESSAGE_LIMITS);
+  });
+
+  it('overrides the agent message limits from the environment', () => {
+    const config = configSchema.parse({
+      AGENT_MESSAGE_MAX_HOPS: '2',
+      AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION: '3',
+      AGENT_MESSAGE_MAX_FANOUT_PER_TASK: '4',
+      AGENT_MESSAGE_MAX_PER_USER_PER_HOUR: '5',
+    });
+    expect(agentMessageLimits(config)).toEqual({
+      maxHops: 2,
+      maxWakesPerCorrelation: 3,
+      maxFanOutPerTask: 4,
+      maxPerUserPerHour: 5,
+    });
+    expect(configSchema.safeParse({ AGENT_MESSAGE_MAX_FANOUT_PER_TASK: '0' }).success).toBe(false);
   });
 
   it('accepts production with everything set', () => {

@@ -1,4 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
+import type { AgentMessageLimits } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { describe, expect, it, vi } from 'vitest';
@@ -53,9 +55,22 @@ function fakeDb(msgs: Msg[], opts: { withText?: boolean } = {}) {
   const tasks = new Map<string, { id: string; params: unknown[] }>();
   const cursors = new Map<string, string>();
   const sql: string[] = [];
+  const dropped: Record<string, unknown>[] = [];
   let createdEvents = 0;
   const run = (text: string, params: unknown[] = []): Promise<{ rows: unknown[] }> => {
     sql.push(text);
+    if (text.startsWith('SELECT 1 FROM event_log.event')) {
+      const seen = dropped.some((d) => d.messageId === params[1]);
+      return Promise.resolve({ rows: seen ? [{ '?column?': 1 }] : [] });
+    }
+    if (text.includes('count(*)')) {
+      const n = [...tasks.values()].filter((t) => t.params[8] === params[0]).length;
+      return Promise.resolve({ rows: [{ n }] });
+    }
+    if (text.includes('INSERT INTO event_log.event') && params[3] === 'agent.message.dropped') {
+      dropped.push(JSON.parse(params[4] as string) as Record<string, unknown>);
+      return Promise.resolve({ rows: [] });
+    }
     if (text.includes('FROM event_log.event')) {
       const after = params[0] as string | null;
       const type = text.includes("type = 'agent.message'") ? 'agent.message' : 'message.received';
@@ -94,7 +109,7 @@ function fakeDb(msgs: Msg[], opts: { withText?: boolean } = {}) {
   };
   const client = { query: run, release: vi.fn() };
   const pool = { query: run, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
-  return { pool, tasks, cursors, sql, createdEvents: () => createdEvents };
+  return { pool, tasks, cursors, sql, dropped, createdEvents: () => createdEvents };
 }
 
 /** Fake Temporal: duplicate workflow ids are rejected; `failNext` makes one start throw. */
@@ -123,6 +138,7 @@ function subscriber(
   db: ReturnType<typeof fakeDb>,
   t: ReturnType<typeof fakeTemporal>,
   getAgent = vi.fn((r: { agentId: string }) => Promise.resolve({ id: r.agentId })),
+  agentMessageLimits?: AgentMessageLimits,
 ) {
   const agents = {
     getAgent,
@@ -135,6 +151,7 @@ function subscriber(
     agents,
     temporal: t.temporal,
     logger,
+    ...(agentMessageLimits === undefined ? {} : { agentMessageLimits }),
   };
   return { sub: createAgentMessageSubscriber(deps), deps, agents };
 }
@@ -276,6 +293,62 @@ describe('agent-message subscriber', () => {
     await subscriber(missing, t).sub.drain();
     expect(db.tasks.size + missing.tasks.size).toBe(0);
     expect(t.start).not.toHaveBeenCalled();
+  });
+
+  it('drops a message over the hop limit with a dropped event and no task', async () => {
+    const { maxHops } = DEFAULT_AGENT_MESSAGE_LIMITS;
+    const m = message(maxHops + 1);
+    const db = fakeDb([m]);
+    const t = fakeTemporal();
+    const { sub } = subscriber(db, t);
+    await sub.drain();
+    await sub.drain();
+    expect(db.tasks.size).toBe(0);
+    expect(t.start).not.toHaveBeenCalled();
+    expect(db.dropped).toEqual([
+      {
+        reason: 'hop_limit',
+        stage: 'delivery',
+        userId: USER,
+        messageId: m.messageId,
+        senderAgentId: SENDER,
+        recipientAgentId: RECIPIENT,
+        senderTaskId: SENDER_TASK,
+        correlationId: CORRELATION,
+        hop: maxHops + 1,
+        limit: maxHops,
+      },
+    ]);
+    expect(db.cursors.get(AGENT_MESSAGE_CURSOR_NAME)).toBe(m.eventId);
+    expect(JSON.stringify(db.dropped)).not.toContain('delete');
+  });
+
+  it('delivers a message at exactly the hop limit', async () => {
+    const db = fakeDb([message(DEFAULT_AGENT_MESSAGE_LIMITS.maxHops)]);
+    await subscriber(db, fakeTemporal()).sub.drain();
+    expect(db.tasks.size).toBe(1);
+    expect(db.dropped).toHaveLength(0);
+  });
+
+  it('caps recipient wakes per conversation and records each drop once', async () => {
+    const limits = { ...DEFAULT_AGENT_MESSAGE_LIMITS, maxWakesPerCorrelation: 2 };
+    const msgs = [message(), message(), message(), message()];
+    const db = fakeDb(msgs);
+    const t = fakeTemporal();
+    const { sub } = subscriber(db, t, undefined, limits);
+    await sub.drain();
+    expect(db.tasks.size).toBe(2);
+    expect(t.started.size).toBe(2);
+    expect(db.dropped.map((d) => [d.reason, d.messageId, d.limit])).toEqual([
+      ['wake_limit', msgs[2]?.messageId, 2],
+      ['wake_limit', msgs[3]?.messageId, 2],
+    ]);
+    // Reprocessing neither re-drops (deduped per message) nor re-counts the existing tasks.
+    db.cursors.delete(AGENT_MESSAGE_CURSOR_NAME);
+    await sub.drain();
+    expect(db.tasks.size).toBe(2);
+    expect(db.dropped).toHaveLength(2);
+    expect(t.started.size).toBe(2);
   });
 
   it('does not touch the message.received cursor', async () => {

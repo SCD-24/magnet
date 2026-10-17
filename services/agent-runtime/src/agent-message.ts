@@ -7,17 +7,23 @@ import {
   AGENT_MESSAGE_TOOL_INPUT_SCHEMA,
   AGENT_MESSAGE_TOOL_NAME,
   AGENT_MESSAGE_TOOL_REF,
+  DEFAULT_AGENT_MESSAGE_LIMITS,
   EVENT_TYPES,
   agentMessageEventPayloadSchema,
   agentMessageToolInputSchema,
 } from '@magnet/runtime-contracts';
 import type {
+  AgentMessageLimits,
   AgentMessageToolInput,
   AgentTool,
   SendAgentMessageInput,
   SendAgentMessageResult,
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
+import { capRefusal, droppedPayload, exceededCap, nextHop } from './agent-message-caps.js';
+import type { Cap } from './agent-message-caps.js';
+import { logCapped, recordDropped } from './agent-message-dropped.js';
+import type { CapLogger } from './agent-message-dropped.js';
 
 const EVENT_TRUST = 'untrusted';
 const DEFAULT_PRIORITY = 'normal';
@@ -48,6 +54,10 @@ export interface AgentMessageDeps {
   /** Policy Guard (mTLS as the agent runtime workload). */
   guard: { proposeAction(req: MessageProposal): Promise<ActionOutcome> };
   newId: () => string;
+  /** Hop, fan-out and rate caps; the defaults apply when unset. */
+  limits?: AgentMessageLimits;
+  /** Receives agent_message.capped warnings. */
+  logger?: CapLogger;
 }
 
 /** The built-in send_agent_message tool exposed to the model when the Guard is configured. */
@@ -152,6 +162,9 @@ const INSERT_MESSAGE = `INSERT INTO runtime.agent_message
 const SELECT_EXISTING = `SELECT id FROM runtime.agent_message
   WHERE user_id = $1 AND sender_agent_id = $2 AND idempotency_key = $3`;
 
+// One send transaction per user at a time, so the count checks below see every earlier insert.
+const LOCK_USER = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+
 const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
@@ -219,26 +232,59 @@ async function insertMessage(client: pg.PoolClient, w: WriteArgs, scope: Scope):
   return true;
 }
 
-/** Write once per (user, sender, request id); a repeat returns the first message id. */
-async function writeMessage(
+/** Insert one message under the caps, inside the per-user locked transaction. */
+async function writeLocked(
+  client: pg.PoolClient,
   deps: AgentMessageDeps,
   w: WriteArgs,
   scope: Scope,
 ): Promise<SendAgentMessageResult> {
   const { userId, senderAgentId, requestId } = w.input;
-  return withUserContext(deps.pool, userId, async (client) => {
-    const created = await insertMessage(client, w, scope);
-    if (created) return { status: 'sent', messageId: w.ids.messageId, duplicate: false };
-    const existing = await client.query<{ id: string }>(SELECT_EXISTING, [
-      userId,
-      senderAgentId,
-      requestId,
-    ]);
-    const id = existing.rows[0]?.id;
-    return id === undefined
-      ? rejected('message could not be sent')
-      : ({ status: 'sent', messageId: id, duplicate: true } as const);
-  });
+  await client.query(LOCK_USER, [userId]);
+  const existing = await client.query<{ id: string }>(SELECT_EXISTING, [
+    ...[userId, senderAgentId, requestId],
+  ]);
+  const first = existing.rows[0]?.id;
+  if (first !== undefined) return { status: 'sent', messageId: first, duplicate: true };
+  const cap = await exceededCap(client, w.input, deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS);
+  if (cap !== undefined) {
+    const dropped = droppedPayload(w, scope, cap);
+    await recordDropped(client, deps.newId, dropped);
+    logCapped(deps.logger, dropped);
+    return capRefusal(cap);
+  }
+  const created = await insertMessage(client, w, scope);
+  return created
+    ? { status: 'sent', messageId: w.ids.messageId, duplicate: false }
+    : rejected('message could not be sent');
+}
+
+/**
+ * Write once per (user, sender, request id); a repeat returns the first message id without
+ * counting against the caps. Under the per-user lock a send over the fan-out or hourly cap
+ * writes an agent.message.dropped event instead of the message.
+ */
+async function writeMessage(
+  deps: AgentMessageDeps,
+  w: WriteArgs,
+  scope: Scope,
+): Promise<SendAgentMessageResult> {
+  return withUserContext(deps.pool, w.input.userId, (client) =>
+    writeLocked(client, deps, w, scope),
+  );
+}
+
+/** Refuse a send whose hop exceeds the limit: an agent.message.dropped event, no message row. */
+async function refuseHop(
+  deps: AgentMessageDeps,
+  w: Pick<WriteArgs, 'input' | 'recipientId'>,
+  scope: Scope,
+  cap: Cap,
+): Promise<SendAgentMessageResult> {
+  const dropped = droppedPayload(w, scope, cap);
+  await withUserContext(deps.pool, w.input.userId, (c) => recordDropped(c, deps.newId, dropped));
+  logCapped(deps.logger, dropped);
+  return capRefusal(cap);
 }
 
 async function propose(
@@ -276,7 +322,8 @@ function refusal(out: ActionOutcome): SendAgentMessageResult | undefined {
 
 /**
  * Build the sendAgentMessage activity: validate the model input, resolve the recipient handle
- * (owner-scoped), ask the Guard (MESSAGE, arguments carry only a text hash), then on ALLOW write
+ * (owner-scoped), refuse a message over the hop limit (before the Guard; no row), ask the Guard
+ * (MESSAGE, arguments carry only a text hash), then on ALLOW write
  * the immutable message row and its untrusted agent.message event in one RLS-scoped
  * transaction. Retries with the same requestId return the first message id and write nothing.
  * @param deps - pool, registry, Guard client and id generator.
@@ -292,6 +339,9 @@ export function createSendAgentMessage(
     if (recipientId === undefined) return rejected('unknown recipient agent');
     const scope = await withUserContext(deps.pool, input.userId, (c) => loadScope(c, input, msg));
     if (scope === undefined) return rejected('unknown task or in_reply_to message');
+    const maxHops = (deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
+    const hopCap: Cap = { reason: 'hop_limit', limit: maxHops };
+    if (nextHop(scope) > maxHops) return refuseHop(deps, { input, recipientId }, scope, hopCap);
     const priority = msg.priority ?? DEFAULT_PRIORITY;
     const out = await propose(deps, input, recipientId, guardArguments(recipientId, msg, priority));
     const refused = refusal(out);

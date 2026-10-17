@@ -1,3 +1,5 @@
+import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
+import type { AgentMessageLimits } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 
 /** Default HTTP port for agent-runtime. */
@@ -44,6 +46,30 @@ export const configSchema = z
     REGISTRY_MTLS_URL: z.string().min(1).optional(),
     /** Base URL of the web app, for approval deep links. */
     WEB_APP_URL: z.string().min(1).optional(),
+    /** Highest hop an agent message may carry. */
+    AGENT_MESSAGE_MAX_HOPS: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxHops),
+    /** Max recipient tasks woken per conversation by agent messages. */
+    AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxWakesPerCorrelation),
+    /** Max agent messages one sender task may send. */
+    AGENT_MESSAGE_MAX_FANOUT_PER_TASK: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxFanOutPerTask),
+    /** Max agent messages one user's agents may send per hour. */
+    AGENT_MESSAGE_MAX_PER_USER_PER_HOUR: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxPerUserPerHour),
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== 'production') return;
@@ -87,6 +113,19 @@ const DELIVERY_KEYS = [
  */
 export function missingDeliveryKeys(config: Config): string[] {
   return DELIVERY_KEYS.filter((key) => config[key] === undefined);
+}
+
+/**
+ * The agent messaging caps from configuration.
+ * @param config - parsed configuration.
+ */
+export function agentMessageLimits(config: Config): AgentMessageLimits {
+  return {
+    maxHops: config.AGENT_MESSAGE_MAX_HOPS,
+    maxWakesPerCorrelation: config.AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION,
+    maxFanOutPerTask: config.AGENT_MESSAGE_MAX_FANOUT_PER_TASK,
+    maxPerUserPerHour: config.AGENT_MESSAGE_MAX_PER_USER_PER_HOUR,
+  };
 }
 
 /** Parsed agent-runtime configuration. */

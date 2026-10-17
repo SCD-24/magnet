@@ -8,8 +8,13 @@ import {
   TASK_WORKFLOW_NAME,
   workflowIdFor,
 } from '@magnet/runtime-contracts';
-import type { MessageReceivedPayload } from '@magnet/runtime-contracts';
+import type {
+  AgentMessageDroppedPayload,
+  AgentMessageLimits,
+  MessageReceivedPayload,
+} from '@magnet/runtime-contracts';
 import type pg from 'pg';
+import { logCapped, recordDropped } from './agent-message-dropped.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 
 /** A message.received row as read by the subscriber. */
@@ -48,6 +53,8 @@ export interface RoutingDeps {
   temporal: WorkflowStarter;
   logger: Logger;
   newId: () => string;
+  /** Agent message caps for the agent.message subscriber; the contract defaults apply when unset. */
+  agentMessageLimits?: AgentMessageLimits;
 }
 
 /** What a routed task is created from; the source event and recipient make it idempotent. */
@@ -64,6 +71,11 @@ export interface TaskSeed {
   hop: number;
   /** Stored in runtime.task.correlation_id; null for tasks outside an agent conversation. */
   correlationId: string | null;
+  /**
+   * Per-conversation wake cap: when the correlation already has `limit` tasks (and none is this
+   * seed's own, idempotent one), no task is created and `dropped` is recorded instead.
+   */
+  wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
   /** Workflow input minus the ids derived from the row and the new task. */
   input: Omit<ChannelTaskInput, 'taskId' | 'userId' | 'ownerAgentId' | 'sourceEventId'>;
 }
@@ -79,6 +91,12 @@ const INSERT_CREATED_EVENT = `INSERT INTO event_log.event
 
 const SELECT_TASK =
   'SELECT id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
+
+// Serializes wake-cap checks per conversation so concurrent deliveries cannot overshoot.
+const LOCK_CORRELATION = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+
+const COUNT_CORRELATION_TASKS =
+  'SELECT count(*)::int AS n FROM runtime.task WHERE correlation_id = $1';
 
 /**
  * Await a registry lookup, mapping NotFound to undefined.
@@ -121,14 +139,29 @@ export async function resolveTargets(
   return [...new Set(ids.filter((id): id is string => id !== undefined))];
 }
 
+/** Whether the seed's conversation is at its wake cap and this seed has no task yet. */
+async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
+  const { wakeCap, correlationId, row, agentId } = seed;
+  if (wakeCap === undefined || correlationId === null) return false;
+  await c.query(LOCK_CORRELATION, [correlationId]);
+  const own = await c.query(SELECT_TASK, [row.id, agentId]);
+  if (own.rows.length > 0) return false;
+  const count = await c.query<{ n: number }>(COUNT_CORRELATION_TASKS, [correlationId]);
+  return (count.rows[0]?.n ?? 0) >= wakeCap.limit;
+}
+
 /** Insert the task and its task.created event in one transaction so they commit together. */
 async function insertOrFind(
   deps: RoutingDeps,
   seed: TaskSeed,
-): Promise<{ taskId: string; inserted: boolean }> {
+): Promise<{ taskId: string; inserted: boolean } | undefined> {
   const { row, agentId } = seed;
   const newTaskId = deps.newId();
   return withUserContext(deps.pool, row.user_id, async (c) => {
+    if (await wakeCapped(c, seed)) {
+      if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);
+      return undefined;
+    }
     const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
     params.push(workflowIdFor(newTaskId), row.user_id, row.id);
     params.push(seed.requestedBy, seed.hop, seed.correlationId);
@@ -168,7 +201,12 @@ async function startWorkflow(deps: RoutingDeps, input: ChannelTaskInput): Promis
  * @param seed - what the task is created from.
  */
 export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Promise<void> {
-  const { taskId, inserted } = await insertOrFind(deps, seed);
+  const found = await insertOrFind(deps, seed);
+  if (found === undefined) {
+    if (seed.wakeCap !== undefined) logCapped(deps.logger, seed.wakeCap.dropped);
+    return;
+  }
+  const { taskId, inserted } = found;
   const { row, agentId } = seed;
   await startWorkflow(deps, {
     ...seed.input,

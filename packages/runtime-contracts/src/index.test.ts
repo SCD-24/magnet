@@ -5,6 +5,9 @@ import {
   EVENT_TYPES,
   INTERNAL_EVENT_TYPES,
   MAX_APPROVAL_WAITS,
+  AGENT_MESSAGE_DROP_REASONS,
+  DEFAULT_AGENT_MESSAGE_LIMITS,
+  agentMessageDroppedPayloadSchema,
   agentMessageEventPayloadSchema,
   agentMessageSchema,
   approvalResolvedSignalSchema,
@@ -168,6 +171,38 @@ describe('agent message contracts', () => {
   it('registers agent.message as an internal event type', () => {
     expect(EVENT_TYPES.agentMessage).toBe('agent.message');
     expect(INTERNAL_EVENT_TYPES.has('agent.message')).toBe(true);
+  });
+
+  it('registers agent.message.dropped as an internal event type', () => {
+    expect(EVENT_TYPES.agentMessageDropped).toBe('agent.message.dropped');
+    expect(INTERNAL_EVENT_TYPES.has('agent.message.dropped')).toBe(true);
+  });
+
+  it('exposes positive default limits', () => {
+    for (const value of Object.values(DEFAULT_AGENT_MESSAGE_LIMITS)) {
+      expect(Number.isInteger(value) && value > 0).toBe(true);
+    }
+  });
+
+  it('parses a dropped payload without text and rejects unknown reasons', () => {
+    const dropped = {
+      reason: 'hop_limit',
+      stage: 'send',
+      userId: ULID,
+      senderAgentId: ULID,
+      recipientAgentId: ULID,
+      senderTaskId: ULID,
+      hop: 6,
+      limit: 5,
+    };
+    expect(agentMessageDroppedPayloadSchema.safeParse(dropped).success).toBe(true);
+    expect(AGENT_MESSAGE_DROP_REASONS).toContain(dropped.reason);
+    expect(agentMessageDroppedPayloadSchema.safeParse({ ...dropped, reason: 'x' }).success).toBe(
+      false,
+    );
+    expect(agentMessageDroppedPayloadSchema.safeParse({ ...dropped, stage: 'x' }).success).toBe(
+      false,
+    );
   });
 
   it('parses a valid message, defaulting priority and leaving inReplyTo optional', () => {

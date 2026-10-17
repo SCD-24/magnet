@@ -211,4 +211,77 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'drops an over-hop message once with a dropped event and no task, even on redelivery',
+    async () => {
+      const hopMessageId = ulid();
+      const hopEventId = ulid();
+      const hopCursor = `test-hop-${suffix}`;
+      const hop = 99;
+      await withUserContext(runtime, userId, async (c) => {
+        await c.query(
+          `INSERT INTO runtime.agent_message
+             (id, user_id, sender_agent_id, recipient_agent_id, thread_id, correlation_id,
+              idempotency_key, hop, sender_task_id, text, event_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            ...[hopMessageId, userId, senderId, recipientId, threadId, correlationId],
+            ...[`k-${hopMessageId}`, hop, ulid(), SECRET, hopEventId],
+          ],
+        );
+        const payload = JSON.stringify({
+          userId,
+          senderAgentId: senderId,
+          recipientAgentId: recipientId,
+          threadId,
+          correlationId,
+          idempotencyKey: `k-${hopMessageId}`,
+          hop,
+          senderTaskId: ulid(),
+          priority: 'normal',
+          messageId: hopMessageId,
+        });
+        await c.query(
+          `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, NULL, NULL, 'agent.message', $2, now(), $3, $4, 'untrusted')`,
+          [hopEventId, payload, userId, `agent:${senderId}`],
+        );
+      });
+      const start = vi.fn(() => Promise.resolve({}));
+      const sub = createAgentMessageSubscriber({
+        pool: runtime,
+        listenClientFactory: () => Promise.reject(new Error('unused')),
+        agents: {
+          getAgent: vi.fn((r: { agentId: string }) => Promise.resolve({ id: r.agentId })),
+          resolveHandle: vi.fn(),
+          getDefaultAgent: vi.fn(),
+        },
+        temporal: { workflow: { start } },
+        logger: createLogger('test', 'silent'),
+        cursorName: hopCursor,
+      });
+      try {
+        await sub.drain();
+        await resetCursor(hopCursor);
+        await sub.drain();
+        expect(await tasksOf(hopEventId)).toHaveLength(0);
+        const dropped = await withUserContext(runtime, userId, async (c) => {
+          const r = await c.query<{ payload: Record<string, unknown>; trust: string }>(
+            `SELECT payload, trust FROM event_log.event
+              WHERE type = 'agent.message.dropped' AND user_id = $1 AND payload->>'messageId' = $2`,
+            [userId, hopMessageId],
+          );
+          return r.rows;
+        });
+        expect(dropped).toHaveLength(1);
+        expect(dropped[0]?.trust).toBe('system');
+        expect(dropped[0]?.payload).toMatchObject({ reason: 'hop_limit', stage: 'delivery', hop });
+        expect(JSON.stringify(dropped)).not.toContain(SECRET);
+      } finally {
+        await resetCursor(hopCursor);
+      }
+    },
+    TIMEOUT_MS,
+  );
 });

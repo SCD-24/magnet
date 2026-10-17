@@ -1,5 +1,6 @@
 import { CURSOR_LOOKBACK_MS, lookbackFloor, readCursor, saveCursor } from '@magnet/db';
 import { messageReceivedSchema } from '@magnet/runtime-contracts';
+import type { AgentMessageLimits } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -31,6 +32,8 @@ export interface SubscriberDeps {
   newId?: () => string;
   /** Cursor row name; defaults to the subscriber's own cursor name. */
   cursorName?: string;
+  /** Agent message caps checked at delivery; the contract defaults apply when unset. */
+  agentMessageLimits?: AgentMessageLimits;
 }
 
 /** What distinguishes one event subscriber from another. */

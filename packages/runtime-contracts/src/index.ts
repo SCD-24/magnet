@@ -20,6 +20,7 @@ export const EVENT_TYPES = {
   approvalDecided: 'approval.decided',
   triggerFired: 'trigger.fired',
   agentMessage: 'agent.message',
+  agentMessageDropped: 'agent.message.dropped',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */

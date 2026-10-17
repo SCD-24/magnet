@@ -24,6 +24,8 @@ const MESSAGE_SQL = `INSERT INTO runtime.agent_message
   VALUES ($1, $2, $3, $4, $5, $5, $6, 0, $5, 'hello', $7)`;
 const AGENT_EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
   VALUES ($1, $2, 'agent.message', now(), $3, $4)`;
+const DROPPED_EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
+  VALUES ($1, $2, $3, now(), $4, $5)`;
 
 const a1 = fixture('A1');
 const a2 = fixture('A2');
@@ -163,6 +165,33 @@ describe.skipIf(!dbUrl)('agent messages (0020, integration)', () => {
         PG_INSUFFICIENT_PRIVILEGE,
       );
       await c.query(EVENT_SQL, [fixture('4'), A, 'task.created', null]);
+    });
+  });
+
+  it('allows runtime_service agent.message.dropped only as system from agent-runtime (0024)', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE runtime_service');
+      await c.query(DROPPED_EVENT_SQL, [
+        fixture('1'),
+        A,
+        'agent.message.dropped',
+        'agent-runtime',
+        'system',
+      ]);
+      const denied: [string, string, string, string][] = [
+        [fixture('2'), 'agent.message.dropped', 'agent-runtime', 'untrusted'],
+        [fixture('3'), 'agent.message.dropped', `agent:${a1}`, 'system'],
+        [fixture('4'), 'agent.message.other', 'agent-runtime', 'system'],
+      ];
+      for (const [id, type, source, trust] of denied) {
+        await expectDenied(
+          c,
+          DROPPED_EVENT_SQL,
+          [id, A, type, source, trust],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+      }
     });
   });
 

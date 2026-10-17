@@ -2,8 +2,13 @@ import { createHash } from 'node:crypto';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ActionKind, Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import { AGENT_MESSAGE_TOOL_REF, EVENT_TYPES } from '@magnet/runtime-contracts';
-import type { SendAgentMessageInput } from '@magnet/runtime-contracts';
+import {
+  AGENT_MESSAGE_TOOL_REF,
+  DEFAULT_AGENT_MESSAGE_LIMITS,
+  EVENT_TYPES,
+  agentMessageDroppedPayloadSchema,
+} from '@magnet/runtime-contracts';
+import type { AgentMessageLimits, SendAgentMessageInput } from '@magnet/runtime-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
 import { createSendAgentMessage } from './agent-message.js';
@@ -27,13 +32,20 @@ interface TaskRow {
 }
 
 /** Stateful fake pool emulating the tables the activity touches. */
-function fakeDb(task: TaskRow | null = { hop: 0, correlation_id: null }) {
+function fakeDb(
+  task: TaskRow | null = { hop: 0, correlation_id: null },
+  counts: { task: number; user: number } = { task: 0, user: 0 },
+) {
   const messages: { params: unknown[] }[] = [];
   const events: { params: unknown[] }[] = [];
   const keys = new Map<string, string>();
   const query = vi.fn((sql: string, params: unknown[] = []) => {
     if (sql.includes('FROM runtime.task')) {
       return Promise.resolve({ rows: task === null ? [] : [task], rowCount: 1 });
+    }
+    if (sql.includes('count(*)')) {
+      const n = sql.includes('sender_task_id') ? counts.task : counts.user;
+      return Promise.resolve({ rows: [{ n }], rowCount: 1 });
     }
     if (sql.includes('SELECT thread_id FROM runtime.agent_message')) {
       const rows = params[0] === PARENT ? [{ thread_id: THREAD }] : [];
@@ -68,8 +80,11 @@ function setup(opts: {
   task?: TaskRow | null;
   outcomes?: ActionOutcome[];
   resolve?: () => unknown;
+  counts?: { task: number; user: number };
+  limits?: AgentMessageLimits;
 }) {
-  const db = fakeDb(opts.task);
+  const db = fakeDb(opts.task, opts.counts);
+  const logger = { warn: vi.fn() };
   const proposals: MessageProposal[] = [];
   const outs = opts.outcomes ?? [outcome({ outcome: Outcome.ALLOW })];
   let g = 0;
@@ -87,8 +102,10 @@ function setup(opts: {
       },
     },
     newId: () => `01ARZ3NDEKTSV4RRFFQ69G5FM${n++}`,
+    logger,
+    ...(opts.limits === undefined ? {} : { limits: opts.limits }),
   });
-  return { ...db, proposals, send, resolveHandle };
+  return { ...db, proposals, send, resolveHandle, logger };
 }
 
 const input = (extra: object = {}, requestId = REQ): SendAgentMessageInput => ({
@@ -255,5 +272,86 @@ describe('sendAgentMessage approval', () => {
     const s = setup({ outcomes: [outcome({ outcome: Outcome.ASK })] });
     expect(await s.send(input())).toEqual({ status: 'rejected', error: 'approval unavailable' });
     expect(s.messages).toHaveLength(0);
+  });
+});
+
+/** The agent.message.dropped event written by the fake db, parsed. */
+function droppedOf(s: { events: { params: unknown[] }[] }) {
+  const params = s.events[0]?.params ?? [];
+  expect(params[3]).toBe(EVENT_TYPES.agentMessageDropped);
+  expect(params.slice(5)).toEqual([USER, 'agent-runtime', 'system']);
+  return agentMessageDroppedPayloadSchema.parse(JSON.parse(params[4] as string));
+}
+
+describe('sendAgentMessage caps', () => {
+  const { maxHops, maxFanOutPerTask, maxPerUserPerHour } = DEFAULT_AGENT_MESSAGE_LIMITS;
+
+  it('refuses a send over the hop limit before the Guard, writing only a dropped event', async () => {
+    const s = setup({ task: { hop: maxHops, correlation_id: CORR } });
+    const res = await s.send(input());
+    expect(res).toEqual({
+      status: 'rejected',
+      error: `hop_limit: agent message limit of ${String(maxHops)} reached`,
+    });
+    expect(s.proposals).toHaveLength(0);
+    expect(s.messages).toHaveLength(0);
+    expect(s.events).toHaveLength(1);
+    expect(droppedOf(s)).toEqual({
+      reason: 'hop_limit',
+      stage: 'send',
+      userId: USER,
+      senderAgentId: SENDER,
+      recipientAgentId: RECIPIENT,
+      senderTaskId: TASK,
+      correlationId: CORR,
+      hop: maxHops + 1,
+      limit: maxHops,
+    });
+    expect(s.logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'agent_message.capped', reason: 'hop_limit' }),
+      expect.any(String),
+    );
+    expect(JSON.stringify(s.events)).not.toContain(TEXT);
+  });
+
+  it('allows the last hop under the limit', async () => {
+    const s = setup({ task: { hop: maxHops - 1, correlation_id: CORR } });
+    expect(await s.send(input())).toMatchObject({ status: 'sent', duplicate: false });
+    expect(s.messages[0]?.params[8]).toBe(maxHops);
+  });
+
+  it('honours configured limits', async () => {
+    const limits = { ...DEFAULT_AGENT_MESSAGE_LIMITS, maxHops: 1 };
+    const s = setup({ task: { hop: 1, correlation_id: CORR }, limits });
+    expect(await s.send(input())).toMatchObject({ status: 'rejected' });
+    expect(droppedOf(s)).toMatchObject({ reason: 'hop_limit', limit: 1 });
+  });
+
+  it('refuses the send past the per-task fan-out cap, with a dropped event and no row', async () => {
+    const s = setup({ counts: { task: maxFanOutPerTask, user: 0 } });
+    const res = await s.send(input());
+    expect(res).toEqual({
+      status: 'rejected',
+      error: `fanout_limit: agent message limit of ${String(maxFanOutPerTask)} reached`,
+    });
+    expect(s.messages).toHaveLength(0);
+    expect(s.events).toHaveLength(1);
+    expect(droppedOf(s)).toMatchObject({ reason: 'fanout_limit', stage: 'send', hop: 0 });
+    expect(s.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends while still under the fan-out cap', async () => {
+    const s = setup({ counts: { task: maxFanOutPerTask - 1, user: 0 } });
+    expect(await s.send(input())).toMatchObject({ status: 'sent' });
+    expect(s.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('refuses the send past the per-user hourly cap', async () => {
+    const s = setup({ counts: { task: 0, user: maxPerUserPerHour } });
+    const res = await s.send(input());
+    expect(res).toMatchObject({ status: 'rejected' });
+    expect(JSON.stringify(res)).toContain('rate_limit');
+    expect(s.messages).toHaveLength(0);
+    expect(droppedOf(s)).toMatchObject({ reason: 'rate_limit', limit: maxPerUserPerHour });
   });
 });

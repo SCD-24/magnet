@@ -10,7 +10,7 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
-import { missingDeliveryKeys } from './config.js';
+import { agentMessageLimits, missingDeliveryKeys } from './config.js';
 import type { Config } from './config.js';
 import { createDeliveryActivities } from './delivery-activities.js';
 import type { DeliveryDeps } from './delivery-activities.js';
@@ -198,17 +198,18 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
   const pool = createPool(config.DATABASE_URL);
   const { agents, memory, tools, guard } = grpcClients(config);
   const { clientConn, temporal } = await connectClient(config);
+  const limits = agentMessageLimits(config);
   const activities = {
-    ...createRuntimeActivities({ pool, memory, agents, tools, ...(guard ? { guard } : {}) }),
+    ...createRuntimeActivities({
+      ...{ pool, memory, agents, tools, logger, agentMessageLimits: limits },
+      ...(guard ? { guard } : {}),
+    }),
     ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
   };
   const { connection, worker } = await startWorker(config, activities);
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
-  const subscriberDeps = { pool, listenClientFactory, agents, temporal, logger };
-  const subscribers = [
-    createSubscriber(subscriberDeps),
-    createAgentMessageSubscriber(subscriberDeps),
-  ];
+  const deps = { pool, listenClientFactory, agents, temporal, logger, agentMessageLimits: limits };
+  const subscribers = [createSubscriber(deps), createAgentMessageSubscriber(deps)];
   const running = worker.run();
   await Promise.all(subscribers.map((s) => s.start()));
   return handleOf({ subscribers, worker, running, clientConn, connection, pool });
