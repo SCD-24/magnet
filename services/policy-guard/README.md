@@ -22,3 +22,7 @@ Required: `DATABASE_URL`, `PRINCIPALS_URL`, `TOOL_RISK_URL`, `EXECUTOR_URL`, `IN
 Optional: `OIDC_JWKS_URL` (override; by default the JWKS is discovered from `${OIDC_ISSUER}/.well-known/openid-configuration`), `STEP_UP_ACR` (default `stepup`, the Keycloak LoA 2 acr in `infra/keycloak/magnet-realm.json`), `STEP_UP_MAX_AGE_SECS` (default `300`), `PORT`, `GRPC_PORT`, `LOG_LEVEL`.
 
 User tokens are never logged.
+
+## Tests
+
+DB-backed integration tests run when `DATABASE_URL` is set (and fail instead of skipping when `REQUIRE_INTEGRATION_SERVICES=1`). Every test connection runs `SET ROLE` to `GUARD_TEST_DB_ROLE` (default `magnet`; a plain identifier) and then asserts that the role is neither `SUPERUSER` nor `BYPASSRLS`; otherwise row-level security would be bypassed and the RLS assertions would prove nothing. `DATABASE_URL` may therefore log in as a superuser (e.g. `postgres`) as long as it may `SET ROLE` to the unprivileged test role. Production `Store::connect` is unchanged.

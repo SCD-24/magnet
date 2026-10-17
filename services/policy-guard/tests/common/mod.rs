@@ -350,14 +350,53 @@ pub async fn connect() -> Option<PgPool> {
         eprintln!("DATABASE_URL unset: skipping DB test");
         return None;
     };
-    eprintln!("DB TEST EXECUTING against DATABASE_URL");
+    let role = test_role();
+    eprintln!("DB TEST EXECUTING against DATABASE_URL as role {role}");
     Some(
         PgPoolOptions::new()
             .max_connections(4)
+            .after_connect(move |conn, _meta| {
+                let role = role.clone();
+                Box::pin(async move {
+                    // Row-level security is bypassed by superusers and BYPASSRLS roles, so
+                    // pin every connection to the unprivileged application role.
+                    sqlx::query(&format!("SET ROLE \"{role}\""))
+                        .execute(&mut *conn)
+                        .await?;
+                    let (superuser, bypassrls): (bool, bool) = sqlx::query_as(
+                        "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",
+                    )
+                    .fetch_one(&mut *conn)
+                    .await?;
+                    assert!(
+                        !superuser && !bypassrls,
+                        "DB test role {role:?} must not be SUPERUSER or BYPASSRLS (it would \
+                         bypass row-level security and make RLS assertions meaningless); set \
+                         GUARD_TEST_DB_ROLE to an unprivileged role such as magnet"
+                    );
+                    Ok(())
+                })
+            })
             .connect(&url)
             .await
             .unwrap(),
     )
+}
+
+/// Role the DB tests run as: `GUARD_TEST_DB_ROLE`, default `magnet`.
+/// Must be a plain identifier because it is interpolated into `SET ROLE`.
+fn test_role() -> String {
+    let role = std::env::var("GUARD_TEST_DB_ROLE").unwrap_or_else(|_| "magnet".into());
+    let mut chars = role.chars();
+    let valid = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    assert!(
+        valid,
+        "GUARD_TEST_DB_ROLE {role:?} must be a plain identifier ([A-Za-z_][A-Za-z0-9_]*)"
+    );
+    role
 }
 
 impl Seed {

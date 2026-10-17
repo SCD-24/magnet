@@ -144,7 +144,7 @@ Run it locally:
 4. `export DATABASE_URL=postgres://magnet:$MAGNET_DB_PASSWORD@localhost:5432/magnet`
 5. `pnpm test:integration`
 
-This needs the Rust toolchain. The first run downloads the Temporal test server; set `TEMPORAL_TEST_SERVER_DIR` to reuse a directory. The runner sets `REQUIRE_INTEGRATION_SERVICES=1`, so nothing skips silently. Plain `pnpm test` still skips these tests when `DATABASE_URL` or `TEMPORAL_TEST_SERVER` is unset. There are no down migrations; idempotence means re-applying is a no-op.
+This needs the Rust toolchain. The first run downloads the Temporal test server; set `TEMPORAL_TEST_SERVER_DIR` to reuse a directory. The runner sets `REQUIRE_INTEGRATION_SERVICES=1`, so nothing skips silently. Plain `pnpm test` still skips these tests when `DATABASE_URL` or `TEMPORAL_TEST_SERVER` is unset. There are no down migrations; idempotence means re-applying is a no-op. policy-guard's Rust DB tests run `SET ROLE` to `GUARD_TEST_DB_ROLE` (default `magnet`) on every connection and fail unless that role is neither superuser nor `BYPASSRLS`, so RLS assertions hold even if `DATABASE_URL` is a superuser; see [policy-guard](services/policy-guard/README.md#tests).
 
 ## Rust services
 
