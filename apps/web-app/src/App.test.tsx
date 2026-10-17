@@ -32,6 +32,11 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     listModels: jest.fn().mockResolvedValue({ models: [] }),
     setAgentModel: jest.fn(),
     getAgent: jest.fn(),
+    listAllRoutines: jest.fn().mockResolvedValue([]),
+    listRoutines: jest.fn(),
+    setRoutineEnabled: jest.fn(),
+    deleteRoutine: jest.fn(),
+    listRoutineRuns: jest.fn(),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       quietStartMin: null,
       quietEndMin: null,

@@ -20,6 +20,7 @@ import { resetAudit, sendAfterDelay } from './audit.js';
 import { resetOidc } from './oidc.js';
 import { resetPrefs } from './prefs.js';
 import { resetRooms } from './rooms.js';
+import { resetRoutines } from './routines.js';
 import { resetComputer } from './computer.js';
 import { resetSharedFiles } from './sharedFiles.js';
 import { isSeededAgentMessage, resetThread, setAgentMessages, setThreadSeeded } from './thread.js';
@@ -259,6 +260,7 @@ function resetAll(): void {
     resetPrefs,
     resetRooms,
     resetSharedFiles,
+    resetRoutines,
     resetComputer,
   ]) {
     reset();

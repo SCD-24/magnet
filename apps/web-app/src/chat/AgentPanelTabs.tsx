@@ -1,5 +1,4 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
-import { enabledPlaceholderSections } from './placeholderSections';
 import type { AgentPanelTab } from './useAgentPanel';
 
 /** Props of AgentPanelTabs. */
@@ -17,18 +16,15 @@ interface TabDef {
 }
 
 const OVERVIEW: TabDef = { id: 'overview', label: 'Overview' };
+const ROUTINES: TabDef = { id: 'routines', label: 'Routines' };
 const COMPUTER: TabDef = { id: 'computer', label: 'Computer' };
 
 /**
- * The tabs to show, in order: Overview, each enabled placeholder section, then Computer.
+ * The tabs to show, in order: Overview, Routines, Computer.
  * @returns the tab definitions.
  */
 export function agentPanelTabs(): TabDef[] {
-  const placeholders = enabledPlaceholderSections().map(({ id, title }): TabDef => ({
-    id: id as AgentPanelTab,
-    label: title,
-  }));
-  return [OVERVIEW, ...placeholders, COMPUTER];
+  return [OVERVIEW, ROUTINES, COMPUTER];
 }
 
 function nextIndex(key: string, index: number, count: number): number | undefined {

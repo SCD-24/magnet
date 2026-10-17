@@ -15,7 +15,7 @@ const MAC_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const LOGO_SRC = /\/brand\/logo-agent-[\w-]+\.svg$/;
 const TAB_PRESSES = 6;
-const PLACEHOLDER_COUNT = 1;
+const PLACEHOLDER_COUNT = 0;
 const PANEL_WIDTH = 360;
 const HEADER_HEIGHT = 56;
 const CLOSE_SIZE = 32;
@@ -125,21 +125,18 @@ function macShortcutTests(): void {
 }
 
 function placeholderTests(): void {
-  test('shows Routines on its own tab with a Coming soon badge and Computer with its status', async ({
+  test('shows real Routines on its tab and Computer with its status (no Coming soon)', async ({
     page,
   }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     await openPanel(page);
     const panel = page.getByRole('complementary', { name: PANEL_NAME });
-    await expect(panel.getByRole('region', { name: 'Routines', exact: true })).toBeHidden();
     await panel.getByRole('tab', { name: 'Routines' }).click();
     const routines = panel.getByRole('region', { name: 'Routines', exact: true });
-    await expect(routines.getByRole('heading', { name: 'Routines', exact: true })).toBeVisible();
-    await expect(routines.getByText('Coming soon')).toBeVisible();
-    await expect(routines.getByRole('button')).toHaveCount(0);
-    await expect(routines.locator('[aria-expanded]')).toHaveCount(0);
-    await expect(routines).toHaveCSS('border-left-width', '0px');
+    await expect(routines.getByRole('heading', { name: 'Routines' })).toBeVisible();
+    await expect(routines.getByRole('listitem').first()).toBeVisible();
+    await expect(routines.getByText('Coming soon')).toHaveCount(0);
     await panel.getByRole('tab', { name: 'Computer' }).click();
     const computer = panel.getByRole('region', { name: 'Computer', exact: true });
     await expect(computer.getByRole('heading', { name: 'Computer', exact: true })).toBeVisible();

@@ -2,6 +2,7 @@ import type { Room } from '@magnet/api-contract';
 import type { ComponentProps, ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
+import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection, type ModelSectionProps } from '../settings/ModelSection';
 import { NotificationsSection } from '../settings/NotificationsSection';
 import type { StreamFactory } from '../stream';
@@ -13,7 +14,6 @@ import { MOBILE_QUERY } from './breakpoints';
 import { Conversation } from './Conversation';
 import { ComputerSection } from '../computer/ComputerSection';
 import type { ComputerAccess } from '../computerApi';
-import { PlaceholderSection } from './PlaceholderSections';
 import { RailDrawer } from './RailDrawer';
 import { RoomPane } from './RoomPane';
 import { useAgentPanel } from './useAgentPanel';
@@ -66,7 +66,23 @@ export interface ChatViewProps {
 
 interface ChatPanelProps extends ChatViewProps {
   agent: Agent;
+  selection: Pick<ReturnType<typeof useSelection>, 'agent' | 'openAgentChat'>;
   panel: ReturnType<typeof useAgentPanel>;
+}
+
+/** Routines of the agent; a run's conversation opens in the agent's chat. */
+function AgentRoutines({ api, selection, onUnauthorized }: ChatPanelProps) {
+  const { agent, openAgentChat } = selection;
+  const onOpenThread = (threadId: string): void =>
+    openAgentChat({ agentId: agent.id, threadId, messageId: '' });
+  return (
+    <RoutinesSection
+      api={api}
+      agent={agent}
+      onUnauthorized={onUnauthorized}
+      onOpenThread={onOpenThread}
+    />
+  );
 }
 
 /** Overview tab: Model and Notifications of the agent. */
@@ -98,7 +114,7 @@ function ChatPanel(props: ChatPanelProps) {
       tab={panel.tab}
       onTabChange={panel.setTab}
       overview={<OverviewTab {...props} />}
-      routines={<PlaceholderSection id="routines" />}
+      routines={<AgentRoutines {...props} />}
       computer={
         <ComputerSection
           access={props.computer}
@@ -338,7 +354,9 @@ export function ChatView(props: ChatViewProps) {
         working={working[selection.agent.id]}
       />
       <DrawerSlot drawer={layout.drawer}>{rail}</DrawerSlot>
-      {panelOpen && <ChatPanel {...props} panel={layout.panel} agent={selection.agent} />}
+      {panelOpen && (
+        <ChatPanel {...props} panel={layout.panel} agent={selection.agent} selection={selection} />
+      )}
       <CreateRoomSlot {...props} {...rooms} />
     </div>
   );

@@ -14,6 +14,7 @@ import { handleComputerControl } from './computer.js';
 import { handleFaultControl } from './faults.js';
 import { handleControl } from './model.js';
 import { handleOidc } from './oidc.js';
+import { handleRoutinesControl } from './routines.js';
 import { handleSharedFilesControl } from './sharedFiles.js';
 
 const health: Handler = (req, res, url) => {
@@ -29,6 +30,7 @@ const handlers: Handler[] = [
   handleAudit,
   handleControl,
   handleSharedFilesControl,
+  handleRoutinesControl,
   handleComputerControl,
   handleApi,
 ];

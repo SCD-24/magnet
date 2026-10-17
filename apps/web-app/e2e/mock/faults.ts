@@ -1,8 +1,11 @@
 import { STATUS_BAD_REQUEST, STATUS_NO_CONTENT, readBody, sendJson, type Handler } from './http.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-type Target = 'agents' | 'events';
-type Mode = 'ok' | 'fail-once' | 'fail' | 'delay';
+/** Fault targets of the routines routes (any method). */
+export type RoutineTarget = 'routines' | 'routine-patch' | 'routine-delete' | 'routine-runs';
+type Target = 'agents' | 'events' | RoutineTarget;
+/** 'conflict' (routine-patch only) answers one 409 version_conflict; 'unauthorized' answers 401. */
+type Mode = 'ok' | 'fail-once' | 'fail' | 'delay' | 'conflict' | 'unauthorized';
 type Fault = { mode: Mode; ms: number };
 
 /** Result of consuming a fault: a failure response or a delay before the normal body. */
@@ -13,8 +16,16 @@ export const THREAD_EVENTS = /^\/v1\/threads\/([^/]+)\/events$/;
 
 const STATUS_INTERNAL = 500;
 const DEFAULT_DELAY_MS = 1500;
-const TARGETS: readonly string[] = ['agents', 'events'];
-const MODES: readonly string[] = ['ok', 'fail-once', 'fail', 'delay'];
+const STATUS_UNAUTHORIZED_FAULT = 401;
+const TARGETS: readonly string[] = [
+  'agents',
+  'events',
+  'routines',
+  'routine-patch',
+  'routine-delete',
+  'routine-runs',
+];
+const MODES: readonly string[] = ['ok', 'fail-once', 'fail', 'delay', 'conflict', 'unauthorized'];
 
 const faults = new Map<Target, Fault>();
 
@@ -35,9 +46,26 @@ function targetOf(pathname: string): Target | undefined {
  */
 export function consumeFault(pathname: string): FaultResult | undefined {
   const target = targetOf(pathname);
-  const fault = target && faults.get(target);
-  if (!target || !fault || fault.mode === 'ok') return undefined;
+  const result = target ? consumeTarget(target) : undefined;
+  return result === 'conflict' ? undefined : result;
+}
+
+/**
+ * Applies the fault configured for a target, if any.
+ * @param target - the fault target.
+ * @returns a failure response, a delay, 'conflict' (consumed once) or undefined when healthy.
+ */
+export function consumeTarget(target: Target): FaultResult | 'conflict' | undefined {
+  const fault = faults.get(target);
+  if (!fault || fault.mode === 'ok') return undefined;
   if (fault.mode === 'delay') return { delayMs: fault.ms };
+  if (fault.mode === 'conflict') {
+    faults.delete(target);
+    return 'conflict';
+  }
+  if (fault.mode === 'unauthorized') {
+    return { status: STATUS_UNAUTHORIZED_FAULT, body: { code: 'unauthorized' } };
+  }
   if (fault.mode === 'fail-once') faults.delete(target);
   return { status: STATUS_INTERNAL, body: { code: 'internal' } };
 }
@@ -66,8 +94,9 @@ async function setFault(req: IncomingMessage, res: ServerResponse): Promise<void
 }
 
 /**
- * Test-only route: POST /__mock/fault with { target: 'agents' | 'events', mode, ms? } injects a
- * failure or delay into the matching GET route.
+ * Test-only route: POST /__mock/fault with { target: 'agents' | 'events' | 'routines' |
+ * 'routine-patch' | 'routine-delete' | 'routine-runs', mode, ms? } injects a failure or delay into
+ * the matching route (mode 'conflict' answers one 409 on routine-patch; 'unauthorized' a 401).
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.

@@ -19,6 +19,7 @@ function renderWith(ready: boolean | null | undefined, agents: unknown[] = [ATLA
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
     listModels: jest.fn().mockResolvedValue({ models: [] }),
+    listAllRoutines: jest.fn().mockResolvedValue([]),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       quietStartMin: null,
       quietEndMin: null,

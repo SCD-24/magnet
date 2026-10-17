@@ -11,6 +11,7 @@ import { modelProvidersApi } from './modelProvidersApi';
 import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
 import { roomsApi, type RoomsApi } from './roomsApi';
+import { routinesApi, type RoutinesApi } from './routinesApi';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -192,7 +193,8 @@ export type {
 export type { ModelProvider, ModelProviderStatus, ModelProvidersApi } from './modelProviderTypes';
 
 /** Backend access used by the UI. */
-export interface Api extends AgentsApi, ChannelsApi, ModelsApi, ModelProvidersApi, RoomsApi {
+export interface Api
+  extends AgentsApi, ChannelsApi, ModelsApi, ModelProvidersApi, RoomsApi, RoutinesApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -311,7 +313,7 @@ function channelsApi(config: ApiConfig): ChannelsApi {
   };
 }
 
-type Split = AgentsApi & ChannelsApi & ModelsApi & ModelProvidersApi & RoomsApi;
+type Split = AgentsApi & ChannelsApi & ModelsApi & ModelProvidersApi & RoomsApi & RoutinesApi;
 
 function coreApi(config: ApiConfig): Omit<Api, keyof Split> {
   const { apiUrl, ingestionUrl } = config;
@@ -350,6 +352,7 @@ export function createApi(config: ApiConfig): Api {
     ...modelsApi(config),
     ...modelProvidersApi(config),
     ...roomsApi(config),
+    ...routinesApi(config),
   };
 }
 

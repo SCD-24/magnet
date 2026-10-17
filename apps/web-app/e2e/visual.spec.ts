@@ -23,6 +23,7 @@ const LONG_HANDLE = 'quarterly-financial-reporting-and-reconciliation-assistant'
 const COMPOSER_LINES = 12;
 const FULL_THREAD_AGENT_TURNS = 2;
 const ROOT_TEXT_PREFIX = 20;
+const SEEDED_ROUTINES = 4;
 
 useFixedClock();
 
@@ -91,6 +92,26 @@ async function showAppearance(page: Page): Promise<void> {
   await openSettings(page);
   await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
+}
+
+function routinesSection(page: Page): Locator {
+  return page.getByRole('region', { name: 'Routines', exact: true });
+}
+
+async function showRoutines(page: Page): Promise<void> {
+  await openPanel(page);
+  await page.getByRole('tab', { name: 'Routines' }).click();
+  await expect(routinesSection(page).getByRole('listitem')).toHaveCount(SEEDED_ROUTINES);
+}
+
+async function showRoutinesEmpty(page: Page, { request }: Ctx): Promise<void> {
+  const seeded = await request.post(`${MOCK_URL}/__mock/routines`, {
+    data: { routines: 'empty' },
+  });
+  expect(seeded.ok()).toBe(true);
+  await openPanel(page);
+  await page.getByRole('tab', { name: 'Routines' }).click();
+  await expect(routinesSection(page).getByText('No routines yet.')).toBeVisible();
 }
 
 async function showPanelTabs(page: Page): Promise<void> {
@@ -244,6 +265,9 @@ const SCREENS: Screen[] = [
   { name: 'computer-asleep', show: showComputerAsleep },
   { name: 'computer-live', before: stubComputerStream, show: showComputerLive },
   { name: 'model-picker', show: showModelPicker },
+  { name: 'routines-list', region: routinesSection, show: showRoutines },
+  { name: 'routines-empty', desktopOnly: true, region: routinesSection, show: showRoutinesEmpty },
+  { name: 'routines-mobile', mobileOnly: true, region: routinesSection, show: showRoutines },
   { name: 'context-menu', desktopOnly: true, show: showContextMenu },
   { name: 'drawer-open', mobileOnly: true, show: showDrawer },
   { name: 'header-badge-hover', desktopOnly: true, keepPointer: true, show: showBadgeHover },

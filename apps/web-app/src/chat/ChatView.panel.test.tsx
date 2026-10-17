@@ -34,6 +34,7 @@ async function renderChat(onAgentChanged = jest.fn()) {
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+    listAllRoutines: jest.fn().mockResolvedValue([]),
     getNotificationPrefs: jest
       .fn()
       .mockImplementation(async (id: string) => (id === 'A2' ? BOLT_PREFS : PREFS)),
@@ -285,5 +286,60 @@ describe('ChatView agent panel (narrow)', () => {
     expect(back).toHaveFocus();
     fireEvent.click(back);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('ChatView agent panel routines', () => {
+  beforeEach(() => stubMatchMedia(false));
+
+  it("opens a routine run's conversation in the selected agent's chat", async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    const api = await renderChat();
+    api.listAllRoutines.mockResolvedValue([
+      {
+        id: 'R1',
+        agent_id: 'A1',
+        name: 'Daily digest',
+        kind: 'schedule',
+        cron: '0 9 * * *',
+        timezone: 'Europe/Paris',
+        event_filter: null,
+        prompt: 'Do it',
+        enabled: true,
+        created_at: '2025-01-01T00:00:00Z',
+        updated_at: '2025-01-01T00:00:00Z',
+        version: 1,
+        next_fire_at: null,
+      },
+    ]);
+    Object.assign(api, {
+      listRoutineRuns: jest.fn().mockResolvedValue({
+        runs: [
+          {
+            task_id: 'T1',
+            status: 'completed',
+            started_at: '2025-06-08T07:00:00Z',
+            finished_at: '2025-06-08T07:01:00Z',
+            skipped: false,
+            reason: null,
+            thread_id: 'TH1',
+          },
+        ],
+        nextAfter: null,
+      }),
+    });
+    await act(async () => {
+      fireEvent.click(header().toggle);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Routines' }));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Run history' }));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Open conversation' }));
+    });
+    expect(api.getThreadEvents).toHaveBeenCalledWith('TH1', expect.anything());
   });
 });

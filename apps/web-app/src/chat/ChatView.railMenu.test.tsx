@@ -18,6 +18,7 @@ function fakeApi(): Api {
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+    listAllRoutines: jest.fn().mockResolvedValue([]),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       quietStartMin: null,
       quietEndMin: null,

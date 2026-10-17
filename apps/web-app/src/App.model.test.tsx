@@ -38,6 +38,7 @@ function makeApi() {
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     decideApproval: jest.fn(),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
+    listAllRoutines: jest.fn().mockResolvedValue([]),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       quietStartMin: null,
       quietEndMin: null,

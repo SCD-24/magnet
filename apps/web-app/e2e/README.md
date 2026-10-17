@@ -35,6 +35,18 @@ approval expiry is relative to the request. `expectScreen` waits on `document.fo
 fonts are the app's own bundled `@fontsource` woff2 files (Inter, Space Grotesk, JetBrains Mono),
 so no machine-installed font is involved.
 
+### Routines
+
+`routines.spec.ts` covers the agent panel's Routines section against `e2e/mock/routines.ts`: four
+seeded routines for the fixture agent (daily 09:00 Europe/London, weekdays 08:30 America/New_York,
+an event routine and a paused one; "Morning digest" has 25 runs incl. a skipped `overlap` run).
+Faults are injected with `POST /__mock/fault` and the targets `routines`, `routine-patch`,
+`routine-delete` and `routine-runs` (modes `ok`, `fail-once`, `fail`, `delay`; `conflict` answers one
+409 on `routine-patch`; `unauthorized` answers 401). `POST /__mock/routines` seeds
+`{ routines: 'empty' | 'default' }` or changes a routine out-of-band
+(`{ external: { name, enabled } }`, bumping its version). `POST /__mock/reset` restores them.
+The visual screens `routines-list`, `routines-empty` (desktop) and `routines-mobile` capture the section.
+
 ### Button and input states
 
 `button-input-states.visual.spec.ts` renders a fixture sheet of the shared `.button*`, `.field`

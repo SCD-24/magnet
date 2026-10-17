@@ -1,5 +1,5 @@
 /** Single switch for the Routines placeholder section in the agent panel. */
-export const SHOW_ROUTINES_PLACEHOLDER = true;
+export const SHOW_ROUTINES_PLACEHOLDER = false;
 
 /** One control-free "coming soon" section of the agent panel. */
 export interface PlaceholderSectionDef {

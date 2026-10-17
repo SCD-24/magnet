@@ -16,6 +16,7 @@ import './newAgent.css';
 import './workingFor.css';
 import './files.css';
 import './rooms.css';
+import './routines.css';
 import './computer.css';
 import { App } from './App';
 import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';

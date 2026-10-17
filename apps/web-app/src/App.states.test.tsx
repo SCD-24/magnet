@@ -12,6 +12,7 @@ function renderWith(listAgents: jest.Mock) {
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
     listModels: jest.fn().mockResolvedValue({ models: [] }),
+    listAllRoutines: jest.fn().mockResolvedValue([]),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       quietStartMin: null,
       quietEndMin: null,

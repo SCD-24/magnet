@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
 
 const PANEL_NAME = '@triage-bot details';
@@ -6,6 +6,7 @@ const MENU_TRIGGER = 'Account menu for e2e-user';
 const ACCOUNT_ROOT = '.account';
 const PANEL_ROOT = 'aside.agent-panel';
 const DIALOG_ROOT = '[role="dialog"]';
+const ROUTINE_COUNT = 4;
 
 async function openMenu(page: Page): Promise<void> {
   await page.getByRole('button', { name: MENU_TRIGGER }).click();
@@ -18,11 +19,43 @@ async function openPicker(page: Page): Promise<void> {
   await expect(page.getByRole('combobox', { name: 'Model' })).toBeVisible();
 }
 
+async function openRoutines(page: Page): Promise<Locator> {
+  await page.locator('.chat-header-toggle').click();
+  const panel = page.getByRole('complementary', { name: PANEL_NAME });
+  await panel.getByRole('tab', { name: 'Routines' }).click();
+  const section = panel.getByRole('region', { name: 'Routines', exact: true });
+  await expect(section.getByRole('listitem')).toHaveCount(ROUTINE_COUNT);
+  return section;
+}
+
 async function openSettings(page: Page): Promise<void> {
   await openMenu(page);
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
 }
+
+function routinesTests(): void {
+  test('agent panel with the Routines section collapsed', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    await openRoutines(page);
+    await expectNoSeriousViolations(page, PANEL_ROOT);
+    expect(errors).toEqual([]);
+  });
+
+  test('agent panel with a routine run history expanded', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    const section = await openRoutines(page);
+    const row = section.getByRole('listitem').first();
+    await row.getByRole('button', { name: 'Run history' }).click();
+    await expect(row.getByRole('button', { name: 'Open conversation' }).first()).toBeVisible();
+    await expectNoSeriousViolations(page, PANEL_ROOT);
+    expect(errors).toEqual([]);
+  });
+}
+
+test.describe('axe: Routines section', routinesTests);
 
 const PANEL_TABS = ['Overview', 'Routines', 'Computer'];
 
