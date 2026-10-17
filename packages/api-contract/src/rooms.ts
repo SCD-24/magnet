@@ -1,0 +1,88 @@
+import { z } from 'zod';
+
+/** Maximum room title length (mirrors runtime.room CHECK). */
+const ROOM_TITLE_MAX = 80;
+/** Maximum agent members per room (mirrors the runtime.room_member limit trigger). */
+const ROOM_MEMBERS_MAX = 8;
+
+const id = z.string().min(1);
+const title = z.string().min(1).max(ROOM_TITLE_MAX);
+
+/** When a room message starts a task for a member: only on a mention, or on every message. */
+export const RoomWake = z.enum(['mention', 'all']);
+/** Inferred type of {@link RoomWake}. */
+export type RoomWake = z.infer<typeof RoomWake>;
+
+/**
+ * A room as the Platform API returns it. A room IS a thread: `id` is the `thread_id` of its
+ * messages. `lead_agent_id`, when set, is one of the room's members.
+ */
+export const Room = z.object({
+  id,
+  title,
+  lead_agent_id: id.nullable(),
+  archived_at: z.string().min(1).nullable(),
+  version: z.number().int().min(1),
+  created_at: z.string().min(1),
+});
+/** Inferred type of {@link Room}. */
+export type Room = z.infer<typeof Room>;
+
+/** One agent's membership of a room. */
+export const RoomMember = z.object({
+  room_id: id,
+  agent_id: id,
+  wake: RoomWake,
+  joined_at: z.string().min(1),
+});
+/** Inferred type of {@link RoomMember}. */
+export type RoomMember = z.infer<typeof RoomMember>;
+
+/**
+ * Request body to create a room with its initial agent members (1..8, no duplicates). The
+ * optional lead must be one of them. Strict.
+ */
+export const CreateRoom = z
+  .object({
+    title,
+    agent_ids: z.array(id).min(1).max(ROOM_MEMBERS_MAX),
+    lead_agent_id: id.nullish(),
+    wake: RoomWake.default('mention'),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (new Set(value.agent_ids).size !== value.agent_ids.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['agent_ids'],
+        message: 'agent_ids must not contain duplicates',
+      });
+    }
+    if (value.lead_agent_id != null && !value.agent_ids.includes(value.lead_agent_id)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lead_agent_id'],
+        message: 'lead_agent_id must be one of agent_ids',
+      });
+    }
+  });
+/** Inferred (parsed) type of {@link CreateRoom}. */
+export type CreateRoom = z.infer<typeof CreateRoom>;
+
+/**
+ * Request body to update a room: any subset of the editable fields, with at least one.
+ * `archived` archives (true) or unarchives (false) the room; `lead_agent_id: null` clears the
+ * lead. Strict.
+ */
+export const UpdateRoom = z
+  .object({
+    title: title.optional(),
+    lead_agent_id: id.nullable().optional(),
+    archived: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'at least one field is required',
+  });
+/** Inferred type of {@link UpdateRoom}. */
+export type UpdateRoom = z.infer<typeof UpdateRoom>;

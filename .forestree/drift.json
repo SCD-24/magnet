@@ -8,7 +8,8 @@
     "36b5c734",
     "e1e4b750",
     "26640848",
-    "8d5592fe"
+    "8d5592fe",
+    "c1759aca"
   ],
   "dismissals": [],
   "decisions": [
@@ -86,6 +87,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T14:42:20.611Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c1759aca",
+      "title": "Platform API gains INSERT/DELETE on the runtime schema",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T14:51:58.959Z",
         "verified": false
       }
     }

@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package runtime.v1;
+
+// WakePolicy says when a room message starts a task for a member agent.
+enum WakePolicy {
+  // Treated as WAKE_POLICY_MENTION by consumers.
+  WAKE_POLICY_UNSPECIFIED = 0;
+  // Wake the member only when a message mentions it.
+  WAKE_POLICY_MENTION = 1;
+  // Wake the member on every room message.
+  WAKE_POLICY_ALL = 2;
+}
+
+// Room is a group conversation between one user's agents. A room IS a thread: `id` is used as
+// the thread_id of its messages, so thread history, stream and message paths work unchanged.
+message Room {
+  // ULID of the room; also the thread_id of its messages.
+  string id = 1;
+  string user_id = 2;
+  // 1..80 characters.
+  string title = 3;
+  // Agent that leads the room; empty if none. Must be a member.
+  string lead_agent_id = 4;
+  // RFC 3339 time the room was archived; empty if active.
+  string archived_at = 5;
+  // Optimistic-concurrency version, starts at 1.
+  int32 version = 6;
+  // RFC 3339 creation time.
+  string created_at = 7;
+}
+
+// RoomMember is one agent's membership of a room. A room has at most 8 agent members.
+message RoomMember {
+  string room_id = 1;
+  string user_id = 2;
+  string agent_id = 3;
+  WakePolicy wake = 4;
+  // RFC 3339 time the agent joined.
+  string joined_at = 5;
+}

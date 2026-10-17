@@ -2,7 +2,7 @@
 # Interaction: Platform API → Operational State
 
 - **Participants:** `platform-api` → `operational-store`
-- **Transport:** `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id)`
+- **Transport:** `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id)`
 <!-- generated:end edge:platform-api→operational-store -->
 
 ## Contract

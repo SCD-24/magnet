@@ -28,6 +28,9 @@ import {
   RestorePath,
   VmKind,
   VmState,
+  RoomSchema,
+  RoomMemberSchema,
+  WakePolicy,
 } from './index.js';
 import { AgentSchema as PlatformAgentSchema } from './gen/platform/v1/registry_pb.js';
 
@@ -264,5 +267,27 @@ describe('computer.v1', () => {
     expect(outRes.version).toBe(7);
     expect(outRes.etaSeconds).toBe(15);
     expect(outRes.sharedEnabled).toBe(false);
+  });
+});
+
+describe('runtime.v1 rooms', () => {
+  it('round-trips a Room and a RoomMember', () => {
+    const room = create(RoomSchema, {
+      id: 'r1',
+      userId: 'u1',
+      title: 'Plan',
+      leadAgentId: 'a1',
+      version: 1,
+    });
+    const outRoom = fromBinary(RoomSchema, toBinary(RoomSchema, room));
+    expect(outRoom.id).toBe('r1');
+    expect(outRoom.leadAgentId).toBe('a1');
+    expect(outRoom.archivedAt).toBe('');
+
+    const member = create(RoomMemberSchema, { roomId: 'r1', agentId: 'a1', wake: WakePolicy.ALL });
+    const outMember = fromBinary(RoomMemberSchema, toBinary(RoomMemberSchema, member));
+    expect(outMember.wake).toBe(WakePolicy.ALL);
+    expect(WakePolicy.UNSPECIFIED).toBe(0);
+    expect(RoomSchema.typeName).toBe('runtime.v1.Room');
   });
 });
