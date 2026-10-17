@@ -143,30 +143,6 @@
   gap: var(--space-2);
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-3);
-  color: var(--color-text-2);
-  font-size: var(--font-size-sm);
-}
-
-.field input,
-.field select {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-}
-
-.field input[aria-invalid='true'],
-.field select[aria-invalid='true'] {
-  border-color: var(--color-destructive);
-}
-
 .field-error {
   margin: 0 0 var(--space-3);
   color: var(--color-destructive);

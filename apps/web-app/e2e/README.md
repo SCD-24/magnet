@@ -26,6 +26,17 @@ Determinism: animations are disabled, the thread's approval expiry is relative t
 `support/visual.ts` forces Liberation fonts on the test page so a baseline does not depend on which
 of Inter, Space Grotesk or JetBrains Mono the machine has installed.
 
+### Button and input states
+
+`button-input-states.visual.spec.ts` renders a fixture sheet of the shared `.button*`, `.field`
+input/select styles over the signed-in app and checks every state of `docs/design/visual-spec.md`
+section 3 twice: computed styles (heights 36/28/32, padding, radius, 14/500 labels, hover, pressed,
+focus ring, invalid, disabled at 40% opacity, themed select chevron, 44px under a coarse pointer)
+and snapshots (the whole sheet plus hover/pressed crops of the buttons). The file
+name ends in `visual.spec.ts`, so the visual projects pick it up and `chromium` ignores it; it
+runs only under the two desktop ones (`visual-desktop-light`, `visual-desktop-dark`); it skips on mobile. Baselines are
+named `<state>-<project>-linux.png` in `e2e/button-input-states.visual.spec.ts-snapshots/`.
+
 ### Updating baselines
 
 Baselines must come from Linux Chromium at the Playwright version pinned in `pnpm-lock.yaml`, the

@@ -36,17 +36,33 @@ body {
 }
 
 .button {
-  padding: var(--space-2) var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+  font-size: var(--font-size-label);
   font-weight: var(--weight-medium);
+  line-height: var(--line-height);
   cursor: pointer;
   transition:
     background-color var(--motion-fast),
-    border-color var(--motion-fast);
+    border-color var(--motion-fast),
+    transform var(--motion-fast);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .button-primary {
@@ -55,11 +71,108 @@ body {
   color: var(--color-on-accent);
 }
 
+.button-primary:hover:not(:disabled) {
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent-strong);
+}
+
 .button:disabled {
-  border-color: var(--color-border-subtle);
-  background: var(--color-border-subtle);
-  color: var(--color-text-2);
+  opacity: var(--opacity-disabled);
   cursor: not-allowed;
+}
+
+.button-sm {
+  min-height: var(--control-height-sm);
+}
+
+.button-icon {
+  width: var(--control-icon-size);
+  min-height: var(--control-icon-size);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-2);
+}
+
+.button-icon:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+@media (pointer: coarse) {
+  .button {
+    min-height: var(--control-height-touch);
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.field input,
+.field select,
+.rail-select {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  transition: border-color var(--motion-fast);
+}
+
+.field select,
+.rail-select {
+  padding-right: calc(var(--space-3) + var(--icon-size-chevron) + var(--space-2));
+  appearance: none;
+  background-image: var(--icon-chevron);
+  background-repeat: no-repeat;
+  background-position: right var(--space-3) center;
+  background-size: var(--icon-size-chevron) var(--icon-size-chevron);
+}
+
+.field input:hover:not(:disabled),
+.field select:hover:not(:disabled),
+.rail-select:hover:not(:disabled) {
+  border-color: var(--color-text-2);
+}
+
+.field input:focus,
+.field select:focus,
+.rail-select:focus {
+  border-color: var(--color-accent);
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: 0;
+}
+
+.field input[aria-invalid='true'],
+.field input[aria-invalid='true']:hover:not(:disabled),
+.field input[aria-invalid='true']:focus,
+.field select[aria-invalid='true'],
+.field select[aria-invalid='true']:hover:not(:disabled),
+.field select[aria-invalid='true']:focus {
+  border-color: var(--color-destructive);
+}
+
+.field input:disabled,
+.field select:disabled,
+.rail-select:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .field input,
+  .field select,
+  .rail-select {
+    min-height: var(--control-height-touch);
+  }
 }
 
 .chat {
@@ -424,16 +537,6 @@ img.agent-avatar {
 
 .composer-send {
   flex: none;
-  height: 36px;
-  padding: 0 var(--space-4);
-}
-
-.composer-send:disabled {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .composer-hint {
@@ -566,12 +669,6 @@ img.agent-avatar {
   .rail-select {
     display: block;
     width: 100%;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-control);
-    background: var(--color-surface);
-    color: var(--color-text);
-    font: inherit;
   }
 }
 

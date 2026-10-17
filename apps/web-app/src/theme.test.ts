@@ -31,4 +31,18 @@ describe('theme.css', () => {
     expect(customProps(media)).toEqual(customProps(explicit));
     expect(customProps(explicit)['--color-bg']).toBe('#0f0e1d');
   });
+
+  it('defines control tokens and a theme-specific chevron', () => {
+    const light = customProps(css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? '');
+    const dark = customProps(css.match(/:root\[data-theme='dark'\]\s*\{([^}]+)\}/)?.[1] ?? '');
+    expect(light['--control-height']).toBe('36px');
+    expect(light['--control-height-sm']).toBe('28px');
+    expect(light['--control-height-touch']).toBe('44px');
+    expect(light['--control-icon-size']).toBe('32px');
+    expect(light['--icon-size-chevron']).toBe('16px');
+    expect(light['--opacity-disabled']).toBe('0.4');
+    expect(light['--icon-chevron']).toContain('data:image/svg+xml');
+    expect(dark['--icon-chevron']).toContain('data:image/svg+xml');
+    expect(dark['--icon-chevron']).not.toBe(light['--icon-chevron']);
+  });
 });
