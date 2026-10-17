@@ -8,6 +8,15 @@ function apply(event: ApiEvent, state = initialChatState) {
 }
 
 describe('chatReducer', () => {
+  it('carries the event time on an agent turn as at', () => {
+    const payload = { threadId: THREAD, agentId: 'A1', text: 'hi' };
+    const at = '2026-01-02T03:04:05.000Z';
+    const timed = apply({ id: 'R1', type: 'agent.reply', payload, occurred_at: at });
+    expect(timed.turns).toEqual([{ id: 'R1', role: 'agent', text: 'hi', agentId: 'A1', at }]);
+    const untimed = apply({ id: 'R2', type: 'agent.reply', payload });
+    expect(untimed.turns[0]).not.toHaveProperty('at');
+  });
+
   it('ignores an event id it has already applied', () => {
     const created: ApiEvent = {
       id: 'C1',

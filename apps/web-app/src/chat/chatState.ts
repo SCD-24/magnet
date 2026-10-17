@@ -15,6 +15,8 @@ export interface Turn {
   role: 'user' | 'agent' | 'error';
   text: string;
   agentId?: string;
+  /** ISO time the agent replied, taken from the reply event when it carries one. */
+  at?: string;
 }
 
 /** State of one conversation. */
@@ -78,6 +80,7 @@ function applyReply(state: ChatState, event: ApiEvent, threadId: string): ChatSt
   if (text(payload, 'threadId') !== threadId) return state;
   const body = text(payload, 'text');
   const turn: Turn = { id: event.id, role: 'agent', text: body, agentId: text(payload, 'agentId') };
+  if (event.occurred_at) turn.at = event.occurred_at;
   const next = body ? { ...state, turns: [...state.turns, turn] } : state;
   return closeTask(next, text(payload, 'taskId'), null);
 }

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 
 /** Axe impact levels that fail a scan. */
 const BLOCKING_IMPACTS = ['serious', 'critical'];
@@ -20,6 +20,30 @@ export async function signIn(page: Page): Promise<void> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
   await page.goto('/');
   await expect(page.locator('.chat-header-name')).toBeVisible();
+}
+
+/** Pushes one event to the page as the live stream would. */
+export type PushEvent = (event: {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  occurred_at?: string;
+}) => void;
+
+/**
+ * Like signIn, but keeps the stubbed stream socket so a test can push events into the page.
+ * @param page - the Playwright page.
+ * @returns a function that delivers an event on the live stream.
+ */
+export async function signInWithStream(page: Page): Promise<PushEvent> {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/v1\/stream/, (route) => {
+    socket = route;
+  });
+  await page.goto('/');
+  await expect(page.locator('.chat-header-name')).toBeVisible();
+  await expect.poll(() => socket !== undefined).toBe(true);
+  return (event) => socket?.send(JSON.stringify({ type: 'event', event }));
 }
 
 /**

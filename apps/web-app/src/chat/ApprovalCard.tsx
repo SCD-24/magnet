@@ -289,7 +289,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
   const { approval, ui } = props;
   const pending = ui.phase !== 'resolved';
   return (
-    <li>
+    <li className="turn turn-approval">
       <article
         id={approvalDomId(approval.id)}
         tabIndex={-1}

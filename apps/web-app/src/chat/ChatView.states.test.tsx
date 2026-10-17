@@ -49,6 +49,25 @@ describe('ChatView empty state', () => {
   });
 });
 
+describe('ChatView failed send', () => {
+  it('shows an error bubble whose Retry resends the same text', async () => {
+    const api = makeApi();
+    api.postMessage.mockRejectedValueOnce(new Error('down'));
+    await renderChat(api);
+    const box = screen.getByLabelText('Message');
+    fireEvent.change(box, { target: { value: 'ship it' } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter' });
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Error: Could not send your message.');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    });
+    expect(api.postMessage).toHaveBeenCalledTimes(2);
+    expect(api.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'ship it' }));
+  });
+});
+
 describe('ChatView history states', () => {
   it('shows a loading state while history is pending, without the empty state', async () => {
     const api = makeApi();

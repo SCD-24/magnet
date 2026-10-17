@@ -13,7 +13,7 @@ import { formatHandle } from './handle';
 import { PlaceholderSections } from './PlaceholderSections';
 import { Thread } from './Thread';
 import { useAgentPanel } from './useAgentPanel';
-import { useChat } from './useChat';
+import { useChat, type Chat } from './useChat';
 import { useRailState } from './useRailState';
 
 const DEFAULT_SCOPE = 'default';
@@ -54,6 +54,33 @@ function useDraft() {
   return { draft, pick };
 }
 
+interface ConversationThreadProps {
+  agent: Agent;
+  agents: Agent[];
+  chat: Chat;
+  focusId?: string;
+  onPick: (text: string) => void;
+}
+
+function ConversationThread({ agent, agents, chat, focusId, onPick }: ConversationThreadProps) {
+  const { state, posting, send, approvals } = chat;
+  return (
+    <Thread
+      turns={state.turns}
+      agents={agents}
+      approvals={approvals}
+      focusId={focusId}
+      status={chat.history === 'idle' ? 'ready' : chat.history}
+      onRetry={chat.retryHistory}
+      errorMessage="Could not load this conversation."
+      streaming={state.working ? agent : undefined}
+      onResend={send}
+      resendDisabled={posting}
+      empty={<EmptyChat agent={agent} onPick={onPick} />}
+    />
+  );
+}
+
 interface FooterProps {
   working: boolean;
   composer: ComposerProps;
@@ -73,20 +100,17 @@ function ConversationFooter({ working, composer }: FooterProps) {
 function Conversation(props: ConversationProps) {
   const { agent, agents, api, stream, newId, stepUp, onUnauthorized, resume, focus } = props;
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, resume, focus });
-  const { state, posting, send, approvals } = chat;
+  const { state, posting, send } = chat;
   const { draft, pick } = useDraft();
   const handle = formatHandle(agent.handle);
   return (
     <section className="conversation" aria-label={`Conversation with ${handle}`}>
-      <Thread
-        turns={state.turns}
+      <ConversationThread
+        agent={agent}
         agents={agents}
-        approvals={approvals}
+        chat={chat}
         focusId={focus?.approvalId}
-        status={chat.history === 'idle' ? 'ready' : chat.history}
-        onRetry={chat.retryHistory}
-        errorMessage="Could not load this conversation."
-        empty={<EmptyChat agent={agent} onPick={pick} />}
+        onPick={pick}
       />
       <ConversationFooter
         working={state.working}

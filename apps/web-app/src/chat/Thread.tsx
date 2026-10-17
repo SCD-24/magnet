@@ -5,6 +5,7 @@ import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
 import type { Turn } from './chatState';
 import { formatHandle } from './handle';
+import { MessageText } from './MessageText';
 import { InlineError } from '../states/InlineError';
 import { ThreadSkeleton } from './ThreadSkeleton';
 
@@ -23,6 +24,12 @@ export interface ThreadProps {
   empty?: ReactNode;
   /** Defaults to 'Could not load this conversation.'. */
   errorMessage?: string;
+  /** Agent whose reply is streaming; shows the typing bubble after the last turn. */
+  streaming?: Pick<Agent, 'id' | 'handle'>;
+  /** Resends the user text before a failed turn; without it error bubbles show no Retry. */
+  onResend?: (text: string) => void;
+  /** Disables Retry while a send is in flight. */
+  resendDisabled?: boolean;
 }
 
 const noop = (): void => undefined;
@@ -41,7 +48,6 @@ function useFocusApproval(focusId: string | undefined, approvals: Approvals | un
 }
 
 function authorOf(turn: Turn, agents: Agent[]): string {
-  if (turn.role === 'user') return 'You';
   const agent = agents.find((candidate) => candidate.id === turn.agentId);
   return agent ? formatHandle(agent.handle) : 'Agent';
 }
@@ -58,32 +64,122 @@ function turnAgent(turn: Turn, agents: Agent[]): Pick<Agent, 'id' | 'handle'> | 
   return { id: turn.agentId ?? 'unknown', handle: 'agent' };
 }
 
-function TurnItem({ turn, agents }: { turn: Turn; agents: Agent[] }) {
-  if (turn.role === 'error') {
-    return (
-      <li className="turn turn-error status-error" role="alert">
-        <p className="turn-text">{turn.text}</p>
-      </li>
-    );
+function timeOf(at: string | undefined): { iso: string; label: string } | undefined {
+  const date = at ? new Date(at) : undefined;
+  if (!date || Number.isNaN(date.getTime())) return undefined;
+  const label = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return { iso: date.toISOString(), label };
+}
+
+/** Text of the user turn a failure follows, if any. */
+function previousUserText(turns: Turn[], index: number): string | undefined {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (turns[i].role === 'user') return turns[i].text;
   }
-  const agent = turnAgent(turn, agents);
+  return undefined;
+}
+
+function UserTurn({ turn }: { turn: Turn }) {
   return (
-    <li className={`turn turn-${turn.role}`}>
-      <p className="turn-author">
-        {agent && <AgentAvatar agent={agent} />}
-        {authorOf(turn, agents)}
-      </p>
-      <p className="turn-text">{turn.text}</p>
+    <li className="turn turn-user">
+      <div className="turn-bubble">
+        <span className="visually-hidden">You: </span>
+        <MessageText text={turn.text} />
+      </div>
     </li>
   );
 }
 
-function ThreadList({ turns, agents, approvals }: ThreadProps) {
+function AuthorLine({ name, at }: { name: string; at?: string }) {
+  const time = timeOf(at);
+  return (
+    <p className="turn-author">
+      <span>{name}</span>
+      {time && (
+        <time className="turn-time" dateTime={time.iso}>
+          {time.label}
+        </time>
+      )}
+    </p>
+  );
+}
+
+function AgentTurn({ turn, agents }: { turn: Turn; agents: Agent[] }) {
+  const agent = turnAgent(turn, agents);
+  return (
+    <li className="turn turn-agent">
+      {agent && <AgentAvatar agent={agent} />}
+      <div className="turn-main">
+        <AuthorLine name={authorOf(turn, agents)} at={turn.at} />
+        <div className="turn-bubble">
+          <MessageText text={turn.text} />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+interface ErrorTurnProps {
+  turn: Turn;
+  /** Sends the previous user text again; undefined hides Retry. */
+  resend?: () => void;
+  disabled?: boolean;
+}
+
+function ErrorTurn({ turn, resend, disabled }: ErrorTurnProps) {
+  return (
+    <li className="turn turn-error status-error">
+      <div className="turn-main">
+        <div className="turn-bubble" role="alert">
+          <p className="turn-text">{turn.text}</p>
+        </div>
+        {resend && (
+          <p className="turn-meta">
+            <button type="button" className="turn-retry" disabled={disabled} onClick={resend}>
+              Retry
+            </button>
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function StreamingTurn({ agent }: { agent: Pick<Agent, 'id' | 'handle'> }) {
+  return (
+    <li className="turn turn-agent turn-streaming">
+      <AgentAvatar agent={agent} />
+      <div className="turn-main">
+        <div className="turn-bubble">
+          <span className="turn-dots" aria-hidden="true">
+            <span className="turn-dot" />
+            <span className="turn-dot" />
+            <span className="turn-dot" />
+          </span>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
+  const { turns, index, agents, onResend, resendDisabled } = props;
+  const turn = turns[index];
+  if (turn.role === 'user') return <UserTurn turn={turn} />;
+  if (turn.role === 'agent') return <AgentTurn turn={turn} agents={agents} />;
+  const previous = previousUserText(turns, index);
+  const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
+  return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
+}
+
+function ThreadList(props: ThreadProps) {
+  const { turns, approvals, agents, streaming } = props;
   return (
     <ol className="thread-list" aria-label="Conversation">
-      {turns.map((turn) => (
-        <TurnItem key={turn.id} turn={turn} agents={agents} />
+      {turns.map((turn, index) => (
+        <TurnItem key={turn.id} {...props} index={index} />
       ))}
+      {streaming && <StreamingTurn agent={streaming} />}
       {approvals?.state.approvals.map((approval) => (
         <ApprovalCard
           key={approval.id}
@@ -111,7 +207,7 @@ function ThreadBody(props: ThreadProps) {
 }
 
 /**
- * Plain-block list of turns; failures appear as alert entries after the turn they follow.
+ * List of message bubbles; failures appear as alert bubbles after the turn they follow.
  * Can instead show a loading skeleton, an inline error or an empty state.
  * @param props - turns, the agents used to label them and optional state props.
  * @returns the thread.

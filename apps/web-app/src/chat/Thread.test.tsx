@@ -38,6 +38,85 @@ describe('Thread', () => {
     expect(screen.getByText('hello there')).toBeInTheDocument();
   });
 
+  describe('message bubbles', () => {
+    const AGENTS = [{ id: 'A1', handle: 'atlas', status: 'active' }];
+    const AT = '2026-01-02T03:04:05.000Z';
+    const user = (id: string, text: string) => ({ id, role: 'user', text }) as Turn;
+
+    it('renders a user bubble without an author line', () => {
+      render(<Thread turns={[TURN]} agents={AGENTS} />);
+      const item = screen.getByText('hello there').closest('li');
+      expect(item).toHaveClass('turn-user');
+      expect(item?.querySelector('.turn-author')).toBeNull();
+      expect(item?.querySelector('.turn-bubble')).toHaveTextContent('hello there');
+    });
+
+    it('renders an agent bubble with the handle, avatar and a time element', () => {
+      const turn = { id: 'a1', role: 'agent', text: 'on it', agentId: 'A1', at: AT } as Turn;
+      render(<Thread turns={[turn]} agents={AGENTS} />);
+      const item = screen.getByText('on it').closest('li');
+      expect(item).toHaveClass('turn-agent');
+      expect(item?.querySelector('img.agent-avatar')).not.toBeNull();
+      expect(item?.querySelector('.turn-author')).toHaveTextContent('@atlas');
+      expect(item?.querySelector('time')).toHaveAttribute('dateTime', AT);
+    });
+
+    it('omits the time when the agent turn has none or an invalid one', () => {
+      const turns = [
+        { id: 'a1', role: 'agent', text: 'one', agentId: 'A1' },
+        { id: 'a2', role: 'agent', text: 'two', agentId: 'A1', at: 'not a date' },
+      ] as Turn[];
+      const { container } = render(<Thread turns={turns} agents={AGENTS} />);
+      expect(container.querySelector('time')).toBeNull();
+    });
+
+    it('renders inline and fenced code inside the bubble', () => {
+      const text = 'run `ls` then:\n```\necho hi\n```';
+      const turn = { id: 'a1', role: 'agent', text, agentId: 'A1' } as Turn;
+      const { container } = render(<Thread turns={[turn]} agents={AGENTS} />);
+      expect(container.querySelector('code.turn-code-inline')).toHaveTextContent('ls');
+      expect(container.querySelector('pre.turn-code')).toHaveTextContent('echo hi');
+    });
+
+    it('shows a typing bubble for the streaming agent, hidden from assistive tech', () => {
+      const streaming = AGENTS[0];
+      const { container } = render(<Thread turns={[TURN]} agents={AGENTS} streaming={streaming} />);
+      const dots = container.querySelector('.turn-streaming .turn-dots');
+      expect(dots).toHaveAttribute('aria-hidden', 'true');
+      expect(dots?.querySelectorAll('.turn-dot')).toHaveLength(3);
+    });
+
+    it('shows no typing bubble when nothing streams', () => {
+      const { container } = render(<Thread turns={[TURN]} agents={AGENTS} />);
+      expect(container.querySelector('.turn-streaming')).toBeNull();
+    });
+
+    it('shows Retry on an error bubble that resends the previous user text', () => {
+      const onResend = jest.fn();
+      const error = { id: 'e1', role: 'error', text: 'Error: boom' } as Turn;
+      const turns = [user('u1', 'first'), user('u2', 'second'), error];
+      render(<Thread turns={turns} agents={AGENTS} onResend={onResend} />);
+      expect(screen.getByRole('alert')).toHaveTextContent('Error: boom');
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(onResend).toHaveBeenCalledTimes(1);
+      expect(onResend).toHaveBeenCalledWith('second');
+    });
+
+    it('disables Retry while a send is in flight', () => {
+      const error = { id: 'e1', role: 'error', text: 'Error: boom' } as Turn;
+      render(<Thread turns={[TURN, error]} agents={[]} onResend={jest.fn()} resendDisabled />);
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    });
+
+    it('hides Retry without onResend or without a previous user turn', () => {
+      const error = { id: 'e1', role: 'error', text: 'Error: boom' } as Turn;
+      const { rerender } = render(<Thread turns={[TURN, error]} agents={[]} />);
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+      rerender(<Thread turns={[error]} agents={[]} onResend={jest.fn()} />);
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+  });
+
   it('does not render the empty node while loading', () => {
     render(<Thread turns={[]} agents={[]} status="loading" empty={EMPTY} />);
     expect(screen.queryByText('Say hi')).not.toBeInTheDocument();

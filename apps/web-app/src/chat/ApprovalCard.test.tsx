@@ -37,6 +37,18 @@ function setup(ui: CardUi = { phase: 'idle' }, approval = APPROVAL) {
 }
 
 describe('ApprovalCard', () => {
+  it('sits in the agent column as a turn item and marks a pending card', () => {
+    setup();
+    const item = screen.getByRole('article').closest('li');
+    expect(item).toHaveClass('turn', 'turn-approval');
+    expect(screen.getByRole('article')).toHaveClass('approval-pending');
+  });
+
+  it('drops the pending mark once resolved', () => {
+    setup({ phase: 'resolved', outcome: 'approved' });
+    expect(screen.getByRole('article')).not.toHaveClass('approval-pending');
+  });
+
   it('renders the action details', () => {
     setup();
     expect(screen.getByRole('heading', { name: 'Needs your approval' })).toBeInTheDocument();
