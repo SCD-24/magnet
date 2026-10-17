@@ -1,35 +1,57 @@
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
-import { examplePrompts } from './examplePrompts';
+import { examplePrompts, FIRST_AGENT_PROMPTS } from './examplePrompts';
 import { formatHandle } from './handle';
 
 /** Props of EmptyChat. */
 export interface EmptyChatProps {
   agent: Agent;
   onPick: (text: string) => void;
+  /** True for the Assistant Magnet created for a new user: greets them and suggests a first task. */
+  greeting?: boolean;
+}
+
+function Prompts({
+  prompts,
+  onPick,
+}: {
+  prompts: readonly string[];
+  onPick: (text: string) => void;
+}) {
+  return (
+    <ul className="empty-chat-prompts">
+      {prompts.map((text) => (
+        <li key={text}>
+          <button type="button" className="prompt-chip" onClick={() => onPick(text)}>
+            {text}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /**
  * Empty state of a thread: the agent's logo, a ready line and example prompts.
  * Picking a prompt only hands its text to the caller; nothing is sent.
- * @param props - the agent and the pick callback.
+ * @param props - the agent, the pick callback and whether to greet a new user.
  * @returns the empty state.
  */
-export function EmptyChat({ agent, onPick }: EmptyChatProps) {
+export function EmptyChat({ agent, onPick, greeting = false }: EmptyChatProps) {
+  const handle = formatHandle(agent.handle);
+  const prompts = greeting ? FIRST_AGENT_PROMPTS : examplePrompts(agent);
   return (
     <section className="empty-chat" aria-label="Empty conversation">
       <AgentAvatar agent={agent} />
-      <h2 className="empty-chat-title">{formatHandle(agent.handle)} is ready</h2>
-      <p>Try one of these, or type your own message.</p>
-      <ul className="empty-chat-prompts">
-        {examplePrompts(agent).map((text) => (
-          <li key={text}>
-            <button type="button" className="prompt-chip" onClick={() => onPick(text)}>
-              {text}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <h2 className="empty-chat-title">
+        {greeting ? `Hi, I'm ${handle}, your assistant` : `${handle} is ready`}
+      </h2>
+      <p>
+        {greeting
+          ? 'I was set up for you. Ask me anything to get started, or try one of these.'
+          : 'Try one of these, or type your own message.'}
+      </p>
+      <Prompts prompts={prompts} onPick={onPick} />
     </section>
   );
 }

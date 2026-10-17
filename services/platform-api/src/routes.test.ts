@@ -68,7 +68,19 @@ describe('routes', () => {
       username: 'u-a',
       defaultAgentId: USER_A,
       modelProvidersReady: null,
+      agentBootstrap: 'unavailable',
     });
+  });
+
+  it('POST /v1/agents:bootstrap answers 503 without the registry admin client', async () => {
+    const res = await fetch(`${base}/v1/agents:bootstrap`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer good-a' },
+    });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { code: string }).code).toBe('agent_admin_unavailable');
+    const anon = await fetch(`${base}/v1/agents:bootstrap`, { method: 'POST' });
+    expect(anon.status).toBe(401);
   });
 
   it('GET /v1/me reports modelProvidersReady true/false/null', async () => {
@@ -160,6 +172,7 @@ describe('routes', () => {
         username: 'u-a',
         defaultAgentId: null,
         modelProvidersReady: null,
+        agentBootstrap: 'unavailable',
       });
     } finally {
       await srv.close();

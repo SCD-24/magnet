@@ -10,13 +10,12 @@ import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
 import { MOBILE_QUERY } from './breakpoints';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
-import { EmptyChat } from './EmptyChat';
+import { ConversationThread } from './ConversationThread';
 import { formatHandle } from './handle';
 import { PlaceholderSections } from './PlaceholderSections';
 import { RailDrawer } from './RailDrawer';
-import { Thread } from './Thread';
 import { useAgentPanel } from './useAgentPanel';
-import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
+import { useChat, type ChatDeps, type ReopenTarget } from './useChat';
 import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { useRailState } from './useRailState';
@@ -56,6 +55,8 @@ export interface ChatViewProps {
    * at mount is ignored (the first conversation follows focusComposer instead).
    */
   openAgent?: { id: string; nonce: number };
+  /** Agent that Magnet created for a new user; its empty chat greets them. */
+  greetAgentId?: string;
 }
 
 interface ConversationProps extends ChatViewProps {
@@ -70,38 +71,6 @@ function useDraft() {
   const pick = (text: string): void =>
     setDraft((current) => ({ text, nonce: (current?.nonce ?? 0) + 1 }));
   return { draft, pick };
-}
-
-interface ConversationThreadProps {
-  agent: Agent;
-  agents: Agent[];
-  chat: Chat;
-  focusId?: string;
-  focusMessageId?: string;
-  onOpenAgentChat: (link: AgentChatLink) => void;
-  onPick: (text: string) => void;
-}
-
-function ConversationThread(props: ConversationThreadProps) {
-  const { agent, agents, chat, focusId, onPick } = props;
-  const { state, posting, send, approvals } = chat;
-  return (
-    <Thread
-      turns={state.turns}
-      agents={agents}
-      approvals={approvals}
-      focusId={focusId}
-      focusMessageId={props.focusMessageId}
-      onOpenAgentChat={props.onOpenAgentChat}
-      status={chat.history === 'idle' ? 'ready' : chat.history}
-      onRetry={chat.retryHistory}
-      errorMessage="Could not load this conversation."
-      streaming={state.working ? agent : undefined}
-      onResend={send}
-      resendDisabled={posting}
-      empty={<EmptyChat agent={agent} onPick={onPick} />}
-    />
-  );
 }
 
 interface FooterProps {
@@ -141,6 +110,7 @@ function Conversation(props: ConversationProps) {
         focusMessageId={reopen?.messageId}
         onOpenAgentChat={props.onOpenAgentChat}
         onPick={pick}
+        greeting={agent.id === props.greetAgentId}
       />
       <ConversationFooter
         working={state.working}

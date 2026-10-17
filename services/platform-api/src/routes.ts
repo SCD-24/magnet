@@ -19,6 +19,7 @@ import type {
   UserDirectory,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
+import { BOOTSTRAP_PATH, ensureFirstAgent, handleBootstrap } from './agent-bootstrap.js';
 import { createAgent } from './agent-create.js';
 import {
   AGENT_MODEL_PATH,
@@ -186,6 +187,11 @@ async function threadEvents(
   sendJson(res, HTTP_OK, { events, nextAfter });
 }
 
+/** The POST paths that create an agent: the create route and the first-agent bootstrap retry. */
+function isAgentCreatePath(path: string): boolean {
+  return path === AGENTS_PATH || path === BOOTSTRAP_PATH;
+}
+
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isSharedFilesRoute(req.method, path)) return true;
   if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
@@ -200,7 +206,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   }
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
-  if (req.method === 'POST') return DECISION_PATH.test(path) || path === AGENTS_PATH;
+  if (req.method === 'POST') return DECISION_PATH.test(path) || isAgentCreatePath(path);
   const known =
     path === '/v1/me' ||
     path === '/v1/agents' ||
@@ -229,6 +235,7 @@ function dispatchMutation(
   res: ServerResponse,
 ): Promise<void> | null {
   if (req.method === 'POST' && path === AGENTS_PATH) return createAgent(deps, c.userId, req, res);
+  if (req.method === 'POST' && path === BOOTSTRAP_PATH) return handleBootstrap(deps, c, res);
   const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
   if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
   const decision = DECISION_PATH.exec(path);
@@ -267,9 +274,15 @@ async function providersReady(deps: RoutesDeps, userId: string): Promise<boolean
  */
 async function sendMe(deps: RoutesDeps, c: Caller, res: ServerResponse): Promise<void> {
   const { userId, username, defaultAgentId } = c;
-  const modelProvidersReady = await providersReady(deps, userId);
-  const dflt = defaultAgentId || null;
-  sendJson(res, HTTP_OK, { userId, username, defaultAgentId: dflt, modelProvidersReady });
+  const [modelProvidersReady, boot] = await Promise.all([
+    providersReady(deps, userId),
+    ensureFirstAgent(deps, c),
+  ]);
+  const dflt = boot.agentId ?? (defaultAgentId || null);
+  sendJson(res, HTTP_OK, {
+    ...{ userId, username, defaultAgentId: dflt, modelProvidersReady },
+    agentBootstrap: boot.status,
+  });
 }
 
 /**

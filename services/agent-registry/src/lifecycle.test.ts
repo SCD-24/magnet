@@ -86,6 +86,30 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
     expect(def).toMatchObject({ version: 1, risky: false });
   });
 
+  it('makes the first agent the default and leaves it when more are created', async () => {
+    const fresh = unique();
+    await run(fresh, (c) =>
+      c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [fresh, fresh]),
+    );
+    const defaultOf = async (): Promise<string | null> =>
+      (
+        await run(fresh, (c) =>
+          c.query<{ d: string | null }>(
+            'SELECT default_agent_id AS d FROM registry."user" WHERE id = $1',
+            [fresh],
+          ),
+        )
+      ).rows[0]?.d ?? null;
+    const mk = (): Promise<{ id: string }> =>
+      run(fresh, (c) =>
+        createAgentTx(c, { userId: fresh, handle: handleName(), specJson: bytes(spec) }),
+      );
+    const first = await mk();
+    expect(await defaultOf()).toBe(first.id);
+    await mk();
+    expect(await defaultOf()).toBe(first.id);
+  });
+
   it('rejects creating an agent for an unknown user', async () => {
     const ghost = unique();
     const err = await run(ghost, (c) =>

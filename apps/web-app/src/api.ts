@@ -1,5 +1,12 @@
 import type { AgentMessageItem } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
+import type {
+  ChannelIdentitiesPage,
+  ChannelIdentity,
+  ChannelLinkPreview,
+  ChannelsApi,
+  NotificationPrefs,
+} from './channelTypes';
 import { modelProvidersApi } from './modelProvidersApi';
 import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
@@ -50,7 +57,16 @@ export interface Me {
   defaultAgentId: string | null;
   /** Whether a model provider is connected; null when unknown. */
   modelProvidersReady: boolean | null;
+  /**
+   * Outcome of the first-agent bootstrap run by this request: 'created' when the Assistant was just
+   * made, 'done' when nothing was needed, 'unavailable' or 'failed' when it could not run.
+   * Absent from older backends.
+   */
+  agentBootstrap?: AgentBootstrapStatus;
 }
+
+/** Outcome of the first-agent bootstrap. */
+export type AgentBootstrapStatus = 'created' | 'done' | 'unavailable' | 'failed';
 
 /** Agent as returned by GET /v1/agents; it also returns the version and model pin. */
 export interface Agent {
@@ -163,57 +179,15 @@ export interface DecisionResult {
   ruleError?: string;
 }
 
-/** Kind of a linked chat channel. */
-export type ChannelKind = 'slack' | 'teams' | 'email' | 'sms';
-
-/** Channel identity as returned by GET /v1/channel-identities. */
-export interface ChannelIdentity {
-  id: string;
-  kind: ChannelKind;
-  display: string;
-  address: string;
-  isDefaultNotify: boolean;
-  createdAt: string | null;
-}
-
-/** Page of channel identities. */
-export interface ChannelIdentitiesPage {
-  identities: ChannelIdentity[];
-  nextPageToken: string | null;
-}
-
-/** Paging options of GET /v1/channel-identities. */
-export interface ChannelIdentitiesQuery {
-  pageToken?: string;
-  pageSize?: number;
-}
-
-/** What a link code points at, before it is confirmed. */
-export interface ChannelLinkPreview {
-  kind: ChannelKind;
-  display: string;
-  address: string;
-}
-
-/** Per-agent notification preferences; minutes are since local midnight. */
-export interface NotificationPrefs {
-  quietStartMin: number | null;
-  quietEndMin: number | null;
-  timezone: string;
-  batchWindowSecs: number;
-}
-
-/** Channel linking and notification preference calls. */
-export interface ChannelsApi {
-  listChannelIdentities(opts?: ChannelIdentitiesQuery): Promise<ChannelIdentitiesPage>;
-  previewChannelLink(code: string): Promise<ChannelLinkPreview>;
-  confirmChannelLink(code: string): Promise<{ identity: ChannelIdentity | null }>;
-  unlinkChannelIdentity(id: string): Promise<{ ok: boolean }>;
-  setDefaultChannelIdentity(id: string): Promise<{ ok: boolean }>;
-  getNotificationPrefs(agentId: string): Promise<NotificationPrefs>;
-  putNotificationPrefs(agentId: string, prefs: NotificationPrefs): Promise<NotificationPrefs>;
-}
-
+export type {
+  ChannelIdentitiesPage,
+  ChannelIdentitiesQuery,
+  ChannelIdentity,
+  ChannelKind,
+  ChannelLinkPreview,
+  ChannelsApi,
+  NotificationPrefs,
+} from './channelTypes';
 export type { ModelProvider, ModelProviderStatus, ModelProvidersApi } from './modelProviderTypes';
 
 /** Backend access used by the UI. */

@@ -1,19 +1,23 @@
 import { pathToFileURL } from 'node:url';
+import {
+  DEFAULT_INSTRUCTIONS,
+  DEFAULT_MODEL,
+  buildDefaultAgentSpec,
+} from '@magnet/api-contract/agent-defaults';
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import pg from 'pg';
 import { validateSpec } from './spec/validate.js';
 import type { AgentSpec } from './spec/validate.js';
 
-/** Default instructions for a seeded coordinator agent. */
-export const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer concisely and accurately.';
+export { DEFAULT_INSTRUCTIONS };
 
 const USERNAME_PATTERN = /^[a-z0-9-]+$/;
 const SUFFIX_PATTERN = /^[a-z0-9-]+$/;
 const USAGE =
   'usage: seed:agent --username <u> --suffix <s> [--instructions <text>] [--model provider:model]';
-/** Model used when --model is not given. */
-export const DEFAULT_MODEL = 'anthropic:claude-sonnet-4-5';
+/** Model used when --model is not given (`provider:model`; shared with the automatic first agent). */
+export const DEFAULT_MODEL_ARG = `${DEFAULT_MODEL.provider}:${DEFAULT_MODEL.id}`;
 const SEED_FLAGS = ['--username', '--suffix', '--instructions', '--model'];
 
 /** Parsed seed arguments. */
@@ -46,12 +50,9 @@ export function parseModelArg(value: string): { provider: string; id: string } {
  * @throws ConnectError InvalidArgument when the spec violates the schema.
  */
 export function buildSeedSpec(handle: string, args: SeedArgs): AgentSpec {
-  return validateSpec({
-    name: handle,
-    instructions: args.instructions,
-    model: args.model,
-    tools: [],
-  });
+  return validateSpec(
+    buildDefaultAgentSpec({ name: handle, instructions: args.instructions, model: args.model }),
+  );
 }
 
 /** Each flag is followed by exactly one value. */
@@ -83,7 +84,7 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
   if (!SUFFIX_PATTERN.test(suffix)) throw new Error(`--suffix required ([a-z0-9-]); ${USAGE}`);
   const instructions = values.get('instructions') ?? DEFAULT_INSTRUCTIONS;
   if (instructions.trim() === '') throw new Error('--instructions must not be empty');
-  const model = parseModelArg(values.get('model') ?? DEFAULT_MODEL);
+  const model = parseModelArg(values.get('model') ?? DEFAULT_MODEL_ARG);
   return { username, suffix, instructions, model };
 }
 

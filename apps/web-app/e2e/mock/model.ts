@@ -12,6 +12,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { resetBootstrap, setBootstrapMode, type BootstrapMode } from './bootstrap.js';
 import { getCreated, resetCreated } from './created.js';
 import { resetFaults } from './faults.js';
 import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
@@ -25,9 +26,12 @@ type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty' | 'large';
 type Agents = 'none' | 'one' | 'two';
 
+/** Seed values for a brand-new account (no agent yet); see bootstrap.ts. */
+const NEW_ACCOUNT: Record<string, BootstrapMode> = { new: 'auto', 'new-failing': 'failing' };
+
 const OUTCOMES: readonly string[] = ['ok', 'conflict', 'eval'];
 const CATALOGS: readonly string[] = ['ok', 'empty', 'large'];
-const AGENT_SETS: readonly string[] = ['none', 'one', 'two'];
+const AGENT_SETS: readonly string[] = ['none', 'one', 'two', ...Object.keys(NEW_ACCOUNT)];
 const LARGE_SIZE = 500;
 const LLAMA_SLUGS = [
   'meta-llama/llama-3.1-70b-instruct',
@@ -210,6 +214,18 @@ function invalidSeed(parsed: {
   );
 }
 
+function applyAgents(set: string): void {
+  const mode = NEW_ACCOUNT[set];
+  setBootstrapMode(mode ?? 'off');
+  agents = mode === undefined ? (set as Agents) : 'none';
+}
+
+function applyBasics(parsed: { models?: string; pinned?: boolean; agents?: string }): void {
+  if (parsed.models) catalog = parsed.models as Catalog;
+  if (parsed.agents) applyAgents(parsed.agents);
+  if (parsed.pinned === false) pins.set(AGENT_A_ID, loadModelSelectionFixture('unpin.200.json'));
+}
+
 async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const parsed = JSON.parse((await readBody(req)) || '{}') as {
     models?: string;
@@ -223,18 +239,29 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
     sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
     return;
   }
-  if (parsed.models) catalog = parsed.models as Catalog;
-  if (parsed.agents) agents = parsed.agents as Agents;
-  if (parsed.pinned === false) pins.set(AGENT_A_ID, loadModelSelectionFixture('unpin.200.json'));
+  applyBasics(parsed);
   if (parsed.thread !== undefined) setThreadSeeded(parsed.thread);
   if (messages !== undefined) setAgentMessages(messages as Parameters<typeof setAgentMessages>[0]);
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
+function resetAll(): void {
+  pins = initialPins();
+  outcome = 'ok';
+  catalog = 'ok';
+  agents = 'one';
+  for (const reset of [resetFaults, resetCreated, resetBootstrap, resetPrefs, resetSharedFiles]) {
+    reset();
+  }
+  for (const reset of [resetAudit, resetThread, resetOidc]) reset();
+}
+
 /**
  * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
  * model catalog ({ models: 'ok' | 'empty' | 'large' }), unpins the agent ({ pinned: false })
- * and/or lists no agents or a second one ({ agents: 'none' | 'one' | 'two' }), and/or seeds the
+ * and/or lists no agents or a second one ({ agents: 'none' | 'one' | 'two' }) or a brand-new
+ * account whose first agent is created on GET /v1/me ('new') or only by a retry of
+ * POST /v1/agents:bootstrap ('new-failing', see bootstrap.ts), and/or seeds the
  * fixture thread's pending approval ({ thread: true }) or that approval plus the full fixture
  * thread history ({ thread: 'full' }, see thread.ts), and/or the agent messages thread history
  * serves ({ agentMessages: [{ fixture?, ...fields }] }, see thread.ts),
@@ -255,17 +282,7 @@ export const handleControl: Handler = (req, res, url) => {
     return true;
   }
   if (url.pathname !== '/__mock/reset') return false;
-  pins = initialPins();
-  outcome = 'ok';
-  catalog = 'ok';
-  resetFaults();
-  agents = 'one';
-  resetCreated();
-  resetPrefs();
-  resetSharedFiles();
-  resetAudit();
-  resetThread();
-  resetOidc();
+  resetAll();
   res.writeHead(STATUS_NO_CONTENT).end();
   return true;
 };

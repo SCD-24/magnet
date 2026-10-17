@@ -17,7 +17,8 @@
 # deploy/compose/services.generated.yml. Opt-in services (channel-gateway, tool-mcp-registry,
 # connector-runner, policy-guard, egress-proxy, oauth-broker) need the `apps` profile:
 #   docker compose --profile apps up -d --build
-# Seed a dev agent after the stack is up:
+# A user's first agent (an Assistant) is created automatically on their first GET /v1/me, so
+# seeding is optional. To seed an extra dev agent after the stack is up:
 #   docker compose run --rm seed-agent --username <u> --suffix <s>
 # Code changes need `docker compose up -d --build` (restart does not rebuild images).
 

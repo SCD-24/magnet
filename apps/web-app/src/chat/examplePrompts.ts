@@ -29,6 +29,13 @@ const BY_ROLE: Record<AgentRole, string[]> = {
   ],
 };
 
+/** Starter prompts of the Assistant created for a new user. */
+export const FIRST_AGENT_PROMPTS: readonly string[] = [
+  'What can you help me with?',
+  'Help me plan my day.',
+  'Explain how agents work in Magnet.',
+];
+
 const FALLBACK: string[] = [
   'What can you help me with?',
   'Summarize what you are working on.',

@@ -9,7 +9,8 @@ import {
 import { recordWrite } from './audit.js';
 import { handleCreateAgent } from './created.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
-import { getAgent, getAgents, getCatalog, handlePutModel, hasAgents } from './model.js';
+import { bootstrapOnMe, handleBootstrap } from './bootstrap.js';
+import { getAgent, getAgents, getCatalog, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
 import { handleSharedFiles } from './sharedFiles.js';
@@ -17,16 +18,21 @@ import { MESSAGE_EVENT_ID, getApprovals, getThreadEvents } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 
+function me(): unknown {
+  const agentBootstrap = bootstrapOnMe();
+  const first = getAgents()[0] as { id: string } | undefined;
+  return {
+    userId: 'e2e-user-id',
+    username: 'e2e-user',
+    defaultAgentId: first?.id ?? null,
+    modelProvidersReady: true,
+    agentBootstrap,
+  };
+}
+
 function routes(pathname: string): unknown {
   const agent = getAgent();
-  if (pathname === '/v1/me') {
-    return {
-      userId: 'e2e-user-id',
-      username: 'e2e-user',
-      defaultAgentId: hasAgents() ? agent.id : null,
-      modelProvidersReady: true,
-    };
-  }
+  if (pathname === '/v1/me') return me();
   if (pathname === '/v1/agents') {
     return { agents: getAgents(), nextPageToken: null };
   }
@@ -41,6 +47,13 @@ function routes(pathname: string): unknown {
   return undefined;
 }
 
+function handleModelPut(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  const target = req.method === 'PUT' ? AGENT_MODEL.exec(pathname) : null;
+  if (!target) return false;
+  void handlePutModel(req, res, decodeURIComponent(target[1] as string));
+  return true;
+}
+
 function respond(res: ServerResponse, url: URL): void {
   const body = routes(url.pathname);
   if (body === undefined) sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
@@ -50,6 +63,16 @@ function respond(res: ServerResponse, url: URL): void {
 function handleMessages(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   if (req.method !== 'POST' || pathname !== '/v1/messages') return false;
   sendJson(res, STATUS_OK, { eventId: MESSAGE_EVENT_ID });
+  return true;
+}
+
+function handleAgentBootstrap(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): boolean {
+  if (req.method !== 'POST' || pathname !== '/v1/agents:bootstrap') return false;
+  handleBootstrap(res);
   return true;
 }
 
@@ -76,12 +99,10 @@ export const handleApi: Handler = (req, res, url) => {
   recordWrite(req.method, url.pathname);
   if (handlePrefs(req, res, url.pathname) || handleSharedFiles(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname)) return true;
-  const target = req.method === 'PUT' ? AGENT_MODEL.exec(url.pathname) : null;
-  if (target) {
-    void handlePutModel(req, res, decodeURIComponent(target[1] as string));
+  if (handleModelPut(req, res, url.pathname)) return true;
+  if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {
     return true;
   }
-  if (handleAgentCreate(req, res, url.pathname)) return true;
   if (req.method !== 'GET') {
     sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
     return true;

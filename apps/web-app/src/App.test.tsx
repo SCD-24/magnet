@@ -40,6 +40,7 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     }),
     putNotificationPrefs: jest.fn(),
     createAgent: jest.fn(),
+    bootstrapAgent: jest.fn(),
   };
 }
 

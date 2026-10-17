@@ -10,7 +10,10 @@
     "26640848",
     "8d5592fe",
     "c1759aca",
-    "ae4dfcfe"
+    "ae4dfcfe",
+    "eb7add28",
+    "b5e5e24a",
+    "da00bc93"
   ],
   "dismissals": [],
   "decisions": [
@@ -110,6 +113,39 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T14:16:00.172Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "eb7add28",
+      "title": "Web App calls undeclared Platform API endpoint POST /v1/agents:bootstrap",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T18:37:32.869Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "b5e5e24a",
+      "title": "Platform API auto-creates agents without a user approval",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T18:44:15.615Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "da00bc93",
+      "title": "First agent is created automatically, without a user approval",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T18:54:14.782Z",
         "verified": false
       }
     }

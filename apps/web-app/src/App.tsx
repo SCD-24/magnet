@@ -52,6 +52,7 @@ type BodyProps = AppProps & {
   deepLink: DeepLink;
   sharedRoute: SharedRoute;
   onRetry: () => void;
+  onBootstrap: () => Promise<void>;
   settingsTarget?: SettingsTarget;
 };
 
@@ -112,27 +113,37 @@ function useWelcomed(show: boolean): boolean {
   return welcomed;
 }
 
+/** True when the automatic first-agent setup ran and failed. */
+function setupFailed(session: Session): boolean {
+  return session.agentBootstrap === 'failed' || session.agentBootstrap === 'unavailable';
+}
+
+function EmptyGate(props: BodyProps & { menu: ReactNode }) {
+  return (
+    <WithMenu menu={props.menu}>
+      <WelcomePanel
+        onCreate={props.newAgent.show}
+        setupFailed={setupFailed(props.session)}
+        onRetry={props.onBootstrap}
+      />
+    </WithMenu>
+  );
+}
+
 function ChatGate(props: BodyProps & { menu: ReactNode }) {
   const { session, deepLink, menu, onOpenSettings } = props;
   const gated = session.modelProvidersReady === false;
   const notice = <GatedNotice menu={menu} onConnect={onOpenSettings} />;
   const empty = session.agents.length === 0;
   const welcomed = useWelcomed(empty && !gated);
-  if (empty) {
-    if (gated) return notice;
-    return (
-      <WithMenu menu={menu}>
-        <WelcomePanel onCreate={props.newAgent.show} />
-      </WithMenu>
-    );
-  }
+  if (empty) return gated ? notice : <EmptyGate {...props} />;
   if (deepLink.phase === 'loading') return gated ? notice : <Status text="Opening approval…" />;
   return (
     <>
       {gated && notice}
       {!gated && deepLink.notice && <Status text={deepLink.notice} />}
       <div data-testid="chat-pane" style={{ display: gated ? 'none' : 'contents' }}>
-        <ChatPane {...props} focusComposer={welcomed} />
+        <ChatPane {...props} focusComposer={welcomed || session.firstAgentId !== null} />
       </div>
     </>
   );
@@ -155,6 +166,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
       onAgentChanged={onAgentChanged}
       focusComposer={focusComposer}
+      greetAgentId={session.firstAgentId ?? undefined}
       storageScope={session.username}
       onNewAgent={newAgent.show}
       openAgent={newAgent.openAgent}
@@ -343,6 +355,7 @@ function settingsProps(settings: ReturnType<typeof useSettingsWithShortcut>) {
     onSettingsOpen: settings.setSettingsOpen,
     refreshing: settings.refreshing,
     onOpenSettings: settings.openSettings,
+    settingsTarget: settings.target,
   };
 }
 
@@ -353,7 +366,7 @@ function settingsProps(settings: ReturnType<typeof useSettingsWithShortcut>) {
  */
 export function App(props: AppProps) {
   const control = useSession(props.auth, props.api);
-  const { expire, refreshProviders, applyAgent, refresh, retry, ...session } = control;
+  const { expire, refreshProviders, applyAgent, refresh, retry, bootstrap, ...session } = control;
   const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
   const newAgent = useNewAgent(control, settings.settingsOpen);
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
@@ -371,7 +384,7 @@ export function App(props: AppProps) {
         deepLink={deepLink}
         sharedRoute={sharedRoute}
         onRetry={retry}
-        settingsTarget={settings.target}
+        onBootstrap={bootstrap}
       />
     </main>
   );

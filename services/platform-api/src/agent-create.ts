@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { CreateAgentRequest } from '@magnet/api-contract';
+import { DEFAULT_INSTRUCTIONS } from '@magnet/api-contract/agent-defaults';
 import type { AgentRole } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin } from '@magnet/guard-proto';
@@ -26,9 +27,6 @@ const MAX_BODY_BYTES = 4096;
 const KEY_MAX = 128;
 const FIRST_VERSION = 1;
 const READ_BACK_MESSAGE = 'agent created; re-read it with GET /v1/agents/:id';
-
-/** Instructions for `custom` agents; mirrors the registry's seed default. */
-const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer concisely and accurately.';
 
 /** Description and starting instructions per role. */
 const ROLE_TEMPLATES: Record<AgentRole, { description: string; instructions: string }> = {

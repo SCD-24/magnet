@@ -7,7 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import { ApiError, type Agent, type Api } from './api';
+import { ApiError, type Agent, type AgentBootstrapStatus, type Api } from './api';
 import type { AuthClient } from './auth';
 
 /** Lifecycle of the signed-in session. */
@@ -23,6 +23,13 @@ export interface Session {
   username: string;
   /** Why the user is signed out: never had a session, or it ended; null when not signed out. */
   signedOutReason: SignedOutReason | null;
+  /** Outcome of the first-agent bootstrap on the last load; null when unknown. */
+  agentBootstrap: AgentBootstrapStatus | null;
+  /**
+   * Id of the Assistant that was created automatically in this session, so its empty chat can
+   * greet the user; null otherwise. Kept across background refreshes.
+   */
+  firstAgentId: string | null;
 }
 
 /** Cause of the signed-out phase. */
@@ -35,6 +42,8 @@ const LOADING: Session = {
   modelProvidersReady: null,
   username: '',
   signedOutReason: null,
+  agentBootstrap: null,
+  firstAgentId: null,
 };
 const SIGNED_OUT: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'ended' };
 const NO_SESSION: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'noSession' };
@@ -70,6 +79,8 @@ export async function loadSession(api: Api): Promise<Session> {
     modelProvidersReady,
     username: me.username,
     signedOutReason: null,
+    agentBootstrap: me.agentBootstrap ?? null,
+    firstAgentId: me.agentBootstrap === 'created' ? me.defaultAgentId : null,
   };
 }
 
@@ -123,10 +134,22 @@ export interface SessionControl extends Session {
   addAgent: (agent: Agent) => void;
   /** Reloads after a failed load: shows loading, then ready or error. No-op outside the error phase. */
   retry: () => void;
+  /**
+   * Retries creating the first agent, then reloads the session. A 401 signs out; other failures
+   * leave the session as it was. Always resolves.
+   */
+  bootstrap: () => Promise<void>;
 }
 
 /** Version and model pin of an agent. */
 export type AgentPin = Pick<Agent, 'version' | 'model_provider' | 'model_id'>;
+
+/** `next` with the first-agent greeting target of `previous` kept while that agent still exists. */
+function keepFirstAgent(previous: Session, next: Session): Session {
+  const kept = next.firstAgentId ?? previous.firstAgentId;
+  const exists = kept !== null && next.agents.some((a) => a.id === kept);
+  return { ...next, firstAgentId: exists ? kept : null };
+}
 
 function useRefresh(
   api: Api,
@@ -146,7 +169,7 @@ function useRefresh(
     const current = (): boolean => alive.current && id === latest.current;
     try {
       const next = await loadSession(api);
-      if (current()) setSession((s) => (s.phase === 'ready' ? next : s));
+      if (current()) setSession((s) => (s.phase === 'ready' ? keepFirstAgent(s, next) : s));
     } catch (error) {
       if (current() && error instanceof ApiError && error.code === 'unauthorized') expire();
     }
@@ -188,6 +211,22 @@ function useRetry(
   }, [api, signed, setSession]);
 }
 
+function useBootstrap(
+  api: Api,
+  expire: () => void,
+  refresh: () => Promise<void>,
+): () => Promise<void> {
+  return useCallback(async () => {
+    try {
+      await api.bootstrapAgent();
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unauthorized') return expire();
+      return;
+    }
+    await refresh();
+  }, [api, expire, refresh]);
+}
+
 function useRefreshProviders(
   api: Api,
   setSession: Dispatch<SetStateAction<Session>>,
@@ -208,6 +247,31 @@ function useRefreshProviders(
   );
 }
 
+function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): {
+  applyAgent: (id: string, pin: AgentPin) => void;
+  addAgent: (agent: Agent) => void;
+} {
+  const applyAgent = useCallback(
+    (id: string, pin: AgentPin) => {
+      setSession((s) => {
+        if (s.phase !== 'ready') return s;
+        return { ...s, agents: s.agents.map((a) => (a.id === id ? { ...a, ...pin } : a)) };
+      });
+    },
+    [setSession],
+  );
+  const addAgent = useCallback(
+    (agent: Agent) => {
+      setSession((s) => {
+        if (s.phase !== 'ready') return s;
+        return { ...s, agents: [...s.agents.filter((a) => a.id !== agent.id), agent] };
+      });
+    },
+    [setSession],
+  );
+  return { applyAgent, addAgent };
+}
+
 /**
  * Tracks sign-in state and loads the user and agents when a token appears.
  * @param auth - auth client.
@@ -221,21 +285,11 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
     signed.current = false;
     setSession(SIGNED_OUT);
   }, []);
-  const applyAgent = useCallback((id: string, pin: AgentPin) => {
-    setSession((s) => {
-      if (s.phase !== 'ready') return s;
-      return { ...s, agents: s.agents.map((a) => (a.id === id ? { ...a, ...pin } : a)) };
-    });
-  }, []);
-  const addAgent = useCallback((agent: Agent) => {
-    setSession((s) => {
-      if (s.phase !== 'ready') return s;
-      return { ...s, agents: [...s.agents.filter((a) => a.id !== agent.id), agent] };
-    });
-  }, []);
+  const { applyAgent, addAgent } = useAgentEdits(setSession);
   const refresh = useRefresh(api, expire, setSession);
   const refreshProviders = useRefreshProviders(api, setSession);
   const retry = useRetry(api, signed, session.phase, setSession);
+  const bootstrap = useBootstrap(api, expire, refresh);
   useEffect(() => watchAuth(auth, api, signed, setSession), [auth, api]);
-  return { ...session, expire, refreshProviders, applyAgent, addAgent, refresh, retry };
+  return { ...session, expire, refreshProviders, applyAgent, addAgent, refresh, retry, bootstrap };
 }

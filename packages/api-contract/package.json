@@ -9,6 +9,11 @@
       "development": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./agent-defaults": {
+      "types": "./src/agent-defaults.ts",
+      "development": "./src/agent-defaults.ts",
+      "default": "./dist/agent-defaults.js"
+    },
     "./fixtures": {
       "types": "./src/fixtures.ts",
       "development": "./src/fixtures.ts",

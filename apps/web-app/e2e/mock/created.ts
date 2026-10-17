@@ -37,6 +37,17 @@ export function getCreateBodies(): unknown[] {
   return bodies;
 }
 
+/**
+ * Adds an agent the way POST /v1/agents does, without a request body.
+ * @param handle - handle of the new agent.
+ * @returns the created agent.
+ */
+export function addCreated(handle: string): CreatedAgent {
+  const agent = toAgent({}, handle);
+  created.push(agent);
+  return agent;
+}
+
 function parse(raw: string): CreateBody {
   try {
     return JSON.parse(raw || '{}') as CreateBody;
