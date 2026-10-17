@@ -2,6 +2,32 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from './config.js';
 import { start } from './main.js';
 
+describe('shared files config', () => {
+  const s3 = {
+    SHARED_FILES_S3_ENDPOINT: 'http://minio:9000',
+    SHARED_FILES_S3_ACCESS_KEY: 'a',
+    SHARED_FILES_S3_SECRET_KEY: 's',
+  };
+
+  it('accepts none or all object-store credentials, rejects a partial set', () => {
+    expect(configSchema.safeParse(s3).success).toBe(true);
+    expect(configSchema.safeParse({ SHARED_FILES_S3_ENDPOINT: 'http://minio:9000' }).success).toBe(
+      false,
+    );
+    expect(configSchema.safeParse({ ...s3, SHARED_FILES_S3_ENDPOINT: '' }).success).toBe(false);
+  });
+
+  it('treats empty values as unset and coerces the quota', () => {
+    const empty = { ...s3, SHARED_FILES_S3_REGION: '', SHARED_FILES_QUOTA_BYTES: '' };
+    const parsed = configSchema.parse(empty);
+    expect(parsed.SHARED_FILES_S3_REGION).toBeUndefined();
+    expect(parsed.SHARED_FILES_QUOTA_BYTES).toBeUndefined();
+    expect(configSchema.parse({ SHARED_FILES_QUOTA_BYTES: '1024' }).SHARED_FILES_QUOTA_BYTES).toBe(
+      1024,
+    );
+  });
+});
+
 describe('guard config', () => {
   const all = { GUARD_URL: 'u', GUARD_TLS_CERT: 'c', GUARD_TLS_KEY: 'k', GUARD_TLS_CA: 'a' };
 

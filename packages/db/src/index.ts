@@ -10,6 +10,7 @@ export {
   normalizeSharedPath,
   type SharedPathErrorCode,
 } from './shared-path.js';
+export { getSharedFile, sharedFilesUsage } from './shared-files-read.js';
 export {
   MAX_SHARED_FILE_BYTES,
   MAX_SHARED_LIST_LIMIT,

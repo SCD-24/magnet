@@ -746,7 +746,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases and triggers. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), and scheduling (trigger, Task Scheduler). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table."
+              "text": "The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -2643,6 +2643,31 @@
                   "desc": "Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/model"
+                },
+                {
+                  "desc": "List the user's shared files (paginated via opaque page token)",
+                  "method": "GET",
+                  "path": "/v1/shared-files"
+                },
+                {
+                  "desc": "Download a shared file (attachment disposition)",
+                  "method": "GET",
+                  "path": "/v1/shared-files/{path}"
+                },
+                {
+                  "desc": "Upload/overwrite a shared file (max 100 MiB; optional If-Match version; 412 version_mismatch, 413 too_large)",
+                  "method": "PUT",
+                  "path": "/v1/shared-files/{path}"
+                },
+                {
+                  "desc": "Delete a shared file",
+                  "method": "DELETE",
+                  "path": "/v1/shared-files/{path}"
+                },
+                {
+                  "desc": "Move/rename a shared file (409 exists if destination present)",
+                  "method": "POST",
+                  "path": "/v1/shared-files:move"
                 }
               ]
             },
@@ -3229,6 +3254,11 @@
       "from": "platform-api",
       "protocol": "SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)",
       "to": "event-log"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
+      "to": "artifact-store"
     }
   ],
   "definitions": [

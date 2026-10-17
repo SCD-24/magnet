@@ -1,0 +1,81 @@
+import { z } from 'zod';
+
+/** Most files one list page returns (matches the database layer's cap). */
+const LIST_LIMIT_MAX = 500;
+/** Longest accepted path or prefix, in characters (a byte cap is enforced server-side). */
+const PATH_MAX = 1024;
+
+/** Who last changed a file: the signed-in user, or an agent. */
+export const SharedFileActor = z.object({
+  kind: z.enum(['user', 'agent']),
+  id: z.string().min(1),
+});
+/** Inferred type of {@link SharedFileActor}. */
+export type SharedFileActor = z.infer<typeof SharedFileActor>;
+
+/** One file of the shared folder as the API returns it. `version` starts at 1 and counts changes. */
+export const SharedFile = z.object({
+  path: z.string().min(1).max(PATH_MAX),
+  size: z.number().int().min(0),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  version: z.number().int().min(1),
+  updated_at: z.string().datetime(),
+  last_actor: SharedFileActor,
+});
+/** Inferred type of {@link SharedFile}. */
+export type SharedFile = z.infer<typeof SharedFile>;
+
+/** Query of GET /v1/shared-files; every field is optional. */
+export const ListSharedFilesQuery = z.object({
+  prefix: z.string().min(1).max(PATH_MAX).optional(),
+  pageToken: z.string().min(1).max(PATH_MAX).optional(),
+  limit: z.coerce.number().int().min(1).max(LIST_LIMIT_MAX).optional(),
+});
+/** Inferred type of {@link ListSharedFilesQuery}. */
+export type ListSharedFilesQuery = z.infer<typeof ListSharedFilesQuery>;
+
+/** 200 body of GET /v1/shared-files; `nextPageToken` is null on the last page. */
+export const ListSharedFilesResponse = z.object({
+  files: z.array(SharedFile),
+  nextPageToken: z.string().nullable(),
+});
+/** Inferred type of {@link ListSharedFilesResponse}. */
+export type ListSharedFilesResponse = z.infer<typeof ListSharedFilesResponse>;
+
+/** Request body of POST /v1/shared-files:move. Strict. */
+export const MoveSharedFileRequest = z
+  .object({
+    from: z.string().min(1).max(PATH_MAX),
+    to: z.string().min(1).max(PATH_MAX),
+    expected_version: z.number().int().min(1).optional(),
+  })
+  .strict();
+/** Inferred type of {@link MoveSharedFileRequest}. */
+export type MoveSharedFileRequest = z.infer<typeof MoveSharedFileRequest>;
+
+/**
+ * Error codes of the shared-files routes, with their HTTP status: `invalid_path` 400,
+ * `invalid_request` 400 (malformed query, body, page token or If-Match), `version_mismatch` 412,
+ * `exists` 409, `too_large` 413, `quota_exceeded` 507. A missing file (or one owned by another
+ * user) is `not_found` 404; an unconfigured object store is `shared_files_unavailable` 503.
+ */
+export const SharedFileErrorCode = z.enum([
+  'invalid_path',
+  'invalid_request',
+  'version_mismatch',
+  'exists',
+  'too_large',
+  'quota_exceeded',
+  'not_found',
+  'shared_files_unavailable',
+]);
+/** Inferred type of {@link SharedFileErrorCode}. */
+export type SharedFileErrorCode = z.infer<typeof SharedFileErrorCode>;
+
+/** Error body of the shared-files routes. */
+export const SharedFileErrorBody = z.object({
+  code: SharedFileErrorCode,
+  message: z.string(),
+});
+/** Inferred type of {@link SharedFileErrorBody}. */
+export type SharedFileErrorBody = z.infer<typeof SharedFileErrorBody>;

@@ -33,6 +33,8 @@ import { handleChannel, isChannelRoute } from './channels.js';
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
+import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
+import type { SharedFilesService } from './shared-files.js';
 
 /** Bearer verifier used by routes and the stream. */
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
@@ -54,6 +56,8 @@ export interface RoutesDeps {
   models?: Client<typeof ModelGateway> | undefined;
   /** ProviderConnections client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   providerConnections?: Client<typeof ProviderConnections> | undefined;
+  /** Shared folder storage; absent without SHARED_FILES_S3_*, /v1/shared-files then answers 503. */
+  sharedFiles?: SharedFilesService | undefined;
   /** Deadline for the /v1/me ListConnections call; defaults to {@link ME_PROVIDERS_TIMEOUT_MS}. */
   providersTimeoutMs?: number | undefined;
 }
@@ -163,6 +167,7 @@ async function threadEvents(
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
+  if (isSharedFilesRoute(req.method, path)) return true;
   if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
@@ -285,6 +290,9 @@ async function dispatch(
   res: ServerResponse,
 ): Promise<void> {
   const q = new URL(req.url ?? '/', BASE).searchParams;
+  if (isSharedFilesRoute(req.method, path)) {
+    return handleSharedFiles(deps.sharedFiles, c.userId, req, path, q, res);
+  }
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
   if (isModelProviderRoute(req.method, path)) {
     return handleModelProviders(deps, c.userId, req, path, res);
@@ -309,8 +317,10 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
   return async (req, res) => {
     if (applyCors(req, res, deps.webOrigin, CORS_METHODS)) return;
     const url = new URL(req.url ?? '/', BASE);
-    if (!isRoute(req, url.pathname))
-      return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
+    // Shared-files paths are matched raw: URL parsing would collapse `%2e%2e` traversal segments.
+    const raw = rawPath(req.url);
+    const path = isSharedFilesRoute(req.method, raw) ? raw : url.pathname;
+    if (!isRoute(req, path)) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
     let caller: Caller;
     try {
       caller = await authenticate(deps, req);
@@ -318,6 +328,6 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
       if (!(err instanceof AuthError)) throw err;
       return sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
     }
-    await dispatch(deps, caller, req, url.pathname, res);
+    await dispatch(deps, caller, req, path, res);
   };
 }

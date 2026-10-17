@@ -6,13 +6,29 @@ export const DEFAULT_PORT = 4000;
 /** Environment keys for the workload mTLS material. */
 const TLS_KEYS = ['GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA'] as const;
 
+/** Environment keys of the shared-files object store credentials (all or none). */
+const S3_KEYS = [
+  'SHARED_FILES_S3_ENDPOINT',
+  'SHARED_FILES_S3_ACCESS_KEY',
+  'SHARED_FILES_S3_SECRET_KEY',
+] as const;
+
+/** Optional string where an empty value counts as unset. */
+const optionalString = z.preprocess(
+  (v) => (v === '' ? undefined : v),
+  z.string().min(1).optional(),
+);
+
 /**
  * Environment schema for platform-api. DATABASE_URL (dev login role `magnet_platform_api`),
  * OIDC_ISSUER, OIDC_AUDIENCE, REGISTRY_URL and WEB_ORIGIN are optional in dev/test and
  * required when NODE_ENV is production (enforced by `start`). MODEL_GATEWAY_URL is optional
  * everywhere (unset → `GET /v1/models` answers 503). OIDC_DISCOVERY_URL is optional everywhere
  * (empty = unset): when set, OIDC discovery is fetched from it instead of OIDC_ISSUER, while
- * the token `iss` is still checked against OIDC_ISSUER.
+ * the token `iss` is still checked against OIDC_ISSUER. SHARED_FILES_S3_ENDPOINT / _ACCESS_KEY /
+ * _SECRET_KEY (all or none; optional _REGION) point at the MinIO bucket behind the shared folder
+ * (unset → the /v1/shared-files routes answer 503); SHARED_FILES_QUOTA_BYTES caps a user's total
+ * stored bytes (default 5 GiB, beyond it uploads answer 507).
  */
 export const configSchema = z
   .object({
@@ -36,7 +52,25 @@ export const configSchema = z
     GUARD_TLS_CERT: z.string().min(1).optional(),
     GUARD_TLS_KEY: z.string().min(1).optional(),
     GUARD_TLS_CA: z.string().min(1).optional(),
+    SHARED_FILES_S3_ENDPOINT: optionalString,
+    SHARED_FILES_S3_ACCESS_KEY: optionalString,
+    SHARED_FILES_S3_SECRET_KEY: optionalString,
+    SHARED_FILES_S3_REGION: optionalString,
+    SHARED_FILES_QUOTA_BYTES: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.coerce.number().int().min(1).optional(),
+    ),
   })
+  .refine(
+    (env) => {
+      const set = S3_KEYS.filter((key) => env[key] !== undefined).length;
+      return set === 0 || set === S3_KEYS.length;
+    },
+    {
+      message:
+        'SHARED_FILES_S3_ENDPOINT, SHARED_FILES_S3_ACCESS_KEY and SHARED_FILES_S3_SECRET_KEY must be set together',
+    },
+  )
   .refine(
     (env) => {
       const set = TLS_KEYS.filter((key) => env[key] !== undefined).length;

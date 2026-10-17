@@ -105,10 +105,14 @@ export function applyCors(
   if (req.headers.origin === origin) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('vary', 'origin');
+    res.setHeader('access-control-expose-headers', 'etag,content-disposition');
   }
   if (req.method !== 'OPTIONS') return false;
   res.setHeader('access-control-allow-methods', methods);
-  res.setHeader('access-control-allow-headers', 'authorization,content-type,idempotency-key');
+  res.setHeader(
+    'access-control-allow-headers',
+    'authorization,content-type,idempotency-key,if-match,if-none-match',
+  );
   res.writeHead(HTTP_NO_CONTENT);
   res.end();
   return true;

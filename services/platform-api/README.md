@@ -16,6 +16,8 @@
 | `REGISTRY_MTLS_URL`                                            | optional outside production (plaintext `REGISTRY_URL` fallback); registry mTLS gRPC URL for `ChannelLinks` and `AgentAdmin`, using the `GUARD_TLS_*` workload cert (requires the guard settings). Preferred when set. In production unset → 503 `channels_unavailable` / `agent_admin_unavailable`. |
 | `MODEL_GATEWAY_URL`                                            | optional; model-gateway gRPC base URL (`ModelGateway`, h2c on port 4102 by default; mTLS from `GUARD_TLS_*` only for an `https://` URL, which is required in production). Unset or empty → `GET /v1/models` answers 503.                                                                            |
 
+`SHARED_FILES_S3_ENDPOINT`, `SHARED_FILES_S3_ACCESS_KEY` and `SHARED_FILES_S3_SECRET_KEY` (all or none; optional `SHARED_FILES_S3_REGION`, default `us-east-1`) point at the MinIO/S3 endpoint holding the `magnet-shared` bucket; unset → every `/v1/shared-files` route answers 503 `shared_files_unavailable`. `SHARED_FILES_QUOTA_BYTES` caps one user's total stored bytes (default 5 GiB). The shared-files pool runs `SET ROLE platform_api_files` (migration 0027 grants the dev login role that membership).
+
 `REGISTRY_MTLS_URL` is optional when `NODE_ENV` is not `production`: the `ChannelLinks` and `AgentAdmin` clients (channel routes, `POST /v1/agents`, `PUT /v1/agents/:id/model`) then fall back to plaintext gRPC on `REGISTRY_URL` (agent-registry accepts callers without a client certificate outside production). In production they require mTLS; leaving it unset answers 503 `channels_unavailable` / `agent_admin_unavailable`.
 
 The last five are optional in dev/test (when any is unset only `/healthz` is served, with a warning) and required when `NODE_ENV=production`.
@@ -53,11 +55,24 @@ Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401 {code:'u
   - `GET|PUT /v1/agents/:id/notifications` (versioned; snake_case, uses the registry `ChannelLinks` client). GET → `{agent_id, quiet_start_min|null, quiet_end_min|null, timezone, batch_window_secs, version}` (`version` 0 and defaults — UTC, 900 s, no quiet hours — until the first save). PUT body (strict, all fields required, max 4 KiB) `{quiet_start_min|null, quiet_end_min|null, timezone (IANA), batch_window_secs (60..86400), expected_version (int >= 0)}`; quiet bounds are integers 0..1439, both or neither; returns the saved settings with the incremented version. Errors: 400 `invalid_id` / `invalid_argument` (`{fields}`), 403 `forbidden`, 404 `not_found`, 409 `version_conflict` (`{notifications}` = current settings), 502 `registry_unavailable`, 503 `registry_unavailable` (no registry client or registry down). Contract fixtures: `packages/api-contract/fixtures/agent-notifications/`. The legacy `/notification-prefs` route above is unchanged (last-write-wins).
   - Registry errors: NotFound → 404, `already_linked` → 409, `code_expired` → 409, InvalidArgument → 400, ResourceExhausted → 429, other → 502 `registry_unavailable`.
 
+## Shared folder (`/v1/shared-files`)
+
+Per-user file store (bytes in MinIO, metadata in `computer.shared_file` under RLS). Paths are relative, `/`-separated, validated by `@magnet/db` `normalizeSharedPath`; the raw request path is checked, so `..`, `%2e%2e`, `%2F`-encoded or absolute paths answer 400 `invalid_path`. Another user's file is always 404. Errors are `{code, message}` with codes from `@magnet/api-contract` `SharedFileErrorCode`.
+
+- `GET /v1/shared-files?prefix&pageToken&limit` → `{files:[{path,size,sha256,version,updated_at,last_actor:{kind:'user'|'agent',id}}], nextPageToken|null}`; `limit` default 100, max 500.
+- `PUT /v1/shared-files/{path}` raw body (up to 100 MiB, `Content-Type` stored) → 201 (new) or 200 (overwrite) with the file row and `ETag: "<version>"`. `If-Match: "<version>"` makes it conditional, `If-None-Match: *` create-only; a stale version → 412 `version_mismatch`. Over 100 MiB (checked from `Content-Length` and while reading) → 413 `too_large`; over the user's quota → 507 `quota_exceeded`.
+- `GET /v1/shared-files/{path}` → the bytes (streamed) with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, a sandbox CSP and `ETag`; 404 `not_found`.
+- `DELETE /v1/shared-files/{path}` (optional `If-Match`) → 204; 404 / 412 as above.
+- `POST /v1/shared-files:move` body `{from, to, expected_version?}` → 200 file row at `to`; 404 missing source, 409 `exists` when `to` is taken, 412 `version_mismatch`.
+
+Each mutation appends one `shared_file.created|updated|moved|deleted` event (trust `user`, source `platform-api`) that `/v1/stream` forwards to the owner. CORS allows `If-Match`/`If-None-Match` and exposes `ETag`/`Content-Disposition`.
+
 ## WebSocket `/v1/stream`
 
 1. Client connects, then must send `{"type":"auth","token":"<access token>"}` within 5 s.
 2. Server replies `{"type":"ready"}`.
 3. For each new `event_log.event` owned by the user the server sends `{"type":"event","event":{id,agent_id,task_id,type,payload,occurred_at,source,trust}}`.
+   `shared_file.*` events (see above) arrive like any other event, owner only.
    An `agent.message` event is sent as the same `agent_message` item as in thread history (with `text`) instead of the raw event; if its message row is not visible, nothing is sent.
 
 Close code `4401` means authentication failed or timed out. The server pings every 30 s and terminates sockets that do not pong. Events are learned via one `LISTEN event_log` connection per process, reconnected with capped exponential backoff.

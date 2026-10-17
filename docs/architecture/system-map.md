@@ -92,6 +92,7 @@ graph TD
     oauth-broker -->|Token read / write| secrets-vault
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
     platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)| agent-registry
+    platform-api -->|HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)| artifact-store
     platform-api -->|WebRTC / noVNC (take-over view, user-authorized)| computer-runtime
     platform-api -->|SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)| event-log
     platform-api -->|JWKS token validation| identity-provider
@@ -217,6 +218,7 @@ graph TD
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `Token read / write`
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
 - [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)`
+- [platform-api → artifact-store](interactions/platform-api--artifact-store.md) via `HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)`
 - [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `WebRTC / noVNC (take-over view, user-authorized)`
 - [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)`
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`

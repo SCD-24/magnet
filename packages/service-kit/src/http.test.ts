@@ -111,7 +111,8 @@ describe('startHttpServer', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
     expect(res.headers.get('access-control-allow-methods')).toBe('GET,POST,OPTIONS');
     expect(res.headers.get('access-control-allow-headers')).toBe(
-      'authorization,content-type,idempotency-key',
+      'authorization,content-type,idempotency-key,if-match,if-none-match',
     );
+    expect(res.headers.get('access-control-expose-headers')).toBe('etag,content-disposition');
   });
 });

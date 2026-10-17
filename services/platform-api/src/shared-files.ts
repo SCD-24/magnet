@@ -1,0 +1,265 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { pipeline } from 'node:stream/promises';
+import { ListSharedFilesQuery, MoveSharedFileRequest } from '@magnet/api-contract';
+import {
+  MAX_SHARED_LIST_LIMIT,
+  deleteSharedFile,
+  getSharedFile,
+  listSharedFiles,
+  moveSharedFile,
+  putSharedFile,
+  sharedFilesUsage,
+  type SharedFile,
+} from '@magnet/db';
+import { BodyTooLargeError, readJsonBody, sendJson } from '@magnet/service-kit';
+import type pg from 'pg';
+import type { SharedFilesStore } from './s3-store.js';
+import {
+  SHARED_FILE_PREFIX,
+  SHARED_MOVE_PATH,
+  SHARED_ROOT,
+  checkPath,
+  contentDisposition,
+  contentType,
+  decodeToken,
+  encodeToken,
+  fail,
+  filePath,
+  invalidRequest,
+  notFound,
+  parseIfMatch,
+  readBody,
+  sendDbError,
+  toSharedFileJson,
+} from './shared-files-http.js';
+
+export { isSharedFilesRoute, rawPath } from './shared-files-http.js';
+
+/** Dependencies of the shared-files routes. */
+export interface SharedFilesService {
+  /** Pool whose connections run as the `platform_api_files` role (audit trust/source). */
+  pool: pg.Pool;
+  store: SharedFilesStore;
+  /** Most bytes one user may store in total; exceeding it answers 507. */
+  quotaBytes: number;
+}
+
+const HTTP_OK = 200;
+const HTTP_CREATED = 201;
+const HTTP_NO_CONTENT = 204;
+const HTTP_UNAVAILABLE = 503;
+const HTTP_INSUFFICIENT_STORAGE = 507;
+const MOVE_BODY_MAX_BYTES = 8192;
+const DEFAULT_LIST_LIMIT = 100;
+const KIB = 1024;
+const GIB = KIB * KIB * KIB;
+const DEFAULT_QUOTA_GIB = 5;
+
+/** Default quota (bytes) when SHARED_FILES_QUOTA_BYTES is unset: 5 GiB. */
+export const DEFAULT_SHARED_QUOTA_BYTES = DEFAULT_QUOTA_GIB * GIB;
+
+type Svc = SharedFilesService;
+const USER = { kind: 'user' } as const;
+
+function toPage(rows: SharedFile[], limit: number) {
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  // The db layer caps a page at MAX_SHARED_LIST_LIMIT, so a full max-size page may be the last
+  // one; the next page is then simply empty.
+  const more = rows.length > limit || rows.length === MAX_SHARED_LIST_LIMIT;
+  return {
+    files: page.map(toSharedFileJson),
+    nextPageToken: more && last ? encodeToken(last.path) : null,
+  };
+}
+
+async function list(
+  svc: Svc,
+  userId: string,
+  query: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  const parsed = ListSharedFilesQuery.safeParse(Object.fromEntries(query));
+  if (!parsed.success) return invalidRequest(res, 'invalid list query');
+  const { prefix, pageToken, limit = DEFAULT_LIST_LIMIT } = parsed.data;
+  const after = pageToken === undefined ? undefined : decodeToken(pageToken);
+  if (after === null) return invalidRequest(res, 'invalid pageToken');
+  const folder = prefix?.replace(/\/+$/, '');
+  if (folder && checkPath(res, folder) === undefined) return;
+  try {
+    const rows = await listSharedFiles(svc.pool, userId, {
+      limit: limit + 1,
+      ...(folder ? { folder } : {}),
+      ...(after === undefined ? {} : { after }),
+    });
+    sendJson(res, HTTP_OK, toPage(rows, limit));
+  } catch (err) {
+    sendDbError(res, err);
+  }
+}
+
+async function overQuota(svc: Svc, userId: string, path: string, incoming: number) {
+  const [used, existing] = await Promise.all([
+    sharedFilesUsage(svc.pool, userId),
+    getSharedFile(svc.pool, userId, path),
+  ]);
+  return used - (existing?.sizeBytes ?? 0) + incoming > svc.quotaBytes;
+}
+
+/** Version a write must match: `If-None-Match: *` means create-only (0), else `If-Match`. */
+function writePrecondition(req: IncomingMessage): number | null | undefined {
+  return req.headers['if-none-match'] === '*' ? 0 : parseIfMatch(req);
+}
+
+/** Store the upload unless it breaks the quota (answered 507; undefined then). */
+async function store(
+  svc: Svc,
+  userId: string,
+  path: string,
+  body: Buffer,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<SharedFile | undefined> {
+  if (await overQuota(svc, userId, path, body.length)) {
+    fail(res, HTTP_INSUFFICIENT_STORAGE, 'quota_exceeded', 'storage quota exceeded');
+    return undefined;
+  }
+  const expected = writePrecondition(req);
+  return putSharedFile(svc, {
+    ...{ userId, path, body, contentType: contentType(req), actor: USER },
+    ...(typeof expected === 'number' ? { expectedVersion: expected } : {}),
+  });
+}
+
+async function upload(
+  svc: Svc,
+  userId: string,
+  encoded: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const path = filePath(res, encoded);
+  const expected = writePrecondition(req);
+  if (path === undefined) return;
+  if (expected === null) return invalidRequest(res, 'invalid If-Match');
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  try {
+    const saved = await store(svc, userId, path, body, req, res);
+    if (saved === undefined) return;
+    res.setHeader('etag', `"${saved.version}"`);
+    sendJson(res, saved.version === 1 ? HTTP_CREATED : HTTP_OK, toSharedFileJson(saved));
+  } catch (err) {
+    // A conflict on an unconditional write is a lost create race: "exists", not a stale version.
+    sendDbError(res, err, expected === undefined ? path : undefined);
+  }
+}
+
+async function download(
+  svc: Svc,
+  userId: string,
+  encoded: string,
+  res: ServerResponse,
+): Promise<void> {
+  const path = filePath(res, encoded);
+  if (path === undefined) return;
+  const file = await getSharedFile(svc.pool, userId, path);
+  if (file === null) return notFound(res);
+  const stream = await svc.store.get(file.objectKey);
+  res.writeHead(HTTP_OK, {
+    'content-type': file.contentType,
+    'content-length': file.sizeBytes,
+    'content-disposition': contentDisposition(file.path),
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "sandbox; default-src 'none'",
+    'cache-control': 'private, no-store',
+    etag: `"${file.version}"`,
+  });
+  await pipeline(stream, res).catch(() => res.destroy());
+}
+
+async function remove(
+  svc: Svc,
+  userId: string,
+  encoded: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const path = filePath(res, encoded);
+  const expected = parseIfMatch(req);
+  if (path === undefined) return;
+  if (expected === null) return invalidRequest(res, 'invalid If-Match');
+  try {
+    await deleteSharedFile(svc, {
+      userId,
+      path,
+      actor: { kind: 'user' },
+      ...(expected === undefined ? {} : { expectedVersion: expected }),
+    });
+    res.writeHead(HTTP_NO_CONTENT).end();
+  } catch (err) {
+    sendDbError(res, err);
+  }
+}
+
+async function readMoveBody(req: IncomingMessage): Promise<unknown> {
+  try {
+    return await readJsonBody(req, MOVE_BODY_MAX_BYTES);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err;
+    return undefined;
+  }
+}
+
+async function move(
+  svc: Svc,
+  userId: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const parsed = MoveSharedFileRequest.safeParse(await readMoveBody(req));
+  if (!parsed.success) return invalidRequest(res, 'invalid move body');
+  const from = checkPath(res, parsed.data.from);
+  const to = from === undefined ? undefined : checkPath(res, parsed.data.to);
+  if (from === undefined || to === undefined) return;
+  const { expected_version: expectedVersion } = parsed.data;
+  try {
+    const moved = await moveSharedFile(svc, {
+      ...{ userId, from, to, actor: USER },
+      ...(expectedVersion === undefined ? {} : { expectedVersion }),
+    });
+    res.setHeader('etag', `"${moved.version}"`);
+    sendJson(res, HTTP_OK, toSharedFileJson(moved));
+  } catch (err) {
+    sendDbError(res, err, to);
+  }
+}
+
+/**
+ * Handle the shared-files routes for an authenticated caller; callers must have matched the route
+ * with `isSharedFilesRoute`.
+ * @param svc - pool, object store and quota; undefined when the object store is not configured.
+ * @param userId - authenticated user (the tenant).
+ * @param req - request.
+ * @param path - raw request path (see `rawPath`).
+ * @param query - parsed query string.
+ * @param res - response.
+ */
+export async function handleSharedFiles(
+  svc: Svc | undefined,
+  userId: string,
+  req: IncomingMessage,
+  path: string,
+  query: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  if (svc === undefined) {
+    return fail(res, HTTP_UNAVAILABLE, 'shared_files_unavailable', 'shared files unavailable');
+  }
+  if (path === SHARED_ROOT) return list(svc, userId, query, res);
+  if (path === SHARED_MOVE_PATH) return move(svc, userId, req, res);
+  const encoded = path.slice(SHARED_FILE_PREFIX.length);
+  if (req.method === 'PUT') return upload(svc, userId, encoded, req, res);
+  if (req.method === 'DELETE') return remove(svc, userId, encoded, req, res);
+  return download(svc, userId, encoded, res);
+}

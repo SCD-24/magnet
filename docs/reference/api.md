@@ -68,4 +68,9 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/v1/model-providers/:provider/subscription/start` | Begin a vendor subscription sign-in for a model provider (called by Web App startProviderSubscription) |
 | **POST** | `/v1/model-providers/:provider/subscription/complete` | Complete a model-provider subscription link by submitting the code the user pasted from the provider |
 | **PUT** | `/v1/agents/:id/model` | Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas. |
+| **GET** | `/v1/shared-files` | List the user's shared files (paginated via opaque page token) |
+| **GET** | `/v1/shared-files/{path}` | Download a shared file (attachment disposition) |
+| **PUT** | `/v1/shared-files/{path}` | Upload/overwrite a shared file (max 100 MiB; optional If-Match version; 412 version_mismatch, 413 too_large) |
+| **DELETE** | `/v1/shared-files/{path}` | Delete a shared file |
+| **POST** | `/v1/shared-files:move` | Move/rename a shared file (409 exists if destination present) |
 <!-- generated:end comp:platform-api -->

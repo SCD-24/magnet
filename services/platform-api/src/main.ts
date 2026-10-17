@@ -13,6 +13,8 @@ import type { ClientDeps } from './clients.js';
 import { REQUIRED_IN_PRODUCTION, configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createRoutes } from './routes.js';
+import { buildSharedFilesService } from './shared-files-service.js';
+import type { SharedFilesSettings } from './shared-files-service.js';
 import { createStream } from './stream.js';
 
 const SERVICE_NAME = 'platform-api';
@@ -35,6 +37,7 @@ type FullDeps = ClientDeps & {
   audience: string;
   origin: string;
   discoveryUrl?: string;
+  sharedFiles?: SharedFilesSettings;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -47,9 +50,19 @@ function buildFull(logger: Logger, deps: FullDeps) {
   });
   const clients = buildClients(deps);
   const { userDirectory } = clients;
-  const handler = createRoutes({ verifier, pool, webOrigin: deps.origin, ...clients });
+  const sharedFiles = deps.sharedFiles && buildSharedFilesService(deps.db, deps.sharedFiles);
+  const handler = createRoutes({
+    verifier,
+    pool,
+    webOrigin: deps.origin,
+    sharedFiles,
+    ...clients,
+  });
   const stream = createStream({ verifier, userDirectory, pool, logger, databaseUrl: deps.db });
-  return { pool, handler, stream };
+  const closePools = async (): Promise<void> => {
+    await Promise.all([pool.end(), sharedFiles?.pool.end()]);
+  };
+  return { closePools, handler, stream };
 }
 
 /**
@@ -63,7 +76,7 @@ export async function startFull(
   logger: Logger,
   deps: FullDeps,
 ): Promise<HttpServer> {
-  const { pool, handler, stream } = buildFull(logger, deps);
+  const { closePools, handler, stream } = buildFull(logger, deps);
   const server = await startHttpServer({
     service: SERVICE_NAME,
     port: config.PORT,
@@ -72,15 +85,30 @@ export async function startFull(
     onUpgrade: stream.onUpgrade,
   }).catch(async (err: unknown) => {
     await stream.close();
-    await pool.end();
+    await closePools();
     throw err;
   });
   const close = async (): Promise<void> => {
     await stream.close();
     await server.close();
-    await pool.end();
+    await closePools();
   };
   return { port: server.port, close };
+}
+
+/** Shared-folder object store settings, or undefined when it is not configured. */
+function sharedFilesSettings(config: Config): SharedFilesSettings | undefined {
+  const endpoint = config.SHARED_FILES_S3_ENDPOINT;
+  const accessKey = config.SHARED_FILES_S3_ACCESS_KEY;
+  const secretKey = config.SHARED_FILES_S3_SECRET_KEY;
+  if (!endpoint || !accessKey || !secretKey) return undefined;
+  return {
+    endpoint,
+    accessKey,
+    secretKey,
+    region: config.SHARED_FILES_S3_REGION,
+    quotaBytes: config.SHARED_FILES_QUOTA_BYTES,
+  };
 }
 
 /**
@@ -94,6 +122,7 @@ function optionalDeps(
   const tls = cert && key && ca ? { cert, key, ca } : undefined;
   const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
   const discoveryUrl = config.OIDC_DISCOVERY_URL;
+  const sharedFiles = sharedFilesSettings(config);
   return {
     devPlaintextRegistryAdmin: process.env.NODE_ENV !== 'production',
     ...(url ? { guardUrl: url } : {}),
@@ -101,6 +130,7 @@ function optionalDeps(
     ...(registryMtls ? { registryMtls } : {}),
     ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
     ...(discoveryUrl ? { discoveryUrl } : {}),
+    ...(sharedFiles ? { sharedFiles } : {}),
   };
 }
 

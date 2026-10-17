@@ -3,7 +3,7 @@ import { ulid } from 'ulid';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
-const MAX_FILE_MIB = 25;
+const MAX_FILE_MIB = 100;
 const DEFAULT_LIST_LIMIT_ROWS = 100;
 const MAX_LIST_LIMIT_ROWS = 500;
 
