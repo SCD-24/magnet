@@ -21,7 +21,11 @@ function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLDivEle
 
 function useMenuKeyboard(root: RefObject<HTMLDivElement>, close: () => void) {
   return (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') return close();
+    if (event.key === 'Escape') {
+      // Marks the key as handled so an enclosing drawer stays open.
+      event.preventDefault();
+      return close();
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
     const items = Array.from(

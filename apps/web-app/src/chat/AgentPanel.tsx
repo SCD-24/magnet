@@ -9,7 +9,7 @@ import { AGENT_PANEL_ID, type AgentPanelSection } from './useAgentPanel';
 /** Props of AgentPanel. */
 export interface AgentPanelProps {
   agent: Agent;
-  /** True under 720px: render a full-screen modal dialog instead of a side panel. */
+  /** True under 640px: render a full-screen modal dialog instead of a side panel. */
   narrow: boolean;
   onClose: () => void;
   /** Section to focus on mount; without one the close button is focused. */

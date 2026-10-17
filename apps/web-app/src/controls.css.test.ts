@@ -68,14 +68,14 @@ describe('shared control rules', () => {
   });
 
   it('replaces native select chrome with the themed chevron', () => {
-    const select = rule(app, '.field select,\n.rail-select');
+    const select = rule(app, '.field select');
     expect(select).toContain('appearance: none');
     expect(select).toContain('var(--icon-chevron)');
     expect(select).toContain('var(--icon-size-chevron)');
   });
 
   it('styles field inputs once, in app.css', () => {
-    expect(app).toMatch(/\.field input,\s*\.field select,\s*\.rail-select\s*\{/);
+    expect(app).toMatch(/\.field input,\s*\.field select\s*\{/);
     expect(settings).not.toMatch(/^\.field input,/m);
     expect(settings).not.toMatch(/^\.field \{/m);
   });

@@ -201,47 +201,6 @@
   overflow-y: auto;
 }
 
-@media (max-width: 720px) {
-  .rail {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .rail-picker {
-    flex: 1;
-  }
-
-  .rail-footer {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: 0;
-  }
-
-  /* Compact on a phone: the avatar alone. */
-  .account-button {
-    justify-content: center;
-    width: var(--icon-button-size);
-    height: var(--icon-button-size);
-    padding: 0;
-  }
-
-  .account-username,
-  .account-chevron {
-    display: none;
-  }
-
-  /* The rail sits at the top on mobile, so the menu opens downward. */
-  .account-menu {
-    top: calc(100% + var(--space-2));
-    bottom: auto;
-    right: 0;
-    left: auto;
-  }
-}
-
-/* Mobile: the settings modal goes full screen. */
 @media (max-width: 639px) {
   .modal {
     width: 100vw;

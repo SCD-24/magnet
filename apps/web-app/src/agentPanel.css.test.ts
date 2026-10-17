@@ -64,8 +64,8 @@ describe('agentPanel.css', () => {
     expect(css).not.toContain('placeholder-chevron');
   });
 
-  it('turns the panel into a full-screen sheet at 720px and below', () => {
-    const media = css.slice(css.indexOf('@media (max-width: 720px)'));
+  it('turns the panel into a full-screen sheet on phones (639px and below)', () => {
+    const media = css.slice(css.indexOf('@media (max-width: 639px)'));
     expect(media).toContain('position: fixed');
     expect(media).toContain('inset: 0');
   });

@@ -9,15 +9,15 @@ pnpm --filter @magnet/web-app test:e2e
 
 ## Visual snapshots
 
-`visual.spec.ts` captures eight core screens with `toHaveScreenshot`: main, thread (pending
-approval), account menu, settings, settings appearance, agent panel, model picker and the agent
-row context menu. It runs only under three projects, so every other spec stays in `chromium`:
+`visual.spec.ts` captures the core screens with `toHaveScreenshot`: main, thread (pending
+approval), account menu, settings, settings appearance, agent panel, model picker, the agent
+row context menu and, on mobile, the open agent drawer. It runs only under three projects, so every other spec stays in `chromium`:
 
-| Project                | Viewport | Colour scheme | Baselines                                 |
-| ---------------------- | -------- | ------------- | ----------------------------------------- |
-| `visual-desktop-light` | 1280×800 | light         | 8                                         |
-| `visual-desktop-dark`  | 1280×800 | dark          | 8                                         |
-| `visual-mobile-light`  | 390×844  | light         | 7 (no context menu: the rail is a select) |
+| Project                | Viewport | Colour scheme | Baselines                                                                       |
+| ---------------------- | -------- | ------------- | ------------------------------------------------------------------------------- |
+| `visual-desktop-light` | 1280×800 | light         | 8                                                                               |
+| `visual-desktop-dark`  | 1280×800 | dark          | 8                                                                               |
+| `visual-mobile-light`  | 390×844  | light         | 8 (no context menu; adds `drawer-open`, the header's agent drawer, mobile only) |
 
 Baselines live in `e2e/visual.spec.ts-snapshots/` as `<screen>-<project>-linux.png`.
 A screenshot fails when more than 1% of its pixels differ (`maxDiffPixelRatio` in the config).

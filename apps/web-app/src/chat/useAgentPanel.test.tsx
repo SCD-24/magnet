@@ -143,7 +143,7 @@ describe('useAgentPanel narrow', () => {
   it('reads the media query and follows changes', () => {
     const emit = stubMatchMedia(true);
     const { result } = renderHook(() => useAgentPanel());
-    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 720px)');
+    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 639px)');
     expect(result.current.narrow).toBe(true);
     act(() => emit(false));
     expect(result.current.narrow).toBe(false);

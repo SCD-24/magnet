@@ -52,4 +52,23 @@ describe('AgentHeader', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((b) => b.className)).toEqual(['chat-header-model', 'chat-header-toggle']);
   });
+
+  it('has no menu button without onMenu', () => {
+    render(<AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Open agent list' })).toBeNull();
+  });
+
+  it('leads with a drawer menu button and the avatar when onMenu is given', () => {
+    const onMenu = jest.fn();
+    const { container } = render(
+      <AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} onMenu={onMenu} menuOpen />,
+    );
+    const menu = screen.getByRole('button', { name: 'Open agent list' });
+    expect(menu).toHaveAttribute('aria-expanded', 'true');
+    expect(menu).toHaveAttribute('aria-controls', 'rail-drawer');
+    expect(menu).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(container.querySelector('header')?.firstElementChild).toBe(menu);
+    fireEvent.click(menu);
+    expect(onMenu).toHaveBeenCalledWith(menu);
+  });
 });

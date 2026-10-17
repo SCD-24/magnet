@@ -7,9 +7,10 @@ const SECOND_HANDLE = 'second-bot';
 const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 /** Last viewport width where the panel is a modal sheet (useAgentPanel NARROW_QUERY). */
-const NARROW_MAX_WIDTH = 720;
+const NARROW_MAX_WIDTH = 639;
 const WIDE_MIN_WIDTH = NARROW_MAX_WIDTH + 1;
 const VIEWPORT_HEIGHT = 844;
+const TABLET_WIDTH = 800;
 const MAC_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const LOGO_SRC = /\/brand\/logo-agent-[\w-]+\.svg$/;
@@ -253,7 +254,7 @@ function mobileEscapeTests(): void {
 }
 
 function breakpointTests(): void {
-  test('is a complementary side panel at 721px', async ({ page }) => {
+  test('is a complementary side panel at 640px', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.setViewportSize({ width: WIDE_MIN_WIDTH, height: VIEWPORT_HEIGHT });
     await signIn(page);
@@ -262,8 +263,26 @@ function breakpointTests(): void {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+}
 
-  test('is a modal dialog at 720px', async ({ page }) => {
+function tabletSheetTests(): void {
+  test('is a right sheet over the content at tablet width', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await page.setViewportSize({ width: TABLET_WIDTH, height: VIEWPORT_HEIGHT });
+    await signIn(page);
+    await page.locator('.chat-header-toggle').click();
+    const panel = page.getByRole('complementary', { name: PANEL_NAME });
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBe(TABLET_WIDTH);
+    expect(box?.height).toBe(VIEWPORT_HEIGHT);
+    expect(await panel.evaluate((node) => getComputedStyle(node).position)).toBe('fixed');
+    expect(errors).toEqual([]);
+  });
+}
+
+function narrowModalTests(): void {
+  test('is a modal dialog at 639px', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.setViewportSize({ width: NARROW_MAX_WIDTH, height: VIEWPORT_HEIGHT });
     await signIn(page);
@@ -340,6 +359,8 @@ test.describe('agent panel (desktop open)', desktopOpenTests);
 test.describe('agent panel (badge focus)', badgeFocusTests);
 test.describe('agent panel (macOS shortcut)', macShortcutTests);
 test.describe('agent panel (breakpoint)', breakpointTests);
+test.describe('agent panel (tablet sheet)', tabletSheetTests);
+test.describe('agent panel (narrow modal)', narrowModalTests);
 test.describe('agent panel (header)', headerTests);
 test.describe('agent panel (agent switching)', switchingTests);
 test.describe('agent panel (placeholder sections)', placeholderTests);

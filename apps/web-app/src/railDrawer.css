@@ -1,0 +1,98 @@
+/* Mobile (under 640px): a 56px chat header with a menu button and a left drawer for the rail. */
+
+.rail-drawer-root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+}
+
+.rail-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--color-scrim);
+  animation: rail-drawer-fade var(--motion-med) ease-out;
+}
+
+/* Slides with `left`, not a transform: a transform would become the containing block of the
+   fixed row context menu inside the rail. */
+.rail-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--drawer-width);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+  animation: rail-drawer-in var(--motion-med) ease-out;
+}
+
+.rail-drawer > .rail {
+  flex: 1;
+  border-right: 0;
+}
+
+@keyframes rail-drawer-in {
+  from {
+    left: calc(-1 * var(--drawer-width));
+  }
+
+  to {
+    left: 0;
+  }
+}
+
+@keyframes rail-drawer-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.chat-header-menu {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap-target-size);
+  height: var(--tap-target-size);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.chat-header-menu:hover {
+  border-color: var(--color-border-strong);
+}
+
+.chat-header > .agent-avatar {
+  width: var(--avatar-size-header);
+  height: var(--avatar-size-header);
+}
+
+@media (max-width: 639px) {
+  .chat,
+  .chat-panel-open {
+    grid-template-columns: 1fr;
+  }
+
+  .chat-header {
+    gap: var(--space-2);
+    padding: 0 var(--space-3);
+  }
+
+  .chat-header-toggle {
+    width: var(--tap-target-size);
+    height: var(--tap-target-size);
+  }
+}

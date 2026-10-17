@@ -7,13 +7,17 @@ import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import { AgentPanel } from './AgentPanel';
 import { AgentRail } from './AgentRail';
+import { MOBILE_QUERY } from './breakpoints';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PlaceholderSections } from './PlaceholderSections';
+import { RailDrawer } from './RailDrawer';
 import { Thread } from './Thread';
 import { useAgentPanel } from './useAgentPanel';
 import { useChat, type Chat } from './useChat';
+import { useMediaQuery } from './useMediaQuery';
+import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { useRailState } from './useRailState';
 
 const DEFAULT_SCOPE = 'default';
@@ -173,24 +177,30 @@ interface SelectionControl {
   select: (id: string) => void;
 }
 
-/** Visible rail agents plus the context-menu props for the rail. */
-function useRailMenu(
-  props: ChatViewProps,
-  { agent, select }: SelectionControl,
-  panel: ReturnType<typeof useAgentPanel>,
+interface RailControls {
+  panel: ReturnType<typeof useAgentPanel>;
+  drawer: RailDrawerState;
+}
+
+interface RailMenuArgs {
+  agent: Agent;
+  select: (id: string) => void;
+  visible: Agent[];
+  rail: ReturnType<typeof useRailState>;
+}
+
+/** Context-menu callbacks of the rail rows. */
+function railActions(
+  { agent, select, visible, rail }: RailMenuArgs,
+  { panel, drawer }: RailControls,
 ) {
-  const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
-  const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
-  const shown = agents.filter((a) => !rail.hiddenIds.has(a.id) || a.id === agent.id);
-  const visible = shown.length > 0 ? shown : agents;
   return {
-    agents: visible,
-    unreadIds: rail.unreadIds,
-    canHide: (id: string): boolean => visible.some((a) => a.id !== id),
     onMarkRead: rail.markRead,
     onOpenDetails: (id: string, opener: HTMLElement): void => {
       select(id);
-      if (!panel.open) panel.toggle(opener);
+      // On phones the drawer closes and the panel hands focus back to the menu button.
+      const from = drawer.release();
+      if (!panel.open) panel.toggle(from ?? opener);
     },
     onHide: (id: string): void => {
       const other = visible.find((a) => a.id !== id);
@@ -200,9 +210,49 @@ function useRailMenu(
   };
 }
 
+/** Visible rail agents plus the context-menu props for the rail. */
+function useRailMenu(props: ChatViewProps, selection: SelectionControl, controls: RailControls) {
+  const { agent, select } = selection;
+  const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
+  const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
+  const shown = agents.filter((a) => !rail.hiddenIds.has(a.id) || a.id === agent.id);
+  const visible = shown.length > 0 ? shown : agents;
+  return {
+    agents: visible,
+    unreadIds: rail.unreadIds,
+    canHide: (id: string): boolean => visible.some((a) => a.id !== id),
+    ...railActions({ agent, select, visible, rail }, controls),
+  };
+}
+
+/** The agent rail, the phone drawer state and the selection handler that closes the drawer. */
+function useRailLayout(props: ChatViewProps, selection: SelectionControl, controls: RailControls) {
+  const { agent, select } = selection;
+  const railMenu = useRailMenu(props, selection, controls);
+  const { drawer } = controls;
+  const onSelect = (id: string): void => {
+    select(id);
+    if (drawer.open) drawer.close();
+  };
+  return (
+    <AgentRail {...railMenu} selectedId={agent.id} onSelect={onSelect} footer={props.railFooter} />
+  );
+}
+
+/** The phone agent drawer around the rail while it is open. */
+function DrawerSlot({ drawer, children }: { drawer: RailDrawerState; children: ReactNode }) {
+  if (!drawer.open) return null;
+  return (
+    <RailDrawer label="Agents" onClose={drawer.close}>
+      {children}
+    </RailDrawer>
+  );
+}
+
 /**
  * Agent rail, a header and the conversation of the selected agent, plus an optional agent panel.
  * Each selection starts a new thread; the panel stays open and follows the selected agent.
+ * Under 640px the rail lives in a left drawer that the header's menu button opens.
  * @param props - agents (default first), backend, stream, id generator and unauthorized handler.
  * @returns the chat layout.
  */
@@ -210,14 +260,23 @@ export function ChatView(props: ChatViewProps) {
   const { select, selected } = useSelection(props);
   const { agent } = selected;
   const panel = useAgentPanel();
-  const railMenu = useRailMenu(props, { agent, select }, panel);
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const drawer = useRailDrawer(mobile);
+  const rail = useRailLayout(props, { agent, select }, { panel, drawer });
   return (
     <div className={panel.open ? 'chat chat-panel-open' : 'chat'}>
-      <AgentRail {...railMenu} selectedId={agent.id} onSelect={select} footer={props.railFooter} />
+      {!mobile && rail}
       <div className="chat-main">
-        <AgentHeader agent={agent} open={panel.open} onToggle={panel.toggle} />
+        <AgentHeader
+          agent={agent}
+          open={panel.open}
+          onToggle={panel.toggle}
+          onMenu={mobile ? drawer.show : undefined}
+          menuOpen={drawer.open}
+        />
         <Conversation key={agent.id} {...props} {...selected} />
       </div>
+      <DrawerSlot drawer={drawer}>{rail}</DrawerSlot>
       {panel.open && <ChatPanel {...props} panel={panel} agent={agent} />}
     </div>
   );

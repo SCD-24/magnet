@@ -1,8 +1,10 @@
 import type { Agent } from '../api';
+import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
 import { modelLabel } from './modelLabel';
 import { AGENT_PANEL_ID, type AgentPanelSection } from './useAgentPanel';
+import { RAIL_DRAWER_ID } from './useRailDrawer';
 
 /** Props of AgentHeader. */
 export interface AgentHeaderProps {
@@ -14,6 +16,13 @@ export interface AgentHeaderProps {
    * and the section to open on when the control targets one.
    */
   onToggle: (opener: HTMLElement, section?: AgentPanelSection) => void;
+  /**
+   * Opens the agent drawer. Given only in the mobile layout, where it adds a menu button and the
+   * agent's avatar to the header; receives the clicked button so focus can return to it.
+   */
+  onMenu?: (opener: HTMLElement) => void;
+  /** Whether the agent drawer is open. */
+  menuOpen?: boolean;
 }
 
 /** Attributes shared by the header buttons that toggle the agent panel. */
@@ -44,16 +53,53 @@ function PanelIcon() {
   );
 }
 
+function MenuIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" fill="none" />
+    </svg>
+  );
+}
+
+/** Mobile only: the button that opens the agent drawer, then the agent's avatar. */
+interface MenuButtonProps {
+  agent: Agent;
+  open: boolean;
+  onMenu: (opener: HTMLElement) => void;
+}
+
+function MenuButton({ agent, open, onMenu }: MenuButtonProps) {
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-header-menu"
+        data-rail-drawer-trigger=""
+        aria-label="Open agent list"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={RAIL_DRAWER_ID}
+        onClick={(e) => onMenu(e.currentTarget)}
+      >
+        <MenuIcon />
+      </button>
+      <AgentAvatar agent={agent} />
+    </>
+  );
+}
+
 /**
  * The chat header: the agent name, a model badge button that opens the agent panel on its Model
- * section, and a ghost icon button on the right that toggles the panel.
- * @param props - the selected agent, panel state and toggle callback.
+ * section, and a ghost icon button on the right that toggles the panel. In the mobile layout a
+ * menu button and the agent's avatar lead the header.
+ * @param props - the selected agent, panel state, toggle callback and the optional drawer controls.
  * @returns the header.
  */
-export function AgentHeader({ agent, open, onToggle }: AgentHeaderProps) {
+export function AgentHeader({ agent, open, onToggle, onMenu, menuOpen = false }: AgentHeaderProps) {
   const model = modelLabel(agent);
   return (
     <header className="chat-header">
+      {onMenu && <MenuButton agent={agent} open={menuOpen} onMenu={onMenu} />}
       <h2 className="chat-header-name">{formatHandle(agent.handle)}</h2>
       <button
         {...triggerProps(open)}

@@ -222,7 +222,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 639px) {
   .agent-panel {
     position: fixed;
     inset: 0;

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MOBILE_QUERY } from './breakpoints';
+import { useMediaQuery } from './useMediaQuery';
 
 /** Id shared by the panel and the controls that open it. */
 export const AGENT_PANEL_ID = 'agent-panel';
 
-const NARROW_QUERY = '(max-width: 720px)';
 const APPLE_PLATFORM = /Mac|iPhone|iPad/;
 const TRIGGER_SELECTOR = '[data-agent-panel-trigger]';
 
@@ -18,7 +19,7 @@ export interface AgentPanel {
   /** Opens or closes the panel; `opener` receives focus again on close. */
   toggle: (opener?: HTMLElement | null, section?: AgentPanelSection) => void;
   close: () => void;
-  /** True under 720px, where the panel is a full-screen dialog. */
+  /** True under 640px, where the panel is a full-screen dialog. */
   narrow: boolean;
 }
 
@@ -35,19 +36,6 @@ function otherModalOpen(): boolean {
   return Array.from(document.querySelectorAll("[aria-modal='true']")).some(
     (element) => !element.closest(`#${AGENT_PANEL_ID}`),
   );
-}
-
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW_QUERY).matches ?? false);
-  useEffect(() => {
-    const query = window.matchMedia?.(NARROW_QUERY);
-    if (!query) return undefined;
-    const onChange = (event: MediaQueryListEvent): void => setNarrow(event.matches);
-    setNarrow(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return narrow;
 }
 
 function restoreFocus(opener: HTMLElement | null): void {
@@ -102,7 +90,7 @@ function usePanelKeys(openRef: { current: boolean }, toggle: () => void, close: 
  * @returns the open flag, opening section, toggle and close callbacks and whether the viewport is narrow.
  */
 export function useAgentPanel(): AgentPanel {
-  const narrow = useNarrow();
+  const narrow = useMediaQuery(MOBILE_QUERY);
   const { open, section, openRef, toggle, close } = usePanelState();
   usePanelKeys(openRef, toggle, close);
   return { open, section, toggle, close, narrow };

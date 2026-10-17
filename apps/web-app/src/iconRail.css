@@ -1,0 +1,105 @@
+/* Tablet (640-1023px): a 64px icon rail with handle tooltips and the agent panel as a right sheet. */
+
+.rail-tooltip {
+  display: none;
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .chat,
+  .chat-panel-open {
+    grid-template-columns: var(--rail-width-icon) 1fr;
+  }
+
+  .rail {
+    padding: var(--space-3) var(--space-2);
+  }
+
+  /* Show only the mark of the wordmark. */
+  .rail-brand {
+    width: var(--wordmark-height);
+    margin: 0 auto var(--space-4);
+    overflow: hidden;
+  }
+
+  .rail-item {
+    position: relative;
+    justify-content: center;
+    padding: var(--space-2) 0;
+    border-left-width: 0;
+  }
+
+  .rail-item[aria-current='true'] {
+    box-shadow: inset var(--space-1) 0 0 var(--color-accent);
+  }
+
+  /* The label stays in the accessibility tree as the button's name. */
+  .rail-item-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .rail-item[data-unread]::after {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+    margin: 0;
+  }
+
+  .rail-item-skeleton .skeleton-line {
+    display: none;
+  }
+
+  /* The icon rail has no room for the section label. */
+  .rail-label {
+    display: none;
+  }
+
+  .rail-footer {
+    display: flex;
+    justify-content: center;
+  }
+
+  /* Compact account row: the avatar alone, so the menu opens inside the viewport. */
+  .account-button {
+    justify-content: center;
+    width: var(--icon-button-size);
+    height: var(--icon-button-size);
+    padding: 0;
+  }
+
+  .account-username,
+  .account-chevron {
+    display: none;
+  }
+
+  .rail-tooltip {
+    display: block;
+    position: fixed;
+    z-index: var(--z-tooltip);
+    margin-left: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-control);
+    background: var(--color-text);
+    box-shadow: var(--shadow-2);
+    color: var(--color-surface);
+    font-size: var(--font-size-xs);
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+
+  .agent-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-drawer);
+    width: var(--agent-panel-width);
+    box-shadow: var(--shadow-2);
+  }
+}

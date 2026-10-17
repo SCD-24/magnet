@@ -4,6 +4,12 @@ import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
 import { RailMenuHost, useRailFocus, type RailMenuHandlers } from './RailMenuHost';
+import {
+  RailTooltip,
+  useRailTooltip,
+  type RailTipHandlers,
+  type RailTooltipControl,
+} from './RailTooltip';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 import { RailBrand } from './Wordmark';
 
@@ -24,6 +30,7 @@ export interface AgentRailProps extends RailMenuHandlers {
 interface ListProps extends AgentRailProps {
   /** Present when the rows have a context menu. */
   rowProps?: (agentId: string) => RowMenuProps;
+  tooltip: RailTooltipControl;
 }
 
 interface ItemProps {
@@ -32,9 +39,10 @@ interface ItemProps {
   unread: boolean;
   onSelect: (id: string) => void;
   menuProps?: RowMenuProps;
+  tipProps: RailTipHandlers;
 }
 
-function RailItem({ agent, selected, unread, onSelect, menuProps }: ItemProps) {
+function RailItem({ agent, selected, unread, onSelect, menuProps, tipProps }: ItemProps) {
   return (
     <button
       type="button"
@@ -45,6 +53,7 @@ function RailItem({ agent, selected, unread, onSelect, menuProps }: ItemProps) {
       aria-current={selected ? 'true' : undefined}
       aria-describedby={`rail-model-${agent.id}`}
       onClick={() => onSelect(agent.id)}
+      {...tipProps}
       {...menuProps}
     >
       <AgentAvatar agent={agent} />
@@ -58,7 +67,7 @@ function RailItem({ agent, selected, unread, onSelect, menuProps }: ItemProps) {
   );
 }
 
-function RailList({ agents, selectedId, onSelect, unreadIds, rowProps }: ListProps) {
+function RailList({ agents, selectedId, onSelect, unreadIds, rowProps, tooltip }: ListProps) {
   return (
     <ul className="rail-list">
       {agents.map((agent) => (
@@ -69,6 +78,7 @@ function RailList({ agents, selectedId, onSelect, unreadIds, rowProps }: ListPro
             unread={unreadIds?.has(agent.id) ?? false}
             onSelect={onSelect}
             menuProps={rowProps?.(agent.id)}
+            tipProps={tooltip.handlers(agent)}
           />
         </li>
       ))}
@@ -76,22 +86,13 @@ function RailList({ agents, selectedId, onSelect, unreadIds, rowProps }: ListPro
   );
 }
 
-function RailSelect({ agents, selectedId, onSelect }: AgentRailProps) {
+/** The wordmark and the TEAMMATES section label above the rows. */
+function RailHeading() {
   return (
-    <label className="rail-picker">
-      <span className="rail-title">Agent</span>
-      <select
-        className="rail-select"
-        value={selectedId}
-        onChange={(event) => onSelect(event.target.value)}
-      >
-        {agents.map((agent) => (
-          <option key={agent.id} value={agent.id}>
-            {formatHandle(agent.handle)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      <RailBrand />
+      <p className="rail-label">{RAIL_LABEL}</p>
+    </>
   );
 }
 
@@ -100,8 +101,9 @@ function hasMenu({ onOpenDetails, onMarkRead, onHide }: RailMenuHandlers): boole
 }
 
 /**
- * Agent list: a nav rail on wide screens, a labelled select under 720px. When row actions are
- * given, each row has a context menu (right-click, Shift+F10, ContextMenu key, long-press).
+ * Agent list: a nav rail on wide screens, an icon rail on tablets and the content of the agent
+ * drawer on phones (see ChatView). When row actions are given, each row has a context menu
+ * (right-click, Shift+F10, ContextMenu key, long-press).
  * @param props - agents, selection, change callback and the optional row actions.
  * @returns the rail.
  */
@@ -109,13 +111,13 @@ export function AgentRail(props: AgentRailProps) {
   const nav = useRef<HTMLElement>(null);
   const { target, rowProps, close } = useRowContextMenu();
   const restoreFocus = useRailFocus(nav);
+  const tooltip = useRailTooltip();
   const enabled = hasMenu(props);
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
-      <RailBrand />
-      <p className="rail-label">{RAIL_LABEL}</p>
-      <RailList {...props} rowProps={enabled ? rowProps : undefined} />
-      <RailSelect {...props} />
+      <RailHeading />
+      <RailList {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
+      <RailTooltip tip={tooltip.tip} />
       {enabled && target && (
         <RailMenuHost
           target={target}

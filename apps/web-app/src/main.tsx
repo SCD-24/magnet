@@ -10,6 +10,8 @@ import './agentPanel.css';
 import './chatStates.css';
 import './welcome.css';
 import './railMenu.css';
+import './railDrawer.css';
+import './iconRail.css';
 import { App } from './App';
 import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
 import { createApi } from './api';

@@ -114,8 +114,7 @@ body {
 }
 
 .field input,
-.field select,
-.rail-select {
+.field select {
   min-height: var(--control-height);
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border-strong);
@@ -127,8 +126,7 @@ body {
   transition: border-color var(--motion-fast);
 }
 
-.field select,
-.rail-select {
+.field select {
   padding-right: calc(var(--space-3) + var(--icon-size-chevron) + var(--space-2));
   appearance: none;
   background-image: var(--icon-chevron);
@@ -138,14 +136,12 @@ body {
 }
 
 .field input:hover:not(:disabled),
-.field select:hover:not(:disabled),
-.rail-select:hover:not(:disabled) {
+.field select:hover:not(:disabled) {
   border-color: var(--color-text-2);
 }
 
 .field input:focus,
-.field select:focus,
-.rail-select:focus {
+.field select:focus {
   border-color: var(--color-accent);
   outline: var(--focus-width) solid var(--color-accent);
   outline-offset: 0;
@@ -161,16 +157,14 @@ body {
 }
 
 .field input:disabled,
-.field select:disabled,
-.rail-select:disabled {
+.field select:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 
 @media (pointer: coarse) {
   .field input,
-  .field select,
-  .rail-select {
+  .field select {
     min-height: var(--control-height-touch);
   }
 }
@@ -309,10 +303,6 @@ img.agent-avatar {
   font-family: var(--font-display);
   font-size: var(--font-size-xs);
   font-weight: var(--weight-semibold);
-}
-
-.rail-picker {
-  display: none;
 }
 
 .conversation {
@@ -739,33 +729,6 @@ img.agent-avatar {
   align-items: center;
   gap: var(--space-2);
   font-size: var(--font-size-sm);
-}
-
-@media (max-width: 720px) {
-  .chat,
-  .chat-panel-open {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  .rail {
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border-subtle);
-  }
-
-  .rail-list,
-  .rail-label {
-    display: none;
-  }
-
-  .rail-picker {
-    display: block;
-  }
-
-  .rail-select {
-    display: block;
-    width: 100%;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

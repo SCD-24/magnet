@@ -10,18 +10,32 @@ import {
 
 const ROW_NAME = `@${AGENT_HANDLE}`;
 const PANEL_NAME = `${ROW_NAME} details`;
+/** Widest viewport where the rail lives in the header's drawer (MOBILE_MAX_WIDTH). */
+const DRAWER_MAX_WIDTH = 639;
 
 interface Screen {
   name: string;
   /** Mock state to seed before the app loads. */
   open?: OpenOptions;
-  /** Not reachable on a phone-sized viewport (the rail is a select there). */
+  /** Not reachable on a phone-sized viewport (a long-press menu there needs the drawer). */
   desktopOnly?: boolean;
+  /** Only exists on a phone-sized viewport. */
+  mobileOnly?: boolean;
   /** Drives the app into the state to capture. */
   show: (page: Page) => Promise<void>;
 }
 
+function isDrawerLayout(page: Page): boolean {
+  return (page.viewportSize()?.width ?? Infinity) <= DRAWER_MAX_WIDTH;
+}
+
+async function openDrawer(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Open agent list' }).click();
+  await expect(page.getByRole('dialog', { name: 'Agents' })).toBeVisible();
+}
+
 async function openAccountMenu(page: Page): Promise<void> {
+  if (isDrawerLayout(page)) await openDrawer(page);
   await page.getByRole('button', { name: `Account menu for ${USERNAME}` }).click();
   await expect(page.getByRole('menu')).toBeVisible();
 }
@@ -58,13 +72,20 @@ async function showModelPicker(page: Page): Promise<void> {
   await expect(page.getByRole('listbox')).toBeVisible();
 }
 
+async function showDrawer(page: Page): Promise<void> {
+  await openDrawer(page);
+  await expect(
+    page.getByRole('dialog', { name: 'Agents' }).getByRole('button', { name: ROW_NAME }),
+  ).toBeVisible();
+}
+
 async function showContextMenu(page: Page): Promise<void> {
   const nav = page.getByRole('navigation', { name: 'Agents' });
   await nav.getByRole('button', { name: ROW_NAME }).click({ button: 'right' });
   await expect(page.getByRole('menu')).toBeVisible();
 }
 
-/** The eight core screens, in the order of the visual spec's acceptance list. */
+/** The core screens, in the order of the visual spec's acceptance list. */
 const SCREENS: Screen[] = [
   { name: 'main', show: showMain },
   { name: 'thread', open: { thread: true }, show: showThread },
@@ -74,12 +95,15 @@ const SCREENS: Screen[] = [
   { name: 'agent-panel', show: openPanel },
   { name: 'model-picker', show: showModelPicker },
   { name: 'context-menu', desktopOnly: true, show: showContextMenu },
+  { name: 'drawer-open', mobileOnly: true, show: showDrawer },
 ];
 
 test.describe('visual snapshots', () => {
   for (const screen of SCREENS) {
     test(screen.name, async ({ page, request }, testInfo) => {
-      test.skip(Boolean(screen.desktopOnly) && isMobileProject(testInfo.project.name));
+      const mobile = isMobileProject(testInfo.project.name);
+      test.skip(Boolean(screen.desktopOnly) && mobile);
+      test.skip(Boolean(screen.mobileOnly) && !mobile);
       await openApp(page, request, screen.open);
       await screen.show(page);
       await expectScreen(page, screen.name);

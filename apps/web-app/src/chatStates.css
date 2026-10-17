@@ -186,29 +186,10 @@
   background: var(--color-accent-soft);
 }
 
-@media (max-width: 720px) {
-  /* Collapsed rail: one bar the height of the select instead of the list rows. */
-  .rail[aria-busy='true'] .rail-list {
-    display: block;
-  }
-
-  .rail[aria-busy='true'] .rail-list > li:nth-child(n + 2) {
+@media (max-width: 639px) {
+  /* The rail lives in the drawer on phones, so its loading placeholder is not shown. */
+  .rail[aria-busy='true'] {
     display: none;
-  }
-
-  .rail[aria-busy='true'] .rail-item-skeleton {
-    height: auto;
-    min-height: 40px;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-border-subtle);
-  }
-
-  .rail[aria-busy='true'] .rail-item-skeleton .skeleton-avatar {
-    display: none;
-  }
-
-  .rail[aria-busy='true'] .rail-item-skeleton .skeleton-line {
-    max-width: 50%;
   }
 
   .skeleton-row-narrow {

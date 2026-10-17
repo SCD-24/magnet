@@ -8,7 +8,7 @@ const HEADER_BUTTONS = 2;
 const TAB_NAMES = ['Account', 'Appearance', 'About'];
 const LOGIN_HEADING = 'Mock identity provider login';
 const DESKTOP = { width: 1280, height: 800 };
-/** Under the 720px breakpoint, where the rail list collapses into a select. */
+/** Tablet width, where the rail is a 64px icon rail. */
 const COLLAPSED = { width: 700, height: 800 };
 const MOBILE = { width: 390, height: 844 };
 /** The avatar must sit in this lowest fraction of the rail on desktop. */
@@ -59,20 +59,23 @@ test('the header has no Settings or Sign out buttons', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 });
 
-test('stays visible and operable with the rail collapsed', async ({ page }) => {
+test('stays visible and operable with the icon rail', async ({ page }) => {
   const errors = collectPageErrors(page);
   await page.setViewportSize(COLLAPSED);
   await signIn(page);
-  await expect(page.locator('.rail-list')).toBeHidden();
+  await expect(page.locator('.rail-list')).toBeVisible();
   await expectOperable(page);
   expect(errors).toEqual([]);
 });
 
-test('stays visible and operable on a 390x844 viewport', async ({ page }) => {
+test('is reachable in the agent drawer on a 390x844 viewport', async ({ page }) => {
   const errors = collectPageErrors(page);
   await page.setViewportSize(MOBILE);
   await signIn(page);
+  await expect(trigger(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open agent list' }).click();
   await expectOperable(page);
+  await expect(page.getByRole('dialog', { name: 'Agents' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

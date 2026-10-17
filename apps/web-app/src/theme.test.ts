@@ -32,6 +32,21 @@ describe('theme.css', () => {
     expect(customProps(explicit)['--color-bg']).toBe('#0f0e1d');
   });
 
+  it('defines the layout tokens of the mobile drawer and tablet rail in the light block only', () => {
+    const light = css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? '';
+    const layout = customProps(light);
+    expect(layout['--tap-target-size']).toBe('44px');
+    expect(layout['--rail-width-icon']).toBe('64px');
+    expect(layout['--drawer-width']).toBe('min(85vw, 320px)');
+    expect(layout['--avatar-size-header']).toBe('28px');
+    expect(layout['--motion-med']).toBe('200ms');
+    expect(layout['--color-scrim']).toBeDefined();
+    const dark = css.slice(css.indexOf(":root[data-theme='dark']"));
+    for (const name of ['--tap-target-size', '--rail-width-icon', '--drawer-width']) {
+      expect(dark).not.toContain(name);
+    }
+  });
+
   it('defines control tokens and a theme-specific chevron', () => {
     const light = customProps(css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? '');
     const dark = customProps(css.match(/:root\[data-theme='dark'\]\s*\{([^}]+)\}/)?.[1] ?? '');
