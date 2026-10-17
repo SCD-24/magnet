@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 /** Default HTTP port for agent-runtime. */
 export const DEFAULT_PORT = 4030;
+/** Default max room members woken by one room message. */
+export const DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE = 3;
 
 const RUNTIME_KEYS = [
   'DATABASE_URL',
@@ -64,6 +66,12 @@ export const configSchema = z
       .int()
       .min(1)
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxFanOutPerTask),
+    /** Max room members woken by one message posted to a room. */
+    ROOM_MAX_WAKES_PER_MESSAGE: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE),
     /** Max agent messages one user's agents may send per hour. */
     AGENT_MESSAGE_MAX_PER_USER_PER_HOUR: z.coerce
       .number()

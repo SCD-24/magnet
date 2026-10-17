@@ -7,6 +7,7 @@ import { ulid } from 'ulid';
 import { createBackoff } from './backoff.js';
 import { createListener } from './listener.js';
 import type { ListenClient } from './listener.js';
+import { loadRoom } from './room-routing.js';
 import { createTask, resolveTargets } from './routing.js';
 import type { AgentsClient, EventRow, RoutingDeps, WorkflowStarter } from './routing.js';
 
@@ -34,6 +35,8 @@ export interface SubscriberDeps {
   cursorName?: string;
   /** Agent message caps checked at delivery; the contract defaults apply when unset. */
   agentMessageLimits?: AgentMessageLimits;
+  /** Max room members woken per room message; the config default applies when unset. */
+  roomMaxWakes?: number;
 }
 
 /** What distinguishes one event subscriber from another. */
@@ -72,12 +75,16 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
     deps.logger.warn({ event: 'message.invalid', eventId: row.id }, 'skipping invalid event');
     return;
   }
-  const targets = await resolveTargets(deps, row.user_id, parsed.data);
+  const room = await loadRoom(deps, row.user_id, parsed.data.threadId);
+  const ctx = room === undefined ? undefined : { room, eventId: row.id };
+  const targets = await resolveTargets(deps, row.user_id, parsed.data, ctx);
   if (targets.length === 0) {
     deps.logger.warn({ event: 'message.no_target', eventId: row.id }, 'no target agent');
   }
+  // The tasks a room message wakes share one conversation: correlation id = the message event id.
+  const correlationId = room === undefined ? null : row.id;
   for (const agentId of targets) {
-    await createTask(deps, row, parsed.data, agentId);
+    await createTask(deps, row, parsed.data, agentId, correlationId);
   }
 }
 

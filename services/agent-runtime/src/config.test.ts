@@ -55,6 +55,14 @@ describe('configSchema', () => {
     expect(configSchema.safeParse({ AGENT_MESSAGE_MAX_FANOUT_PER_TASK: '0' }).success).toBe(false);
   });
 
+  it('defaults the room wake cap to 3 and reads it from the environment', () => {
+    expect(configSchema.parse({}).ROOM_MAX_WAKES_PER_MESSAGE).toBe(3);
+    expect(configSchema.parse({ ROOM_MAX_WAKES_PER_MESSAGE: '5' }).ROOM_MAX_WAKES_PER_MESSAGE).toBe(
+      5,
+    );
+    expect(configSchema.safeParse({ ROOM_MAX_WAKES_PER_MESSAGE: '0' }).success).toBe(false);
+  });
+
   it('accepts production with everything set', () => {
     const res = configSchema.safeParse({
       NODE_ENV: 'production',

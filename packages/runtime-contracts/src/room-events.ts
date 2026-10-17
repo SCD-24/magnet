@@ -1,0 +1,21 @@
+/** Payload of room.wake_capped: members a room message addressed but did not wake (over the cap). */
+export interface RoomWakeCappedPayload {
+  roomId: string;
+  /** The message.received event that addressed the members. */
+  eventId: string;
+  /** Max members woken per message. */
+  limit: number;
+  /** Agent ids that were not woken. */
+  droppedAgentIds: string[];
+}
+
+/** Payload of room.mention_ignored: a mention of something that is not a member of the room. */
+export interface RoomMentionIgnoredPayload {
+  roomId: string;
+  /** The message.received event that carried the mention. */
+  eventId: string;
+  /** The mentioned handle, when the mention was by handle. */
+  handle?: string;
+  /** The mentioned agent, when it resolved to one (not a member). */
+  agentId?: string;
+}

@@ -208,7 +208,10 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
   };
   const { connection, worker } = await startWorker(config, activities);
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
-  const deps = { pool, listenClientFactory, agents, temporal, logger, agentMessageLimits: limits };
+  const deps = {
+    ...{ pool, listenClientFactory, agents, temporal, logger, agentMessageLimits: limits },
+    roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
+  };
   const subscribers = [createSubscriber(deps), createAgentMessageSubscriber(deps)];
   const running = worker.run();
   await Promise.all(subscribers.map((s) => s.start()));

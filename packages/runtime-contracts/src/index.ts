@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { ulid } from './ulid.js';
 
 export * from './agent-message.js';
+export * from './room-events.js';
+export * from './task-events.js';
 
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
 export const AGENT_RUNTIME_QUEUE = 'agent-runtime';
@@ -22,6 +24,8 @@ export const EVENT_TYPES = {
   routineRunSkipped: 'routine.run.skipped',
   agentMessage: 'agent.message',
   agentMessageDropped: 'agent.message.dropped',
+  roomWakeCapped: 'room.wake_capped',
+  roomMentionIgnored: 'room.mention_ignored',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */
@@ -242,66 +246,6 @@ export type StepResult =
       approvalIds: string[];
       state: StepState;
     };
-
-/** Payload of task.created. */
-export interface TaskCreatedPayload {
-  taskId: string;
-  ownerAgentId: string;
-  threadId: string;
-}
-
-/** Payload of task.completed. */
-export interface TaskCompletedPayload {
-  taskId: string;
-  threadId: string;
-  replyEventId: string;
-}
-
-/** Payload of task.failed. */
-export interface TaskFailedPayload {
-  taskId: string;
-  threadId: string;
-  error: string;
-}
-
-/** Payload of step.model_call (summary only). */
-export interface StepModelCallPayload {
-  taskId: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-}
-
-/** Payload of agent.reply. */
-export interface AgentReplyPayload {
-  taskId: string;
-  threadId: string;
-  agentId: string;
-  text: string;
-}
-
-/** Payload of trigger.fired. */
-export interface TriggerFiredPayload {
-  triggerId: string;
-  agentId: string;
-  kind: 'schedule' | 'event';
-  definitionVersion: number;
-  matchedEventId?: string;
-  taskId: string;
-  /** Set when the trigger belongs to a routine. */
-  routineId?: string;
-}
-
-/** Why a routine run was skipped. */
-export type RoutineRunSkipReason = 'overlap' | 'cap_routine' | 'cap_user';
-
-/** Payload of routine.run.skipped (a routine fire dropped by its overlap policy). */
-export interface RoutineRunSkippedPayload {
-  routineId: string;
-  reason: RoutineRunSkipReason;
-  /** The event that would have fired an event routine (idempotency key of the skip). */
-  matchedEventId?: string;
-}
 
 /** Task execution mode. */
 export type TaskMode = 'normal' | 'proactive';

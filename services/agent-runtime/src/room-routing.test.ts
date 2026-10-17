@@ -1,0 +1,213 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { createLogger } from '@magnet/service-kit';
+import { describe, expect, it, vi } from 'vitest';
+import type pg from 'pg';
+import { resolveTargets } from './routing.js';
+import type { RoutingDeps } from './routing.js';
+import { createSubscriber } from './subscriber.js';
+
+const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+const EVENT = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
+const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
+const logger = createLogger('test', 'silent');
+
+interface Member {
+  agentId: string;
+  wake?: string;
+}
+interface Fixture {
+  room?: boolean;
+  lead?: string | null;
+  members: Member[];
+}
+interface RoomEvent {
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+const HANDLES: Record<string, string> = {
+  a: 'A',
+  b: 'B',
+  c: 'C',
+  d: 'D',
+  e: 'E',
+  outsider: 'Z',
+};
+
+function fakePool(payload: object, fx: Fixture) {
+  const roomEvents: RoomEvent[] = [];
+  const tasks: { agentId: string; correlationId: string | null }[] = [];
+  const run = (text: string, params: unknown[] = []): Promise<unknown> => {
+    if (text.startsWith('SELECT id, user_id, payload')) {
+      return Promise.resolve({ rows: [{ id: EVENT, user_id: USER, payload }] });
+    }
+    if (text.includes('FROM runtime.room_member')) {
+      const rows = fx.members.map((m) => ({ agent_id: m.agentId, wake: m.wake ?? 'mention' }));
+      return Promise.resolve({ rows });
+    }
+    if (text.includes('FROM runtime.room WHERE')) {
+      const rows = fx.room === false ? [] : [{ lead_agent_id: fx.lead ?? null, archived_at: null }];
+      return Promise.resolve({ rows });
+    }
+    if (text.startsWith('INSERT INTO event_log.event') && text.includes('NULL, NULL')) {
+      roomEvents.push({
+        type: params[1] as string,
+        payload: JSON.parse(params[2] as string) as Record<string, unknown>,
+      });
+    }
+    if (text.startsWith('INSERT INTO runtime.task')) {
+      tasks.push({ agentId: params[1] as string, correlationId: params[8] as string | null });
+      return Promise.resolve({ rows: [{ id: TASK }] });
+    }
+    return Promise.resolve({ rows: [] });
+  };
+  const client = { query: run, release: vi.fn() };
+  const pool = { query: run, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+  return { pool, roomEvents, tasks };
+}
+
+function agentsStub(): RoutingDeps['agents'] {
+  return {
+    getAgent: vi.fn().mockResolvedValue({ id: 'byTarget' }),
+    resolveHandle: vi.fn((r: { handle: string }) => {
+      const id = HANDLES[r.handle];
+      return id === undefined
+        ? Promise.reject(new ConnectError('x', Code.NotFound))
+        : Promise.resolve({ id });
+    }),
+    getDefaultAgent: vi.fn().mockResolvedValue({ id: 'default' }),
+  };
+}
+
+async function route(payload: object, fx: Fixture, roomMaxWakes?: number) {
+  const f = fakePool({ threadId: ROOM, text: 'hi', ...payload }, fx);
+  const start = vi.fn().mockResolvedValue({});
+  const agents = agentsStub();
+  const sub = createSubscriber({
+    pool: f.pool,
+    listenClientFactory: () => Promise.reject(new Error('unused')),
+    agents,
+    temporal: { workflow: { start } },
+    logger,
+    newId: () => TASK,
+    ...(roomMaxWakes === undefined ? {} : { roomMaxWakes }),
+  });
+  await sub.drain();
+  return { ...f, agents, start };
+}
+
+const members = (...ids: string[]): Member[] => ids.map((agentId) => ({ agentId }));
+
+describe('room wake rules', () => {
+  it('wakes each mentioned member, all under one correlation id', async () => {
+    const r = await route({ mentions: ['a', 'b'] }, { members: members('A', 'B', 'C') });
+    expect(r.tasks).toEqual([
+      { agentId: 'A', correlationId: EVENT },
+      { agentId: 'B', correlationId: EVENT },
+    ]);
+    expect(r.start).toHaveBeenCalledTimes(2);
+    expect(r.roomEvents).toEqual([]);
+    expect(r.agents.getDefaultAgent).not.toHaveBeenCalled();
+  });
+
+  it('wakes the lead when nobody is mentioned', async () => {
+    const r = await route({}, { lead: 'C', members: members('A', 'B', 'C') });
+    expect(r.tasks).toEqual([{ agentId: 'C', correlationId: EVENT }]);
+  });
+
+  it('wakes wake=all members when nobody is mentioned and there is no lead', async () => {
+    const r = await route(
+      {},
+      { members: [{ agentId: 'A' }, { agentId: 'B', wake: 'all' }, { agentId: 'C' }] },
+    );
+    expect(r.tasks).toEqual([{ agentId: 'B', correlationId: EVENT }]);
+  });
+
+  it('creates no task with no mention, no lead and no wake=all member', async () => {
+    const r = await route({}, { members: members('A', 'B') });
+    expect(r.tasks).toEqual([]);
+    expect(r.start).not.toHaveBeenCalled();
+    expect(r.agents.getDefaultAgent).not.toHaveBeenCalled();
+  });
+
+  it('prefers mentions over the lead and ignores non-members, recording each', async () => {
+    const r = await route(
+      { mentions: ['outsider', 'ghost', 'a'] },
+      { lead: 'C', members: members('A', 'C') },
+    );
+    expect(r.tasks).toEqual([{ agentId: 'A', correlationId: EVENT }]);
+    expect(r.roomEvents.map((e) => e.type)).toEqual([
+      'room.mention_ignored',
+      'room.mention_ignored',
+    ]);
+    expect(r.roomEvents[0]?.payload).toEqual({
+      roomId: ROOM,
+      eventId: EVENT,
+      handle: 'outsider',
+      agentId: 'Z',
+    });
+    expect(r.roomEvents[1]?.payload).toEqual({ roomId: ROOM, eventId: EVENT, handle: 'ghost' });
+  });
+
+  it('falls back to the lead when every mention is a non-member', async () => {
+    const r = await route({ mentions: ['outsider'] }, { lead: 'C', members: members('A', 'C') });
+    expect(r.tasks).toEqual([{ agentId: 'C', correlationId: EVENT }]);
+    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
+  });
+
+  it('caps wakes at 3 by default and names the dropped members in one room.wake_capped', async () => {
+    const r = await route(
+      { mentions: ['a', 'b', 'c', 'd', 'e'] },
+      { members: members('A', 'B', 'C', 'D', 'E') },
+    );
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['A', 'B', 'C']);
+    expect(r.roomEvents).toEqual([
+      {
+        type: 'room.wake_capped',
+        payload: { roomId: ROOM, eventId: EVENT, limit: 3, droppedAgentIds: ['D', 'E'] },
+      },
+    ]);
+  });
+
+  it('honours a configured cap', async () => {
+    const r = await route({ mentions: ['a', 'b'] }, { members: members('A', 'B') }, 1);
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['A']);
+    expect(r.roomEvents[0]?.payload['droppedAgentIds']).toEqual(['B']);
+  });
+
+  it('wakes a targetAgentId that is a member and ignores one that is not', async () => {
+    const member = await route({ targetAgentId: ROOM }, { members: members(ROOM) });
+    expect(member.tasks.map((t) => t.agentId)).toEqual([ROOM]);
+    const outsider = await route({ targetAgentId: ROOM }, { lead: 'C', members: members('C') });
+    expect(outsider.tasks.map((t) => t.agentId)).toEqual(['C']);
+    expect(outsider.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
+  });
+
+  it('keeps non-room threads on the existing rules with a null correlation id', async () => {
+    const r = await route({ mentions: ['a', 'ghost'] }, { room: false, members: [] });
+    expect(r.tasks).toEqual([{ agentId: 'A', correlationId: null }]);
+    expect(r.roomEvents).toEqual([]);
+  });
+});
+
+describe('resolveTargets outside rooms', () => {
+  const deps = (): RoutingDeps => ({
+    pool: fakePool({}, { room: false, members: [] }).pool,
+    agents: agentsStub(),
+    temporal: { workflow: { start: vi.fn() } },
+    logger,
+    newId: () => TASK,
+  });
+  const base = { threadId: ROOM, text: 'hi', mentions: [] as string[] };
+
+  it('prefers targetAgentId, then mentions, then the default agent', async () => {
+    expect(await resolveTargets(deps(), USER, { ...base, targetAgentId: ROOM })).toEqual([
+      'byTarget',
+    ]);
+    expect(await resolveTargets(deps(), USER, { ...base, mentions: ['a', 'a', 'ghost'] })).toEqual([
+      'A',
+    ]);
+    expect(await resolveTargets(deps(), USER, base)).toEqual(['default']);
+  });
+});

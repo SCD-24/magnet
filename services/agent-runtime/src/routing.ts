@@ -16,6 +16,8 @@ import type {
 import type pg from 'pg';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import type { ChannelTaskInput } from './delivery-types.js';
+import { resolveRoomTargets } from './room-routing.js';
+import type { RoomWakeContext } from './room-routing.js';
 
 /** A message.received row as read by the subscriber. */
 export interface EventRow {
@@ -55,6 +57,8 @@ export interface RoutingDeps {
   newId: () => string;
   /** Agent message caps for the agent.message subscriber; the contract defaults apply when unset. */
   agentMessageLimits?: AgentMessageLimits;
+  /** Max room members woken by one room message; the config default applies when unset. */
+  roomMaxWakes?: number;
 }
 
 /** What a routed task is created from; the source event and recipient make it idempotent. */
@@ -116,16 +120,24 @@ export async function orSkip(call: Promise<{ id: string }>): Promise<string | un
 
 /**
  * Resolve the agents an event addresses: targetAgentId, else mentions, else the default agent.
+ * In a room (`room` given) the room's turn-taking rules apply instead: see resolveRoomTargets.
  * @param deps - routing dependencies.
  * @param userId - tenant id.
  * @param payload - parsed message.received payload.
+ * @param room - the room the message was posted to; omitted for any other thread.
  * @returns distinct agent ids (unknown agents are skipped).
  */
 export async function resolveTargets(
   deps: RoutingDeps,
   userId: string,
   payload: MessageReceivedPayload,
+  room?: RoomWakeContext,
 ): Promise<string[]> {
+  if (room !== undefined) {
+    const lookup = (handle: string): Promise<string | undefined> =>
+      orSkip(deps.agents.resolveHandle({ userId, handle }));
+    return resolveRoomTargets(deps, userId, payload, room, lookup);
+  }
   let ids: (string | undefined)[];
   if (payload.targetAgentId !== undefined) {
     ids = [await orSkip(deps.agents.getAgent({ userId, agentId: payload.targetAgentId }))];
@@ -224,12 +236,14 @@ export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Pro
  * @param row - the source event row.
  * @param payload - parsed message.received payload.
  * @param agentId - owner agent.
+ * @param correlationId - shared by the tasks of one room message; null outside rooms.
  */
 export async function createTask(
   deps: RoutingDeps,
   row: EventRow,
   payload: MessageReceivedPayload,
   agentId: string,
+  correlationId: string | null = null,
 ): Promise<void> {
   await createTaskFromSeed(deps, {
     row,
@@ -237,7 +251,7 @@ export async function createTask(
     goal: payload.text,
     requestedBy: 'user',
     hop: 0,
-    correlationId: null,
+    correlationId,
     input: {
       threadId: payload.threadId,
       mode: 'normal',

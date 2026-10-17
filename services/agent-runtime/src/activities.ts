@@ -5,6 +5,8 @@ import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
 import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
+import { loadRoom } from './room-routing.js';
+import { markUntrusted, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
 
 const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
@@ -34,7 +36,13 @@ export interface DescribedTool {
 export interface RuntimeActivityDeps {
   pool: pg.Pool;
   memory: {
-    buildContext(req: { userId: string; agentId: string; threadId: string }): Promise<{
+    buildContext(req: {
+      userId: string;
+      agentId: string;
+      threadId: string;
+      /** Turns to read; the engine's default applies when unset. */
+      maxTurns?: number;
+    }): Promise<{
       turns: { role: string; text: string; createdAt: string }[];
       memoryItems: { kind: string; content: string; scope: string }[];
     }>;
@@ -123,16 +131,33 @@ function messagingDeps(
   };
 }
 
+/**
+ * Recent turns and memory for a thread. A room is a thread: its woken tasks read the longer
+ * transcript, with agents' text marked untrusted.
+ */
+async function readThread(
+  deps: RuntimeActivityDeps,
+  req: { userId: string; agentId: string; threadId: string },
+) {
+  const room = await loadRoom(deps, req.userId, req.threadId);
+  const ctx = await deps.memory.buildContext({
+    ...req,
+    ...(room === undefined ? {} : { maxTurns: ROOM_TRANSCRIPT_TURNS }),
+  });
+  const turns = room === undefined ? ctx.turns : ctx.turns.map(markUntrusted);
+  return { turns, memoryItems: ctx.memoryItems };
+}
+
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messaging = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
   return async ({ userId, agentId, threadId }) => {
-    const [ctx, agent] = await Promise.all([
-      deps.memory.buildContext({ userId, agentId, threadId }),
+    const [thread, agent] = await Promise.all([
+      readThread(deps, { userId, agentId, threadId }),
       deps.agents.getAgent({ userId, agentId }),
     ]);
     const model = pinnedModel(agent);
     return {
-      context: { turns: ctx.turns, memoryItems: ctx.memoryItems },
+      context: thread,
       instructions: agent.instructions,
       modelClass: agent.modelClass,
       tools: [
