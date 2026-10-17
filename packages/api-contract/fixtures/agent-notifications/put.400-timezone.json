@@ -1,0 +1,7 @@
+{
+  "code": "invalid_argument",
+  "message": "invalid fields: timezone",
+  "fields": {
+    "timezone": ["invalid timezone"]
+  }
+}

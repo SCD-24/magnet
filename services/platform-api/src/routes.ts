@@ -19,6 +19,7 @@ import type {
 } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { AGENT_MODEL_PATH, putAgentModel, toAgentJson } from './agent-model.js';
+import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import {
   AGENT_APPROVALS_PATH,
   APPROVALS_PATH,
@@ -161,6 +162,7 @@ async function threadEvents(
 
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
+  if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path);
   const known =
@@ -283,6 +285,10 @@ async function dispatch(
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
   if (isModelProviderRoute(req.method, path)) {
     return handleModelProviders(deps, c.userId, req, path, res);
+  }
+  const notifications = AGENT_NOTIFICATIONS_PATH.exec(path);
+  if (notifications !== null) {
+    return handleAgentNotifications(deps, c.userId, notifications[1] ?? '', req, res);
   }
   const mutation = dispatchMutation(deps, c, req, path, res);
   if (mutation !== null) return mutation;

@@ -1,0 +1,7 @@
+{
+  "code": "invalid_argument",
+  "message": "invalid fields: quiet_start_min",
+  "fields": {
+    "quiet_start_min": ["quiet_start_min and quiet_end_min must be set together"]
+  }
+}

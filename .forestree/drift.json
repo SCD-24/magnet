@@ -3,7 +3,8 @@
   "findings": [],
   "suppressions": [
     "10be89ae",
-    "90bb7c6c"
+    "90bb7c6c",
+    "cd302562"
   ],
   "dismissals": [],
   "decisions": [
@@ -27,6 +28,17 @@
         "via": "ide",
         "at": "2026-10-15T22:03:05.049Z",
         "verified": true
+      }
+    },
+    {
+      "id": "cd302562",
+      "title": "Platform API adds versioned GET/PUT /v1/agents/:id/notifications, which is not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "tty",
+        "at": "2026-10-16T23:17:37.588Z",
+        "verified": false
       }
     }
   ]

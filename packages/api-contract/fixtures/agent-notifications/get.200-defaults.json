@@ -1,0 +1,8 @@
+{
+  "agent_id": "01J0000000000000000000AGNT",
+  "quiet_start_min": null,
+  "quiet_end_min": null,
+  "timezone": "UTC",
+  "batch_window_secs": 900,
+  "version": 0
+}

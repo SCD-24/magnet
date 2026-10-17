@@ -1,0 +1,7 @@
+{
+  "quiet_start_min": 1320,
+  "quiet_end_min": 420,
+  "timezone": "Europe/Berlin",
+  "batch_window_secs": 900,
+  "expected_version": 2
+}

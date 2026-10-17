@@ -54,7 +54,11 @@ const confirmS = z.object({ userId: ulidSchema, code });
 const listS = pageSchema.extend({ userId: ulidSchema });
 const identS = z.object({ userId: ulidSchema, identityId: ulidSchema });
 const destS = z.object({ userId: ulidSchema, kind, externalUserId: text });
+const MAX_INT32 = 2147483647;
 const agentS = z.object({ userId: ulidSchema, agentId: ulidSchema });
+const setPrefsS = agentS.extend({
+  expectedVersion: z.number().int().min(0).max(MAX_INT32).optional(),
+});
 
 function guard<R, T>(
   allowed: readonly string[],
@@ -71,7 +75,13 @@ function guard<R, T>(
 async function route(c: pg.PoolClient, userId: string, agentId: string) {
   const prefs = await getPrefs(c, userId, agentId);
   const destination = await defaultIdentity(c, userId);
-  return { ...prefs, ...(destination === undefined ? {} : { destination }) };
+  return {
+    quietStartMin: prefs.quietStartMin,
+    quietEndMin: prefs.quietEndMin,
+    timezone: prefs.timezone,
+    batchWindowSecs: prefs.batchWindowSecs,
+    ...(destination === undefined ? {} : { destination }),
+  };
 }
 
 type Impl = ServiceImpl<typeof ChannelLinks>;
@@ -164,9 +174,9 @@ function agentPrefsHandlers(
     ),
     setAgentNotificationPrefs: guard(
       a.setAgentNotificationPrefs,
-      agentS,
+      setPrefsS,
       as(async (c, r) => ({
-        prefs: await setPrefs(c, r.userId, r.agentId, r.prefs),
+        prefs: await setPrefs(c, r.userId, r.agentId, r.prefs, r.expectedVersion),
       })),
     ),
   };

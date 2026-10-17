@@ -83,6 +83,20 @@ describe('createLinkCode validation', () => {
   });
 });
 
+describe('setAgentNotificationPrefs input', () => {
+  it.each([-1, 1.5, 2147483648])('rejects expectedVersion %s', async (expectedVersion) => {
+    const req = {
+      userId: unique(),
+      agentId: unique(),
+      prefs: { timezone: 'UTC', batchWindowSecs: 900 },
+      expectedVersion,
+    };
+    const call = (): unknown =>
+      handlers.setAgentNotificationPrefs(req as never, ctxFor('platform-api'));
+    expect(await codeOf(later(call))).toBe(Code.InvalidArgument);
+  });
+});
+
 describe('validatePrefs', () => {
   const ok = { timezone: 'Europe/Berlin', batchWindowSecs: 900 };
   it('accepts valid prefs and defaults empty timezone', () => {

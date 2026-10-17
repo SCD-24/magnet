@@ -5,6 +5,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import {
+  AgentNotifications,
+  InvalidNotificationsBody,
+  SetAgentNotificationsRequest,
+  StaleNotificationsBody,
+} from './agent-notifications.js';
+import {
   Agent,
   AgentReadFailedBody,
   ErrorBody,
@@ -66,4 +72,45 @@ export function loadModelSelectionFixture<K extends ModelSelectionFixtureName>(
   }
   const raw: unknown = JSON.parse(readFileSync(new URL(name, FIXTURE_DIR), 'utf8'));
   return MODEL_SELECTION_FIXTURES[name].schema.parse(raw);
+}
+
+/** Every agent-notifications fixture file, its schema, and the HTTP status (null for request bodies). */
+export const AGENT_NOTIFICATIONS_FIXTURES = {
+  'get.200.json': { schema: AgentNotifications, status: OK },
+  'get.200-defaults.json': { schema: AgentNotifications, status: OK },
+  'put.request.json': { schema: SetAgentNotificationsRequest, status: null },
+  'put.200.json': { schema: AgentNotifications, status: OK },
+  'put.400-half-quiet.json': { schema: InvalidNotificationsBody, status: BAD_REQUEST },
+  'put.400-timezone.json': { schema: InvalidNotificationsBody, status: BAD_REQUEST },
+  'put.404.json': { schema: ErrorBody, status: NOT_FOUND },
+  'put.409.json': { schema: StaleNotificationsBody, status: CONFLICT },
+  'put.503.json': { schema: ErrorBody, status: UNAVAILABLE },
+} as const;
+
+/** Name of a mapped agent-notifications fixture file. */
+export type AgentNotificationsFixtureName = keyof typeof AGENT_NOTIFICATIONS_FIXTURES;
+
+const AGENT_NOTIFICATIONS_FIXTURE_DIR = new URL(
+  '../fixtures/agent-notifications/',
+  import.meta.url,
+);
+
+/** Lists the .json agent-notifications fixture files on disk, sorted. */
+export function listAgentNotificationsFixtureFiles(): string[] {
+  return readdirSync(AGENT_NOTIFICATIONS_FIXTURE_DIR)
+    .filter((file) => file.endsWith('.json'))
+    .sort();
+}
+
+/** Reads an agent-notifications fixture and parses it with its mapped schema; throws on mismatch. */
+export function loadAgentNotificationsFixture<K extends AgentNotificationsFixtureName>(
+  name: K,
+): z.infer<(typeof AGENT_NOTIFICATIONS_FIXTURES)[K]['schema']> {
+  if (!Object.hasOwn(AGENT_NOTIFICATIONS_FIXTURES, name)) {
+    throw new Error(`unknown agent-notifications fixture: ${String(name)}`);
+  }
+  const raw: unknown = JSON.parse(
+    readFileSync(new URL(name, AGENT_NOTIFICATIONS_FIXTURE_DIR), 'utf8'),
+  );
+  return AGENT_NOTIFICATIONS_FIXTURES[name].schema.parse(raw);
 }

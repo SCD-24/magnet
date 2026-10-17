@@ -20,6 +20,10 @@ service ChannelLinks {
   rpc CheckDestination(CheckDestinationRequest) returns (CheckDestinationResponse);
   rpc GetNotificationRoute(GetNotificationRouteRequest) returns (GetNotificationRouteResponse);
   rpc GetAgentNotificationPrefs(GetAgentNotificationPrefsRequest) returns (GetAgentNotificationPrefsResponse);
+  // SetAgentNotificationPrefs upserts an owned agent's prefs and increments the version.
+  // Errors: InvalidArgument (invalid prefs or request); NotFound (agent missing or not owned
+  // by user_id); Aborted `version_conflict` when expected_version is set and differs from
+  // the stored version (0 when no row is stored).
   rpc SetAgentNotificationPrefs(SetAgentNotificationPrefsRequest) returns (SetAgentNotificationPrefsResponse);
 }
 
@@ -139,6 +143,8 @@ message AgentNotificationPrefs {
   optional int32 quiet_end_min = 2;
   string timezone = 3;
   int32 batch_window_secs = 4;
+  // 0 = no row stored yet (defaults). Increments by 1 on every successful set.
+  int32 version = 5;
 }
 
 message GetAgentNotificationPrefsRequest {
@@ -153,7 +159,11 @@ message GetAgentNotificationPrefsResponse {
 message SetAgentNotificationPrefsRequest {
   string user_id = 1;
   string agent_id = 2;
+  // prefs.version is ignored on input.
   AgentNotificationPrefs prefs = 3;
+  // The version the caller last saw (0 when it saw defaults). Absent = legacy last-write-wins,
+  // kept only until the /notification-prefs route is removed.
+  optional int32 expected_version = 4;
 }
 
 message SetAgentNotificationPrefsResponse {

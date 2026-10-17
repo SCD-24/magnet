@@ -45,6 +45,7 @@ const MAX_TOKEN_LEN = 512;
 const MAX_TZ_LEN = 64;
 const MAX_MINUTE = 1439;
 const MIN_BATCH_SECS = 60;
+const DEFAULT_BATCH_SECS = 900;
 const MAX_BATCH_SECS = 86400;
 const MS_PER_SEC = 1000;
 const NS_PER_MS = 1_000_000;
@@ -222,7 +223,7 @@ function prefsView(p?: {
     quietStartMin: p?.quietStartMin ?? null,
     quietEndMin: p?.quietEndMin ?? null,
     timezone: p?.timezone ?? 'UTC',
-    batchWindowSecs: p?.batchWindowSecs ?? MIN_BATCH_SECS,
+    batchWindowSecs: p?.batchWindowSecs ?? DEFAULT_BATCH_SECS,
   };
 }
 
