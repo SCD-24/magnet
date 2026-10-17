@@ -12,6 +12,7 @@ import {
   type Handler,
 } from './http.js';
 import { resetFaults } from './faults.js';
+import { resetOidc } from './oidc.js';
 import { SECOND_AGENT_ID, resetPrefs } from './prefs.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
@@ -196,6 +197,7 @@ export const handleControl: Handler = (req, res, url) => {
   resetFaults();
   agents = 'one';
   resetPrefs();
+  resetOidc();
   res.writeHead(STATUS_NO_CONTENT).end();
   return true;
 };

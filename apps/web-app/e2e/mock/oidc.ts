@@ -41,9 +41,37 @@ function idToken(clientId: string, nonce: string | null): string {
   return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url(payload)}.`;
 }
 
+/** One recorded end-session request. */
+interface LogoutRecord {
+  id_token_hint: string | null;
+  post_logout_redirect_uri: string | null;
+}
+
+let logouts: LogoutRecord[] = [];
+/** True while the mock IdP session is active (silent sign-in); false after a logout. */
+let sessionActive = true;
+
+/** Empties the logout log and restores the silent sign-in session. */
+export function resetOidc(): void {
+  logouts = [];
+  sessionActive = true;
+}
+
+function loginPage(res: ServerResponse, url: URL): void {
+  const next = new URL(url);
+  next.searchParams.set('login', '1');
+  const href = `${next.pathname}${next.search}`.replace(/&/g, '&amp;');
+  res.writeHead(STATUS_OK, { 'Content-Type': 'text/html' });
+  res.end(
+    `<!doctype html><html lang="en"><head><title>Mock sign-in</title></head><body><main><h1>Mock identity provider login</h1><a href="${href}">Log in</a></main></body></html>`,
+  );
+}
+
 function authorize(res: ServerResponse, url: URL): void {
   const target = url.searchParams.get('redirect_uri');
   if (!target) return sendJson(res, STATUS_BAD_REQUEST, { error: 'invalid_request' });
+  if (!sessionActive && url.searchParams.get('login') !== '1') return loginPage(res, url);
+  sessionActive = true;
   const code = randomUUID();
   nonces.set(code, url.searchParams.get('nonce'));
   const back = new URL(target);
@@ -67,6 +95,11 @@ async function token(req: IncomingMessage, res: ServerResponse): Promise<void> {
 }
 
 function logout(res: ServerResponse, url: URL): void {
+  logouts.push({
+    id_token_hint: url.searchParams.get('id_token_hint'),
+    post_logout_redirect_uri: url.searchParams.get('post_logout_redirect_uri'),
+  });
+  sessionActive = false;
   redirect(res, url.searchParams.get('post_logout_redirect_uri') ?? '/');
 }
 
@@ -84,6 +117,7 @@ export const handleOidc: Handler = (req, res, url) => {
   else if (route === 'POST /oidc/token') void token(req, res);
   else if (route === 'GET /oidc/jwks') sendJson(res, STATUS_OK, { keys: [] });
   else if (route === 'GET /oidc/logout') logout(res, url);
+  else if (route === 'GET /__mock/logouts') sendJson(res, STATUS_OK, { logouts });
   else return false;
   return true;
 };
