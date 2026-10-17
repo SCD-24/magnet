@@ -1,0 +1,46 @@
+.model-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--badge-height);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--badge-height);
+}
+
+.model-badge-dot {
+  flex: none;
+  width: var(--badge-dot-size);
+  height: var(--badge-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--model-local);
+}
+
+.model-badge[data-model='grok'] .model-badge-dot {
+  background: var(--model-grok);
+}
+
+.model-badge[data-model='claude'] .model-badge-dot {
+  background: var(--model-claude);
+}
+
+.model-badge[data-model='gpt'] .model-badge-dot {
+  background: var(--model-gpt);
+}
+
+.model-badge[data-model='gemini'] .model-badge-dot {
+  background: var(--model-gemini);
+}
+
+.model-badge-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-badge-compact {
+  height: var(--badge-height-compact);
+  line-height: var(--badge-height-compact);
+}

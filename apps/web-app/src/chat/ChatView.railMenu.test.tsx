@@ -92,7 +92,7 @@ describe('ChatView rail context menu', () => {
   it('Open details keeps an already open panel open and follows the agent', async () => {
     await renderChat();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '@atlas', expanded: false }));
+      fireEvent.click(screen.getByRole('button', { name: 'Agent details', expanded: false }));
     });
     expect(screen.getByRole('complementary', { name: '@atlas details' })).toBeInTheDocument();
     await choose('@bolt', 'Open details');

@@ -5,6 +5,7 @@ import './theme.css';
 import './app.css';
 import './settings.css';
 import './account.css';
+import './modelBadge.css';
 import './agentPanel.css';
 import './chatStates.css';
 import './welcome.css';

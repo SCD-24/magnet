@@ -192,11 +192,14 @@ describe('App', () => {
     emit({ id: 'R2', type: 'agent.reply', payload: reply });
     expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
   });
-  it('shows the wordmark in the header instead of the text title', async () => {
+  it('shows the wordmark first in the rail and renders no app header', async () => {
     renderApp(makeApi([ATLAS]));
     await findComposer();
     const heading = screen.getByRole('heading', { level: 1 });
     expect(within(heading).getByRole('img', { name: 'magnet' })).toBeInTheDocument();
+    const rail = screen.getByRole('navigation', { name: 'Agents' });
+    expect(rail.firstElementChild).toBe(heading);
+    expect(document.querySelector('.app-header')).toBeNull();
     expect(screen.queryByText('Magnet Agent Console')).toBeNull();
   });
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Agent } from '../api';
 import { AgentRail } from './AgentRail';
 import { Thread } from './Thread';
@@ -61,8 +61,8 @@ describe('agent avatars', () => {
         onSelect={() => undefined}
       />,
     );
-    expect(screen.getByRole('button', { name: '@api-architect' })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'magnet' })).toBeNull();
+    const item = screen.getByRole('button', { name: '@api-architect' });
+    expect(within(item).queryByRole('img', { name: 'magnet' })).toBeNull();
     expect(document.querySelector('.agent-avatar')).toHaveAttribute(
       'src',
       '/brand/logo-agent-architect.svg',

@@ -2,9 +2,10 @@ import { useRef, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
-import { modelLabel } from './modelLabel';
+import { ModelBadge } from './ModelBadge';
 import { RailMenuHost, useRailFocus, type RailMenuHandlers } from './RailMenuHost';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
+import { RailBrand } from './Wordmark';
 
 /** Props of AgentRail. */
 export interface AgentRailProps extends RailMenuHandlers {
@@ -46,8 +47,8 @@ function RailItem({ agent, selected, unread, onSelect, menuProps }: ItemProps) {
       <AgentAvatar agent={agent} />
       <span className="rail-item-text">
         <span>{formatHandle(agent.handle)}</span>
-        <span id={`rail-model-${agent.id}`} className="rail-item-model" aria-hidden="true">
-          {modelLabel(agent)}
+        <span className="rail-item-model" aria-hidden="true">
+          <ModelBadge agent={agent} compact labelId={`rail-model-${agent.id}`} />
         </span>
       </span>
     </button>
@@ -108,6 +109,7 @@ export function AgentRail(props: AgentRailProps) {
   const enabled = hasMenu(props);
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
+      <RailBrand />
       <RailList {...props} rowProps={enabled ? rowProps : undefined} />
       <RailSelect {...props} />
       {enabled && target && (

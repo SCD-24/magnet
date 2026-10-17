@@ -17,6 +17,17 @@ export interface ChatShellProps {
 
 const noop = (): void => undefined;
 
+/** Placeholder with the box of AgentHeader: name, model badge and the toggle. */
+function HeaderSkeleton() {
+  return (
+    <div className="chat-header agent-header-skeleton" aria-hidden="true">
+      <Skeleton className="skeleton-line" />
+      <Skeleton className="skeleton-badge" />
+      <Skeleton className="skeleton-toggle" />
+    </div>
+  );
+}
+
 /**
  * Chat layout placeholder with the same regions as ChatView, so nothing shifts when data arrives.
  * @param props - mode, error message, retry handling and rail footer.
@@ -27,10 +38,7 @@ export function ChatShell({ mode, message, onRetry, retrying, footer }: ChatShel
     <div className="chat">
       <RailSkeleton footer={footer} />
       <div className="chat-main">
-        <div className="chat-header agent-header-skeleton" aria-hidden="true">
-          <Skeleton className="skeleton-avatar" />
-          <Skeleton className="skeleton-line" />
-        </div>
+        <HeaderSkeleton />
         <section className="conversation" aria-label="Conversation">
           <Thread
             turns={[]}

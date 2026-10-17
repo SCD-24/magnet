@@ -70,13 +70,22 @@
   max-width: 70%;
 }
 
-/* Same height as the real .chat-header. */
-.chat-header.agent-header-skeleton {
-  min-height: 59px;
+/* Same box as the real .chat-header: name, model badge and the 32px toggle. */
+.chat-header.agent-header-skeleton .skeleton-line {
+  flex: none;
+  width: 160px;
 }
 
-.chat-header.agent-header-skeleton .skeleton-line {
-  max-width: 160px;
+.chat-header.agent-header-skeleton .skeleton-badge {
+  width: 96px;
+  height: var(--badge-height);
+  border-radius: var(--radius-pill);
+}
+
+.chat-header.agent-header-skeleton .skeleton-toggle {
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  margin-left: auto;
 }
 
 .inline-error {

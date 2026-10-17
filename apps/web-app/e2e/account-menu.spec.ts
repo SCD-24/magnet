@@ -3,6 +3,8 @@ import { collectPageErrors, signIn } from './support/a11y';
 
 const MOCK_URL = 'http://localhost:4010';
 const MENU_TRIGGER = 'Account menu for e2e-user';
+/** Header buttons: the agent-panel toggle and the model badge. */
+const HEADER_BUTTONS = 2;
 const TAB_NAMES = ['Account', 'Appearance', 'About'];
 const LOGIN_HEADING = 'Mock identity provider login';
 const DESKTOP = { width: 1280, height: 800 };
@@ -51,7 +53,8 @@ test('avatar button sits at the bottom-left of the agent rail', async ({ page })
 
 test('the header has no Settings or Sign out buttons', async ({ page }) => {
   await signIn(page);
-  await expect(page.locator('header.app-header').getByRole('button')).toHaveCount(0);
+  await expect(page.locator('.app-header')).toHaveCount(0);
+  await expect(page.locator('.chat-header').getByRole('button')).toHaveCount(HEADER_BUTTONS);
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 });
@@ -112,7 +115,7 @@ test('clicking outside closes the menu', async ({ page }) => {
   await signIn(page);
   await trigger(page).click();
   await expect(menu(page)).toBeVisible();
-  await page.locator('.chat-header-name').click();
+  await page.locator('.chat-header-toggle').click();
   await expect(menu(page)).toHaveCount(0);
   await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
   expect(errors).toEqual([]);

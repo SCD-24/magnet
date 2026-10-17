@@ -5,11 +5,13 @@ import { AgentHeader } from './AgentHeader';
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active' };
 
 describe('AgentHeader', () => {
-  it('renders the name and model badge as buttons wired to the panel', () => {
+  it('renders the name as a heading and the badge and toggle as panel buttons', () => {
     render(<AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} />);
-    const name = screen.getByRole('button', { name: '@bolt' });
+    expect(screen.getByRole('heading', { name: '@bolt' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '@bolt' })).toBeNull();
     const badge = screen.getByRole('button', { name: 'Model: Default model' });
-    [name, badge].forEach((button) => {
+    const toggle = screen.getByRole('button', { name: 'Agent details' });
+    [badge, toggle].forEach((button) => {
       expect(button).toHaveAttribute('aria-expanded', 'false');
       expect(button).toHaveAttribute('aria-controls', 'agent-panel');
       expect(button).toHaveAttribute('data-agent-panel-trigger');
@@ -17,19 +19,24 @@ describe('AgentHeader', () => {
     expect(badge).toHaveTextContent('Default model');
   });
 
-  it('shows the agent model id and reflects the open state', () => {
+  it('shows the agent model id with its family and reflects the open state', () => {
     const agent = { ...BOLT, model_id: 'claude-sonnet' };
-    render(<AgentHeader agent={agent} open onToggle={jest.fn()} />);
+    const { container } = render(<AgentHeader agent={agent} open onToggle={jest.fn()} />);
     const badge = screen.getByRole('button', { name: 'Model: claude-sonnet' });
     expect(badge).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Agent details' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(container.querySelector('[data-model="claude"]')).not.toBeNull();
   });
 
-  it('passes the clicked name button to onToggle without a section', () => {
+  it('passes the clicked toggle to onToggle without a section', () => {
     const onToggle = jest.fn();
     render(<AgentHeader agent={BOLT} open={false} onToggle={onToggle} />);
-    const name = screen.getByRole('button', { name: '@bolt' });
-    fireEvent.click(name);
-    expect(onToggle).toHaveBeenCalledWith(name);
+    const toggle = screen.getByRole('button', { name: 'Agent details' });
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledWith(toggle);
   });
 
   it('passes the clicked badge and the model section to onToggle', () => {
@@ -40,9 +47,9 @@ describe('AgentHeader', () => {
     expect(onToggle).toHaveBeenCalledWith(badge, 'model');
   });
 
-  it('shows the role logo of the agent', () => {
-    const agent = { ...BOLT, handle: 'dev-bolt' };
-    const { container } = render(<AgentHeader agent={agent} open={false} onToggle={jest.fn()} />);
-    expect(container.querySelector('img')).toHaveAttribute('src', '/brand/logo-agent-dev.svg');
+  it('puts the toggle after the badge', () => {
+    render(<AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} />);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.className)).toEqual(['chat-header-model', 'chat-header-toggle']);
   });
 });

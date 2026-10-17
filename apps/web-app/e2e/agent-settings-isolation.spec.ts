@@ -51,10 +51,10 @@ function headerBadge(page: Page, model: string): Locator {
   return page.getByRole('button', { name: `Model: ${model}` });
 }
 
-/** Opens the agent panel from the header name button (agent A is selected first). */
+/** Opens the agent panel from the header toggle (agent A is selected first). */
 async function openPanel(page: Page): Promise<void> {
   await signIn(page);
-  await page.locator('.chat-header-name').click();
+  await page.locator('.chat-header-toggle').click();
   await expect(page.getByRole('complementary', { name: `@${A_HANDLE} details` })).toBeVisible();
 }
 
@@ -262,7 +262,7 @@ async function reloadKeepsSavedA({ page, request }: Fixtures): Promise<void> {
   await editAndSaveAPrefs(page);
   await expect(prefsStatus(page, A_HANDLE)).toHaveText('Saved.');
   await page.reload();
-  await page.locator('.chat-header-name').click();
+  await page.locator('.chat-header-toggle').click();
   await expect(modelSelect(page, A_HANDLE)).toHaveValue(SONNET_LABEL);
   await expectPrefs(page, A_HANDLE, A_EDITED);
   await switchTo(page, B_HANDLE);

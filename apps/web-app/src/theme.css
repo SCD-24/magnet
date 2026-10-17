@@ -62,7 +62,15 @@
   --shadow-1: 0 1px 2px rgb(23 21 43 / 0.06), 0 1px 1px rgb(23 21 43 / 0.04);
   --shadow-2: 0 6px 20px rgb(23 21 43 / 0.1);
   --rail-width: 248px;
-  --thread-max: 72ch;
+  --thread-max: 760px;
+  --thread-gutter: 24px;
+  --thread-column: calc(var(--thread-max) + 2 * var(--thread-gutter));
+  --chat-header-height: 56px;
+  --icon-button-size: 32px;
+  --badge-height: 20px;
+  --badge-height-compact: 18px;
+  --badge-dot-size: 8px;
+  --wordmark-height: 28px;
   --focus-width: 2px;
   --focus-ring: 0 0 0 var(--focus-width) var(--color-accent);
   --motion-fast: 120ms;

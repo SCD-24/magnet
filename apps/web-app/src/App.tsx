@@ -6,7 +6,6 @@ import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
 import { ChatView } from './chat/ChatView';
-import { Wordmark } from './chat/Wordmark';
 import { useDeepLink, type DeepLink } from './deepLink';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import { WelcomePanel } from './onboarding/WelcomePanel';
@@ -304,17 +303,6 @@ function settingsProps(settings: ReturnType<typeof useSettingsWithShortcut>) {
   };
 }
 
-/** Console header carrying the product wordmark. */
-function AppHeader() {
-  return (
-    <header className="app-header">
-      <h1 className="app-title">
-        <Wordmark />
-      </h1>
-    </header>
-  );
-}
-
 /**
  * Agent console: orchestrates auth state and renders sign-in, empty or chat views.
  * @param props - injected auth, api, stream and id generator.
@@ -327,7 +315,6 @@ export function App(props: AppProps) {
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
     <main className="app">
-      <AppHeader />
       <Body
         {...props}
         session={session}

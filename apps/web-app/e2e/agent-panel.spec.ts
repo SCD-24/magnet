@@ -30,9 +30,9 @@ async function signIn(page: Page): Promise<void> {
   await expect(page.locator('.chat-header-name')).toBeVisible();
 }
 
-/** Opens the desktop panel from the header name button; returns the trigger. */
+/** Opens the desktop panel from the header toggle; returns the trigger. */
 async function openPanel(page: Page): Promise<Locator> {
-  const trigger = page.locator('.chat-header-name');
+  const trigger = page.locator('.chat-header-toggle');
   await trigger.click();
   await expect(page.getByRole('complementary', { name: PANEL_NAME })).toBeVisible();
   return trigger;
@@ -44,10 +44,10 @@ function focusInside(container: Locator): Promise<boolean> {
 }
 
 function desktopCloseTests(): void {
-  test('opens from the name button and closes with the X, restoring focus', async ({ page }) => {
+  test('opens from the header toggle and closes with the X, restoring focus', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
-    const trigger = page.locator('.chat-header-name');
+    const trigger = page.locator('.chat-header-toggle');
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await trigger.click();
     await expect(page.getByRole('complementary', { name: PANEL_NAME })).toBeVisible();
@@ -100,7 +100,7 @@ function badgeFocusTests(): void {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('complementary', { name: PANEL_NAME })).toHaveCount(0);
     await expect(badge).toBeFocused();
-    await expect(page.locator('.chat-header-name')).not.toBeFocused();
+    await expect(page.locator('.chat-header-toggle')).not.toBeFocused();
     expect(errors).toEqual([]);
   });
 }
@@ -142,7 +142,7 @@ function mobilePlaceholderTests(): void {
   test('placeholder sections fit the sheet without horizontal overflow', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
-    await page.locator('.chat-header-name').click();
+    await page.locator('.chat-header-toggle').click();
     const dialog = page.getByRole('dialog', { name: PANEL_NAME });
     const toggle = page.getByRole('button', { name: 'Computer', exact: true });
     await toggle.scrollIntoViewIfNeeded();
@@ -161,7 +161,7 @@ function mobileTests(): void {
   test('opens as a full-width modal dialog, traps Tab and closes with Back', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
-    const trigger = page.locator('.chat-header-name');
+    const trigger = page.locator('.chat-header-toggle');
     await trigger.click();
     const dialog = page.getByRole('dialog', { name: PANEL_NAME });
     await expect(dialog).toBeVisible();
@@ -186,7 +186,7 @@ function mobileEscapeTests(): void {
   test('Escape closes the sheet and restores focus to the trigger', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
-    const trigger = page.locator('.chat-header-name');
+    const trigger = page.locator('.chat-header-toggle');
     await trigger.click();
     const dialog = page.getByRole('dialog', { name: PANEL_NAME });
     await expect(dialog).toBeVisible();
@@ -202,7 +202,7 @@ function breakpointTests(): void {
     const errors = collectPageErrors(page);
     await page.setViewportSize({ width: WIDE_MIN_WIDTH, height: VIEWPORT_HEIGHT });
     await signIn(page);
-    await page.locator('.chat-header-name').click();
+    await page.locator('.chat-header-toggle').click();
     await expect(page.getByRole('complementary', { name: PANEL_NAME })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -212,7 +212,7 @@ function breakpointTests(): void {
     const errors = collectPageErrors(page);
     await page.setViewportSize({ width: NARROW_MAX_WIDTH, height: VIEWPORT_HEIGHT });
     await signIn(page);
-    await page.locator('.chat-header-name').click();
+    await page.locator('.chat-header-toggle').click();
     const dialog = page.getByRole('dialog', { name: PANEL_NAME });
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('aria-modal', 'true');

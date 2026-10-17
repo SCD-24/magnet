@@ -57,7 +57,7 @@ async function renderChat(onAgentChanged = jest.fn()) {
 
 function header() {
   return {
-    name: screen.getByRole('button', { name: '@atlas', expanded: false }),
+    toggle: screen.getByRole('button', { name: 'Agent details', expanded: false }),
     badge: screen.getByRole('button', { name: 'Model: Default model' }),
   };
 }
@@ -69,12 +69,12 @@ afterEach(() => {
 describe('ChatView agent panel (desktop)', () => {
   beforeEach(() => stubMatchMedia(false));
 
-  it('opens from the name and from the badge and toggles aria-expanded', async () => {
+  it('opens from the toggle and from the badge and toggles aria-expanded', async () => {
     await renderChat();
-    const { name, badge } = header();
-    fireEvent.click(name);
+    const { toggle, badge } = header();
+    fireEvent.click(toggle);
     expect(screen.getByRole('complementary', { name: '@atlas details' })).toBeInTheDocument();
-    expect(name).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(badge).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(badge);
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
@@ -104,17 +104,17 @@ describe('ChatView agent panel (desktop)', () => {
 
   it('closes with Escape and returns focus to the clicked trigger', async () => {
     await renderChat();
-    const { name } = header();
-    name.focus();
-    fireEvent.click(name);
+    const { toggle } = header();
+    toggle.focus();
+    fireEvent.click(toggle);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape', bubbles: true });
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
-    expect(name).toHaveFocus();
+    expect(toggle).toHaveFocus();
   });
 
   it('stays open and follows the agent selected in the rail', async () => {
     await renderChat();
-    fireEvent.click(header().name);
+    fireEvent.click(header().toggle);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '@bolt' }));
     });
@@ -136,10 +136,10 @@ describe('ChatView agent panel model section', () => {
     expect(heading).toHaveFocus();
   });
 
-  it('opens from the name with the section shown and focus on Close', async () => {
+  it('opens from the toggle with the section shown and focus on Close', async () => {
     await renderChat();
     await act(async () => {
-      fireEvent.click(header().name);
+      fireEvent.click(header().toggle);
     });
     expect(screen.getByRole('region', { name: 'Model for @atlas' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close agent panel' })).toHaveFocus();
@@ -234,7 +234,7 @@ describe('ChatView agent panel placeholder sections', () => {
   it('renders Model, Notifications, Routines and Computer in that order', async () => {
     await renderChat();
     await act(async () => {
-      fireEvent.click(header().name);
+      fireEvent.click(header().toggle);
     });
     const names = screen
       .getAllByRole('heading', { level: 3 })
@@ -251,7 +251,7 @@ describe('ChatView agent panel (narrow)', () => {
 
   it('opens a modal dialog with a back button that traps Tab', async () => {
     await renderChat();
-    fireEvent.click(header().name);
+    fireEvent.click(header().toggle);
     const dialog = screen.getByRole('dialog', { name: '@atlas details' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const back = screen.getByRole('button', { name: 'Back to conversation' });

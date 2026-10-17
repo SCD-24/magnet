@@ -15,11 +15,11 @@ function collectPageErrors(page: Page): string[] {
   return errors;
 }
 
-/** Signs in through the stubbed OIDC provider, opens the panel from the name button. */
+/** Signs in through the stubbed OIDC provider, opens the panel from the header toggle. */
 async function openPanel(page: Page): Promise<void> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
   await page.goto('/');
-  await page.locator('.chat-header-name').click();
+  await page.locator('.chat-header-toggle').click();
   await expect(page.getByRole('complementary', { name: PANEL_NAME })).toBeVisible();
 }
 

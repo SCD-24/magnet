@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Skeleton } from '../states/Skeleton';
+import { RailBrand } from './Wordmark';
 
 /** Props of RailSkeleton. */
 export interface RailSkeletonProps {
@@ -17,6 +18,7 @@ const ROWS = ['a', 'b', 'c', 'd'];
 export function RailSkeleton({ footer }: RailSkeletonProps) {
   return (
     <nav className="rail" aria-label="Agents" aria-busy="true">
+      <RailBrand />
       <span className="visually-hidden" role="status">
         Loading agents…
       </span>

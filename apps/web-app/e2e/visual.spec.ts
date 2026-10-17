@@ -33,7 +33,7 @@ async function openSettings(page: Page): Promise<void> {
 }
 
 async function openPanel(page: Page): Promise<void> {
-  await page.locator('.chat-header-name').click();
+  await page.locator('.chat-header-toggle').click();
   const panel = page.getByRole('complementary', { name: PANEL_NAME });
   await expect(panel.or(page.getByRole('dialog', { name: PANEL_NAME }))).toBeVisible();
 }
