@@ -1,4 +1,4 @@
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   STATUS_NOT_FOUND,
   STATUS_OK,
@@ -11,6 +11,7 @@ import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { getAgent, getAgents, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
+import { MESSAGE_EVENT_ID, getApprovals } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 
@@ -28,7 +29,7 @@ function routes(pathname: string): unknown {
     return { agents: getAgents(), nextPageToken: null };
   }
   if (pathname === '/v1/models') return getCatalog();
-  if (pathname === '/v1/approvals') return { approvals: [], nextAfter: null };
+  if (pathname === '/v1/approvals') return { approvals: getApprovals(agent.id), nextAfter: null };
   if (pathname === '/v1/model-providers') return { providers: [] };
   if (pathname === '/v1/channel-identities') return { identities: [], nextPageToken: null };
   if (THREAD_EVENTS.test(pathname)) return { events: [], nextAfter: null };
@@ -39,6 +40,12 @@ function respond(res: ServerResponse, url: URL): void {
   const body = routes(url.pathname);
   if (body === undefined) sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
   else sendJson(res, STATUS_OK, body);
+}
+
+function handleMessages(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  if (req.method !== 'POST' || pathname !== '/v1/messages') return false;
+  sendJson(res, STATUS_OK, { eventId: MESSAGE_EVENT_ID });
+  return true;
 }
 
 /**
@@ -56,6 +63,7 @@ export const handleApi: Handler = (req, res, url) => {
   }
   recordWrite(req.method, url.pathname);
   if (handlePrefs(req, res, url.pathname)) return true;
+  if (handleMessages(req, res, url.pathname)) return true;
   const target = req.method === 'PUT' ? AGENT_MODEL.exec(url.pathname) : null;
   if (target) {
     void handlePutModel(req, res, decodeURIComponent(target[1] as string));

@@ -6,6 +6,11 @@ const MOCK_URL = `http://localhost:${MOCK_PORT}`;
 const WEB_URL = `http://localhost:${WEB_PORT}`;
 const isCI = Boolean(process.env.CI);
 const SERVER_TIMEOUT_MS = 60_000;
+const VISUAL_SPEC = /visual\.spec\.ts$/;
+/** Largest share of pixels that may differ from a baseline before a screenshot fails. */
+const MAX_DIFF_PIXEL_RATIO = 0.01;
+const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
+const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
 export default defineConfig({
   testDir: '.',
@@ -14,8 +19,29 @@ export default defineConfig({
   workers: 1,
   retries: isCI ? 1 : 0,
   reporter: isCI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  expect: {
+    toHaveScreenshot: { maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO, animations: 'disabled' },
+  },
   use: { baseURL: WEB_URL, trace: 'retain-on-failure' },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // Behavioural specs; the visual snapshot spec runs only under the visual-* projects.
+    { name: 'chromium', testIgnore: VISUAL_SPEC, use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'visual-desktop-light',
+      testMatch: VISUAL_SPEC,
+      use: { ...devices['Desktop Chrome'], viewport: DESKTOP_VIEWPORT, colorScheme: 'light' },
+    },
+    {
+      name: 'visual-desktop-dark',
+      testMatch: VISUAL_SPEC,
+      use: { ...devices['Desktop Chrome'], viewport: DESKTOP_VIEWPORT, colorScheme: 'dark' },
+    },
+    {
+      name: 'visual-mobile-light',
+      testMatch: VISUAL_SPEC,
+      use: { ...devices['Desktop Chrome'], viewport: MOBILE_VIEWPORT, colorScheme: 'light' },
+    },
+  ],
   webServer: [
     {
       command: 'tsx --conditions=development e2e/mock/server.ts',
