@@ -1,0 +1,55 @@
+# Routines: scheduled and event-triggered agent runs
+
+Status: accepted, implemented except the create/edit dialog (#173, planned). Tracks #44. Owner: Magnet Architect. Updated Oct 18, 2026.
+
+## What a routine is
+A routine is a **user-owned row** that tells one agent to run a prompt on a schedule (cron plus IANA timezone) or when an event arrives (an event filter). Routines are separate from the agent definition's `spec.triggers`. Editing a routine never redeploys the agent, and definition triggers keep working unchanged.
+
+| Field | Notes |
+|---|---|
+| `name` | 1–80 characters |
+| `prompt` | 1–8000 characters, used as the task goal |
+| `kind` | `schedule` (needs `cron`) or `event` (needs `event_filter`, same shape as `EventSpec` in `services/task-scheduler/src/triggers.ts`) |
+| `timezone` | IANA zone, default UTC |
+| `enabled` | on/off without deleting |
+| `overlap` | `skip` (default) or `allow` |
+| `version` | optimistic concurrency for edits |
+
+Storage: `scheduling.routine`, with RLS on `app.user_id`. Writes must target an agent the user owns. Migration `db/migrations/0029_routines.sql`, zod in `packages/api-contract/src/routines.ts`. Up to 20 routines per agent.
+
+## Execution
+- **We reuse the existing task-scheduler** (`services/task-scheduler`). It already has the cron and event loops, timezone support through `CRON_TZ=`, and one task per fire. We decided **not** to move to Temporal Schedules now: this scheduler is merged, tested and runs in one place. Temporal Schedules stays an option if fire volume outgrows polling. This replaces the "Temporal Schedules" line in the original #44 scope.
+- **Sync:** the scheduler mirrors each enabled routine into a `scheduling."trigger"` row with `routine_id` (`sync.ts`), and removes it when the routine is disabled or deleted. Definition triggers (`routine_id IS NULL`) are untouched.
+- **Fire:** each fire inserts `runtime.task` with `routine_id` and `goal = prompt`, appends `trigger.fired` (with `routineId`) and `task.created`, then starts the task workflow (`fire.ts`). Event routines receive the matching event as untrusted data.
+- **Overlap:** with `skip`, a fire while an earlier run of the same routine is still queued or running creates no task. It appends `routine.run.skipped` with `reason: 'overlap'` instead (migration `0031_routine_scheduler.sql`).
+- **Catch-up:** a missed fire runs once, with no backfill. This is the scheduler's existing rule.
+
+## Audit
+`trigger.fired`, `task.created` and `routine.run.skipped` (trust `system`, source `task-scheduler`) in the event log. Each run is a `runtime.task` row with `routine_id`.
+
+## Limits on unattended runs
+- **Caps** (`services/task-scheduler/src/fire.ts`, `config.ts`): `ROUTINE_MAX_RUNS_PER_DAY` (default 48) per routine and `USER_ROUTINE_MAX_RUNS_PER_DAY` (default 200) per user. When a cap is hit, the scheduler appends `routine.run.skipped` with `cap_routine` or `cap_user` and creates no task.
+- **Policy Guard:** routine tasks carry `unattended = true`.
+  - High-risk actions are blocked (`unattended_high_risk`, `services/policy-guard/src/eval/hard.rs`).
+  - Actions that need approval create an approval that expires after 24 h (`UNATTENDED_APPROVAL_TTL_SECS`, `services/policy-guard/src/config.rs`). When it expires, the task fails with `approval_expired` instead of waiting forever.
+
+## API (platform-api, `services/platform-api/src/routines.ts`)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/agents/{id}/routines` | newest first, with `next_fire_at` |
+| POST | `/v1/agents/{id}/routines` | 201, or 409 `routine_limit` |
+| PATCH | `/v1/routines/{rid}` | `expected_version`; 409 on a stale version |
+| DELETE | `/v1/routines/{rid}` | 204 |
+| GET | `/v1/routines/{rid}/runs` | run history including skipped runs (migration `0035_routine_runs_read.sql`) |
+
+Another user's agent or routine returns 404.
+
+## Implementation
+- Backend: #131, #132, #133, #134 and #135 are merged.
+- Web UI (#171, PR #213): a Routines tab in the agent panel (`apps/web-app/src/routines/RoutinesSection.tsx`, client `apps/web-app/src/routinesApi.ts`) with the list, pause/resume, run history and delete. The old placeholder is switched off (`SHOW_ROUTINES_PLACEHOLDER = false` in `apps/web-app/src/chat/placeholderSections.ts`). Browser tests: `apps/web-app/e2e/routines.spec.ts`.
+- End to end on real Postgres (#188, PR #214): CRUD → scheduler fire → run history, including caps under concurrency (`services/task-scheduler/src/routines.e2e.db.test.ts`, `routines.e2e.caps.db.test.ts` and `routines.e2e.lifecycle.db.test.ts`).
+- **Planned:** the create and edit dialog with schedule presets and a plain-words preview (#173). Until it lands, routines are created through the API.
+
+## Open questions
+1. Spend budgets per routine in money. Cost accounting is built (ADR 0001, #175/#176). Per-agent budgets are planned in #216; per-routine budgets are not filed.
+2. Whether to move to Temporal Schedules if fire volume grows.
