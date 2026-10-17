@@ -29,6 +29,7 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
+import { AGENT_USAGE_PATH, handleAgentUsage } from './agent-usage.js';
 import {
   AGENT_APPROVALS_PATH,
   APPROVALS_PATH,
@@ -44,6 +45,7 @@ import { handleComputerSettings, isComputerSettingsRoute } from './computer-sett
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
+import { isFeatureRoute } from './route-match.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
@@ -193,17 +195,7 @@ function isAgentCreatePath(path: string): boolean {
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
-  if (isSharedFilesRoute(req.method, path)) return true;
-  if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
-  if (
-    isRoutineRoute(req.method, path) ||
-    isComputerRoute(req.method, path) ||
-    isComputerSettingsRoute(req.method, path) ||
-    isComputerControlRoute(req.method, path) ||
-    isRoomRoute(req.method, path)
-  ) {
-    return true;
-  }
+  if (isFeatureRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path) || isAgentCreatePath(path);
@@ -212,6 +204,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
     path === '/v1/agents' ||
     AGENT_PATH.test(path) ||
     AGENT_APPROVALS_PATH.test(path) ||
+    AGENT_USAGE_PATH.test(path) ||
     path === APPROVALS_PATH ||
     path === MODELS_PATH ||
     EVENTS_PATH.test(path);
@@ -310,6 +303,8 @@ function dispatchRead(
   if (agentApprovals !== null) {
     return listAgentApprovals(deps, agentApprovals[1] ?? '', req, q, res);
   }
+  const usage = AGENT_USAGE_PATH.exec(path);
+  if (usage !== null) return handleAgentUsage(deps, c.userId, usage[1] ?? '', q, res);
   const agent = AGENT_PATH.exec(path);
   if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);

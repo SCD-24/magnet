@@ -5,6 +5,7 @@
 export * from './model-selection.js';
 export * from './agent-create.js';
 export * from './agent-notifications.js';
+export * from './agent-usage.js';
 export * from './agent-messages.js';
 export * from './computer.js';
 export * from './errors.js';
