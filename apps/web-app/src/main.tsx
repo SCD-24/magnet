@@ -16,10 +16,12 @@ import './newAgent.css';
 import './workingFor.css';
 import './files.css';
 import './rooms.css';
+import './computer.css';
 import { App } from './App';
 import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
 import { createApi } from './api';
 import { getEnv, type Env } from './env';
+import { computerApi } from './computerApi';
 import { sharedFilesApi } from './sharedFilesApi';
 import { openStream, type StreamFactory } from './stream';
 
@@ -52,6 +54,21 @@ async function handleCallback(auth: AuthClient): Promise<CallbackResult> {
   return result;
 }
 
+/** Builds the HTTP clients the app talks to, plus the Computer tab's stream address. */
+function services(env: Env, auth: AuthClient) {
+  const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
+  const { getToken } = auth;
+  return {
+    api: createApi({ apiUrl, ingestionUrl, getToken }),
+    sharedFiles: sharedFilesApi({ apiUrl, ingestionUrl, getToken }),
+    computer: {
+      api: computerApi({ apiUrl, ingestionUrl, getToken }),
+      streamUrl: `${env.platformWsUrl}/v1/computer/stream`,
+      getToken,
+    },
+  };
+}
+
 async function bootstrap(container: HTMLElement): Promise<void> {
   const env = getEnv();
   const auth = createAuth({
@@ -60,15 +77,14 @@ async function bootstrap(container: HTMLElement): Promise<void> {
     origin: window.location.origin,
   });
   const { signInError, resume } = await handleCallback(auth);
-  const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
-  const api = createApi({ apiUrl, ingestionUrl, getToken: auth.getToken });
-  const sharedFiles = sharedFilesApi({ apiUrl, ingestionUrl, getToken: auth.getToken });
+  const { api, sharedFiles, computer } = services(env, auth);
   createRoot(container).render(
     <StrictMode>
       <App
         auth={auth}
         api={api}
         sharedFiles={sharedFiles}
+        computer={computer}
         stream={streamFor(env, auth)}
         newId={ulid}
         signInError={signInError}

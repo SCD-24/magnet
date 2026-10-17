@@ -17,9 +17,10 @@ interface TabDef {
 }
 
 const OVERVIEW: TabDef = { id: 'overview', label: 'Overview' };
+const COMPUTER: TabDef = { id: 'computer', label: 'Computer' };
 
 /**
- * The tabs to show, in order: Overview, then each enabled placeholder section.
+ * The tabs to show, in order: Overview, each enabled placeholder section, then Computer.
  * @returns the tab definitions.
  */
 export function agentPanelTabs(): TabDef[] {
@@ -27,7 +28,7 @@ export function agentPanelTabs(): TabDef[] {
     id: id as AgentPanelTab,
     label: title,
   }));
-  return [OVERVIEW, ...placeholders];
+  return [OVERVIEW, ...placeholders, COMPUTER];
 }
 
 function nextIndex(key: string, index: number, count: number): number | undefined {

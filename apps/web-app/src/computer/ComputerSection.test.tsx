@@ -1,0 +1,243 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ComputerStatus } from '@magnet/api-contract';
+import { ApiError } from '../api';
+import type { ComputerAccess } from '../computerApi';
+import { ComputerSection } from './ComputerSection';
+import { HIDDEN_DISCONNECT_MS } from './useLiveView';
+
+class FakeRfb extends EventTarget {
+  static last: FakeRfb | undefined;
+  viewOnly = false;
+  scaleViewport = false;
+  focusOnClick = true;
+  disconnect = jest.fn();
+  constructor(
+    readonly target: HTMLElement,
+    readonly channel: FakeSocket,
+  ) {
+    super();
+    FakeRfb.last = this;
+  }
+}
+
+class FakeSocket extends EventTarget {
+  static last: FakeSocket | undefined;
+  close = jest.fn();
+  constructor(
+    readonly url: string,
+    readonly protocols: string[],
+  ) {
+    super();
+    FakeSocket.last = this;
+  }
+}
+
+jest.mock('./rfbLoader', () => ({ loadRfb: async () => FakeRfb }));
+
+async function closeWith(code: number): Promise<void> {
+  const event = new Event('close') as Event & { code: number };
+  event.code = code;
+  await act(async () => {
+    FakeSocket.last?.dispatchEvent(event);
+    await Promise.resolve();
+  });
+}
+
+function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = first) {
+  const states = [first];
+  const getComputerStatus = jest.fn(async () => ({
+    state:
+      states.length > 1
+        ? (states.shift() as ComputerStatus['state'])
+        : (states[0] as ComputerStatus['state']),
+    eta_seconds: 5,
+    lock_version: 1,
+  }));
+  const createViewTicket = jest.fn(async () => ({ ticket: 'tk', expires_in: 60 as const }));
+  const access: ComputerAccess = {
+    api: { getComputerStatus, createViewTicket },
+    streamUrl: 'ws://h/v1/computer/stream',
+    getToken: () => 'tok',
+  };
+  states.push(next);
+  return { access, getComputerStatus, createViewTicket };
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+function renderSection(
+  access: ComputerAccess,
+  extra: { active?: boolean; onUnauthorized?: () => void } = {},
+) {
+  const onUnauthorized = extra.onUnauthorized ?? jest.fn();
+  const view = (active: boolean) => (
+    <ComputerSection access={access} agentId="a1" active={active} onUnauthorized={onUnauthorized} />
+  );
+  const out = render(view(extra.active ?? true));
+  return { ...out, setActive: (active: boolean) => out.rerender(view(active)) };
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket;
+  FakeRfb.last = undefined;
+  FakeSocket.last = undefined;
+});
+afterEach(() => jest.useRealTimers());
+
+describe('ComputerSection', () => {
+  it('says the view is unavailable without access', () => {
+    render(<ComputerSection agentId="a" active onUnauthorized={jest.fn()} />);
+    expect(screen.getByText('The computer view is not available.')).toBeInTheDocument();
+  });
+
+  it('shows the status and never wakes the computer by itself', async () => {
+    const { access, createViewTicket } = setup('asleep');
+    renderSection(access);
+    await settle();
+    expect(screen.getByRole('status')).toHaveTextContent('Asleep');
+    expect(screen.getByRole('button', { name: 'Wake and watch' })).toBeInTheDocument();
+    expect(createViewTicket).not.toHaveBeenCalled();
+  });
+
+  it('offers Watch live when the computer runs and opens a view-only stream with a fresh ticket', async () => {
+    const { access, createViewTicket } = setup('agent');
+    renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    expect(createViewTicket).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.last?.url).toBe('ws://h/v1/computer/stream?ticket=tk&agent=a1');
+    expect(FakeSocket.last?.protocols).toEqual(['binary', 'bearer.tok']);
+    expect(FakeRfb.last?.viewOnly).toBe(true);
+    act(() => {
+      FakeRfb.last?.dispatchEvent(new Event('connect'));
+    });
+    expect(screen.getByRole('img', { name: /view only/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop watching' }));
+    expect(FakeRfb.last?.disconnect).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Watch live' })).toBeInTheDocument();
+  });
+
+  it('wakes on request, shows waking and connects with the issued ticket', async () => {
+    const { access, createViewTicket } = setup('asleep');
+    renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Wake and watch' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Waking up');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    await settle();
+    expect(createViewTicket).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.last?.url).toContain('ticket=tk');
+  });
+
+  it.each([
+    [4401, 'Your session ended'],
+    [4404, 'no longer exists'],
+    [4409, 'went to sleep'],
+    [4429, 'Too many people'],
+    [4502, 'live view failed'],
+    [1006, 'disconnected'],
+  ])('maps close code %s to a message', async (code, text) => {
+    const onUnauthorized = jest.fn();
+    const { access } = setup('agent');
+    renderSection(access, { onUnauthorized });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    await closeWith(code);
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(onUnauthorized).toHaveBeenCalledTimes(code === 4401 ? 1 : 0);
+  });
+
+  it('reports a ticket the server refuses as not ready', async () => {
+    const { access, createViewTicket } = setup('agent');
+    createViewTicket.mockRejectedValueOnce(new ApiError(409, 'conflict', 'computer_not_ready'));
+    renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('not ready');
+    expect(FakeSocket.last).toBeUndefined();
+  });
+
+  it('disconnects when the tab is left', async () => {
+    const { access } = setup('agent');
+    const { setActive } = renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    setActive(false);
+    expect(FakeRfb.last?.disconnect).toHaveBeenCalled();
+    expect(FakeSocket.last?.close).toHaveBeenCalled();
+  });
+
+  it('disconnects on unmount', async () => {
+    const { access } = setup('agent');
+    const { unmount } = renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    unmount();
+    expect(FakeRfb.last?.disconnect).toHaveBeenCalled();
+  });
+
+  it('disconnects after the document stays hidden for a minute', async () => {
+    const { access } = setup('agent');
+    renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(HIDDEN_DISCONNECT_MS);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('background');
+    hidden.mockRestore();
+  });
+
+  it('expands into a dialog that closes on Escape and keeps the connection', async () => {
+    const { access } = setup('agent');
+    renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    act(() => {
+      FakeRfb.last?.dispatchEvent(new Event('connect'));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    const dialog = screen.getByRole('dialog', { name: 'Computer view' });
+    expect(dialog).toContainElement(FakeRfb.last?.target ?? null);
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(FakeRfb.last?.disconnect).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Expand' })).toBeInTheDocument();
+  });
+
+  it('shows the Shared files button when given a callback', async () => {
+    const { access } = setup('asleep');
+    const onOpenSharedFiles = jest.fn();
+    render(
+      <ComputerSection
+        access={access}
+        agentId="a"
+        active
+        onUnauthorized={jest.fn()}
+        onOpenSharedFiles={onOpenSharedFiles}
+      />,
+    );
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Shared files' }));
+    expect(onOpenSharedFiles).toHaveBeenCalled();
+  });
+});

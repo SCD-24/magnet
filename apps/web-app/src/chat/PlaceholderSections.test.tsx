@@ -1,13 +1,13 @@
 import { render, screen } from '@testing-library/react';
-import { PlaceholderSections } from './PlaceholderSections';
+import { PlaceholderSection, PlaceholderSections } from './PlaceholderSections';
 import { enabledPlaceholderSections } from './placeholderSections';
 
 describe('PlaceholderSections', () => {
-  it('renders Routines then Computer headings, each with a Coming soon badge', () => {
+  it('renders the Routines heading with a Coming soon badge and no Computer placeholder', () => {
     render(<PlaceholderSections />);
     const headings = screen.getAllByRole('heading', { level: 3 });
-    expect(headings.map((heading) => heading.textContent)).toEqual(['Routines', 'Computer']);
-    expect(screen.getAllByText('Coming soon')).toHaveLength(2);
+    expect(headings.map((heading) => heading.textContent)).toEqual(['Routines']);
+    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
   });
 
   it('shows a one-line description without any control', () => {
@@ -24,21 +24,15 @@ describe('PlaceholderSections', () => {
   });
 
   it('labels each section region by its heading', () => {
-    render(<PlaceholderSections />);
+    render(<PlaceholderSection id="routines" />);
     expect(screen.getByRole('region', { name: 'Routines' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Computer' })).toBeInTheDocument();
   });
 });
 
 describe('enabledPlaceholderSections', () => {
-  it('honours each flag independently', () => {
-    expect(
-      enabledPlaceholderSections({ routines: true, computer: false }).map((s) => s.id),
-    ).toEqual(['routines']);
-    expect(
-      enabledPlaceholderSections({ routines: false, computer: true }).map((s) => s.id),
-    ).toEqual(['computer']);
-    expect(enabledPlaceholderSections({ routines: false, computer: false })).toEqual([]);
+  it('honours the Routines flag', () => {
+    expect(enabledPlaceholderSections({ routines: true }).map((s) => s.id)).toEqual(['routines']);
+    expect(enabledPlaceholderSections({ routines: false })).toEqual([]);
   });
 
   it('keeps each description to one short line', () => {

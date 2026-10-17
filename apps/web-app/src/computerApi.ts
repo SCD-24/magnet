@@ -1,0 +1,73 @@
+import {
+  COMPUTER_STREAM_BEARER_PROTOCOL,
+  ComputerStatus,
+  ComputerViewTicket,
+} from '@magnet/api-contract';
+import { send, type ApiConfig } from './api';
+
+/** Subprotocol noVNC offers; the gateway selects it over the bearer one. */
+const BINARY_PROTOCOL = 'binary';
+
+/** Calls of the computer API (`/v1/agents/{id}/computer`). Failures reject with an ApiError. */
+export interface ComputerApi {
+  /** What the viewer sees of the agent's computer. Never wakes it. */
+  getComputerStatus(agentId: string): Promise<ComputerStatus>;
+  /** Wakes the computer if needed and issues a single-use, 60 s stream ticket. */
+  createViewTicket(agentId: string): Promise<ComputerViewTicket>;
+}
+
+/** Everything the Computer tab needs to read the status and open the live view. */
+export interface ComputerAccess {
+  api: ComputerApi;
+  /** WebSocket URL of the desktop stream, without a query (`ws://host/v1/computer/stream`). */
+  streamUrl: string;
+  /** Current bearer token, or null once signed out. */
+  getToken: () => string | null;
+}
+
+function computerUrl(base: string, agentId: string, suffix = ''): string {
+  return `${base}/v1/agents/${encodeURIComponent(agentId)}/computer${suffix}`;
+}
+
+/**
+ * Creates the computer client. Every call sends the current bearer token.
+ * @param config - base URLs and token getter.
+ * @returns the computer client.
+ */
+export function computerApi(config: ApiConfig): ComputerApi {
+  return {
+    getComputerStatus: async (agentId) =>
+      ComputerStatus.parse(await send<unknown>(config, computerUrl(config.apiUrl, agentId))),
+    createViewTicket: async (agentId) =>
+      ComputerViewTicket.parse(
+        await send<unknown>(
+          config,
+          computerUrl(config.apiUrl, agentId, '/view-ticket'),
+          {},
+          'POST',
+        ),
+      ),
+  };
+}
+
+/**
+ * URL and subprotocols of one stream connection. The bearer rides in a subprotocol because
+ * browsers cannot set headers on a WebSocket.
+ * @param streamUrl - stream endpoint without a query.
+ * @param agentId - agent whose desktop to watch.
+ * @param ticket - fresh single-use ticket.
+ * @param token - bearer token.
+ * @returns what to pass to `new WebSocket`.
+ */
+export function computerStreamTarget(
+  streamUrl: string,
+  agentId: string,
+  ticket: string,
+  token: string,
+): { url: string; protocols: string[] } {
+  const query = new URLSearchParams({ ticket, agent: agentId });
+  return {
+    url: `${streamUrl}?${query.toString()}`,
+    protocols: [BINARY_PROTOCOL, `${COMPUTER_STREAM_BEARER_PROTOCOL}${token}`],
+  };
+}

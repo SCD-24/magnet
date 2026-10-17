@@ -11,6 +11,7 @@ import { ChatView } from './chat/ChatView';
 import { useDeepLink, type DeepLink } from './deepLink';
 import { SharedFilesView } from './files/SharedFilesView';
 import { useSharedRoute, type SharedRoute } from './files/useSharedRoute';
+import type { ComputerAccess } from './computerApi';
 import type { SharedFilesApi } from './sharedFilesApi';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import { WelcomePanel } from './onboarding/WelcomePanel';
@@ -32,6 +33,8 @@ export interface AppProps {
   stream: StreamFactory;
   /** Shared files client; without it the Shared files view is not offered. */
   sharedFiles?: SharedFilesApi;
+  /** Computer client and stream for the Computer tab of the agent panel. */
+  computer?: ComputerAccess;
   newId: () => string;
   /** Shown on the sign-in prompt, e.g. after a failed redirect callback. */
   signInError?: string;
@@ -164,6 +167,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       focus={deepLink.target}
       railFooter={menu}
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
+      computer={props.computer}
       onAgentChanged={onAgentChanged}
       focusComposer={focusComposer}
       greetAgentId={session.firstAgentId ?? undefined}

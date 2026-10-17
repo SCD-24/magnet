@@ -1,0 +1,103 @@
+/* Computer tab of the agent panel: status line, live view frame and expanded viewer. */
+
+.computer-section h3 {
+  margin: 0 0 var(--space-2);
+}
+
+.computer-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+}
+
+.computer-status-dot {
+  flex: none;
+  width: var(--badge-dot-size);
+  height: var(--badge-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--color-border-strong);
+}
+
+.computer-status[data-state='agent'] .computer-status-dot,
+.computer-status[data-state='user'] .computer-status-dot {
+  background: var(--color-positive);
+}
+
+.computer-status[data-state='waking'] .computer-status-dot {
+  background: var(--color-warning);
+}
+
+.computer-status[data-state='offline'] .computer-status-dot,
+.computer-status[data-state='error'] .computer-status-dot {
+  background: var(--color-destructive);
+}
+
+.computer-ended {
+  margin: 0 0 var(--space-3);
+  color: var(--color-destructive);
+}
+
+.computer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.computer-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  margin: 0 0 var(--space-3);
+  overflow: hidden;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+}
+
+.computer-host {
+  width: 100%;
+  height: 100%;
+}
+
+.computer-viewer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgb(23 21 43 / 0.6);
+}
+
+.computer-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(1100px, 100%);
+  max-height: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-modal);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+}
+
+.computer-viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.computer-viewer-title {
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.computer-viewer .computer-frame {
+  margin: 0;
+}

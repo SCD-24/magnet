@@ -15,7 +15,7 @@ const MAC_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const LOGO_SRC = /\/brand\/logo-agent-[\w-]+\.svg$/;
 const TAB_PRESSES = 6;
-const PLACEHOLDER_COUNT = 2;
+const PLACEHOLDER_COUNT = 1;
 const PANEL_WIDTH = 360;
 const HEADER_HEIGHT = 56;
 const CLOSE_SIZE = 32;
@@ -125,7 +125,7 @@ function macShortcutTests(): void {
 }
 
 function placeholderTests(): void {
-  test('shows Routines and Computer on their own tabs with a Coming soon badge', async ({
+  test('shows Routines on its own tab with a Coming soon badge and Computer with its status', async ({
     page,
   }) => {
     const errors = collectPageErrors(page);
@@ -133,16 +133,18 @@ function placeholderTests(): void {
     await openPanel(page);
     const panel = page.getByRole('complementary', { name: PANEL_NAME });
     await expect(panel.getByRole('region', { name: 'Routines', exact: true })).toBeHidden();
-    for (const name of ['Routines', 'Computer']) {
-      await panel.getByRole('tab', { name }).click();
-      const section = panel.getByRole('region', { name, exact: true });
-      await expect(section.getByRole('heading', { name, exact: true })).toBeVisible();
-      await expect(section.getByText('Coming soon')).toBeVisible();
-      // Computer links to the Shared files view; Routines has no control.
-      await expect(section.getByRole('button')).toHaveCount(name === 'Computer' ? 1 : 0);
-      await expect(section.locator('[aria-expanded]')).toHaveCount(0);
-      await expect(section).toHaveCSS('border-left-width', '0px');
-    }
+    await panel.getByRole('tab', { name: 'Routines' }).click();
+    const routines = panel.getByRole('region', { name: 'Routines', exact: true });
+    await expect(routines.getByRole('heading', { name: 'Routines', exact: true })).toBeVisible();
+    await expect(routines.getByText('Coming soon')).toBeVisible();
+    await expect(routines.getByRole('button')).toHaveCount(0);
+    await expect(routines.locator('[aria-expanded]')).toHaveCount(0);
+    await expect(routines).toHaveCSS('border-left-width', '0px');
+    await panel.getByRole('tab', { name: 'Computer' }).click();
+    const computer = panel.getByRole('region', { name: 'Computer', exact: true });
+    await expect(computer.getByRole('heading', { name: 'Computer', exact: true })).toBeVisible();
+    await expect(computer.getByRole('status')).toBeVisible();
+    await expect(computer.getByText('Coming soon')).toHaveCount(0);
     await expect(panel.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
     expect(errors).toEqual([]);
   });

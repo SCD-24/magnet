@@ -3,6 +3,7 @@ import type { PushEvent } from './support/a11y';
 import { ROOT_TEXT, chainFixture, item } from './support/agent-messages';
 import {
   AGENT_HANDLE,
+  MOCK_URL,
   USERNAME,
   deliverHistory,
   expectRegion,
@@ -96,6 +97,30 @@ async function showPanelTabs(page: Page): Promise<void> {
   await openPanel(page);
   await page.getByRole('tab', { name: 'Routines' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Routines' })).toBeVisible();
+}
+
+async function openComputerTab(page: Page): Promise<void> {
+  await openPanel(page);
+  await page.getByRole('tab', { name: 'Computer' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Computer' })).toBeVisible();
+}
+
+async function showComputerAsleep(page: Page): Promise<void> {
+  await openComputerTab(page);
+  await expect(page.getByTestId('computer-section').getByRole('status')).toHaveText('Asleep');
+  await expect(page.getByRole('button', { name: 'Wake and watch' })).toBeVisible();
+}
+
+async function stubComputerStream(page: Page): Promise<void> {
+  await page.routeWebSocket(/\/v1\/computer\/stream/, () => undefined);
+}
+
+async function showComputerLive(page: Page, { request }: Ctx): Promise<void> {
+  await request.post(`${MOCK_URL}/__mock/computer`, { data: { state: 'agent' } });
+  await openComputerTab(page);
+  await page.getByRole('button', { name: 'Watch live' }).click();
+  await expect(page.getByTestId('rfb-canvas')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop watching' })).toBeVisible();
 }
 
 async function showModelPicker(page: Page): Promise<void> {
@@ -216,6 +241,8 @@ const SCREENS: Screen[] = [
   { name: 'settings-appearance', show: showAppearance },
   { name: 'agent-panel', show: openPanel },
   { name: 'agent-panel-tabs', show: showPanelTabs },
+  { name: 'computer-asleep', show: showComputerAsleep },
+  { name: 'computer-live', before: stubComputerStream, show: showComputerLive },
   { name: 'model-picker', show: showModelPicker },
   { name: 'context-menu', desktopOnly: true, show: showContextMenu },
   { name: 'drawer-open', mobileOnly: true, show: showDrawer },

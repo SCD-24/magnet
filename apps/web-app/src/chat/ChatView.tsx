@@ -11,6 +11,8 @@ import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
 import { MOBILE_QUERY } from './breakpoints';
 import { Conversation } from './Conversation';
+import { ComputerSection } from '../computer/ComputerSection';
+import type { ComputerAccess } from '../computerApi';
 import { PlaceholderSection } from './PlaceholderSections';
 import { RailDrawer } from './RailDrawer';
 import { RoomPane } from './RoomPane';
@@ -51,6 +53,8 @@ export interface ChatViewProps {
   onNewAgent?: () => void;
   /** Opens the Shared files view; adds a 'Shared files' rail item and a link in the agent panel. */
   onOpenSharedFiles?: () => void;
+  /** Computer status and live view for the Computer tab; without it the tab says it is unavailable. */
+  computer?: ComputerAccess;
   /**
    * Agent to open with the composer focused. A new nonce re-applies the request; the value present
    * at mount is ignored (the first conversation follows focusComposer instead).
@@ -96,8 +100,11 @@ function ChatPanel(props: ChatPanelProps) {
       overview={<OverviewTab {...props} />}
       routines={<PlaceholderSection id="routines" />}
       computer={
-        <PlaceholderSection
-          id="computer"
+        <ComputerSection
+          access={props.computer}
+          agentId={agent.id}
+          active={panel.tab === 'computer'}
+          onUnauthorized={props.onUnauthorized}
           onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
         />
       }

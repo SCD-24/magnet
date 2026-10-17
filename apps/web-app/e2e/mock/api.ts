@@ -6,6 +6,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { handleComputer } from './computer.js';
 import { recordWrite } from './audit.js';
 import { handleCreateAgent } from './created.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
@@ -99,6 +100,7 @@ export const handleApi: Handler = (req, res, url) => {
   }
   recordWrite(req.method, url.pathname);
   if (handlePrefs(req, res, url.pathname) || handleSharedFiles(req, res, url)) return true;
+  if (handleComputer(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRooms(req, res, url)) return true;
   if (handleModelPut(req, res, url.pathname)) return true;
   if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {

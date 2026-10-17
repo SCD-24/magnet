@@ -10,6 +10,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { handleComputerControl } from './computer.js';
 import { handleFaultControl } from './faults.js';
 import { handleControl } from './model.js';
 import { handleOidc } from './oidc.js';
@@ -28,6 +29,7 @@ const handlers: Handler[] = [
   handleAudit,
   handleControl,
   handleSharedFilesControl,
+  handleComputerControl,
   handleApi,
 ];
 

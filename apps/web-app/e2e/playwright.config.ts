@@ -95,6 +95,7 @@ export default defineConfig({
         VITE_PLATFORM_API_URL: MOCK_URL,
         VITE_PLATFORM_WS_URL: `ws://localhost:${MOCK_PORT}`,
         VITE_EVENT_INGESTION_URL: MOCK_URL,
+        E2E_RFB_STUB: '1',
       },
     },
   ],

@@ -9,9 +9,18 @@ const API_CONTRACT_ENTRY = fileURLToPath(
   new URL('../../packages/api-contract/src/index.ts', import.meta.url),
 );
 
+/** E2E replaces noVNC (it needs a real VNC server) with a canvas stub; see e2e/mock/rfbStub.ts. */
+const RFB_STUB = fileURLToPath(new URL('./e2e/mock/rfbStub.ts', import.meta.url));
+const aliases: Record<string, string> = { '@magnet/api-contract': API_CONTRACT_ENTRY };
+if (process.env.E2E_RFB_STUB === '1') aliases['@novnc/novnc'] = RFB_STUB;
+
+/** noVNC 1.7 uses top-level await, so the build targets browsers that support it. */
+const BUILD_TARGETS = ['chrome89', 'edge89', 'firefox89', 'safari15'];
+
 export default defineConfig({
   server: { port: DEV_PORT },
-  resolve: { alias: { '@magnet/api-contract': API_CONTRACT_ENTRY } },
+  build: { target: BUILD_TARGETS },
+  resolve: { alias: aliases },
   plugins: [
     react(),
     VitePWA({

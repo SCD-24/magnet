@@ -1,0 +1,201 @@
+import { ComputerStreamClose, type ComputerViewState } from '@magnet/api-contract';
+import { ApiError } from '../api';
+import { computerStreamTarget, type ComputerAccess } from '../computerApi';
+import { loadRfb, type RfbClient } from './rfbLoader';
+
+/** How long the document may stay hidden before the live view disconnects. */
+export const HIDDEN_DISCONNECT_MS = 60_000;
+/** How long a wake may take before the live view gives up. */
+export const WAKE_TIMEOUT_MS = 120_000;
+
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+
+/** Where a live view is: nothing open, waiting for the computer, opening, showing, or over. */
+export type LivePhase = 'idle' | 'waking' | 'connecting' | 'live' | 'ended';
+
+/**
+ * Why a live view ended: the session ended, the agent is gone, the computer went to sleep, the
+ * viewer limit was hit, the stream failed, the connection dropped, it was idle in a hidden tab,
+ * the computer cannot start, went offline or did not wake in time, or a ticket request failed.
+ */
+export type LiveEnd =
+  | 'session'
+  | 'gone'
+  | 'asleep'
+  | 'full'
+  | 'failed'
+  | 'dropped'
+  | 'idle'
+  | 'not_ready'
+  | 'offline'
+  | 'timeout'
+  | 'error';
+
+/** What {@link useLiveView} needs. */
+export interface LiveViewOptions {
+  access: ComputerAccess;
+  agentId: string;
+  /** Latest state of the computer; a wake waits for it to run. */
+  state: ComputerViewState | undefined;
+  /** False while the Computer tab is not showing: the live view then disconnects. */
+  active: boolean;
+  /** Called as a wake starts, so the status can show and poll `waking`. */
+  onWake: () => void;
+  /** Called when a live view ends by itself (not by {@link LiveViewControl.stop}). */
+  onEnded: (end: LiveEnd) => void;
+}
+
+/** What the live view shows. */
+export interface View {
+  phase: LivePhase;
+  end?: LiveEnd | undefined;
+}
+
+/** The idle view. */
+export const IDLE: View = { phase: 'idle' };
+
+const END_BY_CLOSE_CODE: Record<number, LiveEnd> = {
+  [ComputerStreamClose.sessionEnded]: 'session',
+  [ComputerStreamClose.agentGone]: 'gone',
+  [ComputerStreamClose.vmSleeping]: 'asleep',
+  [ComputerStreamClose.viewerLimit]: 'full',
+  [ComputerStreamClose.upstreamFailed]: 'failed',
+};
+
+/** One connection attempt; replaced by the next, and ignored once it is no longer current. */
+interface Session {
+  ws: WebSocket | null;
+  rfb: RfbClient | null;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+function isRunning(state: ComputerViewState | undefined): boolean {
+  return state === 'agent' || state === 'user';
+}
+
+function endOf(error: unknown): LiveEnd {
+  if (!(error instanceof ApiError)) return 'error';
+  if (error.code === 'unauthorized') return 'session';
+  if (error.status === HTTP_NOT_FOUND) return 'gone';
+  if (error.status === HTTP_CONFLICT) return 'not_ready';
+  return 'error';
+}
+
+/**
+ * The single view-only noVNC session behind the Computer tab. It owns the socket and the canvas so
+ * the inline view and the expanded viewer can show the same one. A fresh ticket is requested for
+ * every connect, and the gateway's close codes (4401, 4404, 4409, 4429, 4502) map to end reasons.
+ */
+export class LiveSession {
+  private session: Session | null = null;
+
+  /**
+   * @param host - the element noVNC draws into.
+   * @param options - reads the latest options.
+   * @param show - publishes the view.
+   */
+  constructor(
+    readonly host: HTMLElement,
+    private readonly options: () => LiveViewOptions,
+    private readonly show: (view: View) => void,
+  ) {}
+
+  /** Closes the socket and clears the canvas. */
+  readonly teardown = (): void => {
+    const current = this.session;
+    this.session = null;
+    if (current) {
+      clearTimeout(current.timer);
+      current.rfb?.disconnect();
+      current.ws?.close();
+    }
+    this.host.replaceChildren();
+  };
+
+  /** Closes everything and returns to idle. */
+  readonly stop = (): void => {
+    this.teardown();
+    this.show(IDLE);
+  };
+
+  /** Wakes the computer when needed and opens the view-only stream. */
+  readonly watch = (): void => {
+    this.teardown();
+    const s: Session = { ws: null, rfb: null, timer: undefined };
+    this.session = s;
+    if (isRunning(this.options().state)) void this.connect(s);
+    else void this.wake(s);
+  };
+
+  /** Ends the attempt that is current for a reason; later calls for a replaced attempt do nothing. */
+  private readonly finish = (s: Session, end: LiveEnd): void => {
+    if (this.session !== s) return;
+    this.teardown();
+    this.show({ phase: 'ended', end });
+    this.options().onEnded(end);
+  };
+
+  /** Ends a wake in progress when the computer reports offline. */
+  readonly checkOffline = (phase: LivePhase, state: ComputerViewState | undefined): void => {
+    if (phase === 'waking' && this.session && state === 'offline')
+      this.finish(this.session, 'offline');
+  };
+
+  /** Ends the current attempt as idle (the document stayed hidden). */
+  readonly idle = (): void => {
+    if (this.session) this.finish(this.session, 'idle');
+  };
+
+  private async wake(s: Session): Promise<void> {
+    const { access, agentId, onWake } = this.options();
+    this.show({ phase: 'waking' });
+    s.timer = setTimeout(() => this.finish(s, 'timeout'), WAKE_TIMEOUT_MS);
+    // Asking for a ticket is what wakes the computer; show and poll `waking` while it does.
+    onWake();
+    try {
+      const { ticket } = await access.api.createViewTicket(agentId);
+      if (this.session !== s) return;
+      clearTimeout(s.timer);
+      await this.connect(s, ticket);
+    } catch (error) {
+      this.finish(s, endOf(error));
+    }
+  }
+
+  private async connect(s: Session, issued?: string): Promise<void> {
+    const { access, agentId } = this.options();
+    this.show({ phase: 'connecting' });
+    try {
+      const [Rfb, ticket] = await Promise.all([
+        loadRfb(),
+        issued === undefined ? access.api.createViewTicket(agentId) : { ticket: issued },
+      ]);
+      if (this.session !== s) return;
+      const token = access.getToken();
+      if (!token) throw new ApiError(HTTP_UNAUTHORIZED, 'unauthorized');
+      const target = computerStreamTarget(access.streamUrl, agentId, ticket.ticket, token);
+      const ws = new WebSocket(target.url, target.protocols);
+      s.ws = ws;
+      ws.addEventListener('close', (event) =>
+        this.finish(s, END_BY_CLOSE_CODE[event.code] ?? 'dropped'),
+      );
+      this.view(s, new Rfb(this.host, ws, { shared: true }));
+    } catch (error) {
+      this.finish(s, endOf(error));
+    }
+  }
+
+  /** Configures the noVNC client as view only and reports its connect and disconnect. */
+  private view(s: Session, rfb: RfbClient): void {
+    rfb.viewOnly = true;
+    rfb.scaleViewport = true;
+    rfb.focusOnClick = false;
+    s.rfb = rfb;
+    rfb.addEventListener('connect', () => {
+      if (this.session === s) this.show({ phase: 'live' });
+    });
+    rfb.addEventListener('disconnect', () => this.finish(s, 'dropped'));
+  }
+}

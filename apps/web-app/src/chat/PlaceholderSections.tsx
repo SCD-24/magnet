@@ -1,11 +1,6 @@
 import { enabledPlaceholderSections, type PlaceholderSectionDef } from './placeholderSections';
 
-interface SectionProps extends PlaceholderSectionDef {
-  /** Adds a 'Shared files' link to the Computer section. */
-  onOpenSharedFiles?: () => void;
-}
-
-function PlaceholderBlock({ id, title, description, onOpenSharedFiles }: SectionProps) {
+function PlaceholderBlock({ id, title, description }: PlaceholderSectionDef) {
   return (
     <section
       className="settings-section placeholder-section"
@@ -19,43 +14,31 @@ function PlaceholderBlock({ id, title, description, onOpenSharedFiles }: Section
         <span className="placeholder-tag">Coming soon</span>
       </div>
       <p className="settings-help">{description}</p>
-      {id === 'computer' && onOpenSharedFiles && (
-        <button type="button" className="button button-sm" onClick={onOpenSharedFiles}>
-          Shared files
-        </button>
-      )}
     </section>
   );
 }
 
 /**
  * One control-free "Coming soon" section, for its own agent panel tab.
- * @param props - id of the section ('routines' or 'computer') and, for Computer, an optional Shared files callback.
+ * @param props - id of the section ('routines').
  * @returns the section, or nothing when its flag is off.
  */
-export function PlaceholderSection({
-  id,
-  onOpenSharedFiles,
-}: {
-  id: 'routines' | 'computer';
-  onOpenSharedFiles?: () => void;
-}) {
+export function PlaceholderSection({ id }: { id: 'routines' }) {
   const section = enabledPlaceholderSections().find((def) => def.id === id);
   if (!section) return null;
-  return <PlaceholderBlock {...section} onOpenSharedFiles={onOpenSharedFiles} />;
+  return <PlaceholderBlock {...section} />;
 }
 
 /**
- * Control-free "Coming soon" sections (Routines, Computer) for the agent panel body: a heading,
- * one line of text and a badge, with no toggle.
- * @param props - optional callback; when given the Computer section links to Shared files.
+ * Control-free "Coming soon" sections (Routines) for the agent panel body: a heading, one line of
+ * text and a badge, with no toggle.
  * @returns the enabled placeholder sections.
  */
-export function PlaceholderSections({ onOpenSharedFiles }: { onOpenSharedFiles?: () => void }) {
+export function PlaceholderSections() {
   return (
     <>
       {enabledPlaceholderSections().map((section) => (
-        <PlaceholderBlock key={section.id} {...section} onOpenSharedFiles={onOpenSharedFiles} />
+        <PlaceholderBlock key={section.id} {...section} />
       ))}
     </>
   );
