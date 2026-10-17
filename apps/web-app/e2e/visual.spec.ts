@@ -92,6 +92,12 @@ async function showAppearance(page: Page): Promise<void> {
   await expect(page.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
 }
 
+async function showPanelTabs(page: Page): Promise<void> {
+  await openPanel(page);
+  await page.getByRole('tab', { name: 'Routines' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Routines' })).toBeVisible();
+}
+
 async function showModelPicker(page: Page): Promise<void> {
   await openPanel(page);
   await page.getByRole('combobox', { name: 'Model' }).click();
@@ -209,6 +215,7 @@ const SCREENS: Screen[] = [
   { name: 'settings', show: openSettings },
   { name: 'settings-appearance', show: showAppearance },
   { name: 'agent-panel', show: openPanel },
+  { name: 'agent-panel-tabs', show: showPanelTabs },
   { name: 'model-picker', show: showModelPicker },
   { name: 'context-menu', desktopOnly: true, show: showContextMenu },
   { name: 'drawer-open', mobileOnly: true, show: showDrawer },

@@ -11,7 +11,7 @@ import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
 import { MOBILE_QUERY } from './breakpoints';
 import { Conversation } from './Conversation';
-import { PlaceholderSections } from './PlaceholderSections';
+import { PlaceholderSection } from './PlaceholderSections';
 import { RailDrawer } from './RailDrawer';
 import { RoomPane } from './RoomPane';
 import { useAgentPanel } from './useAgentPanel';
@@ -65,16 +65,11 @@ interface ChatPanelProps extends ChatViewProps {
   panel: ReturnType<typeof useAgentPanel>;
 }
 
-/** The open agent panel: Model and Notifications of the selected agent, then placeholders. */
-function ChatPanel(props: ChatPanelProps) {
-  const { panel, agent, api, onUnauthorized, onAgentChanged } = props;
+/** Overview tab: Model and Notifications of the agent. */
+function OverviewTab(props: ChatPanelProps) {
+  const { agent, api, onUnauthorized, onAgentChanged } = props;
   return (
-    <AgentPanel
-      agent={agent}
-      narrow={panel.narrow}
-      section={panel.section ?? undefined}
-      onClose={panel.close}
-    >
+    <>
       <ModelSection
         key={agent.id}
         api={api}
@@ -83,8 +78,30 @@ function ChatPanel(props: ChatPanelProps) {
         onAgentChanged={onAgentChanged}
       />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
-      <PlaceholderSections onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)} />
-    </AgentPanel>
+    </>
+  );
+}
+
+/** The open agent panel: Overview (Model, Notifications), Routines and Computer tabs. */
+function ChatPanel(props: ChatPanelProps) {
+  const { panel, agent } = props;
+  return (
+    <AgentPanel
+      agent={agent}
+      narrow={panel.narrow}
+      section={panel.section ?? undefined}
+      onClose={panel.close}
+      tab={panel.tab}
+      onTabChange={panel.setTab}
+      overview={<OverviewTab {...props} />}
+      routines={<PlaceholderSection id="routines" />}
+      computer={
+        <PlaceholderSection
+          id="computer"
+          onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
+        />
+      }
+    />
   );
 }
 
@@ -242,8 +259,8 @@ function ChatMain(props: ChatMainProps) {
 }
 
 /** The agent panel, the phone breakpoint and the phone drawer. */
-function useChatLayout() {
-  const panel = useAgentPanel();
+function useChatLayout(agentId: string) {
+  const panel = useAgentPanel(agentId);
   const mobile = useMediaQuery(MOBILE_QUERY);
   const drawer = useRailDrawer(mobile);
   return { panel, mobile, drawer };
@@ -298,7 +315,7 @@ function MainSlot(props: MainSlotProps) {
  */
 export function ChatView(props: ChatViewProps) {
   const selection = useSelection(props);
-  const layout = useChatLayout();
+  const layout = useChatLayout(selection.agent.id);
   const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
   const { rail, working } = useRailLayout(props, selection, layout, rooms.control);
   const { room } = rooms;

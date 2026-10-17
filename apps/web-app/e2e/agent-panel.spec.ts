@@ -125,24 +125,25 @@ function macShortcutTests(): void {
 }
 
 function placeholderTests(): void {
-  test('shows Routines and Computer as unboxed headings with a Coming soon badge', async ({
+  test('shows Routines and Computer on their own tabs with a Coming soon badge', async ({
     page,
   }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     await openPanel(page);
     const panel = page.getByRole('complementary', { name: PANEL_NAME });
+    await expect(panel.getByRole('region', { name: 'Routines', exact: true })).toBeHidden();
     for (const name of ['Routines', 'Computer']) {
+      await panel.getByRole('tab', { name }).click();
       const section = panel.getByRole('region', { name, exact: true });
       await expect(section.getByRole('heading', { name, exact: true })).toBeVisible();
       await expect(section.getByText('Coming soon')).toBeVisible();
       // Computer links to the Shared files view; Routines has no control.
       await expect(section.getByRole('button')).toHaveCount(name === 'Computer' ? 1 : 0);
       await expect(section.locator('[aria-expanded]')).toHaveCount(0);
-      await expect(section).toHaveCSS('border-top-width', '1px');
       await expect(section).toHaveCSS('border-left-width', '0px');
     }
-    await expect(page.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
+    await expect(panel.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
     expect(errors).toEqual([]);
   });
 }
@@ -201,8 +202,8 @@ function mobilePlaceholderTests(): void {
     await signIn(page);
     await page.locator('.chat-header-toggle').click();
     const dialog = page.getByRole('dialog', { name: PANEL_NAME });
+    await dialog.getByRole('tab', { name: 'Computer' }).click();
     const heading = dialog.getByRole('heading', { name: 'Computer', exact: true });
-    await heading.scrollIntoViewIfNeeded();
     await expect(heading).toBeVisible();
     await expect(dialog.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
     const body = dialog.locator('.agent-panel-body');

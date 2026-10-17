@@ -24,6 +24,21 @@ async function openSettings(page: Page): Promise<void> {
   await expect(page.getByRole('dialog')).toBeVisible();
 }
 
+const PANEL_TABS = ['Overview', 'Routines', 'Computer'];
+
+/** Test body that opens the agent panel on a tab and scans it with axe. */
+function panelTabScan(tab: string) {
+  return async ({ page }: { page: Page }): Promise<void> => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    await openPicker(page);
+    await page.getByRole('tab', { name: tab }).click();
+    await expect(page.getByRole('tabpanel', { name: tab })).toBeVisible();
+    await expectNoSeriousViolations(page, PANEL_ROOT);
+    expect(errors).toEqual([]);
+  };
+}
+
 test.describe('axe: serious and critical violations', () => {
   test('model picker in the agent panel', async ({ page }) => {
     const errors = collectPageErrors(page);
@@ -32,6 +47,8 @@ test.describe('axe: serious and critical violations', () => {
     await expectNoSeriousViolations(page, PANEL_ROOT);
     expect(errors).toEqual([]);
   });
+
+  for (const tab of PANEL_TABS) test(`agent panel ${tab} tab`, panelTabScan(tab));
 
   test('avatar menu', async ({ page }) => {
     const errors = collectPageErrors(page);

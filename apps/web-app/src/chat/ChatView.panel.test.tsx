@@ -231,18 +231,39 @@ describe('ChatView agent panel notifications section', () => {
 describe('ChatView agent panel placeholder sections', () => {
   beforeEach(() => stubMatchMedia(false));
 
-  it('renders Model, Notifications, Routines and Computer in that order', async () => {
+  it('splits Model and Notifications, Routines and Computer across three tabs', async () => {
     await renderChat();
     await act(async () => {
       fireEvent.click(header().toggle);
     });
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Overview',
+      'Routines',
+      'Computer',
+    ]);
     const names = screen
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent ?? '');
-    expect(names[0]).toBe('Model for @atlas');
-    expect(names[1]).toBe('Notifications for @atlas');
-    expect(names[2]).toMatch(/^Routines/);
-    expect(names[3]).toMatch(/^Computer/);
+    expect(names).toEqual(['Model for @atlas', 'Notifications for @atlas']);
+    fireEvent.click(screen.getByRole('tab', { name: 'Routines' }));
+    expect(screen.getByRole('heading', { name: 'Routines' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Computer' }));
+    expect(screen.getByRole('heading', { name: 'Computer' })).toBeVisible();
+  });
+
+  it('remembers the last tab when the panel is closed and reopened', async () => {
+    await renderChat();
+    await act(async () => {
+      fireEvent.click(header().toggle);
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Routines' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close agent panel' }));
+    });
+    await act(async () => {
+      fireEvent.click(header().toggle);
+    });
+    expect(screen.getByRole('tab', { name: 'Routines' })).toHaveAttribute('aria-selected', 'true');
   });
 });
 

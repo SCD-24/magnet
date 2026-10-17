@@ -9,7 +9,17 @@ const APPLE_PLATFORM = /Mac|iPhone|iPad/;
 const TRIGGER_SELECTOR = '[data-agent-panel-trigger]';
 
 /** Panel section a control asks to open on. */
-export type AgentPanelSection = 'model' | 'notifications';
+export type AgentPanelSection = 'model' | 'notifications' | 'routines' | 'computer';
+
+/** Tab of the agent panel. */
+export type AgentPanelTab = 'overview' | 'routines' | 'computer';
+
+const DEFAULT_TAB: AgentPanelTab = 'overview';
+
+/** The tab that holds a section. */
+export function tabOfSection(section: AgentPanelSection): AgentPanelTab {
+  return section === 'routines' || section === 'computer' ? section : DEFAULT_TAB;
+}
 
 /** State and controls of the agent panel. */
 export interface AgentPanel {
@@ -21,6 +31,10 @@ export interface AgentPanel {
   close: () => void;
   /** True under 640px, where the panel is a full-screen dialog. */
   narrow: boolean;
+  /** Tab shown for the selected agent: its last one this session, else Overview. */
+  tab: AgentPanelTab;
+  /** Shows a tab and remembers it for the selected agent. */
+  setTab: (tab: AgentPanelTab) => void;
 }
 
 function isApple(): boolean {
@@ -45,7 +59,18 @@ function restoreFocus(opener: HTMLElement | null): void {
   target?.focus();
 }
 
-function usePanelState() {
+/** Last tab per agent, kept in memory for the session (not persisted). */
+function useAgentTabs(agentId: string) {
+  const [tabs, setTabs] = useState<Record<string, AgentPanelTab>>({});
+  const idRef = useRef(agentId);
+  idRef.current = agentId;
+  const setTab = useCallback((tab: AgentPanelTab) => {
+    setTabs((prev) => ({ ...prev, [idRef.current]: tab }));
+  }, []);
+  return { tab: tabs[agentId] ?? DEFAULT_TAB, setTab };
+}
+
+function usePanelState(setTab: (tab: AgentPanelTab) => void) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<AgentPanelSection | null>(null);
   const openRef = useRef(false);
@@ -63,9 +88,10 @@ function usePanelState() {
       opener.current = from ?? (document.activeElement as HTMLElement | null);
       openRef.current = true;
       setSection(on ?? null);
+      if (on) setTab(tabOfSection(on));
       setOpen(true);
     },
-    [close],
+    [close, setTab],
   );
   return { open, section, openRef, toggle, close };
 }
@@ -87,11 +113,14 @@ function usePanelKeys(openRef: { current: boolean }, toggle: () => void, close: 
 
 /**
  * Open state of the agent panel with focus restore, the Cmd/Ctrl+Shift+I shortcut and Escape.
- * @returns the open flag, opening section, toggle and close callbacks and whether the viewport is narrow.
+ * Opening on a section shows the tab that holds it; otherwise each agent keeps its last tab.
+ * @param agentId - selected agent, whose last tab is remembered; defaults to a shared key.
+ * @returns the open flag, opening section, toggle and close callbacks, the tab and whether the viewport is narrow.
  */
-export function useAgentPanel(): AgentPanel {
+export function useAgentPanel(agentId = ''): AgentPanel {
   const narrow = useMediaQuery(MOBILE_QUERY);
-  const { open, section, openRef, toggle, close } = usePanelState();
+  const { tab, setTab } = useAgentTabs(agentId);
+  const { open, section, openRef, toggle, close } = usePanelState(setTab);
   usePanelKeys(openRef, toggle, close);
-  return { open, section, toggle, close, narrow };
+  return { open, section, toggle, close, narrow, tab, setTab };
 }

@@ -134,6 +134,36 @@ describe('useAgentPanel section', () => {
   });
 });
 
+describe('useAgentPanel tab', () => {
+  it('defaults to Overview and opens on the tab that holds the section', () => {
+    const { result } = renderHook(() => useAgentPanel('A1'));
+    expect(result.current.tab).toBe('overview');
+    act(() => result.current.toggle(null, 'computer'));
+    expect(result.current.tab).toBe('computer');
+    expect(result.current.section).toBe('computer');
+    act(() => result.current.toggle());
+    act(() => result.current.toggle(null, 'notifications'));
+    expect(result.current.tab).toBe('overview');
+  });
+
+  it('remembers the last tab per agent for the session, across close and reopen', () => {
+    const { result, rerender } = renderHook(({ id }) => useAgentPanel(id), {
+      initialProps: { id: 'A1' },
+    });
+    act(() => result.current.toggle());
+    act(() => result.current.setTab('routines'));
+    expect(result.current.tab).toBe('routines');
+    rerender({ id: 'A2' });
+    expect(result.current.tab).toBe('overview');
+    act(() => result.current.setTab('computer'));
+    rerender({ id: 'A1' });
+    expect(result.current.tab).toBe('routines');
+    act(() => result.current.toggle());
+    act(() => result.current.toggle());
+    expect(result.current.tab).toBe('routines');
+  });
+});
+
 describe('useAgentPanel narrow', () => {
   it('is false when matchMedia is missing', () => {
     const { result } = renderHook(() => useAgentPanel());

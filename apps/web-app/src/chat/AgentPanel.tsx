@@ -2,9 +2,10 @@ import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import type { Agent } from '../api';
 import { trapTab } from '../a11y/focusTrap';
 import { AgentAvatar } from './AgentAvatar';
+import { AgentPanelTabs } from './AgentPanelTabs';
 import { agentRoleTitle } from './agentLogo';
 import { formatHandle } from './handle';
-import { AGENT_PANEL_ID, type AgentPanelSection } from './useAgentPanel';
+import { AGENT_PANEL_ID, type AgentPanelSection, type AgentPanelTab } from './useAgentPanel';
 
 /** Props of AgentPanel. */
 export interface AgentPanelProps {
@@ -14,8 +15,15 @@ export interface AgentPanelProps {
   onClose: () => void;
   /** Section to focus on mount; without one the close button is focused. */
   section?: AgentPanelSection;
-  /** Panel body; reserved for the model picker and notification settings. */
-  children?: ReactNode;
+  /** Tab to show; defaults to Overview. */
+  tab?: AgentPanelTab;
+  onTabChange?: (tab: AgentPanelTab) => void;
+  /** Overview tab: the model picker and notification settings. */
+  overview?: ReactNode;
+  /** Routines tab. */
+  routines?: ReactNode;
+  /** Computer tab. */
+  computer?: ReactNode;
 }
 
 function useTabTrap(ref: RefObject<HTMLElement>, active: boolean): void {
@@ -39,6 +47,10 @@ function useInitialFocus(closeButton: RefObject<HTMLElement>, section?: AgentPan
     // Mount only: the panel follows agent changes without stealing focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+}
+
+function noop(): void {
+  // Without a handler the tab stays where the parent put it.
 }
 
 const ICON_PATHS = {
@@ -83,22 +95,43 @@ function CloseButton({
   );
 }
 
-function PanelContent({ agent, narrow, onClose, section, children }: AgentPanelProps) {
+function PanelHeader({
+  agent,
+  narrow,
+  close,
+}: {
+  agent: Agent;
+  narrow: boolean;
+  close: ReactNode;
+}) {
+  return (
+    <header className="agent-panel-header">
+      {narrow && close}
+      <AgentAvatar agent={agent} />
+      <div className="agent-panel-identity">
+        <p className="agent-panel-handle">{formatHandle(agent.handle)}</p>
+        <p className="agent-panel-title">{agentRoleTitle(agent)}</p>
+      </div>
+      {!narrow && close}
+    </header>
+  );
+}
+
+function PanelContent(props: AgentPanelProps) {
+  const { agent, narrow, onClose, section, tab = 'overview', onTabChange } = props;
   const closeButton = useRef<HTMLButtonElement>(null);
   useInitialFocus(closeButton, section);
   const close = <CloseButton narrow={narrow} onClose={onClose} buttonRef={closeButton} />;
   return (
     <>
-      <header className="agent-panel-header">
-        {narrow && close}
-        <AgentAvatar agent={agent} />
-        <div className="agent-panel-identity">
-          <p className="agent-panel-handle">{formatHandle(agent.handle)}</p>
-          <p className="agent-panel-title">{agentRoleTitle(agent)}</p>
-        </div>
-        {!narrow && close}
-      </header>
-      <div className="agent-panel-body">{children}</div>
+      <PanelHeader agent={agent} narrow={narrow} close={close} />
+      <AgentPanelTabs
+        active={tab}
+        onSelect={onTabChange ?? noop}
+        overview={props.overview}
+        routines={props.routines}
+        computer={props.computer}
+      />
     </>
   );
 }
@@ -106,7 +139,7 @@ function PanelContent({ agent, narrow, onClose, section, children }: AgentPanelP
 /**
  * Right-side details panel for the selected agent; a modal dialog sheet with a Tab trap when narrow.
  * Focus moves to the requested section, else the close button, on mount and is not moved again when the agent changes.
- * @param props - agent, narrow flag, close callback and optional body content.
+ * @param props - agent, narrow flag, close callback, active tab and the content of each tab.
  * @returns the panel.
  */
 export function AgentPanel(props: AgentPanelProps) {

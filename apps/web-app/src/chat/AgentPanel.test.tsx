@@ -39,13 +39,12 @@ describe('AgentPanel desktop', () => {
     );
   });
 
-  it('renders children in the body and does not refocus when the agent changes', () => {
+  it('renders the overview in the body and does not refocus when the agent changes', () => {
     const { rerender } = render(
-      <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()}>
-        <p>slot</p>
-      </AgentPanel>,
+      <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()} overview={<p>slot</p>} />,
     );
-    expect(screen.getByText('slot').parentElement).toHaveClass('agent-panel-body');
+    expect(screen.getByText('slot').parentElement).toHaveAttribute('role', 'tabpanel');
+    expect(screen.getByText('slot').closest('.agent-panel-body')).not.toBeNull();
     const other = document.createElement('button');
     document.body.append(other);
     other.focus();
@@ -73,9 +72,13 @@ describe('AgentPanel section focus', () => {
 
   it('focuses the model section instead of the close button', () => {
     render(
-      <AgentPanel agent={BOLT} narrow={false} section="model" onClose={jest.fn()}>
-        <Section />
-      </AgentPanel>,
+      <AgentPanel
+        agent={BOLT}
+        narrow={false}
+        section="model"
+        onClose={jest.fn()}
+        overview={<Section />}
+      />,
     );
     expect(screen.getByRole('heading', { name: 'Model for @dev-bolt' })).toHaveFocus();
   });
@@ -86,12 +89,47 @@ describe('AgentPanel section focus', () => {
   });
 
   it('focuses the close button when no section is requested', () => {
-    render(
-      <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()}>
-        <Section />
-      </AgentPanel>,
-    );
+    render(<AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()} overview={<Section />} />);
     expect(screen.getByRole('button', { name: 'Close agent panel' })).toHaveFocus();
+  });
+
+  it('focuses a section on another tab', () => {
+    render(
+      <AgentPanel
+        agent={BOLT}
+        narrow={false}
+        section="computer"
+        tab="computer"
+        onClose={jest.fn()}
+        computer={
+          <h3 tabIndex={-1} data-panel-section="computer">
+            Computer
+          </h3>
+        }
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Computer' })).toHaveFocus();
+  });
+});
+
+describe('AgentPanel tabs', () => {
+  it('shows the requested tab and reports tab changes', () => {
+    const onTabChange = jest.fn();
+    render(
+      <AgentPanel
+        agent={BOLT}
+        narrow={false}
+        onClose={jest.fn()}
+        tab="routines"
+        onTabChange={onTabChange}
+        overview={<p>ov</p>}
+        routines={<p>ro</p>}
+      />,
+    );
+    expect(screen.getByRole('tab', { name: 'Routines' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('ro')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Computer' }));
+    expect(onTabChange).toHaveBeenCalledWith('computer');
   });
 });
 
@@ -109,9 +147,12 @@ describe('AgentPanel narrow', () => {
 
   it('wraps Tab inside the dialog', () => {
     render(
-      <AgentPanel agent={BOLT} narrow onClose={jest.fn()}>
-        <button type="button">last</button>
-      </AgentPanel>,
+      <AgentPanel
+        agent={BOLT}
+        narrow
+        onClose={jest.fn()}
+        overview={<button type="button">last</button>}
+      />,
     );
     const back = screen.getByRole('button', { name: 'Back to conversation' });
     const last = screen.getByRole('button', { name: 'last' });
