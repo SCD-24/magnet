@@ -4,7 +4,7 @@
 
 ## Activity contract
 
-`runAgentStep(RunAgentStepInput) -> { replyEventId }` on task queue `agent-worker` (activities only, no workflows). It calls the Model Gateway (`Generate`), then in one user-scoped transaction appends the user and agent `history.interaction_turn` rows plus `step.model_call` (summary only, no text) and `agent.reply` events to `event_log.event`. No Policy Guard call: a plain model call is not an action. Model errors propagate unchanged so Temporal retries them.
+`runAgentStep(RunAgentStepInput) -> { replyEventId }` on task queue `agent-worker` (activities only, no workflows). It calls the Model Gateway (`Generate`), then in one user-scoped transaction appends the user and agent `history.interaction_turn` rows plus `step.model_call` (summary only, no text; `fallbackFrom` is set to the gateway's `fallback_from` when it failed over) and `agent.reply` events to `event_log.event`. No Policy Guard call: a plain model call is not an action. Model errors propagate unchanged so Temporal retries them.
 
 ## Idempotency
 

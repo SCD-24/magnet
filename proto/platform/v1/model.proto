@@ -273,6 +273,9 @@ message GenerateResponse {
   int64 cost_usd_micros = 10;
   // True when catalogue pricing for the model was available to compute the cost.
   bool pricing_known = 11;
+  // provider:model of the class-default candidate that failed with Unavailable before this
+  // response's provider served the request (empty when no failover happened).
+  string fallback_from = 12;
 }
 
 // ModelPricing is a model's list price in USD per 1M tokens.

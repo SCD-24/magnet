@@ -90,22 +90,49 @@ async function explicitModel(
   throw new ConnectError('model not allowed', Code.PermissionDenied);
 }
 
-function classDefault(
+function classList(taskClass: TaskClass, defaults: GenerateDeps['defaults']): ModelRef[] {
+  if (taskClass === TaskClass.COORDINATOR) return defaults.frontier;
+  if (taskClass === TaskClass.TRIAGE) return defaults.cheap;
+  throw invalid('task_class must be COORDINATOR or TRIAGE');
+}
+
+/**
+ * Every entry of the task-class list whose provider is connected and usable, in list order.
+ * @param taskClass - COORDINATOR (frontier list) or TRIAGE (cheap list).
+ * @param connected - the requesting user's credentials.
+ * @param defaults - the class default lists.
+ * @returns the usable entries; empty when none is connected.
+ * @throws ConnectError InvalidArgument for any other task class.
+ */
+export function classCandidates(
   taskClass: TaskClass,
   connected: Connected,
   defaults: GenerateDeps['defaults'],
-): ModelRef {
-  let list: ModelRef[];
-  if (taskClass === TaskClass.COORDINATOR) list = defaults.frontier;
-  else if (taskClass === TaskClass.TRIAGE) list = defaults.cheap;
-  else throw invalid('task_class must be COORDINATOR or TRIAGE');
-  const hit = firstConnected(list, connected);
-  if (hit !== undefined) return hit;
-  const needsReauth = list.some((r) => {
+): ModelRef[] {
+  return classList(taskClass, defaults).filter((r) => isUsable(connected, r.provider));
+}
+
+function classDefaultCandidates(
+  taskClass: TaskClass,
+  connected: Connected,
+  defaults: GenerateDeps['defaults'],
+): [ModelRef, ...ModelRef[]] {
+  const [first, ...rest] = classCandidates(taskClass, connected, defaults);
+  if (first !== undefined) return [first, ...rest];
+  const needsReauth = classList(taskClass, defaults).some((r) => {
     const cred = connected.get(r.provider);
     return cred?.kind === 'subscription' && cred.status === 'needs_reauth';
   });
   throw failed(needsReauth ? 'provider_needs_reauth' : 'provider_not_connected');
+}
+
+/** Whether the request pins an explicit provider/model pair (half-specified is rejected). */
+function isExplicit(req: GenerateRequest): boolean {
+  const provider = req.provider ?? '';
+  const model = req.model ?? '';
+  if (provider !== '' && model !== '') return true;
+  if (provider !== '' || model !== '') throw invalid('provider and model must be set together');
+  return false;
 }
 
 /**
@@ -122,13 +149,26 @@ export async function resolveModel(
   connected: Connected,
   deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
 ): Promise<ModelRef> {
-  const provider = req.provider ?? '';
-  const model = req.model ?? '';
-  if (provider !== '' && model !== '') {
-    const ref = await explicitModel(provider, model, connected, deps);
+  return (await resolveCandidates(req, connected, deps))[0];
+}
+
+/**
+ * Like {@link resolveModel} but returns the whole ordered candidate list: a single entry for an
+ * explicit pair (no failover), else every usable entry of the task-class list.
+ * @param req - the request.
+ * @param connected - the requesting user's credentials.
+ * @param deps - defaults and allowlist.
+ * @returns the non-empty candidate list; the first entry is what resolveModel returns.
+ */
+export async function resolveCandidates(
+  req: GenerateRequest,
+  connected: Connected,
+  deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
+): Promise<[ModelRef, ...ModelRef[]]> {
+  if (isExplicit(req)) {
+    const ref = await explicitModel(req.provider ?? '', req.model ?? '', connected, deps);
     requireUsable(ref, connected);
-    return ref;
+    return [ref];
   }
-  if (provider !== '' || model !== '') throw invalid('provider and model must be set together');
-  return classDefault(req.taskClass, connected, deps.defaults);
+  return classDefaultCandidates(req.taskClass, connected, deps.defaults);
 }

@@ -73,6 +73,8 @@ export interface GenerateResult {
   costUsdMicros?: bigint | number;
   /** True when catalogue pricing was available to compute costUsdMicros. */
   pricingKnown?: boolean;
+  /** provider:model of the class default that was unavailable before this reply's provider served it. */
+  fallbackFrom?: string;
 }
 
 /** Dependencies of the worker activities. */
@@ -195,6 +197,12 @@ function costFields(
   return { costUsdMicros: Number(result.costUsdMicros ?? 0), pricingKnown: result.pricingKnown };
 }
 
+/** Cost and failover fields of step.model_call; each is absent when the gateway reported none. */
+function optionalFields(result: GenerateResult): Partial<StepModelCallPayload> {
+  const failover = result.fallbackFrom ? { fallbackFrom: result.fallbackFrom } : {};
+  return { ...costFields(result), ...failover };
+}
+
 async function appendEvents(
   client: pg.PoolClient,
   input: RunAgentStepInput,
@@ -212,7 +220,7 @@ async function appendEvents(
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
-    ...costFields(result),
+    ...optionalFields(result),
   };
   const reply = { taskId, threadId, agentId, text };
   const shared = [agentId, taskId, userId, EVENT_SOURCE, EVENT_TRUST];
@@ -312,6 +320,7 @@ function emptyUsage(): UsageTotal {
 function addUsage(total: UsageTotal, res: GenerateResult): void {
   total.model = res.model;
   total.provider = res.provider || total.provider;
+  if (res.fallbackFrom) total.fallbackFrom = res.fallbackFrom;
   total.inputTokens += res.inputTokens;
   total.outputTokens += res.outputTokens;
   total.cacheReadTokens += res.cacheReadTokens ?? 0;

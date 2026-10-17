@@ -14,6 +14,7 @@ export const REFRESH_SKEW_MS = 60_000;
 
 const BACKOFF_FACTOR = 2;
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
 const HTTP_RATE_LIMITED = 429;
 const HTTP_SERVER_ERROR_MIN = 500;
 
@@ -34,10 +35,25 @@ function toConnectError(status: number | undefined): ConnectError {
   return new ConnectError('model provider unavailable', Code.Unavailable);
 }
 
+/** Unavailable errors that are really credential rejections (401/403): never worth a failover. */
+const authFailures = new WeakSet<ConnectError>();
+
+/**
+ * True for an outage-style failure (Unavailable) that another provider could plausibly serve:
+ * not a rejected credential, rate limit, bad request or permission error.
+ * @param err - the error thrown by callProvider.
+ * @returns whether the gateway may fail over to the next provider.
+ */
+export function isFailoverEligible(err: unknown): boolean {
+  return err instanceof ConnectError && err.code === Code.Unavailable && !authFailures.has(err);
+}
+
 /** Log a terminal provider failure (metadata only) and map it to a ConnectError. */
 function failProvider(deps: GenerateDeps, ref: ModelRef, status: number | undefined): ConnectError {
   deps.logger.warn({ ...ref, status }, 'model provider call failed');
-  return toConnectError(status);
+  const err = toConnectError(status);
+  if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) authFailures.add(err);
+  return err;
 }
 
 function toAuth(cred: Credential): ProviderAuth {

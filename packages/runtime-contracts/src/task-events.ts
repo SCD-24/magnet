@@ -29,6 +29,8 @@ export interface StepModelCallPayload {
   costUsdMicros?: number;
   /** True when catalogue pricing was known for every call; false means costUsdMicros is a floor. */
   pricingKnown?: boolean;
+  /** provider:model of the class default that was unavailable before the serving provider took over; absent when no failover happened. */
+  fallbackFrom?: string;
 }
 
 /** Payload of agent.reply. */

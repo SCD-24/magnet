@@ -41,6 +41,7 @@ describe('Generate', () => {
       stopReason: 'end_turn',
       costUsdMicros: 0n,
       pricingKnown: false,
+      fallbackFrom: '',
     });
     expect(adapters.anthropic.generate).toHaveBeenCalledWith(
       { kind: 'api_key', apiKey: KEY },

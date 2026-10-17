@@ -221,6 +221,19 @@ describe('runAgentStep events', () => {
     expect(payload).toMatchObject({ costUsdMicros: 10_500_000, pricingKnown: true });
   });
 
+  it('carries fallbackFrom into step.model_call only when the gateway failed over', async () => {
+    const failedOver = harness([{ ...textRes('hi'), fallbackFrom: 'anthropic:big' }], []);
+    await failedOver.acts.runAgentStep(base);
+    const ev = failedOver.queries.find((q) => q.sql.includes('event_log.event'));
+    expect(JSON.parse(ev?.params[7] as string)).toMatchObject({ fallbackFrom: 'anthropic:big' });
+    for (const res of [textRes('hi'), { ...textRes('hi'), fallbackFrom: '' }]) {
+      const h = harness([res], []);
+      await h.acts.runAgentStep(base);
+      const e = h.queries.find((q) => q.sql.includes('event_log.event'));
+      expect(JSON.parse(e?.params[7] as string)).not.toHaveProperty('fallbackFrom');
+    }
+  });
+
   it('omits cost fields when the gateway reports none', async () => {
     const h = harness([textRes('hi')], []);
     await h.acts.runAgentStep(base);
