@@ -12,6 +12,7 @@ pub mod machine;
 pub mod memory;
 pub mod pg;
 pub mod presign;
+pub mod settings;
 pub mod shared;
 pub mod shared_path;
 pub mod store;

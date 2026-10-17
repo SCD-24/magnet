@@ -7,13 +7,14 @@ use std::sync::Arc;
 
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
-    AcquireControlRequest, CommitSharedFileRequest, ControlLock, ControlResponse,
+    AcquireControlRequest, CommitSharedFileRequest, ComputerSettings, ControlLock, ControlResponse,
     DeleteSharedFileRequest, DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
-    GetControlRequest, GetStatusRequest, GetStatusResponse, ListSharedChangesRequest,
-    ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest, OpenStreamResponse,
-    PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest, RequestControlRequest,
-    ResetRequest, ResetResponse, SharedFile as PbSharedFile, SharedFileChange, SharedFileResponse,
-    SleepRequest, SleepResponse,
+    GetComputerSettingsRequest, GetControlRequest, GetStatusRequest, GetStatusResponse,
+    ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest,
+    OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest,
+    RequestControlRequest, ResetRequest, ResetResponse, SharedFile as PbSharedFile,
+    SharedFileChange, SharedFileResponse, SleepRequest, SleepResponse,
+    UpdateComputerSettingsRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio::sync::mpsc;
@@ -27,9 +28,10 @@ use crate::config::{
     ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS, VM_WORKLOAD_PREFIX,
 };
 use crate::lifecycle::Lifecycle;
-use crate::machine::{RestorePath, VmKind};
+use crate::machine::RestorePath;
+use crate::settings::{Change, Settings};
 use crate::shared::{Caller, SharedError, SharedFile, SharedFiles};
-use crate::store::{VmKey, VmRow};
+use crate::store::VmRow;
 
 /// Length of a ULID string.
 const ULID_LEN: usize = 26;
@@ -135,45 +137,23 @@ pub(crate) fn is_ulid(s: &str) -> bool {
         && s.starts_with(|c: char| ('0'..='7').contains(&c))
 }
 
-/// Validates a request's `(user_id, agent_id, kind)` into a [`VmKey`].
-fn vm_key(user_id: &str, agent_id: &str, kind: i32) -> Result<VmKey, Status> {
+/// Validates the `(user_id, agent_id)` of a request.
+fn ids(user_id: &str, agent_id: &str) -> Result<(), Status> {
     if !is_ulid(user_id) {
         return Err(Status::invalid_argument("user_id must be a ULID"));
     }
-    match VmKind::from_proto(kind) {
-        Some(VmKind::Shared) if agent_id.is_empty() => Ok(VmKey {
-            user_id: user_id.to_string(),
-            kind: VmKind::Shared,
-            agent_id: None,
-        }),
-        Some(VmKind::Shared) => Err(Status::invalid_argument(
-            "agent_id must be empty for a shared VM",
-        )),
-        Some(VmKind::Isolated) if is_ulid(agent_id) => Ok(VmKey {
-            user_id: user_id.to_string(),
-            kind: VmKind::Isolated,
-            agent_id: Some(agent_id.to_string()),
-        }),
-        Some(VmKind::Isolated) => Err(Status::invalid_argument(
-            "agent_id must be a ULID for an isolated VM",
-        )),
-        None => Err(Status::invalid_argument("kind is required")),
-    }
-}
-
-/// Validates the first `OpenStream` message into the VM key and the agent whose desktop to open.
-/// Unlike the lifecycle RPCs, a shared VM also needs the agent, since it hosts many desktops.
-fn stream_target(first: &OpenStreamRequest) -> Result<(VmKey, String), Status> {
-    if !is_ulid(&first.agent_id) {
+    if !is_ulid(agent_id) {
         return Err(Status::invalid_argument("agent_id must be a ULID"));
     }
-    let key_agent = if first.kind == guard_proto::computer::v1::VmKind::Shared as i32 {
-        ""
-    } else {
-        first.agent_id.as_str()
-    };
-    let key = vm_key(&first.user_id, key_agent, first.kind)?;
-    Ok((key, first.agent_id.clone()))
+    Ok(())
+}
+
+fn settings_of(s: Settings) -> ComputerSettings {
+    ComputerSettings {
+        isolated: s.isolated,
+        shared_enabled: s.shared_enabled,
+        version: s.version,
+    }
 }
 
 /// Pumps bytes between the gRPC streams and the desktop until either side ends.
@@ -233,17 +213,6 @@ fn control_response(row: &LockRow) -> ControlResponse {
     }
 }
 
-/// Validates the `(user_id, agent_id)` of a control request.
-fn control_target(user_id: &str, agent_id: &str) -> Result<(), Status> {
-    if !is_ulid(user_id) {
-        return Err(Status::invalid_argument("user_id must be a ULID"));
-    }
-    if !is_ulid(agent_id) {
-        return Err(Status::invalid_argument("agent_id must be a ULID"));
-    }
-    Ok(())
-}
-
 /// A request's `expected_version` as the optional version check (0 or less: no check).
 fn expected(v: i32) -> Option<i32> {
     (v > 0).then_some(v)
@@ -268,10 +237,9 @@ impl Computer for ComputerService {
     ) -> Result<Response<EnsureRunningResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        let row = self
-            .lifecycle
-            .ensure_running(&vm_key(&r.user_id, &r.agent_id, r.kind)?)
-            .await?;
+        ids(&r.user_id, &r.agent_id)?;
+        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
+        let row = self.lifecycle.ensure_running(&place.key).await?;
         Ok(Response::new(EnsureRunningResponse {
             eta_seconds: eta_seconds(&row),
             state: row.state.to_proto() as i32,
@@ -280,28 +248,57 @@ impl Computer for ComputerService {
         }))
     }
 
+    async fn get_computer_settings(
+        &self,
+        request: Request<GetComputerSettingsRequest>,
+    ) -> Result<Response<ComputerSettings>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        ids(&r.user_id, &r.agent_id)?;
+        let s = self.lifecycle.settings(&r.user_id, &r.agent_id).await?;
+        Ok(Response::new(settings_of(s)))
+    }
+
+    async fn update_computer_settings(
+        &self,
+        request: Request<UpdateComputerSettingsRequest>,
+    ) -> Result<Response<ComputerSettings>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        ids(&r.user_id, &r.agent_id)?;
+        if r.expected_version < 0 {
+            return Err(Status::invalid_argument(
+                "expected_version must not be negative",
+            ));
+        }
+        let change = Change {
+            isolated: r.isolated,
+            shared_enabled: r.shared_enabled,
+            expected_version: r.expected_version,
+        };
+        let s = self
+            .lifecycle
+            .update_settings(&r.user_id, &r.agent_id, &change)
+            .await?;
+        Ok(Response::new(settings_of(s)))
+    }
+
     async fn get_status(
         &self,
         request: Request<GetStatusRequest>,
     ) -> Result<Response<GetStatusResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        let row = self
-            .lifecycle
-            .status(&vm_key(&r.user_id, &r.agent_id, r.kind)?)
-            .await?;
-        let lock = if r.agent_id.is_empty() {
-            (ControlLock::Agent, 0)
-        } else {
-            let l = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
-            (lock_of(l.state), l.version)
-        };
+        ids(&r.user_id, &r.agent_id)?;
+        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
+        let row = self.lifecycle.status(&place.key).await?;
+        let l = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
         Ok(Response::new(GetStatusResponse {
             eta_seconds: eta_seconds(&row),
             restore_path: RestorePath::of(Some(row.state)).to_proto() as i32,
             shared_enabled: row.shared_enabled,
-            lock: lock.0 as i32,
-            lock_version: lock.1,
+            lock: lock_of(l.state) as i32,
+            lock_version: l.version,
             version: row.version,
             state: row.state.to_proto() as i32,
             kind: row.kind.to_proto() as i32,
@@ -323,16 +320,14 @@ impl Computer for ComputerService {
             .message()
             .await?
             .ok_or_else(|| Status::invalid_argument("first message must name the desktop"))?;
-        let (key, agent_id) = stream_target(&first)?;
-        let stream = self.lifecycle.open_stream(&key, &agent_id).await?;
+        ids(&first.user_id, &first.agent_id)?;
+        let (user_id, agent_id) = (first.user_id, first.agent_id);
+        let place = self.lifecycle.place(&user_id, &agent_id).await?;
+        let stream = self.lifecycle.open_stream(&place.key, &agent_id).await?;
         let control = self.lifecycle.control.clone();
-        control.viewer_opened(&key.user_id, &agent_id).await;
+        control.viewer_opened(&user_id, &agent_id).await;
         Ok(Response::new(relay(
-            stream,
-            inbound,
-            control,
-            key.user_id.clone(),
-            agent_id,
+            stream, inbound, control, user_id, agent_id,
         )))
     }
 
@@ -342,7 +337,7 @@ impl Computer for ComputerService {
     ) -> Result<Response<ControlResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        control_target(&r.user_id, &r.agent_id)?;
+        ids(&r.user_id, &r.agent_id)?;
         let row = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
         Ok(Response::new(control_response(&row)))
     }
@@ -353,7 +348,7 @@ impl Computer for ComputerService {
     ) -> Result<Response<ControlResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        control_target(&r.user_id, &r.agent_id)?;
+        ids(&r.user_id, &r.agent_id)?;
         let row = self
             .lifecycle
             .control
@@ -373,7 +368,7 @@ impl Computer for ComputerService {
     ) -> Result<Response<ControlResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        control_target(&r.user_id, &r.agent_id)?;
+        ids(&r.user_id, &r.agent_id)?;
         let row = self
             .lifecycle
             .control
@@ -393,7 +388,7 @@ impl Computer for ComputerService {
     ) -> Result<Response<ControlResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        control_target(&r.user_id, &r.agent_id)?;
+        ids(&r.user_id, &r.agent_id)?;
         let row = self
             .lifecycle
             .control
@@ -408,10 +403,9 @@ impl Computer for ComputerService {
     ) -> Result<Response<SleepResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        let row = self
-            .lifecycle
-            .sleep(&vm_key(&r.user_id, &r.agent_id, r.kind)?)
-            .await?;
+        ids(&r.user_id, &r.agent_id)?;
+        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
+        let row = self.lifecycle.sleep(&place.key).await?;
         Ok(Response::new(SleepResponse {
             state: row.state.to_proto() as i32,
             version: row.version,
@@ -531,10 +525,9 @@ impl Computer for ComputerService {
     ) -> Result<Response<ResetResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
-        let row = self
-            .lifecycle
-            .reset(&vm_key(&r.user_id, &r.agent_id, r.kind)?)
-            .await?;
+        ids(&r.user_id, &r.agent_id)?;
+        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
+        let row = self.lifecycle.reset(&place.key).await?;
         Ok(Response::new(ResetResponse {
             state: row.state.to_proto() as i32,
             version: row.version,
@@ -546,29 +539,6 @@ impl Computer for ComputerService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guard_proto::computer::v1::VmKind as PbKind;
-
-    #[test]
-    fn stream_targets_name_the_agent_for_both_kinds() {
-        let req = |kind: PbKind, agent: &str| OpenStreamRequest {
-            user_id: USER.into(),
-            agent_id: agent.into(),
-            kind: kind as i32,
-            data: Vec::new(),
-        };
-        let (shared, agent) = stream_target(&req(PbKind::Shared, AGENT)).unwrap();
-        assert_eq!((shared.agent_id, agent.as_str()), (None, AGENT));
-        let (iso, _) = stream_target(&req(PbKind::Isolated, AGENT)).unwrap();
-        assert_eq!(iso.agent_id.as_deref(), Some(AGENT));
-        for bad in [
-            req(PbKind::Shared, ""),
-            req(PbKind::Isolated, "nope"),
-            req(PbKind::Unspecified, AGENT),
-        ] {
-            let err = stream_target(&bad).unwrap_err();
-            assert_eq!(err.code(), tonic::Code::InvalidArgument);
-        }
-    }
 
     const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
     const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
@@ -617,18 +587,13 @@ mod tests {
     }
 
     #[test]
-    fn shared_keys_have_no_agent_and_isolated_keys_need_one() {
-        let shared = vm_key(USER, "", PbKind::Shared as i32).unwrap();
-        assert_eq!(shared.agent_id, None);
-        let iso = vm_key(USER, AGENT, PbKind::Isolated as i32).unwrap();
-        assert_eq!(iso.agent_id.as_deref(), Some(AGENT));
+    fn every_request_names_a_user_and_an_agent() {
+        assert!(ids(USER, AGENT).is_ok());
         for bad in [
-            vm_key(USER, AGENT, PbKind::Shared as i32),
-            vm_key(USER, "", PbKind::Isolated as i32),
-            vm_key(USER, "nope", PbKind::Isolated as i32),
-            vm_key("nope", "", PbKind::Shared as i32),
-            vm_key(USER, "", PbKind::Unspecified as i32),
-            vm_key(USER, "", 99),
+            ids(USER, ""),
+            ids(USER, "nope"),
+            ids("nope", AGENT),
+            ids("", ""),
         ] {
             assert_eq!(bad.unwrap_err().code(), tonic::Code::InvalidArgument);
         }

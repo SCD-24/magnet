@@ -35,6 +35,24 @@ async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
 }
 
+describe('0042_computer_settings_owner (static)', () => {
+  const sql = readFileSync(resolve(migrationsDir, '0042_computer_settings_owner.sql'), 'utf8');
+
+  it('moves the settings write grants from platform_api_computer to computer_service', () => {
+    expect(sql).toContain(
+      'GRANT SELECT, INSERT, UPDATE ON computer.agent_settings TO computer_service;',
+    );
+    expect(sql).toContain(
+      'REVOKE INSERT, UPDATE ON computer.agent_settings FROM platform_api_computer;',
+    );
+    expect(sql).toContain('REVOKE INSERT ON event_log.event FROM platform_api_computer;');
+    expect(sql).toContain(
+      'DROP POLICY IF EXISTS computer_service_insert_types ON event_log.event;',
+    );
+    expect(sql).toContain("'computer.settings_changed'");
+  });
+});
+
 describe('0037_computer_agent_settings (static)', () => {
   const sql = readFileSync(resolve(migrationsDir, '0037_computer_agent_settings.sql'), 'utf8');
 
@@ -55,10 +73,10 @@ describe.skipIf(!dbUrl)('computer.agent_settings (0037, integration)', () => {
     });
   });
 
-  it('defaults to shared with no opt-in and lets platform_api_computer write', async () => {
+  it('defaults to shared with no opt-in and lets computer_service write', async () => {
     await inTx(async (c) => {
       await seed(c);
-      await c.query('SET LOCAL ROLE platform_api_computer');
+      await c.query('SET LOCAL ROLE computer_service');
       await c.query('INSERT INTO computer.agent_settings (user_id, agent_id) VALUES ($1, $2)', [
         A,
         a1,
@@ -77,11 +95,11 @@ describe.skipIf(!dbUrl)('computer.agent_settings (0037, integration)', () => {
   it("hides A's settings from B and refuses B's writes for A or A's agent", async () => {
     await inTx(async (c) => {
       await seed(c);
-      await c.query('SET LOCAL ROLE platform_api_computer');
+      await c.query('SET LOCAL ROLE computer_service');
       await c.query(SETTINGS_SQL, [A, a1, true, false]);
       await c.query('RESET ROLE');
       await asTenant(c, B);
-      await c.query('SET LOCAL ROLE platform_api_computer');
+      await c.query('SET LOCAL ROLE computer_service');
       expect((await c.query('SELECT 1 FROM computer.agent_settings')).rowCount).toBe(0);
       const upd = await c.query('UPDATE computer.agent_settings SET isolated = false');
       expect(upd.rowCount).toBe(0);
@@ -91,43 +109,70 @@ describe.skipIf(!dbUrl)('computer.agent_settings (0037, integration)', () => {
     });
   });
 
-  it('keeps platform_api_reader and computer_service read-only', async () => {
+  it('keeps platform_api_reader and platform_api_computer read-only', async () => {
     await inTx(async (c) => {
       await seed(c);
       await c.query(SETTINGS_SQL, [A, a1, true, true]);
-      for (const role of ['platform_api_reader', 'computer_service']) {
+      for (const role of ['platform_api_reader', 'platform_api_computer']) {
         await c.query(`SET LOCAL ROLE ${role}`);
         expect((await c.query('SELECT 1 FROM computer.agent_settings')).rowCount).toBe(1);
         await expectDenied(c, SETTINGS_SQL, [A, a1, false, false], PG_INSUFFICIENT_PRIVILEGE);
+        await expectDenied(
+          c,
+          'UPDATE computer.agent_settings SET isolated = false',
+          [],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
         await c.query('RESET ROLE');
       }
     });
   });
 
-  it('lets platform_api_computer append only user-trust computer.settings_changed events', async () => {
+  it('lets computer_service append only system computer-runtime settings events', async () => {
     await inTx(async (c) => {
       await seed(c);
-      await c.query('SET LOCAL ROLE platform_api_computer');
+      await c.query('SET LOCAL ROLE computer_service');
       await c.query(EVENT_INSERT, [
         fixture('E1'),
         a1,
         'computer.settings_changed',
         A,
-        'platform-api',
-        'user',
+        'computer-runtime',
+        'system',
       ]);
+      for (const [id, type, source, trust] of [
+        ['E2', 'computer.settings_changed', 'platform-api', 'user'],
+        ['E3', 'computer.settings_changed', 'computer-runtime', 'user'],
+        ['E4', 'task.created', 'computer-runtime', 'system'],
+      ] as const) {
+        await expectDenied(
+          c,
+          EVENT_INSERT,
+          [fixture(id), a1, type, A, source, trust],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+      }
+    });
+  });
+
+  it('stops platform_api_computer from appending any event', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await c.query('SET LOCAL ROLE platform_api_computer');
       await expectDenied(
         c,
         EVENT_INSERT,
-        [fixture('E2'), a1, 'computer.settings_changed', A, 'platform-api', 'system'],
+        [fixture('E5'), a1, 'computer.settings_changed', A, 'platform-api', 'user'],
         PG_INSUFFICIENT_PRIVILEGE,
       );
-      await expectDenied(
-        c,
-        EVENT_INSERT,
-        [fixture('E3'), a1, 'task.created', A, 'platform-api', 'user'],
-        PG_INSUFFICIENT_PRIVILEGE,
-      );
+    });
+  });
+
+  it('re-applies 0042 cleanly, twice in a row', async () => {
+    await inTx(async (c) => {
+      const sql = readFileSync(resolve(migrationsDir, '0042_computer_settings_owner.sql'), 'utf8');
+      await c.query(sql);
+      await c.query(sql);
     });
   });
 });

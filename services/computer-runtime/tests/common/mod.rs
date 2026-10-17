@@ -51,12 +51,10 @@ impl Fixture {
         store.add_agent(USER, AGENT);
         let driver = Arc::new(FakeDriver::new());
         let clock = Arc::new(FakeClock::new(T0));
-        let lifecycle = Arc::new(Lifecycle::new(
-            store.clone(),
-            driver.clone(),
-            clock.clone(),
-            IMAGE.into(),
-        ));
+        let lifecycle = Arc::new(
+            Lifecycle::new(store.clone(), driver.clone(), clock.clone(), IMAGE.into())
+                .with_settings(store.clone()),
+        );
         Self {
             store,
             driver,

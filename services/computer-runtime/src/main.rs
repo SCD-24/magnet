@@ -72,6 +72,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.image_version.clone(),
         )
         .with_desktops(desktops)
+        .with_settings(pg.clone())
         .with_locks(pg),
     );
     tokio::spawn(run_idle_loop(

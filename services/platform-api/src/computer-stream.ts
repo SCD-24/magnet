@@ -7,7 +7,7 @@ import {
   COMPUTER_STREAM_BEARER_PROTOCOL,
   ComputerStreamClose,
 } from '@magnet/api-contract';
-import type { ControlLock, VmKind } from '@magnet/guard-proto';
+import type { ControlLock } from '@magnet/guard-proto';
 import { VmState } from '@magnet/guard-proto';
 import type { Agents, Computer, UserDirectory } from '@magnet/guard-proto';
 import { AuthError } from '@magnet/service-kit';
@@ -15,7 +15,7 @@ import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
 import { ulid } from 'ulid';
-import { checkOwnership, getDesktopStatus, verifyTicket, vmKindFor } from './computer.js';
+import { checkOwnership, getDesktopStatus, verifyTicket } from './computer.js';
 import type { TicketClaims } from './computer.js';
 import { Session } from './computer-stream-session.js';
 import type { Admitted, SessionCtx } from './computer-stream-session.js';
@@ -40,8 +40,7 @@ export interface ComputerStreamDeps {
   /** HMAC key of view tickets; absent when COMPUTER_TICKET_SECRET is unset (upgrades answer 503). */
   ticketSecret?: string | undefined;
   /**
-   * Pool holding `computer.agent_settings` (absent means every agent uses the shared VM) and the
-   * shared live-view state: redeemed tickets and open viewers (issue #195).
+   * Pool holding the shared live-view state: redeemed tickets and open viewers (issue #195).
    */
   pool?: pg.Pool | undefined;
   /**
@@ -68,7 +67,6 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONFLICT = 409;
 const HTTP_INTERNAL = 500;
-const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const BEARER_PREFIX = COMPUTER_STREAM_BEARER_PROTOCOL;
 const noop = (): void => undefined;
@@ -167,9 +165,9 @@ class ComputerStreamHub implements Stream {
     }
     const who = await this.authenticate(req);
     const claims = this.checkTicket(new URL(req.url ?? '/', BASE), secret, who.userId);
-    const { lock, kind } = await this.checkDesktop(computer, claims);
+    const lock = await this.checkDesktop(computer, claims);
     await this.consume(this.store, claims);
-    return { claims, lock, kind, tokenExpiresAt: who.expiresAt };
+    return { claims, lock, tokenExpiresAt: who.expiresAt };
   }
 
   private async authenticate(req: IncomingMessage) {
@@ -200,14 +198,11 @@ class ComputerStreamHub implements Stream {
   private async checkDesktop(
     computer: Client<typeof Computer>,
     claims: TicketClaims,
-  ): Promise<{ lock: ControlLock; kind: VmKind }> {
+  ): Promise<ControlLock> {
     const owned = await checkOwnership(this.deps.agents, claims.u, claims.a);
     if (owned === 'not_found') throw new Rejection(HTTP_FORBIDDEN, 'forbidden');
     if (typeof owned === 'object') throw upstream(owned.unavailable, 'registry_unavailable');
-    const kind = await vmKindFor(this.deps.pool, claims.u, claims.a).catch(() => {
-      throw new Rejection(HTTP_BAD_GATEWAY, 'settings_unavailable');
-    });
-    const st = await getDesktopStatus(computer, claims.u, claims.a, kind).catch((err: unknown) => {
+    const st = await getDesktopStatus(computer, claims.u, claims.a).catch((err: unknown) => {
       const missing = err instanceof ConnectError && err.code === Code.NotFound;
       throw missing
         ? new Rejection(HTTP_CONFLICT, 'computer_not_running')
@@ -215,7 +210,7 @@ class ComputerStreamHub implements Stream {
     });
     if (st.vmId !== claims.vm) throw new Rejection(HTTP_FORBIDDEN, 'forbidden');
     if (st.state !== VmState.RUNNING) throw new Rejection(HTTP_CONFLICT, 'computer_not_running');
-    return { lock: st.lock, kind };
+    return st.lock;
   }
 
   /**

@@ -204,6 +204,10 @@ pub trait VmStore: Send + Sync {
         active: bool,
     ) -> Result<Option<VmRow>, StoreError>;
 
+    /// Sets whether the VM mounts the user's /shared folder (the agent's `shared_enabled`
+    /// setting, applied when an isolated VM is created or woken). Does not bump the version.
+    async fn set_shared_enabled(&self, row: &VmRow, enabled: bool) -> Result<(), StoreError>;
+
     /// Records activity on a VM without changing its state.
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError>;
 

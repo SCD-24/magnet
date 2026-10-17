@@ -3,16 +3,25 @@ mod common;
 
 use common::{Fixture, AGENT, USER};
 use computer_runtime::api::ComputerService;
+use computer_runtime::machine::VmKind as RowKind;
 use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
-    EnsureRunningRequest, GetStatusRequest, ResetRequest, RestorePath, SleepRequest, VmKind,
-    VmState,
+    ComputerSettings, EnsureRunningRequest, GetComputerSettingsRequest, GetStatusRequest,
+    ResetRequest, RestorePath, SleepRequest, UpdateComputerSettingsRequest, VmKind, VmState,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
 use tonic::Code;
+
+/// A second agent of `USER`.
+const AGENT2: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
+/// Another user, and an agent that user owns.
+const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
+const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
+/// An agent nobody owns.
+const STRANGER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
 fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
     let svid = ca.issue(uri);
@@ -28,6 +37,8 @@ struct Env {
 async fn serve() -> Env {
     let ca = TestCa::new();
     let fixture = Fixture::new();
+    fixture.store.add_agent(USER, AGENT2);
+    fixture.store.add_agent(OTHER_USER, OTHER_AGENT);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = Server::builder()
@@ -48,24 +59,63 @@ impl Env {
             .connect_lazy();
         ComputerClient::new(channel)
     }
+
+    fn api(&self) -> ComputerClient<Channel> {
+        self.client("spiffe://magnet.local/platform-api")
+    }
 }
 
-fn ensure(kind: VmKind, agent: &str) -> EnsureRunningRequest {
+fn ensure(user: &str, agent: &str) -> EnsureRunningRequest {
     EnsureRunningRequest {
+        user_id: user.into(),
+        agent_id: agent.into(),
+    }
+}
+
+fn status(user: &str, agent: &str) -> GetStatusRequest {
+    GetStatusRequest {
+        user_id: user.into(),
+        agent_id: agent.into(),
+    }
+}
+
+fn sleep(agent: &str) -> SleepRequest {
+    SleepRequest {
         user_id: USER.into(),
         agent_id: agent.into(),
-        kind: kind as i32,
+    }
+}
+
+fn update(
+    user: &str,
+    agent: &str,
+    (isolated, shared_enabled): (bool, bool),
+    expected_version: i32,
+) -> UpdateComputerSettingsRequest {
+    UpdateComputerSettingsRequest {
+        user_id: user.into(),
+        agent_id: agent.into(),
+        isolated,
+        shared_enabled,
+        expected_version,
+    }
+}
+
+fn get_settings(user: &str, agent: &str) -> GetComputerSettingsRequest {
+    GetComputerSettingsRequest {
+        user_id: user.into(),
+        agent_id: agent.into(),
     }
 }
 
 #[tokio::test]
 async fn platform_api_and_agent_runtime_drive_the_lifecycle() {
     let env = serve().await;
-    let mut api = env.client("spiffe://magnet.local/platform-api");
+    let mut api = env.api();
     let mut rt = env.client("spiffe://magnet.local/agent-runtime");
 
     let ensured = api
-        .ensure_running(ensure(VmKind::Shared, ""))
+        .ensure_running(ensure(USER, AGENT))
         .await
         .unwrap()
         .into_inner();
@@ -73,44 +123,30 @@ async fn platform_api_and_agent_runtime_drive_the_lifecycle() {
     assert_eq!(ensured.eta_seconds, 0);
     assert_eq!(ensured.version, 2);
 
-    let status_req = GetStatusRequest {
-        user_id: USER.into(),
-        agent_id: String::new(),
-        kind: VmKind::Shared as i32,
-    };
-    let status = rt
-        .get_status(status_req.clone())
+    let st = rt
+        .get_status(status(USER, AGENT))
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(status.vm_id, ensured.vm_id);
-    assert_eq!(status.kind, VmKind::Shared as i32);
-    assert_eq!(status.restore_path, RestorePath::None as i32);
-    assert!(!status.shared_enabled);
+    assert_eq!(st.vm_id, ensured.vm_id);
+    assert_eq!(st.kind, VmKind::Shared as i32);
+    assert_eq!(st.restore_path, RestorePath::None as i32);
+    assert!(!st.shared_enabled);
 
-    let slept = rt
-        .sleep(SleepRequest {
-            user_id: USER.into(),
-            agent_id: String::new(),
-            kind: VmKind::Shared as i32,
-        })
-        .await
-        .unwrap()
-        .into_inner();
+    let slept = rt.sleep(sleep(AGENT)).await.unwrap().into_inner();
     assert_eq!(slept.state, VmState::Paused as i32);
-    let status = api
-        .get_status(status_req.clone())
+    let st = api
+        .get_status(status(USER, AGENT))
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(status.restore_path, RestorePath::Resume as i32);
-    assert!(status.eta_seconds > 0);
+    assert_eq!(st.restore_path, RestorePath::Resume as i32);
+    assert!(st.eta_seconds > 0);
 
     let reset = api
         .reset(ResetRequest {
             user_id: USER.into(),
-            agent_id: String::new(),
-            kind: VmKind::Shared as i32,
+            agent_id: AGENT.into(),
         })
         .await
         .unwrap()
@@ -122,24 +158,20 @@ async fn platform_api_and_agent_runtime_drive_the_lifecycle() {
 #[tokio::test]
 async fn eta_follows_the_restore_path() {
     let env = serve().await;
-    let mut api = env.client("spiffe://magnet.local/platform-api");
-    let req = GetStatusRequest {
-        user_id: USER.into(),
-        agent_id: String::new(),
-        kind: VmKind::Shared as i32,
-    };
-    let sleep = SleepRequest {
-        user_id: USER.into(),
-        agent_id: String::new(),
-        kind: VmKind::Shared as i32,
-    };
-    api.ensure_running(ensure(VmKind::Shared, ""))
+    let mut api = env.api();
+    api.ensure_running(ensure(USER, AGENT)).await.unwrap();
+    api.sleep(sleep(AGENT)).await.unwrap();
+    let paused = api
+        .get_status(status(USER, AGENT))
         .await
-        .unwrap();
-    api.sleep(sleep.clone()).await.unwrap();
-    let paused = api.get_status(req.clone()).await.unwrap().into_inner();
-    api.sleep(sleep).await.unwrap();
-    let hibernated = api.get_status(req).await.unwrap().into_inner();
+        .unwrap()
+        .into_inner();
+    api.sleep(sleep(AGENT)).await.unwrap();
+    let hibernated = api
+        .get_status(status(USER, AGENT))
+        .await
+        .unwrap()
+        .into_inner();
     assert_eq!(hibernated.restore_path, RestorePath::Restore as i32);
     assert!(hibernated.eta_seconds > paused.eta_seconds);
 }
@@ -153,93 +185,240 @@ async fn other_callers_get_permission_denied_on_every_rpc() {
         "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAW",
     ] {
         let mut c = env.client(uri);
-        let key = (USER.to_string(), String::new(), VmKind::Shared as i32);
         let codes = [
-            c.ensure_running(ensure(VmKind::Shared, ""))
+            c.ensure_running(ensure(USER, AGENT))
                 .await
                 .unwrap_err()
                 .code(),
-            c.get_status(GetStatusRequest {
-                user_id: key.0.clone(),
-                agent_id: key.1.clone(),
-                kind: key.2,
-            })
-            .await
-            .unwrap_err()
-            .code(),
-            c.sleep(SleepRequest {
-                user_id: key.0.clone(),
-                agent_id: key.1.clone(),
-                kind: key.2,
-            })
-            .await
-            .unwrap_err()
-            .code(),
+            c.get_status(status(USER, AGENT)).await.unwrap_err().code(),
+            c.sleep(sleep(AGENT)).await.unwrap_err().code(),
             c.reset(ResetRequest {
-                user_id: key.0,
-                agent_id: key.1,
-                kind: key.2,
+                user_id: USER.into(),
+                agent_id: AGENT.into(),
             })
             .await
             .unwrap_err()
             .code(),
+            c.get_computer_settings(get_settings(USER, AGENT))
+                .await
+                .unwrap_err()
+                .code(),
+            c.update_computer_settings(update(USER, AGENT, (true, false), 0))
+                .await
+                .unwrap_err()
+                .code(),
         ];
-        assert_eq!(codes, [Code::PermissionDenied; 4], "{uri}");
+        assert_eq!(codes, [Code::PermissionDenied; 6], "{uri}");
     }
     assert_eq!(env.fixture.store.rows(), vec![]);
+    assert_eq!(env.fixture.store.settings_events(), vec![]);
     assert_eq!(env.fixture.driver.calls().len(), 0);
 }
 
 #[tokio::test]
 async fn errors_map_to_grpc_codes() {
     let env = serve().await;
-    let mut api = env.client("spiffe://magnet.local/platform-api");
-    let missing = api
-        .get_status(GetStatusRequest {
-            user_id: USER.into(),
-            agent_id: String::new(),
-            kind: VmKind::Shared as i32,
-        })
-        .await
-        .unwrap_err();
+    let mut api = env.api();
+    let missing = api.get_status(status(USER, AGENT)).await.unwrap_err();
     assert_eq!(missing.code(), Code::NotFound);
 
-    let bad = api
-        .ensure_running(ensure(VmKind::Isolated, ""))
+    for bad in [
+        ensure(USER, ""),
+        ensure(USER, "nope"),
+        ensure("nope", AGENT),
+    ] {
+        let err = api.ensure_running(bad).await.unwrap_err();
+        assert_eq!(err.code(), Code::InvalidArgument);
+    }
+    let err = api
+        .get_computer_settings(get_settings(USER, ""))
         .await
         .unwrap_err();
-    assert_eq!(bad.code(), Code::InvalidArgument);
-
-    let not_owned = api
-        .ensure_running(ensure(VmKind::Isolated, "01ARZ3NDEKTSV4RRFFQ69G5FAX"))
+    assert_eq!(err.code(), Code::InvalidArgument);
+    let err = api
+        .update_computer_settings(update(USER, AGENT, (true, false), -1))
         .await
         .unwrap_err();
-    assert_eq!(not_owned.code(), Code::PermissionDenied);
+    assert_eq!(err.code(), Code::InvalidArgument);
 
-    api.ensure_running(ensure(VmKind::Isolated, AGENT))
+    api.ensure_running(ensure(USER, AGENT)).await.unwrap();
+    api.sleep(sleep(AGENT)).await.unwrap();
+    api.sleep(sleep(AGENT)).await.unwrap();
+    let illegal = api.sleep(sleep(AGENT)).await.unwrap_err();
+    assert_eq!(illegal.code(), Code::FailedPrecondition);
+}
+
+#[tokio::test]
+async fn an_agent_that_never_saved_settings_gets_the_users_shared_vm() {
+    let env = serve().await;
+    let mut api = env.api();
+    let defaults = api
+        .get_computer_settings(get_settings(USER, AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        defaults,
+        ComputerSettings {
+            isolated: false,
+            shared_enabled: false,
+            version: 0
+        }
+    );
+    let a = api.ensure_running(ensure(USER, AGENT)).await.unwrap();
+    let b = api.ensure_running(ensure(USER, AGENT2)).await.unwrap();
+    assert_eq!(a.into_inner().vm_id, b.into_inner().vm_id, "one shared VM");
+    let rows = env.fixture.store.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].kind, rows[0].agent_id.clone()),
+        (RowKind::Shared, None)
+    );
+    let st = api
+        .get_status(status(USER, AGENT2))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(st.kind, VmKind::Shared as i32);
+    assert_eq!(st.agent_id, "");
+}
+
+#[tokio::test]
+async fn isolated_settings_place_the_agent_in_a_vm_of_its_own() {
+    let env = serve().await;
+    let mut api = env.api();
+    let saved = api
+        .update_computer_settings(update(USER, AGENT, (true, false), 0))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        (saved.isolated, saved.shared_enabled, saved.version),
+        (true, false, 1)
+    );
+    let iso = api.ensure_running(ensure(USER, AGENT)).await.unwrap();
+    let shared = api.ensure_running(ensure(USER, AGENT2)).await.unwrap();
+    assert_ne!(iso.into_inner().vm_id, shared.into_inner().vm_id);
+
+    let st = api
+        .get_status(status(USER, AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(st.kind, VmKind::Isolated as i32);
+    assert_eq!(st.agent_id, AGENT);
+    assert!(
+        !st.shared_enabled,
+        "an isolated VM has no /shared by default"
+    );
+    assert_eq!(env.fixture.store.rows().len(), 2);
+}
+
+#[tokio::test]
+async fn an_isolated_vm_mounts_shared_only_when_the_settings_say_so_and_after_a_wake() {
+    let env = serve().await;
+    let mut api = env.api();
+    api.update_computer_settings(update(USER, AGENT, (true, true), 0))
         .await
         .unwrap();
-    api.sleep(SleepRequest {
-        user_id: USER.into(),
-        agent_id: AGENT.into(),
-        kind: VmKind::Isolated as i32,
-    })
-    .await
-    .unwrap();
-    api.sleep(SleepRequest {
-        user_id: USER.into(),
-        agent_id: AGENT.into(),
-        kind: VmKind::Isolated as i32,
-    })
-    .await
-    .unwrap();
-    let illegal = api
-        .sleep(SleepRequest {
-            user_id: USER.into(),
-            agent_id: AGENT.into(),
-            kind: VmKind::Isolated as i32,
-        })
+    api.ensure_running(ensure(USER, AGENT)).await.unwrap();
+    let st = api
+        .get_status(status(USER, AGENT))
         .await
-        .unwrap_err();
-    assert_eq!(illegal.code(), Code::FailedPrecondition);
+        .unwrap()
+        .into_inner();
+    assert!(st.shared_enabled);
+
+    // A change is saved at once but only applies the next time the computer wakes.
+    api.update_computer_settings(update(USER, AGENT, (true, false), 1))
+        .await
+        .unwrap();
+    let st = api
+        .get_status(status(USER, AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(st.shared_enabled, "still the old value while running");
+    api.sleep(sleep(AGENT)).await.unwrap();
+    api.ensure_running(ensure(USER, AGENT)).await.unwrap();
+    let st = api
+        .get_status(status(USER, AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(st.kind, VmKind::Isolated as i32);
+    assert!(!st.shared_enabled, "applied on wake");
+}
+
+#[tokio::test]
+async fn saving_settings_is_versioned_and_audited() {
+    let env = serve().await;
+    let mut api = env.api();
+    let first = api
+        .update_computer_settings(update(USER, AGENT, (true, false), 0))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(first.version, 1);
+    for stale in [0, 2] {
+        let err = api
+            .update_computer_settings(update(USER, AGENT, (false, false), stale))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), Code::Aborted, "expected_version {stale}");
+        assert_eq!(err.message(), "version_conflict");
+    }
+    let current = api
+        .get_computer_settings(get_settings(USER, AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(current, first, "a refused save changes nothing");
+    let second = api
+        .update_computer_settings(update(USER, AGENT, (false, true), 1))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        (second.isolated, second.shared_enabled, second.version),
+        (false, true, 2)
+    );
+
+    let events = env.fixture.store.settings_events();
+    assert_eq!(events.len(), 2, "one event per saved change");
+    assert_eq!(events[1].agent_id, AGENT);
+    assert_eq!(events[1].settings.version, 2);
+}
+
+#[tokio::test]
+async fn callers_cannot_override_or_borrow_placement() {
+    let env = serve().await;
+    let mut api = env.api();
+    // A user cannot save settings for an agent they do not own...
+    for (user, agent) in [(USER, STRANGER), (USER, OTHER_AGENT), (OTHER_USER, AGENT)] {
+        let err = api
+            .update_computer_settings(update(user, agent, (true, true), 0))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), Code::PermissionDenied, "{user} {agent}");
+    }
+    assert_eq!(env.fixture.store.settings_events(), vec![]);
+
+    // ...so another user's isolated agent cannot pull this user's desktop out of the shared VM.
+    api.update_computer_settings(update(OTHER_USER, OTHER_AGENT, (true, true), 0))
+        .await
+        .unwrap();
+    let borrowed = api
+        .get_computer_settings(get_settings(USER, OTHER_AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!borrowed.isolated, "settings are scoped to the user");
+    api.ensure_running(ensure(USER, OTHER_AGENT)).await.unwrap();
+    let rows = env.fixture.store.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].user_id.as_str(), rows[0].kind),
+        (USER, RowKind::Shared)
+    );
 }

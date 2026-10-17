@@ -10,7 +10,7 @@ use computer_runtime::desktop::{FakeDesktopDriver, FAKE_RFB_BANNER};
 use computer_runtime::lifecycle::Lifecycle;
 use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
-    ControlLock, EnsureRunningRequest, GetStatusRequest, OpenStreamRequest, SleepRequest, VmKind,
+    ControlLock, EnsureRunningRequest, GetStatusRequest, OpenStreamRequest, SleepRequest,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -40,6 +40,7 @@ async fn serve() -> Env {
             f.clock.clone(),
             IMAGE.into(),
         )
+        .with_settings(f.store.clone())
         .with_desktops(desktops.clone()),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -66,7 +67,6 @@ fn open(agent: &str) -> OpenStreamRequest {
     OpenStreamRequest {
         user_id: USER.into(),
         agent_id: agent.into(),
-        kind: VmKind::Isolated as i32,
         data: Vec::new(),
     }
 }
@@ -76,7 +76,6 @@ async fn ensure(env: &mut Env) {
         .ensure_running(EnsureRunningRequest {
             user_id: USER.into(),
             agent_id: AGENT.into(),
-            kind: VmKind::Isolated as i32,
         })
         .await
         .unwrap();
@@ -134,7 +133,6 @@ async fn a_sleeping_or_missing_vm_cannot_be_streamed() {
         .sleep(SleepRequest {
             user_id: USER.into(),
             agent_id: AGENT.into(),
-            kind: VmKind::Isolated as i32,
         })
         .await
         .unwrap();
@@ -180,7 +178,6 @@ async fn status_reports_the_agent_lock() {
         .get_status(GetStatusRequest {
             user_id: USER.into(),
             agent_id: AGENT.into(),
-            kind: VmKind::Isolated as i32,
         })
         .await
         .unwrap()

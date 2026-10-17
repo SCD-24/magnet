@@ -16,6 +16,7 @@ use crate::control::{Control, ControlSink, ControlState, LockStore, MemLockStore
 use crate::desktop::{DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
 use crate::machine::{next, Transition, VmKind, VmState};
+use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{DesktopRow, DesktopState, NewVm, VmKey, VmRow, VmStore};
 
 /// How many times a call re-reads after losing a race before giving up.
@@ -26,6 +27,7 @@ pub struct Lifecycle {
     pub(crate) store: Arc<dyn VmStore>,
     pub(crate) driver: Arc<dyn VmDriver>,
     pub(crate) clock: Arc<dyn Clock>,
+    settings: Arc<dyn SettingsStore>,
     desktops: Arc<dyn DesktopDriver>,
     image_version: String,
     locks: Arc<dyn LockStore>,
@@ -104,6 +106,7 @@ impl Lifecycle {
             store,
             driver,
             clock,
+            settings: Arc::new(MemSettings::default()),
             desktops,
             image_version,
             locks,
@@ -123,6 +126,14 @@ impl Lifecycle {
                 desktops: desktops.clone(),
             })),
         )
+    }
+
+    /// Reads and saves agent computer settings in `settings` (the default is process-local
+    /// memory that treats every agent as owned).
+    #[must_use]
+    pub fn with_settings(mut self, settings: Arc<dyn SettingsStore>) -> Self {
+        self.settings = settings;
+        self
     }
 
     /// Persists control locks in `locks` (the default is process-local memory).
@@ -146,6 +157,46 @@ impl Lifecycle {
         self.desktops = desktops;
         self.control = Self::wire(&self.locks, &self.clock, &self.store, &self.desktops);
         self
+    }
+
+    /// The settings of `agent_id`; the defaults (shared VM, version 0) when none were saved.
+    pub async fn settings(&self, user_id: &str, agent_id: &str) -> Result<Settings, Status> {
+        Ok(self.settings.get(user_id, agent_id).await?)
+    }
+
+    /// Saves the settings of `agent_id` and appends one `computer.settings_changed` event.
+    /// `ABORTED` (`version_conflict`) when `change.expected_version` is stale;
+    /// `PERMISSION_DENIED` when `user_id` does not own the agent. The change applies the next
+    /// time the computer wakes.
+    pub async fn update_settings(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        change: &Change,
+    ) -> Result<Settings, Status> {
+        let now = self.clock.now_secs();
+        self.settings
+            .save(user_id, agent_id, change, now)
+            .await?
+            .ok_or_else(version_conflict)
+    }
+
+    /// Where `agent_id`'s desktop lives, from its settings: the user's shared VM unless the
+    /// agent is isolated. A settings read failure fails the call (never a guessed VM).
+    pub async fn place(&self, user_id: &str, agent_id: &str) -> Result<Placement, Status> {
+        let settings = self.settings(user_id, agent_id).await?;
+        Ok(Placement::resolve(user_id, agent_id, settings))
+    }
+
+    /// Whether an isolated VM for `key` mounts /shared, per its agent's settings. Shared VMs
+    /// keep `shared_enabled` false: they always have the folder.
+    async fn wants_shared(&self, key: &VmKey) -> Result<bool, Status> {
+        match (&key.kind, &key.agent_id) {
+            (VmKind::Isolated, Some(agent)) => {
+                Ok(self.settings(&key.user_id, agent).await?.shared_enabled)
+            }
+            _ => Ok(false),
+        }
     }
 
     /// Brings up `agent_id`'s desktop on the VM for `key` and records it in `computer.desktop`
@@ -237,6 +288,7 @@ impl Lifecycle {
     /// Creates the VM if there is none, or wakes it from PAUSED or HIBERNATED. Idempotent
     /// while STARTING or RUNNING; FAILED and ARCHIVED VMs must be reset.
     pub async fn ensure_running(&self, key: &VmKey) -> Result<VmRow, Status> {
+        let wants_shared = self.wants_shared(key).await?;
         for _ in 0..MAX_ATTEMPTS {
             let now = self.clock.now_secs();
             let Some(row) = self.store.get(key).await? else {
@@ -247,9 +299,10 @@ impl Lifecycle {
                     image_version: self.image_version.clone(),
                 };
                 // `None`: a concurrent caller created it first; act on theirs.
-                let Some(created) = self.store.create(&new, now).await? else {
+                let Some(mut created) = self.store.create(&new, now).await? else {
                     continue;
                 };
+                self.apply_shared(&mut created, wants_shared).await?;
                 let started = self.driver.start(&created.spec()).await;
                 return self.complete_start(created, started).await;
             };
@@ -258,6 +311,9 @@ impl Lifecycle {
                 return Ok(row);
             }
             let to = next(Some(row.state), Transition::Wake)?;
+            // Settings changed since the last wake take effect now.
+            let mut row = row;
+            self.apply_shared(&mut row, wants_shared).await?;
             // Claim the wake first so only one caller drives the machine.
             let Some(woke) = self
                 .store
@@ -278,6 +334,15 @@ impl Lifecycle {
             };
         }
         Err(conflict())
+    }
+
+    /// Makes `row` mount /shared or not, as its agent's settings say.
+    async fn apply_shared(&self, row: &mut VmRow, wants_shared: bool) -> Result<(), Status> {
+        if row.kind == VmKind::Isolated && row.shared_enabled != wants_shared {
+            self.store.set_shared_enabled(row, wants_shared).await?;
+            row.shared_enabled = wants_shared;
+        }
+        Ok(())
     }
 
     /// The VM for `key`; `NOT_FOUND` when it was never started.
@@ -301,8 +366,10 @@ impl Lifecycle {
 
     /// Rebuilds the VM from its image (any state to STARTING); the /shared volume is kept.
     pub async fn reset(&self, key: &VmKey) -> Result<VmRow, Status> {
-        let row = self.status(key).await?;
+        let mut row = self.status(key).await?;
         let to = next(Some(row.state), Transition::Reset)?;
+        let wants_shared = self.wants_shared(key).await?;
+        self.apply_shared(&mut row, wants_shared).await?;
         let now = self.clock.now_secs();
         let Some(starting) = self
             .store

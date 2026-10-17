@@ -247,14 +247,13 @@ describe('computer.v1', () => {
     const req = create(EnsureRunningRequestSchema, {
       userId: 'u1',
       agentId: 'a1',
-      kind: VmKind.ISOLATED,
     });
     const outReq = fromBinary(
       EnsureRunningRequestSchema,
       toBinary(EnsureRunningRequestSchema, req),
     );
     expect(outReq.agentId).toBe('a1');
-    expect(outReq.kind).toBe(VmKind.ISOLATED);
+    expect(outReq.userId).toBe('u1');
 
     const res = create(GetStatusResponseSchema, {
       vmId: 'v1',

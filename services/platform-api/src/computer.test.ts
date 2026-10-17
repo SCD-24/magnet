@@ -6,13 +6,11 @@ import type { Client } from '@connectrpc/connect';
 import { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
-import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   handleComputer,
   isComputerRoute,
-  lifecycleIds,
   signTicket,
   toViewStatus,
   verifyTicket,
@@ -41,18 +39,7 @@ interface Fakes {
 }
 
 /** Every lifecycle request the fake runtime received. */
-let requests: { agentId: string; kind: VmKind }[] = [];
-/** Saved settings row the fake pool returns; undefined means no row (the defaults). */
-let savedRow: { isolated: boolean; shared_enabled: boolean; version: number } | undefined;
-
-const pool = {
-  connect: () =>
-    Promise.resolve({
-      query: (sql: string) =>
-        Promise.resolve({ rows: sql.includes('agent_settings') && savedRow ? [savedRow] : [] }),
-      release: () => undefined,
-    }),
-} as unknown as pg.Pool;
+let requests: Record<string, unknown>[] = [];
 
 let fakes: Fakes;
 let configured = true;
@@ -61,6 +48,7 @@ let base: string;
 
 const running = {
   vmId: 'vm1',
+  kind: VmKind.SHARED,
   state: VmState.RUNNING,
   lock: ControlLock.AGENT,
   lockVersion: 3,
@@ -75,18 +63,17 @@ beforeAll(async () => {
       ...(configured
         ? {
             computer: {
-              getStatus: (req: { agentId: string; kind: VmKind }) => {
+              getStatus: (req: Record<string, unknown>) => {
                 requests.push(req);
                 return fakes.getStatus();
               },
               getControl: () => Promise.resolve({ lock: ControlLock.AGENT, lockVersion: 3 }),
-              ensureRunning: (req: { agentId: string; kind: VmKind }) => {
+              ensureRunning: (req: Record<string, unknown>) => {
                 requests.push(req);
                 return fakes.ensureRunning();
               },
             } as unknown as Client<typeof Computer>,
             computerTicketSecret: SECRET,
-            pool,
           }
         : {}),
     };
@@ -105,7 +92,6 @@ const notFound = () => Promise.reject(new ConnectError('nope', Code.NotFound));
 function reset(): void {
   configured = true;
   requests = [];
-  savedRow = undefined;
   fakes = {
     getAgent: () => Promise.resolve({}),
     getStatus: () => Promise.resolve(running),
@@ -145,28 +131,23 @@ describe('toViewStatus', () => {
   });
 });
 
-describe('VM kind', () => {
-  it('keys a shared VM by user alone and an isolated VM by agent', () => {
-    expect(lifecycleIds(USER, AGENT, VmKind.SHARED)).toEqual({
-      userId: USER,
-      agentId: '',
-      kind: VmKind.SHARED,
-    });
-    expect(lifecycleIds(USER, AGENT, VmKind.ISOLATED)).toEqual({
-      userId: USER,
-      agentId: AGENT,
-      kind: VmKind.ISOLATED,
-    });
-  });
-
-  it('defaults to the shared VM and honours an isolated setting', async () => {
+describe('VM placement', () => {
+  it('names only the user and the agent; the runtime resolves the VM', async () => {
     reset();
     await call('GET', `/v1/agents/${AGENT}/computer`);
-    expect(requests).toEqual([{ userId: USER, agentId: '', kind: VmKind.SHARED }]);
-    requests = [];
-    savedRow = { isolated: true, shared_enabled: false, version: 1 };
     await call('POST', `/v1/agents/${AGENT}/computer/view-ticket`);
-    expect(requests).toEqual([{ userId: USER, agentId: AGENT, kind: VmKind.ISOLATED }]);
+    expect(requests).toEqual([
+      { userId: USER, agentId: AGENT },
+      { userId: USER, agentId: AGENT },
+    ]);
+  });
+
+  it("takes an isolated VM's lock from its own status", async () => {
+    reset();
+    fakes.getStatus = () =>
+      Promise.resolve({ ...running, kind: VmKind.ISOLATED, lock: ControlLock.USER });
+    const res = await call('GET', `/v1/agents/${AGENT}/computer`);
+    expect(ComputerStatus.parse(await res.json()).state).toBe('user');
   });
 });
 

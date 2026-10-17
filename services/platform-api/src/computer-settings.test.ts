@@ -4,16 +4,11 @@ import type { AddressInfo } from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
-import type { Agents } from '@magnet/guard-proto';
-import type pg from 'pg';
+import type { Agents, Computer } from '@magnet/guard-proto';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ComputerDeps } from './computer.js';
-import {
-  SETTINGS_EVENT_TYPE,
-  handleComputerSettings,
-  isComputerSettingsRoute,
-} from './computer-settings.js';
+import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
 
 const USER = ulid();
 const AGENT = ulid();
@@ -21,52 +16,47 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
 const PATH = `/v1/agents/${AGENT}/computer/settings`;
 
 interface Row {
   isolated: boolean;
-  shared_enabled: boolean;
+  sharedEnabled: boolean;
   version: number;
 }
 
 let row: Row | undefined;
 let agentExists = true;
 let agentError: ConnectError | undefined;
-let sqls: { sql: string; values: unknown[] }[] = [];
+let runtimeError: ConnectError | undefined;
+/** Every request the fake Computer Runtime received. */
+let calls: { rpc: string; req: Record<string, unknown> }[] = [];
 let server: Server;
 let base: string;
 
-const pool = {
-  connect: () =>
-    Promise.resolve({
-      query: (sql: string, values: unknown[] = []) => {
-        sqls.push({ sql, values });
-        if (sql.startsWith('INSERT INTO computer.agent_settings')) {
-          if (row) return Promise.resolve({ rows: [] });
-          const [, , isolated, shared] = values as [string, string, boolean, boolean];
-          row = { isolated, shared_enabled: shared, version: 1 };
-          return Promise.resolve({ rows: [row] });
-        }
-        if (sql.startsWith('UPDATE computer.agent_settings')) {
-          const [, , isolated, shared, expected] = values as [
-            string,
-            string,
-            boolean,
-            boolean,
-            number,
-          ];
-          if (!row || row.version !== expected) return Promise.resolve({ rows: [] });
-          row = { isolated, shared_enabled: shared, version: row.version + 1 };
-          return Promise.resolve({ rows: [row] });
-        }
-        if (sql.includes('FROM computer.agent_settings')) {
-          return Promise.resolve({ rows: row ? [row] : [] });
-        }
-        return Promise.resolve({ rows: [] });
-      },
-      release: () => undefined,
-    }),
-} as unknown as pg.Pool;
+const DEFAULTS: Row = { isolated: false, sharedEnabled: false, version: 0 };
+
+/** A fake Computer Runtime that owns the settings (compare-and-set on the version). */
+const computer = {
+  getComputerSettings: (req: Record<string, unknown>) => {
+    calls.push({ rpc: 'get', req });
+    if (runtimeError) return Promise.reject(runtimeError);
+    return Promise.resolve(row ?? DEFAULTS);
+  },
+  updateComputerSettings: (req: Record<string, unknown> & Row & { expectedVersion: number }) => {
+    calls.push({ rpc: 'update', req });
+    if (runtimeError) return Promise.reject(runtimeError);
+    if ((row?.version ?? 0) !== req.expectedVersion) {
+      return Promise.reject(new ConnectError('version_conflict', Code.Aborted));
+    }
+    row = {
+      isolated: req.isolated,
+      sharedEnabled: req.sharedEnabled,
+      version: req.expectedVersion + 1,
+    };
+    return Promise.resolve(row);
+  },
+} as unknown as Client<typeof Computer>;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -79,7 +69,7 @@ beforeAll(async () => {
               ? Promise.resolve({})
               : Promise.reject(new ConnectError('gone', Code.NotFound)),
       } as unknown as Client<typeof Agents>,
-      pool,
+      computer,
       now: () => 1_700_000_000_000,
     };
     const path = new URL(req.url ?? '/', 'http://x').pathname;
@@ -95,7 +85,8 @@ beforeEach(() => {
   row = undefined;
   agentExists = true;
   agentError = undefined;
-  sqls = [];
+  calls = [];
+  runtimeError = undefined;
 });
 
 const put = (body: unknown) =>
@@ -118,7 +109,7 @@ describe('computer settings', () => {
     });
   });
 
-  it('PUT saves, bumps the version and audits the change', async () => {
+  it('PUT proxies the change to the runtime and bumps the version', async () => {
     const first = await put({ isolated: true, shared_enabled: true, expected_version: 0 });
     expect(first.status).toBe(HTTP_OK);
     expect(ComputerSettingsSaved.parse(await first.json())).toEqual({
@@ -129,20 +120,26 @@ describe('computer settings', () => {
     });
     const second = await put({ isolated: false, shared_enabled: false, expected_version: 1 });
     expect(ComputerSettingsSaved.parse(await second.json()).version).toBe(2);
-    const events = sqls.filter((q) => q.sql.includes('event_log.event'));
-    expect(events).toHaveLength(2);
-    expect(events[0]?.values).toContain(SETTINGS_EVENT_TYPE);
+    expect(calls[0]).toEqual({
+      rpc: 'update',
+      req: {
+        userId: USER,
+        agentId: AGENT,
+        isolated: true,
+        sharedEnabled: true,
+        expectedVersion: 0,
+      },
+    });
   });
 
   it('PUT with a stale version answers 409 with the current settings', async () => {
-    row = { isolated: true, shared_enabled: false, version: 3 };
+    row = { isolated: true, sharedEnabled: false, version: 3 };
     const res = await put({ isolated: false, shared_enabled: false, expected_version: 2 });
     expect(res.status).toBe(HTTP_CONFLICT);
     expect(await res.json()).toMatchObject({
       code: 'version_conflict',
       settings: { isolated: true, version: 3 },
     });
-    expect(sqls.some((q) => q.sql.includes('event_log.event'))).toBe(false);
     const dup = await put({ isolated: true, shared_enabled: true, expected_version: 0 });
     expect(dup.status).toBe(HTTP_CONFLICT);
   });
@@ -163,7 +160,7 @@ describe('computer settings', () => {
     const res = await fetch(`${base}${PATH}`);
     expect([res.status, res.headers.get('retry-after')]).toEqual([status, retryAfter]);
     expect(await res.json()).toMatchObject({ code: 'registry_unavailable' });
-    expect(sqls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
   });
 
   it("answers 404 for another user's agent and writes nothing", async () => {
@@ -171,6 +168,18 @@ describe('computer settings', () => {
     expect((await fetch(`${base}${PATH}`)).status).toBe(HTTP_NOT_FOUND);
     const res = await put({ isolated: true, shared_enabled: false, expected_version: 0 });
     expect(res.status).toBe(HTTP_NOT_FOUND);
-    expect(sqls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('maps a runtime failure to 502 settings_unavailable', async () => {
+    runtimeError = new ConnectError('down', Code.Unavailable);
+    const res = await fetch(`${base}${PATH}`);
+    expect(res.status).toBe(HTTP_BAD_GATEWAY);
+    expect(await res.json()).toMatchObject({ code: 'settings_unavailable' });
+  });
+
+  it('maps a runtime refusal of the owner to 404', async () => {
+    runtimeError = new ConnectError('not yours', Code.PermissionDenied);
+    expect((await fetch(`${base}${PATH}`)).status).toBe(HTTP_NOT_FOUND);
   });
 });

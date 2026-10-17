@@ -43,7 +43,7 @@ interface State {
   streamError: ConnectError | undefined;
   statusError: ConnectError | undefined;
   agentError: ConnectError | undefined;
-  statusReqs: { agentId: string; kind: VmKind }[];
+  statusReqs: { userId: string; agentId: string }[];
 }
 
 /** In-memory stand-in for the Postgres store; sharing one across hubs models several replicas. */
@@ -100,12 +100,12 @@ function reset(): void {
 }
 
 const computer = {
-  getStatus: (req: { agentId: string; kind: VmKind }) => {
+  getStatus: (req: { userId: string; agentId: string }) => {
     st.statusReqs.push(req);
     if (st.statusError) return Promise.reject(st.statusError);
     return st.vmState === VmState.UNSPECIFIED
       ? Promise.reject(new ConnectError('none', Code.NotFound))
-      : Promise.resolve({ vmId: st.vmId, state: st.vmState, lock: st.lock });
+      : Promise.resolve({ vmId: st.vmId, kind: VmKind.SHARED, state: st.vmState, lock: st.lock });
   },
   getControl: () => Promise.resolve({ lock: st.lock, lockVersion: 1 }),
   async *openStream(requests: AsyncIterable<{ data?: Uint8Array }>) {
@@ -266,11 +266,11 @@ describe('computer stream admission', () => {
     expect(JSON.parse(r.body)).toMatchObject({ code: errCode });
   });
 
-  it('addresses the default shared VM by user alone', async () => {
+  it('names only the user and the agent, never a VM kind', async () => {
     const v = connect(ticket());
     await opened(v);
     expect(st.statusReqs.length).toBeGreaterThan(0);
-    expect(st.statusReqs.every((r) => r.agentId === '' && r.kind === VmKind.SHARED)).toBe(true);
+    expect(st.statusReqs.every((r) => r.agentId === AGENT)).toBe(true);
     v.ws.close();
   });
 

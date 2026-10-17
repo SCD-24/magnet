@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ComputerStreamClose } from '@magnet/api-contract';
-import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
+import { ControlLock, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import type { createLogger } from '@magnet/service-kit';
 import { WebSocket } from 'ws';
@@ -22,13 +22,11 @@ const noop = (): void => undefined;
 export interface Admitted {
   claims: TicketClaims;
   lock: ControlLock;
-  /** The VM kind that hosts the desktop, fixed at admission (a settings change applies on the next wake). */
-  kind: VmKind;
   /** Epoch seconds at which the viewer's access token expires. */
   tokenExpiresAt: number | undefined;
 }
 
-type Upstream = { userId?: string; agentId?: string; kind?: VmKind; data?: Uint8Array };
+type Upstream = { userId?: string; agentId?: string; data?: Uint8Array };
 
 function toBuffer(data: RawData): Buffer {
   if (Array.isArray(data)) return Buffer.concat(data);
@@ -81,7 +79,7 @@ export class Session {
     this.ws.on('error', noop);
     this.ws.on('message', (data, binary) => this.fromViewer(data, binary));
     this.ws.once('close', () => this.end());
-    this.queue.push({ userId, agentId, kind: this.adm.kind });
+    this.queue.push({ userId, agentId });
     void this.pump();
     this.timers.push(setInterval(() => void this.poll(), this.ctx.pollMs));
     this.timers.push(setInterval(() => void this.beat(), this.ctx.heartbeatMs));
@@ -172,7 +170,7 @@ export class Session {
       return ComputerStreamClose.agentGone;
     }
     try {
-      const st = await getDesktopStatus(this.ctx.computer, userId, agentId, this.adm.kind);
+      const st = await getDesktopStatus(this.ctx.computer, userId, agentId);
       if (st.vmId !== vm || st.state !== VmState.RUNNING) return ComputerStreamClose.vmSleeping;
       this.lock = st.lock;
     } catch (err) {

@@ -16,7 +16,8 @@
     "b5e5e24a",
     "da00bc93",
     "de0d5b20",
-    "ce4c64c6"
+    "ce4c64c6",
+    "5f25144e"
   ],
   "dismissals": [],
   "decisions": [
@@ -182,6 +183,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T22:11:36.708Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5f25144e",
+      "title": "Platform API now calls Computer Runtime over gRPC for settings",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T23:06:34.214Z",
         "verified": false
       }
     }

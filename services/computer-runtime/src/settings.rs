@@ -1,0 +1,214 @@
+//! Per-agent computer settings: the Computer Runtime owns them (`computer.agent_settings`) and
+//! resolves from them which VM hosts an agent's desktop. Callers never choose a VM kind.
+
+use async_trait::async_trait;
+use tonic::Status;
+
+use crate::machine::VmKind;
+use crate::store::{StoreError, VmKey};
+
+/// Event appended with every settings change.
+pub const EVENT_TYPE: &str = "computer.settings_changed";
+
+/// The settings of one agent's computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    /// The agent works in an isolated VM of its own instead of the user's shared VM.
+    pub isolated: bool,
+    /// An isolated VM mounts the user's /shared folder (a shared VM always has it).
+    pub shared_enabled: bool,
+    /// Optimistic-concurrency version; 0 while nothing was ever saved.
+    pub version: i32,
+}
+
+impl Settings {
+    /// What an agent that never saved any settings has: the shared VM, version 0.
+    pub const DEFAULT: Self = Self {
+        isolated: false,
+        shared_enabled: false,
+        version: 0,
+    };
+}
+
+/// Where a desktop lives: the VM to address and the settings that decided it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placement {
+    /// The VM that hosts the agent's desktop.
+    pub key: VmKey,
+    /// The settings it was resolved from.
+    pub settings: Settings,
+}
+
+impl Placement {
+    /// Resolves the placement of `agent_id` of `user_id` from its `settings`: the user's shared
+    /// VM unless the agent is isolated.
+    #[must_use]
+    pub fn resolve(user_id: &str, agent_id: &str, settings: Settings) -> Self {
+        let key = if settings.isolated {
+            VmKey {
+                user_id: user_id.to_string(),
+                kind: VmKind::Isolated,
+                agent_id: Some(agent_id.to_string()),
+            }
+        } else {
+            VmKey {
+                user_id: user_id.to_string(),
+                kind: VmKind::Shared,
+                agent_id: None,
+            }
+        };
+        Self { key, settings }
+    }
+}
+
+/// A requested settings change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    /// The new `isolated`.
+    pub isolated: bool,
+    /// The new `shared_enabled`.
+    pub shared_enabled: bool,
+    /// The version the caller saw: 0 creates, `n` replaces only version `n`.
+    pub expected_version: i32,
+}
+
+/// One `computer.settings_changed` event, as appended with every saved change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsChange {
+    /// Owning user.
+    pub user_id: String,
+    /// The agent whose settings changed.
+    pub agent_id: String,
+    /// The saved settings (with the new version).
+    pub settings: Settings,
+    /// Unix seconds.
+    pub at: i64,
+}
+
+/// Settings persistence. A save also appends one `computer.settings_changed` event in the same
+/// transaction.
+#[async_trait]
+pub trait SettingsStore: Send + Sync {
+    /// The settings of `agent_id`; [`Settings::DEFAULT`] when none were saved.
+    async fn get(&self, user_id: &str, agent_id: &str) -> Result<Settings, StoreError>;
+
+    /// Saves `change`. `Ok(None)` when `change.expected_version` is stale (nothing changed).
+    /// `AgentNotOwned` when the user does not own the agent.
+    async fn save(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        change: &Change,
+        now: i64,
+    ) -> Result<Option<Settings>, StoreError>;
+}
+
+/// The status of a stale `expected_version`.
+#[must_use]
+pub fn version_conflict() -> Status {
+    Status::aborted("version_conflict")
+}
+
+/// A process-local store that owns every agent, used as the lifecycle's default.
+#[derive(Default)]
+pub struct MemSettings(std::sync::Mutex<std::collections::HashMap<(String, String), Settings>>);
+
+#[async_trait]
+impl SettingsStore for MemSettings {
+    async fn get(&self, user_id: &str, agent_id: &str) -> Result<Settings, StoreError> {
+        let g = self
+            .0
+            .lock()
+            .map_err(|e| StoreError::Backend(e.to_string()))?;
+        Ok(g.get(&(user_id.to_string(), agent_id.to_string()))
+            .copied()
+            .unwrap_or(Settings::DEFAULT))
+    }
+
+    async fn save(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        change: &Change,
+        _now: i64,
+    ) -> Result<Option<Settings>, StoreError> {
+        let mut g = self
+            .0
+            .lock()
+            .map_err(|e| StoreError::Backend(e.to_string()))?;
+        Ok(apply(&mut g, user_id, agent_id, *change))
+    }
+}
+
+/// The compare-and-set shared by the in-memory stores.
+pub(crate) fn apply(
+    map: &mut std::collections::HashMap<(String, String), Settings>,
+    user_id: &str,
+    agent_id: &str,
+    change: Change,
+) -> Option<Settings> {
+    let key = (user_id.to_string(), agent_id.to_string());
+    let current = map.get(&key).map_or(0, |s| s.version);
+    if current != change.expected_version {
+        return None;
+    }
+    let saved = Settings {
+        isolated: change.isolated,
+        shared_enabled: change.shared_enabled,
+        version: current + 1,
+    };
+    map.insert(key, saved);
+    Some(saved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+
+    #[test]
+    fn default_settings_resolve_to_the_shared_vm() {
+        let p = Placement::resolve(USER, AGENT, Settings::DEFAULT);
+        assert_eq!(p.key.kind, VmKind::Shared);
+        assert_eq!(p.key.agent_id, None);
+    }
+
+    #[test]
+    fn isolated_settings_resolve_to_the_agents_own_vm() {
+        let s = Settings {
+            isolated: true,
+            shared_enabled: false,
+            version: 3,
+        };
+        let p = Placement::resolve(USER, AGENT, s);
+        assert_eq!(p.key.kind, VmKind::Isolated);
+        assert_eq!(p.key.agent_id.as_deref(), Some(AGENT));
+    }
+
+    #[tokio::test]
+    async fn saves_are_compare_and_set_on_the_version() {
+        let store = MemSettings::default();
+        let change = |expected_version| Change {
+            isolated: true,
+            shared_enabled: true,
+            expected_version,
+        };
+        assert_eq!(store.get(USER, AGENT).await.unwrap(), Settings::DEFAULT);
+        let first = store
+            .save(USER, AGENT, &change(0), 1)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.version, 1);
+        assert_eq!(store.save(USER, AGENT, &change(0), 2).await.unwrap(), None);
+        let second = store
+            .save(USER, AGENT, &change(1), 3)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(second.version, 2);
+        assert_eq!(store.get(USER, AGENT).await.unwrap(), second);
+    }
+}

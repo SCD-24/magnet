@@ -4,13 +4,28 @@ package computer.v1;
 
 // Computer is the lifecycle control surface of the Computer Runtime. Callers are the Platform API
 // and the Agent Runtime (mTLS, SPIFFE allow-list); other callers get PERMISSION_DENIED.
-// Illegal lifecycle transitions return FAILED_PRECONDITION. The control RPCs (GetControl,
-// AcquireControl, ReleaseControl, RequestControl) move the per-agent input lock between the agent
-// and the user; OpenStream only relays the desktop's RFB bytes.
+// Illegal lifecycle transitions return FAILED_PRECONDITION.
+//
+// Placement: the Computer Runtime owns which VM hosts an agent's desktop. Every lifecycle RPC
+// names only (user_id, agent_id); the runtime reads the agent's computer settings and resolves
+// the VM itself: the user's one shared VM (with the /shared folder) by default, or the agent's
+// own isolated VM (without /shared unless the settings enable it). Callers cannot choose a VM
+// kind; the retired `kind` request fields are reserved and any value sent for them is ignored.
+// The control RPCs (GetControl, AcquireControl, ReleaseControl, RequestControl) move the
+// per-agent input lock between the agent and the user; OpenStream only relays the desktop's RFB
+// bytes.
 service Computer {
   // Creates the VM if there is none, or resumes/restores it from PAUSED or HIBERNATED.
   // Concurrent calls for one VM start only one VM. Idempotent while STARTING or RUNNING.
   rpc EnsureRunning(EnsureRunningRequest) returns (EnsureRunningResponse);
+  // The agent's computer settings (which VM hosts its desktop). An agent that never saved any has
+  // the defaults at version 0: shared VM, no /shared on an isolated VM.
+  rpc GetComputerSettings(GetComputerSettingsRequest) returns (ComputerSettings);
+  // Saves the agent's computer settings and appends one computer.settings_changed event, in one
+  // transaction. ABORTED ("version_conflict") when expected_version is stale (nothing changes);
+  // PERMISSION_DENIED when the user does not own the agent. A change applies the next time the
+  // computer wakes.
+  rpc UpdateComputerSettings(UpdateComputerSettingsRequest) returns (ComputerSettings);
   // Returns the VM state and the estimated seconds until it is RUNNING. NOT_FOUND if no VM.
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   // Puts the VM to sleep one step: RUNNING to PAUSED, or PAUSED to HIBERNATED.
@@ -18,7 +33,7 @@ service Computer {
   // Rebuilds the VM from its image (any state to STARTING); the /shared volume is kept.
   rpc Reset(ResetRequest) returns (ResetResponse);
   // Relays the RFB (VNC) byte stream of the agent's desktop through the VM daemon's desktop
-  // socket. The first client message names the desktop (user_id, agent_id, kind) and carries no
+  // socket. The first client message names the desktop (user_id, agent_id) and carries no
   // data; every later client message carries bytes for the desktop. The VM must be RUNNING
   // (FAILED_PRECONDITION otherwise); the desktop is started if it is not yet. The server stream
   // ends when the desktop closes. The caller filters client input; this RPC does not.
@@ -74,7 +89,8 @@ enum ControlLock {
   CONTROL_LOCK_REQUESTED = 4;
 }
 
-// Which VM a user owns: one shared VM per user, or one isolated VM per agent.
+// Which VM a user owns: one shared VM per user, or one isolated VM per agent. Reported by
+// GetStatus; the runtime resolves it from the agent's settings, callers never send it.
 enum VmKind {
   VM_KIND_UNSPECIFIED = 0;
   VM_KIND_SHARED = 1;
@@ -107,9 +123,35 @@ enum RestorePath {
 
 message EnsureRunningRequest {
   string user_id = 1;
-  // Required for VM_KIND_ISOLATED (the agent must be owned by user_id); empty for shared.
+  // The agent (ULID) that needs a computer; its settings decide which VM it gets.
   string agent_id = 2;
-  VmKind kind = 3;
+  // Retired: callers no longer choose the VM kind.
+  reserved 3;
+  reserved "kind";
+}
+
+// The settings of one agent's computer.
+message ComputerSettings {
+  // True when the agent works in an isolated VM of its own; false (default) for the user's shared VM.
+  bool isolated = 1;
+  // Whether an isolated VM gets the user's /shared folder (a shared VM always has it).
+  bool shared_enabled = 2;
+  // Optimistic-concurrency version; 0 while nothing was ever saved.
+  int32 version = 3;
+}
+
+message GetComputerSettingsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+message UpdateComputerSettingsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  bool isolated = 3;
+  bool shared_enabled = 4;
+  // The version the caller saw: 0 creates the settings, n replaces only version n.
+  int32 expected_version = 5;
 }
 
 message EnsureRunningResponse {
@@ -123,7 +165,8 @@ message EnsureRunningResponse {
 message GetStatusRequest {
   string user_id = 1;
   string agent_id = 2;
-  VmKind kind = 3;
+  reserved 3;
+  reserved "kind";
 }
 
 message GetStatusResponse {
@@ -147,7 +190,8 @@ message GetStatusResponse {
 message SleepRequest {
   string user_id = 1;
   string agent_id = 2;
-  VmKind kind = 3;
+  reserved 3;
+  reserved "kind";
 }
 
 message SleepResponse {
@@ -159,7 +203,8 @@ message SleepResponse {
 message ResetRequest {
   string user_id = 1;
   string agent_id = 2;
-  VmKind kind = 3;
+  reserved 3;
+  reserved "kind";
 }
 
 message ResetResponse {
@@ -173,8 +218,8 @@ message OpenStreamRequest {
   string user_id = 1;
   // First message only: the agent (ULID) whose desktop is streamed.
   string agent_id = 2;
-  // First message only: which VM hosts the desktop.
-  VmKind kind = 3;
+  reserved 3;
+  reserved "kind";
   // Later messages: bytes for the desktop's VNC socket.
   bytes data = 4;
 }

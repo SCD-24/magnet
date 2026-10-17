@@ -24,6 +24,17 @@ both suites read `packages/db/src/shared-path-vectors.json`.
 
 Object keys are `shared/<user_id>/<sha256>`; presigned URLs are computed offline (SigV4).
 
+## Computer settings and VM placement (issue #224)
+
+computer-runtime owns `computer.agent_settings` (`GetComputerSettings` / `UpdateComputerSettings`
+with `expected_version`; a stale write is a version conflict carrying the current settings). A
+successful update appends one `computer.settings_changed` event (trust `system`, source
+`computer-runtime`). Lifecycle RPCs take `(user_id, agent_id)` only: the VM placement (shared vs
+isolated, `shared_enabled`) is resolved here from the stored settings. The removed `kind` request
+field is reserved in the proto, so callers cannot override placement. platform-api proxies the
+REST settings routes to these RPCs and holds no write grants on `computer.agent_settings`
+(migration `0042_computer_settings_owner.sql`).
+
 ## Configuration
 
 | Variable                          | Default    | Purpose                                   |

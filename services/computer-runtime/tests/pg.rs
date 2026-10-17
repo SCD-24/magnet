@@ -11,8 +11,9 @@ use computer_runtime::config::IdleTimers;
 use computer_runtime::control::{Action, ControlError, ControlState, IDLE_SECS};
 use computer_runtime::driver::FakeDriver;
 use computer_runtime::lifecycle::Lifecycle;
-use computer_runtime::machine::VmState;
+use computer_runtime::machine::{VmKind, VmState};
 use computer_runtime::pg::PgStore;
+use computer_runtime::settings::Change;
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use tonic::Code;
@@ -92,6 +93,7 @@ async fn env() -> Option<Env> {
             clock.clone(),
             IMAGE.into(),
         )
+        .with_settings(Arc::new(store.clone()))
         .with_locks(Arc::new(store)),
     );
     Some(Env {
@@ -474,4 +476,94 @@ async fn expired_locks_return_to_the_agent_and_user_holds_are_warned_first() {
     assert_eq!((row.state, row.version), (ControlState::Agent, 2));
     let ev = control_events(&e.admin, &agent).await;
     assert_eq!(ev.last().unwrap()["reason"], "idle_timeout");
+}
+
+/// Payloads of the `computer.settings_changed` events of `agent`, in version order.
+async fn settings_events(pool: &PgPool, agent: &str) -> Vec<serde_json::Value> {
+    let mut rows: Vec<(serde_json::Value,)> = sqlx::query_as(
+        "SELECT payload FROM event_log.event WHERE type = 'computer.settings_changed' \
+         AND payload->>'agent_id' = $1 AND source = 'computer-runtime' AND trust = 'system'",
+    )
+    .bind(agent)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    rows.sort_by_key(|(p,)| p["version"].as_i64());
+    rows.into_iter().map(|(p,)| p).collect()
+}
+
+#[tokio::test]
+async fn settings_are_versioned_audited_and_decide_placement() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let defaults = e.lifecycle.settings(&user, &agent).await.unwrap();
+    assert_eq!((defaults.isolated, defaults.version), (false, 0));
+    assert_eq!(
+        e.lifecycle.place(&user, &agent).await.unwrap().key.kind,
+        VmKind::Shared
+    );
+
+    let change = |isolated, shared_enabled, expected_version| Change {
+        isolated,
+        shared_enabled,
+        expected_version,
+    };
+    let saved = e
+        .lifecycle
+        .update_settings(&user, &agent, &change(true, true, 0))
+        .await
+        .unwrap();
+    assert_eq!(
+        (saved.isolated, saved.shared_enabled, saved.version),
+        (true, true, 1)
+    );
+    let stale = e
+        .lifecycle
+        .update_settings(&user, &agent, &change(false, false, 0))
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code(), Code::Aborted);
+    assert_eq!(
+        e.lifecycle.place(&user, &agent).await.unwrap().key.kind,
+        VmKind::Isolated
+    );
+    e.lifecycle
+        .update_settings(&user, &agent, &change(false, true, 1))
+        .await
+        .unwrap();
+
+    let events = settings_events(&e.admin, &agent).await;
+    let versions: Vec<_> = events
+        .iter()
+        .map(|p| p["version"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        versions,
+        [1, 2],
+        "one event per saved change, none for the refused one"
+    );
+}
+
+#[tokio::test]
+async fn settings_cannot_be_saved_for_an_agent_the_user_does_not_own() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    let (_, foreign) = seed(&e.admin).await;
+    let err = e
+        .lifecycle
+        .update_settings(
+            &user,
+            &foreign,
+            &Change {
+                isolated: true,
+                shared_enabled: false,
+                expected_version: 0,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+    assert_eq!(settings_events(&e.admin, &foreign).await.len(), 0);
 }

@@ -3,12 +3,10 @@ import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { COMPUTER_VIEW_TICKET_TTL_SECONDS } from '@magnet/api-contract';
-import type { ComputerSettings, ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
-import { withUserContext } from '@magnet/db';
+import type { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
-import type pg from 'pg';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of an agent's computer status (GET); capture 1 is the agent id. */
@@ -23,11 +21,6 @@ export interface ComputerDeps {
   computer?: Client<typeof Computer> | undefined;
   /** HMAC key of view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */
   computerTicketSecret?: string | undefined;
-  /**
-   * Database pool that reads `computer.agent_settings` (per-agent isolation); absent means every
-   * agent has the default settings (the user's shared VM).
-   */
-  pool?: pg.Pool | undefined;
   /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
 }
@@ -157,90 +150,27 @@ export function toViewStatus(s: RuntimeStatus): ComputerStatus {
   }
 }
 
-/** Settings of an agent whose owner never saved any: the shared VM, version 0. */
-export const DEFAULT_COMPUTER_SETTINGS: ComputerSettings = {
-  isolated: false,
-  shared_enabled: false,
-  version: 0,
-};
-
-/**
- * Read an agent's computer settings; the defaults when none were saved or no pool is configured.
- * Throws when the database fails, so callers never guess a VM kind.
- * @param pool - database pool; row-level security scopes the read to `userId`.
- * @param userId - owner.
- * @param agentId - agent.
- */
-export async function readComputerSettings(
-  pool: pg.Pool | undefined,
-  userId: string,
-  agentId: string,
-): Promise<ComputerSettings> {
-  if (pool === undefined) return DEFAULT_COMPUTER_SETTINGS;
-  const r = await withUserContext(pool, userId, (c) =>
-    c.query<ComputerSettings>(
-      `SELECT isolated, shared_enabled, version FROM computer.agent_settings
-       WHERE user_id = $1 AND agent_id = $2`,
-      [userId, agentId],
-    ),
-  );
-  return r.rows[0] ?? DEFAULT_COMPUTER_SETTINGS;
-}
-
-/**
- * Which VM hosts an agent's desktop: the user's one SHARED VM unless the agent is isolated.
- * Throws when the settings cannot be read (fail closed: never address the wrong VM).
- * @param pool - database pool holding `computer.agent_settings`; absent means the defaults.
- * @param userId - owner.
- * @param agentId - agent.
- */
-export async function vmKindFor(
-  pool: pg.Pool | undefined,
-  userId: string,
-  agentId: string,
-): Promise<VmKind> {
-  const s = await readComputerSettings(pool, userId, agentId);
-  return s.isolated ? VmKind.ISOLATED : VmKind.SHARED;
-}
-
-/**
- * The ids of a lifecycle RPC (EnsureRunning, GetStatus, Sleep, Reset). The Computer Runtime keys a
- * shared VM by user alone and rejects an `agentId` for it; an isolated VM is keyed by the agent.
- * @param userId - owner.
- * @param agentId - agent.
- * @param kind - the agent's VM kind.
- */
-export function lifecycleIds(
-  userId: string,
-  agentId: string,
-  kind: VmKind,
-): { userId: string; agentId: string; kind: VmKind } {
-  return { userId, agentId: kind === VmKind.SHARED ? '' : agentId, kind };
-}
-
 /** A desktop's VM and input lock, as the runtime reports them. */
 export interface DesktopStatus extends RuntimeStatus {
   vmId: string;
 }
 
 /**
- * Read the VM that hosts an agent's desktop together with the agent's own input lock. A shared VM
- * is addressed without the agent, so its status carries no per-agent lock; that comes from
- * GetControl.
+ * Read the VM that hosts an agent's desktop together with the agent's own input lock. The Computer
+ * Runtime resolves which VM that is from the agent's settings; the caller never names one. A shared
+ * VM's status carries no per-agent lock, so that comes from GetControl.
  * @param computer - Computer Runtime client.
  * @param userId - owner.
  * @param agentId - agent.
- * @param kind - the agent's VM kind.
  */
 export async function getDesktopStatus(
   computer: Client<typeof Computer>,
   userId: string,
   agentId: string,
-  kind: VmKind,
 ): Promise<DesktopStatus> {
-  const vm = await computer.getStatus(lifecycleIds(userId, agentId, kind));
+  const vm = await computer.getStatus({ userId, agentId });
   const { vmId, state, etaSeconds } = vm;
-  if (kind !== VmKind.SHARED) {
+  if (vm.kind !== VmKind.SHARED) {
     return { vmId, state, etaSeconds, lock: vm.lock, lockVersion: vm.lockVersion };
   }
   const control = await computer.getControl({ userId, agentId });
@@ -257,17 +187,14 @@ const UNREACHABLE: ComputerStatus = { state: 'offline', eta_seconds: 0, lock_ver
  * @param computer - Computer Runtime client.
  * @param userId - owner.
  * @param agentId - agent.
- * @param pool - database pool holding the agent's computer settings (defaults when absent).
  */
 export async function readStatus(
   computer: Client<typeof Computer>,
   userId: string,
   agentId: string,
-  pool?: pg.Pool,
 ): Promise<ComputerStatus> {
   try {
-    const kind = await vmKindFor(pool, userId, agentId);
-    return toViewStatus(await getDesktopStatus(computer, userId, agentId, kind));
+    return toViewStatus(await getDesktopStatus(computer, userId, agentId));
   } catch (err) {
     return err instanceof ConnectError && err.code === Code.NotFound ? NEVER_STARTED : UNREACHABLE;
   }
@@ -325,12 +252,10 @@ async function issueTicket(
   secret: string,
   now: number,
   ids: { userId: string; agentId: string },
-  pool: pg.Pool | undefined,
   res: ServerResponse,
 ): Promise<void> {
   try {
-    const kind = await vmKindFor(pool, ids.userId, ids.agentId);
-    const vm = await computer.ensureRunning(lifecycleIds(ids.userId, ids.agentId, kind));
+    const vm = await computer.ensureRunning(ids);
     const exp = Math.floor(now / MS_PER_SECOND) + COMPUTER_VIEW_TICKET_TTL_SECONDS;
     const n = randomBytes(NONCE_BYTES).toString('base64url');
     const claims = { u: ids.userId, a: ids.agentId, vm: vm.vmId, n, exp };
@@ -381,7 +306,7 @@ export async function handleComputer(
   if (await refuseNonOwner(deps, userId, agentId, res)) return;
   if (method === 'POST') {
     const now = (deps.now ?? Date.now)();
-    return issueTicket(computer, secret, now, { userId, agentId }, deps.pool, res);
+    return issueTicket(computer, secret, now, { userId, agentId }, res);
   }
-  sendJson(res, HTTP_OK, await readStatus(computer, userId, agentId, deps.pool));
+  sendJson(res, HTTP_OK, await readStatus(computer, userId, agentId));
 }

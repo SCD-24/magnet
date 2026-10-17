@@ -5,12 +5,13 @@
 // Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 
 use crate::machine::{VmKind, VmState};
+use crate::settings::{apply, Change, Settings, SettingsChange, SettingsStore};
 use crate::store::{
     DesktopRow, DesktopState, IdleVm, NewVm, StateChange, StoreError, VmKey, VmRow, VmStore,
 };
@@ -22,6 +23,8 @@ struct Inner {
     desktops: Vec<DesktopRow>,
     /// `(user_id, agent_id)` pairs that exist; an isolated VM needs its pair here.
     agents: HashSet<(String, String)>,
+    settings: HashMap<(String, String), Settings>,
+    settings_events: Vec<SettingsChange>,
 }
 
 /// A process-local store.
@@ -48,6 +51,12 @@ impl MemStore {
     #[must_use]
     pub fn events(&self) -> Vec<StateChange> {
         self.0.lock().unwrap().events.clone()
+    }
+
+    /// Every `computer.settings_changed` event appended so far, in order.
+    #[must_use]
+    pub fn settings_events(&self) -> Vec<SettingsChange> {
+        self.0.lock().unwrap().settings_events.clone()
     }
 
     /// Every stored VM.
@@ -161,6 +170,15 @@ impl VmStore for MemStore {
         Ok(Some(updated))
     }
 
+    async fn set_shared_enabled(&self, row: &VmRow, enabled: bool) -> Result<(), StoreError> {
+        for r in &mut self.0.lock().unwrap().rows {
+            if r.id == row.id && r.user_id == row.user_id {
+                r.shared_enabled = enabled;
+            }
+        }
+        Ok(())
+    }
+
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {
         for r in &mut self.0.lock().unwrap().rows {
             if r.id == row.id && r.user_id == row.user_id {
@@ -247,5 +265,42 @@ impl VmStore for MemStore {
                 user_id: r.user_id.clone(),
             })
             .collect())
+    }
+}
+
+#[async_trait]
+impl SettingsStore for MemStore {
+    async fn get(&self, user_id: &str, agent_id: &str) -> Result<Settings, StoreError> {
+        let g = self.0.lock().unwrap();
+        Ok(g.settings
+            .get(&(user_id.to_string(), agent_id.to_string()))
+            .copied()
+            .unwrap_or(Settings::DEFAULT))
+    }
+
+    async fn save(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        change: &Change,
+        now: i64,
+    ) -> Result<Option<Settings>, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        if !g
+            .agents
+            .contains(&(user_id.to_string(), agent_id.to_string()))
+        {
+            return Err(StoreError::AgentNotOwned);
+        }
+        let saved = apply(&mut g.settings, user_id, agent_id, *change);
+        if let Some(settings) = saved {
+            g.settings_events.push(SettingsChange {
+                user_id: user_id.to_string(),
+                agent_id: agent_id.to_string(),
+                settings,
+                at: now,
+            });
+        }
+        Ok(saved)
     }
 }

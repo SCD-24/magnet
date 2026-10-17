@@ -1,22 +1,19 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
 import { PutComputerSettings } from '@magnet/api-contract';
 import type { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
-import { withUserContext } from '@magnet/db';
+import type { Computer } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
-import type pg from 'pg';
-import { ulid } from 'ulid';
-import { answerOwnership, checkOwnership, readComputerSettings } from './computer.js';
+import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 
 /** Path of an agent's computer settings (GET, PUT); capture 1 is the agent id. */
 export const COMPUTER_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
 
-/** Event appended with every settings change. */
-export const SETTINGS_EVENT_TYPE = 'computer.settings_changed';
-const EVENT_SOURCE = 'platform-api';
-
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const HTTP_BAD_GATEWAY = 502;
@@ -33,69 +30,15 @@ export function isComputerSettingsRoute(method: string | undefined, path: string
   return (method === 'GET' || method === 'PUT') && COMPUTER_SETTINGS_PATH.test(path);
 }
 
-const SAVE_COLUMNS = 'isolated, shared_enabled, version';
+type Ids = { userId: string; agentId: string };
 
-/** Insert (expected 0) or update (expected = stored version) the row; undefined when stale. */
-async function writeRow(
-  c: pg.PoolClient,
-  ids: { userId: string; agentId: string },
-  body: PutComputerSettings,
-): Promise<ComputerSettings | undefined> {
-  const { userId, agentId } = ids;
-  const values = [userId, agentId, body.isolated, body.shared_enabled];
-  const r =
-    body.expected_version === 0
-      ? await c.query<ComputerSettings>(
-          `INSERT INTO computer.agent_settings (user_id, agent_id, isolated, shared_enabled)
-           VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, agent_id) DO NOTHING
-           RETURNING ${SAVE_COLUMNS}`,
-          values,
-        )
-      : await c.query<ComputerSettings>(
-          `UPDATE computer.agent_settings
-           SET isolated = $3, shared_enabled = $4, version = version + 1, updated_at = now()
-           WHERE user_id = $1 AND agent_id = $2 AND version = $5::int
-           RETURNING ${SAVE_COLUMNS}`,
-          [...values, body.expected_version],
-        );
-  return r.rows[0];
-}
-
-async function appendEvent(
-  c: pg.PoolClient,
-  ids: { userId: string; agentId: string },
-  saved: ComputerSettings,
-  now: Date,
-): Promise<void> {
-  const payload = {
-    agent_id: ids.agentId,
-    isolated: saved.isolated,
-    shared_enabled: saved.shared_enabled,
-    version: saved.version,
-  };
-  await c.query(
-    `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id,
-       source, trust)
-     VALUES ($1, $2, NULL, $3, $4::jsonb, $5, $6, $7, 'user')`,
-    [
-      ...[ulid(), ids.agentId, SETTINGS_EVENT_TYPE, JSON.stringify(payload)],
-      ...[now, ids.userId, EVENT_SOURCE],
-    ],
-  );
-}
-
-/** Save the settings and audit the change in one transaction; undefined when the version is stale. */
-async function save(
-  pool: pg.Pool,
-  ids: { userId: string; agentId: string },
-  body: PutComputerSettings,
-  now: Date,
-): Promise<ComputerSettings | undefined> {
-  return withUserContext(pool, ids.userId, async (c) => {
-    const saved = await writeRow(c, ids, body);
-    if (saved !== undefined) await appendEvent(c, ids, saved, now);
-    return saved;
-  });
+/** The settings as the REST contract has them (the runtime owns the store). */
+function toSettings(s: {
+  isolated: boolean;
+  sharedEnabled: boolean;
+  version: number;
+}): ComputerSettings {
+  return { isolated: s.isolated, shared_enabled: s.sharedEnabled, version: s.version };
 }
 
 async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
@@ -122,43 +65,56 @@ async function parsePut(
   return undefined;
 }
 
+/** Save through the runtime; a stale version answers 409 with the settings now stored. */
+async function save(
+  computer: Client<typeof Computer>,
+  ids: Ids,
+  input: PutComputerSettings,
+  res: ServerResponse,
+): Promise<void> {
+  try {
+    const saved = await computer.updateComputerSettings({
+      ...ids,
+      isolated: input.isolated,
+      sharedEnabled: input.shared_enabled,
+      expectedVersion: input.expected_version,
+    });
+    const body: ComputerSettingsSaved = { ...toSettings(saved), applies_on_next_wake: true };
+    sendJson(res, HTTP_OK, body);
+  } catch (err) {
+    if (!(err instanceof ConnectError && err.code === Code.Aborted)) throw err;
+    const settings = toSettings(await computer.getComputerSettings(ids));
+    const message = 'the settings changed; reload them';
+    sendError(res, HTTP_CONFLICT, 'version_conflict', message, { settings });
+  }
+}
+
 async function put(
-  pool: pg.Pool,
-  deps: ComputerDeps,
-  ids: { userId: string; agentId: string },
+  computer: Client<typeof Computer>,
+  ids: Ids,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
   const input = await parsePut(req, res);
-  if (input === undefined) return;
-  const now = new Date((deps.now ?? Date.now)());
-  const saved = await save(pool, ids, input, now);
-  if (saved === undefined) {
-    const settings = await readComputerSettings(pool, ids.userId, ids.agentId);
-    return sendError(res, HTTP_CONFLICT, 'version_conflict', 'the settings changed; reload them', {
-      settings,
-    });
-  }
-  const body: ComputerSettingsSaved = { ...saved, applies_on_next_wake: true };
-  sendJson(res, HTTP_OK, body);
+  if (input !== undefined) await save(computer, ids, input, res);
 }
 
-async function ownsAgent(
-  deps: ComputerDeps,
-  userId: string,
-  agentId: string,
-  res: ServerResponse,
-): Promise<boolean> {
-  return answerOwnership(await checkOwnership(deps.agents, userId, agentId), res);
+/** Answer a runtime failure: the owner was checked first, so a refusal means the agent is gone. */
+function failSettings(err: unknown, res: ServerResponse): void {
+  const code = err instanceof ConnectError ? err.code : undefined;
+  if (code === Code.PermissionDenied || code === Code.NotFound) {
+    return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
+  }
+  sendError(res, HTTP_BAD_GATEWAY, 'settings_unavailable', 'settings unavailable');
 }
 
 /**
- * Handle `GET` and `PUT /v1/agents/:id/computer/settings`: whether the agent works in the user's
- * shared VM (the default) or in an isolated VM of its own, and whether an isolated VM gets the
- * shared folder. A change applies the next time the computer wakes; a stale `expected_version`
- * is refused with 409 `version_conflict`. Anyone but the agent's owner gets the same 404 as for
- * a missing agent.
- * @param deps - registry client and database pool.
+ * Handle `GET` and `PUT /v1/agents/:id/computer/settings` by proxying to the Computer Runtime,
+ * which owns the settings: whether the agent works in the user's shared VM (the default) or in an
+ * isolated VM of its own, and whether an isolated VM gets the shared folder. A change applies the
+ * next time the computer wakes; a stale `expected_version` is refused with 409 `version_conflict`.
+ * Anyone but the agent's owner gets the same 404 as for a missing agent.
+ * @param deps - registry and Computer Runtime clients.
  * @param userId - authenticated caller.
  * @param path - request path.
  * @param req - request (a PUT carries the JSON body).
@@ -175,15 +131,15 @@ export async function handleComputerSettings(
   if (!ULID.test(agentId)) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
   }
-  const { pool } = deps;
-  if (pool === undefined) {
+  const { computer } = deps;
+  if (computer === undefined) {
     return sendError(res, HTTP_UNAVAILABLE, 'settings_unavailable', 'settings not configured');
   }
-  if (!(await ownsAgent(deps, userId, agentId, res))) return;
+  if (!answerOwnership(await checkOwnership(deps.agents, userId, agentId), res)) return;
   try {
-    if (req.method === 'PUT') return await put(pool, deps, { userId, agentId }, req, res);
-    sendJson(res, HTTP_OK, await readComputerSettings(pool, userId, agentId));
-  } catch {
-    sendError(res, HTTP_BAD_GATEWAY, 'settings_unavailable', 'settings unavailable');
+    if (req.method === 'PUT') return await put(computer, { userId, agentId }, req, res);
+    sendJson(res, HTTP_OK, toSettings(await computer.getComputerSettings({ userId, agentId })));
+  } catch (err) {
+    failSettings(err, res);
   }
 }
