@@ -35,6 +35,31 @@ service Computer {
   // The agent asks the user for control (AGENT to REQUESTED, lapsing after 5 minutes).
   // FAILED_PRECONDITION while the user already holds the lock.
   rpc RequestControl(RequestControlRequest) returns (ControlResponse);
+
+  // Shared-folder writes by an agent running in a VM. Callers are the VMs themselves (SPIFFE
+  // spiffe://magnet.local/vm/<vm_id>, which must equal the request's vm_id); every other caller
+  // gets PERMISSION_DENIED. The VM must belong to user_id, host a desktop of agent_id and be a
+  // shared VM or have shared_enabled; otherwise PERMISSION_DENIED. Each change is audited with
+  // one untrusted shared_file.* event whose source is agent:<agent_id>.
+  //
+  // Validates the write (path, size, quota, expected_version) and returns a presigned PUT URL
+  // (valid 5 minutes) for the object shared/<user_id>/<sha256>. Changes nothing in the database.
+  rpc PutSharedFile(PutSharedFileRequest) returns (PutSharedFileResponse);
+  // Records the uploaded object as the file at path (creating it or replacing its content);
+  // appends one shared_file.written event. ABORTED ("version_conflict") when expected_version is
+  // stale (nothing changes); FAILED_PRECONDITION ("object_missing") when the bytes were not
+  // uploaded.
+  rpc CommitSharedFile(CommitSharedFileRequest) returns (SharedFileResponse);
+  // Renames a file (metadata only); appends one shared_file.moved event. NOT_FOUND for a missing
+  // source, ALREADY_EXISTS when the destination is taken, ABORTED ("version_conflict") when
+  // expected_version is stale.
+  rpc MoveSharedFile(MoveSharedFileRequest) returns (SharedFileResponse);
+  // Deletes a file; appends one shared_file.deleted event. NOT_FOUND when missing, ABORTED
+  // ("version_conflict") when expected_version is stale.
+  rpc DeleteSharedFile(DeleteSharedFileRequest) returns (DeleteSharedFileResponse);
+  // Files changed after a cursor (by update time, oldest first), each with a presigned GET URL
+  // (valid 5 minutes). Deletions leave no row and are not listed.
+  rpc ListSharedChanges(ListSharedChangesRequest) returns (ListSharedChangesResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -189,4 +214,106 @@ message ControlResponse {
   int32 lock_version = 3;
   // Unix seconds at which the current state lapses back to the agent; 0 at rest.
   int64 expires_at = 4;
+}
+
+// The caller's identity in every shared-file request: the user that owns the VM, the VM the call
+// comes from and the agent whose desktop it is. Repeated per request message below.
+
+message PutSharedFileRequest {
+  string user_id = 1;
+  string vm_id = 2;
+  string agent_id = 3;
+  // Relative, "/"-separated path inside the shared folder (NFC; at most 1024 bytes).
+  string path = 4;
+  // Lowercase hex SHA-256 of the body.
+  string sha256 = 5;
+  // Body size in bytes; at most 100 MiB and within the user's quota.
+  int64 size_bytes = 6;
+  // Defaults to application/octet-stream.
+  string content_type = 7;
+  // Optimistic concurrency: 0 creates only, n replaces only version n; unset writes freely.
+  optional int32 expected_version = 8;
+}
+
+message PutSharedFileResponse {
+  // Presigned PUT URL for object_key.
+  string upload_url = 1;
+  // shared/<user_id>/<sha256>
+  string object_key = 2;
+  // Unix seconds at which upload_url stops working.
+  int64 expires_at = 3;
+}
+
+message CommitSharedFileRequest {
+  string user_id = 1;
+  string vm_id = 2;
+  string agent_id = 3;
+  string path = 4;
+  string sha256 = 5;
+  int64 size_bytes = 6;
+  string content_type = 7;
+  optional int32 expected_version = 8;
+}
+
+message MoveSharedFileRequest {
+  string user_id = 1;
+  string vm_id = 2;
+  string agent_id = 3;
+  string from = 4;
+  string to = 5;
+  optional int32 expected_version = 6;
+}
+
+message DeleteSharedFileRequest {
+  string user_id = 1;
+  string vm_id = 2;
+  string agent_id = 3;
+  string path = 4;
+  optional int32 expected_version = 5;
+}
+
+message ListSharedChangesRequest {
+  string user_id = 1;
+  string vm_id = 2;
+  string agent_id = 3;
+  // Opaque cursor from a previous response's next_cursor; empty lists from the beginning.
+  string cursor = 4;
+  // Page size, 1..500; 0 means 100.
+  int32 limit = 5;
+}
+
+// Metadata of one shared file.
+message SharedFile {
+  string path = 1;
+  int32 version = 2;
+  int64 size_bytes = 3;
+  string content_type = 4;
+  string sha256 = 5;
+  // Last actor: "agent:<agent_id>" or "platform-api" (the user).
+  string updated_by = 6;
+  // Unix microseconds.
+  int64 updated_at_micros = 7;
+}
+
+message SharedFileResponse {
+  SharedFile file = 1;
+}
+
+message DeleteSharedFileResponse {
+  // The deleted file's last metadata.
+  SharedFile file = 1;
+}
+
+message SharedFileChange {
+  SharedFile file = 1;
+  // Presigned GET URL; empty when the object key is outside the user's prefix.
+  string download_url = 2;
+}
+
+message ListSharedChangesResponse {
+  repeated SharedFileChange changes = 1;
+  // Cursor for the next page; equals the request cursor when changes is empty.
+  string next_cursor = 2;
+  // Unix seconds at which the download URLs stop working.
+  int64 expires_at = 3;
 }

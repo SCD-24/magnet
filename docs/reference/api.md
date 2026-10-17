@@ -41,10 +41,8 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/api/rules` | Create a policy rule (forwarded to Policy Guard) |
 | **POST** | `/v1/approvals/:id/decision` | Approve or deny (forwarded to Policy Guard; step-up for high risk) |
 | **GET** | `/api/agents/:id/vm/stream` | VM take-over view (WebRTC/noVNC proxy) |
-| **GET** | `/v1/computer/stream` | WebSocket live view of an agent's computer (noVNC/RFB relay), authorised by a single-use view ticket; the web app's Computer tab watches through it view-only |
 | **GET** | `/api/stream` | WebSocket/SSE stream of agent replies and task updates (user-scoped) |
-| **GET** | `/v1/me` | Signed-in user's profile and default agent (used by the web app's getMe). On a new user's first call it also creates their Assistant (first-agent bootstrap) and reports `agentBootstrap` (`created`/`done`/`unavailable`/`failed`). |
-| **POST** | `/v1/agents:bootstrap` | Retry of the first-agent bootstrap behind the web app's welcome screen → `{status, agentId}`; no-op once the user has an agent. 503 `agent_admin_unavailable`, 502 `bootstrap_failed`. |
+| **GET** | `/v1/me` | Signed-in user's profile and default agent (used by the web app's getMe) |
 | **GET** | `/v1/threads/:id/events` | Paginated thread events; the web app pages through it to catch up on events missed during a reconnect. |
 | **GET** | `/v1/agents` | Paginated list of the caller's agents |
 | **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |

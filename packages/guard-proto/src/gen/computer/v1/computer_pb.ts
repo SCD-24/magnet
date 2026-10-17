@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file computer/v1/computer.proto.
  */
 export const file_computer_v1_computer: GenFile = /*@__PURE__*/
-  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiXAoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIhCgRraW5kGAMgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJYChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCK5AgoRR2V0U3RhdHVzUmVzcG9uc2USDQoFdm1faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIhCgRraW5kGAQgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEiMKBXN0YXRlGAUgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAYgASgFEhYKDnNoYXJlZF9lbmFibGVkGAcgASgIEi4KDHJlc3RvcmVfcGF0aBgIIAEoDjIYLmNvbXB1dGVyLnYxLlJlc3RvcmVQYXRoEhMKC2V0YV9zZWNvbmRzGAkgASgFEiYKBGxvY2sYCiABKA4yGC5jb21wdXRlci52MS5Db250cm9sTG9jaxIUCgxsb2NrX3ZlcnNpb24YCyABKAUiVAoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCJUCg1TbGVlcFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFIlQKDFJlc2V0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQiVAoNUmVzZXRSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJnChFPcGVuU3RyZWFtUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSDAoEZGF0YRgEIAEoDCIiChJPcGVuU3RyZWFtUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI2ChFHZXRDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIlQKFUFjcXVpcmVDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhgKEGV4cGVjdGVkX3ZlcnNpb24YAyABKAUiVAoVUmVsZWFzZUNvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBSI6ChVSZXF1ZXN0Q29udHJvbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJ1Cg9Db250cm9sUmVzcG9uc2USEAoIYWdlbnRfaWQYASABKAkSJgoEbG9jaxgCIAEoDjIYLmNvbXB1dGVyLnYxLkNvbnRyb2xMb2NrEhQKDGxvY2tfdmVyc2lvbhgDIAEoBRISCgpleHBpcmVzX2F0GAQgASgDKpgBCgtDb250cm9sTG9jaxIcChhDT05UUk9MX0xPQ0tfVU5TUEVDSUZJRUQQABIWChJDT05UUk9MX0xPQ0tfQUdFTlQQARIVChFDT05UUk9MX0xPQ0tfVVNFUhACEiAKHENPTlRST0xfTE9DS19IQU5ET0ZGX1BFTkRJTkcQAxIaChZDT05UUk9MX0xPQ0tfUkVRVUVTVEVEEAQqSwoGVm1LaW5kEhcKE1ZNX0tJTkRfVU5TUEVDSUZJRUQQABISCg5WTV9LSU5EX1NIQVJFRBABEhQKEFZNX0tJTkRfSVNPTEFURUQQAiqqAQoHVm1TdGF0ZRIYChRWTV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVZNX1NUQVRFX1NUQVJUSU5HEAESFAoQVk1fU1RBVEVfUlVOTklORxACEhMKD1ZNX1NUQVRFX1BBVVNFRBADEhcKE1ZNX1NUQVRFX0hJQkVSTkFURUQQBBIVChFWTV9TVEFURV9BUkNISVZFRBAFEhMKD1ZNX1NUQVRFX0ZBSUxFRBAGKowBCgtSZXN0b3JlUGF0aBIcChhSRVNUT1JFX1BBVEhfVU5TUEVDSUZJRUQQABIVChFSRVNUT1JFX1BBVEhfTk9ORRABEhcKE1JFU1RPUkVfUEFUSF9SRVNVTUUQAhIYChRSRVNUT1JFX1BBVEhfUkVTVE9SRRADEhUKEVJFU1RPUkVfUEFUSF9DT0xEEAQyyQUKCENvbXB1dGVyElYKDUVuc3VyZVJ1bm5pbmcSIS5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVxdWVzdBoiLmNvbXB1dGVyLnYxLkVuc3VyZVJ1bm5pbmdSZXNwb25zZRJKCglHZXRTdGF0dXMSHS5jb21wdXRlci52MS5HZXRTdGF0dXNSZXF1ZXN0Gh4uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVzcG9uc2USPgoFU2xlZXASGS5jb21wdXRlci52MS5TbGVlcFJlcXVlc3QaGi5jb21wdXRlci52MS5TbGVlcFJlc3BvbnNlEj4KBVJlc2V0EhkuY29tcHV0ZXIudjEuUmVzZXRSZXF1ZXN0GhouY29tcHV0ZXIudjEuUmVzZXRSZXNwb25zZRJRCgpPcGVuU3RyZWFtEh4uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlcXVlc3QaHy5jb21wdXRlci52MS5PcGVuU3RyZWFtUmVzcG9uc2UoATABEkoKCkdldENvbnRyb2wSHi5jb21wdXRlci52MS5HZXRDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5BY3F1aXJlQ29udHJvbBIiLmNvbXB1dGVyLnYxLkFjcXVpcmVDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZWxlYXNlQ29udHJvbBIiLmNvbXB1dGVyLnYxLlJlbGVhc2VDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZXF1ZXN0Q29udHJvbBIiLmNvbXB1dGVyLnYxLlJlcXVlc3RDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiXAoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIhCgRraW5kGAMgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJYChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCK5AgoRR2V0U3RhdHVzUmVzcG9uc2USDQoFdm1faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIhCgRraW5kGAQgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEiMKBXN0YXRlGAUgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAYgASgFEhYKDnNoYXJlZF9lbmFibGVkGAcgASgIEi4KDHJlc3RvcmVfcGF0aBgIIAEoDjIYLmNvbXB1dGVyLnYxLlJlc3RvcmVQYXRoEhMKC2V0YV9zZWNvbmRzGAkgASgFEiYKBGxvY2sYCiABKA4yGC5jb21wdXRlci52MS5Db250cm9sTG9jaxIUCgxsb2NrX3ZlcnNpb24YCyABKAUiVAoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCJUCg1TbGVlcFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFIlQKDFJlc2V0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQiVAoNUmVzZXRSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJnChFPcGVuU3RyZWFtUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSDAoEZGF0YRgEIAEoDCIiChJPcGVuU3RyZWFtUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI2ChFHZXRDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIlQKFUFjcXVpcmVDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhgKEGV4cGVjdGVkX3ZlcnNpb24YAyABKAUiVAoVUmVsZWFzZUNvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBSI6ChVSZXF1ZXN0Q29udHJvbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJ1Cg9Db250cm9sUmVzcG9uc2USEAoIYWdlbnRfaWQYASABKAkSJgoEbG9jaxgCIAEoDjIYLmNvbXB1dGVyLnYxLkNvbnRyb2xMb2NrEhQKDGxvY2tfdmVyc2lvbhgDIAEoBRISCgpleHBpcmVzX2F0GAQgASgDIsQBChRQdXRTaGFyZWRGaWxlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXZtX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEgwKBHBhdGgYBCABKAkSDgoGc2hhMjU2GAUgASgJEhIKCnNpemVfYnl0ZXMYBiABKAMSFAoMY29udGVudF90eXBlGAcgASgJEh0KEGV4cGVjdGVkX3ZlcnNpb24YCCABKAVIAIgBAUITChFfZXhwZWN0ZWRfdmVyc2lvbiJTChVQdXRTaGFyZWRGaWxlUmVzcG9uc2USEgoKdXBsb2FkX3VybBgBIAEoCRISCgpvYmplY3Rfa2V5GAIgASgJEhIKCmV4cGlyZXNfYXQYAyABKAMixwEKF0NvbW1pdFNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEcGF0aBgEIAEoCRIOCgZzaGEyNTYYBSABKAkSEgoKc2l6ZV9ieXRlcxgGIAEoAxIUCgxjb250ZW50X3R5cGUYByABKAkSHQoQZXhwZWN0ZWRfdmVyc2lvbhgIIAEoBUgAiAEBQhMKEV9leHBlY3RlZF92ZXJzaW9uIpcBChVNb3ZlU2hhcmVkRmlsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgV2bV9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIMCgRmcm9tGAQgASgJEgoKAnRvGAUgASgJEh0KEGV4cGVjdGVkX3ZlcnNpb24YBiABKAVIAIgBAUITChFfZXhwZWN0ZWRfdmVyc2lvbiKNAQoXRGVsZXRlU2hhcmVkRmlsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgV2bV9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIMCgRwYXRoGAQgASgJEh0KEGV4cGVjdGVkX3ZlcnNpb24YBSABKAVIAIgBAUITChFfZXhwZWN0ZWRfdmVyc2lvbiJrChhMaXN0U2hhcmVkQ2hhbmdlc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgV2bV9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIOCgZjdXJzb3IYBCABKAkSDQoFbGltaXQYBSABKAUilAEKClNoYXJlZEZpbGUSDAoEcGF0aBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEhIKCnNpemVfYnl0ZXMYAyABKAMSFAoMY29udGVudF90eXBlGAQgASgJEg4KBnNoYTI1NhgFIAEoCRISCgp1cGRhdGVkX2J5GAYgASgJEhkKEXVwZGF0ZWRfYXRfbWljcm9zGAcgASgDIjsKElNoYXJlZEZpbGVSZXNwb25zZRIlCgRmaWxlGAEgASgLMhcuY29tcHV0ZXIudjEuU2hhcmVkRmlsZSJBChhEZWxldGVTaGFyZWRGaWxlUmVzcG9uc2USJQoEZmlsZRgBIAEoCzIXLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGUiTwoQU2hhcmVkRmlsZUNoYW5nZRIlCgRmaWxlGAEgASgLMhcuY29tcHV0ZXIudjEuU2hhcmVkRmlsZRIUCgxkb3dubG9hZF91cmwYAiABKAkidAoZTGlzdFNoYXJlZENoYW5nZXNSZXNwb25zZRIuCgdjaGFuZ2VzGAEgAygLMh0uY29tcHV0ZXIudjEuU2hhcmVkRmlsZUNoYW5nZRITCgtuZXh0X2N1cnNvchgCIAEoCRISCgpleHBpcmVzX2F0GAMgASgDKpgBCgtDb250cm9sTG9jaxIcChhDT05UUk9MX0xPQ0tfVU5TUEVDSUZJRUQQABIWChJDT05UUk9MX0xPQ0tfQUdFTlQQARIVChFDT05UUk9MX0xPQ0tfVVNFUhACEiAKHENPTlRST0xfTE9DS19IQU5ET0ZGX1BFTkRJTkcQAxIaChZDT05UUk9MX0xPQ0tfUkVRVUVTVEVEEAQqSwoGVm1LaW5kEhcKE1ZNX0tJTkRfVU5TUEVDSUZJRUQQABISCg5WTV9LSU5EX1NIQVJFRBABEhQKEFZNX0tJTkRfSVNPTEFURUQQAiqqAQoHVm1TdGF0ZRIYChRWTV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVZNX1NUQVRFX1NUQVJUSU5HEAESFAoQVk1fU1RBVEVfUlVOTklORxACEhMKD1ZNX1NUQVRFX1BBVVNFRBADEhcKE1ZNX1NUQVRFX0hJQkVSTkFURUQQBBIVChFWTV9TVEFURV9BUkNISVZFRBAFEhMKD1ZNX1NUQVRFX0ZBSUxFRBAGKowBCgtSZXN0b3JlUGF0aBIcChhSRVNUT1JFX1BBVEhfVU5TUEVDSUZJRUQQABIVChFSRVNUT1JFX1BBVEhfTk9ORRABEhcKE1JFU1RPUkVfUEFUSF9SRVNVTUUQAhIYChRSRVNUT1JFX1BBVEhfUkVTVE9SRRADEhUKEVJFU1RPUkVfUEFUSF9DT0xEEAQymAkKCENvbXB1dGVyElYKDUVuc3VyZVJ1bm5pbmcSIS5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVxdWVzdBoiLmNvbXB1dGVyLnYxLkVuc3VyZVJ1bm5pbmdSZXNwb25zZRJKCglHZXRTdGF0dXMSHS5jb21wdXRlci52MS5HZXRTdGF0dXNSZXF1ZXN0Gh4uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVzcG9uc2USPgoFU2xlZXASGS5jb21wdXRlci52MS5TbGVlcFJlcXVlc3QaGi5jb21wdXRlci52MS5TbGVlcFJlc3BvbnNlEj4KBVJlc2V0EhkuY29tcHV0ZXIudjEuUmVzZXRSZXF1ZXN0GhouY29tcHV0ZXIudjEuUmVzZXRSZXNwb25zZRJRCgpPcGVuU3RyZWFtEh4uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlcXVlc3QaHy5jb21wdXRlci52MS5PcGVuU3RyZWFtUmVzcG9uc2UoATABEkoKCkdldENvbnRyb2wSHi5jb21wdXRlci52MS5HZXRDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5BY3F1aXJlQ29udHJvbBIiLmNvbXB1dGVyLnYxLkFjcXVpcmVDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZWxlYXNlQ29udHJvbBIiLmNvbXB1dGVyLnYxLlJlbGVhc2VDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZXF1ZXN0Q29udHJvbBIiLmNvbXB1dGVyLnYxLlJlcXVlc3RDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJWCg1QdXRTaGFyZWRGaWxlEiEuY29tcHV0ZXIudjEuUHV0U2hhcmVkRmlsZVJlcXVlc3QaIi5jb21wdXRlci52MS5QdXRTaGFyZWRGaWxlUmVzcG9uc2USWQoQQ29tbWl0U2hhcmVkRmlsZRIkLmNvbXB1dGVyLnYxLkNvbW1pdFNoYXJlZEZpbGVSZXF1ZXN0Gh8uY29tcHV0ZXIudjEuU2hhcmVkRmlsZVJlc3BvbnNlElUKDk1vdmVTaGFyZWRGaWxlEiIuY29tcHV0ZXIudjEuTW92ZVNoYXJlZEZpbGVSZXF1ZXN0Gh8uY29tcHV0ZXIudjEuU2hhcmVkRmlsZVJlc3BvbnNlEl8KEERlbGV0ZVNoYXJlZEZpbGUSJC5jb21wdXRlci52MS5EZWxldGVTaGFyZWRGaWxlUmVxdWVzdBolLmNvbXB1dGVyLnYxLkRlbGV0ZVNoYXJlZEZpbGVSZXNwb25zZRJiChFMaXN0U2hhcmVkQ2hhbmdlcxIlLmNvbXB1dGVyLnYxLkxpc3RTaGFyZWRDaGFuZ2VzUmVxdWVzdBomLmNvbXB1dGVyLnYxLkxpc3RTaGFyZWRDaGFuZ2VzUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * @generated from message computer.v1.EnsureRunningRequest
@@ -481,6 +481,417 @@ export const ControlResponseSchema: GenMessage<ControlResponse> = /*@__PURE__*/
   messageDesc(file_computer_v1_computer, 14);
 
 /**
+ * @generated from message computer.v1.PutSharedFileRequest
+ */
+export type PutSharedFileRequest = Message<"computer.v1.PutSharedFileRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string vm_id = 2;
+   */
+  vmId: string;
+
+  /**
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * Relative, "/"-separated path inside the shared folder (NFC; at most 1024 bytes).
+   *
+   * @generated from field: string path = 4;
+   */
+  path: string;
+
+  /**
+   * Lowercase hex SHA-256 of the body.
+   *
+   * @generated from field: string sha256 = 5;
+   */
+  sha256: string;
+
+  /**
+   * Body size in bytes; at most 100 MiB and within the user's quota.
+   *
+   * @generated from field: int64 size_bytes = 6;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * Defaults to application/octet-stream.
+   *
+   * @generated from field: string content_type = 7;
+   */
+  contentType: string;
+
+  /**
+   * Optimistic concurrency: 0 creates only, n replaces only version n; unset writes freely.
+   *
+   * @generated from field: optional int32 expected_version = 8;
+   */
+  expectedVersion?: number | undefined;
+};
+
+/**
+ * Describes the message computer.v1.PutSharedFileRequest.
+ * Use `create(PutSharedFileRequestSchema)` to create a new message.
+ */
+export const PutSharedFileRequestSchema: GenMessage<PutSharedFileRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 15);
+
+/**
+ * @generated from message computer.v1.PutSharedFileResponse
+ */
+export type PutSharedFileResponse = Message<"computer.v1.PutSharedFileResponse"> & {
+  /**
+   * Presigned PUT URL for object_key.
+   *
+   * @generated from field: string upload_url = 1;
+   */
+  uploadUrl: string;
+
+  /**
+   * shared/<user_id>/<sha256>
+   *
+   * @generated from field: string object_key = 2;
+   */
+  objectKey: string;
+
+  /**
+   * Unix seconds at which upload_url stops working.
+   *
+   * @generated from field: int64 expires_at = 3;
+   */
+  expiresAt: bigint;
+};
+
+/**
+ * Describes the message computer.v1.PutSharedFileResponse.
+ * Use `create(PutSharedFileResponseSchema)` to create a new message.
+ */
+export const PutSharedFileResponseSchema: GenMessage<PutSharedFileResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 16);
+
+/**
+ * @generated from message computer.v1.CommitSharedFileRequest
+ */
+export type CommitSharedFileRequest = Message<"computer.v1.CommitSharedFileRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string vm_id = 2;
+   */
+  vmId: string;
+
+  /**
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string path = 4;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string sha256 = 5;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: int64 size_bytes = 6;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: string content_type = 7;
+   */
+  contentType: string;
+
+  /**
+   * @generated from field: optional int32 expected_version = 8;
+   */
+  expectedVersion?: number | undefined;
+};
+
+/**
+ * Describes the message computer.v1.CommitSharedFileRequest.
+ * Use `create(CommitSharedFileRequestSchema)` to create a new message.
+ */
+export const CommitSharedFileRequestSchema: GenMessage<CommitSharedFileRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 17);
+
+/**
+ * @generated from message computer.v1.MoveSharedFileRequest
+ */
+export type MoveSharedFileRequest = Message<"computer.v1.MoveSharedFileRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string vm_id = 2;
+   */
+  vmId: string;
+
+  /**
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string from = 4;
+   */
+  from: string;
+
+  /**
+   * @generated from field: string to = 5;
+   */
+  to: string;
+
+  /**
+   * @generated from field: optional int32 expected_version = 6;
+   */
+  expectedVersion?: number | undefined;
+};
+
+/**
+ * Describes the message computer.v1.MoveSharedFileRequest.
+ * Use `create(MoveSharedFileRequestSchema)` to create a new message.
+ */
+export const MoveSharedFileRequestSchema: GenMessage<MoveSharedFileRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 18);
+
+/**
+ * @generated from message computer.v1.DeleteSharedFileRequest
+ */
+export type DeleteSharedFileRequest = Message<"computer.v1.DeleteSharedFileRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string vm_id = 2;
+   */
+  vmId: string;
+
+  /**
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string path = 4;
+   */
+  path: string;
+
+  /**
+   * @generated from field: optional int32 expected_version = 5;
+   */
+  expectedVersion?: number | undefined;
+};
+
+/**
+ * Describes the message computer.v1.DeleteSharedFileRequest.
+ * Use `create(DeleteSharedFileRequestSchema)` to create a new message.
+ */
+export const DeleteSharedFileRequestSchema: GenMessage<DeleteSharedFileRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 19);
+
+/**
+ * @generated from message computer.v1.ListSharedChangesRequest
+ */
+export type ListSharedChangesRequest = Message<"computer.v1.ListSharedChangesRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string vm_id = 2;
+   */
+  vmId: string;
+
+  /**
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * Opaque cursor from a previous response's next_cursor; empty lists from the beginning.
+   *
+   * @generated from field: string cursor = 4;
+   */
+  cursor: string;
+
+  /**
+   * Page size, 1..500; 0 means 100.
+   *
+   * @generated from field: int32 limit = 5;
+   */
+  limit: number;
+};
+
+/**
+ * Describes the message computer.v1.ListSharedChangesRequest.
+ * Use `create(ListSharedChangesRequestSchema)` to create a new message.
+ */
+export const ListSharedChangesRequestSchema: GenMessage<ListSharedChangesRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 20);
+
+/**
+ * Metadata of one shared file.
+ *
+ * @generated from message computer.v1.SharedFile
+ */
+export type SharedFile = Message<"computer.v1.SharedFile"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int32 version = 2;
+   */
+  version: number;
+
+  /**
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: string content_type = 4;
+   */
+  contentType: string;
+
+  /**
+   * @generated from field: string sha256 = 5;
+   */
+  sha256: string;
+
+  /**
+   * Last actor: "agent:<agent_id>" or "platform-api" (the user).
+   *
+   * @generated from field: string updated_by = 6;
+   */
+  updatedBy: string;
+
+  /**
+   * Unix microseconds.
+   *
+   * @generated from field: int64 updated_at_micros = 7;
+   */
+  updatedAtMicros: bigint;
+};
+
+/**
+ * Describes the message computer.v1.SharedFile.
+ * Use `create(SharedFileSchema)` to create a new message.
+ */
+export const SharedFileSchema: GenMessage<SharedFile> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 21);
+
+/**
+ * @generated from message computer.v1.SharedFileResponse
+ */
+export type SharedFileResponse = Message<"computer.v1.SharedFileResponse"> & {
+  /**
+   * @generated from field: computer.v1.SharedFile file = 1;
+   */
+  file?: SharedFile | undefined;
+};
+
+/**
+ * Describes the message computer.v1.SharedFileResponse.
+ * Use `create(SharedFileResponseSchema)` to create a new message.
+ */
+export const SharedFileResponseSchema: GenMessage<SharedFileResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 22);
+
+/**
+ * @generated from message computer.v1.DeleteSharedFileResponse
+ */
+export type DeleteSharedFileResponse = Message<"computer.v1.DeleteSharedFileResponse"> & {
+  /**
+   * The deleted file's last metadata.
+   *
+   * @generated from field: computer.v1.SharedFile file = 1;
+   */
+  file?: SharedFile | undefined;
+};
+
+/**
+ * Describes the message computer.v1.DeleteSharedFileResponse.
+ * Use `create(DeleteSharedFileResponseSchema)` to create a new message.
+ */
+export const DeleteSharedFileResponseSchema: GenMessage<DeleteSharedFileResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 23);
+
+/**
+ * @generated from message computer.v1.SharedFileChange
+ */
+export type SharedFileChange = Message<"computer.v1.SharedFileChange"> & {
+  /**
+   * @generated from field: computer.v1.SharedFile file = 1;
+   */
+  file?: SharedFile | undefined;
+
+  /**
+   * Presigned GET URL; empty when the object key is outside the user's prefix.
+   *
+   * @generated from field: string download_url = 2;
+   */
+  downloadUrl: string;
+};
+
+/**
+ * Describes the message computer.v1.SharedFileChange.
+ * Use `create(SharedFileChangeSchema)` to create a new message.
+ */
+export const SharedFileChangeSchema: GenMessage<SharedFileChange> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 24);
+
+/**
+ * @generated from message computer.v1.ListSharedChangesResponse
+ */
+export type ListSharedChangesResponse = Message<"computer.v1.ListSharedChangesResponse"> & {
+  /**
+   * @generated from field: repeated computer.v1.SharedFileChange changes = 1;
+   */
+  changes: SharedFileChange[];
+
+  /**
+   * Cursor for the next page; equals the request cursor when changes is empty.
+   *
+   * @generated from field: string next_cursor = 2;
+   */
+  nextCursor: string;
+
+  /**
+   * Unix seconds at which the download URLs stop working.
+   *
+   * @generated from field: int64 expires_at = 3;
+   */
+  expiresAt: bigint;
+};
+
+/**
+ * Describes the message computer.v1.ListSharedChangesResponse.
+ * Use `create(ListSharedChangesResponseSchema)` to create a new message.
+ */
+export const ListSharedChangesResponseSchema: GenMessage<ListSharedChangesResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 25);
+
+/**
  * Who holds the desktop's input lock: the agent drives it, or the user took over.
  *
  * @generated from enum computer.v1.ControlLock
@@ -753,6 +1164,70 @@ export const Computer: GenService<{
     methodKind: "unary";
     input: typeof RequestControlRequestSchema;
     output: typeof ControlResponseSchema;
+  },
+  /**
+   * Shared-folder writes by an agent running in a VM. Callers are the VMs themselves (SPIFFE
+   * spiffe://magnet.local/vm/<vm_id>, which must equal the request's vm_id); every other caller
+   * gets PERMISSION_DENIED. The VM must belong to user_id, host a desktop of agent_id and be a
+   * shared VM or have shared_enabled; otherwise PERMISSION_DENIED. Each change is audited with
+   * one untrusted shared_file.* event whose source is agent:<agent_id>.
+   *
+   * Validates the write (path, size, quota, expected_version) and returns a presigned PUT URL
+   * (valid 5 minutes) for the object shared/<user_id>/<sha256>. Changes nothing in the database.
+   *
+   * @generated from rpc computer.v1.Computer.PutSharedFile
+   */
+  putSharedFile: {
+    methodKind: "unary";
+    input: typeof PutSharedFileRequestSchema;
+    output: typeof PutSharedFileResponseSchema;
+  },
+  /**
+   * Records the uploaded object as the file at path (creating it or replacing its content);
+   * appends one shared_file.written event. ABORTED ("version_conflict") when expected_version is
+   * stale (nothing changes); FAILED_PRECONDITION ("object_missing") when the bytes were not
+   * uploaded.
+   *
+   * @generated from rpc computer.v1.Computer.CommitSharedFile
+   */
+  commitSharedFile: {
+    methodKind: "unary";
+    input: typeof CommitSharedFileRequestSchema;
+    output: typeof SharedFileResponseSchema;
+  },
+  /**
+   * Renames a file (metadata only); appends one shared_file.moved event. NOT_FOUND for a missing
+   * source, ALREADY_EXISTS when the destination is taken, ABORTED ("version_conflict") when
+   * expected_version is stale.
+   *
+   * @generated from rpc computer.v1.Computer.MoveSharedFile
+   */
+  moveSharedFile: {
+    methodKind: "unary";
+    input: typeof MoveSharedFileRequestSchema;
+    output: typeof SharedFileResponseSchema;
+  },
+  /**
+   * Deletes a file; appends one shared_file.deleted event. NOT_FOUND when missing, ABORTED
+   * ("version_conflict") when expected_version is stale.
+   *
+   * @generated from rpc computer.v1.Computer.DeleteSharedFile
+   */
+  deleteSharedFile: {
+    methodKind: "unary";
+    input: typeof DeleteSharedFileRequestSchema;
+    output: typeof DeleteSharedFileResponseSchema;
+  },
+  /**
+   * Files changed after a cursor (by update time, oldest first), each with a presigned GET URL
+   * (valid 5 minutes). Deletions leave no row and are not listed.
+   *
+   * @generated from rpc computer.v1.Computer.ListSharedChanges
+   */
+  listSharedChanges: {
+    methodKind: "unary";
+    input: typeof ListSharedChangesRequestSchema;
+    output: typeof ListSharedChangesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_computer_v1_computer, 0);

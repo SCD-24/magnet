@@ -11,4 +11,7 @@ pub mod lifecycle;
 pub mod machine;
 pub mod memory;
 pub mod pg;
+pub mod presign;
+pub mod shared;
+pub mod shared_path;
 pub mod store;

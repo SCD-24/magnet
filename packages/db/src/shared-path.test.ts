@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   MAX_SHARED_PATH_BYTES,
@@ -7,6 +8,18 @@ import {
   normalizeSharedPath,
   type SharedPathErrorCode,
 } from './shared-path.js';
+
+/** Test vectors shared with services/computer-runtime/src/shared_path.rs (the Rust port). */
+interface Vectors {
+  limits: { maxPathBytes: number; maxSegmentBytes: number; maxDepth: number };
+  accept: { input: string; expected: string }[];
+  reject: { input: string; code: SharedPathErrorCode }[];
+  built: { segments: [string, number][]; expect: 'ok' | SharedPathErrorCode }[];
+}
+
+const vectors = JSON.parse(
+  readFileSync(new URL('./shared-path-vectors.json', import.meta.url), 'utf8'),
+) as Vectors;
 
 const codeOf = (input: string): SharedPathErrorCode | undefined => {
   try {
@@ -18,57 +31,38 @@ const codeOf = (input: string): SharedPathErrorCode | undefined => {
   return undefined;
 };
 
+const build = (segments: [string, number][]): string =>
+  segments.map(([unit, count]) => unit.repeat(count)).join('/');
+
 describe('normalizeSharedPath', () => {
-  it.each(['a', 'docs/report.md', 'a/b/c/d.txt', 'with space/名前.txt', '.hidden', 'a/..b/c...'])(
-    'accepts %j unchanged',
-    (path) => {
-      expect(normalizeSharedPath(path)).toBe(path);
+  it('uses the limits the shared vectors declare', () => {
+    expect(vectors.limits).toEqual({
+      maxPathBytes: MAX_SHARED_PATH_BYTES,
+      maxSegmentBytes: MAX_SHARED_SEGMENT_BYTES,
+      maxDepth: MAX_SHARED_PATH_DEPTH,
+    });
+  });
+
+  it.each(vectors.accept.map((v) => [v.input, v.expected] as const))(
+    'accepts %j as %j (NFC)',
+    (input, expected) => {
+      expect(normalizeSharedPath(input)).toBe(expected);
     },
   );
 
-  it('normalises to NFC so composed and decomposed names are the same path', () => {
-    const decomposed = 'cafe\u0301/menu.txt';
-    const composed = 'caf\u00e9/menu.txt';
-    expect(normalizeSharedPath(decomposed)).toBe(composed);
-    expect(normalizeSharedPath(composed)).toBe(composed);
+  it.each(vectors.reject.map((v) => [v.input, v.code] as const))(
+    'rejects %j as %s',
+    (input, code) => {
+      expect(codeOf(input)).toBe(code);
+    },
+  );
+
+  it.each(vectors.built.map((v, i) => [i, v] as const))('built vector #%i', (_i, v) => {
+    expect(codeOf(build(v.segments))).toBe(v.expect === 'ok' ? undefined : v.expect);
   });
 
-  it.each<[string, SharedPathErrorCode]>([
-    ['', 'empty'],
-    ['/etc/passwd', 'absolute'],
-    ['docs/', 'trailing_slash'],
-    ['a//b', 'empty_segment'],
-    ['a/./b', 'dot_segment'],
-    ['a/../b', 'dot_segment'],
-    ['..', 'dot_segment'],
-    ['.', 'dot_segment'],
-    ['a\\b', 'backslash'],
-    ['a\u0000b', 'control_character'],
-    ['a\nb', 'control_character'],
-    ['a\u007fb', 'control_character'],
-  ])('rejects %j as %s', (path, code) => {
-    expect(codeOf(path)).toBe(code);
-  });
-
-  it('limits segment length in bytes, not characters', () => {
-    expect(codeOf('a'.repeat(MAX_SHARED_SEGMENT_BYTES))).toBeUndefined();
-    expect(codeOf('a'.repeat(MAX_SHARED_SEGMENT_BYTES + 1))).toBe('segment_too_long');
+  it('counts the segment limit in bytes, not characters', () => {
     // 86 three-byte characters = 258 bytes but only 86 characters.
-    expect(codeOf('名'.repeat(86))).toBe('segment_too_long');
-  });
-
-  it('limits total length and depth', () => {
-    const segment = 'a'.repeat(100);
-    const nearLimit = Array.from({ length: 9 }, () => segment).join('/');
-    expect(codeOf(nearLimit)).toBeUndefined();
-    const tooLong = Array.from({ length: 11 }, () => segment).join('/');
-    expect(Buffer.byteLength(tooLong)).toBeGreaterThan(MAX_SHARED_PATH_BYTES);
-    expect(codeOf(tooLong)).toBe('path_too_long');
-    expect(
-      codeOf(Array.from({ length: MAX_SHARED_PATH_DEPTH }, () => 'a').join('/')),
-    ).toBeUndefined();
-    expect(codeOf(Array.from({ length: MAX_SHARED_PATH_DEPTH + 1 }, () => 'a').join('/'))).toBe(
-      'too_deep',
-    );
+    expect(Buffer.byteLength('名'.repeat(86))).toBeGreaterThan(MAX_SHARED_SEGMENT_BYTES);
   });
 });

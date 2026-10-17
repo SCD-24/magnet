@@ -12,6 +12,7 @@ use computer_runtime::driver::FakeDriver;
 use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::pg::PgStore;
+use computer_runtime::shared::{ObjectStore, S3Objects, SharedFiles};
 use service_kit::mtls::MtlsConfig;
 
 /// Service name reported by the health endpoint.
@@ -48,6 +49,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(FakeDesktopDriver::new())
     };
     let pg = Arc::new(PgStore::connect(&cfg.database_url).await?);
+    let objects: Option<Arc<dyn ObjectStore>> = if let Some(s3) = &cfg.shared_s3 {
+        Some(Arc::new(
+            S3Objects::new(s3).ok_or("invalid SHARED_FILES_S3_* endpoint")?,
+        ))
+    } else {
+        tracing::warn!("SHARED_FILES_S3_* not set: the shared-file RPCs answer UNAVAILABLE");
+        None
+    };
+    let shared = Arc::new(SharedFiles::new(
+        pg.clone(),
+        pg.clone(),
+        objects,
+        Arc::new(SystemClock),
+        cfg.shared_quota_bytes,
+    ));
     let lifecycle = Arc::new(
         Lifecycle::new(
             pg.clone(),
@@ -75,7 +91,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let grpc = tonic::transport::Server::builder()
         .tls_config(tls.server_tls())?
-        .add_service(ComputerService::new(lifecycle).into_server())
+        .add_service(
+            ComputerService::new(lifecycle)
+                .with_shared(shared)
+                .into_server(),
+        )
         .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), shutdown());
     grpc.await?;
     health.await??;

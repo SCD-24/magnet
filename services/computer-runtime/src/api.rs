@@ -7,10 +7,13 @@ use std::sync::Arc;
 
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
-    AcquireControlRequest, ControlLock, ControlResponse, EnsureRunningRequest,
-    EnsureRunningResponse, GetControlRequest, GetStatusRequest, GetStatusResponse,
-    OpenStreamRequest, OpenStreamResponse, ReleaseControlRequest, RequestControlRequest,
-    ResetRequest, ResetResponse, SleepRequest, SleepResponse,
+    AcquireControlRequest, CommitSharedFileRequest, ControlLock, ControlResponse,
+    DeleteSharedFileRequest, DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
+    GetControlRequest, GetStatusRequest, GetStatusResponse, ListSharedChangesRequest,
+    ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest, OpenStreamResponse,
+    PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest, RequestControlRequest,
+    ResetRequest, ResetResponse, SharedFile as PbSharedFile, SharedFileChange, SharedFileResponse,
+    SleepRequest, SleepResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio::sync::mpsc;
@@ -20,9 +23,12 @@ use tonic::{Request, Response, Status, Streaming};
 use crate::control::{Action, Control, ControlState, LockRow};
 use crate::desktop::{DesktopStream, STREAM_BUFFER};
 
-use crate::config::{ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS};
+use crate::config::{
+    ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS, VM_WORKLOAD_PREFIX,
+};
 use crate::lifecycle::Lifecycle;
 use crate::machine::{RestorePath, VmKind};
+use crate::shared::{Caller, SharedError, SharedFile, SharedFiles};
 use crate::store::{VmKey, VmRow};
 
 /// Length of a ULID string.
@@ -33,13 +39,54 @@ const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// The `Computer` service.
 pub struct ComputerService {
     lifecycle: Arc<Lifecycle>,
+    shared: Option<Arc<SharedFiles>>,
 }
 
 impl ComputerService {
     /// Creates the service.
     #[must_use]
     pub fn new(lifecycle: Arc<Lifecycle>) -> Self {
-        Self { lifecycle }
+        Self {
+            lifecycle,
+            shared: None,
+        }
+    }
+
+    /// Enables the shared-file RPCs; without it they answer `UNAVAILABLE`.
+    #[must_use]
+    pub fn with_shared(mut self, shared: Arc<SharedFiles>) -> Self {
+        self.shared = Some(shared);
+        self
+    }
+
+    /// Authorizes a shared-file call: the peer must be the VM named in the request.
+    fn shared_for<T>(
+        &self,
+        request: &Request<T>,
+        user_id: &str,
+        vm_id: &str,
+        agent_id: &str,
+    ) -> Result<(&Arc<SharedFiles>, Caller), Status> {
+        check_vm_caller(&peer_spiffe_id(request)?, vm_id)?;
+        for (name, id) in [
+            ("user_id", user_id),
+            ("vm_id", vm_id),
+            ("agent_id", agent_id),
+        ] {
+            if !is_ulid(id) {
+                return Err(Status::invalid_argument(format!("{name} must be a ULID")));
+            }
+        }
+        let shared = self
+            .shared
+            .as_ref()
+            .ok_or_else(|| Status::from(SharedError::Unavailable))?;
+        let caller = Caller {
+            user_id: user_id.to_string(),
+            vm_id: vm_id.to_string(),
+            agent_id: agent_id.to_string(),
+        };
+        Ok((shared, caller))
     }
 
     /// Wraps the service for a tonic server.
@@ -58,11 +105,31 @@ pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
+/// Refuses every workload except the VM `vm_id` itself (`/vm/<vm_id>`).
+pub fn check_vm_caller(peer: &SpiffeId, vm_id: &str) -> Result<(), Status> {
+    match peer.workload().strip_prefix(VM_WORKLOAD_PREFIX) {
+        Some(id) if !id.is_empty() && id == vm_id => Ok(()),
+        _ => Err(Status::permission_denied("caller_not_allowed")),
+    }
+}
+
+fn pb_file(f: &SharedFile) -> PbSharedFile {
+    PbSharedFile {
+        path: f.path.clone(),
+        version: f.version,
+        size_bytes: f.size_bytes,
+        content_type: f.content_type.clone(),
+        sha256: f.sha256.clone(),
+        updated_by: f.updated_by.clone(),
+        updated_at_micros: f.updated_at_micros,
+    }
+}
+
 fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
     check_caller(&peer_spiffe_id(request)?)
 }
 
-fn is_ulid(s: &str) -> bool {
+pub(crate) fn is_ulid(s: &str) -> bool {
     s.len() == ULID_LEN
         && s.chars().all(|c| ULID_ALPHABET.contains(c))
         && s.starts_with(|c: char| ('0'..='7').contains(&c))
@@ -352,6 +419,112 @@ impl Computer for ComputerService {
         }))
     }
 
+    async fn put_shared_file(
+        &self,
+        request: Request<PutSharedFileRequest>,
+    ) -> Result<Response<PutSharedFileResponse>, Status> {
+        let (shared, caller) = {
+            let r = request.get_ref();
+            self.shared_for(&request, &r.user_id, &r.vm_id, &r.agent_id)?
+        };
+        let r = request.get_ref();
+        let up = shared
+            .put(
+                &caller,
+                &r.path,
+                &r.sha256,
+                r.size_bytes,
+                &r.content_type,
+                r.expected_version,
+            )
+            .await?;
+        Ok(Response::new(PutSharedFileResponse {
+            upload_url: up.url,
+            object_key: up.object_key,
+            expires_at: up.expires_at,
+        }))
+    }
+
+    async fn commit_shared_file(
+        &self,
+        request: Request<CommitSharedFileRequest>,
+    ) -> Result<Response<SharedFileResponse>, Status> {
+        let (shared, caller) = {
+            let r = request.get_ref();
+            self.shared_for(&request, &r.user_id, &r.vm_id, &r.agent_id)?
+        };
+        let r = request.get_ref();
+        let file = shared
+            .commit(
+                &caller,
+                &r.path,
+                &r.sha256,
+                r.size_bytes,
+                &r.content_type,
+                r.expected_version,
+            )
+            .await?;
+        Ok(Response::new(SharedFileResponse {
+            file: Some(pb_file(&file)),
+        }))
+    }
+
+    async fn move_shared_file(
+        &self,
+        request: Request<MoveSharedFileRequest>,
+    ) -> Result<Response<SharedFileResponse>, Status> {
+        let (shared, caller) = {
+            let r = request.get_ref();
+            self.shared_for(&request, &r.user_id, &r.vm_id, &r.agent_id)?
+        };
+        let r = request.get_ref();
+        let file = shared
+            .rename(&caller, &r.from, &r.to, r.expected_version)
+            .await?;
+        Ok(Response::new(SharedFileResponse {
+            file: Some(pb_file(&file)),
+        }))
+    }
+
+    async fn delete_shared_file(
+        &self,
+        request: Request<DeleteSharedFileRequest>,
+    ) -> Result<Response<DeleteSharedFileResponse>, Status> {
+        let (shared, caller) = {
+            let r = request.get_ref();
+            self.shared_for(&request, &r.user_id, &r.vm_id, &r.agent_id)?
+        };
+        let r = request.get_ref();
+        let file = shared.delete(&caller, &r.path, r.expected_version).await?;
+        Ok(Response::new(DeleteSharedFileResponse {
+            file: Some(pb_file(&file)),
+        }))
+    }
+
+    async fn list_shared_changes(
+        &self,
+        request: Request<ListSharedChangesRequest>,
+    ) -> Result<Response<ListSharedChangesResponse>, Status> {
+        let (shared, caller) = {
+            let r = request.get_ref();
+            self.shared_for(&request, &r.user_id, &r.vm_id, &r.agent_id)?
+        };
+        let r = request.get_ref();
+        let page = shared.changes(&caller, &r.cursor, r.limit).await?;
+        Ok(Response::new(ListSharedChangesResponse {
+            changes: page
+                .files
+                .iter()
+                .map(|(f, url)| SharedFileChange {
+                    file: Some(pb_file(f)),
+                    download_url: url.clone(),
+                })
+                .collect(),
+            next_cursor: page.next_cursor,
+            expires_at: page.expires_at,
+        }))
+    }
+
     async fn reset(
         &self,
         request: Request<ResetRequest>,
@@ -408,6 +581,24 @@ mod tests {
     fn platform_api_and_agent_runtime_are_allowed() {
         assert!(peer("spiffe://magnet.local/platform-api").is_ok());
         assert!(peer("spiffe://magnet.local/agent-runtime").is_ok());
+    }
+
+    #[test]
+    fn only_the_named_vm_may_call_the_shared_file_rpcs() {
+        let vm = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+        let id = |uri: &str| SpiffeId::parse(uri).unwrap();
+        assert!(check_vm_caller(&id(&format!("spiffe://magnet.local/vm/{vm}")), vm).is_ok());
+        for uri in [
+            "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAY".to_string(),
+            "spiffe://magnet.local/platform-api".to_string(),
+            "spiffe://magnet.local/agent-runtime".to_string(),
+            format!("spiffe://magnet.local/agent/{vm}"),
+            format!("spiffe://magnet.local/vm/{vm}/x"),
+        ] {
+            let err = check_vm_caller(&id(&uri), vm).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
+            assert_eq!(err.message(), "caller_not_allowed");
+        }
     }
 
     #[test]

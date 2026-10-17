@@ -3,6 +3,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::presign::S3Config;
+
 /// Env prefix for `COMPUTER_TLS_*` mTLS material.
 pub const TLS_ENV_PREFIX: &str = "COMPUTER";
 /// Workload path of the Platform API, allowed to call the lifecycle RPCs.
@@ -24,6 +26,17 @@ pub const DEFAULT_IDLE_SCAN_INTERVAL_SECS: u64 = 30;
 pub const DEFAULT_VM_DAEMON_TLS_DOMAIN: &str = "vm-daemon";
 /// Image new and reset VMs boot from.
 pub const DEFAULT_IMAGE_VERSION: &str = "base-1";
+
+/// Workload path prefix of a VM's own identity: `/vm/<vm_id>`.
+pub const VM_WORKLOAD_PREFIX: &str = "/vm/";
+/// Bucket that holds shared file bytes.
+pub const DEFAULT_SHARED_BUCKET: &str = "magnet-shared";
+/// Signing region of the shared bucket.
+pub const DEFAULT_SHARED_REGION: &str = "us-east-1";
+/// One user's total shared bytes when `SHARED_FILES_QUOTA_BYTES` is unset (5 GiB).
+pub const DEFAULT_SHARED_QUOTA_BYTES: i64 = 5 * 1024 * 1024 * 1024;
+/// Largest shared file (100 MiB), as in `packages/db/src/shared-files-core.ts`.
+pub const MAX_SHARED_FILE_BYTES: i64 = 100 * 1024 * 1024;
 
 /// Estimated seconds to RUNNING when resuming from PAUSED.
 pub const ETA_RESUME_SECS: i32 = 2;
@@ -81,6 +94,10 @@ pub struct Config {
     pub vm_daemon_url_template: Option<String>,
     /// Server name the VM daemon's certificate must carry.
     pub vm_daemon_tls_domain: String,
+    /// Object store for shared file bytes; `None` disables the shared-file RPCs.
+    pub shared_s3: Option<S3Config>,
+    /// Most bytes one user may keep in the shared folder.
+    pub shared_quota_bytes: i64,
 }
 
 impl Config {
@@ -105,6 +122,28 @@ impl Config {
                     .ok_or_else(|| ConfigError(key.to_string())),
             }
         }
+        let s3_keys = [
+            "SHARED_FILES_S3_ENDPOINT",
+            "SHARED_FILES_S3_ACCESS_KEY",
+            "SHARED_FILES_S3_SECRET_KEY",
+        ];
+        let shared_s3 = match s3_keys.map(|k| get(k).filter(|v| !v.is_empty())) {
+            [Some(endpoint), Some(access_key), Some(secret_key)] => Some(S3Config {
+                endpoint,
+                public_endpoint: get("SHARED_FILES_S3_PUBLIC_ENDPOINT").filter(|v| !v.is_empty()),
+                bucket: get("SHARED_FILES_S3_BUCKET")
+                    .unwrap_or_else(|| DEFAULT_SHARED_BUCKET.to_string()),
+                region: get("SHARED_FILES_S3_REGION")
+                    .unwrap_or_else(|| DEFAULT_SHARED_REGION.to_string()),
+                access_key,
+                secret_key,
+            }),
+            [None, None, None] => None,
+            _ => {
+                // All or none, as for platform-api.
+                return Err(ConfigError("SHARED_FILES_S3_ENDPOINT".into()));
+            }
+        };
         Ok(Self {
             database_url: get("DATABASE_URL").ok_or_else(|| ConfigError("DATABASE_URL".into()))?,
             idle: IdleTimers {
@@ -126,6 +165,8 @@ impl Config {
             vm_daemon_url_template: get("VM_DAEMON_URL_TEMPLATE").filter(|v| !v.is_empty()),
             vm_daemon_tls_domain: get("VM_DAEMON_TLS_DOMAIN")
                 .unwrap_or_else(|| DEFAULT_VM_DAEMON_TLS_DOMAIN.to_string()),
+            shared_s3,
+            shared_quota_bytes: num(&get, "SHARED_FILES_QUOTA_BYTES", DEFAULT_SHARED_QUOTA_BYTES)?,
         })
     }
 }
@@ -158,6 +199,32 @@ mod tests {
             cfg.vm_daemon_url_template.as_deref(),
             Some("https://{vm_id}.vm:4231")
         );
+    }
+
+    #[test]
+    fn shared_object_store_is_all_or_none() {
+        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+        assert_eq!(cfg.shared_s3, None);
+        assert_eq!(cfg.shared_quota_bytes, DEFAULT_SHARED_QUOTA_BYTES);
+        let cfg = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),
+            ("SHARED_FILES_S3_ACCESS_KEY", "ak"),
+            ("SHARED_FILES_S3_SECRET_KEY", "sk"),
+            ("SHARED_FILES_QUOTA_BYTES", "1000"),
+        ])
+        .unwrap();
+        let s3 = cfg.shared_s3.unwrap();
+        assert_eq!(s3.bucket, DEFAULT_SHARED_BUCKET);
+        assert_eq!(s3.region, DEFAULT_SHARED_REGION);
+        assert_eq!(s3.public_endpoint, None);
+        assert_eq!(cfg.shared_quota_bytes, 1000);
+        let err = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),
+        ])
+        .unwrap_err();
+        assert_eq!(err.0, "SHARED_FILES_S3_ENDPOINT");
     }
 
     #[test]

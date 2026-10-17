@@ -15,7 +15,8 @@
     "eb7add28",
     "b5e5e24a",
     "da00bc93",
-    "91b0f9d6"
+    "91b0f9d6",
+    "ce4c64c6"
   ],
   "dismissals": [],
   "decisions": [
@@ -170,6 +171,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T20:57:24.524Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ce4c64c6",
+      "title": "computer-runtime talks to the S3/MinIO object store, but no edge to Files & Artifacts is declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T21:08:55.278Z",
         "verified": false
       }
     }
