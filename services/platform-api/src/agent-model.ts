@@ -45,7 +45,8 @@ const READ_BACK_MESSAGE = 'model saved; re-read the agent with GET /v1/agents/:i
 const MAX_BODY_BYTES = 4096;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-const PROVIDERS = ['anthropic', 'openai', 'openrouter'];
+/** Providers the registry's agent-definition schema accepts. */
+export const PROVIDERS = ['anthropic', 'openai', 'openrouter'];
 const MODEL_NOT_AVAILABLE =
   'That model is not available for your connected providers. Pick one from the list.';
 const PRECONDITIONS = ['eval_required', 'eval_failed', 'no_active_definition'];
@@ -141,16 +142,29 @@ function validate(res: ServerResponse, raw: unknown): ModelInput | undefined {
     return undefined;
   }
   const { provider, model, expected_version: v, acknowledge = false } = parsed.data;
-  const incomplete = (provider === '') !== (model === '');
-  if (incomplete) {
+  if (!checkModelPair(res, provider, model)) return undefined;
+  return { provider, model, v, acknowledge };
+}
+
+/**
+ * Check that provider and model are both set or both empty, and that the provider is known.
+ * Answers 400 `model_incomplete` or `unknown_provider` itself when not.
+ * @param res - response.
+ * @param provider - requested provider; empty means unset.
+ * @param model - requested model; empty means unset.
+ * @returns true when the pair is well formed.
+ */
+export function checkModelPair(res: ServerResponse, provider: string, model: string): boolean {
+  if ((provider === '') !== (model === '')) {
     sendError(res, HTTP_BAD_REQUEST, 'model_incomplete', 'model_provider and model_id go together');
-  } else if (provider !== '' && !PROVIDERS.includes(provider)) {
+    return false;
+  }
+  if (provider !== '' && !PROVIDERS.includes(provider)) {
     const msg = `provider must be one of ${PROVIDERS.join(', ')}`;
     sendError(res, HTTP_BAD_REQUEST, 'unknown_provider', msg);
-  } else {
-    return { provider, model, v, acknowledge };
+    return false;
   }
-  return undefined;
+  return true;
 }
 
 /**
@@ -183,12 +197,18 @@ export async function putAgentModel(
 
 /**
  * Check the model against the caller's catalogue; answers the error itself when it is not usable.
+ * @param deps - registry and gateway clients; validation is skipped without a gateway client.
+ * @param userId - authenticated caller.
+ * @param input - provider and model to check; both empty means unset (always usable).
+ * @param input.provider - requested provider.
+ * @param input.model - requested model.
+ * @param res - response.
  * @returns true when the save may proceed.
  */
-async function modelAvailable(
-  deps: AgentModelDeps,
+export async function modelAvailable(
+  deps: Pick<AgentModelDeps, 'models'>,
   userId: string,
-  input: ModelInput,
+  input: { provider: string; model: string },
   res: ServerResponse,
 ): Promise<boolean> {
   const { provider, model } = input;
@@ -198,13 +218,22 @@ async function modelAvailable(
     if (r.models.some((m) => m.provider === provider && m.model === model)) return true;
     sendError(res, HTTP_BAD_REQUEST, 'model_not_available', MODEL_NOT_AVAILABLE);
   } catch (err) {
-    if (err instanceof ConnectError && err.code === Code.Unavailable) {
-      sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway unavailable');
-    } else {
-      sendError(res, HTTP_BAD_GATEWAY, 'bad_gateway', 'model gateway error');
-    }
+    sendGatewayError(res, err);
   }
   return false;
+}
+
+/**
+ * Answer a model gateway failure: 503 `unavailable` for Unavailable, else 502 `bad_gateway`.
+ * @param res - response.
+ * @param err - error thrown by the ModelGateway client.
+ */
+export function sendGatewayError(res: ServerResponse, err: unknown): void {
+  if (err instanceof ConnectError && err.code === Code.Unavailable) {
+    sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway unavailable');
+  } else {
+    sendError(res, HTTP_BAD_GATEWAY, 'bad_gateway', 'model gateway error');
+  }
 }
 
 async function save(

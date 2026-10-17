@@ -110,5 +110,8 @@ describe('startHttpServer', () => {
     expect(res.status).toBe(HTTP_NO_CONTENT);
     expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
     expect(res.headers.get('access-control-allow-methods')).toBe('GET,POST,OPTIONS');
+    expect(res.headers.get('access-control-allow-headers')).toBe(
+      'authorization,content-type,idempotency-key',
+    );
   });
 });

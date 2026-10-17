@@ -18,6 +18,7 @@ import type {
   UserDirectory,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
+import { createAgent } from './agent-create.js';
 import { AGENT_MODEL_PATH, putAgentModel, toAgentJson } from './agent-model.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import {
@@ -78,6 +79,7 @@ export const MAX_LIMIT = 200;
 /** Maximum page size for agent lists (registry cap). */
 export const MAX_AGENT_LIMIT = 100;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const AGENTS_PATH = '/v1/agents';
 const AGENT_PATH = /^\/v1\/agents\/([^/]+)$/;
 const EVENTS_PATH = /^\/v1\/threads\/([^/]+)\/events$/;
 const BASE = 'http://localhost';
@@ -164,7 +166,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
-  if (req.method === 'POST') return DECISION_PATH.test(path);
+  if (req.method === 'POST') return DECISION_PATH.test(path) || path === AGENTS_PATH;
   const known =
     path === '/v1/me' ||
     path === '/v1/agents' ||
@@ -177,7 +179,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
 }
 
 /**
- * Handle the PUT agent-model and approval-decision routes.
+ * Handle the create-agent, PUT agent-model and approval-decision routes.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
  * @param req - request.
@@ -192,6 +194,7 @@ function dispatchMutation(
   path: string,
   res: ServerResponse,
 ): Promise<void> | null {
+  if (req.method === 'POST' && path === AGENTS_PATH) return createAgent(deps, c.userId, req, res);
   const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
   if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
   const decision = DECISION_PATH.exec(path);

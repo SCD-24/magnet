@@ -108,7 +108,7 @@ export function applyCors(
   }
   if (req.method !== 'OPTIONS') return false;
   res.setHeader('access-control-allow-methods', methods);
-  res.setHeader('access-control-allow-headers', 'authorization,content-type');
+  res.setHeader('access-control-allow-headers', 'authorization,content-type,idempotency-key');
   res.writeHead(HTTP_NO_CONTENT);
   res.end();
   return true;
