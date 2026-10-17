@@ -12,7 +12,7 @@ mod tests;
 
 use serde_json::Value;
 
-pub use dest::parse_destination;
+pub use dest::{parse_agent_destination, parse_destination};
 pub use hash::{action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments};
 
 /// Stage name: always-ask rules.
@@ -253,6 +253,39 @@ pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
         return Decision::ask(STAGE_TAINT, "tainted_input");
     }
     d
+}
+
+/// The recipient of a message to another agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recipient<'a> {
+    /// An agent owned by the action's user.
+    Owned(&'a str),
+    /// An agent that does not exist or belongs to another user.
+    NotOwned(&'a str),
+    /// The destination is not a valid agent destination.
+    Invalid,
+}
+
+/// Evaluates a message to another agent: hard rules, user rules and mode, then taint.
+/// There is no judge and no grant; the default is ALLOW.
+#[must_use]
+pub fn evaluate_message(ctx: &EvalCtx<'_>, recipient: &Recipient<'_>) -> Decision {
+    if let Some(d) = hard::message(ctx.agent_id, recipient) {
+        return d;
+    }
+    if let Some(d) = rules::always_ask(ctx) {
+        return d;
+    }
+    let resolved = rules::resolve(ctx);
+    if let Some(d) = rules::tighten(&resolved, ctx.approved).or_else(|| mode_check(ctx)) {
+        return d;
+    }
+    let allow = if resolved == rules::Resolved::Allow {
+        Decision::allow(STAGE_USER_RULES, "rule_allow")
+    } else {
+        Decision::allow(STAGE_GRANT, "message_allow")
+    };
+    apply_taint(ctx, allow)
 }
 
 /// Full evaluation with an already-known judge answer.

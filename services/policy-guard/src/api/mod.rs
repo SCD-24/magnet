@@ -17,9 +17,10 @@ use std::sync::Arc;
 
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
-    ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest,
-    ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
-    DecideChannelApprovalRequest, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
+    ActionBatch, ActionBatchOutcome, ActionKind, ActionOutcome, ActionRequest,
+    ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
+    DecideApprovalResponse, DecideChannelApprovalRequest, ListAgentApprovalsRequest,
+    ListAgentApprovalsResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Response, Status};
@@ -31,7 +32,7 @@ pub use list_approvals::handle as list_agent_approvals;
 pub use propose::handle as propose_action;
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
-use crate::config::{CHANNEL_GATEWAY_WORKLOAD, PLATFORM_API_WORKLOAD};
+use crate::config::{AGENT_RUNTIME_WORKLOAD, CHANNEL_GATEWAY_WORKLOAD, PLATFORM_API_WORKLOAD};
 use crate::oidc::{StepUp, TokenVerifier};
 use crate::store::Store;
 use crate::token::SharedKeyring;
@@ -94,6 +95,23 @@ fn caller_of<T>(request: &Request<T>) -> Result<String, Status> {
     Ok(id.to_string())
 }
 
+/// The agent a single proposal acts for: the agent runtime may only propose messages, on
+/// behalf of the request's agent; any other peer must be that agent itself.
+fn proposer_of(peer: &SpiffeId, req: &ActionRequest) -> Result<String, Status> {
+    if peer.workload() == AGENT_RUNTIME_WORKLOAD {
+        if req.kind == ActionKind::Message as i32 {
+            return Ok(req.agent_id.clone());
+        }
+        return Err(Status::permission_denied("caller_not_allowed"));
+    }
+    if req.kind == ActionKind::Message as i32 {
+        return Err(Status::permission_denied("caller_not_allowed"));
+    }
+    peer.agent_id()
+        .map(str::to_string)
+        .map_err(|e| Status::permission_denied(e.to_string()))
+}
+
 /// Refuses every workload except the Platform API.
 pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == PLATFORM_API_WORKLOAD {
@@ -122,7 +140,7 @@ impl PolicyGuard for Guard {
         &self,
         request: Request<ActionRequest>,
     ) -> Result<Response<ActionOutcome>, Status> {
-        let caller = caller_of(&request)?;
+        let caller = proposer_of(&peer_spiffe_id(&request)?, request.get_ref())?;
         let out = propose::handle(&self.deps, &caller, request.into_inner()).await?;
         Ok(Response::new(out))
     }
@@ -179,6 +197,38 @@ mod tests {
 
     fn check(uri: &str) -> Result<(), Status> {
         check_platform_api(&SpiffeId::parse(uri).unwrap())
+    }
+
+    fn proposer(uri: &str, kind: ActionKind) -> Result<String, Status> {
+        let req = ActionRequest {
+            kind: kind as i32,
+            agent_id: "AGENT".into(),
+            ..Default::default()
+        };
+        proposer_of(&SpiffeId::parse(uri).unwrap(), &req)
+    }
+
+    #[test]
+    fn agent_runtime_may_only_propose_messages_for_the_request_agent() {
+        let rt = "spiffe://magnet.local/agent-runtime";
+        assert_eq!(proposer(rt, ActionKind::Message).unwrap(), "AGENT");
+        let err = proposer(rt, ActionKind::ToolCall).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::PermissionDenied);
+        assert_eq!(err.message(), "caller_not_allowed");
+    }
+
+    #[test]
+    fn agents_propose_tool_calls_as_themselves_but_never_messages() {
+        let agent = "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        assert_eq!(
+            proposer(agent, ActionKind::ToolCall).unwrap(),
+            "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+        );
+        let err = proposer(agent, ActionKind::Message).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::PermissionDenied);
+        assert_eq!(err.message(), "caller_not_allowed");
+        let err = proposer("spiffe://magnet.local/egress-proxy", ActionKind::Message).unwrap_err();
+        assert_eq!(err.code(), tonic::Code::PermissionDenied);
     }
 
     #[test]

@@ -268,7 +268,7 @@ describe('buildServiceList over the real manifest', () => {
       expect(api).not.toHaveProperty(key);
     }
     const runtime = forService('agent-runtime').env;
-    for (const key of ['TOOL_REGISTRY_URL', 'RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY']) {
+    for (const key of ['GUARD_URL', 'TOOL_REGISTRY_URL', 'RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY']) {
       expect(runtime).not.toHaveProperty(key);
     }
   });

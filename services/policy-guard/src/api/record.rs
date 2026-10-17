@@ -1,7 +1,7 @@
 //! Persisting decisions and approvals, minting the token and dispatching.
 
 use exec_token::{body_hash, Claims, AUDIENCE_EGRESS_PROXY, MAX_TOKEN_TTL_SECS};
-use guard_proto::guard::v1::{ActionOutcome, ExecuteRequest, Outcome as PbOutcome};
+use guard_proto::guard::v1::{ActionKind, ActionOutcome, ExecuteRequest, Outcome as PbOutcome};
 use serde_json::json;
 use tonic::Status;
 
@@ -128,8 +128,13 @@ impl Call<'_> {
         ev: &Evaluated,
     ) -> Result<(), sqlx::Error> {
         self.persist_decision(tx, id, &ev.decision).await?;
+        let kind = if self.req.kind == ActionKind::Message as i32 {
+            "MESSAGE"
+        } else {
+            "TOOL_CALL"
+        };
         let action = json!({
-            "kind": "TOOL_CALL", "tool_ref": self.req.tool_ref,
+            "kind": kind, "tool_ref": self.req.tool_ref,
             "destination": self.req.destination, "credential_handle": self.req.credential_handle,
             "arguments": self.args,
         });
@@ -198,6 +203,9 @@ impl Call<'_> {
         ev: &Evaluated,
         approval_id: Option<&str>,
     ) -> Result<ActionOutcome, Status> {
+        if self.req.kind != ActionKind::ToolCall as i32 {
+            return self.commit_allow_untokened(ev, approval_id).await;
+        }
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
         let method = if ev.risk == Some(RiskClass::Read) {
             "GET"
@@ -234,6 +242,45 @@ impl Call<'_> {
             Err(e) => return Err(store_err(&e)),
         }
         self.dispatch(&did, (&minted, method), &ev.decision).await
+    }
+
+    /// ALLOW for an action that is not a tool call: recorded, but nothing is minted or dispatched.
+    async fn commit_allow_untokened(
+        &self,
+        ev: &Evaluated,
+        approval_id: Option<&str>,
+    ) -> Result<ActionOutcome, Status> {
+        let did = new_ulid();
+        let mut tx = self
+            .d
+            .store
+            .begin(&self.tp.user_id)
+            .await
+            .map_err(|e| store_err(&e))?;
+        if let Some(a) = approval_id {
+            if !store::consume_approval(&mut tx, a)
+                .await
+                .map_err(|e| store_err(&e))?
+            {
+                drop(tx);
+                return self.consume_lost().await;
+            }
+        }
+        match self.persist_decision(&mut tx, &did, &ev.decision).await {
+            Ok(()) => tx.commit().await.map_err(|e| store_err(&e))?,
+            Err(e) if is_unique_violation(&e) => {
+                drop(tx);
+                return self.recorded().await;
+            }
+            Err(e) => return Err(store_err(&e)),
+        }
+        let d = &ev.decision;
+        Ok(action_outcome(
+            &did,
+            PbOutcome::Allow,
+            (&d.stage, &d.reason),
+            "",
+        ))
     }
 
     async fn persist_allow(

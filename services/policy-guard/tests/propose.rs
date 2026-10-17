@@ -1,7 +1,7 @@
 //! `ProposeAction` integration tests (DB-gated on `DATABASE_URL`, fake clients).
 mod common;
 
-use common::{connect, lazy_store, Harness, Seed};
+use common::{connect, lazy_store, new_id, Harness, Seed, MESSAGE_TEXT_SHA256, MESSAGE_TOOL_REF};
 use guard_proto::guard::v1::Outcome;
 use policy_guard::api::propose_action;
 use policy_guard::store::Store;
@@ -112,6 +112,195 @@ async fn definition_mismatch_block_is_persisted() {
     tx.rollback().await.unwrap();
     assert_eq!(n, 1);
     assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+async fn persisted_decisions(seed: &Seed, request_id: &str) -> i64 {
+    let mut tx = seed.tx().await;
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM policy.policy_decision WHERE request_id = $1::text")
+            .bind(request_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    n
+}
+
+#[tokio::test]
+async fn message_to_owned_agent_allows_without_dispatch_and_replays() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let req = seed.message_request(&new_id());
+    let first = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(first.outcome(), Outcome::Allow);
+    assert_eq!(h.dispatches(), 0);
+    assert_eq!(first.result.len(), 0);
+    assert_eq!(seed.count_rows("policy.execution_token").await, 0);
+    let again = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(again.outcome(), Outcome::Allow);
+    assert_eq!(again.decision_id, first.decision_id);
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn message_to_self_is_blocked_and_persisted() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let req = seed.message_request(&seed.agent);
+    let out = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.stage, "hard_rules");
+    assert_eq!(out.reason, "recipient_is_sender");
+    assert_ne!(out.decision_id, "");
+    assert_eq!(persisted_decisions(&seed, &req.request_id).await, 1);
+    assert_eq!(seed.count_rows("policy.policy_decision").await, 1);
+    assert_no_side_effects(&seed, &h).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn message_to_unowned_agent_is_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let other = new_id();
+    h.principals.not_owned.lock().unwrap().insert(other.clone());
+    let out = propose_action(&h.deps, &seed.agent, seed.message_request(&other))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.stage, "hard_rules");
+    assert_eq!(out.reason, "recipient_not_owned");
+    assert_no_side_effects(&seed, &h).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn message_to_unknown_recipient_is_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let mut req = seed.message_request(&new_id());
+    req.destination = "agent:not-a-ulid".into();
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.stage, "hard_rules");
+    assert_eq!(out.reason, "destination_invalid");
+    assert_no_side_effects(&seed, &h).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn message_recipient_lookup_outage_is_retryable_and_unrecorded() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let other = new_id();
+    h.principals
+        .outage_for
+        .lock()
+        .unwrap()
+        .insert(other.clone());
+    let err = propose_action(&h.deps, &seed.agent, seed.message_request(&other))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::Unavailable);
+    assert_eq!(err.message(), "dependency_unavailable");
+    assert_eq!(seed.count_rows("policy.policy_decision").await, 0);
+    assert_no_side_effects(&seed, &h).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn message_deny_rule_on_pinned_ref_ignores_request_tool_ref() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    seed.add_tool_rule("deny", MESSAGE_TOOL_REF).await;
+    let mut req = seed.message_request(&new_id());
+    req.tool_ref = "magnet.other".into();
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_no_side_effects(&seed, &h).await;
+    seed.cleanup().await;
+}
+
+/// A blocked or failed message leaves no approval, token or dispatch behind.
+async fn assert_no_side_effects(seed: &Seed, h: &Harness) {
+    assert_eq!(seed.count_rows("policy.approval").await, 0);
+    assert_eq!(seed.count_rows("policy.execution_token").await, 0);
+    assert_eq!(h.dispatches(), 0);
+}
+
+async fn approval_action(seed: &Seed, request_id: &str) -> serde_json::Value {
+    let mut tx = seed.tx().await;
+    let (a,): (String,) =
+        sqlx::query_as("SELECT action::text FROM policy.approval WHERE request_id = $1::text")
+            .bind(request_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    serde_json::from_str(&a).unwrap()
+}
+
+#[tokio::test]
+async fn message_ask_rule_then_approval_allows_once() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    seed.add_tool_rule("ask", MESSAGE_TOOL_REF).await;
+    let req = seed.message_request(&new_id());
+    let asked = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(asked.outcome(), Outcome::Ask);
+    assert_ne!(asked.approval_id, "");
+    let mut tx = seed.tx().await;
+    let (kind,): (String,) =
+        sqlx::query_as("SELECT action->>'kind' FROM policy.approval WHERE request_id = $1::text")
+            .bind(&req.request_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(kind, "MESSAGE");
+    seed.set_approval_status(&req.request_id, "approved").await;
+    let allowed = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(allowed.outcome(), Outcome::Allow);
+    assert_eq!(h.dispatches(), 0);
+    let replay = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(replay.outcome(), Outcome::Allow);
+    assert_eq!(replay.decision_id, allowed.decision_id);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn message_arguments_hold_only_the_text_hash() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    seed.add_tool_rule("ask", MESSAGE_TOOL_REF).await;
+    let req = seed.message_request(&new_id());
+    let asked = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(asked.outcome(), Outcome::Ask);
+    let action = approval_action(&seed, &req.request_id).await;
+    let args = action["arguments"].as_object().unwrap();
+    assert!(!args.contains_key("text"));
+    assert_eq!(args["text_sha256"], MESSAGE_TEXT_SHA256);
+    assert!(!action.to_string().contains("\"text\":"));
     seed.cleanup().await;
 }
 

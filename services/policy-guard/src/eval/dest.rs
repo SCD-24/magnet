@@ -40,9 +40,26 @@ pub fn parse_destination(url: &str, method: &str) -> Option<Destination> {
     })
 }
 
+/// Prefix of an agent destination.
+const AGENT_PREFIX: &str = "agent:";
+
+/// The agent id of an `agent:<id>` destination; `None` without the prefix or with an empty id.
+#[must_use]
+pub fn parse_agent_destination(dest: &str) -> Option<&str> {
+    dest.strip_prefix(AGENT_PREFIX).filter(|id| !id.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_agent_destination() {
+        assert_eq!(parse_agent_destination("agent:01ABC"), Some("01ABC"));
+        for d in ["", "agent:", "agent", "https://a.b", "Agent:x"] {
+            assert!(parse_agent_destination(d).is_none(), "{d}");
+        }
+    }
 
     #[test]
     fn parses_url() {

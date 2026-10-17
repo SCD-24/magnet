@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { RuntimeActivities } from '@magnet/runtime-contracts';
+import type { RuntimeActivities, SendAgentMessageInput } from '@magnet/runtime-contracts';
 import {
   SERVER_TIMEOUT_MS,
   temporalEnabled,
@@ -30,6 +30,11 @@ interface StepControl {
   inputs: { resume?: unknown; model?: unknown }[];
 }
 
+interface SendControl {
+  impl: (i: SendAgentMessageInput) => Promise<unknown>;
+  inputs: SendAgentMessageInput[];
+}
+
 interface Handle {
   signal(name: string, arg: unknown): Promise<void>;
   result(): Promise<unknown>;
@@ -37,6 +42,7 @@ interface Handle {
 
 interface Harness {
   step: StepControl;
+  send: SendControl;
   start(): Promise<Handle>;
   calls: string[];
   events: { type: string; payload: unknown }[];
@@ -47,8 +53,14 @@ interface Harness {
 function recordingActivities(
   calls: string[],
   events: { type: string; payload: unknown }[],
+  send: SendControl,
 ): RuntimeActivities {
   return {
+    sendAgentMessage: (i) => {
+      calls.push('sendAgentMessage');
+      send.inputs.push(i);
+      return send.impl(i) as ReturnType<RuntimeActivities['sendAgentMessage']>;
+    },
     setTaskStatus: (i) => {
       calls.push(`status:${i.status}`);
       return Promise.resolve();
@@ -84,6 +96,10 @@ async function startHarness(): Promise<Harness> {
   let runs = 0;
   const replied = (): Promise<unknown> => Promise.resolve({ kind: 'replied', replyEventId: 'R' });
   const step: StepControl = { impl: replied, inputs: [] };
+  const send: SendControl = {
+    impl: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
+    inputs: [],
+  };
   const workerActs = {
     runAgentStep: (i: { resume?: unknown; model?: unknown }) => {
       calls.push('runAgentStep');
@@ -100,12 +116,13 @@ async function startHarness(): Promise<Harness> {
       activities,
     });
   const [w1, w2] = (await Promise.all([
-    mk('agent-runtime', recordingActivities(calls, events)),
+    mk('agent-runtime', recordingActivities(calls, events, send)),
     mk('agent-worker', workerActs),
   ])) as { run(): Promise<void>; shutdown(): void }[];
   const running = Promise.all([w1?.run(), w2?.run()]);
   return {
     step,
+    send,
     start: async () => {
       failStep = false;
       runs += 1;
@@ -147,7 +164,9 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
     h.calls.length = 0;
     h.events.length = 0;
     h.step.inputs.length = 0;
+    h.send.inputs.length = 0;
     h.step.impl = () => Promise.resolve({ kind: 'replied', replyEventId: 'R' });
+    h.send.impl = () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false });
   });
 
   const STATE = { messages: [], pending: [] };
@@ -159,6 +178,89 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       i.resume === undefined
         ? awaiting(ids)
         : Promise.resolve({ kind: 'replied', replyEventId: 'R' });
+
+  const CALL = { toolUseId: 'TU', requestId: 'RQ', input: { recipient: 'bob', text: 'hi' } };
+  const messagesThenReply =
+    (approvalIds: string[] = []) =>
+    (i: { resume?: unknown }): Promise<unknown> =>
+      i.resume === undefined
+        ? Promise.resolve({ kind: 'agent_messages', calls: [CALL], approvalIds, state: STATE })
+        : Promise.resolve({ kind: 'replied', replyEventId: 'R' });
+
+  it(
+    'sends agent messages and resumes with their tool results',
+    async () => {
+      h.step.impl = messagesThenReply();
+      expect(await h.run(false)).toEqual({ replyEventId: 'R' });
+      expect(h.send.inputs).toEqual([
+        {
+          userId: 'U',
+          taskId: 'T',
+          senderAgentId: 'A',
+          definitionVersion: '',
+          requestId: 'RQ',
+          input: CALL.input,
+        },
+      ]);
+      expect(h.step.inputs[1]?.resume).toEqual({
+        ...STATE,
+        completed: [
+          { type: 'tool_result', toolUseId: 'TU', content: 'message sent (id M)', isError: false },
+        ],
+      });
+      expect(h.calls).not.toContain('status:awaiting_approval');
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'returns a rejected send to the model as an error result',
+    async () => {
+      h.step.impl = messagesThenReply();
+      h.send.impl = () => Promise.resolve({ status: 'rejected', error: 'nope' });
+      await h.run(false);
+      expect(h.step.inputs[1]?.resume).toMatchObject({
+        completed: [{ toolUseId: 'TU', content: 'nope', isError: true }],
+      });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'suspends on an ASK, then retries the send once with the same request id',
+    async () => {
+      h.step.impl = messagesThenReply();
+      h.send.impl = () =>
+        Promise.resolve(
+          h.send.inputs.length === 1
+            ? { status: 'awaiting_approval', approvalId: 'AP' }
+            : { status: 'sent', messageId: 'M2', duplicate: false },
+        );
+      const handle = await h.start();
+      await handle.signal('approvalResolved', { approvalId: 'AP', approved: true });
+      expect(await handle.result()).toEqual({ replyEventId: 'R' });
+      expect(h.send.inputs.map((i) => i.requestId)).toEqual(['RQ', 'RQ']);
+      expect(h.calls).toContain('status:awaiting_approval');
+      expect(h.step.inputs[1]?.resume).toMatchObject({
+        completed: [{ toolUseId: 'TU', content: 'message sent (id M2)', isError: false }],
+      });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'reports an unanswered ASK as an error result after the wait',
+    async () => {
+      h.step.impl = messagesThenReply();
+      h.send.impl = () => Promise.resolve({ status: 'awaiting_approval', approvalId: 'AP' });
+      expect(await h.run(false)).toEqual({ replyEventId: 'R' });
+      expect(h.send.inputs).toHaveLength(2);
+      expect(h.step.inputs[1]?.resume).toMatchObject({
+        completed: [{ toolUseId: 'TU', content: 'approval not granted in time', isError: true }],
+      });
+    },
+    SERVER_TIMEOUT_MS,
+  );
 
   it(
     'resumes with state after the approval signal',

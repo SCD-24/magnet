@@ -6,10 +6,14 @@ import {
   MAX_APPROVAL_WAITS,
 } from '@magnet/runtime-contracts';
 import type {
+  AgentMessageCall,
   RunAgentStepInput,
   RuntimeActivities,
+  SendAgentMessageResult,
+  StepResult,
   StepState,
   TaskWorkflowInput,
+  ToolResultModelBlock,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
 import { installApprovalHandler } from './approval-wait.js';
@@ -22,6 +26,9 @@ export { notificationDigestWorkflow } from './notification-digest.js';
 
 const RUNTIME_MAX_ATTEMPTS = 5;
 const WORKER_MAX_ATTEMPTS = 3;
+/** Max worker resumes per task (approval waits and send_agent_message rounds together). */
+const MAX_STEP_ROUNDS = 32;
+const APPROVAL_NOT_GRANTED_TEXT = 'approval not granted in time';
 
 const runtime = proxyActivities<RuntimeActivities>({
   taskQueue: AGENT_RUNTIME_QUEUE,
@@ -46,6 +53,77 @@ async function awaitApprovals(
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
 }
 
+function toolResult(toolUseId: string, content: string, isError: boolean): ToolResultModelBlock {
+  return { type: 'tool_result', toolUseId, content, isError };
+}
+
+function messageResult(toolUseId: string, res: SendAgentMessageResult): ToolResultModelBlock {
+  if (res.status === 'sent')
+    return toolResult(toolUseId, `message sent (id ${res.messageId})`, false);
+  if (res.status === 'rejected') return toolResult(toolUseId, res.error, true);
+  return toolResult(toolUseId, APPROVAL_NOT_GRANTED_TEXT, true);
+}
+
+function sendOne(
+  input: TaskWorkflowInput,
+  base: RunAgentStepInput,
+  call: AgentMessageCall,
+): Promise<SendAgentMessageResult> {
+  return runtime.sendAgentMessage({
+    userId: input.userId,
+    taskId: input.taskId,
+    senderAgentId: input.ownerAgentId,
+    definitionVersion: base.definitionVersion,
+    requestId: call.requestId,
+    input: call.input,
+  });
+}
+
+type MessagesStep = Extract<StepResult, { kind: 'agent_messages' }>;
+
+/**
+ * Send the step's agent messages. A call the Guard ASKs about suspends the task with the
+ * step's other approvals, then is retried once under the same request id (idempotent).
+ * @returns the step state to resume with, carrying one tool_result per message call.
+ */
+async function runMessages(
+  input: ChannelTaskInput,
+  base: RunAgentStepInput,
+  step: MessagesStep,
+  approvals: ApprovalWaiter,
+  count: () => void,
+): Promise<StepState> {
+  const completed = [...(step.state.completed ?? [])];
+  const asked: { call: AgentMessageCall; approvalId: string }[] = [];
+  for (const call of step.calls) {
+    const res = await sendOne(input, base, call);
+    if (res.status === 'awaiting_approval') asked.push({ call, approvalId: res.approvalId });
+    else completed.push(messageResult(call.toolUseId, res));
+  }
+  const ids = [...step.approvalIds, ...asked.map((a) => a.approvalId)];
+  if (ids.length > 0) {
+    count();
+    await deliverApprovals(input, ids);
+    await awaitApprovals(input, ids, approvals);
+  }
+  for (const { call } of asked) {
+    completed.push(messageResult(call.toolUseId, await sendOne(input, base, call)));
+  }
+  return { ...step.state, completed };
+}
+
+/** Counter of approval waits; throws once MAX_APPROVAL_WAITS is exceeded. */
+function waitCounter(): () => void {
+  let waits = 0;
+  return () => {
+    // A plain Error would only fail the workflow task (retried forever); this fails the workflow.
+    if (waits >= MAX_APPROVAL_WAITS) {
+      throw ApplicationFailure.nonRetryable('too_many_approval_waits');
+    }
+    waits += 1;
+  };
+}
+
 /** Run the step, suspending on approvals until it replies; returns the reply event id. */
 async function stepUntilReply(
   input: ChannelTaskInput,
@@ -53,17 +131,20 @@ async function stepUntilReply(
   approvals: ApprovalWaiter,
 ): Promise<string> {
   let resume: StepState | undefined;
-  for (let waits = 0; ; waits += 1) {
+  const countWait = waitCounter();
+  for (let rounds = 0; rounds < MAX_STEP_ROUNDS; rounds += 1) {
     const result = await worker.runAgentStep(resume === undefined ? base : { ...base, resume });
     if (result.kind === 'replied') return result.replyEventId;
-    // A plain Error would only fail the workflow task (retried forever); this fails the workflow.
-    if (waits >= MAX_APPROVAL_WAITS) {
-      throw ApplicationFailure.nonRetryable('too_many_approval_waits');
+    if (result.kind === 'agent_messages') {
+      resume = await runMessages(input, base, result, approvals, countWait);
+      continue;
     }
+    countWait();
     await deliverApprovals(input, result.approvalIds);
     await awaitApprovals(input, result.approvalIds, approvals);
     resume = result.state;
   }
+  throw ApplicationFailure.nonRetryable('too_many_step_rounds');
 }
 
 /** Step input from the task and its built context; `model` only when the definition pins one. */

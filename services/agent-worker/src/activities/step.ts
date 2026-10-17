@@ -136,8 +136,8 @@ export function buildGenerateRequest(
 }
 
 type Ids = { userTurnId: string; replyId: string; callId: string };
-type Awaiting = Extract<StepResult, { kind: 'awaiting_approval' }>;
-type Loop = { kind: 'final'; result: GenerateResult } | Awaiting;
+type Suspended = Extract<StepResult, { kind: 'awaiting_approval' | 'agent_messages' }>;
+type Loop = { kind: 'final'; result: GenerateResult } | Suspended;
 
 async function findAgentTurn(client: pg.PoolClient, taskId: string): Promise<string | undefined> {
   const prior = await client.query<{ id: string }>(
@@ -220,7 +220,10 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext 
 async function startMessages(ctx: ToolContext, input: RunAgentStepInput): Promise<ModelMessage[]> {
   if (input.resume === undefined) return initialMessages(input);
   const messages = [...input.resume.messages];
-  const results = await resumePending(ctx, input.resume.pending);
+  const results = [
+    ...(await resumePending(ctx, input.resume.pending)),
+    ...(input.resume.completed ?? []),
+  ];
   const last = messages[messages.length - 1];
   if (results.length === 0) return messages;
   if (last?.role === 'user') {
@@ -236,16 +239,21 @@ async function toolRound(
   messages: ModelMessage[],
   blocks: ModelBlock[],
   uses: ToolUseBlock[],
-): Promise<Awaiting | undefined> {
+): Promise<Suspended | undefined> {
   messages.push({ role: 'assistant', blocks });
   const done = await runToolUses(ctx, uses);
   if (done.results.length > 0) messages.push({ role: 'user', blocks: done.results });
+  const state = { messages, pending: done.pending };
+  if (done.messageCalls.length > 0) {
+    return {
+      kind: 'agent_messages',
+      calls: done.messageCalls,
+      approvalIds: done.approvalIds,
+      state,
+    };
+  }
   if (done.pending.length === 0) return undefined;
-  return {
-    kind: 'awaiting_approval',
-    approvalIds: done.approvalIds,
-    state: { messages, pending: done.pending },
-  };
+  return { kind: 'awaiting_approval', approvalIds: done.approvalIds, state };
 }
 
 /** Once an action ran, failures become non-retryable so no retry re-proposes it. */
@@ -332,7 +340,7 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
       const ctx = toolContext(deps, input);
       return guarded(ctx, async () => {
         const out = await loop(ctx, deps, input);
-        if (out.kind === 'awaiting_approval') return out;
+        if (out.kind !== 'final') return out;
         const ids = { userTurnId: newId(), replyId: newId(), callId: ulid() };
         const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>
           persist(c, input, out.result, ids),

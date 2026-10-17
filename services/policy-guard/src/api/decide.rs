@@ -10,12 +10,13 @@ use guard_proto::guard::v1::{
 use serde_json::Value;
 use tonic::Status;
 
-use super::convert::{client_err, store_err};
+use super::convert::{client_err, is_ulid, store_err};
 use super::propose::Call;
 use crate::clients::ClientError;
+use crate::config::AGENT_MESSAGE_TOOL_REF;
 use crate::eval::{
-    self, parse_destination, AgentMode, Decision, EvalCtx, Grant, GrantMode, JudgeResult,
-    RiskClass, Stage,
+    self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
+    GrantMode, JudgeResult, Recipient, RiskClass, Stage,
 };
 
 /// Stage name for failures of a dependency lookup.
@@ -92,6 +93,9 @@ fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
 impl Call<'_> {
     /// Evaluates the proposal, consulting dependencies; `approved` marks a satisfied approval.
     pub(super) async fn decide(&self, approved: bool) -> Result<Evaluated, Status> {
+        if self.req.kind == ActionKind::Message as i32 && self.pre.is_none() {
+            return self.decide_message(approved).await;
+        }
         if self.req.kind != ActionKind::ToolCall as i32 {
             let decision = Decision::block("kind", "kind_not_supported");
             return Ok(Evaluated {
@@ -107,6 +111,75 @@ impl Call<'_> {
             }),
             Err(Early::Fail(status)) => Err(status),
         }
+    }
+
+    /// Evaluates a message to another agent; text never reaches the guard, only its hash.
+    async fn decide_message(&self, approved: bool) -> Result<Evaluated, Status> {
+        match self.message_decision(approved).await {
+            Ok(ev) => Ok(ev),
+            Err(Early::Done(decision)) => Ok(Evaluated {
+                decision,
+                risk: None,
+            }),
+            Err(Early::Fail(status)) => Err(status),
+        }
+    }
+
+    async fn message_decision(&self, approved: bool) -> Result<Evaluated, Early> {
+        self.check_principal().await?;
+        let owned = match parse_agent_destination(&self.req.destination) {
+            Some(id) if is_ulid(id) => {
+                let lookup = GetAgentPrincipalRequest {
+                    user_id: self.tp.user_id.clone(),
+                    agent_id: id.to_string(),
+                };
+                match self.d.principals.get_agent_principal(lookup).await {
+                    Ok(_) => Recipient::Owned(id),
+                    Err(e @ ClientError::Unavailable(_)) => {
+                        return Err(Early::Fail(client_err(&e)));
+                    }
+                    Err(_) => Recipient::NotOwned(id),
+                }
+            }
+            _ => Recipient::Invalid,
+        };
+        let rules = self.d.store.load_rules(&self.tp.user_id).await;
+        let rules = rules.map_err(|e| Early::Fail(store_err(&e)))?;
+        let ctx = EvalCtx {
+            agent_id: &self.req.agent_id,
+            tool_ref: AGENT_MESSAGE_TOOL_REF,
+            host: None,
+            arguments: &self.args,
+            taint: &self.req.taint,
+            justification: &self.req.justification,
+            mode: if self.tp.mode == "proactive" {
+                AgentMode::Proactive
+            } else {
+                AgentMode::Normal
+            },
+            risk: RiskClass::WriteReversible,
+            allowed_domains: &[],
+            grant: None,
+            rules: &rules,
+            approved,
+        };
+        Ok(Evaluated {
+            decision: eval::evaluate_message(&ctx, &owned),
+            risk: Some(RiskClass::WriteReversible),
+        })
+    }
+
+    /// The sending agent must exist and be active.
+    async fn check_principal(&self) -> Result<(), Early> {
+        let req = GetAgentPrincipalRequest {
+            user_id: self.tp.user_id.clone(),
+            agent_id: self.req.agent_id.clone(),
+        };
+        let principal = self.d.principals.get_agent_principal(req).await;
+        if dep(principal, "principal_not_found")?.status != STATUS_ACTIVE {
+            return Err(Early::Done(Decision::block("agent", "agent_not_active")));
+        }
+        Ok(())
     }
 
     async fn principal_and_grants(&self) -> Result<Vec<PbGrant>, Early> {

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { ulid } from './ulid.js';
+
+export * from './agent-message.js';
 
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
 export const AGENT_RUNTIME_QUEUE = 'agent-runtime';
@@ -37,62 +40,11 @@ export const MAX_APPROVAL_WAITS = 8;
 /** Union of all event type strings. */
 export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
 
-const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const MAX_TEXT_LENGTH = 8000;
 const MAX_CONVERSATION_REF_LENGTH = 2048;
 const MAX_EXTERNAL_USER_ID_LENGTH = 256;
 /** Max items in one channel-gateway notify call. */
 export const MAX_NOTIFY_ITEMS = 50;
-
-const ulid = z.string().regex(ULID_PATTERN);
-
-/** Max UTF-8 size in bytes of an agent message's text. */
-export const MAX_AGENT_MESSAGE_TEXT_BYTES = 16384;
-/** Max length of a sender-scoped agent message idempotency key. */
-export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
-
-/** Zod schema of an agent message priority. */
-export const agentPrioritySchema = z.enum(['normal', 'high']);
-
-/**
- * Zod schema of one agent-to-agent message (mirrors proto runtime.v1.AgentMessage).
- * Stored in runtime.agent_message; its agent.message event row has trust='untrusted' and
- * source='agent:<senderAgentId>'. `text` is LLM-written and untrusted.
- */
-export const agentMessageSchema = z.object({
-  id: ulid,
-  userId: ulid,
-  senderAgentId: ulid,
-  recipientAgentId: ulid,
-  threadId: ulid,
-  correlationId: ulid,
-  inReplyTo: ulid.optional(),
-  idempotencyKey: z.string().min(1).max(MAX_IDEMPOTENCY_KEY_LENGTH),
-  hop: z.number().int().min(0),
-  senderTaskId: ulid,
-  text: z
-    .string()
-    .min(1)
-    .refine((t) => new TextEncoder().encode(t).length <= MAX_AGENT_MESSAGE_TEXT_BYTES, {
-      message: `text exceeds ${MAX_AGENT_MESSAGE_TEXT_BYTES} bytes`,
-    }),
-  priority: agentPrioritySchema.default('normal'),
-});
-
-/** An agent-to-agent message. */
-export type AgentMessage = z.infer<typeof agentMessageSchema>;
-
-/**
- * Zod schema of the agent.message event payload: the envelope minus `text` (which lives only
- * in runtime.agent_message, never in the event payload), with `id` carried as `messageId`.
- * The event row has trust='untrusted' and source='agent:<senderAgentId>'.
- */
-export const agentMessageEventPayloadSchema = agentMessageSchema
-  .omit({ id: true, text: true })
-  .extend({ messageId: ulid });
-
-/** Payload of agent.message. */
-export type AgentMessageEventPayload = z.infer<typeof agentMessageEventPayloadSchema>;
 
 /** Zod schema of a channel kind. */
 export const channelKindSchema = z.enum(['slack', 'teams', 'email', 'sms']);
@@ -192,10 +144,15 @@ export interface PendingToolUse {
   requestId: string;
 }
 
-/** JSON-serialisable state of a step suspended on approvals. */
+/** A tool_result content block. */
+export type ToolResultModelBlock = Extract<ModelBlock, { type: 'tool_result' }>;
+
+/** JSON-serialisable state of a step suspended on approvals or agent message sends. */
 export interface StepState {
   messages: ModelMessage[];
   pending: PendingToolUse[];
+  /** Tool results the workflow produced for the step (send_agent_message); merged on resume. */
+  completed?: ToolResultModelBlock[];
 }
 
 /** A JSON value (what survives JSON.stringify / Temporal's JSON converter unchanged). */
@@ -214,6 +171,13 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
   ]),
 );
 
+const toolResultBlockSchema = z.object({
+  type: z.literal('tool_result'),
+  toolUseId: z.string(),
+  content: z.string(),
+  isError: z.boolean(),
+});
+
 const modelBlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
   z.object({
@@ -222,12 +186,7 @@ const modelBlockSchema = z.discriminatedUnion('type', [
     name: z.string(),
     input: jsonValueSchema,
   }),
-  z.object({
-    type: z.literal('tool_result'),
-    toolUseId: z.string(),
-    content: z.string(),
-    isError: z.boolean(),
-  }),
+  toolResultBlockSchema,
 ]);
 
 /** Zod schema of StepState. */
@@ -243,6 +202,7 @@ export const stepStateSchema = z.object({
       requestId: z.string(),
     }),
   ),
+  completed: z.array(toolResultBlockSchema).optional(),
 });
 
 /** A tool exposed to the model for an agent. */
@@ -258,10 +218,26 @@ export interface AgentTool {
   credentialHandle: string;
 }
 
+/** A send_agent_message call the worker hands to the task workflow (never proposed by the worker). */
+export interface AgentMessageCall {
+  toolUseId: string;
+  /** ULID: the Guard request id and the message idempotency key; stable across retries. */
+  requestId: string;
+  /** The model-written tool input; validated by the sendAgentMessage activity. */
+  input: { [key: string]: JsonValue };
+}
+
 /** Result of a runAgentStep activity. */
 export type StepResult =
   | { kind: 'replied'; replyEventId: string }
-  | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState };
+  | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState }
+  | {
+      kind: 'agent_messages';
+      calls: AgentMessageCall[];
+      /** Approvals of other tool calls in the same round that still need a decision. */
+      approvalIds: string[];
+      state: StepState;
+    };
 
 /** Payload of task.created. */
 export interface TaskCreatedPayload {
@@ -330,8 +306,28 @@ export interface RunContext {
   memoryItems: { kind: string; content: string; scope: string }[];
 }
 
+/** Input of the sendAgentMessage activity. */
+export interface SendAgentMessageInput {
+  userId: string;
+  /** The sender's task. */
+  taskId: string;
+  senderAgentId: string;
+  definitionVersion: string;
+  /** ULID; the Guard request id and the idempotency key (stable across retries and resumes). */
+  requestId: string;
+  /** Model-written tool input (untrusted); validated by the activity. */
+  input: unknown;
+}
+
+/** Result of the sendAgentMessage activity. */
+export type SendAgentMessageResult =
+  | { status: 'sent'; messageId: string; duplicate: boolean }
+  | { status: 'awaiting_approval'; approvalId: string }
+  | { status: 'rejected'; error: string };
+
 /** Activities implemented by agent-runtime. */
 export interface RuntimeActivities {
+  sendAgentMessage(input: SendAgentMessageInput): Promise<SendAgentMessageResult>;
   setTaskStatus(input: {
     userId: string;
     taskId: string;

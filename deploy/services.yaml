@@ -162,6 +162,8 @@ services:
       # Production-required keys, empty here (empty = unset; dropped from compose).
       # config.ts requires TOOL_REGISTRY_URL in production, together with RUNTIME_TLS_CERT/KEY/CA.
       TOOL_REGISTRY_URL: ''
+      # Optional: Policy Guard URL (needs the RUNTIME_TLS_* trio); enables send_agent_message.
+      GUARD_URL: ''
       RUNTIME_TLS_CERT: ''
       RUNTIME_TLS_KEY: ''
       RUNTIME_TLS_CA: ''

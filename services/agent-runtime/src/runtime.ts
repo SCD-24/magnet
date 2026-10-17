@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPool } from '@magnet/db';
-import { Agents, ChannelLinks, MemoryContext, ToolCatalog } from '@magnet/guard-proto';
+import { Agents, ChannelLinks, MemoryContext, PolicyGuard, ToolCatalog } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE } from '@magnet/runtime-contracts';
 import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
 import { createGrpcClient } from '@magnet/service-kit';
@@ -149,11 +149,18 @@ function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, lo
   } satisfies DeliveryDeps;
 }
 
+/** Guard client over mTLS as the agent-runtime workload; absent when GUARD_URL is unset. */
+function guardClient(config: RuntimeConfig) {
+  if (config.GUARD_URL === undefined) return undefined;
+  return createGrpcClient(PolicyGuard, { baseUrl: config.GUARD_URL, tls: tlsMaterial(config) });
+}
+
 function grpcClients(config: RuntimeConfig) {
   return {
     agents: createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL }),
     memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
     tools: toolCatalogClient(config),
+    guard: guardClient(config),
   };
 }
 
@@ -188,10 +195,10 @@ function handleOf(parts: Parts): RuntimeHandle {
  */
 export async function startRuntime(config: RuntimeConfig, logger: Logger): Promise<RuntimeHandle> {
   const pool = createPool(config.DATABASE_URL);
-  const { agents, memory, tools } = grpcClients(config);
+  const { agents, memory, tools, guard } = grpcClients(config);
   const { clientConn, temporal } = await connectClient(config);
   const activities = {
-    ...createRuntimeActivities({ pool, memory, agents, tools }),
+    ...createRuntimeActivities({ pool, memory, agents, tools, ...(guard ? { guard } : {}) }),
     ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
   };
   const { connection, worker } = await startWorker(config, activities);

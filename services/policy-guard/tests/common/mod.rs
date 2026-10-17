@@ -28,6 +28,11 @@ use sqlx::PgPool;
 
 /// Tool used by the default request.
 pub const TOOL_REF: &str = "mail@1:send";
+/// Tool ref of agent messages.
+pub const MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
+/// SHA-256 (hex) of the message text used by `message_request`.
+pub const MESSAGE_TEXT_SHA256: &str =
+    "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 /// Definition version pinned on seeded tasks.
 pub const DEF_VERSION: i32 = 3;
 
@@ -38,6 +43,10 @@ pub struct FakePrincipals {
     /// Extra per-tool grants returned besides the `mail` grant.
     pub extra_grants: Mutex<Vec<(String, GrantMode)>>,
     pub list_grants_calls: AtomicUsize,
+    /// Agent ids answered with `NotFound` (other users' or nonexistent agents).
+    pub not_owned: Mutex<HashSet<String>>,
+    /// Agent ids whose principal lookup fails with `Unavailable`.
+    pub outage_for: Mutex<HashSet<String>>,
 }
 
 #[async_trait]
@@ -48,6 +57,12 @@ impl Principals for FakePrincipals {
     ) -> Result<AgentPrincipal, ClientError> {
         if *self.outage.lock().unwrap() {
             return Err(ClientError::Unavailable("down".into()));
+        }
+        if self.outage_for.lock().unwrap().contains(&req.agent_id) {
+            return Err(ClientError::Unavailable("down for agent".into()));
+        }
+        if self.not_owned.lock().unwrap().contains(&req.agent_id) {
+            return Err(ClientError::NotFound);
         }
         Ok(AgentPrincipal {
             agent_id: req.agent_id,
@@ -266,6 +281,8 @@ impl Harness {
             outage: Mutex::new(false),
             extra_grants: Mutex::new(vec![]),
             list_grants_calls: AtomicUsize::new(0),
+            not_owned: Mutex::new(HashSet::new()),
+            outage_for: Mutex::new(HashSet::new()),
         });
         let risk = Arc::new(FakeRisk::default());
         let exec = Arc::new(FakeExec::default());
@@ -448,6 +465,17 @@ impl Seed {
         .await;
     }
 
+    /// Rows of `table` visible to this user (tenant-scoped).
+    pub async fn count_rows(&self, table: &str) -> i64 {
+        let mut tx = self.tx().await;
+        let (n,): (i64,) = sqlx::query_as(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        n
+    }
+
     /// Removes seeded rows (the append-only event log cannot be cleaned).
     pub async fn cleanup(&self) {
         for table in [
@@ -463,6 +491,38 @@ impl Seed {
                 .await
                 .unwrap();
             tx.commit().await.unwrap();
+        }
+    }
+
+    /// A tool-scope rule on `tool_id`.
+    pub async fn add_tool_rule(&self, mode: &str, tool_id: &str) {
+        let mut tx = self.tx().await;
+        sqlx::query(
+            "INSERT INTO policy.policy_rule (id, user_id, scope, scope_ref, conditions, mode, \
+             always_ask) VALUES ($1::text, (SELECT current_setting('app.user_id')), 'tool', $2, \
+             '{}'::jsonb, $3, false)",
+        )
+        .bind(ulid())
+        .bind(tool_id)
+        .bind(mode)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// A `MESSAGE` request to `agent:<recipient_id>` carrying only the text hash.
+    pub fn message_request(&self, recipient_id: &str) -> ActionRequest {
+        let arguments = format!(
+            r#"{{"in_reply_to":null,"priority":"normal","recipient_agent_id":"{recipient_id}","text_sha256":"{MESSAGE_TEXT_SHA256}"}}"#
+        );
+        ActionRequest {
+            kind: ActionKind::Message as i32,
+            tool_ref: MESSAGE_TOOL_REF.into(),
+            arguments: arguments.into_bytes(),
+            destination: format!("agent:{recipient_id}"),
+            credential_handle: String::new(),
+            ..self.request()
         }
     }
 

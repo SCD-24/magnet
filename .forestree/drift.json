@@ -4,7 +4,8 @@
   "suppressions": [
     "10be89ae",
     "90bb7c6c",
-    "cd302562"
+    "cd302562",
+    "36b5c734"
   ],
   "dismissals": [],
   "decisions": [
@@ -38,6 +39,17 @@
         "actor": "external-agent",
         "via": "tty",
         "at": "2026-10-16T23:17:37.588Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "36b5c734",
+      "title": "Agent Runtime now calls Policy Guard over gRPC, but no such connection is declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "tty",
+        "at": "2026-10-17T01:21:38.947Z",
         "verified": false
       }
     }

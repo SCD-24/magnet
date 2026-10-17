@@ -2,6 +2,8 @@ import { withUserContext } from '@magnet/db';
 import type { AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
+import type { AgentMessageDeps } from './agent-message.js';
 
 const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
@@ -45,7 +47,11 @@ export interface RuntimeActivityDeps {
       modelProvider?: string;
       modelId?: string;
     }>;
+    /** Owner-scoped handle lookup; with `guard`, enables the send_agent_message tool. */
+    resolveHandle?: AgentMessageDeps['agents']['resolveHandle'];
   };
+  /** Policy Guard client; unset disables the send_agent_message tool. */
+  guard?: AgentMessageDeps['guard'];
   tools: {
     describeTools(req: { userId: string; refs: ToolRef[] }): Promise<{ tools: DescribedTool[] }>;
   };
@@ -97,7 +103,19 @@ function pinnedModel(agent: {
     : undefined;
 }
 
+/** Agent messaging is on only when both the Guard and the handle resolver are wired. */
+function messagingDeps(
+  deps: RuntimeActivityDeps,
+  newId: () => string,
+): AgentMessageDeps | undefined {
+  const { guard, agents, pool } = deps;
+  const resolveHandle = agents.resolveHandle?.bind(agents);
+  if (guard === undefined || resolveHandle === undefined) return undefined;
+  return { pool, guard, agents: { resolveHandle }, newId };
+}
+
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
+  const messaging = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
   return async ({ userId, agentId, threadId }) => {
     const [ctx, agent] = await Promise.all([
       deps.memory.buildContext({ userId, agentId, threadId }),
@@ -108,7 +126,10 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       context: { turns: ctx.turns, memoryItems: ctx.memoryItems },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
-      tools: await resolveTools(deps, userId, agent.tools ?? []),
+      tools: [
+        ...(await resolveTools(deps, userId, agent.tools ?? [])),
+        ...(messaging ? [agentMessageTool()] : []),
+      ],
       definitionVersion: agent.definitionVersion ?? '',
       ...(model === undefined ? {} : { model }),
     };
@@ -141,7 +162,12 @@ function appendTaskEventActivity(
  * @returns the activity implementations.
  */
 export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActivities {
+  const messaging = messagingDeps(deps, deps.newId ?? ulid);
   return {
+    sendAgentMessage:
+      messaging === undefined
+        ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not configured' })
+        : createSendAgentMessage(messaging),
     async setTaskStatus({ userId, taskId, status }) {
       await withUserContext(deps.pool, userId, (c) =>
         c.query('UPDATE runtime.task SET status = $1 WHERE id = $2', [status, taskId]),

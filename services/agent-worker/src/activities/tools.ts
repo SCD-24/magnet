@@ -1,6 +1,13 @@
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import type { AgentTool, ModelBlock, PendingToolUse } from '@magnet/runtime-contracts';
+import { AGENT_MESSAGE_TOOL_NAME, AGENT_MESSAGE_TOOL_REF } from '@magnet/runtime-contracts';
+import type {
+  AgentMessageCall,
+  AgentTool,
+  JsonValue,
+  ModelBlock,
+  PendingToolUse,
+} from '@magnet/runtime-contracts';
 import type { GuardClient } from '../guard/client.js';
 
 /** Max characters of a tool result passed back to the model. */
@@ -37,6 +44,8 @@ export interface ToolBatch {
   results: ToolResultBlock[];
   pending: PendingToolUse[];
   approvalIds: string[];
+  /** send_agent_message calls: never proposed here; the task workflow sends them. */
+  messageCalls: AgentMessageCall[];
 }
 
 type Call = { toolUseId: string; modelName: string; input: unknown };
@@ -137,15 +146,37 @@ async function propose(
   return settle(call, requestId, out, resumed);
 }
 
+function isJsonObject(input: unknown): input is { [key: string]: JsonValue } {
+  return typeof input === 'object' && input !== null && !Array.isArray(input);
+}
+
+/** Whether a tool use is the built-in send_agent_message tool offered to this step. */
+function isAgentMessage(ctx: ToolContext, use: ToolUseBlock): boolean {
+  return (
+    use.name === AGENT_MESSAGE_TOOL_NAME &&
+    ctx.tools.some((t) => t.modelName === use.name && t.toolRef === AGENT_MESSAGE_TOOL_REF)
+  );
+}
+
 /**
- * Propose each tool use to the Guard in order.
+ * Propose each tool use to the Guard in order. send_agent_message uses are collected instead:
+ * agent-runtime proposes and writes them (it owns the message tables), so the worker never
+ * proposes them and never sees the message text in a Guard argument.
  * @param ctx - step context.
  * @param uses - tool_use blocks from the model.
- * @returns completed results, pending approvals and their ids.
+ * @returns completed results, pending approvals and their ids, and message calls.
  */
 export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promise<ToolBatch> {
-  const batch: ToolBatch = { results: [], pending: [], approvalIds: [] };
+  const batch: ToolBatch = { results: [], pending: [], approvalIds: [], messageCalls: [] };
   for (const u of uses) {
+    if (isAgentMessage(ctx, u)) {
+      if (isJsonObject(u.input)) {
+        batch.messageCalls.push({ toolUseId: u.id, requestId: ctx.newRequestId(), input: u.input });
+      } else {
+        batch.results.push(errorResult(u.id, 'invalid tool input'));
+      }
+      continue;
+    }
     const call = { toolUseId: u.id, modelName: u.name, input: u.input };
     const s = await propose(ctx, call, ctx.newRequestId(), false);
     if ('result' in s) batch.results.push(s.result);

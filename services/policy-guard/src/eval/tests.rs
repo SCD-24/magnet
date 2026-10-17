@@ -267,6 +267,81 @@ fn approval_does_not_satisfy_judge_ask_or_unavailable() {
     assert_eq!(c.eval(JudgeResult::Allow).stage, STAGE_TAINT);
 }
 
+const MSG_TOOL: &str = "magnet.send_agent_message";
+
+fn eval_msg(
+    c: &Case,
+    recipient: &Recipient<'_>,
+    taint: &[String],
+    mode: AgentMode,
+    approved: bool,
+) -> Decision {
+    let ctx = EvalCtx {
+        agent_id: "SENDER",
+        tool_ref: MSG_TOOL,
+        host: None,
+        arguments: &c.args,
+        taint,
+        justification: "",
+        mode,
+        risk: RiskClass::WriteReversible,
+        allowed_domains: &[],
+        grant: None,
+        rules: &c.rules,
+        approved,
+    };
+    evaluate_message(&ctx, recipient)
+}
+
+fn msg(c: &Case, recipient: &Recipient<'_>) -> Decision {
+    eval_msg(c, recipient, &[], AgentMode::Normal, false)
+}
+
+#[test]
+fn message_owned_allows_by_default() {
+    let d = msg(&Case::new(), &Recipient::Owned("OTHER"));
+    assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
+    assert_eq!(d.reason, "message_allow");
+}
+
+#[test]
+fn message_hard_blocks() {
+    let c = Case::new();
+    let d = msg(&c, &Recipient::Owned("SENDER"));
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "recipient_is_sender");
+    let d = msg(&c, &Recipient::NotOwned("X"));
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "recipient_not_owned");
+    let d = msg(&c, &Recipient::Invalid);
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "destination_invalid");
+}
+
+#[test]
+fn message_rules_tighten() {
+    let mut c = Case::new();
+    c.rules
+        .push(rule(RuleMode::Ask, Scope::Tool, Some(MSG_TOOL)));
+    let r = Recipient::Owned("OTHER");
+    assert_eq!(stage_of(&msg(&c, &r)), (Outcome::Ask, "user_rules"));
+    let d = eval_msg(&c, &r, &[], AgentMode::Normal, true);
+    assert_eq!(d.outcome, Outcome::Allow);
+    c.rules = vec![rule(RuleMode::Deny, Scope::Tool, Some(MSG_TOOL))];
+    assert_eq!(stage_of(&msg(&c, &r)), (Outcome::Block, "user_rules"));
+}
+
+#[test]
+fn message_mode_and_taint_tighten() {
+    let c = Case::new();
+    let r = Recipient::Owned("OTHER");
+    let d = eval_msg(&c, &r, &[], AgentMode::Proactive, false);
+    assert_eq!(stage_of(&d), (Outcome::Block, "mode"));
+    let taint = vec!["web".to_string()];
+    let d = eval_msg(&c, &r, &taint, AgentMode::Normal, false);
+    assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
+}
+
 #[test]
 fn glob_matching() {
     use super::matcher::glob_match;

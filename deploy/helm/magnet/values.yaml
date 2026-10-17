@@ -213,6 +213,7 @@ services:
       http: 4030
     healthPath: '/healthz'
     env:
+      GUARD_URL: ''
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       REGISTRY_URL: 'http://agent-registry:4101'

@@ -205,7 +205,21 @@ async fn concurrent_first_time_asks_create_one_approval() {
 }
 
 #[tokio::test]
-async fn non_tool_call_kind_is_blocked() {
+async fn unsupported_kind_is_blocked() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let mut req = seed.request();
+    req.kind = ActionKind::Delegate as i32;
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.stage, "kind");
+    assert_eq!(out.reason, "kind_not_supported");
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn message_with_non_agent_destination_is_blocked_by_hard_rules() {
     let Some((seed, h)) = setup().await else {
         return;
     };
@@ -213,8 +227,8 @@ async fn non_tool_call_kind_is_blocked() {
     req.kind = ActionKind::Message as i32;
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(out.outcome(), Outcome::Block);
-    assert_eq!(out.stage, "kind");
-    assert_eq!(out.reason, "kind_not_supported");
+    assert_eq!(out.stage, "hard_rules");
+    assert_eq!(out.reason, "destination_invalid");
     seed.cleanup().await;
 }
 

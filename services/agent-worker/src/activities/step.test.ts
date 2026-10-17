@@ -1,106 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
-import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
+import type { StepResult } from '@magnet/runtime-contracts';
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import { createActivities, MAX_TOOL_ROUNDS } from './index.js';
-import type { GenerateRequest, GenerateResult } from './index.js';
+import type { GenerateResult } from './index.js';
+import { allow, ask, base, fakePool, harness, textRes, useRes, ID } from './step-harness.js';
 import { MAX_TOOL_RESULT_CHARS } from './tools.js';
-import type { ProposeInput } from '../guard/client.js';
-
-const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
-const tool: AgentTool = {
-  modelName: 'echo',
-  toolRef: 'echo@1:run',
-  toolId: 't',
-  version: 1,
-  action: 'run',
-  description: 'echoes',
-  inputSchema: { type: 'object' },
-  destination: 'dest',
-  credentialHandle: 'cred',
-};
-const base: RunAgentStepInput = {
-  taskId: ID,
-  userId: ID,
-  agentId: ID,
-  threadId: ID,
-  userText: 'hi',
-  instructions: 'x',
-  modelClass: 'coordinator',
-  context: { turns: [], memoryItems: [] },
-  tools: [tool],
-  definitionVersion: '3',
-};
-
-const textRes = (text: string): GenerateResult => ({
-  text,
-  model: 'm',
-  inputTokens: 1,
-  outputTokens: 2,
-  stopReason: 'end_turn',
-});
-const useRes = (...names: string[]): GenerateResult => ({
-  text: '',
-  model: 'm',
-  inputTokens: 1,
-  outputTokens: 2,
-  stopReason: 'tool_use',
-  blocks: names.map((name, i) => ({
-    block: { case: 'toolUse', value: { id: `u${i}`, name, inputJson: '{"a":1}' } },
-  })),
-});
-
-function fakePool() {
-  const queries: { sql: string; params: unknown[] }[] = [];
-  const client = {
-    query: (sql: string, params: unknown[] = []) => {
-      queries.push({ sql, params });
-      const rows = sql.includes('INSERT INTO history.interaction_turn') ? [{ role: 'agent' }] : [];
-      return Promise.resolve({ rows });
-    },
-    release: () => undefined,
-  };
-  return { pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool, queries };
-}
-
-type OutcomeInit = MessageInitShape<typeof ActionOutcomeSchema>;
-
-function harness(responses: GenerateResult[], outcomes: OutcomeInit[]) {
-  const { pool, queries } = fakePool();
-  const requests: GenerateRequest[] = [];
-  const proposed: ProposeInput[] = [];
-  let m = 0;
-  let g = 0;
-  let r = 0;
-  const acts = createActivities({
-    pool,
-    newRequestId: () => `req${r++}`,
-    model: {
-      generate: (req) => {
-        requests.push(structuredClone(req));
-        return Promise.resolve(responses[Math.min(m++, responses.length - 1)] as GenerateResult);
-      },
-    },
-    guardClientFor: () => ({
-      proposeAction: (i) => {
-        proposed.push(i);
-        const o = outcomes[Math.min(g++, outcomes.length - 1)] ?? { outcome: Outcome.ALLOW };
-        return Promise.resolve(create(ActionOutcomeSchema, o));
-      },
-    }),
-  });
-  return { acts, queries, requests, proposed };
-}
-
-const allow = (text: string): OutcomeInit => ({
-  outcome: Outcome.ALLOW,
-  result: new TextEncoder().encode(text),
-});
-const ask = (approvalId: string): OutcomeInit => ({ outcome: Outcome.ASK, approvalId });
 
 function awaiting(res: StepResult) {
   if (res.kind !== 'awaiting_approval') throw new Error('expected awaiting_approval');

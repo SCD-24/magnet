@@ -49,10 +49,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.test.*'],
+    files: ['**/*.test.*', '**/*-harness.ts'],
     rules: {
       'no-magic-numbers': 'off',
       'max-lines-per-function': 'off',
+      'jsdoc/require-jsdoc': 'off',
     },
   },
 );

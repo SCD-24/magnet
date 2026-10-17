@@ -36,6 +36,8 @@ export const configSchema = z
     RUNTIME_TLS_CERT: z.string().min(1).optional(),
     RUNTIME_TLS_KEY: z.string().min(1).optional(),
     RUNTIME_TLS_CA: z.string().min(1).optional(),
+    /** Policy Guard URL (mTLS as agent-runtime); the send_agent_message tool is off when unset. */
+    GUARD_URL: z.string().min(1).optional(),
     /** Channel gateway POST /internal/notify URL; delivery is disabled when unset. */
     CHANNEL_GATEWAY_NOTIFY_URL: z.string().min(1).optional(),
     /** Registry URL for mTLS ChannelLinks calls (notification routes). */
@@ -51,6 +53,14 @@ export const configSchema = z
       }
     }
   })
+  .refine(
+    (env) =>
+      env.GUARD_URL === undefined ||
+      (env.RUNTIME_TLS_CERT !== undefined &&
+        env.RUNTIME_TLS_KEY !== undefined &&
+        env.RUNTIME_TLS_CA !== undefined),
+    { message: 'GUARD_URL requires RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA' },
+  )
   .refine(
     (env) => {
       const set = TOOL_REGISTRY_KEYS.filter((key) => env[key] !== undefined).length;

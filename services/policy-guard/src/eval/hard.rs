@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{Decision, EvalCtx, GrantMode, RiskClass, STAGE_HARD};
+use super::{Decision, EvalCtx, GrantMode, Recipient, RiskClass, STAGE_HARD};
 
 /// Default JSON pointer of the spend amount in the arguments.
 const DEFAULT_AMOUNT_PATH: &str = "/amount";
@@ -35,6 +35,18 @@ fn spend(ctx: &EvalCtx<'_>, limits: &Value) -> Option<Decision> {
         Some(amount) if amount <= cap => None,
         Some(_) => Some(Decision::block(STAGE_HARD, "spend_cap_exceeded")),
         None => Some(Decision::block(STAGE_HARD, "spend_amount_missing")),
+    }
+}
+
+/// Hard rules of a message to another agent; `Some` is terminal.
+pub(super) fn message(sender: &str, recipient: &Recipient<'_>) -> Option<Decision> {
+    match recipient {
+        Recipient::Owned(id) if *id == sender => {
+            Some(Decision::block(STAGE_HARD, "recipient_is_sender"))
+        }
+        Recipient::Owned(_) => None,
+        Recipient::NotOwned(_) => Some(Decision::block(STAGE_HARD, "recipient_not_owned")),
+        Recipient::Invalid => Some(Decision::block(STAGE_HARD, "destination_invalid")),
     }
 }
 
