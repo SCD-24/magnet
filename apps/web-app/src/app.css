@@ -254,32 +254,80 @@ img.agent-avatar {
 }
 
 .composer {
+  position: relative;
+  width: 100%;
+  max-width: calc(760px + 2 * var(--space-5));
+  margin: 0 auto;
+}
+
+.composer-box {
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  width: 100%;
-  max-width: var(--thread-max);
-  margin: 0 auto;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-}
-
-.composer-field {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-2);
-}
-
-.composer textarea {
-  padding: var(--space-2) var(--space-3);
+  min-height: 52px;
+  margin: 0 var(--space-5) var(--space-5);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-control);
+  border-radius: 16px;
   background: var(--color-surface);
+  box-shadow: var(--shadow-1);
+  transition:
+    border-color var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+
+.composer-box:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: var(--focus-ring);
+}
+
+.composer-box textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
   color: var(--color-text);
   font: inherit;
-  resize: vertical;
+  line-height: 24px;
+  resize: none;
+}
+
+.composer-box textarea::placeholder {
+  color: var(--color-text-2);
+  opacity: 1;
+}
+
+.composer-send {
+  flex: none;
+  height: 36px;
+  padding: 0 var(--space-4);
+}
+
+.composer-send:disabled {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.composer-hint {
+  position: absolute;
+  right: var(--space-5);
+  bottom: 3px;
+  left: calc(var(--space-5) + var(--space-4));
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+}
+
+@media (max-width: 720px) {
+  .composer-hint {
+    display: none;
+  }
 }
 
 .approval {

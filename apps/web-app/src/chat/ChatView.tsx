@@ -7,7 +7,7 @@ import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import { AgentPanel } from './AgentPanel';
 import { AgentRail } from './AgentRail';
-import { Composer, type ComposerDraft } from './Composer';
+import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PlaceholderSections } from './PlaceholderSections';
@@ -54,6 +54,22 @@ function useDraft() {
   return { draft, pick };
 }
 
+interface FooterProps {
+  working: boolean;
+  composer: ComposerProps;
+}
+
+function ConversationFooter({ working, composer }: FooterProps) {
+  return (
+    <>
+      <div className="status" aria-live="polite">
+        {working && <p>{composer.handle} is working…</p>}
+      </div>
+      <Composer {...composer} />
+    </>
+  );
+}
+
 function Conversation(props: ConversationProps) {
   const { agent, agents, api, stream, newId, stepUp, onUnauthorized, resume, focus } = props;
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, resume, focus });
@@ -72,10 +88,10 @@ function Conversation(props: ConversationProps) {
         errorMessage="Could not load this conversation."
         empty={<EmptyChat agent={agent} onPick={pick} />}
       />
-      <div className="status" aria-live="polite">
-        {state.working && <p>{handle} is working…</p>}
-      </div>
-      <Composer busy={posting} onSend={send} draft={draft} focusOnMount={props.focusComposer} />
+      <ConversationFooter
+        working={state.working}
+        composer={{ busy: posting, onSend: send, draft, handle, focusOnMount: props.focusComposer }}
+      />
     </section>
   );
 }
