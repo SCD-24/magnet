@@ -11,6 +11,7 @@ import {
 } from './agent-message-subscriber.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import { createSubscriber } from './subscriber.js';
+import { scopeAgentsToTenant, scopePoolToTenant } from './tenant-agents-harness.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
@@ -156,13 +157,13 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
           : Promise.resolve(started.add(o.workflowId));
       });
       const common = {
-        pool: runtime,
+        pool: scopePoolToTenant(runtime, userId),
         listenClientFactory: () => Promise.reject(new Error('unused')),
-        agents: {
+        agents: scopeAgentsToTenant(userId, {
           getAgent: vi.fn((r: { agentId: string }) => Promise.resolve({ id: r.agentId })),
           resolveHandle: vi.fn().mockResolvedValue({ id: recipientId }),
           getDefaultAgent: vi.fn().mockResolvedValue({ id: recipientId }),
-        },
+        }),
         temporal: { workflow: { start } },
         logger: createLogger('test', 'silent'),
       };
@@ -251,13 +252,13 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
       });
       const start = vi.fn(() => Promise.resolve({}));
       const sub = createAgentMessageSubscriber({
-        pool: runtime,
+        pool: scopePoolToTenant(runtime, userId),
         listenClientFactory: () => Promise.reject(new Error('unused')),
-        agents: {
+        agents: scopeAgentsToTenant(userId, {
           getAgent: vi.fn((r: { agentId: string }) => Promise.resolve({ id: r.agentId })),
           resolveHandle: vi.fn(),
           getDefaultAgent: vi.fn(),
-        },
+        }),
         temporal: { workflow: { start } },
         logger: createLogger('test', 'silent'),
         cursorName: hopCursor,
@@ -349,13 +350,13 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
       const cursors = Array.from({ length: 4 }, (_, i) => `test-wake-${String(i)}-${suffix}`);
       const start = vi.fn(() => Promise.resolve({}));
       const common = {
-        pool: runtime,
+        pool: scopePoolToTenant(runtime, userId),
         listenClientFactory: () => Promise.reject(new Error('unused')),
-        agents: {
+        agents: scopeAgentsToTenant(userId, {
           getAgent: vi.fn((r: { agentId: string }) => Promise.resolve({ id: r.agentId })),
           resolveHandle: vi.fn().mockResolvedValue({ id: recipientId }),
           getDefaultAgent: vi.fn().mockResolvedValue({ id: recipientId }),
-        },
+        }),
         temporal: { workflow: { start } },
         logger: createLogger('test', 'silent'),
       };

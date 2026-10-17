@@ -5,6 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { createSubscriber } from './subscriber.js';
+import { scopeAgentsToTenant, scopePoolToTenant } from './tenant-agents-harness.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
@@ -64,13 +65,14 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
         .mockResolvedValueOnce({})
         .mockRejectedValue(new WorkflowExecutionAlreadyStartedError('dup', 'wf', 'taskWorkflow'));
       const sub = createSubscriber({
-        pool: runtime,
+        pool: scopePoolToTenant(runtime, userId),
         listenClientFactory: () => Promise.reject(new Error('unused')),
-        agents: {
+        // Only this tenant's agents exist: foreign events of a fresh cursor are skipped (#192).
+        agents: scopeAgentsToTenant(userId, {
           getAgent: vi.fn().mockResolvedValue({ id: agentId }),
           resolveHandle: vi.fn().mockResolvedValue({ id: agentId }),
           getDefaultAgent: vi.fn().mockResolvedValue({ id: agentId }),
-        },
+        }),
         temporal: { workflow: { start } },
         logger: createLogger('test', 'silent'),
         cursorName,
