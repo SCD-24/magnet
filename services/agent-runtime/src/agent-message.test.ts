@@ -235,6 +235,15 @@ describe('sendAgentMessage blocked', () => {
     expect(s.events).toHaveLength(0);
   });
 
+  it('self-send (handle resolves to the sender) => rejected before the Guard, nothing written', async () => {
+    const s = setup({ resolve: () => Promise.resolve({ id: SENDER }) });
+    const res = await s.send(input());
+    expect(res).toEqual({ status: 'rejected', error: 'cannot send a message to yourself' });
+    expect(s.proposals).toHaveLength(0);
+    expect(s.messages).toHaveLength(0);
+    expect(s.events).toHaveLength(0);
+  });
+
   it('propagates non-NotFound registry errors', async () => {
     const s = setup({ resolve: () => Promise.reject(new ConnectError('down', Code.Unavailable)) });
     await expect(s.send(input())).rejects.toThrow('down');

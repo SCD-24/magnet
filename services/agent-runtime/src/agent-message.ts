@@ -337,6 +337,7 @@ export function createSendAgentMessage(
     const msg = parsed.data;
     const recipientId = await resolveRecipient(deps, input.userId, msg.recipient);
     if (recipientId === undefined) return rejected('unknown recipient agent');
+    if (recipientId === input.senderAgentId) return rejected('cannot send a message to yourself');
     const scope = await withUserContext(deps.pool, input.userId, (c) => loadScope(c, input, msg));
     if (scope === undefined) return rejected('unknown task or in_reply_to message');
     const maxHops = (deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
