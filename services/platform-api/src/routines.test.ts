@@ -11,6 +11,7 @@ const AGENT = '01J0000000000000000000AGNT';
 const ROUTINE = '01J0000000000000000000RTN1';
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_NOT_FOUND = 404;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 
 describe('routines endpoints (validation)', () => {
@@ -63,6 +64,7 @@ describe('routines endpoints (validation)', () => {
       ['POST', `/v1/agents/${AGENT}/routines`],
       ['PATCH', `/v1/routines/${ROUTINE}`],
       ['DELETE', `/v1/routines/${ROUTINE}`],
+      ['GET', `/v1/routines/${ROUTINE}/runs`],
     ];
     for (const [method, path] of requests) {
       expect((await call(method, path, undefined, false)).status).toBe(HTTP_UNAUTHORIZED);
@@ -75,6 +77,7 @@ describe('routines endpoints (validation)', () => {
       ['POST', '/v1/agents/nope/routines'],
       ['PATCH', '/v1/routines/nope'],
       ['DELETE', '/v1/routines/nope'],
+      ['GET', '/v1/routines/nope/runs'],
     ] as const) {
       const body = method === 'POST' ? valid : method === 'PATCH' ? { name: 'x' } : undefined;
       const res = await call(method, path, body);
@@ -88,6 +91,18 @@ describe('routines endpoints (validation)', () => {
     expect(await codeOf(after)).toBe('invalid_after');
     const limit = await call('GET', `/v1/agents/${AGENT}/routines?limit=0`);
     expect(await codeOf(limit)).toBe('invalid_limit');
+  });
+
+  it('rejects bad run history parameters', async () => {
+    const path = `/v1/routines/${ROUTINE}/runs`;
+    expect(await codeOf(await call('GET', `${path}?after=zz`))).toBe('invalid_after');
+    expect(await codeOf(await call('GET', `${path}?limit=0`))).toBe('invalid_limit');
+    expect(await codeOf(await call('GET', `${path}?limit=x`))).toBe('invalid_limit');
+  });
+
+  it('rejects non-GET methods on the run history', async () => {
+    const res = await call('POST', `/v1/routines/${ROUTINE}/runs`, {});
+    expect(res.status).toBe(HTTP_NOT_FOUND);
   });
 
   it('rejects invalid create bodies with field errors', async () => {

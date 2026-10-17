@@ -7,11 +7,15 @@ import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/se
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { z } from 'zod';
+import { ULID, parsePaging } from './paging.js';
+import { readRuns } from './routine-runs.js';
 
 /** Path of the per-agent routines collection; capture 1 is the agent id (GET list, POST create). */
 export const AGENT_ROUTINES_PATH = /^\/v1\/agents\/([^/]+)\/routines$/;
 /** Path of one routine; capture 1 is the routine id (PATCH update, DELETE). */
 export const ROUTINE_PATH = /^\/v1\/routines\/([^/]+)$/;
+/** Path of one routine's run history; capture 1 is the routine id (GET). */
+export const ROUTINE_RUNS_PATH = /^\/v1\/routines\/([^/]+)\/runs$/;
 /** Maximum routines one user may own, across all their agents. */
 export const MAX_ROUTINES_PER_USER = 20;
 
@@ -54,14 +58,11 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
 /** Prompt up to 16384 characters, each up to 4 bytes of UTF-8, plus the other fields. */
 const MAX_BODY_BYTES = 80_000;
 /** The table caps a prompt at 16 KiB of UTF-8 (the contract only counts characters). */
 const MAX_PROMPT_BYTES = 16_384;
 const MICROS_PER_SECOND = 1_000_000;
-const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 const COLUMNS = `id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
   created_at, updated_at,
@@ -95,6 +96,7 @@ const updateBody = UpdateRoutine.extend({
  */
 export function isRoutineRoute(method: string | undefined, path: string): boolean {
   if (AGENT_ROUTINES_PATH.test(path)) return method === 'GET' || method === 'POST';
+  if (ROUTINE_RUNS_PATH.test(path)) return method === 'GET';
   return ROUTINE_PATH.test(path) && (method === 'PATCH' || method === 'DELETE');
 }
 
@@ -168,12 +170,6 @@ function toJson(row: RoutineRow, now: Date): RoutineJson {
 const jsonOrNull = (value: unknown): string | null =>
   value === null || value === undefined ? null : JSON.stringify(value);
 
-function parseLimit(raw: string | null): number | undefined {
-  if (raw === null) return DEFAULT_LIMIT;
-  if (!/^\d+$/.test(raw) || Number(raw) < 1) return undefined;
-  return Math.min(Number(raw), MAX_LIMIT);
-}
-
 async function ownsAgent(c: pg.PoolClient, userId: string, agentId: string): Promise<boolean> {
   const r = await c.query(AGENT_OWNED_SQL, [agentId, userId]);
   return (r.rowCount ?? 0) > 0;
@@ -185,12 +181,10 @@ async function list(
   agentId: string,
   q: URLSearchParams,
 ): Promise<Outcome> {
-  const after = q.get('after');
-  const limit = parseLimit(q.get('limit'));
   if (!ULID.test(agentId)) return invalidId('agent');
-  if (after !== null && !ULID.test(after))
-    return fail(HTTP_BAD_REQUEST, 'invalid_after', 'invalid after');
-  if (limit === undefined) return fail(HTTP_BAD_REQUEST, 'invalid_limit', 'invalid limit');
+  const paging = parsePaging(q);
+  if ('status' in paging) return paging;
+  const { after, limit } = paging;
   return withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
     if (!(await ownsAgent(c, userId, agentId))) return agentNotFound();
     const rows = await c.query<RoutineRow>(LIST_SQL, [userId, agentId, after, limit]);
@@ -199,6 +193,22 @@ async function list(
     const nextAfter = rows.rows.length === limit && last !== undefined ? last.id : null;
     const routines = rows.rows.map((r) => toJson(r, now));
     return { status: HTTP_OK, body: { routines, nextAfter } };
+  });
+}
+
+async function listRuns(
+  deps: RoutinesDeps,
+  userId: string,
+  rid: string,
+  q: URLSearchParams,
+): Promise<Outcome> {
+  if (!ULID.test(rid)) return invalidId('routine');
+  const paging = parsePaging(q);
+  if ('status' in paging) return paging;
+  const { after, limit } = paging;
+  return withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
+    const page = await readRuns(c, userId, rid, after, limit);
+    return page === null ? routineNotFound() : { status: HTTP_OK, body: page };
   });
 }
 
@@ -346,8 +356,8 @@ function send(res: ServerResponse, out: Outcome): void {
 
 /**
  * Handle the routines routes: GET and POST /v1/agents/:id/routines, PATCH and DELETE
- * /v1/routines/:id. Every query runs under the caller's tenant context, so another user's
- * agent or routine is indistinguishable from a missing one (404).
+ * /v1/routines/:id, GET /v1/routines/:id/runs. Every query runs under the caller's tenant
+ * context, so another user's agent or routine is indistinguishable from a missing one (404).
  * @param deps - database pool.
  * @param userId - authenticated caller.
  * @param req - request.
@@ -372,6 +382,8 @@ export async function handleRoutines(
       await (post ? create(deps, userId, agentId, req) : list(deps, userId, agentId, q)),
     );
   }
+  const runs = ROUTINE_RUNS_PATH.exec(path);
+  if (runs !== null) return send(res, await listRuns(deps, userId, runs[1] ?? '', q));
   const routineId = ROUTINE_PATH.exec(path)?.[1] ?? '';
   const del = req.method === 'DELETE';
   send(res, await (del ? remove(deps, userId, routineId) : update(deps, userId, routineId, req)));

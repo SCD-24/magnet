@@ -5,6 +5,8 @@
  * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
  * the DB CI job.
  */
+import { withUserContext } from '@magnet/db';
+import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { scheduleBody, startRoutinesHarness } from './routines-harness.js';
 import type { RoutinesHarness } from './routines-harness.js';
@@ -17,6 +19,24 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const MISSING = '01J0000000000000000000ZZZZ';
+
+interface RunJson {
+  task_id: string | null;
+  status: string | null;
+  started_at: string;
+  finished_at: string | null;
+  skipped: boolean;
+  reason: string | null;
+  thread_id: string | null;
+}
+
+interface RunsPage {
+  runs: RunJson[];
+  nextAfter: string | null;
+}
+
+const BASE_TIME = Date.UTC(2025, 0, 1);
+const STEP_MS = 60_000;
 
 interface RoutineJson {
   id: string;
@@ -157,6 +177,157 @@ describe.skipIf(databaseUrl === undefined)('routines API (requires DATABASE_URL)
     const after = await h.call('GET', `/v1/agents/${h.agentA}/routines`, 'a');
     const rows = ((await after.json()) as { routines: RoutineJson[] }).routines;
     expect(rows.find((r) => r.id === mine.id)?.name).toBe('private');
+  });
+
+  /** Seed one routine task (and, when given, its end event) at minute `minute`. */
+  async function seedTask(
+    routineId: string,
+    minute: number,
+    status: string,
+    end?: 'task.completed' | 'task.failed',
+  ): Promise<{ taskId: string; threadId: string }> {
+    const startMs = BASE_TIME + minute * STEP_MS;
+    const taskId = ulid(startMs);
+    const threadId = ulid(startMs);
+    const insertTask = `INSERT INTO runtime.task
+      (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth,
+       source_event_id, requested_by, routine_id)
+      VALUES ($1, $2, 'g', $3, $4, $5, 'normal', 0, $6, 'scheduler', $7)`;
+    const insertEvent = `INSERT INTO event_log.event
+      (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'task-scheduler', 'system')`;
+    const payload = JSON.stringify({ taskId, threadId });
+    await withUserContext(h.admin, h.userA, async (c) => {
+      const params = [taskId, h.agentA, status, `wf-${taskId}`, h.userA, ulid(startMs), routineId];
+      await c.query(insertTask, params);
+      const created = [ulid(startMs), h.agentA, taskId, 'task.created', payload];
+      await c.query(insertEvent, [...created, new Date(startMs), h.userA]);
+      if (end === undefined) return;
+      const done = [ulid(startMs + 1), h.agentA, taskId, end, payload];
+      await c.query(insertEvent, [...done, new Date(startMs + STEP_MS / 2), h.userA]);
+    });
+    return { taskId, threadId };
+  }
+
+  /** Seed a routine.run.skipped event at minute `minute`; returns its id. */
+  async function seedSkipped(routineId: string, minute: number, reason: string): Promise<string> {
+    const startMs = BASE_TIME + minute * STEP_MS;
+    const id = ulid(startMs);
+    const sql = `INSERT INTO event_log.event
+      (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+      VALUES ($1, $2, NULL, 'routine.run.skipped', $3, $4, $5, 'task-scheduler', 'system')`;
+    const payload = JSON.stringify({ routineId, reason });
+    await withUserContext(h.admin, h.userA, (c) =>
+      c.query(sql, [id, h.agentA, payload, new Date(startMs), h.userA]),
+    );
+    return id;
+  }
+
+  const runsOf = async (routineId: string, query = ''): Promise<RunsPage> => {
+    const res = await h.call('GET', `/v1/routines/${routineId}/runs${query}`, 'a');
+    expect(res.status).toBe(HTTP_OK);
+    return (await res.json()) as RunsPage;
+  };
+
+  it('lists successful, failed and running runs newest first', async () => {
+    const routine = await create({ name: 'runs' });
+    const other = await create({ name: 'other runs' });
+    const done = await seedTask(routine.id, 1, 'done', 'task.completed');
+    const failed = await seedTask(routine.id, 2, 'failed', 'task.failed');
+    const running = await seedTask(routine.id, 3, 'running');
+    await seedTask(other.id, 2, 'done', 'task.completed');
+
+    const page = await runsOf(routine.id);
+    expect(page.nextAfter).toBeNull();
+    expect(page.runs.map((r) => r.task_id)).toEqual([running.taskId, failed.taskId, done.taskId]);
+    expect(page.runs[2]).toEqual({
+      task_id: done.taskId,
+      status: 'done',
+      started_at: new Date(BASE_TIME + STEP_MS).toISOString(),
+      finished_at: new Date(BASE_TIME + STEP_MS + STEP_MS / 2).toISOString(),
+      skipped: false,
+      reason: null,
+      thread_id: done.threadId,
+    });
+    expect(page.runs[1]).toMatchObject({ status: 'failed', skipped: false });
+    expect(page.runs[1]?.finished_at).not.toBeNull();
+    expect(page.runs[0]).toMatchObject({ status: 'running', finished_at: null, skipped: false });
+    expect(page.runs[0]?.thread_id).toBe(running.threadId);
+  });
+
+  it('merges skipped runs with their reason', async () => {
+    const routine = await create({ name: 'skips' });
+    const done = await seedTask(routine.id, 10, 'done', 'task.completed');
+    await seedSkipped(routine.id, 11, 'overlap');
+    await seedSkipped(routine.id, 12, 'cap_routine');
+    const page = await runsOf(routine.id);
+    expect(page.runs.map((r) => [r.skipped, r.reason])).toEqual([
+      [true, 'cap_routine'],
+      [true, 'overlap'],
+      [false, null],
+    ]);
+    const skippedAt = new Date(BASE_TIME + 12 * STEP_MS).toISOString();
+    expect(page.runs[0]).toEqual({
+      task_id: null,
+      status: 'skipped',
+      started_at: skippedAt,
+      finished_at: skippedAt,
+      skipped: true,
+      reason: 'cap_routine',
+      thread_id: null,
+    });
+    expect(page.runs[2]?.task_id).toBe(done.taskId);
+  });
+
+  it('falls back to the task id time when a task has no task.created event', async () => {
+    const routine = await create({ name: 'bare' });
+    const startMs = BASE_TIME + 20 * STEP_MS;
+    const taskId = ulid(startMs);
+    const sql = `INSERT INTO runtime.task
+      (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, routine_id)
+      VALUES ($1, $2, 'g', 'queued', $3, $4, 'normal', 0, $5)`;
+    await withUserContext(h.admin, h.userA, (c) =>
+      c.query(sql, [taskId, h.agentA, `wf-${taskId}`, h.userA, routine.id]),
+    );
+    const page = await runsOf(routine.id);
+    expect(page.runs).toEqual([
+      {
+        task_id: taskId,
+        status: 'queued',
+        started_at: new Date(startMs).toISOString(),
+        finished_at: null,
+        skipped: false,
+        reason: null,
+        thread_id: null,
+      },
+    ]);
+  });
+
+  it('pages runs with limit and after across tasks and skips', async () => {
+    const routine = await create({ name: 'paged' });
+    const first = await seedTask(routine.id, 30, 'done', 'task.completed');
+    const skip = await seedSkipped(routine.id, 31, 'overlap');
+    const third = await seedTask(routine.id, 32, 'done', 'task.completed');
+
+    const one = await runsOf(routine.id, '?limit=2');
+    expect(one.runs.map((r) => r.task_id)).toEqual([third.taskId, null]);
+    expect(one.nextAfter).toBe(skip);
+    const two = await runsOf(routine.id, `?limit=2&after=${skip}`);
+    expect(two.runs.map((r) => r.task_id)).toEqual([first.taskId]);
+    expect(two.nextAfter).toBeNull();
+    const empty = await runsOf(routine.id, `?after=${first.taskId}`);
+    expect(empty).toEqual({ runs: [], nextAfter: null });
+  });
+
+  it('answers 404 for runs of a missing routine and of another user', async () => {
+    const mine = await create({ name: 'private runs' });
+    await seedTask(mine.id, 40, 'done', 'task.completed');
+    await seedSkipped(mine.id, 41, 'overlap');
+    const stolen = await h.call('GET', `/v1/routines/${mine.id}/runs`, 'b');
+    expect(stolen.status).toBe(HTTP_NOT_FOUND);
+    expect(((await stolen.json()) as { code: string }).code).toBe('not_found');
+    const missing = await h.call('GET', `/v1/routines/${MISSING}/runs`, 'a');
+    expect(missing.status).toBe(HTTP_NOT_FOUND);
   });
 
   it('rejects the 21st routine of a user with 409 routine_limit', async () => {
