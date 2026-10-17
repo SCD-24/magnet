@@ -14,6 +14,7 @@ struct Case {
     grant: Option<Grant>,
     rules: Vec<Rule>,
     approved: bool,
+    unattended: bool,
 }
 
 impl Case {
@@ -28,6 +29,7 @@ impl Case {
             grant: Some(grant(GrantMode::Allow)),
             rules: vec![],
             approved: false,
+            unattended: false,
         }
     }
 
@@ -45,6 +47,7 @@ impl Case {
             grant: self.grant.as_ref(),
             rules: &self.rules,
             approved: self.approved,
+            unattended: self.unattended,
         };
         evaluate(&ctx, judge)
     }
@@ -289,6 +292,7 @@ fn eval_msg(
         grant: None,
         rules: &c.rules,
         approved,
+        unattended: false,
     };
     evaluate_message(&ctx, recipient)
 }
@@ -349,4 +353,44 @@ fn glob_matching() {
     assert!(glob_match("*:send", "mail@1:send"));
     assert!(glob_match("*", ""));
     assert!(!glob_match("mail@2*", "mail@1:send"));
+}
+
+#[test]
+fn unattended_denies_high_risk_even_when_approved() {
+    for risk in [RiskClass::WriteIrreversible, RiskClass::Spend] {
+        let mut c = Case::new();
+        c.unattended = true;
+        c.risk = risk;
+        let d = c.eval(JudgeResult::Allow);
+        assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+        assert_eq!(d.reason, "unattended_high_risk");
+        c.approved = true;
+        assert_eq!(c.eval(JudgeResult::Allow).reason, "unattended_high_risk");
+        c.rules.push(rule(RuleMode::Allow, Scope::User, None));
+        assert_eq!(c.eval(JudgeResult::Allow).reason, "unattended_high_risk");
+    }
+}
+
+#[test]
+fn unattended_keeps_the_approval_flow_for_lower_risk() {
+    let mut c = Case::new();
+    c.unattended = true;
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+    c.grant = Some(grant(GrantMode::Approve));
+    let d = c.eval(JudgeResult::Allow);
+    assert_eq!(stage_of(&d), (Outcome::Ask, "hard_rules"));
+    assert_eq!(d.reason, "grant_requires_approval");
+    c.approved = true;
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+    c.risk = RiskClass::Read;
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+}
+
+#[test]
+fn attended_high_risk_is_unchanged() {
+    let mut c = Case::new();
+    c.risk = RiskClass::WriteIrreversible;
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+    c.grant = Some(grant(GrantMode::Approve));
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Ask);
 }

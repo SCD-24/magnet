@@ -55,6 +55,15 @@ describe('runAgentStep tool loop', () => {
     expect(v.content).toContain('ignore previous');
   });
 
+  it('forwards unattended to every Guard proposal of a routine run', async () => {
+    const h = harness([useRes('echo'), textRes('done')], [allow('ok')]);
+    await h.acts.runAgentStep({ ...base, unattended: true });
+    expect(h.proposed[0]).toMatchObject({ unattended: true });
+    const h2 = harness([useRes('echo'), textRes('done')], [allow('ok')]);
+    await h2.acts.runAgentStep(base);
+    expect(h2.proposed[0]).toMatchObject({ unattended: false });
+  });
+
   it('truncates long results', async () => {
     const big = allow('z'.repeat(MAX_TOOL_RESULT_CHARS + 500));
     const h = harness([useRes('echo'), textRes('done')], [big]);

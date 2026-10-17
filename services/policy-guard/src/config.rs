@@ -18,6 +18,9 @@ pub const AGENT_MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
 pub const CHANNEL_GATEWAY_WORKLOAD: &str = "/channel-gateway";
 /// Default lifetime of a pending approval in seconds.
 pub const APPROVAL_TTL_SECS: i64 = 86_400;
+/// Lifetime of a pending approval for an unattended (routine) run: always 24 h, so an
+/// unanswered approval expires and fails the task instead of waiting on a human.
+pub const UNATTENDED_APPROVAL_TTL_SECS: i64 = 86_400;
 /// Default `acr` value that counts as a step-up authentication.
 pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
 /// Default maximum age of `auth_time` for a step-up, in seconds.

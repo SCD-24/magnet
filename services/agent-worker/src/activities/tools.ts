@@ -35,6 +35,8 @@ export interface ToolContext {
   tools: AgentTool[];
   guardFor: (agentId: string) => GuardClient;
   newRequestId: () => string;
+  /** True for routine runs; forwarded to the Guard. */
+  unattended?: boolean;
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
 }
@@ -120,6 +122,17 @@ function settle(call: Call, requestId: string, out: ActionOutcome, resumed: bool
   return { result: errorResult(id, `action not permitted (${name}): ${out.reason}`) };
 }
 
+/** Fields of every Guard proposal that come from the step, not the tool use. */
+function proposalBase(ctx: ToolContext) {
+  return {
+    taskId: ctx.taskId,
+    agentId: ctx.agentId,
+    definitionVersion: ctx.definitionVersion,
+    justification: '',
+    unattended: ctx.unattended === true,
+  };
+}
+
 async function propose(
   ctx: ToolContext,
   call: Call,
@@ -132,15 +145,12 @@ async function propose(
     return { result: errorResult(call.toolUseId, 'invalid tool input') };
   }
   const out = await ctx.guardFor(ctx.agentId).proposeAction({
+    ...proposalBase(ctx),
     requestId,
-    taskId: ctx.taskId,
-    agentId: ctx.agentId,
-    definitionVersion: ctx.definitionVersion,
     toolRef: tool.toolRef,
     arguments: call.input,
     destination: tool.destination,
     credentialHandle: tool.credentialHandle,
-    justification: '',
   });
   if (out.outcome === Outcome.ALLOW) ctx.executed = true;
   return settle(call, requestId, out, resumed);

@@ -38,6 +38,12 @@ fn spend(ctx: &EvalCtx<'_>, limits: &Value) -> Option<Decision> {
     }
 }
 
+/// Unattended runs (routines) may never take a high-risk action, approved or not.
+pub(super) fn unattended(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    let high = matches!(ctx.risk, RiskClass::WriteIrreversible | RiskClass::Spend);
+    (ctx.unattended && high).then(|| Decision::block(STAGE_HARD, "unattended_high_risk"))
+}
+
 /// Hard rules of a message to another agent; `Some` is terminal.
 pub(super) fn message(sender: &str, recipient: &Recipient<'_>) -> Option<Decision> {
     match recipient {

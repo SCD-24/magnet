@@ -540,6 +540,7 @@ impl Seed {
             credential_handle: "h1".into(),
             taint: vec![],
             justification: String::new(),
+            unattended: false,
         }
     }
 }

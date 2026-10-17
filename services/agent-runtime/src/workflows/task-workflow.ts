@@ -2,6 +2,7 @@ import { ApplicationFailure, proxyActivities } from '@temporalio/workflow';
 import {
   AGENT_RUNTIME_QUEUE,
   AGENT_WORKER_QUEUE,
+  APPROVAL_EXPIRED_ERROR,
   EVENT_TYPES,
   MAX_APPROVAL_WAITS,
 } from '@magnet/runtime-contracts';
@@ -49,7 +50,11 @@ async function awaitApprovals(
 ): Promise<void> {
   const { taskId, userId } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'awaiting_approval' });
-  await approvals.waitForApprovals(ids);
+  const resolved = await approvals.waitForApprovals(ids);
+  // Nobody is attending a routine run: an approval nobody answered in time fails the task.
+  if (!resolved && input.unattended === true) {
+    throw ApplicationFailure.nonRetryable(APPROVAL_EXPIRED_ERROR);
+  }
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
 }
 
@@ -158,6 +163,7 @@ function toStepInput(
     ...{ taskId, userId, agentId: ownerAgentId, threadId, userText },
     ...{ instructions, modelClass, context, tools, definitionVersion },
     ...(model === undefined ? {} : { model }),
+    ...(input.unattended === true ? { unattended: true } : {}),
   };
 }
 
@@ -203,7 +209,7 @@ export async function taskWorkflow(input: ChannelTaskInput): Promise<{ replyEven
     return await runStep(input, approvals);
   } catch (error) {
     await recordFailure(input, error instanceof Error ? error.message : String(error));
-    await deliverBlocker(input);
+    await deliverBlocker(input, error instanceof Error ? error.message : undefined);
     throw error;
   }
 }

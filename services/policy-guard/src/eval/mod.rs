@@ -201,6 +201,8 @@ pub struct EvalCtx<'a> {
     pub rules: &'a [Rule],
     /// An approved approval satisfies only ask / always-ask outcomes.
     pub approved: bool,
+    /// No human is attending the task (a routine run): high-risk actions are denied.
+    pub unattended: bool,
 }
 
 /// Result of the stages before the judge.
@@ -220,7 +222,10 @@ fn mode_check(ctx: &EvalCtx<'_>) -> Option<Decision> {
 /// Runs always-ask, hard rules, user rules and mode.
 #[must_use]
 pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
-    if let Some(d) = rules::always_ask(ctx).or_else(|| hard::check(ctx)) {
+    let early = hard::unattended(ctx)
+        .or_else(|| rules::always_ask(ctx))
+        .or_else(|| hard::check(ctx));
+    if let Some(d) = early {
         return Stage::Done(d);
     }
     let resolved = rules::resolve(ctx);

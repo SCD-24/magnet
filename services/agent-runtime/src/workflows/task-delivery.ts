@@ -1,11 +1,17 @@
 import { log, patched, proxyActivities } from '@temporalio/workflow';
-import { AGENT_RUNTIME_QUEUE, MAX_NOTIFY_ITEMS } from '@magnet/runtime-contracts';
+import {
+  AGENT_RUNTIME_QUEUE,
+  APPROVAL_EXPIRED_ERROR,
+  MAX_NOTIFY_ITEMS,
+} from '@magnet/runtime-contracts';
 import type { NotifyItem } from '@magnet/runtime-contracts';
 import type { ChannelTaskInput, DeliveryActivities } from '../delivery-types.js';
 
 const ACTIVITY_MAX_ATTEMPTS = 5;
 const DELIVERY_PATCH = 'channel-delivery-v1';
 const BLOCKER_TEXT = 'I could not complete this task.';
+const APPROVAL_EXPIRED_TEXT =
+  'I could not complete this task: an approval expired before it was answered.';
 
 const acts = proxyActivities<DeliveryActivities>({
   taskQueue: AGENT_RUNTIME_QUEUE,
@@ -79,8 +85,10 @@ export async function deliverApprovals(input: ChannelTaskInput, approvalIds: str
 /**
  * Deliver a blocker notice for a failed task.
  * @param input - task input.
+ * @param error - failure message; approval_expired gets its own text.
  */
-export async function deliverBlocker(input: ChannelTaskInput): Promise<void> {
+export async function deliverBlocker(input: ChannelTaskInput, error?: string): Promise<void> {
   if (!wantsDelivery(input)) return;
-  await safely('blocker', () => dispatch(input, [{ kind: 'blocker', text: BLOCKER_TEXT }]));
+  const text = error === APPROVAL_EXPIRED_ERROR ? APPROVAL_EXPIRED_TEXT : BLOCKER_TEXT;
+  await safely('blocker', () => dispatch(input, [{ kind: 'blocker', text }]));
 }

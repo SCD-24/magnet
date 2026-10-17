@@ -11,6 +11,11 @@ export const DEFAULT_EVENT_POLL_MS = 5_000;
 /** Default grace before a queued scheduler task counts as unstarted, ms. */
 export const DEFAULT_START_SWEEP_GRACE_MS = 120_000;
 
+/** Default max runs of one routine per rolling 24h. */
+export const DEFAULT_ROUTINE_MAX_RUNS_PER_DAY = 48;
+/** Default max routine runs per user per rolling 24h. */
+export const DEFAULT_USER_ROUTINE_MAX_RUNS_PER_DAY = 200;
+
 const SCHEDULER_KEYS = ['DATABASE_URL', 'REGISTRY_URL', 'TEMPORAL_ADDRESS'] as const;
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
@@ -34,6 +39,8 @@ export const configSchema = z
     CRON_TICK_MS: intervalMs(DEFAULT_CRON_TICK_MS),
     EVENT_POLL_MS: intervalMs(DEFAULT_EVENT_POLL_MS),
     START_SWEEP_GRACE_MS: intervalMs(DEFAULT_START_SWEEP_GRACE_MS),
+    ROUTINE_MAX_RUNS_PER_DAY: intervalMs(DEFAULT_ROUTINE_MAX_RUNS_PER_DAY),
+    USER_ROUTINE_MAX_RUNS_PER_DAY: intervalMs(DEFAULT_USER_ROUTINE_MAX_RUNS_PER_DAY),
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== 'production') return;

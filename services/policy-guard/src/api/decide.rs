@@ -162,6 +162,7 @@ impl Call<'_> {
             grant: None,
             rules: &rules,
             approved,
+            unattended: self.req.unattended,
         };
         Ok(Evaluated {
             decision: eval::evaluate_message(&ctx, &owned),
@@ -253,6 +254,7 @@ impl Call<'_> {
             grant: facts.grant.as_ref(),
             rules: &rules,
             approved,
+            unattended: self.req.unattended,
         };
         let decision = match eval::run_stages(&ctx) {
             Stage::Done(d) => d,

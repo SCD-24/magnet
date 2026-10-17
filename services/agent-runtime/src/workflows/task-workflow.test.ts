@@ -27,7 +27,7 @@ const input = {
 
 interface StepControl {
   impl: (i: { resume?: unknown }) => Promise<unknown>;
-  inputs: { resume?: unknown; model?: unknown }[];
+  inputs: { resume?: unknown; model?: unknown; unattended?: unknown }[];
 }
 
 interface SendControl {
@@ -43,10 +43,10 @@ interface Handle {
 interface Harness {
   step: StepControl;
   send: SendControl;
-  start(): Promise<Handle>;
+  start(unattended?: boolean): Promise<Handle>;
   calls: string[];
   events: { type: string; payload: unknown }[];
-  run(failStep: boolean): Promise<unknown>;
+  run(failStep: boolean, unattended?: boolean): Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -101,7 +101,7 @@ async function startHarness(): Promise<Harness> {
     inputs: [],
   };
   const workerActs = {
-    runAgentStep: (i: { resume?: unknown; model?: unknown }) => {
+    runAgentStep: (i: { resume?: unknown; model?: unknown; unattended?: unknown }) => {
       calls.push('runAgentStep');
       step.inputs.push(i);
       return failStep ? Promise.reject(new Error('boom')) : step.impl(i);
@@ -123,24 +123,24 @@ async function startHarness(): Promise<Harness> {
   return {
     step,
     send,
-    start: async () => {
+    start: async (unattended = false) => {
       failStep = false;
       runs += 1;
       return env.workflowClient.start('taskWorkflow', {
         taskQueue: 'agent-runtime',
         workflowId: `wf-${String(runs)}`,
-        args: [input],
+        args: [unattended ? { ...input, unattended: true } : input],
       });
     },
     calls,
     events,
-    run: (fail) => {
+    run: (fail, unattended = false) => {
       failStep = fail;
       runs += 1;
       return env.workflowClient.execute('taskWorkflow', {
         taskQueue: 'agent-runtime',
         workflowId: `wf-${String(runs)}`,
-        args: [input],
+        args: [unattended ? { ...input, unattended: true } : input],
       });
     },
     close: async () => {
@@ -281,6 +281,34 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
     async () => {
       h.step.impl = awaitThenReply(['AP']);
       const handle = await h.start();
+      expect(await handle.result()).toEqual({ replyEventId: 'R' });
+      expect(h.step.inputs).toHaveLength(2);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'fails an unattended task with approval_expired when no decision arrives',
+    async () => {
+      h.step.impl = awaitThenReply(['AP']);
+      const handle = await h.start(true);
+      await expect(handle.result()).rejects.toThrow();
+      expect(h.step.inputs).toHaveLength(1);
+      expect(h.step.inputs[0]?.unattended).toBe(true);
+      expect(h.calls).toContain('status:awaiting_approval');
+      expect(h.calls).toContain('status:failed');
+      expect(h.events.at(-1)?.type).toBe('task.failed');
+      expect(h.events.at(-1)?.payload).toMatchObject({ error: 'approval_expired' });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'resumes an unattended task when the approval is answered in time',
+    async () => {
+      h.step.impl = awaitThenReply(['AP']);
+      const handle = await h.start(true);
+      await handle.signal('approvalResolved', { approvalId: 'AP', approved: true });
       expect(await handle.result()).toEqual({ replyEventId: 'R' });
       expect(h.step.inputs).toHaveLength(2);
     },

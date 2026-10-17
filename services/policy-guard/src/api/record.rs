@@ -10,6 +10,7 @@ use super::convert::{
 };
 use super::decide::Evaluated;
 use super::propose::Call;
+use crate::config::UNATTENDED_APPROVAL_TTL_SECS;
 use crate::eval::{parse_destination, Decision, RiskClass};
 use crate::store::{self, is_unique_violation, NewApproval, NewDecision, NewToken, Tx};
 use crate::token::{self, Minted};
@@ -20,6 +21,15 @@ const TOKEN_ISSUER: &str = "policy-guard";
 const EVENT_DECISION: &str = "policy.decision";
 /// Event type of a new approval request.
 const EVENT_APPROVAL: &str = "approval.requested";
+
+/// Lifetime of a new approval: unattended runs get the fixed 24 h, others the configured one.
+fn approval_ttl_secs(unattended: bool, configured: i64) -> i64 {
+    if unattended {
+        UNATTENDED_APPROVAL_TTL_SECS
+    } else {
+        configured
+    }
+}
 
 impl Call<'_> {
     /// Persists `ev` (and dispatches on ALLOW). `approval_id` is the approval to consume.
@@ -155,7 +165,7 @@ impl Call<'_> {
             action_hash: &self.hash,
             risk_class: risk_name(ev.risk),
             action: &action,
-            ttl_secs: self.d.approval_ttl_secs,
+            ttl_secs: approval_ttl_secs(self.req.unattended, self.d.approval_ttl_secs),
             channel_code: &code,
         };
         store::insert_approval(tx, &approval).await?;
@@ -350,5 +360,21 @@ impl Call<'_> {
         let mut out = action_outcome(did, PbOutcome::Allow, (&d.stage, &d.reason), "");
         out.result = result;
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::approval_ttl_secs;
+
+    #[test]
+    fn unattended_approvals_expire_after_24_hours() {
+        assert_eq!(approval_ttl_secs(true, 3600), 86_400);
+        assert_eq!(approval_ttl_secs(true, 999_999), 86_400);
+    }
+
+    #[test]
+    fn attended_approvals_keep_the_configured_ttl() {
+        assert_eq!(approval_ttl_secs(false, 3600), 3600);
     }
 }

@@ -214,6 +214,7 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext 
     tools: input.tools,
     guardFor: deps.guardClientFor ?? unavailable,
     newRequestId: deps.newRequestId ?? ulid,
+    unattended: input.unattended === true,
   };
 }
 

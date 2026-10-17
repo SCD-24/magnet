@@ -35,6 +35,8 @@ export interface ProposeInput {
   credentialHandle: string;
   taint?: string[];
   justification?: string;
+  /** True for routine runs: the Guard denies high-risk actions. */
+  unattended?: boolean;
 }
 
 /** Client for the Policy Guard. */
@@ -153,6 +155,7 @@ export function createGuardClient(options: GuardClientOptions): GuardClient {
           credentialHandle: input.credentialHandle,
           taint: input.taint ?? [],
           justification: input.justification ?? '',
+          unattended: input.unattended ?? false,
         }),
       ),
   };

@@ -118,6 +118,14 @@ describe('createGuardClient', () => {
     expect(seen?.arguments).toEqual(canonicalize(input.arguments));
   });
 
+  it('sends unattended only when set', async () => {
+    const client = await clientFor();
+    await client.proposeAction(input);
+    expect(seen?.unattended).toBe(false);
+    await client.proposeAction({ ...input, unattended: true });
+    expect(seen?.unattended).toBe(true);
+  });
+
   it('throws when no request id is available', async () => {
     const client = await clientFor();
     await expect(client.proposeAction({ ...input, requestId: undefined })).rejects.toThrow(

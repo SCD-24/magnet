@@ -66,6 +66,10 @@ message ActionRequest {
   repeated string taint = 10;
   // UNTRUSTED (LLM-written): never authority.
   string justification = 11;
+  // True when no human is attending the task (a routine run). Can only tighten a
+  // decision: high-risk actions are denied (unattended_high_risk) and ASK keeps its
+  // 24 h approval expiry. The caller must set it from the task's trusted origin.
+  bool unattended = 12;
 }
 
 // ActionBatch groups actions of one task and agent.

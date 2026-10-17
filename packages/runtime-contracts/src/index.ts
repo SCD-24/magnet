@@ -36,6 +36,8 @@ export const TASK_WORKFLOW_NAME = 'taskWorkflow';
 export const APPROVAL_RESOLVED_SIGNAL = 'approvalResolved';
 /** Max time a workflow waits for approvals; matches the guard's APPROVAL_TTL_SECS (86400). */
 export const APPROVAL_WAIT_MS = 86_400_000;
+/** Failure message of an unattended task whose approval expired. */
+export const APPROVAL_EXPIRED_ERROR = 'approval_expired';
 /** Max approval wait rounds per task. */
 export const MAX_APPROVAL_WAITS = 8;
 
@@ -291,7 +293,7 @@ export interface TriggerFiredPayload {
 }
 
 /** Why a routine run was skipped. */
-export type RoutineRunSkipReason = 'overlap';
+export type RoutineRunSkipReason = 'overlap' | 'cap_routine' | 'cap_user';
 
 /** Payload of routine.run.skipped (a routine fire dropped by its overlap policy). */
 export interface RoutineRunSkippedPayload {
@@ -313,6 +315,8 @@ export interface TaskWorkflowInput {
   sourceEventId: string;
   mode: TaskMode;
   userText: string;
+  /** Routine run, no human attending; optional for in-flight replay. */
+  unattended?: boolean;
 }
 
 /** Conversation context returned by buildContext. */
@@ -380,6 +384,7 @@ export interface RunAgentStepInput {
   definitionVersion: string;
   /** Pinned provider/model; optional so in-flight workflows replay under Temporal. */
   model?: { provider: string; id: string };
+  unattended?: boolean;
   /** Present when resuming a step suspended on approvals. */
   resume?: StepState;
 }

@@ -6,8 +6,11 @@ const approvalResolved = defineSignal<[ApprovalResolvedSignal]>(APPROVAL_RESOLVE
 
 /** Recorded approval decisions for one workflow run. */
 export interface ApprovalWaiter {
-  /** Resolves when every id has a decision, or after APPROVAL_WAIT_MS (whichever is first). */
-  waitForApprovals(ids: string[]): Promise<void>;
+  /**
+   * Resolves when every id has a decision, or after APPROVAL_WAIT_MS (whichever is first).
+   * @returns false when the wait expired with a decision still missing.
+   */
+  waitForApprovals(ids: string[]): Promise<boolean>;
 }
 
 /**
@@ -22,7 +25,7 @@ export function installApprovalHandler(): ApprovalWaiter {
   });
   return {
     async waitForApprovals(ids) {
-      await condition(() => ids.every((id) => decisions.has(id)), APPROVAL_WAIT_MS);
+      return condition(() => ids.every((id) => decisions.has(id)), APPROVAL_WAIT_MS);
     },
   };
 }

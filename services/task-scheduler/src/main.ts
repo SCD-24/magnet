@@ -83,6 +83,18 @@ function closer(
   };
 }
 
+function fireDeps(
+  config: Configured,
+  base: Pick<FireDeps, 'pool' | 'temporal' | 'logger'>,
+): FireDeps {
+  return {
+    ...base,
+    startSweepGraceMs: config.START_SWEEP_GRACE_MS,
+    routineMaxRunsPerDay: config.ROUTINE_MAX_RUNS_PER_DAY,
+    userRoutineMaxRunsPerDay: config.USER_ROUTINE_MAX_RUNS_PER_DAY,
+  };
+}
+
 async function startScheduler(
   config: Configured,
   logger: Logger,
@@ -93,8 +105,7 @@ async function startScheduler(
   try {
     connection = await Connection.connect({ address: config.TEMPORAL_ADDRESS });
     const temporal = new Client({ connection, namespace: config.TEMPORAL_NAMESPACE });
-    const startSweepGraceMs = config.START_SWEEP_GRACE_MS;
-    const deps: FireDeps = { pool, temporal, logger, startSweepGraceMs };
+    const deps = fireDeps(config, { pool, temporal, logger });
     const loops = buildLoops(config, deps, registryClient(config));
     for (const loop of loops) loop.start();
     return { port: health.port, close: closer(loops, connection, pool, health) };

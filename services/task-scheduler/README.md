@@ -50,6 +50,8 @@ carry `matchedEventId` so a replayed event is skipped once). Migration
 | `CRON_TICK_MS`                                   | 15000   |                                                                      |
 | `EVENT_POLL_MS`                                  | 5000    |                                                                      |
 | `START_SWEEP_GRACE_MS`                           | 120000  | age before a queued scheduler task is restarted                      |
+| `ROUTINE_MAX_RUNS_PER_DAY`                       | 48      | max runs of one routine per rolling 24h (else `cap_routine` skip)    |
+| `USER_ROUTINE_MAX_RUNS_PER_DAY`                  | 200     | max routine runs per user per rolling 24h (else `cap_user` skip)     |
 
 Without `DATABASE_URL` (or the registry/Temporal settings) only the health server runs; in
 production a missing `DATABASE_URL` is an error.

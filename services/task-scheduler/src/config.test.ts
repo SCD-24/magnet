@@ -10,6 +10,8 @@ describe('configSchema', () => {
     expect(c.CRON_TICK_MS).toBe(15_000);
     expect(c.EVENT_POLL_MS).toBe(5_000);
     expect(c.START_SWEEP_GRACE_MS).toBe(120_000);
+    expect(c.ROUTINE_MAX_RUNS_PER_DAY).toBe(48);
+    expect(c.USER_ROUTINE_MAX_RUNS_PER_DAY).toBe(200);
     expect(c.DATABASE_URL).toBeUndefined();
   });
 
