@@ -141,6 +141,9 @@ importers:
 
   packages/api-contract:
     dependencies:
+      cron-parser:
+        specifier: ^5.10.2
+        version: 5.10.2
       zod:
         specifier: ^3.24.1
         version: 3.25.76
