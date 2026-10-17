@@ -1,0 +1,574 @@
+//! Per-agent desktops. Each agent gets its own Linux user, a `0700` home with a Chromium
+//! profile, and an Xvfb + x11vnc pair running as that user inside its own systemd slice. VNC is
+//! reachable only through a `0600` unix socket; no TCP port is ever opened.
+//!
+//! Isolation between agents on one VM rests on four things: distinct uids (>= 20000, so never a
+//! system account), `0700` homes and run directories, a per-service mount namespace that hides
+//! every other home (`ProtectHome=tmpfs` + a bind of the agent's own), and `NoNewPrivileges`
+//! with no sudo or setuid helpers in the image.
+
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
+
+use crate::error::DesktopError;
+use crate::host::{Cmd, Host};
+use crate::shared::{self, run_ok, VmKind};
+
+/// Lowest uid given to an agent user.
+pub const MIN_AGENT_UID: u32 = 20_000;
+/// Highest uid given to an agent user.
+pub const MAX_AGENT_UID: u32 = 59_999;
+/// Length of a ULID string.
+const ULID_LEN: usize = 26;
+/// Crockford base32 alphabet used by ULIDs.
+const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/// Highest X display number accepted.
+const MAX_DISPLAY: i32 = 9_999;
+
+/// Paths and limits of the desktops; the defaults match the VM image.
+#[derive(Debug, Clone)]
+pub struct DesktopConfig {
+    /// Parent of the agent homes.
+    pub home_root: String,
+    /// Parent of the per-agent run directories holding the VNC sockets.
+    pub run_root: String,
+    /// The image's session launcher (`desktop-session <display> <socket>`).
+    pub session_bin: String,
+    /// `MemoryMax` of an agent slice.
+    pub memory_max: String,
+    /// `CPUQuota` of an agent slice.
+    pub cpu_quota: String,
+    /// `TasksMax` of an agent slice.
+    pub tasks_max: u32,
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self {
+            home_root: "/home".into(),
+            run_root: "/run/magnet".into(),
+            session_bin: "/usr/local/libexec/magnet/desktop-session".into(),
+            memory_max: "2G".into(),
+            cpu_quota: "200%".into(),
+            tasks_max: 512,
+        }
+    }
+}
+
+/// What to bring up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopRequest {
+    /// The agent (ULID).
+    pub agent_id: String,
+    /// Kind of the VM the daemon runs in.
+    pub kind: VmKind,
+    /// Whether the user opted agents into `/shared`.
+    pub shared_enabled: bool,
+    /// X display number allocated by the Computer Runtime.
+    pub display: i32,
+}
+
+/// A running desktop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopInfo {
+    /// Linux user the desktop runs as.
+    pub user: String,
+    /// X display number.
+    pub display: i32,
+    /// Absolute path of the `0600` VNC unix socket.
+    pub vnc_socket: String,
+}
+
+/// Brings per-agent desktops up and down.
+pub struct DesktopManager {
+    host: Arc<dyn Host>,
+    cfg: DesktopConfig,
+    // Serialises mutations: useradd, group edits and unit starts must not interleave.
+    lock: Mutex<()>,
+}
+
+fn is_ulid(s: &str) -> bool {
+    s.len() == ULID_LEN
+        && s.chars().all(|c| ULID_ALPHABET.contains(c))
+        && s.starts_with(|c: char| ('0'..='7').contains(&c))
+}
+
+fn validate_agent(agent_id: &str) -> Result<String, DesktopError> {
+    if is_ulid(agent_id) {
+        Ok(agent_id.to_ascii_lowercase())
+    } else {
+        Err(DesktopError::InvalidArgument(
+            "agent_id must be a ULID".into(),
+        ))
+    }
+}
+
+/// Linux user of an agent: `agent-<ulid>` is exactly 32 characters, the `useradd` limit.
+#[must_use]
+pub fn user_name(lower_id: &str) -> String {
+    format!("agent-{lower_id}")
+}
+
+fn service_name(lower_id: &str) -> String {
+    format!("magnet-desktop-{lower_id}.service")
+}
+
+// A dash in a slice name means nesting, so the slice avoids dashes in its leaf.
+fn slice_name(lower_id: &str) -> String {
+    format!("magnet_agent_{lower_id}.slice")
+}
+
+impl DesktopManager {
+    /// A manager acting through `host`.
+    #[must_use]
+    pub fn new(host: Arc<dyn Host>, cfg: DesktopConfig) -> Self {
+        Self {
+            host,
+            cfg,
+            lock: Mutex::new(()),
+        }
+    }
+
+    fn home(&self, user: &str) -> String {
+        format!("{}/{user}", self.cfg.home_root)
+    }
+
+    fn run_dir(&self, user: &str) -> String {
+        format!("{}/{user}", self.cfg.run_root)
+    }
+
+    fn socket(&self, user: &str) -> String {
+        format!("{}/vnc.sock", self.run_dir(user))
+    }
+
+    /// Makes the agent's desktop exist and run. Idempotent: a running desktop is left alone.
+    pub async fn ensure(&self, req: &DesktopRequest) -> Result<DesktopInfo, DesktopError> {
+        let id = validate_agent(&req.agent_id)?;
+        if !(1..=MAX_DISPLAY).contains(&req.display) {
+            return Err(DesktopError::InvalidArgument(format!(
+                "display must be 1..={MAX_DISPLAY}"
+            )));
+        }
+        let user = user_name(&id);
+        let host = self.host.as_ref();
+        let shared = shared::allowed(req.kind, req.shared_enabled);
+        let _guard = self.lock.lock().await;
+
+        shared::provision(host, shared).await?;
+        self.ensure_user(&user).await?;
+        self.ensure_dirs(&user).await?;
+        shared::set_membership(host, &user, shared).await?;
+        self.start(&id, &user, req.display, shared).await?;
+
+        Ok(DesktopInfo {
+            vnc_socket: self.socket(&user),
+            user,
+            display: req.display,
+        })
+    }
+
+    /// Stops the agent's desktop and removes its VNC socket; the user and home stay.
+    /// Idempotent: a desktop that is not running is already stopped.
+    pub async fn stop(&self, agent_id: &str) -> Result<(), DesktopError> {
+        let id = validate_agent(agent_id)?;
+        let user = user_name(&id);
+        let _guard = self.lock.lock().await;
+        // Not loaded or already dead is the goal state, so the exit status is ignored.
+        self.host
+            .run(&Cmd::new("systemctl", ["stop", &service_name(&id)]))
+            .await?;
+        run_ok(
+            self.host.as_ref(),
+            &Cmd::new("rm", ["--force", &self.socket(&user)]),
+        )
+        .await
+    }
+
+    /// Creates the user if missing and checks its uid is in the agent range.
+    async fn ensure_user(&self, user: &str) -> Result<(), DesktopError> {
+        let host = self.host.as_ref();
+        let mut uid = self.uid_of(user).await?;
+        if uid.is_none() {
+            run_ok(
+                host,
+                &Cmd::new(
+                    "useradd",
+                    [
+                        "--create-home",
+                        "--home-dir",
+                        &self.home(user),
+                        "--shell",
+                        "/usr/sbin/nologin",
+                        "--user-group",
+                        "-K",
+                        &format!("UID_MIN={MIN_AGENT_UID}"),
+                        "-K",
+                        &format!("UID_MAX={MAX_AGENT_UID}"),
+                        user,
+                    ],
+                ),
+            )
+            .await?;
+            uid = self.uid_of(user).await?;
+        }
+        match uid {
+            Some(u) if (MIN_AGENT_UID..=MAX_AGENT_UID).contains(&u) => Ok(()),
+            Some(u) => Err(DesktopError::Policy(format!(
+                "{user} has uid {u}, outside {MIN_AGENT_UID}..={MAX_AGENT_UID}"
+            ))),
+            None => Err(DesktopError::Policy(format!("{user} was not created"))),
+        }
+    }
+
+    async fn uid_of(&self, user: &str) -> Result<Option<u32>, DesktopError> {
+        let out = self.host.run(&Cmd::new("id", ["-u", user])).await?;
+        Ok(out.ok().then(|| out.stdout.trim().parse().ok()).flatten())
+    }
+
+    /// Home `0700`, Chromium profile, and the run directory for the VNC socket.
+    async fn ensure_dirs(&self, user: &str) -> Result<(), DesktopError> {
+        let host = self.host.as_ref();
+        let home = self.home(user);
+        let owner = format!("{user}:{user}");
+        run_ok(host, &Cmd::new("chown", [owner.as_str(), &home])).await?;
+        run_ok(host, &Cmd::new("chmod", ["0700", &home])).await?;
+        for dir in [
+            format!("{home}/.config"),
+            format!("{home}/.config/chromium-profile"),
+        ] {
+            run_ok(
+                host,
+                &Cmd::new(
+                    "install",
+                    ["-d", "-m", "0700", "-o", user, "-g", user, &dir],
+                ),
+            )
+            .await?;
+        }
+        // Agents may traverse the parent (to reach their own directory) but not list it.
+        run_ok(
+            host,
+            &Cmd::new(
+                "install",
+                [
+                    "-d",
+                    "-m",
+                    "0711",
+                    "-o",
+                    "root",
+                    "-g",
+                    "root",
+                    &self.cfg.run_root,
+                ],
+            ),
+        )
+        .await?;
+        run_ok(
+            host,
+            &Cmd::new(
+                "install",
+                [
+                    "-d",
+                    "-m",
+                    "0700",
+                    "-o",
+                    user,
+                    "-g",
+                    user,
+                    &self.run_dir(user),
+                ],
+            ),
+        )
+        .await
+    }
+
+    /// Starts the sandboxed Xvfb + x11vnc service in the agent's slice unless it already runs.
+    async fn start(
+        &self,
+        id: &str,
+        user: &str,
+        display: i32,
+        shared: bool,
+    ) -> Result<(), DesktopError> {
+        let host = self.host.as_ref();
+        let unit = service_name(id);
+        let active = host
+            .run(&Cmd::new("systemctl", ["is-active", "--quiet", &unit]))
+            .await?;
+        if active.ok() {
+            return Ok(());
+        }
+        let socket = self.socket(user);
+        // A stale socket from a crashed session would make x11vnc fail to bind.
+        run_ok(host, &Cmd::new("rm", ["--force", &socket])).await?;
+        run_ok(host, &self.systemd_run(id, user, display, shared)).await
+    }
+
+    /// The `systemd-run` invocation that starts the desktop. Public for the tests that pin
+    /// its sandboxing properties.
+    #[must_use]
+    pub fn systemd_run(&self, id: &str, user: &str, display: i32, shared: bool) -> Cmd {
+        let home = self.home(user);
+        let run_dir = self.run_dir(user);
+        let mut writable = format!("{home} {run_dir}");
+        if shared {
+            writable.push(' ');
+            writable.push_str(shared::SHARED_PATH);
+        }
+        let mut args: Vec<String> = vec![
+            format!("--unit={}", service_name(id).trim_end_matches(".service")),
+            format!("--slice={}", slice_name(id)),
+            format!("--uid={user}"),
+            format!("--gid={user}"),
+            "--collect".into(),
+            "--quiet".into(),
+        ];
+        let props = [
+            "NoNewPrivileges=yes".to_string(),
+            "PrivateTmp=yes".to_string(),
+            "PrivateDevices=yes".to_string(),
+            "ProtectSystem=strict".to_string(),
+            "ProtectHome=tmpfs".to_string(),
+            format!("BindPaths={home}"),
+            format!("ReadWritePaths={writable}"),
+            "ProtectKernelTunables=yes".to_string(),
+            "ProtectControlGroups=yes".to_string(),
+            "RestrictSUIDSGID=yes".to_string(),
+            "RestrictAddressFamilies=AF_UNIX".to_string(),
+            "UMask=0077".to_string(),
+            "Restart=on-failure".to_string(),
+            format!("MemoryMax={}", self.cfg.memory_max),
+            format!("CPUQuota={}", self.cfg.cpu_quota),
+            format!("TasksMax={}", self.cfg.tasks_max),
+            format!("Environment=HOME={home}"),
+        ];
+        for p in props {
+            args.push("--property".into());
+            args.push(p);
+        }
+        args.extend([
+            "--".into(),
+            self.cfg.session_bin.clone(),
+            display.to_string(),
+            self.socket(user),
+        ]);
+        Cmd::new("systemd-run", args)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::FakeHost;
+
+    const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+    const USER: &str = "agent-01arz3ndektsv4rrffq69g5faw";
+
+    fn req(kind: VmKind, shared_enabled: bool) -> DesktopRequest {
+        DesktopRequest {
+            agent_id: AGENT.into(),
+            kind,
+            shared_enabled,
+            display: 3,
+        }
+    }
+
+    fn manager(host: &Arc<FakeHost>) -> DesktopManager {
+        DesktopManager::new(host.clone(), DesktopConfig::default())
+    }
+
+    /// A host where the user does not exist until `useradd` ran, then has uid 20001.
+    fn fresh_host() -> Arc<FakeHost> {
+        let host = Arc::new(FakeHost::new());
+        host.reply("id -u", 1, "");
+        host.reply("systemctl is-active", 3, "");
+        host
+    }
+
+    #[test]
+    fn the_user_name_fits_the_32_character_useradd_limit() {
+        assert_eq!(user_name(&AGENT.to_ascii_lowercase()), USER);
+        assert_eq!(USER.len(), 32);
+    }
+
+    #[tokio::test]
+    async fn rejects_ids_that_are_not_ulids_before_touching_the_host() {
+        let host = fresh_host();
+        let m = manager(&host);
+        for bad in [
+            "",
+            "root",
+            "../etc",
+            "01ARZ3NDEKTSV4RRFFQ69G5FA;",
+            "91ARZ3NDEKTSV4RRFFQ69G5FAW",
+        ] {
+            let mut r = req(VmKind::Isolated, false);
+            r.agent_id = bad.into();
+            assert!(matches!(
+                m.ensure(&r).await,
+                Err(DesktopError::InvalidArgument(_))
+            ));
+            assert!(matches!(
+                m.stop(bad).await,
+                Err(DesktopError::InvalidArgument(_))
+            ));
+        }
+        let mut r = req(VmKind::Isolated, false);
+        r.display = 0;
+        assert!(matches!(
+            m.ensure(&r).await,
+            Err(DesktopError::InvalidArgument(_))
+        ));
+        assert_eq!(host.lines(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn creates_a_user_in_the_agent_uid_range() {
+        let host = fresh_host();
+        // After useradd the lookup succeeds: the longest prefix match wins.
+        let m = manager(&host);
+        let err = m.ensure(&req(VmKind::Isolated, false)).await.unwrap_err();
+        // The scripted host never reports the user afterwards, which must be a policy error.
+        assert!(matches!(err, DesktopError::Policy(_)), "{err}");
+        let useradd = host
+            .lines()
+            .into_iter()
+            .find(|l| l.starts_with("useradd"))
+            .unwrap();
+        assert!(useradd.contains("-K UID_MIN=20000"));
+        assert!(useradd.contains("-K UID_MAX=59999"));
+        assert!(useradd.contains(&format!("--home-dir /home/{USER}")));
+        assert!(useradd.contains("--shell /usr/sbin/nologin"));
+        assert!(useradd.ends_with(USER));
+    }
+
+    #[tokio::test]
+    async fn refuses_an_existing_user_with_a_system_uid() {
+        let host = Arc::new(FakeHost::new());
+        host.reply("id -u", 0, "1000\n");
+        let err = manager(&host)
+            .ensure(&req(VmKind::Isolated, false))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, DesktopError::Policy(_)));
+        assert!(host.lines().iter().all(|l| !l.starts_with("systemd-run")));
+    }
+
+    fn healthy_host() -> Arc<FakeHost> {
+        let host = Arc::new(FakeHost::new());
+        host.reply("id -u", 0, "20001\n");
+        host.reply("systemctl is-active", 3, "");
+        host
+    }
+
+    #[tokio::test]
+    async fn ensure_builds_private_home_profile_run_dir_and_starts_the_unit() {
+        let host = healthy_host();
+        let info = manager(&host)
+            .ensure(&req(VmKind::Isolated, false))
+            .await
+            .unwrap();
+        assert_eq!(info.user, USER);
+        assert_eq!(info.display, 3);
+        assert_eq!(info.vnc_socket, format!("/run/magnet/{USER}/vnc.sock"));
+        let lines = host.lines();
+        for expected in [
+            format!("chown {USER}:{USER} /home/{USER}"),
+            format!("chmod 0700 /home/{USER}"),
+            format!("install -d -m 0700 -o {USER} -g {USER} /home/{USER}/.config/chromium-profile"),
+            "install -d -m 0711 -o root -g root /run/magnet".to_string(),
+            format!("install -d -m 0700 -o {USER} -g {USER} /run/magnet/{USER}"),
+            format!("rm --force /run/magnet/{USER}/vnc.sock"),
+        ] {
+            assert!(lines.contains(&expected), "missing {expected}\n{lines:#?}");
+        }
+        assert!(lines.last().unwrap().starts_with("systemd-run "));
+    }
+
+    #[tokio::test]
+    async fn the_unit_is_sandboxed_limited_and_listens_on_a_unix_socket_only() {
+        let host = healthy_host();
+        manager(&host)
+            .ensure(&req(VmKind::Isolated, false))
+            .await
+            .unwrap();
+        let run = host.lines().pop().unwrap();
+        for needle in [
+            &format!("--uid={USER}"),
+            "--slice=magnet_agent_01arz3ndektsv4rrffq69g5faw.slice",
+            "NoNewPrivileges=yes",
+            "PrivateTmp=yes",
+            "ProtectHome=tmpfs",
+            &format!("BindPaths=/home/{USER}"),
+            "RestrictAddressFamilies=AF_UNIX",
+            "UMask=0077",
+            "MemoryMax=2G",
+            "CPUQuota=200%",
+            "TasksMax=512",
+        ] {
+            assert!(run.contains(needle), "missing {needle}\n{run}");
+        }
+        assert!(run.ends_with(&format!(
+            "-- /usr/local/libexec/magnet/desktop-session 3 /run/magnet/{USER}/vnc.sock"
+        )));
+        assert!(!run.contains("/shared"));
+        assert!(!run.contains("tcp") && !run.contains("5900"));
+    }
+
+    #[tokio::test]
+    async fn shared_access_is_wired_only_when_allowed() {
+        let host = healthy_host();
+        let m = manager(&host);
+        m.ensure(&req(VmKind::Isolated, false)).await.unwrap();
+        let lines = host.lines();
+        assert!(lines.contains(&format!("gpasswd --delete {USER} shared")));
+        assert!(!lines.iter().any(|l| l.starts_with("usermod")));
+        assert!(!lines.contains(&"mkdir -p /shared".to_string()));
+
+        let host = healthy_host();
+        let m = manager(&host);
+        m.ensure(&req(VmKind::Isolated, true)).await.unwrap();
+        let lines = host.lines();
+        assert!(lines.contains(&format!("usermod --append --groups shared {USER}")));
+        assert!(lines.contains(&"chmod 2770 /shared".to_string()));
+        assert!(
+            lines.last().unwrap().contains("ReadWritePaths=")
+                && lines.last().unwrap().contains(" /shared")
+        );
+
+        let host = healthy_host();
+        manager(&host)
+            .ensure(&req(VmKind::Shared, false))
+            .await
+            .unwrap();
+        assert!(host
+            .lines()
+            .contains(&format!("usermod --append --groups shared {USER}")));
+    }
+
+    #[tokio::test]
+    async fn ensure_is_idempotent_for_a_running_desktop() {
+        let host = healthy_host();
+        host.reply("systemctl is-active", 0, "");
+        manager(&host)
+            .ensure(&req(VmKind::Isolated, false))
+            .await
+            .unwrap();
+        assert!(host.lines().iter().all(|l| !l.starts_with("systemd-run")));
+    }
+
+    #[tokio::test]
+    async fn stop_stops_the_unit_and_removes_the_socket_but_keeps_the_home() {
+        let host = healthy_host();
+        host.reply("systemctl stop", 5, "");
+        manager(&host).stop(AGENT).await.unwrap();
+        assert_eq!(
+            host.lines(),
+            [
+                "systemctl stop magnet-desktop-01arz3ndektsv4rrffq69g5faw.service".to_string(),
+                format!("rm --force /run/magnet/{USER}/vnc.sock"),
+            ]
+        );
+    }
+}

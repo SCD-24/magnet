@@ -1,0 +1,8 @@
+//! In-VM daemon of Agent VMs: health endpoint plus the mTLS-only `Desktop` gRPC service that
+//! provisions per-agent users, desktops, VNC sockets and `/shared`.
+
+pub mod api;
+pub mod desktop;
+pub mod error;
+pub mod host;
+pub mod shared;

@@ -7,12 +7,16 @@ use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
 use sqlx::Row;
 
 use crate::machine::{VmKind, VmState};
-use crate::store::{IdleVm, NewVm, StoreError, VmKey, VmRow, VmStore};
+use crate::store::{DesktopRow, DesktopState, IdleVm, NewVm, StoreError, VmKey, VmRow, VmStore};
 
 /// Maximum pool connections.
 const MAX_CONNECTIONS: u32 = 8;
 /// Postgres `insufficient_privilege` SQLSTATE, raised by a violated row-level-security check.
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
+/// Postgres `unique_violation` SQLSTATE.
+const UNIQUE_VIOLATION: &str = "23505";
+/// How often a display allocation is retried after losing a race for the same number.
+const DISPLAY_ATTEMPTS: usize = 5;
 /// Event type appended with every state change.
 pub const EVENT_TYPE: &str = "computer.state_changed";
 /// Event source.
@@ -23,7 +27,23 @@ const COLUMNS: &str =
      state, shared_enabled, image_version, \
      extract(epoch FROM last_active_at)::bigint AS last_active, version";
 
+const DESKTOP_COLUMNS: &str = "vm_id::text AS vm_id, agent_id::text AS agent_id, \
+     user_id::text AS user_id, display, state";
+
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
+
+fn desktop_of(r: &PgRow) -> Result<DesktopRow, sqlx::Error> {
+    let state: String = r.try_get("state")?;
+    Ok(DesktopRow {
+        vm_id: r.try_get("vm_id")?,
+        agent_id: r.try_get("agent_id")?,
+        user_id: r.try_get("user_id")?,
+        display: r.try_get("display")?,
+        state: DesktopState::parse(&state).ok_or_else(|| {
+            sqlx::Error::Decode(format!("unknown desktop state {state:?}").into())
+        })?,
+    })
+}
 
 /// Handle to the runtime's database.
 #[derive(Clone)]
@@ -235,6 +255,82 @@ impl VmStore for PgStore {
         .bind(&row.id)
         .bind(&row.user_id)
         .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))
+    }
+
+    async fn open_desktop(&self, vm: &VmRow, agent_id: &str) -> Result<DesktopRow, StoreError> {
+        // The lowest free display is chosen inside the statement; two callers racing for the
+        // same number hit UNIQUE (vm_id, display) and the loser simply retries.
+        let sql = format!(
+            "INSERT INTO computer.desktop (vm_id, agent_id, user_id, display, state) \
+             SELECT $1::text, $2::text, $3::text, \
+               (SELECT n FROM generate_series(1, (SELECT COALESCE(MAX(display), 0) + 1 \
+                  FROM computer.desktop WHERE vm_id = $1::text)) AS n \
+                WHERE n NOT IN (SELECT display FROM computer.desktop WHERE vm_id = $1::text) \
+                ORDER BY n LIMIT 1), 'active' \
+             WHERE EXISTS (SELECT 1 FROM registry.agent WHERE id = $2::text \
+                           AND owner_id = $3::text) \
+             ON CONFLICT (vm_id, agent_id) DO UPDATE SET state = 'active' \
+             RETURNING {DESKTOP_COLUMNS}"
+        );
+        let mut last = StoreError::Backend("display allocation kept colliding".into());
+        for _ in 0..DISPLAY_ATTEMPTS {
+            let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
+            let res = sqlx::query(&sql)
+                .bind(&vm.id)
+                .bind(agent_id)
+                .bind(&vm.user_id)
+                .fetch_optional(&mut *tx)
+                .await;
+            match res {
+                Ok(Some(r)) => {
+                    let row = desktop_of(&r).map_err(|e| backend(&e))?;
+                    tx.commit().await.map_err(|e| backend(&e))?;
+                    return Ok(row);
+                }
+                Ok(None) => return Err(StoreError::AgentNotOwned),
+                Err(e) if code_of(&e).as_deref() == Some(UNIQUE_VIOLATION) => last = backend(&e),
+                Err(e) => return Err(backend(&e)),
+            }
+        }
+        Err(last)
+    }
+
+    async fn desktop(&self, vm: &VmRow, agent_id: &str) -> Result<Option<DesktopRow>, StoreError> {
+        let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
+        let sql = format!(
+            "SELECT {DESKTOP_COLUMNS} FROM computer.desktop \
+             WHERE vm_id = $1::text AND agent_id = $2::text"
+        );
+        let row = sqlx::query(&sql)
+            .bind(&vm.id)
+            .bind(agent_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        row.map(|r| desktop_of(&r))
+            .transpose()
+            .map_err(|e| backend(&e))
+    }
+
+    async fn set_desktop_state(
+        &self,
+        vm: &VmRow,
+        agent_id: &str,
+        state: DesktopState,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
+        sqlx::query(
+            "UPDATE computer.desktop SET state = $3 \
+             WHERE vm_id = $1::text AND agent_id = $2::text",
+        )
+        .bind(&vm.id)
+        .bind(agent_id)
+        .bind(state.as_str())
         .execute(&mut *tx)
         .await
         .map_err(|e| backend(&e))?;

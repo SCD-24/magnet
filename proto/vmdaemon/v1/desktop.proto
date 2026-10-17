@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package vmdaemon.v1;
+
+import "computer/v1/computer.proto";
+
+// Desktop is the in-VM control surface of the VM daemon for per-agent virtual desktops. Only the
+// Computer Runtime (SPIFFE id /computer-runtime) may call it over mTLS; every other caller gets
+// PERMISSION_DENIED. Both RPCs are idempotent.
+service Desktop {
+  // Makes the agent's desktop exist and run: the agent-<id> Linux user, its 0700 home and
+  // Chromium profile, and an Xvfb + x11vnc pair behind a 0600 unix socket (no TCP). Also
+  // provisions /shared for the VM according to kind and shared_enabled.
+  rpc EnsureDesktop(EnsureDesktopRequest) returns (EnsureDesktopResponse);
+  // Stops the agent's desktop processes and removes its VNC socket. The user and home are kept.
+  rpc StopDesktop(StopDesktopRequest) returns (StopDesktopResponse);
+}
+
+message EnsureDesktopRequest {
+  // The agent (ULID) the desktop belongs to.
+  string agent_id = 1;
+  // Kind of the VM the daemon runs in.
+  computer.v1.VmKind kind = 2;
+  // Whether the user opted agents into /shared (always honoured for shared VMs).
+  bool shared_enabled = 3;
+  // X display number allocated by the Computer Runtime (computer.desktop.display), >= 1.
+  int32 display = 4;
+}
+
+message EnsureDesktopResponse {
+  // Linux user the desktop runs as.
+  string user = 1;
+  int32 display = 2;
+  // Absolute path of the VNC unix socket (mode 0600).
+  string vnc_socket = 3;
+}
+
+message StopDesktopRequest {
+  string agent_id = 1;
+}
+
+message StopDesktopResponse {}

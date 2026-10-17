@@ -13,7 +13,23 @@ use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::VmState;
 use computer_runtime::pg::PgStore;
 use sqlx::postgres::{PgPool, PgPoolOptions};
+use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use tonic::Code;
+
+/// `Lifecycle::idle_tick` sweeps every VM in the database, so the idle test's advanced clock
+/// would pause VMs that other tests just started. The idle test takes this exclusively; all
+/// other tests hold it shared, so they still run in parallel with each other.
+static IDLE_SWEEP: RwLock<()> = RwLock::const_new(());
+
+/// Shared hold for tests whose VMs must not be swept by the idle test.
+async fn vms_undisturbed() -> RwLockReadGuard<'static, ()> {
+    IDLE_SWEEP.read().await
+}
+
+/// Exclusive hold for the test that runs `idle_tick` over the whole database.
+async fn sweeping_all_vms() -> RwLockWriteGuard<'static, ()> {
+    IDLE_SWEEP.write().await
+}
 
 fn ulid() -> String {
     ulid::Ulid::new().to_string()
@@ -133,6 +149,7 @@ async fn events(pool: &PgPool, vm_id: &str) -> Vec<(Option<String>, String, Stri
 
 #[tokio::test]
 async fn concurrent_ensure_running_starts_one_vm() {
+    let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, _) = seed(&e.admin).await;
     e.driver.set_delay(Duration::from_millis(20));
@@ -163,6 +180,7 @@ async fn concurrent_ensure_running_starts_one_vm() {
 
 #[tokio::test]
 async fn isolated_vm_requires_an_owned_agent() {
+    let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
     let (_, others_agent) = seed(&e.admin).await;
@@ -186,6 +204,7 @@ async fn isolated_vm_requires_an_owned_agent() {
 
 #[tokio::test]
 async fn tenants_cannot_see_each_others_vms() {
+    let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (a, _) = seed(&e.admin).await;
     let (b, _) = seed(&e.admin).await;
@@ -198,6 +217,7 @@ async fn tenants_cannot_see_each_others_vms() {
 
 #[tokio::test]
 async fn idle_steps_each_append_one_event_and_wake_resumes() {
+    let _guard = sweeping_all_vms().await;
     let Some(e) = env().await else { return };
     let (user, _) = seed(&e.admin).await;
     let timers = IdleTimers {
@@ -232,4 +252,83 @@ async fn idle_steps_each_append_one_event_and_wake_resumes() {
         .collect();
     reasons.sort();
     assert_eq!(reasons, ["create", "hibernate", "pause", "started", "wake"]);
+}
+
+/// Adds a second agent owned by `user`.
+async fn add_agent(pool: &PgPool, user: &str) -> String {
+    let agent = ulid();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id', $1, true)")
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO registry.agent (id, owner_id, status) VALUES ($1::text, $2::text, 'active')",
+    )
+    .bind(&agent)
+    .bind(user)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    agent
+}
+
+#[tokio::test]
+async fn desktops_get_distinct_stable_displays_and_follow_start_and_stop() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, a) = seed(&e.admin).await;
+    let b = add_agent(&e.admin, &user).await;
+    let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+
+    // Racing allocations for two agents never share a display; repeats keep the agent's own.
+    let calls: Vec<_> = [&a, &b, &a, &b]
+        .into_iter()
+        .map(|agent| {
+            let (lc, key, agent) = (e.lifecycle.clone(), shared(&user), agent.clone());
+            tokio::spawn(async move {
+                let row = lc.ensure_desktop(&key, &agent).await.unwrap().0;
+                (agent, row.display)
+            })
+        })
+        .collect();
+    let mut seen = std::collections::HashMap::new();
+    for c in calls {
+        let (agent, display) = c.await.unwrap();
+        assert_eq!(*seen.entry(agent).or_insert(display), display);
+    }
+    let mut displays: Vec<i32> = seen.values().copied().collect();
+    displays.sort_unstable();
+    assert_eq!(displays, vec![1, 2]);
+
+    e.lifecycle.stop_desktop(&shared(&user), &a).await.unwrap();
+    let states: Vec<(String, String)> = sqlx::query_as(
+        "SELECT agent_id::text, state FROM computer.desktop WHERE vm_id = $1::text ORDER BY display",
+    )
+    .bind(&vm.id)
+    .fetch_all(&e.admin)
+    .await
+    .unwrap();
+    let state_of = |agent: &str| states.iter().find(|(id, _)| id == agent).unwrap().1.clone();
+    assert_eq!(
+        (state_of(&a), state_of(&b)),
+        ("closed".into(), "active".into())
+    );
+}
+
+#[tokio::test]
+async fn a_desktop_for_an_agent_the_user_does_not_own_is_refused() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    let (_, foreign) = seed(&e.admin).await;
+    e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    let err = e
+        .lifecycle
+        .ensure_desktop(&shared(&user), &foreign)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
 }

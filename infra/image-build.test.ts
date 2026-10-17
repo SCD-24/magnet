@@ -110,6 +110,63 @@ describe('per-Dockerfile ignore files', () => {
   });
 });
 
+describe('agent-vm.Dockerfile isolation properties', () => {
+  const lines = instructions(read('deploy/docker/agent-vm.Dockerfile'));
+  const text = lines.join('\n');
+  const session = read('agent-vm/desktop-session.sh');
+
+  it('installs the desktop stack and the daemon, and boots systemd', () => {
+    for (const pkg of ['xvfb', 'x11vnc', 'chromium', 'systemd', ' acl ']) {
+      expect(text).toContain(pkg);
+    }
+    expect(text).toContain('cargo build --release --locked -p vm-daemon');
+    expect(lines).toContain('CMD ["/sbin/init"]');
+    expect(text).toContain('/usr/local/libexec/magnet/desktop-session');
+  });
+
+  it('has no sudo and strips every setuid/setgid bit', () => {
+    expect(text).toMatch(/apt-get purge -y --auto-remove sudo/);
+    expect(text).not.toMatch(/apt-get install[^&]*\bsudo\b/);
+    expect(text).toMatch(/find \/ -xdev -type f .*-perm -4000 -o -perm -2000.*chmod a-s/);
+  });
+
+  it('never bakes /shared into the image (the daemon provisions it per VM policy)', () => {
+    expect(text).not.toMatch(/(?:mkdir|install)[^\n]*\/shared\b/);
+    expect(text).not.toMatch(/^(?:VOLUME|COPY)\b[^\n]*\/shared\b/m);
+  });
+
+  it('exposes no VNC port', () => {
+    const exposed = lines.filter((line) => line.startsWith('EXPOSE')).join(' ');
+    expect(exposed).not.toMatch(/\b59\d\d\b/);
+    expect(exposed).not.toMatch(/\b5900\b/);
+  });
+
+  it('serves VNC on a unix socket only, with no TCP listener', () => {
+    expect(session).toContain('-unixsockonly "$socket"');
+    expect(session).toContain('-rfbport 0');
+    expect(session).toContain('-nolisten tcp');
+    expect(session).not.toMatch(/-rfbport\s+[1-9]/);
+    expect(session).not.toMatch(/-listen\b/);
+    expect(session).toContain('umask 077');
+  });
+
+  it('keeps each agent profile under its own 0700 home', () => {
+    expect(session).toContain('--user-data-dir="$profile"');
+    expect(session).toContain('profile="${HOME:?}/.config/chromium-profile"');
+  });
+
+  it('ships its own ignore file listing every Cargo workspace member', () => {
+    const block = /members\s*=\s*\[([^\]]*)\]/.exec(read('Cargo.toml'))?.[1] ?? '';
+    const members = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? '');
+    const ignore = read('deploy/docker/agent-vm.Dockerfile.dockerignore');
+    expect(ignore).toMatch(/^!agent-vm\//m);
+    for (const member of members) {
+      const dir = member.startsWith('services/') ? member : member.split('/')[0];
+      expect(ignore).toMatch(new RegExp(`^!${dir}/`, 'm'));
+    }
+  });
+});
+
 describe('bake definition for the Kind smoke install', () => {
   const bake = listImages('--bake') as Bake;
   const inGroup = bake.group.default.targets;

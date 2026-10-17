@@ -21,6 +21,15 @@ pub mod computer {
     }
 }
 
+/// VM daemon desktop API.
+#[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
+pub mod vmdaemon {
+    /// Version 1 of the VM daemon API.
+    pub mod v1 {
+        tonic::include_proto!("vmdaemon.v1");
+    }
+}
+
 /// Client-only bindings of the platform API.
 #[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
 pub mod platform {

@@ -1,0 +1,226 @@
+//! The seam to the in-VM daemon's per-agent desktops. `GrpcDesktopDriver` calls the VM
+//! daemon's mTLS `Desktop` service; `FakeDesktopDriver` is the in-memory test double.
+
+// Test double: its mutex locks only panic if poisoned.
+#![allow(clippy::missing_panics_doc)]
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
+use guard_proto::vmdaemon::v1::{EnsureDesktopRequest, StopDesktopRequest};
+use service_kit::mtls::MtlsConfig;
+use tonic::transport::Endpoint;
+
+use crate::driver::{DriverError, VmSpec};
+
+/// How long connecting to a VM daemon may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Placeholder in the daemon URL template that is replaced by the VM id.
+pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
+
+/// What the daemon must bring up for one agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopSpec {
+    /// The agent (ULID).
+    pub agent_id: String,
+    /// X display number from `computer.desktop.display`.
+    pub display: i32,
+    /// Whether the VM's agents may use `/shared`.
+    pub shared_enabled: bool,
+}
+
+/// A running desktop, as reported by the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopHandle {
+    /// Linux user the desktop runs as.
+    pub user: String,
+    /// X display number.
+    pub display: i32,
+    /// Absolute path of the VNC unix socket inside the VM.
+    pub vnc_socket: String,
+}
+
+/// Starts and stops agent desktops inside a VM. Operations must be idempotent.
+#[async_trait]
+pub trait DesktopDriver: Send + Sync {
+    /// Makes the agent's desktop exist and run.
+    async fn ensure(
+        &self,
+        vm: &VmSpec,
+        desktop: &DesktopSpec,
+    ) -> Result<DesktopHandle, DriverError>;
+    /// Stops the agent's desktop; its user and home stay.
+    async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError>;
+}
+
+/// Talks to the VM daemon of each VM over mTLS.
+pub struct GrpcDesktopDriver {
+    tls: MtlsConfig,
+    url_template: String,
+    tls_domain: String,
+}
+
+impl GrpcDesktopDriver {
+    /// `url_template` is the daemon's gRPC URL with `{vm_id}` standing for the VM id;
+    /// `tls_domain` is the server name its certificate must carry.
+    #[must_use]
+    pub fn new(tls: MtlsConfig, url_template: String, tls_domain: String) -> Self {
+        Self {
+            tls,
+            url_template,
+            tls_domain,
+        }
+    }
+
+    async fn client(
+        &self,
+        vm: &VmSpec,
+    ) -> Result<DesktopClient<tonic::transport::Channel>, DriverError> {
+        let fail = |e: &dyn std::fmt::Display| DriverError(format!("vm-daemon: {e}"));
+        let url = self.url_template.replace(VM_ID_PLACEHOLDER, &vm.id);
+        let channel = Endpoint::from_shared(url)
+            .map_err(|e| fail(&e))?
+            .tls_config(self.tls.client_tls(&self.tls_domain))
+            .map_err(|e| fail(&e))?
+            .connect_timeout(CONNECT_TIMEOUT)
+            .connect()
+            .await
+            .map_err(|e| fail(&e))?;
+        Ok(DesktopClient::new(channel))
+    }
+}
+
+#[async_trait]
+impl DesktopDriver for GrpcDesktopDriver {
+    async fn ensure(
+        &self,
+        vm: &VmSpec,
+        desktop: &DesktopSpec,
+    ) -> Result<DesktopHandle, DriverError> {
+        let res = self
+            .client(vm)
+            .await?
+            .ensure_desktop(EnsureDesktopRequest {
+                agent_id: desktop.agent_id.clone(),
+                kind: vm.kind.to_proto() as i32,
+                shared_enabled: desktop.shared_enabled,
+                display: desktop.display,
+            })
+            .await
+            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?
+            .into_inner();
+        Ok(DesktopHandle {
+            user: res.user,
+            display: res.display,
+            vnc_socket: res.vnc_socket,
+        })
+    }
+
+    async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError> {
+        self.client(vm)
+            .await?
+            .stop_desktop(StopDesktopRequest {
+                agent_id: agent_id.to_string(),
+            })
+            .await
+            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?;
+        Ok(())
+    }
+}
+
+/// One recorded desktop driver call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopCall {
+    /// `ensure` or `stop`.
+    pub op: &'static str,
+    /// The VM the call was for.
+    pub vm_id: String,
+    /// The agent the call was for.
+    pub agent_id: String,
+    /// The `shared_enabled` an `ensure` was given; false for `stop`.
+    pub shared_enabled: bool,
+    /// The display an `ensure` was given; 0 for `stop`.
+    pub display: i32,
+}
+
+/// A desktop driver that records calls and can be told to fail.
+#[derive(Debug, Default)]
+pub struct FakeDesktopDriver {
+    calls: Mutex<Vec<DesktopCall>>,
+    failing: Mutex<HashSet<&'static str>>,
+}
+
+impl FakeDesktopDriver {
+    /// A driver whose operations all succeed.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Makes every `op` call fail until `succeed_on` is called for it.
+    pub fn fail_on(&self, op: &'static str) {
+        self.failing.lock().unwrap().insert(op);
+    }
+
+    /// Stops failing `op`.
+    pub fn succeed_on(&self, op: &'static str) {
+        self.failing.lock().unwrap().remove(op);
+    }
+
+    /// Every call so far, in order.
+    #[must_use]
+    pub fn calls(&self) -> Vec<DesktopCall> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: DesktopCall) -> Result<(), DriverError> {
+        let op = call.op;
+        self.calls.lock().unwrap().push(call);
+        if self.failing.lock().unwrap().contains(op) {
+            return Err(DriverError(format!("{op} failed")));
+        }
+        Ok(())
+    }
+}
+
+/// The user the fake reports for an agent, mirroring the daemon's naming.
+#[must_use]
+pub fn fake_user(agent_id: &str) -> String {
+    format!("agent-{}", agent_id.to_ascii_lowercase())
+}
+
+#[async_trait]
+impl DesktopDriver for FakeDesktopDriver {
+    async fn ensure(
+        &self,
+        vm: &VmSpec,
+        desktop: &DesktopSpec,
+    ) -> Result<DesktopHandle, DriverError> {
+        self.record(DesktopCall {
+            op: "ensure",
+            vm_id: vm.id.clone(),
+            agent_id: desktop.agent_id.clone(),
+            shared_enabled: desktop.shared_enabled,
+            display: desktop.display,
+        })?;
+        let user = fake_user(&desktop.agent_id);
+        Ok(DesktopHandle {
+            vnc_socket: format!("/run/magnet/{user}/vnc.sock"),
+            user,
+            display: desktop.display,
+        })
+    }
+
+    async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError> {
+        self.record(DesktopCall {
+            op: "stop",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+        })
+    }
+}

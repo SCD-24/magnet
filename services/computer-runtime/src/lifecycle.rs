@@ -12,9 +12,10 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
+use crate::desktop::{DesktopDriver, DesktopHandle, DesktopSpec, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
-use crate::machine::{next, Transition, VmState};
-use crate::store::{NewVm, VmKey, VmRow, VmStore};
+use crate::machine::{next, Transition, VmKind, VmState};
+use crate::store::{DesktopRow, DesktopState, NewVm, VmKey, VmRow, VmStore};
 
 /// How many times a call re-reads after losing a race before giving up.
 const MAX_ATTEMPTS: usize = 5;
@@ -24,6 +25,7 @@ pub struct Lifecycle {
     pub(crate) store: Arc<dyn VmStore>,
     pub(crate) driver: Arc<dyn VmDriver>,
     pub(crate) clock: Arc<dyn Clock>,
+    desktops: Arc<dyn DesktopDriver>,
     image_version: String,
 }
 
@@ -49,7 +51,84 @@ impl Lifecycle {
             store,
             driver,
             clock,
+            desktops: Arc::new(FakeDesktopDriver::new()),
             image_version,
+        }
+    }
+
+    /// Uses `desktops` to start and stop agent desktops (the default is the in-memory fake).
+    #[must_use]
+    pub fn with_desktops(mut self, desktops: Arc<dyn DesktopDriver>) -> Self {
+        self.desktops = desktops;
+        self
+    }
+
+    /// Brings up `agent_id`'s desktop on the VM for `key` and records it in `computer.desktop`
+    /// as `active`. The VM must be RUNNING; an isolated VM only hosts its own agent. The
+    /// display number is allocated once per agent and VM and stays stable across restarts.
+    pub async fn ensure_desktop(
+        &self,
+        key: &VmKey,
+        agent_id: &str,
+    ) -> Result<(DesktopRow, DesktopHandle), Status> {
+        let vm = self.running_vm(key, agent_id).await?;
+        let desktop = self.store.open_desktop(&vm, agent_id).await?;
+        let spec = DesktopSpec {
+            agent_id: agent_id.to_string(),
+            display: desktop.display,
+            shared_enabled: vm.shared_enabled,
+        };
+        match self.desktops.ensure(&vm.spec(), &spec).await {
+            Ok(handle) => Ok((desktop, handle)),
+            Err(e) => {
+                self.close_desktop_best_effort(&vm, agent_id).await;
+                Err(driver_status(&e))
+            }
+        }
+    }
+
+    /// Stops `agent_id`'s desktop and records it as `closed`. Idempotent; `NOT_FOUND` when the
+    /// agent never had a desktop on that VM.
+    pub async fn stop_desktop(&self, key: &VmKey, agent_id: &str) -> Result<DesktopRow, Status> {
+        let vm = self.running_vm(key, agent_id).await?;
+        let Some(desktop) = self.store.desktop(&vm, agent_id).await? else {
+            return Err(Status::not_found("desktop_not_found"));
+        };
+        self.desktops
+            .stop(&vm.spec(), agent_id)
+            .await
+            .map_err(|e| driver_status(&e))?;
+        self.store
+            .set_desktop_state(&vm, agent_id, DesktopState::Closed)
+            .await?;
+        Ok(DesktopRow {
+            state: DesktopState::Closed,
+            ..desktop
+        })
+    }
+
+    /// The RUNNING VM a desktop of `agent_id` may live in.
+    async fn running_vm(&self, key: &VmKey, agent_id: &str) -> Result<VmRow, Status> {
+        if key.kind == VmKind::Isolated && key.agent_id.as_deref() != Some(agent_id) {
+            return Err(Status::invalid_argument(
+                "agent_id must own the isolated vm",
+            ));
+        }
+        let vm = self.status(key).await?;
+        if vm.state != VmState::Running {
+            return Err(Status::failed_precondition("vm_not_running"));
+        }
+        Ok(vm)
+    }
+
+    /// A failed start must not leave the row claiming an active desktop.
+    async fn close_desktop_best_effort(&self, vm: &VmRow, agent_id: &str) {
+        if let Err(e) = self
+            .store
+            .set_desktop_state(vm, agent_id, DesktopState::Closed)
+            .await
+        {
+            tracing::error!(error = %e, vm_id = %vm.id, "could not record desktop failure");
         }
     }
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=Magnet VM daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/vm-daemon
+EnvironmentFile=-/etc/magnet/vm-daemon.env
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

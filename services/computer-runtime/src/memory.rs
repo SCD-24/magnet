@@ -11,12 +11,15 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 
 use crate::machine::{VmKind, VmState};
-use crate::store::{IdleVm, NewVm, StateChange, StoreError, VmKey, VmRow, VmStore};
+use crate::store::{
+    DesktopRow, DesktopState, IdleVm, NewVm, StateChange, StoreError, VmKey, VmRow, VmStore,
+};
 
 #[derive(Default)]
 struct Inner {
     rows: Vec<VmRow>,
     events: Vec<StateChange>,
+    desktops: Vec<DesktopRow>,
     /// `(user_id, agent_id)` pairs that exist; an isolated VM needs its pair here.
     agents: HashSet<(String, String)>,
 }
@@ -51,6 +54,12 @@ impl MemStore {
     #[must_use]
     pub fn rows(&self) -> Vec<VmRow> {
         self.0.lock().unwrap().rows.clone()
+    }
+
+    /// Every stored desktop.
+    #[must_use]
+    pub fn desktops(&self) -> Vec<DesktopRow> {
+        self.0.lock().unwrap().desktops.clone()
     }
 
     /// Overwrites a stored VM's `last_active_at` (test setup).
@@ -156,6 +165,62 @@ impl VmStore for MemStore {
         for r in &mut self.0.lock().unwrap().rows {
             if r.id == row.id && r.user_id == row.user_id {
                 r.last_active_at = now;
+            }
+        }
+        Ok(())
+    }
+
+    async fn open_desktop(&self, vm: &VmRow, agent_id: &str) -> Result<DesktopRow, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        if !g
+            .agents
+            .contains(&(vm.user_id.clone(), agent_id.to_string()))
+        {
+            return Err(StoreError::AgentNotOwned);
+        }
+        if let Some(d) = g
+            .desktops
+            .iter_mut()
+            .find(|d| d.vm_id == vm.id && d.agent_id == agent_id)
+        {
+            d.state = DesktopState::Active;
+            return Ok(d.clone());
+        }
+        let display = (1..=i32::MAX)
+            .find(|n| {
+                !g.desktops
+                    .iter()
+                    .any(|d| d.vm_id == vm.id && d.display == *n)
+            })
+            .unwrap_or(1);
+        let row = DesktopRow {
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            user_id: vm.user_id.clone(),
+            display,
+            state: DesktopState::Active,
+        };
+        g.desktops.push(row.clone());
+        Ok(row)
+    }
+
+    async fn desktop(&self, vm: &VmRow, agent_id: &str) -> Result<Option<DesktopRow>, StoreError> {
+        let g = self.0.lock().unwrap();
+        Ok(g.desktops
+            .iter()
+            .find(|d| d.vm_id == vm.id && d.agent_id == agent_id)
+            .cloned())
+    }
+
+    async fn set_desktop_state(
+        &self,
+        vm: &VmRow,
+        agent_id: &str,
+        state: DesktopState,
+    ) -> Result<(), StoreError> {
+        for d in &mut self.0.lock().unwrap().desktops {
+            if d.vm_id == vm.id && d.agent_id == agent_id {
+                d.state = state;
             }
         }
         Ok(())

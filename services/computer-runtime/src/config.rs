@@ -20,6 +20,8 @@ pub const DEFAULT_HIBERNATE_AFTER_SECS: i64 = 7_200;
 pub const DEFAULT_ARCHIVE_AFTER_SECS: i64 = 2_592_000;
 /// Seconds between idle scans.
 pub const DEFAULT_IDLE_SCAN_INTERVAL_SECS: u64 = 30;
+/// Default server name expected in the VM daemon's certificate.
+pub const DEFAULT_VM_DAEMON_TLS_DOMAIN: &str = "vm-daemon";
 /// Image new and reset VMs boot from.
 pub const DEFAULT_IMAGE_VERSION: &str = "base-1";
 
@@ -74,6 +76,11 @@ pub struct Config {
     pub idle_scan_interval: Duration,
     /// Image VMs boot from.
     pub image_version: String,
+    /// gRPC URL of a VM's daemon with `{vm_id}` standing for the VM id; `None` disables real
+    /// desktops (the in-memory fake is used).
+    pub vm_daemon_url_template: Option<String>,
+    /// Server name the VM daemon's certificate must carry.
+    pub vm_daemon_tls_domain: String,
 }
 
 impl Config {
@@ -116,6 +123,9 @@ impl Config {
             )?),
             image_version: get("VM_IMAGE_VERSION")
                 .unwrap_or_else(|| DEFAULT_IMAGE_VERSION.to_string()),
+            vm_daemon_url_template: get("VM_DAEMON_URL_TEMPLATE").filter(|v| !v.is_empty()),
+            vm_daemon_tls_domain: get("VM_DAEMON_TLS_DOMAIN")
+                .unwrap_or_else(|| DEFAULT_VM_DAEMON_TLS_DOMAIN.to_string()),
         })
     }
 }
@@ -132,6 +142,22 @@ mod tests {
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect();
         Config::from_lookup(|k| vars.get(k).cloned())
+    }
+
+    #[test]
+    fn vm_daemon_settings_are_optional_with_a_default_tls_domain() {
+        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+        assert_eq!(cfg.vm_daemon_url_template, None);
+        assert_eq!(cfg.vm_daemon_tls_domain, DEFAULT_VM_DAEMON_TLS_DOMAIN);
+        let cfg = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("VM_DAEMON_URL_TEMPLATE", "https://{vm_id}.vm:4231"),
+        ])
+        .unwrap();
+        assert_eq!(
+            cfg.vm_daemon_url_template.as_deref(),
+            Some("https://{vm_id}.vm:4231")
+        );
     }
 
     #[test]

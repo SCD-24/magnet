@@ -1,0 +1,42 @@
+//! Errors of the desktop and `/shared` provisioning.
+
+use std::fmt;
+
+use crate::host::HostError;
+
+/// Provisioning failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesktopError {
+    /// The request named an invalid agent id or display.
+    InvalidArgument(String),
+    /// A command could not be run.
+    Host(HostError),
+    /// A command ran and exited non-zero.
+    CommandFailed {
+        /// The command line.
+        cmd: String,
+        /// Its exit status.
+        status: i32,
+    },
+    /// The host state violates the isolation policy (for example a low uid).
+    Policy(String),
+}
+
+impl fmt::Display for DesktopError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidArgument(m) => write!(f, "invalid argument: {m}"),
+            Self::Host(e) => e.fmt(f),
+            Self::CommandFailed { cmd, status } => write!(f, "`{cmd}` exited with {status}"),
+            Self::Policy(m) => write!(f, "policy violation: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for DesktopError {}
+
+impl From<HostError> for DesktopError {
+    fn from(e: HostError) -> Self {
+        Self::Host(e)
+    }
+}

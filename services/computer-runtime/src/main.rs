@@ -6,6 +6,7 @@ use std::sync::Arc;
 use computer_runtime::api::ComputerService;
 use computer_runtime::clock::SystemClock;
 use computer_runtime::config::{Config, TLS_ENV_PREFIX};
+use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDriver};
 use computer_runtime::driver::FakeDriver;
 use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::Lifecycle;
@@ -33,12 +34,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // No hypervisor driver exists yet: VMs are tracked in the database and driven by the
     // in-memory fake.
     tracing::warn!("using the in-memory fake VM driver; no real VMs are started");
-    let lifecycle = Arc::new(Lifecycle::new(
-        Arc::new(PgStore::connect(&cfg.database_url).await?),
-        Arc::new(FakeDriver::new()),
-        Arc::new(SystemClock),
-        cfg.image_version.clone(),
-    ));
+    let desktops: Arc<dyn DesktopDriver> = if let Some(url) = &cfg.vm_daemon_url_template {
+        Arc::new(GrpcDesktopDriver::new(
+            tls.clone(),
+            url.clone(),
+            cfg.vm_daemon_tls_domain.clone(),
+        ))
+    } else {
+        tracing::warn!("VM_DAEMON_URL_TEMPLATE not set: using the in-memory fake desktops");
+        Arc::new(FakeDesktopDriver::new())
+    };
+    let lifecycle = Arc::new(
+        Lifecycle::new(
+            Arc::new(PgStore::connect(&cfg.database_url).await?),
+            Arc::new(FakeDriver::new()),
+            Arc::new(SystemClock),
+            cfg.image_version.clone(),
+        )
+        .with_desktops(desktops),
+    );
     tokio::spawn(run_idle_loop(
         lifecycle.clone(),
         cfg.idle,

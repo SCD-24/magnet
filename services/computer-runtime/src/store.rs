@@ -57,6 +57,55 @@ impl VmRow {
     }
 }
 
+/// State of a `computer.desktop` row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopState {
+    /// The agent's desktop is running.
+    Active,
+    /// The desktop is kept but not in use.
+    Idle,
+    /// The desktop was stopped (its user and home remain).
+    Closed,
+}
+
+impl DesktopState {
+    /// The value stored in `computer.desktop.state`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Idle => "idle",
+            Self::Closed => "closed",
+        }
+    }
+
+    /// Parses a stored value.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "active" => Some(Self::Active),
+            "idle" => Some(Self::Idle),
+            "closed" => Some(Self::Closed),
+            _ => None,
+        }
+    }
+}
+
+/// A stored `computer.desktop` row: one agent's desktop on one VM.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopRow {
+    /// The VM it runs in.
+    pub vm_id: String,
+    /// The agent it belongs to.
+    pub agent_id: String,
+    /// Owning user.
+    pub user_id: String,
+    /// X display number, unique per VM and stable for the agent.
+    pub display: i32,
+    /// Current state.
+    pub state: DesktopState,
+}
+
 /// A VM about to be created in `Starting`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewVm {
@@ -157,6 +206,22 @@ pub trait VmStore: Send + Sync {
 
     /// Records activity on a VM without changing its state.
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError>;
+
+    /// Marks `agent_id`'s desktop on `vm` active, creating the row with the lowest free display
+    /// (>= 1) on first use; an existing row keeps its display. `AgentNotOwned` when the user
+    /// does not own the agent.
+    async fn open_desktop(&self, vm: &VmRow, agent_id: &str) -> Result<DesktopRow, StoreError>;
+
+    /// The desktop of `agent_id` on `vm`, if any.
+    async fn desktop(&self, vm: &VmRow, agent_id: &str) -> Result<Option<DesktopRow>, StoreError>;
+
+    /// Records the state of an existing desktop; a no-op when there is none.
+    async fn set_desktop_state(
+        &self,
+        vm: &VmRow,
+        agent_id: &str,
+        state: DesktopState,
+    ) -> Result<(), StoreError>;
 
     /// VMs in `state` whose last activity is at or before `before`, oldest first, across users.
     async fn list_idle(

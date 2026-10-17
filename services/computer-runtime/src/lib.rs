@@ -3,6 +3,7 @@
 pub mod api;
 pub mod clock;
 pub mod config;
+pub mod desktop;
 pub mod driver;
 pub mod idle;
 pub mod lifecycle;

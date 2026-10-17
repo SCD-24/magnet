@@ -9,7 +9,8 @@
     "e1e4b750",
     "26640848",
     "8d5592fe",
-    "c1759aca"
+    "c1759aca",
+    "ae4dfcfe"
   ],
   "dismissals": [],
   "decisions": [
@@ -98,6 +99,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T14:51:58.959Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ae4dfcfe",
+      "title": "In-VM daemon takes desktop lifecycle RPCs from computer-runtime, not only Policy Guard",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T14:16:00.172Z",
         "verified": false
       }
     }
