@@ -70,6 +70,43 @@ describe('buildClients', () => {
     }
   });
 
+  it('falls back to plaintext registry admin clients on REGISTRY_URL in dev', () => {
+    for (const extra of [{}, { tls }]) {
+      spy.mockClear();
+      const c = buildClients({ registry: 'http://r', devPlaintextRegistryAdmin: true, ...extra });
+      expect(c.channels).toBeDefined();
+      expect(c.agentAdmin).toBeDefined();
+      for (const name of ['ChannelLinks', 'AgentAdmin']) {
+        expect(optsFor(name)).toEqual({ baseUrl: 'http://r' });
+      }
+    }
+  });
+
+  it('leaves registry admin clients undefined without mTLS when not in dev', () => {
+    for (const extra of [{ devPlaintextRegistryAdmin: false }, {}]) {
+      const c = buildClients({ registry: 'http://r', ...extra });
+      expect([c.channels, c.agentAdmin]).toEqual([undefined, undefined]);
+    }
+  });
+
+  it('prefers registry mTLS over the dev plaintext fallback', () => {
+    for (const dev of [true, false]) {
+      spy.mockClear();
+      const c = buildClients({
+        registry: 'http://r',
+        registryMtls: 'https://m',
+        tls,
+        devPlaintextRegistryAdmin: dev,
+      });
+      expect(c.channels).toBeDefined();
+      expect(c.agentAdmin).toBeDefined();
+      for (const name of ['ChannelLinks', 'AgentAdmin']) {
+        expect(optsFor(name)?.baseUrl).toBe('https://m');
+        expect(optsFor(name)?.tls?.ca?.toString()).toBe('CA');
+      }
+    }
+  });
+
   it('passes tls to models only for https', () => {
     buildClients({ registry: 'http://r', modelGatewayUrl: 'https://mg', tls });
     expect(optsFor('ModelGateway')?.tls?.cert?.toString()).toBe('CERT');

@@ -24,6 +24,12 @@ export type ClientDeps = {
   registryMtls?: string;
   /** ModelGateway gRPC URL; mTLS is used only for an https:// URL. */
   modelGatewayUrl?: string;
+  /**
+   * Dev-only: when registry mTLS is not configured, build AgentAdmin and ChannelLinks as
+   * plaintext clients on `registry`. mTLS is still preferred when configured. Must be false in
+   * production.
+   */
+  devPlaintextRegistryAdmin?: boolean;
 };
 
 type Service = Parameters<typeof createGrpcClient>[0];
@@ -73,6 +79,17 @@ function mtlsClient<S extends Service>(service: S, url?: string, tls?: TlsFiles)
 }
 
 /**
+ * Build a registry admin client: mTLS when configured, else (dev only) plaintext on REGISTRY_URL.
+ * @param service - service descriptor.
+ * @param deps - client settings.
+ */
+function registryAdminClient<S extends Service>(service: S, deps: ClientDeps) {
+  const mtls = mtlsClient(service, deps.registryMtls, deps.tls);
+  if (mtls !== undefined || deps.devPlaintextRegistryAdmin !== true) return mtls;
+  return createGrpcClient(service, { baseUrl: deps.registry });
+}
+
+/**
  * Build a model-gateway client; mTLS only for an https:// URL.
  * @param service - service descriptor.
  * @param url - gateway URL.
@@ -94,8 +111,8 @@ export function buildClients(deps: ClientDeps): Clients {
   return {
     ...registryClients(deps),
     guard: mtlsClient(PolicyGuard, deps.guardUrl, deps.tls),
-    channels: mtlsClient(ChannelLinks, deps.registryMtls, deps.tls),
-    agentAdmin: mtlsClient(AgentAdmin, deps.registryMtls, deps.tls),
+    channels: registryAdminClient(ChannelLinks, deps),
+    agentAdmin: registryAdminClient(AgentAdmin, deps),
     models: modelsClient(ModelGateway, deps.modelGatewayUrl, deps.tls),
     providerConnections: modelsClient(ProviderConnections, deps.modelGatewayUrl, deps.tls),
   };

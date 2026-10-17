@@ -83,7 +83,10 @@ export async function startFull(
   return { port: server.port, close };
 }
 
-/** Optional client settings (guard, workload TLS, registry mTLS, model gateway) from config. */
+/**
+ * Optional client settings (guard, workload TLS, registry mTLS, model gateway) from config, plus
+ * the dev-only plaintext registry admin fallback (on whenever NODE_ENV is not production).
+ */
 function optionalDeps(
   config: Config,
 ): Omit<FullDeps, 'db' | 'issuer' | 'audience' | 'registry' | 'origin'> {
@@ -92,6 +95,7 @@ function optionalDeps(
   const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
   const discoveryUrl = config.OIDC_DISCOVERY_URL;
   return {
+    devPlaintextRegistryAdmin: process.env.NODE_ENV !== 'production',
     ...(url ? { guardUrl: url } : {}),
     ...(tls ? { tls } : {}),
     ...(registryMtls ? { registryMtls } : {}),

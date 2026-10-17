@@ -13,7 +13,7 @@ export const AGENT_MODEL_PATH = /^\/v1\/agents\/([^/]+)\/model$/;
 export interface AgentModelDeps {
   /** Registry Agents client, used to read the agent back after a save. */
   agents: Client<typeof Agents>;
-  /** Registry AgentAdmin client; absent without REGISTRY_MTLS_URL (route answers 503). */
+  /** Registry AgentAdmin client; absent in production without REGISTRY_MTLS_URL (route 503s). */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
   /** ModelGateway client used to validate the model; validation is skipped when absent. */
   models?: Client<typeof ModelGateway> | undefined;
