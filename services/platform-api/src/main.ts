@@ -82,6 +82,7 @@ function buildStream(a: {
   const desktop = createComputerStream({
     ...{ verifier, userDirectory, logger, agents, computer },
     ticketSecret: a.deps.computerTicketSecret,
+    pool,
   });
   return routeUpgrades(events, desktop);
 }

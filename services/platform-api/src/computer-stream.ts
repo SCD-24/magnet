@@ -12,9 +12,10 @@ import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer, UserDirectory } from '@magnet/guard-proto';
 import { AuthError } from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
+import type pg from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
-import { checkOwnership, verifyTicket } from './computer.js';
+import { checkOwnership, getDesktopStatus, verifyTicket, vmKindFor } from './computer.js';
 import type { TicketClaims } from './computer.js';
 import { AsyncQueue } from './async-queue.js';
 import { RfbInputFilter } from './rfb-filter.js';
@@ -35,6 +36,8 @@ export interface ComputerStreamDeps {
   computer?: Client<typeof Computer> | undefined;
   /** HMAC key of view tickets; absent when COMPUTER_TICKET_SECRET is unset (upgrades answer 503). */
   ticketSecret?: string | undefined;
+  /** Pool holding `computer.agent_settings`; absent means every agent uses the shared VM. */
+  pool?: pg.Pool | undefined;
   logger: ReturnType<typeof createLogger>;
   /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
@@ -74,6 +77,8 @@ class Rejection extends Error {
 interface Admitted {
   claims: TicketClaims;
   lock: ControlLock;
+  /** The VM kind that hosts the desktop, fixed at admission (a settings change applies on the next wake). */
+  kind: VmKind;
   /** Epoch seconds at which the viewer's access token expires. */
   tokenExpiresAt: number | undefined;
 }
@@ -149,7 +154,7 @@ class Session {
     this.ws.on('error', noop);
     this.ws.on('message', (data, binary) => this.fromViewer(data, binary));
     this.ws.once('close', () => this.end());
-    this.queue.push({ userId, agentId, kind: VmKind.ISOLATED });
+    this.queue.push({ userId, agentId, kind: this.adm.kind });
     void this.pump();
     this.timers.push(setInterval(() => void this.poll(), this.ctx.pollMs));
     this.armExpiry();
@@ -221,7 +226,7 @@ class Session {
       return ComputerStreamClose.agentGone;
     }
     try {
-      const st = await this.ctx.computer.getStatus({ userId, agentId, kind: VmKind.ISOLATED });
+      const st = await getDesktopStatus(this.ctx.computer, userId, agentId, this.adm.kind);
       if (st.vmId !== vm || st.state !== VmState.RUNNING) return ComputerStreamClose.vmSleeping;
       this.lock = st.lock;
     } catch (err) {
@@ -279,9 +284,9 @@ class ComputerStreamHub implements Stream {
     }
     const who = await this.authenticate(req);
     const claims = this.checkTicket(new URL(req.url ?? '/', BASE), secret, who.userId);
-    const lock = await this.checkDesktop(computer, claims);
+    const { lock, kind } = await this.checkDesktop(computer, claims);
     this.consume(claims);
-    return { claims, lock, tokenExpiresAt: who.expiresAt };
+    return { claims, lock, kind, tokenExpiresAt: who.expiresAt };
   }
 
   private async authenticate(req: IncomingMessage) {
@@ -312,18 +317,20 @@ class ComputerStreamHub implements Stream {
   private async checkDesktop(
     computer: Client<typeof Computer>,
     claims: TicketClaims,
-  ): Promise<ControlLock> {
+  ): Promise<{ lock: ControlLock; kind: VmKind }> {
     const owned = await checkOwnership(this.deps.agents, claims.u, claims.a);
     if (owned === 'not_found') throw new Rejection(HTTP_FORBIDDEN, 'forbidden');
     if (owned === 'unavailable') throw new Rejection(HTTP_BAD_GATEWAY, 'registry_unavailable');
-    const ids = { userId: claims.u, agentId: claims.a, kind: VmKind.ISOLATED };
-    const st = await computer.getStatus(ids).catch((err: unknown) => {
+    const kind = await vmKindFor(this.deps.pool, claims.u, claims.a).catch(() => {
+      throw new Rejection(HTTP_BAD_GATEWAY, 'settings_unavailable');
+    });
+    const st = await getDesktopStatus(computer, claims.u, claims.a, kind).catch((err: unknown) => {
       const missing = err instanceof ConnectError && err.code === Code.NotFound;
       throw new Rejection(missing ? HTTP_CONFLICT : HTTP_BAD_GATEWAY, 'computer_not_running');
     });
     if (st.vmId !== claims.vm) throw new Rejection(HTTP_FORBIDDEN, 'forbidden');
     if (st.state !== VmState.RUNNING) throw new Rejection(HTTP_CONFLICT, 'computer_not_running');
-    return st.lock;
+    return { lock: st.lock, kind };
   }
 
   /** Mark the ticket used; a second use is refused. Entries drop once the ticket would expire. */

@@ -23,6 +23,7 @@ describe('main entry is browser-safe', () => {
     const plainConstants = new Set([
       'COMPUTER_VIEW_TICKET_TTL_SECONDS',
       'COMPUTER_MAX_VIEWERS',
+      'COMPUTER_SETTINGS_MAX_VERSION',
       'COMPUTER_STREAM_BEARER_PROTOCOL',
       'ComputerStreamClose',
     ]);

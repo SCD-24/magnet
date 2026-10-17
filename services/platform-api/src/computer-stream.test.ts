@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ComputerStreamClose } from '@magnet/api-contract';
-import { ControlLock, VmState } from '@magnet/guard-proto';
+import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -39,6 +39,7 @@ interface State {
   received: Buffer[];
   opens: number;
   streamError: ConnectError | undefined;
+  statusReqs: { agentId: string; kind: VmKind }[];
 }
 
 let st: State;
@@ -56,14 +57,18 @@ function reset(): void {
     received: [],
     opens: 0,
     streamError: undefined,
+    statusReqs: [],
   };
 }
 
 const computer = {
-  getStatus: () =>
-    st.vmState === VmState.UNSPECIFIED
+  getStatus: (req: { agentId: string; kind: VmKind }) => {
+    st.statusReqs.push(req);
+    return st.vmState === VmState.UNSPECIFIED
       ? Promise.reject(new ConnectError('none', Code.NotFound))
-      : Promise.resolve({ vmId: st.vmId, state: st.vmState, lock: st.lock }),
+      : Promise.resolve({ vmId: st.vmId, state: st.vmState, lock: st.lock });
+  },
+  getControl: () => Promise.resolve({ lock: st.lock, lockVersion: 1 }),
   async *openStream(requests: AsyncIterable<{ data?: Uint8Array }>) {
     st.opens += 1;
     if (st.streamError) throw st.streamError;
@@ -183,6 +188,14 @@ describe('computer stream admission', () => {
     expect(await refusedStatus(connect(ticket({ vm: 'other' })))).toBe(HTTP_FORBIDDEN);
     st.vmState = VmState.PAUSED;
     expect(await refusedStatus(connect(ticket()))).toBe(HTTP_CONFLICT);
+  });
+
+  it('addresses the default shared VM by user alone', async () => {
+    const v = connect(ticket());
+    await opened(v);
+    expect(st.statusReqs.length).toBeGreaterThan(0);
+    expect(st.statusReqs.every((r) => r.agentId === '' && r.kind === VmKind.SHARED)).toBe(true);
+    v.ws.close();
   });
 
   it('refuses when the agent no longer belongs to the user', async () => {

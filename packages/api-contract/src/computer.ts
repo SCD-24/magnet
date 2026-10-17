@@ -83,3 +83,45 @@ export const ComputerControlResponse = z.object({
 });
 /** Inferred type of {@link ComputerControlResponse}. */
 export type ComputerControlResponse = z.infer<typeof ComputerControlResponse>;
+
+/**
+ * Largest `expected_version` a client may send; the settings version is a Postgres int4.
+ */
+export const COMPUTER_SETTINGS_MAX_VERSION = 2_147_483_647;
+
+/**
+ * An agent's computer settings, `GET /v1/agents/{id}/computer/settings`. By default an agent
+ * works in the user's one shared VM; `isolated` gives it a VM of its own, and `shared_enabled`
+ * mounts the user's /shared folder into that isolated VM (a shared VM always has it, so the flag
+ * only matters while `isolated` is true). A change applies the next time the computer wakes.
+ */
+export const ComputerSettings = z.object({
+  /** True when the agent has its own VM instead of the user's shared one. */
+  isolated: z.boolean(),
+  /** Whether an isolated VM gets the user's /shared folder. */
+  shared_enabled: z.boolean(),
+  /** Optimistic-concurrency version; 0 while the settings were never saved (defaults). */
+  version: z.number().int().min(0),
+});
+/** Inferred type of {@link ComputerSettings}. */
+export type ComputerSettings = z.infer<typeof ComputerSettings>;
+
+/** Body of `PUT /v1/agents/{id}/computer/settings`. */
+export const PutComputerSettings = z
+  .object({
+    isolated: z.boolean(),
+    shared_enabled: z.boolean(),
+    /** The `version` the client saw (0 when never saved); a stale one is refused with 409. */
+    expected_version: z.number().int().min(0).max(COMPUTER_SETTINGS_MAX_VERSION),
+  })
+  .strict();
+/** Inferred type of {@link PutComputerSettings}. */
+export type PutComputerSettings = z.infer<typeof PutComputerSettings>;
+
+/** Response of `PUT /v1/agents/{id}/computer/settings`: the saved settings. */
+export const ComputerSettingsSaved = ComputerSettings.extend({
+  /** Always true: the new settings take effect the next time the computer wakes. */
+  applies_on_next_wake: z.literal(true),
+});
+/** Inferred type of {@link ComputerSettingsSaved}. */
+export type ComputerSettingsSaved = z.infer<typeof ComputerSettingsSaved>;

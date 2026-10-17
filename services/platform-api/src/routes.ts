@@ -39,6 +39,7 @@ import {
 import { handleChannel, isChannelRoute } from './channels.js';
 import { handleComputerControl, isComputerControlRoute } from './computer-control.js';
 import { handleComputer, isComputerRoute } from './computer.js';
+import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
@@ -191,6 +192,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   if (
     isRoutineRoute(req.method, path) ||
     isComputerRoute(req.method, path) ||
+    isComputerSettingsRoute(req.method, path) ||
     isComputerControlRoute(req.method, path) ||
     isRoomRoute(req.method, path)
   ) {
@@ -316,6 +318,9 @@ function dispatchFeature(
   if (isRoutineRoute(req.method, path)) return handleRoutines(deps, c.userId, req, path, q, res);
   if (isComputerControlRoute(req.method, path)) {
     return handleComputerControl(deps, c.userId, req, path, res);
+  }
+  if (isComputerSettingsRoute(req.method, path)) {
+    return handleComputerSettings(deps, c.userId, path, req, res);
   }
   if (isComputerRoute(req.method, path)) {
     return handleComputer(deps, c.userId, path, req.method, res);
