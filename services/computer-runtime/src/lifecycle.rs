@@ -12,7 +12,7 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
-use crate::desktop::{DesktopDriver, DesktopHandle, DesktopSpec, FakeDesktopDriver};
+use crate::desktop::{DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
 use crate::machine::{next, Transition, VmKind, VmState};
 use crate::store::{DesktopRow, DesktopState, NewVm, VmKey, VmRow, VmStore};
@@ -85,6 +85,19 @@ impl Lifecycle {
                 Err(driver_status(&e))
             }
         }
+    }
+
+    /// Opens a byte relay to `agent_id`'s desktop on the VM for `key`, starting the desktop if
+    /// needed. The VM must be RUNNING (`FAILED_PRECONDITION` otherwise); opening counts as VM
+    /// activity so the idle loop does not pause a VM someone just opened.
+    pub async fn open_stream(&self, key: &VmKey, agent_id: &str) -> Result<DesktopStream, Status> {
+        self.ensure_desktop(key, agent_id).await?;
+        let vm = self.running_vm(key, agent_id).await?;
+        self.store.touch(&vm, self.clock.now_secs()).await?;
+        self.desktops
+            .open_stream(&vm.spec(), agent_id)
+            .await
+            .map_err(|e| driver_status(&e))
     }
 
     /// Stops `agent_id`'s desktop and records it as `closed`. Idempotent; `NOT_FOUND` when the

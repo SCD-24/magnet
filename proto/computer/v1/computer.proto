@@ -4,8 +4,8 @@ package computer.v1;
 
 // Computer is the lifecycle control surface of the Computer Runtime. Callers are the Platform API
 // and the Agent Runtime (mTLS, SPIFFE allow-list); other callers get PERMISSION_DENIED.
-// Illegal lifecycle transitions return FAILED_PRECONDITION. Control and stream RPCs are out of
-// scope here.
+// Illegal lifecycle transitions return FAILED_PRECONDITION. Control RPCs (take-over of the input
+// lock) are out of scope here; OpenStream only relays the desktop's RFB bytes.
 service Computer {
   // Creates the VM if there is none, or resumes/restores it from PAUSED or HIBERNATED.
   // Concurrent calls for one VM start only one VM. Idempotent while STARTING or RUNNING.
@@ -16,6 +16,19 @@ service Computer {
   rpc Sleep(SleepRequest) returns (SleepResponse);
   // Rebuilds the VM from its image (any state to STARTING); the /shared volume is kept.
   rpc Reset(ResetRequest) returns (ResetResponse);
+  // Relays the RFB (VNC) byte stream of the agent's desktop through the VM daemon's desktop
+  // socket. The first client message names the desktop (user_id, agent_id, kind) and carries no
+  // data; every later client message carries bytes for the desktop. The VM must be RUNNING
+  // (FAILED_PRECONDITION otherwise); the desktop is started if it is not yet. The server stream
+  // ends when the desktop closes. The caller filters client input; this RPC does not.
+  rpc OpenStream(stream OpenStreamRequest) returns (stream OpenStreamResponse);
+}
+
+// Who holds the desktop's input lock: the agent drives it, or the user took over.
+enum ControlLock {
+  CONTROL_LOCK_UNSPECIFIED = 0;
+  CONTROL_LOCK_AGENT = 1;
+  CONTROL_LOCK_USER = 2;
 }
 
 // Which VM a user owns: one shared VM per user, or one isolated VM per agent.
@@ -82,6 +95,10 @@ message GetStatusResponse {
   RestorePath restore_path = 8;
   // Estimated seconds until RUNNING, by restore path; 0 when already RUNNING.
   int32 eta_seconds = 9;
+  // Who holds the input lock of the VM's desktops. Always AGENT until take-over exists.
+  ControlLock lock = 10;
+  // Bumped on every lock change; 0 while the lock never changed.
+  int32 lock_version = 11;
 }
 
 message SleepRequest {
@@ -106,4 +123,20 @@ message ResetResponse {
   string vm_id = 1;
   VmState state = 2;
   int32 version = 3;
+}
+
+message OpenStreamRequest {
+  // First message only: the user (ULID) that owns the agent.
+  string user_id = 1;
+  // First message only: the agent (ULID) whose desktop is streamed.
+  string agent_id = 2;
+  // First message only: which VM hosts the desktop.
+  VmKind kind = 3;
+  // Later messages: bytes for the desktop's VNC socket.
+  bytes data = 4;
+}
+
+message OpenStreamResponse {
+  // Bytes from the desktop's VNC socket.
+  bytes data = 1;
 }

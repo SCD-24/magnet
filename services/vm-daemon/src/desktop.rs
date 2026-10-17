@@ -142,6 +142,12 @@ impl DesktopManager {
         format!("{}/vnc.sock", self.run_dir(user))
     }
 
+    /// Path of the agent's VNC unix socket (it exists only while the desktop runs).
+    pub fn vnc_socket(&self, agent_id: &str) -> Result<String, DesktopError> {
+        let id = validate_agent(agent_id)?;
+        Ok(self.socket(&user_name(&id)))
+    }
+
     /// Makes the agent's desktop exist and run. Idempotent: a running desktop is left alone.
     pub async fn ensure(&self, req: &DesktopRequest) -> Result<DesktopInfo, DesktopError> {
         let id = validate_agent(&req.agent_id)?;

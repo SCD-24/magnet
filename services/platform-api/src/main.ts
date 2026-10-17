@@ -9,6 +9,7 @@ import {
 } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import { buildClients } from './clients.js';
+import { COMPUTER_STREAM_PATH, createComputerStream } from './computer-stream.js';
 import type { ClientDeps } from './clients.js';
 import { REQUIRED_IN_PRODUCTION, configSchema } from './config.js';
 import type { Config } from './config.js';
@@ -16,6 +17,7 @@ import { createRoutes } from './routes.js';
 import { buildSharedFilesService } from './shared-files-service.js';
 import type { SharedFilesSettings } from './shared-files-service.js';
 import { createStream } from './stream.js';
+import type { Stream } from './stream.js';
 
 const SERVICE_NAME = 'platform-api';
 const HTTP_NOT_FOUND = 404;
@@ -38,6 +40,7 @@ type FullDeps = ClientDeps & {
   origin: string;
   discoveryUrl?: string;
   sharedFiles?: SharedFilesSettings;
+  computerTicketSecret?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -49,20 +52,55 @@ function buildFull(logger: Logger, deps: FullDeps) {
     ...(deps.discoveryUrl ? { discoveryUrl: deps.discoveryUrl } : {}),
   });
   const clients = buildClients(deps);
-  const { userDirectory } = clients;
   const sharedFiles = deps.sharedFiles && buildSharedFilesService(deps.db, deps.sharedFiles);
   const handler = createRoutes({
     verifier,
     pool,
     webOrigin: deps.origin,
     sharedFiles,
+    computerTicketSecret: deps.computerTicketSecret,
     ...clients,
   });
-  const stream = createStream({ verifier, userDirectory, pool, logger, databaseUrl: deps.db });
+  const stream = buildStream({ logger, deps, verifier, pool, clients });
   const closePools = async (): Promise<void> => {
     await Promise.all([pool.end(), sharedFiles?.pool.end()]);
   };
   return { closePools, handler, stream };
+}
+
+/** The upgrade hub: `/v1/stream` events plus the `/v1/computer/stream` desktop gateway. */
+function buildStream(a: {
+  logger: Logger;
+  deps: FullDeps;
+  verifier: ReturnType<typeof createBearerVerifier>;
+  pool: ReturnType<typeof createPool>;
+  clients: ReturnType<typeof buildClients>;
+}): Stream {
+  const { logger, verifier, pool, clients } = a;
+  const { userDirectory, agents, computer } = clients;
+  const events = createStream({ verifier, userDirectory, pool, logger, databaseUrl: a.deps.db });
+  const desktop = createComputerStream({
+    ...{ verifier, userDirectory, logger, agents, computer },
+    ticketSecret: a.deps.computerTicketSecret,
+  });
+  return routeUpgrades(events, desktop);
+}
+
+/**
+ * Send each WebSocket upgrade to the hub that owns its path; closing closes both.
+ * @param events - the /v1/stream event hub.
+ * @param computer - the /v1/computer/stream desktop gateway.
+ */
+function routeUpgrades(events: Stream, computer: Stream): Stream {
+  return {
+    onUpgrade(req, socket, head) {
+      const path = (req.url ?? '').split('?')[0];
+      (path === COMPUTER_STREAM_PATH ? computer : events).onUpgrade(req, socket, head);
+    },
+    close: async () => {
+      await Promise.all([events.close(), computer.close()]);
+    },
+  };
 }
 
 /**
@@ -121,6 +159,7 @@ function optionalDeps(
   const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert, key, ca } : undefined;
   const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
+  const { COMPUTER_URL: computerUrl, COMPUTER_TICKET_SECRET: computerTicketSecret } = config;
   const discoveryUrl = config.OIDC_DISCOVERY_URL;
   const sharedFiles = sharedFilesSettings(config);
   return {
@@ -129,6 +168,8 @@ function optionalDeps(
     ...(tls ? { tls } : {}),
     ...(registryMtls ? { registryMtls } : {}),
     ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
+    ...(computerUrl ? { computerUrl } : {}),
+    ...(computerTicketSecret ? { computerTicketSecret } : {}),
     ...(discoveryUrl ? { discoveryUrl } : {}),
     ...(sharedFiles ? { sharedFiles } : {}),
   };

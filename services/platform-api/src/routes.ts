@@ -12,6 +12,7 @@ import type {
   AgentAdmin,
   Agents,
   ChannelLinks,
+  Computer,
   ModelGateway,
   PolicyGuard,
   ProviderConnections,
@@ -30,6 +31,7 @@ import {
   listApprovals,
 } from './approvals.js';
 import { handleChannel, isChannelRoute } from './channels.js';
+import { handleComputer, isComputerRoute } from './computer.js';
 import { listThreadEvents } from './events.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
@@ -58,6 +60,12 @@ export interface RoutesDeps {
   models?: Client<typeof ModelGateway> | undefined;
   /** ProviderConnections client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   providerConnections?: Client<typeof ProviderConnections> | undefined;
+  /** Computer Runtime client; absent when COMPUTER_URL is unset, computer routes then answer 503. */
+  computer?: Client<typeof Computer> | undefined;
+  /** HMAC key of computer view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */
+  computerTicketSecret?: string | undefined;
+  /** Clock in epoch milliseconds for ticket expiry (tests). */
+  now?: (() => number) | undefined;
   /** Shared folder storage; absent without SHARED_FILES_S3_*, /v1/shared-files then answers 503. */
   sharedFiles?: SharedFilesService | undefined;
   /** Deadline for the /v1/me ListConnections call; defaults to {@link ME_PROVIDERS_TIMEOUT_MS}. */
@@ -171,7 +179,13 @@ async function threadEvents(
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isSharedFilesRoute(req.method, path)) return true;
   if (isChannelRoute(req.method, path) || isModelProviderRoute(req.method, path)) return true;
-  if (isRoutineRoute(req.method, path) || isRoomRoute(req.method, path)) return true;
+  if (
+    isRoutineRoute(req.method, path) ||
+    isComputerRoute(req.method, path) ||
+    isRoomRoute(req.method, path)
+  ) {
+    return true;
+  }
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path) || path === AGENTS_PATH;
@@ -277,6 +291,26 @@ function dispatchRead(
   return threadEvents(deps, c, m?.[1] ?? '', q, res);
 }
 
+/** Route to the model-provider, routine, computer and room handlers, or null when none matches. */
+function dispatchFeature(
+  deps: RoutesDeps,
+  c: Caller,
+  req: IncomingMessage,
+  path: string,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> | null {
+  if (isModelProviderRoute(req.method, path)) {
+    return handleModelProviders(deps, c.userId, req, path, res);
+  }
+  if (isRoutineRoute(req.method, path)) return handleRoutines(deps, c.userId, req, path, q, res);
+  if (isComputerRoute(req.method, path)) {
+    return handleComputer(deps, c.userId, path, req.method, res);
+  }
+  if (isRoomRoute(req.method, path)) return handleRooms(deps, c.userId, req, path, q, res);
+  return null;
+}
+
 /**
  * Dispatch an authenticated request to its handler.
  * @param deps - route dependencies.
@@ -297,11 +331,8 @@ async function dispatch(
     return handleSharedFiles(deps.sharedFiles, c.userId, req, path, q, res);
   }
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
-  if (isModelProviderRoute(req.method, path)) {
-    return handleModelProviders(deps, c.userId, req, path, res);
-  }
-  if (isRoutineRoute(req.method, path)) return handleRoutines(deps, c.userId, req, path, q, res);
-  if (isRoomRoute(req.method, path)) return handleRooms(deps, c.userId, req, path, q, res);
+  const feature = dispatchFeature(deps, c, req, path, q, res);
+  if (feature !== null) return feature;
   const notifications = AGENT_NOTIFICATIONS_PATH.exec(path);
   if (notifications !== null) {
     return handleAgentNotifications(deps, c.userId, notifications[1] ?? '', req, res);

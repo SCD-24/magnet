@@ -7,11 +7,16 @@ use std::sync::Arc;
 
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
-    EnsureRunningRequest, EnsureRunningResponse, GetStatusRequest, GetStatusResponse, ResetRequest,
-    ResetResponse, SleepRequest, SleepResponse,
+    ControlLock, EnsureRunningRequest, EnsureRunningResponse, GetStatusRequest, GetStatusResponse,
+    OpenStreamRequest, OpenStreamResponse, ResetRequest, ResetResponse, SleepRequest,
+    SleepResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
-use tonic::{Request, Response, Status};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::{Request, Response, Status, Streaming};
+
+use crate::desktop::{DesktopStream, STREAM_BUFFER};
 
 use crate::config::{ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS};
 use crate::lifecycle::Lifecycle;
@@ -87,6 +92,48 @@ fn vm_key(user_id: &str, agent_id: &str, kind: i32) -> Result<VmKey, Status> {
     }
 }
 
+/// Validates the first `OpenStream` message into the VM key and the agent whose desktop to open.
+/// Unlike the lifecycle RPCs, a shared VM also needs the agent, since it hosts many desktops.
+fn stream_target(first: &OpenStreamRequest) -> Result<(VmKey, String), Status> {
+    if !is_ulid(&first.agent_id) {
+        return Err(Status::invalid_argument("agent_id must be a ULID"));
+    }
+    let key_agent = if first.kind == guard_proto::computer::v1::VmKind::Shared as i32 {
+        ""
+    } else {
+        first.agent_id.as_str()
+    };
+    let key = vm_key(&first.user_id, key_agent, first.kind)?;
+    Ok((key, first.agent_id.clone()))
+}
+
+/// Pumps bytes between the gRPC streams and the desktop until either side ends.
+fn relay(
+    stream: DesktopStream,
+    mut inbound: Streaming<OpenStreamRequest>,
+) -> ReceiverStream<Result<OpenStreamResponse, Status>> {
+    let DesktopStream {
+        to_desktop,
+        mut from_desktop,
+    } = stream;
+    let (out_tx, out_rx) = mpsc::channel(STREAM_BUFFER);
+    tokio::spawn(async move {
+        while let Ok(Some(m)) = inbound.message().await {
+            if !m.data.is_empty() && to_desktop.send(m.data).await.is_err() {
+                break;
+            }
+        }
+    });
+    tokio::spawn(async move {
+        while let Some(data) = from_desktop.recv().await {
+            if out_tx.send(Ok(OpenStreamResponse { data })).await.is_err() {
+                break;
+            }
+        }
+    });
+    ReceiverStream::new(out_rx)
+}
+
 /// Estimated seconds until `row` is RUNNING.
 #[must_use]
 pub fn eta_seconds(row: &VmRow) -> i32 {
@@ -132,6 +179,9 @@ impl Computer for ComputerService {
             eta_seconds: eta_seconds(&row),
             restore_path: RestorePath::of(Some(row.state)).to_proto() as i32,
             shared_enabled: row.shared_enabled,
+            // Take-over does not exist yet, so the agent always holds the lock.
+            lock: ControlLock::Agent as i32,
+            lock_version: 0,
             version: row.version,
             state: row.state.to_proto() as i32,
             kind: row.kind.to_proto() as i32,
@@ -139,6 +189,23 @@ impl Computer for ComputerService {
             user_id: row.user_id,
             vm_id: row.id,
         }))
+    }
+
+    type OpenStreamStream = ReceiverStream<Result<OpenStreamResponse, Status>>;
+
+    async fn open_stream(
+        &self,
+        request: Request<Streaming<OpenStreamRequest>>,
+    ) -> Result<Response<Self::OpenStreamStream>, Status> {
+        authorize(&request)?;
+        let mut inbound = request.into_inner();
+        let first = inbound
+            .message()
+            .await?
+            .ok_or_else(|| Status::invalid_argument("first message must name the desktop"))?;
+        let (key, agent_id) = stream_target(&first)?;
+        let stream = self.lifecycle.open_stream(&key, &agent_id).await?;
+        Ok(Response::new(relay(stream, inbound)))
     }
 
     async fn sleep(
@@ -180,6 +247,28 @@ impl Computer for ComputerService {
 mod tests {
     use super::*;
     use guard_proto::computer::v1::VmKind as PbKind;
+
+    #[test]
+    fn stream_targets_name_the_agent_for_both_kinds() {
+        let req = |kind: PbKind, agent: &str| OpenStreamRequest {
+            user_id: USER.into(),
+            agent_id: agent.into(),
+            kind: kind as i32,
+            data: Vec::new(),
+        };
+        let (shared, agent) = stream_target(&req(PbKind::Shared, AGENT)).unwrap();
+        assert_eq!((shared.agent_id, agent.as_str()), (None, AGENT));
+        let (iso, _) = stream_target(&req(PbKind::Isolated, AGENT)).unwrap();
+        assert_eq!(iso.agent_id.as_deref(), Some(AGENT));
+        for bad in [
+            req(PbKind::Shared, ""),
+            req(PbKind::Isolated, "nope"),
+            req(PbKind::Unspecified, AGENT),
+        ] {
+            let err = stream_target(&bad).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::InvalidArgument);
+        }
+    }
 
     const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
     const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";

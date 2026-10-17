@@ -5,13 +5,16 @@
 #![allow(clippy::missing_panics_doc)]
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
-use guard_proto::vmdaemon::v1::{EnsureDesktopRequest, StopDesktopRequest};
+use guard_proto::vmdaemon::v1::{EnsureDesktopRequest, StopDesktopRequest, StreamDesktopRequest};
 use service_kit::mtls::MtlsConfig;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tokio_stream::StreamExt;
 use tonic::transport::Endpoint;
 
 use crate::driver::{DriverError, VmSpec};
@@ -20,6 +23,20 @@ use crate::driver::{DriverError, VmSpec};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Placeholder in the daemon URL template that is replaced by the VM id.
 pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
+/// Chunks buffered in each direction of a desktop stream.
+pub const STREAM_BUFFER: usize = 32;
+/// What the fake desktop sends first: an RFB protocol version banner.
+pub const FAKE_RFB_BANNER: &[u8] = b"RFB 003.008\n";
+
+/// A byte relay to one agent's VNC socket. Dropping `to_desktop` closes the desktop side;
+/// `from_desktop` ends when the desktop closes.
+#[derive(Debug)]
+pub struct DesktopStream {
+    /// Bytes for the desktop.
+    pub to_desktop: mpsc::Sender<Vec<u8>>,
+    /// Bytes from the desktop.
+    pub from_desktop: mpsc::Receiver<Vec<u8>>,
+}
 
 /// What the daemon must bring up for one agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +71,8 @@ pub trait DesktopDriver: Send + Sync {
     ) -> Result<DesktopHandle, DriverError>;
     /// Stops the agent's desktop; its user and home stay.
     async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError>;
+    /// Opens a byte relay to the agent's running desktop (its VNC socket).
+    async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError>;
 }
 
 /// Talks to the VM daemon of each VM over mTLS.
@@ -129,6 +148,38 @@ impl DesktopDriver for GrpcDesktopDriver {
             .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?;
         Ok(())
     }
+
+    async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
+        let mut client = self.client(vm).await?;
+        let (to_desktop, to_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
+        let first = StreamDesktopRequest {
+            agent_id: agent_id.to_string(),
+            data: Vec::new(),
+        };
+        let outbound = tokio_stream::once(first).chain(ReceiverStream::new(to_rx).map(|data| {
+            StreamDesktopRequest {
+                agent_id: String::new(),
+                data,
+            }
+        }));
+        let mut inbound = client
+            .stream_desktop(outbound)
+            .await
+            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?
+            .into_inner();
+        let (from_tx, from_desktop) = mpsc::channel(STREAM_BUFFER);
+        tokio::spawn(async move {
+            while let Ok(Some(m)) = inbound.message().await {
+                if from_tx.send(m.data).await.is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(DesktopStream {
+            to_desktop,
+            from_desktop,
+        })
+    }
 }
 
 /// One recorded desktop driver call.
@@ -151,6 +202,7 @@ pub struct DesktopCall {
 pub struct FakeDesktopDriver {
     calls: Mutex<Vec<DesktopCall>>,
     failing: Mutex<HashSet<&'static str>>,
+    received: Arc<Mutex<Vec<u8>>>,
 }
 
 impl FakeDesktopDriver {
@@ -174,6 +226,12 @@ impl FakeDesktopDriver {
     #[must_use]
     pub fn calls(&self) -> Vec<DesktopCall> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// Every byte the streams opened so far delivered to the fake desktop.
+    #[must_use]
+    pub fn received(&self) -> Vec<u8> {
+        self.received.lock().unwrap().clone()
     }
 
     fn record(&self, call: DesktopCall) -> Result<(), DriverError> {
@@ -221,6 +279,32 @@ impl DesktopDriver for FakeDesktopDriver {
             agent_id: agent_id.to_string(),
             shared_enabled: false,
             display: 0,
+        })
+    }
+
+    /// The fake desktop sends [`FAKE_RFB_BANNER`] and records every byte it is given.
+    async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
+        self.record(DesktopCall {
+            op: "open_stream",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+        })?;
+        let (to_desktop, mut to_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
+        let (from_tx, from_desktop) = mpsc::channel(STREAM_BUFFER);
+        let received = self.received.clone();
+        tokio::spawn(async move {
+            if from_tx.send(FAKE_RFB_BANNER.to_vec()).await.is_err() {
+                return;
+            }
+            while let Some(data) = to_rx.recv().await {
+                received.lock().unwrap().extend_from_slice(&data);
+            }
+        });
+        Ok(DesktopStream {
+            to_desktop,
+            from_desktop,
         })
     }
 }

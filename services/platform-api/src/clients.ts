@@ -4,6 +4,7 @@ import {
   AgentAdmin,
   Agents,
   ChannelLinks,
+  Computer,
   ModelGateway,
   PolicyGuard,
   ProviderConnections,
@@ -24,6 +25,8 @@ export type ClientDeps = {
   registryMtls?: string;
   /** ModelGateway gRPC URL; mTLS is used only for an https:// URL. */
   modelGatewayUrl?: string;
+  /** Computer Runtime gRPC URL; mTLS is used only for an https:// URL. */
+  computerUrl?: string;
   /**
    * Dev-only: when registry mTLS is not configured, build AgentAdmin and ChannelLinks as
    * plaintext clients on `registry`. mTLS is still preferred when configured. Must be false in
@@ -43,6 +46,7 @@ export type Clients = {
   agentAdmin: Client<typeof AgentAdmin> | undefined;
   models: Client<typeof ModelGateway> | undefined;
   providerConnections: Client<typeof ProviderConnections> | undefined;
+  computer: Client<typeof Computer> | undefined;
 };
 
 /**
@@ -90,9 +94,9 @@ function registryAdminClient<S extends Service>(service: S, deps: ClientDeps) {
 }
 
 /**
- * Build a model-gateway client; mTLS only for an https:// URL.
+ * Build a client for an optional gRPC service; mTLS only for an https:// URL.
  * @param service - service descriptor.
- * @param url - gateway URL.
+ * @param url - service URL.
  * @param tls - TLS file paths.
  */
 function modelsClient<S extends Service>(service: S, url?: string, tls?: TlsFiles) {
@@ -115,5 +119,6 @@ export function buildClients(deps: ClientDeps): Clients {
     agentAdmin: registryAdminClient(AgentAdmin, deps),
     models: modelsClient(ModelGateway, deps.modelGatewayUrl, deps.tls),
     providerConnections: modelsClient(ProviderConnections, deps.modelGatewayUrl, deps.tls),
+    computer: modelsClient(Computer, deps.computerUrl, deps.tls),
   };
 }

@@ -19,8 +19,18 @@ describe('main entry is browser-safe', () => {
     }
   });
 
-  it('exports only zod schemas at runtime', () => {
+  it('exports only zod schemas and plain-data constants at runtime', () => {
+    const plainConstants = new Set([
+      'COMPUTER_VIEW_TICKET_TTL_SECONDS',
+      'COMPUTER_MAX_VIEWERS',
+      'COMPUTER_STREAM_BEARER_PROTOCOL',
+      'ComputerStreamClose',
+    ]);
     for (const [name, value] of Object.entries(main)) {
+      if (plainConstants.has(name)) {
+        expect(typeof value, `${name} is not plain data`).not.toBe('function');
+        continue;
+      }
       expect(value instanceof z.ZodType, `${name} is not a zod schema`).toBe(true);
     }
     expect(sampleFixture).toBe('set-model.409.json');

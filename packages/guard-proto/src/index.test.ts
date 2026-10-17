@@ -232,6 +232,7 @@ describe('computer.v1', () => {
     expect(Computer.method.getStatus).toBeDefined();
     expect(Computer.method.sleep).toBeDefined();
     expect(Computer.method.reset).toBeDefined();
+    expect(Computer.method.openStream.methodKind).toBe('bidi_streaming');
   });
 
   it('defines the VM states', () => {

@@ -15,6 +15,8 @@ const MIN_QUOTED_LENGTH = 2;
  * config (MODEL_ALLOWLIST), or the SPIRE bootstrap token (SPIRE_JOIN_TOKEN). MAGNET_TLS_DIR is
  * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all. OIDC_DISCOVERY_URL is
  * treated as unset when empty (host processes fetch discovery from OIDC_ISSUER itself).
+ * COMPUTER_URL and COMPUTER_TICKET_SECRET are unset by default: the computer routes of
+ * platform-api then answer 503 (computer-runtime is opt-in).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -25,6 +27,8 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'SPIRE_JOIN_TOKEN',
   'MAGNET_TLS_DIR',
   'OIDC_DISCOVERY_URL',
+  'COMPUTER_URL',
+  'COMPUTER_TICKET_SECRET',
 ]);
 
 /**

@@ -1,0 +1,198 @@
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
+import { ControlLock, VmState } from '@magnet/guard-proto';
+import type { Agents, Computer } from '@magnet/guard-proto';
+import { ulid } from 'ulid';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  handleComputer,
+  isComputerRoute,
+  signTicket,
+  toViewStatus,
+  verifyTicket,
+} from './computer.js';
+import type { ComputerDeps } from './computer.js';
+
+const SECRET = 'test-secret';
+const USER = ulid();
+const AGENT = ulid();
+const NOW_MS = 1_700_000_000_000;
+const NOW_S = NOW_MS / 1000;
+const HTTP_OK = 200;
+const HTTP_NOT_FOUND = 404;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
+const HTTP_UNAVAILABLE = 503;
+const TTL = 60;
+
+const claims = { u: USER, a: AGENT, vm: 'vm1', n: 'nonce', exp: NOW_S + TTL };
+
+interface Fakes {
+  getAgent: () => Promise<unknown>;
+  getStatus: () => Promise<unknown>;
+  ensureRunning: () => Promise<unknown>;
+}
+
+let fakes: Fakes;
+let configured = true;
+let server: Server;
+let base: string;
+
+const running = {
+  vmId: 'vm1',
+  state: VmState.RUNNING,
+  lock: ControlLock.AGENT,
+  lockVersion: 3,
+  etaSeconds: 9,
+};
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const deps: ComputerDeps = {
+      agents: { getAgent: () => fakes.getAgent() } as unknown as Client<typeof Agents>,
+      now: () => NOW_MS,
+      ...(configured
+        ? {
+            computer: {
+              getStatus: () => fakes.getStatus(),
+              ensureRunning: () => fakes.ensureRunning(),
+            } as unknown as Client<typeof Computer>,
+            computerTicketSecret: SECRET,
+          }
+        : {}),
+    };
+    const path = new URL(req.url ?? '/', 'http://x').pathname;
+    void handleComputer(deps, USER, path, req.method, res);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+});
+
+afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+const call = (method: string, path: string) => fetch(`${base}${path}`, { method });
+const notFound = () => Promise.reject(new ConnectError('nope', Code.NotFound));
+
+function reset(): void {
+  configured = true;
+  fakes = {
+    getAgent: () => Promise.resolve({}),
+    getStatus: () => Promise.resolve(running),
+    ensureRunning: () => Promise.resolve({ vmId: 'vm1' }),
+  };
+}
+
+describe('ticket', () => {
+  it('verifies a signed ticket', () => {
+    expect(verifyTicket(SECRET, signTicket(SECRET, claims), NOW_S)).toEqual(claims);
+  });
+
+  it('rejects a wrong key, tampering, garbage and expiry', () => {
+    const t = signTicket(SECRET, claims);
+    expect(verifyTicket('other', t, NOW_S)).toBe('invalid');
+    const [body = '', mac = ''] = t.split('.');
+    const forged = Buffer.from(JSON.stringify({ ...claims, u: 'x' })).toString('base64url');
+    expect(verifyTicket(SECRET, `${forged}.${mac}`, NOW_S)).toBe('invalid');
+    expect(verifyTicket(SECRET, `${body}.`, NOW_S)).toBe('invalid');
+    expect(verifyTicket(SECRET, 'garbage', NOW_S)).toBe('invalid');
+    expect(verifyTicket(SECRET, t, claims.exp)).toBe('expired');
+  });
+});
+
+describe('toViewStatus', () => {
+  const of = (state: VmState, lock = ControlLock.AGENT) =>
+    toViewStatus({ state, lock, lockVersion: 1, etaSeconds: 5 });
+
+  it('maps VM state and lock to the viewer state', () => {
+    expect(of(VmState.STARTING).state).toBe('waking');
+    expect(of(VmState.STARTING).eta_seconds).toBe(5);
+    expect(of(VmState.RUNNING)).toMatchObject({ state: 'agent', eta_seconds: 0 });
+    expect(of(VmState.RUNNING, ControlLock.USER).state).toBe('user');
+    expect(of(VmState.PAUSED).state).toBe('asleep');
+    expect(of(VmState.HIBERNATED).state).toBe('asleep');
+    expect(of(VmState.FAILED).state).toBe('offline');
+  });
+});
+
+describe('routes', () => {
+  it('recognises the computer routes', () => {
+    expect(isComputerRoute('GET', `/v1/agents/${AGENT}/computer`)).toBe(true);
+    expect(isComputerRoute('POST', `/v1/agents/${AGENT}/computer`)).toBe(false);
+    expect(isComputerRoute('POST', `/v1/agents/${AGENT}/computer/view-ticket`)).toBe(true);
+    expect(isComputerRoute('GET', `/v1/agents/${AGENT}/computer/view-ticket`)).toBe(false);
+  });
+
+  it('GET returns the status', async () => {
+    reset();
+    const res = await call('GET', `/v1/agents/${AGENT}/computer`);
+    expect(res.status).toBe(HTTP_OK);
+    expect(ComputerStatus.parse(await res.json())).toEqual({
+      state: 'agent',
+      eta_seconds: 0,
+      lock_version: 3,
+    });
+  });
+
+  it('GET reports a never-started desktop as asleep and an unreachable one as offline', async () => {
+    reset();
+    fakes.getStatus = notFound;
+    expect(await (await call('GET', `/v1/agents/${AGENT}/computer`)).json()).toMatchObject({
+      state: 'asleep',
+    });
+    fakes.getStatus = () => Promise.reject(new ConnectError('down', Code.Unavailable));
+    expect(await (await call('GET', `/v1/agents/${AGENT}/computer`)).json()).toMatchObject({
+      state: 'offline',
+    });
+  });
+
+  it('POST issues a 60 s ticket bound to user, agent and VM', async () => {
+    reset();
+    const res = await call('POST', `/v1/agents/${AGENT}/computer/view-ticket`);
+    expect(res.status).toBe(HTTP_OK);
+    const body = ComputerViewTicket.parse(await res.json());
+    expect(verifyTicket(SECRET, body.ticket, NOW_S)).toMatchObject({
+      u: USER,
+      a: AGENT,
+      vm: 'vm1',
+      exp: NOW_S + TTL,
+    });
+  });
+
+  it("answers 404 for another user's agent without waking anything", async () => {
+    reset();
+    let woke = false;
+    fakes.getAgent = notFound;
+    fakes.ensureRunning = () => {
+      woke = true;
+      return Promise.resolve({ vmId: 'vm1' });
+    };
+    const res = await call('POST', `/v1/agents/${AGENT}/computer/view-ticket`);
+    expect(res.status).toBe(HTTP_NOT_FOUND);
+    expect(woke).toBe(false);
+    expect((await call('GET', `/v1/agents/${AGENT}/computer`)).status).toBe(HTTP_NOT_FOUND);
+  });
+
+  it('maps wake failures and bad input', async () => {
+    reset();
+    const path = `/v1/agents/${AGENT}/computer/view-ticket`;
+    fakes.ensureRunning = () => Promise.reject(new ConnectError('x', Code.FailedPrecondition));
+    expect((await call('POST', path)).status).toBe(HTTP_CONFLICT);
+    fakes.ensureRunning = () => Promise.reject(new ConnectError('x', Code.Unavailable));
+    expect((await call('POST', path)).status).toBe(HTTP_BAD_GATEWAY);
+    fakes.getAgent = () => Promise.reject(new ConnectError('x', Code.Unavailable));
+    expect((await call('POST', path)).status).toBe(HTTP_BAD_GATEWAY);
+    expect((await call('GET', '/v1/agents/not-an-id/computer')).status).toBe(HTTP_BAD_REQUEST);
+  });
+
+  it('answers 503 when the runtime or secret is not configured', async () => {
+    reset();
+    configured = false;
+    expect((await call('GET', `/v1/agents/${AGENT}/computer`)).status).toBe(HTTP_UNAVAILABLE);
+    configured = true;
+  });
+});

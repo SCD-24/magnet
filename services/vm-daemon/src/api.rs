@@ -9,13 +9,15 @@ use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     EnsureDesktopRequest, EnsureDesktopResponse, StopDesktopRequest, StopDesktopResponse,
+    StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
-use tonic::{Request, Response, Status};
+use tonic::{Request, Response, Status, Streaming};
 
 use crate::desktop::{DesktopManager, DesktopRequest};
 use crate::error::DesktopError;
 use crate::shared::VmKind;
+use crate::stream;
 
 /// Workload path of the Computer Runtime, the only permitted caller.
 pub const COMPUTER_RUNTIME_WORKLOAD: &str = "/computer-runtime";
@@ -106,6 +108,26 @@ impl Desktop for DesktopService {
             .await
             .map_err(|e| status_of(&e))?;
         Ok(Response::new(StopDesktopResponse {}))
+    }
+
+    type StreamDesktopStream = stream::Outbound;
+
+    async fn stream_desktop(
+        &self,
+        request: Request<Streaming<StreamDesktopRequest>>,
+    ) -> Result<Response<Self::StreamDesktopStream>, Status> {
+        authorize(&request)?;
+        let mut inbound = request.into_inner();
+        let first = inbound
+            .message()
+            .await?
+            .ok_or_else(|| Status::invalid_argument("first message must name the agent"))?;
+        let path = self
+            .manager
+            .vnc_socket(&first.agent_id)
+            .map_err(|e| status_of(&e))?;
+        let io = stream::connect(&path).await?;
+        Ok(Response::new(stream::relay(io, inbound)))
     }
 }
 

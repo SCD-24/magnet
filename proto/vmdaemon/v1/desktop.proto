@@ -14,6 +14,9 @@ service Desktop {
   rpc EnsureDesktop(EnsureDesktopRequest) returns (EnsureDesktopResponse);
   // Stops the agent's desktop processes and removes its VNC socket. The user and home are kept.
   rpc StopDesktop(StopDesktopRequest) returns (StopDesktopResponse);
+  // Relays bytes to and from the agent's VNC unix socket. The first client message carries only
+  // agent_id; later ones carry data. NOT_FOUND when the desktop is not running.
+  rpc StreamDesktop(stream StreamDesktopRequest) returns (stream StreamDesktopResponse);
 }
 
 message EnsureDesktopRequest {
@@ -40,3 +43,14 @@ message StopDesktopRequest {
 }
 
 message StopDesktopResponse {}
+
+message StreamDesktopRequest {
+  // First message only.
+  string agent_id = 1;
+  // Later messages: bytes for the VNC socket.
+  bytes data = 2;
+}
+
+message StreamDesktopResponse {
+  bytes data = 1;
+}

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file computer/v1/computer.proto.
  */
 export const file_computer_v1_computer: GenFile = /*@__PURE__*/
-  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiXAoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIhCgRraW5kGAMgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJYChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCL7AQoRR2V0U3RhdHVzUmVzcG9uc2USDQoFdm1faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIhCgRraW5kGAQgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEiMKBXN0YXRlGAUgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAYgASgFEhYKDnNoYXJlZF9lbmFibGVkGAcgASgIEi4KDHJlc3RvcmVfcGF0aBgIIAEoDjIYLmNvbXB1dGVyLnYxLlJlc3RvcmVQYXRoEhMKC2V0YV9zZWNvbmRzGAkgASgFIlQKDFNsZWVwUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQiVAoNU2xlZXBSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJUCgxSZXNldFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIhCgRraW5kGAMgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kIlQKDVJlc2V0UmVzcG9uc2USDQoFdm1faWQYASABKAkSIwoFc3RhdGUYAiABKA4yFC5jb21wdXRlci52MS5WbVN0YXRlEg8KB3ZlcnNpb24YAyABKAUqSwoGVm1LaW5kEhcKE1ZNX0tJTkRfVU5TUEVDSUZJRUQQABISCg5WTV9LSU5EX1NIQVJFRBABEhQKEFZNX0tJTkRfSVNPTEFURUQQAiqqAQoHVm1TdGF0ZRIYChRWTV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVZNX1NUQVRFX1NUQVJUSU5HEAESFAoQVk1fU1RBVEVfUlVOTklORxACEhMKD1ZNX1NUQVRFX1BBVVNFRBADEhcKE1ZNX1NUQVRFX0hJQkVSTkFURUQQBBIVChFWTV9TVEFURV9BUkNISVZFRBAFEhMKD1ZNX1NUQVRFX0ZBSUxFRBAGKowBCgtSZXN0b3JlUGF0aBIcChhSRVNUT1JFX1BBVEhfVU5TUEVDSUZJRUQQABIVChFSRVNUT1JFX1BBVEhfTk9ORRABEhcKE1JFU1RPUkVfUEFUSF9SRVNVTUUQAhIYChRSRVNUT1JFX1BBVEhfUkVTVE9SRRADEhUKEVJFU1RPUkVfUEFUSF9DT0xEEAQyrgIKCENvbXB1dGVyElYKDUVuc3VyZVJ1bm5pbmcSIS5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVxdWVzdBoiLmNvbXB1dGVyLnYxLkVuc3VyZVJ1bm5pbmdSZXNwb25zZRJKCglHZXRTdGF0dXMSHS5jb21wdXRlci52MS5HZXRTdGF0dXNSZXF1ZXN0Gh4uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVzcG9uc2USPgoFU2xlZXASGS5jb21wdXRlci52MS5TbGVlcFJlcXVlc3QaGi5jb21wdXRlci52MS5TbGVlcFJlc3BvbnNlEj4KBVJlc2V0EhkuY29tcHV0ZXIudjEuUmVzZXRSZXF1ZXN0GhouY29tcHV0ZXIudjEuUmVzZXRSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiXAoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIhCgRraW5kGAMgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJYChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCK5AgoRR2V0U3RhdHVzUmVzcG9uc2USDQoFdm1faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIhCgRraW5kGAQgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEiMKBXN0YXRlGAUgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAYgASgFEhYKDnNoYXJlZF9lbmFibGVkGAcgASgIEi4KDHJlc3RvcmVfcGF0aBgIIAEoDjIYLmNvbXB1dGVyLnYxLlJlc3RvcmVQYXRoEhMKC2V0YV9zZWNvbmRzGAkgASgFEiYKBGxvY2sYCiABKA4yGC5jb21wdXRlci52MS5Db250cm9sTG9jaxIUCgxsb2NrX3ZlcnNpb24YCyABKAUiVAoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCJUCg1TbGVlcFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFIlQKDFJlc2V0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQiVAoNUmVzZXRSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJnChFPcGVuU3RyZWFtUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSDAoEZGF0YRgEIAEoDCIiChJPcGVuU3RyZWFtUmVzcG9uc2USDAoEZGF0YRgBIAEoDCpaCgtDb250cm9sTG9jaxIcChhDT05UUk9MX0xPQ0tfVU5TUEVDSUZJRUQQABIWChJDT05UUk9MX0xPQ0tfQUdFTlQQARIVChFDT05UUk9MX0xPQ0tfVVNFUhACKksKBlZtS2luZBIXChNWTV9LSU5EX1VOU1BFQ0lGSUVEEAASEgoOVk1fS0lORF9TSEFSRUQQARIUChBWTV9LSU5EX0lTT0xBVEVEEAIqqgEKB1ZtU3RhdGUSGAoUVk1fU1RBVEVfVU5TUEVDSUZJRUQQABIVChFWTV9TVEFURV9TVEFSVElORxABEhQKEFZNX1NUQVRFX1JVTk5JTkcQAhITCg9WTV9TVEFURV9QQVVTRUQQAxIXChNWTV9TVEFURV9ISUJFUk5BVEVEEAQSFQoRVk1fU1RBVEVfQVJDSElWRUQQBRITCg9WTV9TVEFURV9GQUlMRUQQBiqMAQoLUmVzdG9yZVBhdGgSHAoYUkVTVE9SRV9QQVRIX1VOU1BFQ0lGSUVEEAASFQoRUkVTVE9SRV9QQVRIX05PTkUQARIXChNSRVNUT1JFX1BBVEhfUkVTVU1FEAISGAoUUkVTVE9SRV9QQVRIX1JFU1RPUkUQAxIVChFSRVNUT1JFX1BBVEhfQ09MRBAEMoEDCghDb21wdXRlchJWCg1FbnN1cmVSdW5uaW5nEiEuY29tcHV0ZXIudjEuRW5zdXJlUnVubmluZ1JlcXVlc3QaIi5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVzcG9uc2USSgoJR2V0U3RhdHVzEh0uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVxdWVzdBoeLmNvbXB1dGVyLnYxLkdldFN0YXR1c1Jlc3BvbnNlEj4KBVNsZWVwEhkuY29tcHV0ZXIudjEuU2xlZXBSZXF1ZXN0GhouY29tcHV0ZXIudjEuU2xlZXBSZXNwb25zZRI+CgVSZXNldBIZLmNvbXB1dGVyLnYxLlJlc2V0UmVxdWVzdBoaLmNvbXB1dGVyLnYxLlJlc2V0UmVzcG9uc2USUQoKT3BlblN0cmVhbRIeLmNvbXB1dGVyLnYxLk9wZW5TdHJlYW1SZXF1ZXN0Gh8uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlc3BvbnNlKAEwAWIGcHJvdG8z");
 
 /**
  * @generated from message computer.v1.EnsureRunningRequest
@@ -154,6 +154,20 @@ export type GetStatusResponse = Message<"computer.v1.GetStatusResponse"> & {
    * @generated from field: int32 eta_seconds = 9;
    */
   etaSeconds: number;
+
+  /**
+   * Who holds the input lock of the VM's desktops. Always AGENT until take-over exists.
+   *
+   * @generated from field: computer.v1.ControlLock lock = 10;
+   */
+  lock: ControlLock;
+
+  /**
+   * Bumped on every lock change; 0 while the lock never changed.
+   *
+   * @generated from field: int32 lock_version = 11;
+   */
+  lockVersion: number;
 };
 
 /**
@@ -272,6 +286,93 @@ export const ResetResponseSchema: GenMessage<ResetResponse> = /*@__PURE__*/
   messageDesc(file_computer_v1_computer, 7);
 
 /**
+ * @generated from message computer.v1.OpenStreamRequest
+ */
+export type OpenStreamRequest = Message<"computer.v1.OpenStreamRequest"> & {
+  /**
+   * First message only: the user (ULID) that owns the agent.
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * First message only: the agent (ULID) whose desktop is streamed.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * First message only: which VM hosts the desktop.
+   *
+   * @generated from field: computer.v1.VmKind kind = 3;
+   */
+  kind: VmKind;
+
+  /**
+   * Later messages: bytes for the desktop's VNC socket.
+   *
+   * @generated from field: bytes data = 4;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message computer.v1.OpenStreamRequest.
+ * Use `create(OpenStreamRequestSchema)` to create a new message.
+ */
+export const OpenStreamRequestSchema: GenMessage<OpenStreamRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 8);
+
+/**
+ * @generated from message computer.v1.OpenStreamResponse
+ */
+export type OpenStreamResponse = Message<"computer.v1.OpenStreamResponse"> & {
+  /**
+   * Bytes from the desktop's VNC socket.
+   *
+   * @generated from field: bytes data = 1;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message computer.v1.OpenStreamResponse.
+ * Use `create(OpenStreamResponseSchema)` to create a new message.
+ */
+export const OpenStreamResponseSchema: GenMessage<OpenStreamResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 9);
+
+/**
+ * Who holds the desktop's input lock: the agent drives it, or the user took over.
+ *
+ * @generated from enum computer.v1.ControlLock
+ */
+export enum ControlLock {
+  /**
+   * @generated from enum value: CONTROL_LOCK_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CONTROL_LOCK_AGENT = 1;
+   */
+  AGENT = 1,
+
+  /**
+   * @generated from enum value: CONTROL_LOCK_USER = 2;
+   */
+  USER = 2,
+}
+
+/**
+ * Describes the enum computer.v1.ControlLock.
+ */
+export const ControlLockSchema: GenEnum<ControlLock> = /*@__PURE__*/
+  enumDesc(file_computer_v1_computer, 0);
+
+/**
  * Which VM a user owns: one shared VM per user, or one isolated VM per agent.
  *
  * @generated from enum computer.v1.VmKind
@@ -297,7 +398,7 @@ export enum VmKind {
  * Describes the enum computer.v1.VmKind.
  */
 export const VmKindSchema: GenEnum<VmKind> = /*@__PURE__*/
-  enumDesc(file_computer_v1_computer, 0);
+  enumDesc(file_computer_v1_computer, 1);
 
 /**
  * Lifecycle state of a VM. A VM that was never started has no state (no row).
@@ -345,7 +446,7 @@ export enum VmState {
  * Describes the enum computer.v1.VmState.
  */
 export const VmStateSchema: GenEnum<VmState> = /*@__PURE__*/
-  enumDesc(file_computer_v1_computer, 1);
+  enumDesc(file_computer_v1_computer, 2);
 
 /**
  * How the VM gets back to RUNNING from its current state; drives eta_seconds.
@@ -391,13 +492,13 @@ export enum RestorePath {
  * Describes the enum computer.v1.RestorePath.
  */
 export const RestorePathSchema: GenEnum<RestorePath> = /*@__PURE__*/
-  enumDesc(file_computer_v1_computer, 2);
+  enumDesc(file_computer_v1_computer, 3);
 
 /**
  * Computer is the lifecycle control surface of the Computer Runtime. Callers are the Platform API
  * and the Agent Runtime (mTLS, SPIFFE allow-list); other callers get PERMISSION_DENIED.
- * Illegal lifecycle transitions return FAILED_PRECONDITION. Control and stream RPCs are out of
- * scope here.
+ * Illegal lifecycle transitions return FAILED_PRECONDITION. Control RPCs (take-over of the input
+ * lock) are out of scope here; OpenStream only relays the desktop's RFB bytes.
  *
  * @generated from service computer.v1.Computer
  */
@@ -442,6 +543,20 @@ export const Computer: GenService<{
     methodKind: "unary";
     input: typeof ResetRequestSchema;
     output: typeof ResetResponseSchema;
+  },
+  /**
+   * Relays the RFB (VNC) byte stream of the agent's desktop through the VM daemon's desktop
+   * socket. The first client message names the desktop (user_id, agent_id, kind) and carries no
+   * data; every later client message carries bytes for the desktop. The VM must be RUNNING
+   * (FAILED_PRECONDITION otherwise); the desktop is started if it is not yet. The server stream
+   * ends when the desktop closes. The caller filters client input; this RPC does not.
+   *
+   * @generated from rpc computer.v1.Computer.OpenStream
+   */
+  openStream: {
+    methodKind: "bidi_streaming";
+    input: typeof OpenStreamRequestSchema;
+    output: typeof OpenStreamResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_computer_v1_computer, 0);

@@ -11,13 +11,13 @@ serde_json.workspace = true
 service-kit.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
+tokio-stream.workspace = true
 tonic.workspace = true
 tracing.workspace = true
 ulid.workspace = true
 
 [dev-dependencies]
 service-kit = { workspace = true, features = ["test-certs"] }
-tokio-stream.workspace = true
 
 [lints]
 workspace = true

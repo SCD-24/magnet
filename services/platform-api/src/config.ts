@@ -13,6 +13,9 @@ const S3_KEYS = [
   'SHARED_FILES_S3_SECRET_KEY',
 ] as const;
 
+/** Minimum length of the HMAC secret that signs computer view tickets. */
+const MIN_TICKET_SECRET_LENGTH = 32;
+
 /** Optional string where an empty value counts as unset. */
 const optionalString = z.preprocess(
   (v) => (v === '' ? undefined : v),
@@ -28,7 +31,10 @@ const optionalString = z.preprocess(
  * the token `iss` is still checked against OIDC_ISSUER. SHARED_FILES_S3_ENDPOINT / _ACCESS_KEY /
  * _SECRET_KEY (all or none; optional _REGION) point at the MinIO bucket behind the shared folder
  * (unset → the /v1/shared-files routes answer 503); SHARED_FILES_QUOTA_BYTES caps a user's total
- * stored bytes (default 5 GiB, beyond it uploads answer 507).
+ * stored bytes (default 5 GiB, beyond it uploads answer 507). COMPUTER_URL (Computer Runtime gRPC;
+ * mTLS only for an https:// URL) and COMPUTER_TICKET_SECRET (HMAC key for computer view tickets,
+ * at least 32 characters) are both needed for the /v1/agents/:id/computer routes and
+ * /v1/computer/stream; when either is unset they answer 503.
  */
 export const configSchema = z
   .object({
@@ -52,6 +58,11 @@ export const configSchema = z
     GUARD_TLS_CERT: z.string().min(1).optional(),
     GUARD_TLS_KEY: z.string().min(1).optional(),
     GUARD_TLS_CA: z.string().min(1).optional(),
+    COMPUTER_URL: optionalString,
+    COMPUTER_TICKET_SECRET: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().min(MIN_TICKET_SECRET_LENGTH).optional(),
+    ),
     SHARED_FILES_S3_ENDPOINT: optionalString,
     SHARED_FILES_S3_ACCESS_KEY: optionalString,
     SHARED_FILES_S3_SECRET_KEY: optionalString,

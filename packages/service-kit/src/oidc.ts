@@ -22,6 +22,8 @@ export interface VerifiedIdentity {
   preferredUsername: string;
   acr?: string;
   authTime?: number;
+  /** Token expiry as epoch seconds (`exp`); absent when the token carries none. */
+  expiresAt?: number;
 }
 
 /** Options for {@link createBearerVerifier}. */
@@ -69,6 +71,7 @@ function toIdentity(p: JWTPayload): VerifiedIdentity {
   };
   if (typeof p['acr'] === 'string') id.acr = p['acr'];
   if (typeof p['auth_time'] === 'number') id.authTime = p['auth_time'];
+  if (typeof p.exp === 'number') id.expiresAt = p.exp;
   return id;
 }
 
