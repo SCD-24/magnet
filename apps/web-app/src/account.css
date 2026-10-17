@@ -106,6 +106,7 @@
   overflow: auto;
   border-radius: var(--radius-card);
   background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
   box-shadow: var(--shadow-2);
 }
 
