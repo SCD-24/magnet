@@ -1,3 +1,4 @@
+import type { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef, Provider } from './config.js';
 import type { ProviderCatalog } from './provider-catalog.js';
 import type { ProviderAdapter } from './providers/types.js';
@@ -31,6 +32,8 @@ export interface GenerateDeps {
   /** Per-provider model catalogue; when absent only defaults and the allowlist apply. */
   catalog?: ProviderCatalog;
   sleep: (ms: number) => Promise<void>;
+  /** Override the allowed caller SPIFFE IDs per ModelGateway RPC (tests); default MODEL_GATEWAY_CALLERS. */
+  callers?: Partial<Record<keyof typeof MODEL_GATEWAY_CALLERS, readonly string[]>>;
   /** Clock in epoch ms (default Date.now). */
   now?: () => number;
   logger: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void };

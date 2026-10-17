@@ -12,6 +12,13 @@ const GUARD_KEYS = [
   'GUARD_TLS_DIR',
 ] as const;
 
+/** mTLS client material presented to model-gateway (all three or none). */
+const MODEL_GATEWAY_TLS_KEYS = [
+  'MODEL_GATEWAY_TLS_CERT',
+  'MODEL_GATEWAY_TLS_KEY',
+  'MODEL_GATEWAY_TLS_CA',
+] as const;
+
 /** Environment schema for agent-worker. */
 export const configSchema = z
   .object({
@@ -22,6 +29,9 @@ export const configSchema = z
     TEMPORAL_NAMESPACE: z.string().default('default'),
     DATABASE_URL: z.string().min(1).optional(),
     MODEL_GATEWAY_URL: z.string().min(1).optional(),
+    MODEL_GATEWAY_TLS_CERT: z.string().min(1).optional(),
+    MODEL_GATEWAY_TLS_KEY: z.string().min(1).optional(),
+    MODEL_GATEWAY_TLS_CA: z.string().min(1).optional(),
     GUARD_URL: z.string().min(1).optional(),
     GUARD_TLS_CERT: z.string().min(1).optional(),
     GUARD_TLS_KEY: z.string().min(1).optional(),
@@ -40,6 +50,22 @@ export const configSchema = z
       }
     }
   })
+  .refine(
+    (env) => {
+      const set = MODEL_GATEWAY_TLS_KEYS.filter((key) => env[key] !== undefined);
+      return set.length === 0 || set.length === MODEL_GATEWAY_TLS_KEYS.length;
+    },
+    {
+      message:
+        'MODEL_GATEWAY_TLS_CERT, MODEL_GATEWAY_TLS_KEY and MODEL_GATEWAY_TLS_CA must be set together',
+    },
+  )
+  .refine(
+    (env) =>
+      MODEL_GATEWAY_TLS_KEYS.every((key) => env[key] === undefined) ||
+      env.MODEL_GATEWAY_URL?.startsWith('https://') === true,
+    { message: 'MODEL_GATEWAY_TLS_* requires an https:// MODEL_GATEWAY_URL' },
+  )
   .refine(
     (env) => {
       if (GUARD_KEYS.every((key) => env[key] === undefined)) return true;

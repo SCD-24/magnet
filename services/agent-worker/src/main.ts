@@ -4,7 +4,7 @@ import { createPool } from '@magnet/db';
 import { ModelGateway } from '@magnet/guard-proto';
 import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
-import type { HealthServer } from '@magnet/service-kit';
+import type { GrpcTlsOptions, HealthServer } from '@magnet/service-kit';
 import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { createAgentGuardClients } from './guard/client.js';
@@ -34,6 +34,25 @@ function guardResolver(config: Config): ((agentId: string) => GuardClient) | und
   });
 }
 
+function modelGatewayTls(config: Config): GrpcTlsOptions | undefined {
+  const { MODEL_GATEWAY_TLS_CERT: cert, MODEL_GATEWAY_TLS_KEY: key } = config;
+  const { MODEL_GATEWAY_TLS_CA: ca } = config;
+  if (cert === undefined || key === undefined || ca === undefined) return undefined;
+  return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
+}
+
+/**
+ * Typed ModelGateway client; presents the MODEL_GATEWAY_TLS_* client certificate when set
+ * (model-gateway authorizes Generate callers by their mTLS SPIFFE id), plaintext otherwise.
+ * @param config - parsed service configuration.
+ * @param baseUrl - model-gateway URL.
+ * @returns the client.
+ */
+export function createModelClient(config: Config, baseUrl: string) {
+  const tls = modelGatewayTls(config);
+  return createGrpcClient(ModelGateway, { baseUrl, ...(tls === undefined ? {} : { tls }) });
+}
+
 async function createWorker(
   config: Config,
   pool: pg.Pool,
@@ -45,7 +64,7 @@ async function createWorker(
     namespace: config.TEMPORAL_NAMESPACE,
     taskQueue: AGENT_WORKER_QUEUE,
     activities: createActivities({
-      model: createGrpcClient(ModelGateway, { baseUrl: gateway }),
+      model: createModelClient(config, gateway),
       pool,
       guardClientFor: guardResolver(config),
     }),

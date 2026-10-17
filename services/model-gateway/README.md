@@ -80,6 +80,16 @@ Caches break when the instructions, tool set or schemas, or model change, when t
 
 ### platform.v1.ModelGateway
 
+Callers are authorized by the mTLS peer SPIFFE ID (`MODEL_GATEWAY_CALLERS` in `src/callers.ts`), checked before request validation or any Vault access; any other peer gets `PermissionDenied` `caller_not_allowed`:
+
+| RPC            | Allowed caller (`spiffe://magnet.local/...`) |
+| -------------- | -------------------------------------------- |
+| `Generate`     | `agent-worker`                               |
+| `ListModels`   | `platform-api`                               |
+| `ResolveModel` | `platform-api`                               |
+
+Without a peer identity (plaintext gRPC) the check is skipped outside production and denied in production, where the server requires mTLS. agent-worker presents its client certificate via `MODEL_GATEWAY_TLS_CERT`/`KEY`/`CA`.
+
 `Generate(GenerateRequest) -> GenerateResponse`
 
 - `user_id`, `agent_id`: ULIDs, else `InvalidArgument`. `user_id` selects whose credentials are used.

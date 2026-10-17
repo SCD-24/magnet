@@ -1,7 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext, ServiceImpl } from '@connectrpc/connect';
 import { ProviderConnections } from '@magnet/guard-proto';
-import { requireCaller, spiffeId } from '@magnet/service-kit';
+import { requireCaller } from '@magnet/service-kit';
+import { PLATFORM } from './callers.js';
 import { PROVIDERS } from './config.js';
 import type { Provider } from './config.js';
 import { loadConnections } from './connected.js';
@@ -9,7 +10,6 @@ import { isUlid } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { Credential } from './vault.js';
 
-const PLATFORM = [spiffeId('platform-api')] as const;
 const KEY_HINT_LENGTH = 4;
 const HTTP_CLIENT_ERROR_MIN = 400;
 const HTTP_RATE_LIMITED = 429;

@@ -18,7 +18,9 @@
     "de0d5b20",
     "ce4c64c6",
     "2e8c3eb0",
-    "5f25144e"
+    "5f25144e",
+    "7f6919ae",
+    "048b9e09"
   ],
   "dismissals": [],
   "decisions": [
@@ -206,6 +208,28 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T23:12:18.837Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "7f6919ae",
+      "title": "Generate restricted to agent-worker; declared callers now denied",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T23:40:33.078Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "048b9e09",
+      "title": "Generate restricted to agent-worker, blocking declared model-gateway callers",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T23:40:33.146Z",
         "verified": false
       }
     }

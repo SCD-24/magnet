@@ -198,6 +198,12 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       MODEL_GATEWAY_URL: http://model-gateway:4102
+      # Client cert presented to model-gateway, which authorizes Generate callers by mTLS
+      # SPIFFE id. All three or none; set with an https:// MODEL_GATEWAY_URL (Helm, per
+      # environment). Empty = unset (plaintext, non-production only); dropped from compose.
+      MODEL_GATEWAY_TLS_CERT: ''
+      MODEL_GATEWAY_TLS_KEY: ''
+      MODEL_GATEWAY_TLS_CA: ''
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-worker/db

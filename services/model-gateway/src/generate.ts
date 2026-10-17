@@ -1,7 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { ConnectRouter } from '@connectrpc/connect';
+import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import { MessageRole, ModelGateway, ProviderConnections } from '@magnet/guard-proto';
 import type { ChatMessage, ContentBlock, GenerateRequest } from '@magnet/guard-proto';
+import { requireCaller } from '@magnet/service-kit';
+import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import { modelKey } from './config.js';
 import type { ModelRef } from './config.js';
 import { callProvider, isFailoverEligible } from './call-provider.js';
@@ -222,16 +224,27 @@ export function createGenerate(deps: GenerateDeps) {
   };
 }
 
+/** Wrap a handler so the caller allowlist is checked before validation or any Vault access. */
+function callerGuarded<R, T>(allowed: readonly string[], run: (req: R) => Promise<T>) {
+  return async (req: R, ctx: HandlerContext): Promise<T> => {
+    requireCaller(ctx, allowed);
+    return run(req);
+  };
+}
+
 /**
- * Register the ModelGateway and ProviderConnections services on a Connect router.
+ * Register the ModelGateway and ProviderConnections services on a Connect router. Each RPC is
+ * limited to its allowed caller SPIFFE IDs (see MODEL_GATEWAY_CALLERS; overridable via
+ * `deps.callers`).
  * @param router - the router.
  * @param deps - gateway dependencies.
  */
 export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps): void {
+  const allowed = { ...MODEL_GATEWAY_CALLERS, ...deps.callers };
   router.service(ModelGateway, {
-    generate: createGenerate(deps),
-    listModels: createListModels(deps),
-    resolveModel: createResolveModel(deps),
+    generate: callerGuarded(allowed.generate, createGenerate(deps)),
+    listModels: callerGuarded(allowed.listModels, createListModels(deps)),
+    resolveModel: callerGuarded(allowed.resolveModel, createResolveModel(deps)),
   });
   router.service(ProviderConnections, createProviderConnections(deps));
 }

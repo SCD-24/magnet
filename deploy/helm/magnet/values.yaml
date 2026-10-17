@@ -242,6 +242,9 @@ services:
     healthPath: '/healthz'
     env:
       LOG_LEVEL: 'info'
+      MODEL_GATEWAY_TLS_CA: ''
+      MODEL_GATEWAY_TLS_CERT: ''
+      MODEL_GATEWAY_TLS_KEY: ''
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'

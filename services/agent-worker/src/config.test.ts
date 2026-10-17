@@ -56,6 +56,36 @@ describe('configSchema', () => {
     expect(configSchema.safeParse(env).success).toBe(false);
   });
 
+  describe('MODEL_GATEWAY_TLS_*', () => {
+    const tls = {
+      MODEL_GATEWAY_TLS_CERT: 'c',
+      MODEL_GATEWAY_TLS_KEY: 'k',
+      MODEL_GATEWAY_TLS_CA: 'a',
+    };
+
+    it('defaults to plaintext (none set, http URL)', () => {
+      const cfg = configSchema.parse({ MODEL_GATEWAY_URL: 'http://m' });
+      expect(cfg.MODEL_GATEWAY_TLS_CERT).toBeUndefined();
+    });
+
+    it('accepts all three with an https URL', () => {
+      const cfg = configSchema.parse({ ...tls, MODEL_GATEWAY_URL: 'https://m' });
+      expect(cfg.MODEL_GATEWAY_TLS_CA).toBe('a');
+    });
+
+    it('rejects a partial set', () => {
+      const env = { MODEL_GATEWAY_URL: 'https://m', MODEL_GATEWAY_TLS_CERT: 'c' };
+      expect(configSchema.safeParse(env).success).toBe(false);
+      const noCa = { ...env, MODEL_GATEWAY_TLS_KEY: 'k' };
+      expect(configSchema.safeParse(noCa).success).toBe(false);
+    });
+
+    it('rejects TLS material with an http URL or no URL', () => {
+      expect(configSchema.safeParse({ ...tls, MODEL_GATEWAY_URL: 'http://m' }).success).toBe(false);
+      expect(configSchema.safeParse(tls).success).toBe(false);
+    });
+  });
+
   it('reports production and Guard issues together', () => {
     const res = configSchema.safeParse({ NODE_ENV: 'production', GUARD_URL: 'https://guard' });
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);
