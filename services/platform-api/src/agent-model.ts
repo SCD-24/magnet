@@ -6,6 +6,7 @@ import type { Agent, AgentDetail, EffectiveModel } from '@magnet/api-contract';
 import { ModelResolveStatus, ModelSource, TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of the agent model endpoint; capture 1 is the agent id. */
 export const AGENT_MODEL_PATH = /^\/v1\/agents\/([^/]+)\/model$/;
@@ -162,8 +163,8 @@ async function conflict(c: FailCtx): Promise<void> {
     const agent = await c.deps.agents.getAgent({ userId: c.userId, agentId: c.agentId });
     const msg = c.err.rawMessage;
     sendError(c.res, HTTP_CONFLICT, 'version_conflict', msg, { agent: toAgentJson(agent) });
-  } catch {
-    sendError(c.res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
+  } catch (readErr) {
+    sendUpstreamError(c.res, readErr, 'registry_unavailable');
   }
 }
 
@@ -184,7 +185,7 @@ const REGISTRY_ERRORS: Partial<Record<Code, (c: FailCtx) => Promise<void>>> = {
 async function fail(c: Omit<FailCtx, 'err'>, err: unknown): Promise<void> {
   const handler = err instanceof ConnectError ? REGISTRY_ERRORS[err.code] : undefined;
   if (handler !== undefined && err instanceof ConnectError) return handler({ ...c, err });
-  sendError(c.res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
+  sendUpstreamError(c.res, err, 'registry_unavailable');
 }
 
 interface ModelInput {

@@ -234,8 +234,22 @@ describe('routes', () => {
     fakes.ensureRunning = () => Promise.reject(new ConnectError('x', Code.FailedPrecondition));
     expect((await call('POST', path)).status).toBe(HTTP_CONFLICT);
     fakes.ensureRunning = () => Promise.reject(new ConnectError('x', Code.Unavailable));
-    expect((await call('POST', path)).status).toBe(HTTP_BAD_GATEWAY);
+    const down = await call('POST', path);
+    expect([down.status, down.headers.get('retry-after')]).toEqual([HTTP_UNAVAILABLE, '5']);
+    expect(await down.json()).toMatchObject({ code: 'computer_unavailable' });
+    fakes.ensureRunning = () => Promise.reject(new ConnectError('x', Code.Internal));
+    const broken = await call('POST', path);
+    expect([broken.status, broken.headers.get('retry-after')]).toEqual([HTTP_BAD_GATEWAY, null]);
+    expect(await broken.json()).toMatchObject({ code: 'computer_unavailable' });
+    reset();
     fakes.getAgent = () => Promise.reject(new ConnectError('x', Code.Unavailable));
+    const noRegistry = await call('POST', path);
+    expect([noRegistry.status, noRegistry.headers.get('retry-after')]).toEqual([
+      HTTP_UNAVAILABLE,
+      '5',
+    ]);
+    expect(await noRegistry.json()).toMatchObject({ code: 'registry_unavailable' });
+    fakes.getAgent = () => Promise.reject(new ConnectError('x', Code.Internal));
     expect((await call('POST', path)).status).toBe(HTTP_BAD_GATEWAY);
     expect((await call('GET', '/v1/agents/not-an-id/computer')).status).toBe(HTTP_BAD_REQUEST);
   });

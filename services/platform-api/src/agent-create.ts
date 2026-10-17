@@ -14,6 +14,7 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
+import { sendUpstreamError } from './upstream-errors.js';
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -222,8 +223,8 @@ async function replayTarget(c: Ctx, handle: string, spec: CreateSpec): Promise<s
   }
 }
 
-function registryFailure(res: ServerResponse): void {
-  sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
+function registryFailure(res: ServerResponse, err: unknown): void {
+  sendUpstreamError(res, err, 'registry_unavailable');
 }
 
 async function onAlreadyExists(
@@ -236,8 +237,8 @@ async function onAlreadyExists(
   let agentId: string | undefined;
   try {
     agentId = await replayTarget(c, handle, spec);
-  } catch {
-    return registryFailure(c.res);
+  } catch (err) {
+    return registryFailure(c.res, err);
   }
   if (agentId === undefined) return taken(c);
   await readBack(c, agentId, HTTP_OK);
@@ -254,7 +255,7 @@ async function create(c: Ctx, req: Parsed, spec: CreateSpec, key?: string): Prom
     if (err.code === Code.InvalidArgument) {
       return sendError(c.res, HTTP_BAD_REQUEST, 'invalid_argument', err.rawMessage);
     }
-    registryFailure(c.res);
+    registryFailure(c.res, err);
   }
 }
 

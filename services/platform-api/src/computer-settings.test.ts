@@ -31,6 +31,7 @@ interface Row {
 
 let row: Row | undefined;
 let agentExists = true;
+let agentError: ConnectError | undefined;
 let sqls: { sql: string; values: unknown[] }[] = [];
 let server: Server;
 let base: string;
@@ -72,9 +73,11 @@ beforeAll(async () => {
     const deps: ComputerDeps = {
       agents: {
         getAgent: () =>
-          agentExists
-            ? Promise.resolve({})
-            : Promise.reject(new ConnectError('gone', Code.NotFound)),
+          agentError
+            ? Promise.reject(agentError)
+            : agentExists
+              ? Promise.resolve({})
+              : Promise.reject(new ConnectError('gone', Code.NotFound)),
       } as unknown as Client<typeof Agents>,
       pool,
       now: () => 1_700_000_000_000,
@@ -91,6 +94,7 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())));
 beforeEach(() => {
   row = undefined;
   agentExists = true;
+  agentError = undefined;
   sqls = [];
 });
 
@@ -149,6 +153,17 @@ describe('computer settings', () => {
     }
     const extra = { isolated: true, shared_enabled: false, expected_version: 0, x: 1 };
     expect((await put(extra)).status).toBe(HTTP_BAD_REQUEST);
+  });
+
+  it.each([
+    [Code.Unavailable, 503, '5'],
+    [Code.Internal, 502, null],
+  ])('maps registry %s to HTTP %s', async (code, status, retryAfter) => {
+    agentError = new ConnectError('down', code);
+    const res = await fetch(`${base}${PATH}`);
+    expect([res.status, res.headers.get('retry-after')]).toEqual([status, retryAfter]);
+    expect(await res.json()).toMatchObject({ code: 'registry_unavailable' });
+    expect(sqls).toHaveLength(0);
   });
 
   it("answers 404 for another user's agent and writes nothing", async () => {

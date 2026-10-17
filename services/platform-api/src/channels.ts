@@ -4,6 +4,7 @@ import type { Client } from '@connectrpc/connect';
 import type { ChannelLinks } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
+import { sendUpstreamError } from './upstream-errors.js';
 
 /** ACR value that proves a recent step-up (WebAuthn) authentication. */
 export const STEP_UP_ACR = 'stepup';
@@ -36,7 +37,6 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_MANY = 429;
-const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 4096;
 const DEFAULT_PAGE = 50;
@@ -123,7 +123,7 @@ function fail(res: ServerResponse, err: unknown): void {
       return sendError(res, HTTP_CONFLICT, 'code_expired', 'code expired');
     }
   }
-  sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
+  sendUpstreamError(res, err, 'registry_unavailable');
 }
 
 async function body(ctx: Ctx): Promise<unknown> {

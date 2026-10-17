@@ -174,8 +174,22 @@ describe('POST /v1/agents/:id/computer/control', () => {
   it('maps upstream failures and a missing runtime', async () => {
     reset();
     acquire = () => Promise.reject(new ConnectError('down', Code.Unavailable));
-    expect((await post({ action: 'take_over', lock_version: 0 })).status).toBe(HTTP_BAD_GATEWAY);
+    const down = await post({ action: 'take_over', lock_version: 0 });
+    expect([down.status, down.headers.get('retry-after')]).toEqual([HTTP_UNAVAILABLE, '5']);
+    expect(await down.json()).toMatchObject({ code: 'computer_unavailable' });
+    acquire = () => Promise.reject(new ConnectError('boom', Code.Internal));
+    const broken = await post({ action: 'take_over', lock_version: 0 });
+    expect([broken.status, broken.headers.get('retry-after')]).toEqual([HTTP_BAD_GATEWAY, null]);
+    expect(await broken.json()).toMatchObject({ code: 'computer_unavailable' });
+    reset();
     getAgent = () => Promise.reject(new ConnectError('down', Code.Unavailable));
+    const noRegistry = await post({ action: 'take_over', lock_version: 0 });
+    expect([noRegistry.status, noRegistry.headers.get('retry-after')]).toEqual([
+      HTTP_UNAVAILABLE,
+      '5',
+    ]);
+    expect(await noRegistry.json()).toMatchObject({ code: 'registry_unavailable' });
+    getAgent = () => Promise.reject(new ConnectError('boom', Code.Internal));
     expect((await post({ action: 'take_over', lock_version: 0 })).status).toBe(HTTP_BAD_GATEWAY);
     reset();
     configured = false;

@@ -9,6 +9,7 @@ import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
+import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of an agent's computer status (GET); capture 1 is the agent id. */
 export const AGENT_COMPUTER_PATH = /^\/v1\/agents\/([^/]+)\/computer$/;
@@ -49,7 +50,6 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const NONCE_BYTES = 16;
 const MS_PER_SECOND = 1000;
@@ -273,7 +273,7 @@ export async function readStatus(
 }
 
 /** Result of an ownership check. */
-export type Ownership = 'owned' | 'not_found' | 'unavailable';
+export type Ownership = 'owned' | 'not_found' | { unavailable: unknown };
 
 /**
  * Whether `userId` owns `agentId`: the registry answers NOT_FOUND for another user's agent.
@@ -290,8 +290,24 @@ export async function checkOwnership(
     await agents.getAgent({ userId, agentId });
     return 'owned';
   } catch (err) {
-    return err instanceof ConnectError && err.code === Code.NotFound ? 'not_found' : 'unavailable';
+    return err instanceof ConnectError && err.code === Code.NotFound
+      ? 'not_found'
+      : { unavailable: err };
   }
+}
+
+/**
+ * Send the error for a caller who does not own the agent: 404 when the registry says so, else
+ * 503 (unavailable, with Retry-After) or 502 `registry_unavailable`.
+ * @param owned - result of {@link checkOwnership}.
+ * @param res - response.
+ * @returns true when the caller owns the agent and nothing was sent.
+ */
+export function answerOwnership(owned: Ownership, res: ServerResponse): boolean {
+  if (owned === 'owned') return true;
+  if (owned === 'not_found') sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
+  else sendUpstreamError(res, owned.unavailable, 'registry_unavailable');
+  return false;
 }
 
 function failTicket(err: unknown, res: ServerResponse): void {
@@ -300,7 +316,7 @@ function failTicket(err: unknown, res: ServerResponse): void {
   if (code === Code.FailedPrecondition) {
     return sendError(res, HTTP_CONFLICT, 'computer_not_ready', 'computer cannot start now');
   }
-  sendError(res, HTTP_BAD_GATEWAY, 'computer_unavailable', 'computer unavailable');
+  sendUpstreamError(res, err, 'computer_unavailable');
 }
 
 async function issueTicket(
@@ -332,12 +348,7 @@ async function refuseNonOwner(
   agentId: string,
   res: ServerResponse,
 ): Promise<boolean> {
-  const owned = await checkOwnership(deps.agents, userId, agentId);
-  if (owned === 'not_found') sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
-  if (owned === 'unavailable') {
-    sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
-  }
-  return owned !== 'owned';
+  return !answerOwnership(await checkOwnership(deps.agents, userId, agentId), res);
 }
 
 /**

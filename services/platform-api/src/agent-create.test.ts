@@ -264,10 +264,25 @@ describe('POST /v1/agents registry outcomes', () => {
     expect(resolveHandle).not.toHaveBeenCalled();
   });
 
-  it('502 registry_unavailable on other registry errors', async () => {
+  it('503 registry_unavailable with Retry-After when the registry is unavailable', async () => {
     createAgent.mockImplementation(() => reject(Code.Unavailable));
     const res = await post(body);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(((await res.json()) as { code: string }).code).toBe('registry_unavailable');
+  });
+
+  it('503 registry_unavailable when the registry call times out', async () => {
+    createAgent.mockImplementation(() => reject(Code.DeadlineExceeded));
+    const res = await post(body);
+    expect([res.status, res.headers.get('retry-after')]).toEqual([503, '5']);
+  });
+
+  it('502 registry_unavailable on other registry errors', async () => {
+    createAgent.mockImplementation(() => reject(Code.Internal));
+    const res = await post(body);
     expect(res.status).toBe(502);
+    expect(res.headers.get('retry-after')).toBeNull();
     expect(((await res.json()) as { code: string }).code).toBe('registry_unavailable');
   });
 
@@ -333,8 +348,14 @@ describe('POST /v1/agents idempotent replay', () => {
     expect((await post(body, key)).status).toBe(409);
   });
 
-  it('502 when the replay lookup fails for another reason', async () => {
+  it('503 when the replay lookup finds the registry unavailable', async () => {
     resolveHandle.mockImplementation(() => reject(Code.Unavailable));
+    const res = await post(body, key);
+    expect([res.status, res.headers.get('retry-after')]).toEqual([503, '5']);
+  });
+
+  it('502 when the replay lookup fails for another reason', async () => {
+    resolveHandle.mockImplementation(() => reject(Code.Internal));
     expect((await post(body, key)).status).toBe(502);
   });
 

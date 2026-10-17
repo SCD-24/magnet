@@ -1,5 +1,4 @@
-import { STATUS_CODES } from 'node:http';
-import type { IncomingMessage } from 'node:http';
+import { STATUS_CODES, type IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
@@ -21,6 +20,7 @@ import { AsyncQueue } from './async-queue.js';
 import { RfbInputFilter } from './rfb-filter.js';
 import type { Verifier } from './routes.js';
 import type { Stream } from './stream.js';
+import { UPSTREAM_RETRY_AFTER_SECONDS, upstreamStatus } from './upstream-errors.js';
 
 /** Path that accepts the desktop stream WebSocket upgrade. */
 export const COMPUTER_STREAM_PATH = '/v1/computer/stream';
@@ -73,6 +73,10 @@ class Rejection extends Error {
   }
 }
 
+/** An upstream failure: 503 (with Retry-After) when it is unavailable, else 502. */
+const upstream = (err: unknown, code: string): Rejection =>
+  new Rejection(upstreamStatus(err), code);
+
 /** A viewer that passed every check. */
 interface Admitted {
   claims: TicketClaims;
@@ -93,6 +97,8 @@ function reject(socket: Duplex, status: number, code: string): void {
     `Content-Length: ${String(Buffer.byteLength(body))}`,
     'Connection: close',
   ];
+  if (status === HTTP_UNAVAILABLE)
+    head.push(`Retry-After: ${String(UPSTREAM_RETRY_AFTER_SECONDS)}`);
   socket.end(`${head.join('\r\n')}\r\n\r\n${body}`);
 }
 
@@ -297,7 +303,7 @@ class ComputerStreamHub implements Stream {
       return { userId: user.userId, expiresAt: id.expiresAt };
     } catch (err) {
       if (err instanceof AuthError) throw new Rejection(HTTP_UNAUTHORIZED, 'unauthorized');
-      throw new Rejection(HTTP_BAD_GATEWAY, 'registry_unavailable');
+      throw upstream(err, 'registry_unavailable');
     }
   }
 
@@ -320,13 +326,15 @@ class ComputerStreamHub implements Stream {
   ): Promise<{ lock: ControlLock; kind: VmKind }> {
     const owned = await checkOwnership(this.deps.agents, claims.u, claims.a);
     if (owned === 'not_found') throw new Rejection(HTTP_FORBIDDEN, 'forbidden');
-    if (owned === 'unavailable') throw new Rejection(HTTP_BAD_GATEWAY, 'registry_unavailable');
+    if (typeof owned === 'object') throw upstream(owned.unavailable, 'registry_unavailable');
     const kind = await vmKindFor(this.deps.pool, claims.u, claims.a).catch(() => {
       throw new Rejection(HTTP_BAD_GATEWAY, 'settings_unavailable');
     });
     const st = await getDesktopStatus(computer, claims.u, claims.a, kind).catch((err: unknown) => {
       const missing = err instanceof ConnectError && err.code === Code.NotFound;
-      throw new Rejection(missing ? HTTP_CONFLICT : HTTP_BAD_GATEWAY, 'computer_not_running');
+      throw missing
+        ? new Rejection(HTTP_CONFLICT, 'computer_not_running')
+        : upstream(err, 'computer_not_running');
     });
     if (st.vmId !== claims.vm) throw new Rejection(HTTP_FORBIDDEN, 'forbidden');
     if (st.state !== VmState.RUNNING) throw new Rejection(HTTP_CONFLICT, 'computer_not_running');

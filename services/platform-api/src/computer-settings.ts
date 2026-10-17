@@ -5,7 +5,7 @@ import { withUserContext } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { checkOwnership, readComputerSettings } from './computer.js';
+import { answerOwnership, checkOwnership, readComputerSettings } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 
 /** Path of an agent's computer settings (GET, PUT); capture 1 is the agent id. */
@@ -17,7 +17,6 @@ const EVENT_SOURCE = 'platform-api';
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const HTTP_BAD_GATEWAY = 502;
@@ -150,11 +149,7 @@ async function ownsAgent(
   agentId: string,
   res: ServerResponse,
 ): Promise<boolean> {
-  const owned = await checkOwnership(deps.agents, userId, agentId);
-  if (owned === 'owned') return true;
-  if (owned === 'not_found') sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
-  else sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
-  return false;
+  return answerOwnership(await checkOwnership(deps.agents, userId, agentId), res);
 }
 
 /**

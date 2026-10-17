@@ -26,6 +26,8 @@ The last five are optional in dev/test (when any is unset only `/healthz` is ser
 
 ## HTTP routes
 
+Upstream availability (issue #178): when the registry or the computer runtime answers `Unavailable` (connection refused, reset, DNS) or times out (`DeadlineExceeded`), the route answers `503` with `Retry-After: 5` and the same `{code, message}` it uses for other upstream failures (e.g. `registry_unavailable`, `computer_unavailable`); any other unmapped upstream error stays `502`. Clients tell the cases apart by status only. This applies to the registry- and computer-backed routes (agent create/read/model, computer, control, view-ticket, settings, notifications, channels) and to the computer stream's pre-upgrade refusals.
+
 Every `/v1` route needs `Authorization: Bearer <token>` (otherwise `401 {code:'unauthorized', message}`); every error body is `{code, message}` (contract amendment 2); the caller is resolved with `UserDirectory.EnsureUser`. Unknown paths return 404.
 
 - `GET /v1/me` → `{userId, username, defaultAgentId|null, modelProvidersReady}`; `modelProvidersReady` is `true` when any provider connection is `active`, `false` when none is, and `null` when the gateway client is absent or the call fails (never fails `/v1/me`).

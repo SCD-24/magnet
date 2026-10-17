@@ -259,7 +259,15 @@ describe('routes', () => {
     ]);
     getAgent.mockRejectedValueOnce(new ConnectError('x', Code.Unavailable));
     const down = await get(`/v1/agents/${ulid()}`);
+    expect(down.headers.get('retry-after')).toBe('5');
     expect([down.status, await down.json()]).toEqual([
+      503,
+      { code: 'registry_unavailable', message: 'registry unavailable' },
+    ]);
+    getAgent.mockRejectedValueOnce(new ConnectError('x', Code.Internal));
+    const broken = await get(`/v1/agents/${ulid()}`);
+    expect(broken.headers.get('retry-after')).toBeNull();
+    expect([broken.status, await broken.json()]).toEqual([
       502,
       { code: 'registry_unavailable', message: 'registry unavailable' },
     ]);

@@ -110,6 +110,20 @@ describe('channel links', () => {
     expect((await call('POST', '/v1/channel-links/preview', body)).status).toBe(404);
   });
 
+  it.each([
+    [Code.Unavailable, 503, '5'],
+    [Code.DeadlineExceeded, 503, '5'],
+    [Code.Internal, 502, null],
+  ])('maps registry %s to HTTP %s with Retry-After %s', async (code, status, retryAfter) => {
+    fns.listChannelIdentities.mockImplementationOnce(() => reject(code));
+    const res = await call('GET', '/v1/channel-identities');
+    expect([res.status, res.headers.get('retry-after')]).toEqual([status, retryAfter]);
+    expect(await res.json()).toEqual({
+      code: 'registry_unavailable',
+      message: 'registry unavailable',
+    });
+  });
+
   it('paginates identities', async () => {
     fns.listChannelIdentities.mockResolvedValue({ identities: [], nextPageToken: 'n' });
     const res = await call('GET', '/v1/channel-identities?pageSize=2&pageToken=t');

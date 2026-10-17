@@ -47,6 +47,7 @@ import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
+import { sendUpstreamError } from './upstream-errors.js';
 
 /** Bearer verifier used by routes and the stream. */
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
@@ -93,7 +94,6 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
-const HTTP_BAD_GATEWAY = 502;
 /** Default page size for list endpoints. */
 export const DEFAULT_LIMIT = 50;
 /** Maximum page size for event lists. */
@@ -164,7 +164,7 @@ async function getAgentRoute(
     if (err instanceof ConnectError && err.code === Code.NotFound) {
       return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
     }
-    sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
+    sendUpstreamError(res, err, 'registry_unavailable');
   }
 }
 

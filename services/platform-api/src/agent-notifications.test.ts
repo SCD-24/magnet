@@ -164,12 +164,24 @@ describe('PUT /v1/agents/{id}/notifications', () => {
     expect(getAgentNotificationPrefs).toHaveBeenCalledWith({ userId: USER, agentId: AGENT });
   });
 
-  it('answers 502 when the conflict read-back fails', async () => {
+  it('answers 503 with Retry-After when the conflict read-back is unavailable', async () => {
     setAgentNotificationPrefs.mockImplementationOnce(() =>
       reject(Code.Aborted, 'version_conflict'),
     );
     getAgentNotificationPrefs.mockImplementationOnce(() => reject(Code.Unavailable));
-    expect(await result(await putJson(good))).toEqual([502, UNAVAILABLE]);
+    const res = await putJson(good);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await result(res)).toEqual([503, UNAVAILABLE]);
+  });
+
+  it('answers 502 when the conflict read-back fails otherwise', async () => {
+    setAgentNotificationPrefs.mockImplementationOnce(() =>
+      reject(Code.Aborted, 'version_conflict'),
+    );
+    getAgentNotificationPrefs.mockImplementationOnce(() => reject(Code.Internal));
+    const res = await putJson(good);
+    expect(res.headers.get('retry-after')).toBeNull();
+    expect(await result(res)).toEqual([502, UNAVAILABLE]);
   });
 
   it.each([

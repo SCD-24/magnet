@@ -39,6 +39,8 @@ interface State {
   received: Buffer[];
   opens: number;
   streamError: ConnectError | undefined;
+  statusError: ConnectError | undefined;
+  agentError: ConnectError | undefined;
   statusReqs: { agentId: string; kind: VmKind }[];
 }
 
@@ -57,6 +59,8 @@ function reset(): void {
     received: [],
     opens: 0,
     streamError: undefined,
+    statusError: undefined,
+    agentError: undefined,
     statusReqs: [],
   };
 }
@@ -64,6 +68,7 @@ function reset(): void {
 const computer = {
   getStatus: (req: { agentId: string; kind: VmKind }) => {
     st.statusReqs.push(req);
+    if (st.statusError) return Promise.reject(st.statusError);
     return st.vmState === VmState.UNSPECIFIED
       ? Promise.reject(new ConnectError('none', Code.NotFound))
       : Promise.resolve({ vmId: st.vmId, state: st.vmState, lock: st.lock });
@@ -80,8 +85,12 @@ const computer = {
 } as unknown as Client<typeof Computer>;
 
 const agents = {
-  getAgent: () =>
-    st.agentExists ? Promise.resolve({}) : Promise.reject(new ConnectError('gone', Code.NotFound)),
+  getAgent: () => {
+    if (st.agentError) return Promise.reject(st.agentError);
+    return st.agentExists
+      ? Promise.resolve({})
+      : Promise.reject(new ConnectError('gone', Code.NotFound));
+  },
 } as unknown as Client<typeof Agents>;
 
 beforeAll(async () => {
@@ -169,6 +178,22 @@ function refusedStatus(v: Viewer): Promise<number> {
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+function refusal(
+  v: Viewer,
+): Promise<{ status: number; retryAfter: string | undefined; body: string }> {
+  return new Promise((resolve) => {
+    v.ws.once('unexpected-response', (_req, res) => {
+      let body = '';
+      res.on('data', (d: Buffer) => (body += d.toString()));
+      res.on('end', () => {
+        const retryAfter = res.headers['retry-after'];
+        resolve({ status: res.statusCode ?? 0, retryAfter, body });
+      });
+    });
+    v.ws.once('error', () => undefined);
+  });
+}
+
 describe('computer stream admission', () => {
   it('refuses a bad token, bad ticket, other user, other agent, expired and replayed ticket', async () => {
     expect(await refusedStatus(connect(ticket(), 'evil'))).toBe(HTTP_UNAUTHORIZED);
@@ -188,6 +213,22 @@ describe('computer stream admission', () => {
     expect(await refusedStatus(connect(ticket({ vm: 'other' })))).toBe(HTTP_FORBIDDEN);
     st.vmState = VmState.PAUSED;
     expect(await refusedStatus(connect(ticket()))).toBe(HTTP_CONFLICT);
+  });
+
+  it.each([
+    ['registry', Code.Unavailable, 503, '5', 'registry_unavailable'],
+    ['registry', Code.Internal, 502, undefined, 'registry_unavailable'],
+    ['computer', Code.Unavailable, 503, '5', 'computer_not_running'],
+    ['computer', Code.DeadlineExceeded, 503, '5', 'computer_not_running'],
+    ['computer', Code.Internal, 502, undefined, 'computer_not_running'],
+  ])('answers %s %s with %s', async (which, code, status, retryAfter, errCode) => {
+    const err = new ConnectError('down', code);
+    if (which === 'registry') st.agentError = err;
+    else st.statusError = err;
+    const r = await refusal(connect(ticket()));
+    expect(r.status).toBe(status);
+    expect(r.retryAfter).toBe(retryAfter);
+    expect(JSON.parse(r.body)).toMatchObject({ code: errCode });
   });
 
   it('addresses the default shared VM by user alone', async () => {

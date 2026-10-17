@@ -229,7 +229,13 @@ describe('PUT /v1/agents/:id/model registry errors', () => {
       expect(await result(await putJson(good))).toEqual([status, { code: name, message: 'boom' }]);
     }
     setAgentModel.mockImplementationOnce(() => reject(Code.Unavailable, 'boom'));
-    expect(await result(await putJson(good))).toEqual([502, UNAVAILABLE]);
+    const down = await putJson(good);
+    expect(down.headers.get('retry-after')).toBe('5');
+    expect(await result(down)).toEqual([503, UNAVAILABLE]);
+    setAgentModel.mockImplementationOnce(() => reject(Code.Internal, 'boom'));
+    const broken = await putJson(good);
+    expect(broken.headers.get('retry-after')).toBeNull();
+    expect(await result(broken)).toEqual([502, UNAVAILABLE]);
   });
 
   it('maps preconditions to 422 without an agent', async () => {
@@ -254,9 +260,17 @@ describe('PUT /v1/agents/:id/model registry errors', () => {
     ]);
   });
 
-  it('answers 502 when the agent cannot be read after Aborted', async () => {
+  it('answers 503 when the agent cannot be read after Aborted', async () => {
     setAgentModel.mockImplementationOnce(() => reject(Code.Aborted, 'version_conflict'));
     getAgent.mockImplementationOnce(() => reject(Code.Unavailable));
+    const res = await putJson(good);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await result(res)).toEqual([503, UNAVAILABLE]);
+  });
+
+  it('answers 502 when the read after Aborted fails for another reason', async () => {
+    setAgentModel.mockImplementationOnce(() => reject(Code.Aborted, 'version_conflict'));
+    getAgent.mockImplementationOnce(() => reject(Code.Internal));
     expect(await result(await putJson(good))).toEqual([502, UNAVAILABLE]);
   });
 
@@ -274,7 +288,7 @@ describe('PUT /v1/agents/:id/model registry errors', () => {
   });
 
   it('registry_unavailable 502 is not the read-failed fixture', async () => {
-    setAgentModel.mockImplementationOnce(() => reject(Code.Unavailable));
+    setAgentModel.mockImplementationOnce(() => reject(Code.Internal));
     const [status, json] = await result(await putJson(good));
     expect(status).toBe(MODEL_SELECTION_FIXTURES['set-model.502-read-failed.json'].status);
     expect(json).not.toEqual(loadModelSelectionFixture('set-model.502-read-failed.json'));

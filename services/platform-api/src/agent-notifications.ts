@@ -6,6 +6,7 @@ import type { AgentNotifications } from '@magnet/api-contract';
 import type { ChannelLinks } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
+import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of the agent notifications endpoint; capture 1 is the agent id. */
 export const AGENT_NOTIFICATIONS_PATH = /^\/v1\/agents\/([^/]+)\/notifications$/;
@@ -29,7 +30,6 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 4096;
 const MAX_INT32 = 2_147_483_647;
@@ -72,8 +72,10 @@ interface Ctx {
   res: ServerResponse;
 }
 
-const unavailable = (res: ServerResponse, status: number): void =>
-  sendError(res, status, 'registry_unavailable', 'registry unavailable');
+const unavailable = (res: ServerResponse, err?: unknown): void =>
+  err === undefined
+    ? sendError(res, HTTP_UNAVAILABLE, 'registry_unavailable', 'registry unavailable')
+    : sendUpstreamError(res, err, 'registry_unavailable');
 
 async function conflict(c: Ctx, err: ConnectError): Promise<void> {
   try {
@@ -83,13 +85,13 @@ async function conflict(c: Ctx, err: ConnectError): Promise<void> {
     });
     const notifications = toNotificationsJson(c.agentId, r.prefs);
     sendError(c.res, HTTP_CONFLICT, 'version_conflict', err.rawMessage, { notifications });
-  } catch {
-    unavailable(c.res, HTTP_BAD_GATEWAY);
+  } catch (e) {
+    sendUpstreamError(c.res, e, 'registry_unavailable');
   }
 }
 
 async function fail(c: Ctx, err: unknown): Promise<void> {
-  if (!(err instanceof ConnectError)) return unavailable(c.res, HTTP_BAD_GATEWAY);
+  if (!(err instanceof ConnectError)) return unavailable(c.res, err);
   const { res } = c;
   switch (err.code) {
     case Code.InvalidArgument:
@@ -100,10 +102,8 @@ async function fail(c: Ctx, err: unknown): Promise<void> {
       return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
     case Code.Aborted:
       return conflict(c, err);
-    case Code.Unavailable:
-      return unavailable(res, HTTP_UNAVAILABLE);
     default:
-      return unavailable(res, HTTP_BAD_GATEWAY);
+      return unavailable(res, err);
   }
 }
 
@@ -166,7 +166,7 @@ export async function handleAgentNotifications(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  if (deps.channels === undefined) return unavailable(res, HTTP_UNAVAILABLE);
+  if (deps.channels === undefined) return unavailable(res);
   if (!ULID.test(agentId)) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
   }

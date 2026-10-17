@@ -6,8 +6,9 @@ import type { ComputerControlResponse } from '@magnet/api-contract';
 import { ControlLock } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
-import { checkOwnership } from './computer.js';
+import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
+import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of the input-lock endpoint (POST); capture 1 is the agent id. */
 export const CONTROL_PATH = /^\/v1\/agents\/([^/]+)\/computer\/control$/;
@@ -17,7 +18,6 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
-const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -89,7 +89,7 @@ async function failControl(
   if (code === Code.FailedPrecondition) {
     return sendError(res, HTTP_CONFLICT, 'lock_state', 'the lock cannot change that way now');
   }
-  sendError(res, HTTP_BAD_GATEWAY, 'computer_unavailable', 'computer unavailable');
+  sendUpstreamError(res, err, 'computer_unavailable');
 }
 
 /** Read and validate the body; sends the error response and returns undefined on failure. */
@@ -117,12 +117,7 @@ async function ownsAgent(
   agentId: string,
   res: ServerResponse,
 ): Promise<boolean> {
-  const owned = await checkOwnership(deps.agents, userId, agentId);
-  if (owned === 'not_found') sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
-  if (owned === 'unavailable') {
-    sendError(res, HTTP_BAD_GATEWAY, 'registry_unavailable', 'registry unavailable');
-  }
-  return owned === 'owned';
+  return answerOwnership(await checkOwnership(deps.agents, userId, agentId), res);
 }
 
 async function applyControl(
