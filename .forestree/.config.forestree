@@ -3097,11 +3097,6 @@
     },
     {
       "from": "platform-api",
-      "protocol": "SQL read / LISTEN (live stream, user-scoped)",
-      "to": "event-log"
-    },
-    {
-      "from": "platform-api",
       "protocol": "WebRTC / noVNC (take-over view, user-authorized)",
       "to": "computer-runtime"
     },
@@ -3228,6 +3223,11 @@
     {
       "from": "agent-orchestrator",
       "protocol": "Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)",
+      "to": "event-log"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)",
       "to": "event-log"
     }
   ],

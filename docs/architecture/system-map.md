@@ -93,7 +93,7 @@ graph TD
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
     platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)| agent-registry
     platform-api -->|WebRTC / noVNC (take-over view, user-authorized)| computer-runtime
-    platform-api -->|SQL read / LISTEN (live stream, user-scoped)| event-log
+    platform-api -->|SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)| event-log
     platform-api -->|JWKS token validation| identity-provider
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
     platform-api -->|gRPC (ListModels per user; ProviderConnections, platform-api peer only)| model-gateway
@@ -218,7 +218,7 @@ graph TD
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
 - [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)`
 - [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `WebRTC / noVNC (take-over view, user-authorized)`
-- [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped)`
+- [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)`
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
 - [platform-api → model-gateway](interactions/platform-api--model-gateway.md) via `gRPC (ListModels per user; ProviderConnections, platform-api peer only)`

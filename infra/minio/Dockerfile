@@ -22,8 +22,18 @@ RUN VERSION="$(echo "${MINIO_RELEASE#RELEASE.}" \
  && LDFLAGS="$(MINIO_RELEASE=RELEASE go run buildscripts/gen-ldflags.go "$VERSION")" \
  && CGO_ENABLED=0 go build -tags kqueue -trimpath -ldflags "$LDFLAGS" -o /out/minio .
 
+# The `mc` client, also built from upstream source (GNU AGPL-3.0, https://github.com/minio/mc),
+# is used by infra/minio/bootstrap-buckets.sh to create the dev buckets (e.g. magnet-shared).
+FROM golang:1.23.4-alpine AS mc-build
+RUN apk add --no-cache git
+ARG MC_RELEASE=RELEASE.2024-11-21T17-21-54Z
+WORKDIR /src
+RUN git clone --depth 1 --branch "$MC_RELEASE" https://github.com/minio/mc.git .
+RUN CGO_ENABLED=0 go build -trimpath -o /out/mc .
+
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates
 COPY --from=build /out/minio /usr/bin/minio
+COPY --from=mc-build /out/mc /usr/bin/mc
 EXPOSE 9000 9001
 ENTRYPOINT ["minio"]

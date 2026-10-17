@@ -2,3 +2,31 @@ export { migrate, migrationsDir } from './migrate.js';
 export { createPool, STATEMENT_TIMEOUT_MS } from './pool.js';
 export { CURSOR_LOOKBACK_MS, lookbackFloor, readCursor, saveCursor } from './event-cursor.js';
 export { withUserContext } from './with-user-context.js';
+export {
+  MAX_SHARED_PATH_BYTES,
+  MAX_SHARED_PATH_DEPTH,
+  MAX_SHARED_SEGMENT_BYTES,
+  SharedPathError,
+  normalizeSharedPath,
+  type SharedPathErrorCode,
+} from './shared-path.js';
+export {
+  MAX_SHARED_FILE_BYTES,
+  MAX_SHARED_LIST_LIMIT,
+  SHARED_BUCKET,
+  SharedFileConflictError,
+  SharedFileNotFoundError,
+  SharedFileTooLargeError,
+  deleteSharedFile,
+  listSharedFiles,
+  moveSharedFile,
+  putSharedFile,
+  type DeleteSharedFileInput,
+  type ListSharedFilesOptions,
+  type MoveSharedFileInput,
+  type PutSharedFileInput,
+  type SharedFile,
+  type SharedFileActor,
+  type SharedFilesDeps,
+  type SharedObjectStore,
+} from './shared-files.js';

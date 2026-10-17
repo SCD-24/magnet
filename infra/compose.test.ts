@@ -97,6 +97,22 @@ describe('docker-compose.yml', () => {
     expect(image.slice(image.lastIndexOf(':') + 1)).toBe(minio?.build?.args?.MINIO_RELEASE);
   });
 
+  it('bootstraps the private magnet-shared bucket with a one-shot minio-init service', () => {
+    const init = services['minio-init'] as
+      (Service & { command?: string[]; entrypoint?: string[]; depends_on?: string[] }) | undefined;
+    expect(init?.depends_on).toContain('minio');
+    expect(init?.command).toEqual(['magnet-shared']);
+    expect(init?.build?.context).toBe('./infra/minio');
+    const image = init?.image ?? '';
+    expect(image.slice(image.lastIndexOf(':') + 1)).toBe(init?.build?.args?.MINIO_RELEASE);
+    expect(init?.entrypoint).toEqual(['/bin/sh', '/bootstrap-buckets.sh']);
+    expect(init?.volumes).toContain('./infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro');
+    const script = read('../infra/minio/bootstrap-buckets.sh');
+    expect(script).toContain('mc mb --ignore-existing');
+    expect(script).toContain('mc anonymous set none');
+    expect(read('../infra/minio/Dockerfile')).toContain('COPY --from=mc-build /out/mc /usr/bin/mc');
+  });
+
   it('mounts the spire-server volume at its data_dir, a path the image owns', () => {
     const conf = read('../infra/spire/server.conf');
     const dataDir = /data_dir\s*=\s*"([^"]+)"/.exec(conf)?.[1] ?? '';
