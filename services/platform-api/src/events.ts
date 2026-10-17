@@ -1,7 +1,9 @@
+import type { AgentMessageItem } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 
-const EVENT_COLUMNS = 'id, agent_id, task_id, type, payload, occurred_at, source, trust';
+/** Event type of an agent-to-agent message; its text lives only in runtime.agent_message. */
+const AGENT_MESSAGE_EVENT = 'agent.message';
 
 /** One event_log.event row as exposed to clients. */
 export interface EventRow {
@@ -15,25 +17,88 @@ export interface EventRow {
   trust: string;
 }
 
+/** What a thread history page or a stream frame carries: a plain event or an agent message. */
+export type ThreadItem = EventRow | AgentMessageItem;
+
+/** An event row joined with its runtime.agent_message envelope and text (all null if none visible). */
+interface JoinedRow extends EventRow {
+  m_id: string | null;
+  m_thread_id: string | null;
+  m_sender_agent_id: string | null;
+  m_recipient_agent_id: string | null;
+  m_correlation_id: string | null;
+  m_hop: number | null;
+  m_text: string | null;
+  m_created_at: Date | null;
+}
+
+const JOINED_SELECT = `SELECT e.id, e.agent_id, e.task_id, e.type, e.payload, e.occurred_at, e.source,
+    e.trust, m.id AS m_id, m.thread_id AS m_thread_id, m.sender_agent_id AS m_sender_agent_id,
+    m.recipient_agent_id AS m_recipient_agent_id, m.correlation_id AS m_correlation_id,
+    m.hop AS m_hop, m.text AS m_text, m.created_at AS m_created_at
+  FROM event_log.event e
+  LEFT JOIN runtime.agent_message m ON m.event_id = e.id`;
+
+function toEventRow(r: JoinedRow): EventRow {
+  const { id, agent_id, task_id, type, payload, occurred_at, source, trust } = r;
+  return { id, agent_id, task_id, type, payload, occurred_at, source, trust };
+}
+
+/** The agent message of a joined row, or undefined when its message row is not visible. */
+function toAgentMessageItem(r: JoinedRow): AgentMessageItem | undefined {
+  const { m_id, m_thread_id, m_sender_agent_id, m_recipient_agent_id } = r;
+  const { m_correlation_id, m_hop, m_text, m_created_at } = r;
+  if (m_id === null || m_thread_id === null || m_text === null || m_created_at === null) {
+    return undefined;
+  }
+  if (m_sender_agent_id === null || m_recipient_agent_id === null) return undefined;
+  if (m_correlation_id === null || m_hop === null) return undefined;
+  return {
+    type: 'agent_message',
+    id: r.id,
+    thread_id: m_thread_id,
+    sender_agent_id: m_sender_agent_id,
+    recipient_agent_id: m_recipient_agent_id,
+    correlation_id: m_correlation_id,
+    hop: m_hop,
+    text: m_text,
+    created_at: m_created_at.toISOString(),
+  };
+}
+
 /**
- * Fetch one event by id under the user's RLS context.
+ * Turn a joined row into a thread item. An agent.message event becomes an AgentMessageItem, or
+ * undefined when its message row is not visible: the raw event is never exposed, because the
+ * client contract for agent messages always carries the text.
+ */
+function toThreadItem(r: JoinedRow): ThreadItem | undefined {
+  return r.type === AGENT_MESSAGE_EVENT ? toAgentMessageItem(r) : toEventRow(r);
+}
+
+/**
+ * Fetch one event by id under the user's RLS context, as the item clients receive: an
+ * agent.message event is returned as an AgentMessageItem carrying its text.
  * @param pool - connection pool.
  * @param userId - tenant ULID.
  * @param id - event ULID.
- * @returns the row, or undefined when invisible/absent.
+ * @returns the item, or undefined when invisible/absent (or an agent.message without a visible message).
  */
 export async function fetchEvent(
   pool: pg.Pool,
   userId: string,
   id: string,
-): Promise<EventRow | undefined> {
-  const sql = `SELECT ${EVENT_COLUMNS} FROM event_log.event WHERE id = $1`;
-  const res = await withUserContext(pool, userId, (c) => c.query<EventRow>(sql, [id]));
-  return res.rows[0];
+): Promise<ThreadItem | undefined> {
+  const sql = `${JOINED_SELECT} WHERE e.id = $1`;
+  const res = await withUserContext(pool, userId, (c) => c.query<JoinedRow>(sql, [id]));
+  const row = res.rows[0];
+  return row === undefined ? undefined : toThreadItem(row);
 }
 
 /**
- * List a thread's message and task events in id order, under the user's RLS context.
+ * List a thread's message, task and agent-message items in event-id order, under the user's RLS
+ * context. An agent.message event is returned as an AgentMessageItem (with its text) and only
+ * when its runtime.agent_message row is visible; its id is the event id, so the cursor pages
+ * across all item kinds.
  * @param pool - connection pool.
  * @param userId - tenant ULID.
  * @param threadId - thread ULID.
@@ -46,14 +111,17 @@ export async function listThreadEvents(
   threadId: string,
   after: string | null,
   limit: number,
-): Promise<EventRow[]> {
-  const sql = `SELECT ${EVENT_COLUMNS} FROM event_log.event
-    WHERE payload->>'threadId' = $1
-      AND (type IN ('message.received','agent.reply') OR type LIKE 'task.%')
-      AND ($2::text IS NULL OR id > $2)
-    ORDER BY id LIMIT $3`;
+): Promise<ThreadItem[]> {
+  const sql = `${JOINED_SELECT}
+    WHERE e.payload->>'threadId' = $1
+      AND (
+        e.type IN ('message.received','agent.reply') OR e.type LIKE 'task.%'
+        OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND m.thread_id = $1)
+      )
+      AND ($2::text IS NULL OR e.id > $2)
+    ORDER BY e.id LIMIT $3`;
   const res = await withUserContext(pool, userId, (c) =>
-    c.query<EventRow>(sql, [threadId, after, limit]),
+    c.query<JoinedRow>(sql, [threadId, after, limit]),
   );
-  return res.rows;
+  return res.rows.flatMap((r) => toThreadItem(r) ?? []);
 }

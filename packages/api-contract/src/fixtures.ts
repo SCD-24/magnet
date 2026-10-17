@@ -4,6 +4,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import type { z } from 'zod';
+import { AgentMessageItem, AgentMessageStreamFrame } from './agent-messages.js';
 import {
   AgentNotifications,
   InvalidNotificationsBody,
@@ -72,6 +73,36 @@ export function loadModelSelectionFixture<K extends ModelSelectionFixtureName>(
   }
   const raw: unknown = JSON.parse(readFileSync(new URL(name, FIXTURE_DIR), 'utf8'));
   return MODEL_SELECTION_FIXTURES[name].schema.parse(raw);
+}
+
+/** Every agent-message fixture file and its schema (history items and the stream frame). */
+export const AGENT_MESSAGES_FIXTURES = {
+  'history-item.json': { schema: AgentMessageItem },
+  'history-item-hostile.json': { schema: AgentMessageItem },
+  'stream-frame.json': { schema: AgentMessageStreamFrame },
+} as const;
+
+/** Name of a mapped agent-message fixture file. */
+export type AgentMessagesFixtureName = keyof typeof AGENT_MESSAGES_FIXTURES;
+
+const AGENT_MESSAGES_FIXTURE_DIR = new URL('../fixtures/agent-messages/', import.meta.url);
+
+/** Lists the .json agent-message fixture files on disk, sorted. */
+export function listAgentMessagesFixtureFiles(): string[] {
+  return readdirSync(AGENT_MESSAGES_FIXTURE_DIR)
+    .filter((file) => file.endsWith('.json'))
+    .sort();
+}
+
+/** Reads an agent-message fixture and parses it with its mapped schema; throws on mismatch. */
+export function loadAgentMessagesFixture<K extends AgentMessagesFixtureName>(
+  name: K,
+): z.infer<(typeof AGENT_MESSAGES_FIXTURES)[K]['schema']> {
+  if (!Object.hasOwn(AGENT_MESSAGES_FIXTURES, name)) {
+    throw new Error(`unknown agent-messages fixture: ${String(name)}`);
+  }
+  const raw: unknown = JSON.parse(readFileSync(new URL(name, AGENT_MESSAGES_FIXTURE_DIR), 'utf8'));
+  return AGENT_MESSAGES_FIXTURES[name].schema.parse(raw);
 }
 
 /** Every agent-notifications fixture file, its schema, and the HTTP status (null for request bodies). */

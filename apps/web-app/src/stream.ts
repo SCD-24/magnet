@@ -1,4 +1,4 @@
-import type { ApiEvent } from './api';
+import type { ThreadItem } from './api';
 
 const AUTH_CLOSE_CODE = 4401;
 const BACKOFF_BASE_MS = 500;
@@ -7,7 +7,7 @@ const BACKOFF_FACTOR = 2;
 
 /** Callbacks supplied by the UI. */
 export interface StreamHandlers {
-  onEvent: (event: ApiEvent) => void;
+  onEvent: (event: ThreadItem) => void;
   onAuthError: () => void;
   /** Called when a connection after the first one is ready, so missed events can be fetched. */
   onReconnect: () => void;
@@ -33,7 +33,7 @@ interface StreamState {
 }
 
 function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): void {
-  let frame: { type?: string; event?: ApiEvent };
+  let frame: { type?: string; event?: ThreadItem };
   try {
     frame = JSON.parse(String(data));
   } catch {

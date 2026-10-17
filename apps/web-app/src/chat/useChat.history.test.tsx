@@ -58,6 +58,34 @@ describe('useChat history status', () => {
     expect(view.result.current.state.turns.map((t) => t.text)).toEqual(['one', 'two']);
   });
 
+  it('shows an agent message once when history and the stream both deliver it', async () => {
+    const item = {
+      type: 'agent_message' as const,
+      id: 'M1',
+      thread_id: 'TH1',
+      sender_agent_id: 'A1',
+      recipient_agent_id: 'A2',
+      correlation_id: 'C1',
+      hop: 1,
+      text: 'handoff',
+      created_at: '2026-01-02T03:04:05.000Z',
+    };
+    const get = jest
+      .fn()
+      .mockResolvedValue({ events: [reply('R1', 'one'), item], nextAfter: null });
+    const { view, handlers } = setup(get, RESUME);
+    await act(async () => undefined);
+    act(() => handlers.current?.onEvent(item));
+    act(() => handlers.current?.onEvent({ ...item, id: 'M2', text: 'live only' }));
+    const turns = view.result.current.state.turns;
+    expect(turns.map((t) => [t.id, t.role])).toEqual([
+      ['R1', 'agent'],
+      ['M1', 'agent-message'],
+      ['M2', 'agent-message'],
+    ]);
+    expect(turns[2].text).toBe('live only');
+  });
+
   it('errors on failure and recovers on retry', async () => {
     const get = jest
       .fn()

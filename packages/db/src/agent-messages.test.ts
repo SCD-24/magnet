@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
+import { migrationsDir } from './migrate.js';
 import {
   A,
   B,
@@ -13,6 +16,17 @@ import {
   fixture,
   inTx,
 } from './__fixtures__/db.js';
+
+describe('0025_agent_message_text_read (static)', () => {
+  const sql = readFileSync(resolve(migrationsDir, '0025_agent_message_text_read.sql'), 'utf8');
+
+  it('grants only SELECT (text) on runtime.agent_message to platform_api_reader', () => {
+    const statements = sql.split('\n').filter((l) => l.trim() !== '' && !l.startsWith('--'));
+    expect(statements).toEqual([
+      'GRANT SELECT (text) ON runtime.agent_message TO platform_api_reader;',
+    ]);
+  });
+});
 
 const PG_CHECK_VIOLATION = '23514';
 
@@ -129,19 +143,42 @@ describe.skipIf(!dbUrl)('agent messages (0020, integration)', () => {
     });
   });
 
-  it('lets platform_api_reader read the envelope but never the text', async () => {
+  it('lets platform_api_reader read the envelope and text for its own tenant only (0025)', async () => {
     await inTx(async (c) => {
       await seed(c);
       await send(c, fixture('1'), A, a1, a2);
       await c.query('SET LOCAL ROLE platform_api_reader');
-      const res = await c.query<{ id: string; sender_agent_id: string }>(
-        'SELECT id, sender_agent_id FROM runtime.agent_message',
-      );
-      expect(res.rows).toEqual([{ id: fixture('1'), sender_agent_id: a1 }]);
+      const read = 'SELECT id, sender_agent_id, text FROM runtime.agent_message';
+      const res = await c.query<{ id: string; sender_agent_id: string; text: string }>(read);
+      expect(res.rows).toEqual([{ id: fixture('1'), sender_agent_id: a1, text: 'hello' }]);
+      await c.query('RESET ROLE');
+      await asTenant(c, B);
+      await c.query('SET LOCAL ROLE platform_api_reader');
+      expect((await c.query(read)).rowCount).toBe(0);
+    });
+  });
+
+  it('keeps platform_api_reader read-only on runtime.agent_message', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await send(c, fixture('1'), A, a1, a2);
+      await c.query('SET LOCAL ROLE platform_api_reader');
       await expectDenied(
         c,
-        'SELECT text FROM runtime.agent_message',
-        [],
+        MESSAGE_SQL,
+        [fixture('2'), A, a1, a2, fixture('F'), 'k2', fixture('E')],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        "UPDATE runtime.agent_message SET text = 'x' WHERE id = $1",
+        [fixture('1')],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        'DELETE FROM runtime.agent_message WHERE id = $1',
+        [fixture('1')],
         PG_INSUFFICIENT_PRIVILEGE,
       );
     });

@@ -1,9 +1,12 @@
-import type { ApiEvent } from '../api';
+import type { ApiEvent, ThreadItem } from '../api';
+import { isAgentMessageItem } from '../threadItem';
+import type { AgentMessageItem } from '@magnet/api-contract';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_TASK_CREATED = 'task.created';
 const TYPE_TASK_FAILED = 'task.failed';
 const TYPE_TASK_COMPLETED = 'task.completed';
+const TYPE_AGENT_MESSAGE = 'agent_message';
 const NO_REASON = 'no reason was given';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
@@ -11,10 +14,19 @@ const TASK_ERROR_PREFIX = 'task-error-';
 /** One rendered turn of the thread. */
 export interface Turn {
   id: string;
-  /** 'error' turns carry the reason a send or a task failed. */
-  role: 'user' | 'agent' | 'error';
+  /**
+   * 'error' turns carry the reason a send or a task failed; 'agent-message' turns are
+   * agent-to-agent messages (their text is untrusted and must render as plain text).
+   */
+  role: 'user' | 'agent' | 'error' | 'agent-message';
   text: string;
   agentId?: string;
+  /** Sender of an 'agent-message' turn. */
+  senderAgentId?: string;
+  /** Recipient of an 'agent-message' turn. */
+  recipientAgentId?: string;
+  /** Hop count of an 'agent-message' turn. */
+  hop?: number;
   /** ISO time the agent replied, taken from the reply event when it carries one. */
   at?: string;
 }
@@ -38,7 +50,7 @@ export interface ChatState {
 export type ChatAction =
   | { type: 'sent'; turn: Turn }
   | { type: 'sendFailed'; message: string }
-  | { type: 'event'; event: ApiEvent; threadId: string };
+  | { type: 'event'; event: ThreadItem; threadId: string };
 
 /** Empty conversation. */
 export const initialChatState: ChatState = {
@@ -117,7 +129,23 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
   }
 }
 
-function applyOnce(state: ChatState, event: ApiEvent, threadId: string): ChatState {
+function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: string): ChatState {
+  if (item.thread_id !== threadId || state.seen.includes(item.id)) return state;
+  const turn: Turn = {
+    id: item.id,
+    role: 'agent-message',
+    text: item.text,
+    senderAgentId: item.sender_agent_id,
+    recipientAgentId: item.recipient_agent_id,
+    hop: item.hop,
+    at: item.created_at,
+  };
+  return { ...state, seen: [...state.seen, item.id], turns: [...state.turns, turn] };
+}
+
+function applyOnce(state: ChatState, event: ThreadItem, threadId: string): ChatState {
+  if (isAgentMessageItem(event)) return applyAgentMessage(state, event, threadId);
+  if (event.type === TYPE_AGENT_MESSAGE) return state;
   if (event.type.startsWith('approval.')) return state;
   if (state.seen.includes(event.id)) return state;
   return applyEvent({ ...state, seen: [...state.seen, event.id] }, event, threadId);

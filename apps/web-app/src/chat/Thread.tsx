@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
+import { AgentMessageRow } from './AgentMessageRow';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
 import type { Turn } from './chatState';
@@ -167,6 +168,7 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
   if (turn.role === 'agent') return <AgentTurn turn={turn} agents={agents} />;
+  if (turn.role === 'agent-message') return <AgentMessageRow turn={turn} agents={agents} />;
   const previous = previousUserText(turns, index);
   const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;

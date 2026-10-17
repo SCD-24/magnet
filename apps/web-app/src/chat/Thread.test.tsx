@@ -102,6 +102,28 @@ describe('Thread', () => {
       expect(onResend).toHaveBeenCalledWith('second');
     });
 
+    it('renders agent messages in order between bubbles, without an avatar', () => {
+      const agentTurn = { id: 'a1', role: 'agent', text: 'reply', agentId: 'A1' } as Turn;
+      const message = {
+        id: 'm1',
+        role: 'agent-message',
+        text: 'handoff text',
+        senderAgentId: 'A1',
+        recipientAgentId: 'A2',
+      } as Turn;
+      const agents = [...AGENTS, { id: 'A2', handle: 'orion', status: 'active' }];
+      render(<Thread turns={[TURN, message, agentTurn]} agents={agents} />);
+      const items = screen.getAllByRole('listitem');
+      expect(items.map((li) => li.className.split(' ')[1])).toEqual([
+        'turn-user',
+        'turn-agent-message',
+        'turn-agent',
+      ]);
+      expect(screen.getByRole('button', { name: /@atlas.*@orion/ })).toBeInTheDocument();
+      expect(items[1].querySelector('.turn-avatar, .agent-avatar, img')).toBeNull();
+      expect(screen.getByText('handoff text')).not.toBeVisible();
+    });
+
     it('disables Retry while a send is in flight', () => {
       const error = { id: 'e1', role: 'error', text: 'Error: boom' } as Turn;
       render(<Thread turns={[TURN, error]} agents={[]} onResend={jest.fn()} resendDisabled />);

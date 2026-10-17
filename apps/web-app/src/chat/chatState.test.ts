@@ -1,9 +1,9 @@
-import type { ApiEvent } from '../api';
+import type { ThreadItem } from '../api';
 import { chatReducer, initialChatState } from './chatState';
 
 const THREAD = 'th';
 
-function apply(event: ApiEvent, state = initialChatState) {
+function apply(event: ThreadItem, state = initialChatState) {
   return chatReducer(state, { type: 'event', event, threadId: THREAD });
 }
 
@@ -18,7 +18,7 @@ describe('chatReducer', () => {
   });
 
   it('ignores an event id it has already applied', () => {
-    const created: ApiEvent = {
+    const created: ThreadItem = {
       id: 'C1',
       type: 'task.created',
       payload: { taskId: 'T1', threadId: THREAD },
@@ -57,6 +57,57 @@ describe('chatReducer', () => {
   it('ignores a task.failed of another thread', () => {
     const payload = { taskId: 'T1', threadId: 'other', error: 'bad' };
     expect(apply({ id: 'F1', type: 'task.failed', payload }).closed).toEqual({});
+  });
+
+  describe('agent messages', () => {
+    const item = (id: string, over: Record<string, unknown> = {}) => ({
+      type: 'agent_message' as const,
+      id,
+      thread_id: THREAD,
+      sender_agent_id: 'A1',
+      recipient_agent_id: 'A2',
+      correlation_id: 'C1',
+      hop: 1,
+      text: 'please review',
+      created_at: '2026-01-02T03:04:05.000Z',
+      ...over,
+    });
+
+    it('turns a valid item into one agent-message turn', () => {
+      expect(apply(item('M1')).turns).toEqual([
+        {
+          id: 'M1',
+          role: 'agent-message',
+          text: 'please review',
+          senderAgentId: 'A1',
+          recipientAgentId: 'A2',
+          hop: 1,
+          at: '2026-01-02T03:04:05.000Z',
+        },
+      ]);
+    });
+
+    it('renders an item once when applied from history and from the stream', () => {
+      const once = apply(item('M1'));
+      expect(apply(item('M1'), once)).toBe(once);
+      expect(apply(item('M1'), once).turns).toHaveLength(1);
+    });
+
+    it('keeps order relative to agent replies and does not touch task state', () => {
+      const reply = { id: 'R1', type: 'agent.reply', payload: { threadId: THREAD, text: 'hi' } };
+      const next = apply(item('M2'), apply(item('M1'), apply(reply)));
+      expect(next.turns.map((t) => t.id)).toEqual(['R1', 'M1', 'M2']);
+      expect(next.pending).toEqual([]);
+      expect(next.working).toBe(false);
+    });
+
+    it('ignores items of another thread and malformed items', () => {
+      expect(apply(item('M1', { thread_id: 'other' }))).toBe(initialChatState);
+      const bad = [item('M1', { hop: -1 }), item('M1', { text: 7 }), item('M1', { id: '' })];
+      for (const malformed of bad) {
+        expect(apply(malformed as never)).toBe(initialChatState);
+      }
+    });
   });
 
   it('applies a task.completed that arrived before task.created', () => {

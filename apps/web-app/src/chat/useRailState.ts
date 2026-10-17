@@ -7,7 +7,8 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import type { Agent, ApiEvent } from '../api';
+import type { Agent, ApiEvent, ThreadItem } from '../api';
+import { isAgentMessageItem } from '../threadItem';
 import type { StreamFactory } from '../stream';
 import { loadIds, saveIds, type RailIdKind } from './railPrefs';
 
@@ -68,7 +69,8 @@ function useUnreadStream(opts: RailStateOptions, setUnread: SetIds): void {
   // Layout effect: subscribe before the conversation's own (passive) stream subscription so the
   // chat stays the most recent handler registered with the stream factory.
   useLayoutEffect(() => {
-    const onEvent = (event: ApiEvent): void => {
+    const onEvent = (event: ThreadItem): void => {
+      if (isAgentMessageItem(event) || event.type === 'agent_message') return;
       const id = replyAgentId(event);
       const { agents: known, selectedId: current } = latest.current;
       if (event.type !== AGENT_REPLY_EVENT || id === null || id === current) return;

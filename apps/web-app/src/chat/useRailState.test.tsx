@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import type { Agent, ApiEvent } from '../api';
+import type { Agent, ApiEvent, ThreadItem } from '../api';
 import type { StreamFactory, StreamHandlers } from '../stream';
 import { loadIds, saveIds } from './railPrefs';
 import { useRailState } from './useRailState';
@@ -16,7 +16,8 @@ function fakeStream() {
   };
   const emit = (event: Partial<ApiEvent>): void =>
     act(() => handlers?.onEvent({ id: 'E', type: 'agent.reply', payload: {}, ...event }));
-  return { stream, emit, close };
+  const emitItem = (item: ThreadItem): void => act(() => handlers?.onEvent(item));
+  return { stream, emit, emitItem, close };
 }
 
 function setup(selectedId = 'a', scope = 'ann') {
@@ -68,6 +69,27 @@ describe('useRailState unread', () => {
     emit({ payload: { agentId: 'b' } });
     expect([...result.current.unreadIds]).toEqual(['b']);
     expect(loadIds('unread', 'ann')).toEqual(['b']);
+  });
+
+  it('ignores agent_message items without throwing', () => {
+    const fake = fakeStream();
+    const { result } = renderHook(() =>
+      useRailState({ agents: [A, B], selectedId: 'a', stream: fake.stream, scope: 'ann' }),
+    );
+    const item = {
+      type: 'agent_message' as const,
+      id: 'M1',
+      thread_id: 'th',
+      sender_agent_id: 'b',
+      recipient_agent_id: 'a',
+      correlation_id: 'C1',
+      hop: 0,
+      text: 'hi',
+      created_at: '2026-01-02T03:04:05.000Z',
+    };
+    expect(() => fake.emitItem(item)).not.toThrow();
+    expect(() => fake.emitItem({ ...item, hop: -1 } as never)).not.toThrow();
+    expect(result.current.unreadIds.size).toBe(0);
   });
 
   it('falls back to the event agent_id', () => {

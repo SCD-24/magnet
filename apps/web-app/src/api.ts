@@ -1,3 +1,4 @@
+import type { AgentMessageItem } from '@magnet/api-contract';
 import { modelProvidersApi } from './modelProvidersApi';
 import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
@@ -79,9 +80,12 @@ export interface ApiEvent {
   trust?: string;
 }
 
+/** Item of a thread's history and of the stream: an event-log event or an agent message. */
+export type ThreadItem = ApiEvent | AgentMessageItem;
+
 /** Page of thread events. */
 export interface EventsPage {
-  events: ApiEvent[];
+  events: ThreadItem[];
   nextAfter: string | null;
 }
 

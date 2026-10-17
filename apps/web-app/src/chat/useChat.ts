@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
-import { ApiError, describeApiError, type Agent, type Api, type ApiEvent } from '../api';
+import { ApiError, describeApiError, type Agent, type Api, type ThreadItem } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals';
@@ -56,7 +56,7 @@ function isUnauthorized(error: unknown): boolean {
 async function pageThrough(
   api: Api,
   threadId: string,
-  feed: (event: ApiEvent) => void,
+  feed: (event: ThreadItem) => void,
   isActive: () => boolean,
 ): Promise<void> {
   let cursor: string | undefined;
@@ -89,7 +89,7 @@ function singleFlight(run: () => Promise<void>, isActive: () => boolean): () => 
 interface LoaderArgs {
   api: Api;
   threadId: string;
-  feed: (event: ApiEvent) => void;
+  feed: (event: ThreadItem) => void;
   isActive: () => boolean;
   onUnauthorized: () => void;
   refreshApprovals: () => void;
@@ -127,7 +127,7 @@ function makeCatchUp(a: LoaderArgs): () => void {
   }, a.isActive);
 }
 
-function makeFeed(args: StreamArgs): (event: ApiEvent) => void {
+function makeFeed(args: StreamArgs): (event: ThreadItem) => void {
   const { dispatch, threadId, refreshApprovals } = args;
   return (event) => {
     if (event.type.startsWith(APPROVAL_EVENT_PREFIX)) refreshApprovals();
