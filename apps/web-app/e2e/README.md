@@ -10,21 +10,30 @@ pnpm --filter @magnet/web-app test:e2e
 ## Visual snapshots
 
 `visual.spec.ts` captures the core screens with `toHaveScreenshot`: main, thread (pending
-approval), account menu, settings, settings appearance, agent panel, model picker, the agent
-row context menu and, on mobile, the open agent drawer. It runs only under three projects, so every other spec stays in `chromium`:
+approval), the full thread (code blocks, consecutive same-author replies, approval, an
+agent-to-agent message), streaming and error threads, the three composer states (empty, focused
+with text, max lines), the header with a long agent name, the header badge hover (desktop only),
+account menu, settings, settings appearance, agent panel, model picker, the agent message card
+(collapsed and expanded, from `agent-message-cards.visual.spec.ts`), the agent row context menu
+(desktop only) and, on mobile, the open agent drawer. It runs only under four projects, so every
+other spec stays in `chromium`:
 
-| Project                | Viewport | Colour scheme | Baselines                                                                       |
-| ---------------------- | -------- | ------------- | ------------------------------------------------------------------------------- |
-| `visual-desktop-light` | 1280×800 | light         | 8                                                                               |
-| `visual-desktop-dark`  | 1280×800 | dark          | 8                                                                               |
-| `visual-mobile-light`  | 390×844  | light         | 8 (no context menu; adds `drawer-open`, the header's agent drawer, mobile only) |
+| Project                | Viewport | Colour scheme | Screens                                                          |
+| ---------------------- | -------- | ------------- | ---------------------------------------------------------------- |
+| `visual-desktop-light` | 1280×800 | light         | all, incl. context menu and badge hover                          |
+| `visual-desktop-dark`  | 1280×800 | dark          | all, incl. context menu and badge hover                          |
+| `visual-mobile-light`  | 390×844  | light         | no context menu or badge hover; adds `drawer-open` (mobile only) |
+| `visual-mobile-dark`   | 390×844  | dark          | same screens as mobile light                                     |
 
 Baselines live in `e2e/visual.spec.ts-snapshots/` as `<screen>-<project>-linux.png`.
 A screenshot fails when more than 1% of its pixels differ (`maxDiffPixelRatio` in the config).
 
-Determinism: animations are disabled, the thread's approval expiry is relative to the request, and
-`support/visual.ts` forces Liberation fonts on the test page so a baseline does not depend on which
-of Inter, Space Grotesk or JetBrains Mono the machine has installed.
+Determinism: the visual projects pin `timezoneId` to UTC, `locale` to `en-US` and `reducedMotion`
+to `reduce`; the caret is hidden, animations are disabled and `useFixedClock` freezes the page
+clock (`page.clock.setFixedTime`) so relative times read the same on every run. The thread's
+approval expiry is relative to the request. `expectScreen` waits on `document.fonts.ready`; the
+fonts are the app's own bundled `@fontsource` woff2 files (Inter, Space Grotesk, JetBrains Mono),
+so no machine-installed font is involved.
 
 ### Button and input states
 
@@ -34,8 +43,10 @@ section 3 twice: computed styles (heights 36/28/32, padding, radius, 14/500 labe
 focus ring, invalid, disabled at 40% opacity, themed select chevron, 44px under a coarse pointer)
 and snapshots (the whole sheet plus hover/pressed crops of the buttons). The file
 name ends in `visual.spec.ts`, so the visual projects pick it up and `chromium` ignores it; it
-runs only under the two desktop ones (`visual-desktop-light`, `visual-desktop-dark`); it skips on mobile. Baselines are
-named `<state>-<project>-linux.png` in `e2e/button-input-states.visual.spec.ts-snapshots/`.
+runs its state snapshots under the two desktop projects and skips them on mobile. The mobile
+projects instead capture the sheet once under a coarse pointer as `button-input-states-touch`
+(44px targets). Baselines are named `<state>-<project>-linux.png` in
+`e2e/button-input-states.visual.spec.ts-snapshots/`.
 
 ### Sidebar rows and account row
 
@@ -53,8 +64,8 @@ same one the `playwright` job in `.github/workflows/web-e2e.yml` installs:
 ```sh
 pnpm --filter @magnet/web-app exec playwright install --with-deps chromium
 pnpm --filter @magnet/web-app exec playwright test -c e2e/playwright.config.ts \
-  --project=visual-desktop-light --project=visual-desktop-dark --project=visual-mobile-light \
-  --update-snapshots
+  --project=visual-desktop-light --project=visual-desktop-dark \
+  --project=visual-mobile-light --project=visual-mobile-dark --update-snapshots
 ```
 
 Then run the same command without `--update-snapshots`, review the changed PNGs in the diff and

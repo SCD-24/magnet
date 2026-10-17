@@ -10,6 +10,8 @@ const SERVER_TIMEOUT_MS = 60_000;
 const VISUAL_SPEC = /visual\.spec\.ts$/;
 /** Largest share of pixels that may differ from a baseline before a screenshot fails. */
 const MAX_DIFF_PIXEL_RATIO = 0.01;
+/** Same clock zone, language and motion preference on every machine; the fixed clock is set per test. */
+const DETERMINISTIC = { timezoneId: 'UTC', locale: 'en-US', reducedMotion: 'reduce' } as const;
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
@@ -21,7 +23,11 @@ export default defineConfig({
   retries: isCI ? 1 : 0,
   reporter: isCI ? [['list'], ['html', { open: 'never' }]] : 'list',
   expect: {
-    toHaveScreenshot: { maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO, animations: 'disabled' },
+    toHaveScreenshot: {
+      maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
+      animations: 'disabled',
+      caret: 'hide',
+    },
   },
   use: { baseURL: WEB_URL, trace: 'retain-on-failure' },
   projects: [
@@ -30,17 +36,42 @@ export default defineConfig({
     {
       name: 'visual-desktop-light',
       testMatch: VISUAL_SPEC,
-      use: { ...devices['Desktop Chrome'], viewport: DESKTOP_VIEWPORT, colorScheme: 'light' },
+      use: {
+        ...devices['Desktop Chrome'],
+        ...DETERMINISTIC,
+        viewport: DESKTOP_VIEWPORT,
+        colorScheme: 'light',
+      },
     },
     {
       name: 'visual-desktop-dark',
       testMatch: VISUAL_SPEC,
-      use: { ...devices['Desktop Chrome'], viewport: DESKTOP_VIEWPORT, colorScheme: 'dark' },
+      use: {
+        ...devices['Desktop Chrome'],
+        ...DETERMINISTIC,
+        viewport: DESKTOP_VIEWPORT,
+        colorScheme: 'dark',
+      },
     },
     {
       name: 'visual-mobile-light',
       testMatch: VISUAL_SPEC,
-      use: { ...devices['Desktop Chrome'], viewport: MOBILE_VIEWPORT, colorScheme: 'light' },
+      use: {
+        ...devices['Desktop Chrome'],
+        ...DETERMINISTIC,
+        viewport: MOBILE_VIEWPORT,
+        colorScheme: 'light',
+      },
+    },
+    {
+      name: 'visual-mobile-dark',
+      testMatch: VISUAL_SPEC,
+      use: {
+        ...devices['Desktop Chrome'],
+        ...DETERMINISTIC,
+        viewport: MOBILE_VIEWPORT,
+        colorScheme: 'dark',
+      },
     },
   ],
   webServer: [

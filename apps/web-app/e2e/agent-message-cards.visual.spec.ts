@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { chainFixture, openAgentMessageApp } from './support/agent-messages';
-import { expectScreen } from './support/visual';
+import { expectScreen, useFixedClock } from './support/visual';
 
 const CHAIN_CARDS = 2;
 
-// Message times render in the browser's zone; pin it so baselines match on every machine.
-test.use({ timezoneId: 'UTC', locale: 'en-US' });
+// The visual projects pin the time zone and locale; the clock is frozen here.
+useFixedClock();
 
 test.describe('agent message card snapshots', () => {
   test('agent-message-cards', async ({ page, request }) => {

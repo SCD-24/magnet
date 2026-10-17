@@ -1,10 +1,16 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import type { PushEvent } from './support/a11y';
+import { ROOT_TEXT, chainFixture, item } from './support/agent-messages';
 import {
   AGENT_HANDLE,
   USERNAME,
+  deliverHistory,
+  expectRegion,
   expectScreen,
   isMobileProject,
   openApp,
+  sendMessage,
+  useFixedClock,
   type OpenOptions,
 } from './support/visual';
 
@@ -12,6 +18,20 @@ const ROW_NAME = `@${AGENT_HANDLE}`;
 const PANEL_NAME = `${ROW_NAME} details`;
 /** Widest viewport where the rail lives in the header's drawer (MOBILE_MAX_WIDTH). */
 const DRAWER_MAX_WIDTH = 639;
+const LONG_HANDLE = 'quarterly-financial-reporting-and-reconciliation-assistant';
+const COMPOSER_LINES = 12;
+const FULL_THREAD_AGENT_TURNS = 2;
+const ROOT_TEXT_PREFIX = 20;
+
+useFixedClock();
+
+/** What a screen's show step works with. */
+interface Ctx {
+  page: Page;
+  request: APIRequestContext;
+  /** Delivers an event on the live stream. */
+  push: PushEvent;
+}
 
 interface Screen {
   name: string;
@@ -21,8 +41,14 @@ interface Screen {
   desktopOnly?: boolean;
   /** Only exists on a phone-sized viewport. */
   mobileOnly?: boolean;
+  /** Runs before the app loads, e.g. to stub a route. */
+  before?: (page: Page) => Promise<void>;
   /** Drives the app into the state to capture. */
-  show: (page: Page) => Promise<void>;
+  show: (page: Page, ctx: Ctx) => Promise<void>;
+  /** Captures this element instead of the viewport. */
+  region?: (page: Page) => Locator;
+  /** Leaves the pointer where `show` put it instead of parking it in the corner. */
+  keepPointer?: boolean;
 }
 
 function isDrawerLayout(page: Page): boolean {
@@ -85,6 +111,96 @@ async function showContextMenu(page: Page): Promise<void> {
   await expect(page.getByRole('menu')).toBeVisible();
 }
 
+async function showBadgeHover(page: Page): Promise<void> {
+  await showMain(page);
+  await page.locator('.chat-header-model').hover();
+}
+
+async function stubLongHandle(page: Page): Promise<void> {
+  await page.route('**/v1/agents*', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { agents: { handle: string }[] };
+    const agents = body.agents.map((agent) => ({ ...agent, handle: LONG_HANDLE }));
+    await route.fulfill({ response, json: { ...body, agents } });
+  });
+}
+
+async function showLongName(page: Page): Promise<void> {
+  await expect(page.locator('.chat-header-name')).toContainText(LONG_HANDLE);
+}
+
+async function showFullThread(page: Page, { request, push }: Ctx): Promise<void> {
+  const threadId = await sendMessage(page, 'Run the checks and email ops when they pass.');
+  await deliverHistory(request, push, threadId);
+  await expect(page.locator('.agent-message-card')).toHaveCount(1);
+  await expect(page.locator('.turn-agent:not(.turn-streaming)')).toHaveCount(
+    FULL_THREAD_AGENT_TURNS,
+  );
+  await showThread(page);
+}
+
+async function showStreaming(page: Page, { push }: Ctx): Promise<void> {
+  const threadId = await sendMessage(page, 'Summarise this week.');
+  push({ id: 'stream-task', type: 'task.created', payload: { threadId, taskId: 'task-stream' } });
+  await expect(page.locator('.turn-streaming')).toBeVisible();
+}
+
+async function showThreadError(page: Page, { push }: Ctx): Promise<void> {
+  const threadId = await sendMessage(page, 'Email the weekly status to ops.');
+  const taskId = 'task-error';
+  push({ id: 'error-created', type: 'task.created', payload: { threadId, taskId } });
+  push({
+    id: 'error-failed',
+    type: 'task.failed',
+    payload: { threadId, taskId, error: 'The email tool could not reach the mail server.' },
+  });
+  await expect(page.locator('.turn-error')).toBeVisible();
+}
+
+function composer(page: Page): Locator {
+  return page.locator('form.composer');
+}
+
+async function showComposerEmpty(page: Page): Promise<void> {
+  await showMain(page);
+  await page.getByRole('textbox', { name: 'Message' }).blur();
+  await expect(page.getByRole('textbox', { name: 'Message' })).not.toBeFocused();
+}
+
+async function showComposerText(page: Page): Promise<void> {
+  await showMain(page);
+  await page.getByRole('textbox', { name: 'Message' }).fill('Draft the weekly status email.');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+}
+
+async function showComposerMaxLines(page: Page): Promise<void> {
+  await showMain(page);
+  const lines = Array.from({ length: COMPOSER_LINES }, (_, i) => `Line ${String(i + 1)}`);
+  await page.getByRole('textbox', { name: 'Message' }).fill(lines.join('\n'));
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+}
+
+/** Sends a message and delivers a delegation to the second agent as the live stream would. */
+async function deliverDelegation(page: Page, push: PushEvent): Promise<void> {
+  const threadId = await sendMessage(page, 'Check the checkout test.');
+  const [root] = chainFixture();
+  if (root) push(item(threadId, root) as unknown as Parameters<PushEvent>[0]);
+  await expect(page.locator('.agent-message-card')).toHaveCount(1);
+  await expect(page.locator('.agent-message-card')).toContainText(
+    ROOT_TEXT.slice(0, ROOT_TEXT_PREFIX),
+  );
+}
+
+async function showAgentMessage(page: Page, { push }: Ctx): Promise<void> {
+  await deliverDelegation(page, push);
+}
+
+async function showAgentMessageExpanded(page: Page, { push }: Ctx): Promise<void> {
+  await deliverDelegation(page, push);
+  await page.locator('.agent-message-card').getByRole('button', { name: 'Show more' }).click();
+  await expect(page.getByRole('button', { name: 'Show less' })).toBeVisible();
+}
+
 /** The core screens, in the order of the visual spec's acceptance list. */
 const SCREENS: Screen[] = [
   { name: 'main', show: showMain },
@@ -96,6 +212,20 @@ const SCREENS: Screen[] = [
   { name: 'model-picker', show: showModelPicker },
   { name: 'context-menu', desktopOnly: true, show: showContextMenu },
   { name: 'drawer-open', mobileOnly: true, show: showDrawer },
+  { name: 'header-badge-hover', desktopOnly: true, keepPointer: true, show: showBadgeHover },
+  { name: 'header-long-name', before: stubLongHandle, show: showLongName },
+  { name: 'thread-full', open: { thread: 'full', agents: 'two' }, show: showFullThread },
+  { name: 'thread-streaming', show: showStreaming },
+  { name: 'thread-error', show: showThreadError },
+  { name: 'composer-empty', region: composer, show: showComposerEmpty },
+  { name: 'composer-focused-text', region: composer, show: showComposerText },
+  { name: 'composer-max-lines', region: composer, show: showComposerMaxLines },
+  { name: 'thread-agent-message', open: { agents: 'two' }, show: showAgentMessage },
+  {
+    name: 'thread-agent-message-expanded',
+    open: { agents: 'two' },
+    show: showAgentMessageExpanded,
+  },
 ];
 
 test.describe('visual snapshots', () => {
@@ -104,9 +234,11 @@ test.describe('visual snapshots', () => {
       const mobile = isMobileProject(testInfo.project.name);
       test.skip(Boolean(screen.desktopOnly) && mobile);
       test.skip(Boolean(screen.mobileOnly) && !mobile);
-      await openApp(page, request, screen.open);
-      await screen.show(page);
-      await expectScreen(page, screen.name);
+      await screen.before?.(page);
+      const push = await openApp(page, request, screen.open);
+      await screen.show(page, { page, request, push });
+      if (screen.region) await expectRegion(page, screen.region(page), screen.name);
+      else await expectScreen(page, screen.name, { keepPointer: screen.keepPointer });
     });
   }
 });

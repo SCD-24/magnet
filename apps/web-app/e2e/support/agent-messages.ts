@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { signInWithStream, type PushEvent } from './a11y';
-import { MOCK_URL, installStableFonts } from './visual';
+import { MOCK_URL } from './visual';
 
 /** Agent A (fixture agent) and agent B (second mock agent), as seeded by { agents: 'two' }. */
 export const SENDER_ID = '01J0000000000000000000AGNT';
@@ -119,7 +119,6 @@ export async function openAgentMessageApp(
   expect((await request.post(`${MOCK_URL}/__mock/reset`)).ok()).toBe(true);
   const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { agents: 'two' } });
   expect(seeded.ok()).toBe(true);
-  await installStableFonts(page);
   const push: PushEvent = await signInWithStream(page);
   const threadId = await startThread(page);
   const deliver = (messages: AgentMessageFixture[]): void => {

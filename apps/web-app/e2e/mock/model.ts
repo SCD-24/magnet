@@ -192,27 +192,40 @@ async function setOutcome(req: IncomingMessage, res: ServerResponse): Promise<vo
   }
 }
 
+function invalidSeed(parsed: {
+  models?: string;
+  agents?: string;
+  thread?: boolean | 'full';
+  agentMessages?: unknown;
+}): boolean {
+  const messages = parsed.agentMessages;
+  return (
+    (parsed.models !== undefined && !CATALOGS.includes(parsed.models)) ||
+    (parsed.agents !== undefined && !AGENT_SETS.includes(parsed.agents)) ||
+    (parsed.thread !== undefined &&
+      typeof parsed.thread !== 'boolean' &&
+      parsed.thread !== 'full') ||
+    (messages !== undefined && !(Array.isArray(messages) && messages.every(isSeededAgentMessage)))
+  );
+}
+
 async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const parsed = JSON.parse((await readBody(req)) || '{}') as {
     models?: string;
     pinned?: boolean;
     agents?: string;
-    thread?: boolean;
+    thread?: boolean | 'full';
     agentMessages?: unknown;
   };
-  const badCatalog = parsed.models !== undefined && !CATALOGS.includes(parsed.models);
-  const badAgents = parsed.agents !== undefined && !AGENT_SETS.includes(parsed.agents);
   const messages = parsed.agentMessages;
-  const badMessages =
-    messages !== undefined && !(Array.isArray(messages) && messages.every(isSeededAgentMessage));
-  if (badCatalog || badAgents || badMessages) {
+  if (invalidSeed(parsed)) {
     sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
     return;
   }
   if (parsed.models) catalog = parsed.models as Catalog;
   if (parsed.agents) agents = parsed.agents as Agents;
   if (parsed.pinned === false) pins.set(AGENT_A_ID, loadModelSelectionFixture('unpin.200.json'));
-  if (typeof parsed.thread === 'boolean') setThreadSeeded(parsed.thread);
+  if (parsed.thread !== undefined) setThreadSeeded(parsed.thread);
   if (messages !== undefined) setAgentMessages(messages as Parameters<typeof setAgentMessages>[0]);
   res.writeHead(STATUS_NO_CONTENT).end();
 }
@@ -221,7 +234,8 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
  * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
  * model catalog ({ models: 'ok' | 'empty' | 'large' }), unpins the agent ({ pinned: false })
  * and/or lists no agents or a second one ({ agents: 'none' | 'one' | 'two' }), and/or seeds the
- * fixture thread's pending approval ({ thread: true }), and/or the agent messages thread history
+ * fixture thread's pending approval ({ thread: true }) or that approval plus the full fixture
+ * thread history ({ thread: 'full' }, see thread.ts), and/or the agent messages thread history
  * serves ({ agentMessages: [{ fixture?, ...fields }] }, see thread.ts),
  * POST /__mock/reset restores all state.
  * @param req - the request.

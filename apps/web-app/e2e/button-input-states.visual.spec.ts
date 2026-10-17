@@ -6,13 +6,16 @@ import {
   type Page,
   type TestInfo,
 } from '@playwright/test';
-import { expectScreen, isMobileProject, openApp } from './support/visual';
+import { expectScreen, isMobileProject, openApp, useFixedClock } from './support/visual';
 
 /**
  * Buttons, inputs and selects in every state of docs/design/visual-spec.md section 3, rendered by
  * the app's shared stylesheet on a fixture sheet laid over the signed-in app. Computed styles pin
- * the numbers; the snapshots pin the look in light and dark.
+ * the numbers; the snapshots pin the look in light and dark. Under a coarse pointer (the mobile
+ * projects) the sheet is captured once more as button-input-states-touch.
  */
+
+useFixedClock();
 
 const FIXTURE = `
 <section class="states-fixture" aria-label="Control states"
@@ -27,7 +30,7 @@ const FIXTURE = `
     <button type="button" class="button button-sm" data-testid="small">Small</button>
     <button type="button" class="button button-icon" data-testid="icon" aria-label="Close">&times;</button>
   </div>
-  <div style="display:grid;grid-template-columns:repeat(3,260px);gap:var(--space-3) var(--space-5)">
+  <div class="states-grid" style="display:grid;grid-template-columns:repeat(3,260px);gap:var(--space-3) var(--space-5)">
     <label class="field">Default<input data-testid="input" value="Value"></label>
     <label class="field">Focused<input data-testid="input-focused" value="Value"></label>
     <label class="field">Invalid<input data-testid="input-invalid" value="Value" aria-invalid="true"></label>
@@ -194,15 +197,15 @@ async function checkTouchTargets({ page }: Ctx): Promise<void> {
   }
 }
 
-async function open(page: Page, request: APIRequestContext, projectName: string): Promise<void> {
-  test.skip(isMobileProject(projectName), 'desktop states only');
+async function open(page: Page, request: APIRequestContext): Promise<void> {
   await openApp(page, request);
   await showFixture(page);
 }
 
 test.describe('button and input states', () => {
   test.beforeEach(async ({ page, request }, testInfo) => {
-    await open(page, request, testInfo.project.name);
+    test.skip(isMobileProject(testInfo.project.name), 'desktop states only');
+    await open(page, request);
   });
 
   test('buttons are 36px tall with 16px padding, 8px radius and 14/500 labels', checkButtonSizes);
@@ -226,7 +229,19 @@ test.describe('touch targets', () => {
     page,
     request,
   }, info) => {
-    await open(page, request, info.project.name);
+    test.skip(isMobileProject(info.project.name), 'measured on the desktop projects');
+    await open(page, request);
     await checkTouchTargets({ page, request });
+  });
+
+  test('matches the touch baseline in light and dark', async ({ page, request }, info) => {
+    test.skip(!isMobileProject(info.project.name), 'coarse-pointer snapshot is mobile only');
+    await open(page, request);
+    await checkTouchTargets({ page, request });
+    // The phone is narrower than the three-column sheet: stack the fields.
+    await page
+      .locator('.states-grid')
+      .evaluate((grid) => ((grid as HTMLElement).style.gridTemplateColumns = 'minmax(0, 1fr)'));
+    await expectScreen(page, 'button-input-states-touch');
   });
 });

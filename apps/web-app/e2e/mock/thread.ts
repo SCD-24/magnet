@@ -1,5 +1,6 @@
 import type { AgentMessageItem } from '@magnet/api-contract';
 import { loadAgentMessagesFixture } from '@magnet/api-contract/fixtures';
+import { AGENT_A_ID, AGENT_B_ID, FIXED_TIME } from './ids.js';
 
 const EXPIRES_IN_MINUTES = 45;
 const FIXTURES = ['history-item.json', 'history-item-hostile.json'];
@@ -13,14 +14,15 @@ export type SeededAgentMessage = {
 /** Id returned for every message posted to POST /v1/messages. */
 export const MESSAGE_EVENT_ID = '01J0000000000000000000EVNT';
 
-let seeded = false;
+let seeded: boolean | 'full' = false;
 let agentMessages: SeededAgentMessage[] = [];
 
 /**
  * Turns the opt-in fixture thread on or off (POST /__mock/seed { thread }).
- * @param on - whether GET /v1/approvals lists the fixture approval.
+ * @param on - true lists the fixture approval on GET /v1/approvals; 'full' also serves the full
+ * fixture thread history on GET /v1/threads/:id/events.
  */
-export function setThreadSeeded(on: boolean): void {
+export function setThreadSeeded(on: boolean | 'full'): void {
   seeded = on;
 }
 
@@ -49,6 +51,60 @@ export function isSeededAgentMessage(item: unknown): item is SeededAgentMessage 
   return fixture === undefined || FIXTURES.some((name) => name === fixture);
 }
 
+const TURN_AT = '2026-03-04T09:01:00.000Z';
+const REPLY_AT = '2026-03-04T09:01:20.000Z';
+const MESSAGE_AT = '2026-03-04T09:02:00.000Z';
+const FENCE = '```';
+const FULL_DELEGATION =
+  'Please review the failing checkout test and report back with a short summary of what broke, ' +
+  'which commit introduced it, and whether a hotfix is needed before the release window closes ' +
+  'this afternoon. Include the failing job link and any flaky retries you noticed.';
+
+const FULL_REPLY = `Start with \`pnpm test\`, then run the rest:\n${FENCE}\npnpm lint\npnpm build\n${FENCE}\nI will report back.`;
+
+/**
+ * The history of the full fixture thread: an agent reply with inline code and a fenced code
+ * block, a second reply by the same agent right after it, and an agent-to-agent message. The
+ * pending approval (see getApprovals) completes the thread; the user's own message is not part of
+ * history, so a spec sends it from the composer.
+ * @param threadId - thread named in the path.
+ * @returns the events, in the order the thread shows them.
+ */
+function fullThreadEvents(threadId: string): unknown[] {
+  const reply = (id: string, at: string, text: string) => ({
+    id,
+    type: 'agent.reply',
+    occurred_at: at,
+    payload: { threadId, text, agentId: AGENT_A_ID, taskId: `${id}-task` },
+  });
+  return [
+    reply('full-reply-1', TURN_AT, FULL_REPLY),
+    reply('full-reply-2', REPLY_AT, 'Both steps passed on the first run.'),
+    {
+      type: 'agent_message',
+      id: 'full-message-1',
+      thread_id: threadId,
+      sender_agent_id: AGENT_A_ID,
+      recipient_agent_id: AGENT_B_ID,
+      correlation_id: 'full-chain',
+      hop: 0,
+      text: FULL_DELEGATION,
+      created_at: MESSAGE_AT,
+    },
+  ];
+}
+
+/**
+ * Everything GET /v1/threads/:id/events serves: the full fixture thread once seeded with
+ * { thread: 'full' }, then the seeded agent messages.
+ * @param threadId - thread named in the path.
+ * @returns the thread items.
+ */
+export function getThreadEvents(threadId: string): unknown[] {
+  const full = seeded === 'full' ? fullThreadEvents(threadId) : [];
+  return [...full, ...getThreadMessages(threadId)];
+}
+
 /**
  * Agent messages served by GET /v1/threads/:id/events, in ascending id order. An entry without a
  * thread_id belongs to whichever thread is asked for; one with a thread_id only to that thread.
@@ -68,8 +124,8 @@ export function getThreadMessages(threadId: string): AgentMessageItem[] {
 
 /**
  * Approvals served by GET /v1/approvals: none by default, one pending fixture approval once the
- * fixture thread is seeded. The expiry is relative to the request so the card always reads the
- * same relative time.
+ * fixture thread is seeded. The expiry is a fixed offset from FIXED_TIME, the instant the visual
+ * specs freeze the page clock at, so the card always reads the same relative time.
  * @param agentId - id of the agent the approval belongs to.
  * @returns the approvals.
  */
@@ -89,7 +145,9 @@ export function getApprovals(agentId: string): unknown[] {
       riskClass: 'write_irreversible',
       actionHash: 'sha256:fixture-action-hash',
       status: 'pending',
-      expiresAt: new Date(Date.now() + EXPIRES_IN_MINUTES * MS_PER_MINUTE).toISOString(),
+      expiresAt: new Date(
+        Date.parse(FIXED_TIME) + EXPIRES_IN_MINUTES * MS_PER_MINUTE,
+      ).toISOString(),
       decidedAt: null,
     },
   ];

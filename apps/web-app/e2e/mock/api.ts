@@ -12,7 +12,7 @@ import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { getAgent, getAgents, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
-import { MESSAGE_EVENT_ID, getApprovals, getThreadMessages } from './thread.js';
+import { MESSAGE_EVENT_ID, getApprovals, getThreadEvents } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 
@@ -35,7 +35,7 @@ function routes(pathname: string): unknown {
   if (pathname === '/v1/channel-identities') return { identities: [], nextPageToken: null };
   const thread = THREAD_EVENTS.exec(pathname);
   if (thread) {
-    return { events: getThreadMessages(decodeURIComponent(thread[1] as string)), nextAfter: null };
+    return { events: getThreadEvents(decodeURIComponent(thread[1] as string)), nextAfter: null };
   }
   return undefined;
 }
