@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { SetAgentModelFields } from '@magnet/api-contract';
-import type { Agent } from '@magnet/api-contract';
+import type { Agent, AgentDetail, EffectiveModel } from '@magnet/api-contract';
+import { ModelResolveStatus, ModelSource, TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 
@@ -70,6 +71,66 @@ export function toAgentJson(a: AgentLike): AgentJson {
     model_provider: a.modelProvider === '' ? null : a.modelProvider,
     model_id: a.modelId === '' ? null : a.modelId,
   };
+}
+
+/** Deadline for the ResolveModel call behind GET /v1/agents/:id, in milliseconds. */
+export const EFFECTIVE_MODEL_TIMEOUT_MS = 1500;
+
+const SOURCES: Partial<Record<ModelSource, EffectiveModel['source']>> = {
+  [ModelSource.AGENT_OVERRIDE]: 'agent',
+  [ModelSource.CLASS_DEFAULT]: 'default',
+};
+
+const STATUSES: Partial<Record<ModelResolveStatus, EffectiveModel['status']>> = {
+  [ModelResolveStatus.OK]: 'ok',
+  [ModelResolveStatus.PROVIDER_NOT_CONNECTED]: 'provider_not_connected',
+  [ModelResolveStatus.PROVIDER_NEEDS_REAUTH]: 'provider_needs_reauth',
+  [ModelResolveStatus.MODEL_NOT_ALLOWED]: 'model_not_allowed',
+};
+
+/**
+ * Ask the model gateway which model the agent would run on. Never throws: a missing client, an
+ * unreachable or slow gateway, or an unrecognised reply yields null so the agent read still
+ * succeeds. The gateway only sees the authenticated caller's id.
+ * @param deps - gateway client; absent means null.
+ * @param userId - authenticated caller (the agent's owner, as the registry already verified).
+ * @param a - the registry agent.
+ * @returns the effective model, or null when it could not be determined.
+ */
+export async function resolveEffectiveModel(
+  deps: Pick<AgentModelDeps, 'models'>,
+  userId: string,
+  a: AgentLike,
+): Promise<EffectiveModel | null> {
+  if (deps.models === undefined) return null;
+  const pinned = a.modelProvider !== '' && a.modelId !== '';
+  const req = {
+    userId,
+    taskClass: a.modelClass === 'triage' ? TaskClass.TRIAGE : TaskClass.COORDINATOR,
+    provider: pinned ? a.modelProvider : '',
+    model: pinned ? a.modelId : '',
+  };
+  try {
+    const r = await deps.models.resolveModel(req, { timeoutMs: EFFECTIVE_MODEL_TIMEOUT_MS });
+    const source = SOURCES[r.source];
+    const status = STATUSES[r.status];
+    if (source === undefined || status === undefined) return null;
+    return { provider: r.provider, model: r.model, source, status };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Serialize a registry agent for the single-agent read: {@link toAgentJson} plus effective_model.
+ * @param a - registry agent.
+ * @param effectiveModel - result of {@link resolveEffectiveModel}.
+ */
+export function toAgentDetailJson(
+  a: AgentLike,
+  effectiveModel: EffectiveModel | null,
+): AgentDetail {
+  return { ...toAgentJson(a), effective_model: effectiveModel };
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {

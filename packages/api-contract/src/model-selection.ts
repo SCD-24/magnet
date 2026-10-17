@@ -75,6 +75,42 @@ export const Agent = z.object({
 /** Inferred type of {@link Agent}. */
 export type Agent = z.infer<typeof Agent>;
 
+/** Where an effective model comes from: the agent's pinned model or the task-class default. */
+export const EffectiveModelSource = z.enum(['agent', 'default']);
+/** Inferred type of {@link EffectiveModelSource}. */
+export type EffectiveModelSource = z.infer<typeof EffectiveModelSource>;
+
+/** Whether an effective model can be used by the owner right now. */
+export const EffectiveModelStatus = z.enum([
+  'ok',
+  'provider_not_connected',
+  'provider_needs_reauth',
+  'model_not_allowed',
+]);
+/** Inferred type of {@link EffectiveModelStatus}. */
+export type EffectiveModelStatus = z.infer<typeof EffectiveModelStatus>;
+
+/**
+ * The model the gateway would use for an agent. When `status` is not `ok` and the agent has no
+ * pinned model, `provider` and `model` are empty strings (nothing could be resolved).
+ */
+export const EffectiveModel = z.object({
+  provider: z.string(),
+  model: z.string(),
+  source: EffectiveModelSource,
+  status: EffectiveModelStatus,
+});
+/** Inferred type of {@link EffectiveModel}. */
+export type EffectiveModel = z.infer<typeof EffectiveModel>;
+
+/**
+ * Agent as GET /v1/agents/{id} returns it: the {@link Agent} plus `effective_model`, which is
+ * null when the model gateway could not be asked (the read still succeeds).
+ */
+export const AgentDetail = Agent.extend({ effective_model: EffectiveModel.nullable() });
+/** Inferred type of {@link AgentDetail}. */
+export type AgentDetail = z.infer<typeof AgentDetail>;
+
 /** Generic error body (400, 403, 404, 503). */
 export const ErrorBody = z.object({ code: z.string().min(1), message: z.string() });
 /** Inferred type of {@link ErrorBody}. */

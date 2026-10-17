@@ -5,6 +5,9 @@ import {
   ListModelsResponseSchema,
   ModelOptionSchema,
   ModelPricingSchema,
+  ModelResolveStatus,
+  ModelSource,
+  ResolveModelResponseSchema,
 } from './gen/platform/v1/model_pb.js';
 
 describe('model contract descriptors', () => {
@@ -27,6 +30,19 @@ describe('model contract descriptors', () => {
     expect(
       fromBinary(ListModelsResponseSchema, toBinary(ListModelsResponseSchema, res)).degraded,
     ).toBe(true);
+  });
+
+  it('round-trips ResolveModelResponse source and status', () => {
+    const res = create(ResolveModelResponseSchema, {
+      provider: 'openai',
+      model: 'gpt-4o',
+      source: ModelSource.AGENT_OVERRIDE,
+      status: ModelResolveStatus.PROVIDER_NEEDS_REAUTH,
+    });
+    const back = fromBinary(ResolveModelResponseSchema, toBinary(ResolveModelResponseSchema, res));
+    expect(back.source).toBe(ModelSource.AGENT_OVERRIDE);
+    expect(back.status).toBe(ModelResolveStatus.PROVIDER_NEEDS_REAUTH);
+    expect(create(ResolveModelResponseSchema).status).toBe(ModelResolveStatus.UNSPECIFIED);
   });
 
   it('round-trips SetAgentModelRequest.acknowledge', () => {

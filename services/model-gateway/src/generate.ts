@@ -9,6 +9,7 @@ import { createProviderConnections } from './connections.js';
 import { isUlid } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import { createListModels } from './list-models.js';
+import { createResolveModel } from './resolve-model.js';
 import { canonicalTools, prefixHash } from './providers/cache.js';
 import type {
   NeutralMessage,
@@ -172,6 +173,7 @@ export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps):
   router.service(ModelGateway, {
     generate: createGenerate(deps),
     listModels: createListModels(deps),
+    resolveModel: createResolveModel(deps),
   });
   router.service(ProviderConnections, createProviderConnections(deps));
 }

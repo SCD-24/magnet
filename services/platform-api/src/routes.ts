@@ -20,7 +20,13 @@ import type {
 } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { createAgent } from './agent-create.js';
-import { AGENT_MODEL_PATH, putAgentModel, toAgentJson } from './agent-model.js';
+import {
+  AGENT_MODEL_PATH,
+  putAgentModel,
+  resolveEffectiveModel,
+  toAgentDetailJson,
+  toAgentJson,
+} from './agent-model.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import {
   AGENT_APPROVALS_PATH,
@@ -150,7 +156,9 @@ async function getAgentRoute(
   }
   try {
     const agent = await deps.agents.getAgent({ userId: c.userId, agentId });
-    sendJson(res, HTTP_OK, toAgentJson(agent));
+    // Only reached once the registry returned the caller's own agent (others are NotFound).
+    const effective = await resolveEffectiveModel(deps, c.userId, agent);
+    sendJson(res, HTTP_OK, toAgentDetailJson(agent, effective));
   } catch (err) {
     if (err instanceof ConnectError && err.code === Code.NotFound) {
       return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');

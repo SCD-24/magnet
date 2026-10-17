@@ -1,6 +1,6 @@
 # model-gateway
 
-`@magnet/model-gateway` is the single internal gateway in front of all model providers (see the Model Gateway section of `docs/architecture/overview.md`). It serves `GET /healthz` (port 4090) and gRPC on port 4102: `platform.v1.ModelGateway` (Generate, ListModels) and `platform.v1.ProviderConnections`, backed by Anthropic, OpenAI and OpenRouter. Budgets and metering are not implemented yet.
+`@magnet/model-gateway` is the single internal gateway in front of all model providers (see the Model Gateway section of `docs/architecture/overview.md`). It serves `GET /healthz` (port 4090) and gRPC on port 4102: `platform.v1.ModelGateway` (Generate, ListModels, ResolveModel) and `platform.v1.ProviderConnections`, backed by Anthropic, OpenAI and OpenRouter. Budgets and metering are not implemented yet.
 
 Commands: `pnpm --filter @magnet/model-gateway dev | test | lint | typecheck | build | start`.
 
@@ -95,6 +95,13 @@ Caches break when the instructions, tool set or schemas, or model change, when t
 - Requires `user_id` (`InvalidArgument` if bad). Lists the `provider`/`model` pairs the user may pass to `Generate`, limited to providers the user has connected.
 - Order: `MODEL_FRONTIER`, `MODEL_CHEAP`, then `MODEL_ALLOWLIST`, then the provider catalogue, without duplicates. `default_for` marks the class defaults; `display_name` is the catalogue name when known, else the model id. `degraded` is true when any provider's catalogue fetch failed with no cached list.
 - Vault errors other than "not found" fail the call with `Unavailable`.
+
+`ResolveModel(ResolveModelRequest) -> ResolveModelResponse`
+
+- Reports the model `Generate` would use for `user_id`, `task_class`, and the optional `provider`/`model` pair (set together), without calling any provider.
+- `source` is `MODEL_SOURCE_AGENT_OVERRIDE` for an explicit pair, `MODEL_SOURCE_CLASS_DEFAULT` otherwise (first connected `MODEL_FRONTIER` entry, `MODEL_CHEAP` for `TRIAGE`).
+- `status` is `OK`, `PROVIDER_NOT_CONNECTED`, `PROVIDER_NEEDS_REAUTH` or `MODEL_NOT_ALLOWED`. Resolution failures are statuses, not errors, and an override is never swapped for a default: the requested `provider`/`model` are echoed back (empty for a class default that could not resolve).
+- Bad `user_id`, unspecified `task_class` or a half-set pair → `InvalidArgument`; Vault errors fail the call with `Unavailable` (fail closed, like `Generate`).
 
 ### platform.v1.ProviderConnections
 

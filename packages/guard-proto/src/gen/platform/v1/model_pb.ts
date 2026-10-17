@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/model.proto.
  */
 export const file_platform_v1_model: GenFile = /*@__PURE__*/
-  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEicQoSUHJvdmlkZXJDb25uZWN0aW9uEhAKCHByb3ZpZGVyGAEgASgJEhEKCWF1dGhfa2luZBgCIAEoCRIQCghrZXlfaGludBgDIAEoCRIUCgxjb25uZWN0ZWRfYXQYBCABKAkSDgoGc3RhdHVzGAUgASgJIikKFkxpc3RDb25uZWN0aW9uc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJvChdMaXN0Q29ubmVjdGlvbnNSZXNwb25zZRI0Cgtjb25uZWN0aW9ucxgBIAMoCzIfLnBsYXRmb3JtLnYxLlByb3ZpZGVyQ29ubmVjdGlvbhIeChZzdWJzY3JpcHRpb25fcHJvdmlkZXJzGAIgAygJIkYKEFB1dEFwaUtleVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIPCgdhcGlfa2V5GAMgASgJIkgKEVB1dEFwaUtleVJlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5wbGF0Zm9ybS52MS5Qcm92aWRlckNvbm5lY3Rpb24iQQocU3RhcnRTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJIjYKHVN0YXJ0U3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEhUKDWF1dGhvcml6ZV91cmwYASABKAkiUgofQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEgwKBGNvZGUYAyABKAkiVwogQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USMwoKY29ubmVjdGlvbhgBIAEoCzIfLnBsYXRmb3JtLnYxLlByb3ZpZGVyQ29ubmVjdGlvbiI8ChdEZWxldGVDb25uZWN0aW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJIhoKGERlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZSJICghUb29sU3BlYxIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhkKEWlucHV0X3NjaGVtYV9qc29uGAMgASgJIjcKB1Rvb2xVc2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgppbnB1dF9qc29uGAMgASgJIkQKClRvb2xSZXN1bHQSEwoLdG9vbF91c2VfaWQYASABKAkSDwoHY29udGVudBgCIAEoCRIQCghpc19lcnJvchgDIAEoCCKBAQoMQ29udGVudEJsb2NrEg4KBHRleHQYASABKAlIABIoCgh0b29sX3VzZRgCIAEoCzIULnBsYXRmb3JtLnYxLlRvb2xVc2VIABIuCgt0b29sX3Jlc3VsdBgDIAEoCzIXLnBsYXRmb3JtLnYxLlRvb2xSZXN1bHRIAEIHCgVibG9jayJuCgtDaGF0TWVzc2FnZRImCgRyb2xlGAEgASgOMhgucGxhdGZvcm0udjEuTWVzc2FnZVJvbGUSDAoEdGV4dBgCIAEoCRIpCgZibG9ja3MYAyADKAsyGS5wbGF0Zm9ybS52MS5Db250ZW50QmxvY2simQIKD0dlbmVyYXRlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSKgoKdGFza19jbGFzcxgEIAEoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcxIOCgZzeXN0ZW0YBSABKAkSKgoIbWVzc2FnZXMYBiADKAsyGC5wbGF0Zm9ybS52MS5DaGF0TWVzc2FnZRISCgptYXhfdG9rZW5zGAcgASgFEiQKBXRvb2xzGAggAygLMhUucGxhdGZvcm0udjEuVG9vbFNwZWMSEAoIcHJvdmlkZXIYCSABKAkSDQoFbW9kZWwYCiABKAkSDwoHY29udGV4dBgLIAEoCSIkChFMaXN0TW9kZWxzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIrUBCgtNb2RlbE9wdGlvbhIQCghwcm92aWRlchgBIAEoCRINCgVtb2RlbBgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAkSKwoLZGVmYXVsdF9mb3IYBCADKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSFgoOY29udGV4dF9sZW5ndGgYBSABKAUSKgoHcHJpY2luZxgGIAEoCzIZLnBsYXRmb3JtLnYxLk1vZGVsUHJpY2luZyJQChJMaXN0TW9kZWxzUmVzcG9uc2USKAoGbW9kZWxzGAEgAygLMhgucGxhdGZvcm0udjEuTW9kZWxPcHRpb24SEAoIZGVncmFkZWQYAiABKAgi5QEKEEdlbmVyYXRlUmVzcG9uc2USDAoEdGV4dBgBIAEoCRINCgVtb2RlbBgCIAEoCRIUCgxpbnB1dF90b2tlbnMYAyABKAUSFQoNb3V0cHV0X3Rva2VucxgEIAEoBRIpCgZibG9ja3MYBSADKAsyGS5wbGF0Zm9ybS52MS5Db250ZW50QmxvY2sSEwoLc3RvcF9yZWFzb24YBiABKAkSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAUSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAggASgFEhAKCHByb3ZpZGVyGAkgASgJKloKCVRhc2tDbGFzcxIaChZUQVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASGgoWVEFTS19DTEFTU19DT09SRElOQVRPUhABEhUKEVRBU0tfQ0xBU1NfVFJJQUdFEAIqXgoLTWVzc2FnZVJvbGUSHAoYTUVTU0FHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFQoRTUVTU0FHRV9ST0xFX1VTRVIQARIaChZNRVNTQUdFX1JPTEVfQVNTSVNUQU5UEAIyiQQKE1Byb3ZpZGVyQ29ubmVjdGlvbnMSXAoPTGlzdENvbm5lY3Rpb25zEiMucGxhdGZvcm0udjEuTGlzdENvbm5lY3Rpb25zUmVxdWVzdBokLnBsYXRmb3JtLnYxLkxpc3RDb25uZWN0aW9uc1Jlc3BvbnNlEkoKCVB1dEFwaUtleRIdLnBsYXRmb3JtLnYxLlB1dEFwaUtleVJlcXVlc3QaHi5wbGF0Zm9ybS52MS5QdXRBcGlLZXlSZXNwb25zZRJuChVTdGFydFN1YnNjcmlwdGlvbkxpbmsSKS5wbGF0Zm9ybS52MS5TdGFydFN1YnNjcmlwdGlvbkxpbmtSZXF1ZXN0GioucGxhdGZvcm0udjEuU3RhcnRTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USdwoYQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rEiwucGxhdGZvcm0udjEuQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBotLnBsYXRmb3JtLnYxLkNvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEl8KEERlbGV0ZUNvbm5lY3Rpb24SJC5wbGF0Zm9ybS52MS5EZWxldGVDb25uZWN0aW9uUmVxdWVzdBolLnBsYXRmb3JtLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZTKmAQoMTW9kZWxHYXRld2F5EkcKCEdlbmVyYXRlEhwucGxhdGZvcm0udjEuR2VuZXJhdGVSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2VuZXJhdGVSZXNwb25zZRJNCgpMaXN0TW9kZWxzEh4ucGxhdGZvcm0udjEuTGlzdE1vZGVsc1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5MaXN0TW9kZWxzUmVzcG9uc2ViBnByb3RvMyJFCgxNb2RlbFByaWNpbmcSGQoRaW5wdXRfcGVyX21pbGxpb24YASABKAESGgoSb3V0cHV0X3Blcl9taWxsaW9uGAIgASgB");
+  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEicQoSUHJvdmlkZXJDb25uZWN0aW9uEhAKCHByb3ZpZGVyGAEgASgJEhEKCWF1dGhfa2luZBgCIAEoCRIQCghrZXlfaGludBgDIAEoCRIUCgxjb25uZWN0ZWRfYXQYBCABKAkSDgoGc3RhdHVzGAUgASgJIikKFkxpc3RDb25uZWN0aW9uc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJvChdMaXN0Q29ubmVjdGlvbnNSZXNwb25zZRI0Cgtjb25uZWN0aW9ucxgBIAMoCzIfLnBsYXRmb3JtLnYxLlByb3ZpZGVyQ29ubmVjdGlvbhIeChZzdWJzY3JpcHRpb25fcHJvdmlkZXJzGAIgAygJIkYKEFB1dEFwaUtleVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIPCgdhcGlfa2V5GAMgASgJIkgKEVB1dEFwaUtleVJlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5wbGF0Zm9ybS52MS5Qcm92aWRlckNvbm5lY3Rpb24iQQocU3RhcnRTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJIjYKHVN0YXJ0U3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEhUKDWF1dGhvcml6ZV91cmwYASABKAkiUgofQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEgwKBGNvZGUYAyABKAkiVwogQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USMwoKY29ubmVjdGlvbhgBIAEoCzIfLnBsYXRmb3JtLnYxLlByb3ZpZGVyQ29ubmVjdGlvbiI8ChdEZWxldGVDb25uZWN0aW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJIhoKGERlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZSJzChNSZXNvbHZlTW9kZWxSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSKgoKdGFza19jbGFzcxgCIAEoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcxIQCghwcm92aWRlchgDIAEoCRINCgVtb2RlbBgEIAEoCSKSAQoUUmVzb2x2ZU1vZGVsUmVzcG9uc2USEAoIcHJvdmlkZXIYASABKAkSDQoFbW9kZWwYAiABKAkSKAoGc291cmNlGAMgASgOMhgucGxhdGZvcm0udjEuTW9kZWxTb3VyY2USLwoGc3RhdHVzGAQgASgOMh8ucGxhdGZvcm0udjEuTW9kZWxSZXNvbHZlU3RhdHVzIkgKCFRvb2xTcGVjEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSGQoRaW5wdXRfc2NoZW1hX2pzb24YAyABKAkiNwoHVG9vbFVzZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCmlucHV0X2pzb24YAyABKAkiRAoKVG9vbFJlc3VsdBITCgt0b29sX3VzZV9pZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIIoEBCgxDb250ZW50QmxvY2sSDgoEdGV4dBgBIAEoCUgAEigKCHRvb2xfdXNlGAIgASgLMhQucGxhdGZvcm0udjEuVG9vbFVzZUgAEi4KC3Rvb2xfcmVzdWx0GAMgASgLMhcucGxhdGZvcm0udjEuVG9vbFJlc3VsdEgAQgcKBWJsb2NrIm4KC0NoYXRNZXNzYWdlEiYKBHJvbGUYASABKA4yGC5wbGF0Zm9ybS52MS5NZXNzYWdlUm9sZRIMCgR0ZXh0GAIgASgJEikKBmJsb2NrcxgDIAMoCzIZLnBsYXRmb3JtLnYxLkNvbnRlbnRCbG9jayKZAgoPR2VuZXJhdGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIqCgp0YXNrX2NsYXNzGAQgASgOMhYucGxhdGZvcm0udjEuVGFza0NsYXNzEg4KBnN5c3RlbRgFIAEoCRIqCghtZXNzYWdlcxgGIAMoCzIYLnBsYXRmb3JtLnYxLkNoYXRNZXNzYWdlEhIKCm1heF90b2tlbnMYByABKAUSJAoFdG9vbHMYCCADKAsyFS5wbGF0Zm9ybS52MS5Ub29sU3BlYxIQCghwcm92aWRlchgJIAEoCRINCgVtb2RlbBgKIAEoCRIPCgdjb250ZXh0GAsgASgJIiQKEUxpc3RNb2RlbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkitQEKC01vZGVsT3B0aW9uEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIrCgtkZWZhdWx0X2ZvchgEIAMoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcxIWCg5jb250ZXh0X2xlbmd0aBgFIAEoBRIqCgdwcmljaW5nGAYgASgLMhkucGxhdGZvcm0udjEuTW9kZWxQcmljaW5nIlAKEkxpc3RNb2RlbHNSZXNwb25zZRIoCgZtb2RlbHMYASADKAsyGC5wbGF0Zm9ybS52MS5Nb2RlbE9wdGlvbhIQCghkZWdyYWRlZBgCIAEoCCLlAQoQR2VuZXJhdGVSZXNwb25zZRIMCgR0ZXh0GAEgASgJEg0KBW1vZGVsGAIgASgJEhQKDGlucHV0X3Rva2VucxgDIAEoBRIVCg1vdXRwdXRfdG9rZW5zGAQgASgFEikKBmJsb2NrcxgFIAMoCzIZLnBsYXRmb3JtLnYxLkNvbnRlbnRCbG9jaxITCgtzdG9wX3JlYXNvbhgGIAEoCRIZChFjYWNoZV9yZWFkX3Rva2VucxgHIAEoBRIaChJjYWNoZV93cml0ZV90b2tlbnMYCCABKAUSEAoIcHJvdmlkZXIYCSABKAkiRQoMTW9kZWxQcmljaW5nEhkKEWlucHV0X3Blcl9taWxsaW9uGAEgASgBEhoKEm91dHB1dF9wZXJfbWlsbGlvbhgCIAEoASpsCgtNb2RlbFNvdXJjZRIcChhNT0RFTF9TT1VSQ0VfVU5TUEVDSUZJRUQQABIfChtNT0RFTF9TT1VSQ0VfQUdFTlRfT1ZFUlJJREUQARIeChpNT0RFTF9TT1VSQ0VfQ0xBU1NfREVGQVVMVBACKuQBChJNb2RlbFJlc29sdmVTdGF0dXMSJAogTU9ERUxfUkVTT0xWRV9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdNT0RFTF9SRVNPTFZFX1NUQVRVU19PSxABEi8KK01PREVMX1JFU09MVkVfU1RBVFVTX1BST1ZJREVSX05PVF9DT05ORUNURUQQAhIuCipNT0RFTF9SRVNPTFZFX1NUQVRVU19QUk9WSURFUl9ORUVEU19SRUFVVEgQAxIqCiZNT0RFTF9SRVNPTFZFX1NUQVRVU19NT0RFTF9OT1RfQUxMT1dFRBAEKloKCVRhc2tDbGFzcxIaChZUQVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASGgoWVEFTS19DTEFTU19DT09SRElOQVRPUhABEhUKEVRBU0tfQ0xBU1NfVFJJQUdFEAIqXgoLTWVzc2FnZVJvbGUSHAoYTUVTU0FHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFQoRTUVTU0FHRV9ST0xFX1VTRVIQARIaChZNRVNTQUdFX1JPTEVfQVNTSVNUQU5UEAIyiQQKE1Byb3ZpZGVyQ29ubmVjdGlvbnMSXAoPTGlzdENvbm5lY3Rpb25zEiMucGxhdGZvcm0udjEuTGlzdENvbm5lY3Rpb25zUmVxdWVzdBokLnBsYXRmb3JtLnYxLkxpc3RDb25uZWN0aW9uc1Jlc3BvbnNlEkoKCVB1dEFwaUtleRIdLnBsYXRmb3JtLnYxLlB1dEFwaUtleVJlcXVlc3QaHi5wbGF0Zm9ybS52MS5QdXRBcGlLZXlSZXNwb25zZRJuChVTdGFydFN1YnNjcmlwdGlvbkxpbmsSKS5wbGF0Zm9ybS52MS5TdGFydFN1YnNjcmlwdGlvbkxpbmtSZXF1ZXN0GioucGxhdGZvcm0udjEuU3RhcnRTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USdwoYQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rEiwucGxhdGZvcm0udjEuQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBotLnBsYXRmb3JtLnYxLkNvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEl8KEERlbGV0ZUNvbm5lY3Rpb24SJC5wbGF0Zm9ybS52MS5EZWxldGVDb25uZWN0aW9uUmVxdWVzdBolLnBsYXRmb3JtLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZTL7AQoMTW9kZWxHYXRld2F5EkcKCEdlbmVyYXRlEhwucGxhdGZvcm0udjEuR2VuZXJhdGVSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2VuZXJhdGVSZXNwb25zZRJNCgpMaXN0TW9kZWxzEh4ucGxhdGZvcm0udjEuTGlzdE1vZGVsc1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5MaXN0TW9kZWxzUmVzcG9uc2USUwoMUmVzb2x2ZU1vZGVsEiAucGxhdGZvcm0udjEuUmVzb2x2ZU1vZGVsUmVxdWVzdBohLnBsYXRmb3JtLnYxLlJlc29sdmVNb2RlbFJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * ProviderConnection is the non-secret state of one connected provider.
@@ -269,6 +269,86 @@ export const DeleteConnectionResponseSchema: GenMessage<DeleteConnectionResponse
   messageDesc(file_platform_v1_model, 10);
 
 /**
+ * ResolveModelRequest mirrors the model-selecting fields of GenerateRequest.
+ *
+ * @generated from message platform.v1.ResolveModelRequest
+ */
+export type ResolveModelRequest = Message<"platform.v1.ResolveModelRequest"> & {
+  /**
+   * Owner whose connections are consulted (ULID).
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * Task class used when no explicit pair is given.
+   *
+   * @generated from field: platform.v1.TaskClass task_class = 2;
+   */
+  taskClass: TaskClass;
+
+  /**
+   * Explicit provider; must be set together with model, or both empty.
+   *
+   * @generated from field: string provider = 3;
+   */
+  provider: string;
+
+  /**
+   * Explicit provider model id.
+   *
+   * @generated from field: string model = 4;
+   */
+  model: string;
+};
+
+/**
+ * Describes the message platform.v1.ResolveModelRequest.
+ * Use `create(ResolveModelRequestSchema)` to create a new message.
+ */
+export const ResolveModelRequestSchema: GenMessage<ResolveModelRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 11);
+
+/**
+ * ResolveModelResponse is the effective model and whether it is usable.
+ *
+ * @generated from message platform.v1.ResolveModelResponse
+ */
+export type ResolveModelResponse = Message<"platform.v1.ResolveModelResponse"> & {
+  /**
+   * Resolved provider; the requested one when status is not OK and a pair was named.
+   *
+   * @generated from field: string provider = 1;
+   */
+  provider: string;
+
+  /**
+   * Resolved model id; the requested one when status is not OK and a pair was named.
+   *
+   * @generated from field: string model = 2;
+   */
+  model: string;
+
+  /**
+   * @generated from field: platform.v1.ModelSource source = 3;
+   */
+  source: ModelSource;
+
+  /**
+   * @generated from field: platform.v1.ModelResolveStatus status = 4;
+   */
+  status: ModelResolveStatus;
+};
+
+/**
+ * Describes the message platform.v1.ResolveModelResponse.
+ * Use `create(ResolveModelResponseSchema)` to create a new message.
+ */
+export const ResolveModelResponseSchema: GenMessage<ResolveModelResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 12);
+
+/**
  * ToolSpec advertises one callable tool to the model.
  *
  * @generated from message platform.v1.ToolSpec
@@ -301,7 +381,7 @@ export type ToolSpec = Message<"platform.v1.ToolSpec"> & {
  * Use `create(ToolSpecSchema)` to create a new message.
  */
 export const ToolSpecSchema: GenMessage<ToolSpec> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 11);
+  messageDesc(file_platform_v1_model, 13);
 
 /**
  * ToolUse is a model request to call a tool.
@@ -336,7 +416,7 @@ export type ToolUse = Message<"platform.v1.ToolUse"> & {
  * Use `create(ToolUseSchema)` to create a new message.
  */
 export const ToolUseSchema: GenMessage<ToolUse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 12);
+  messageDesc(file_platform_v1_model, 14);
 
 /**
  * ToolResult is the outcome of a ToolUse, sent back to the model.
@@ -371,7 +451,7 @@ export type ToolResult = Message<"platform.v1.ToolResult"> & {
  * Use `create(ToolResultSchema)` to create a new message.
  */
 export const ToolResultSchema: GenMessage<ToolResult> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 13);
+  messageDesc(file_platform_v1_model, 15);
 
 /**
  * ContentBlock is one piece of message content.
@@ -408,7 +488,7 @@ export type ContentBlock = Message<"platform.v1.ContentBlock"> & {
  * Use `create(ContentBlockSchema)` to create a new message.
  */
 export const ContentBlockSchema: GenMessage<ContentBlock> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 14);
+  messageDesc(file_platform_v1_model, 16);
 
 /**
  * ChatMessage is one conversation turn.
@@ -441,7 +521,7 @@ export type ChatMessage = Message<"platform.v1.ChatMessage"> & {
  * Use `create(ChatMessageSchema)` to create a new message.
  */
 export const ChatMessageSchema: GenMessage<ChatMessage> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 15);
+  messageDesc(file_platform_v1_model, 17);
 
 /**
  * GenerateRequest is a completion request.
@@ -520,7 +600,7 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
  * Use `create(GenerateRequestSchema)` to create a new message.
  */
 export const GenerateRequestSchema: GenMessage<GenerateRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 16);
+  messageDesc(file_platform_v1_model, 18);
 
 /**
  * ListModelsRequest scopes the listing to one user's connected providers.
@@ -541,7 +621,7 @@ export type ListModelsRequest = Message<"platform.v1.ListModelsRequest"> & {
  * Use `create(ListModelsRequestSchema)` to create a new message.
  */
 export const ListModelsRequestSchema: GenMessage<ListModelsRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 17);
+  messageDesc(file_platform_v1_model, 19);
 
 /**
  * ModelOption is one selectable provider/model pair.
@@ -589,7 +669,7 @@ export type ModelOption = Message<"platform.v1.ModelOption"> & {
    *
    * @generated from field: platform.v1.ModelPricing pricing = 6;
    */
-  pricing?: ModelPricing;
+  pricing?: ModelPricing | undefined;
 };
 
 /**
@@ -597,7 +677,7 @@ export type ModelOption = Message<"platform.v1.ModelOption"> & {
  * Use `create(ModelOptionSchema)` to create a new message.
  */
 export const ModelOptionSchema: GenMessage<ModelOption> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 18);
+  messageDesc(file_platform_v1_model, 20);
 
 /**
  * ListModelsResponse lists the selectable models.
@@ -623,7 +703,7 @@ export type ListModelsResponse = Message<"platform.v1.ListModelsResponse"> & {
  * Use `create(ListModelsResponseSchema)` to create a new message.
  */
 export const ListModelsResponseSchema: GenMessage<ListModelsResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 19);
+  messageDesc(file_platform_v1_model, 21);
 
 /**
  * GenerateResponse is the completion and its usage.
@@ -694,7 +774,7 @@ export type GenerateResponse = Message<"platform.v1.GenerateResponse"> & {
  * Use `create(GenerateResponseSchema)` to create a new message.
  */
 export const GenerateResponseSchema: GenMessage<GenerateResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 20);
+  messageDesc(file_platform_v1_model, 22);
 
 /**
  * ModelPricing is a model's list price in USD per 1M tokens.
@@ -722,7 +802,85 @@ export type ModelPricing = Message<"platform.v1.ModelPricing"> & {
  * Use `create(ModelPricingSchema)` to create a new message.
  */
 export const ModelPricingSchema: GenMessage<ModelPricing> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 21);
+  messageDesc(file_platform_v1_model, 23);
+
+/**
+ * ModelSource says where a resolved model came from.
+ *
+ * @generated from enum platform.v1.ModelSource
+ */
+export enum ModelSource {
+  /**
+   * @generated from enum value: MODEL_SOURCE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The caller named an explicit provider/model pair.
+   *
+   * @generated from enum value: MODEL_SOURCE_AGENT_OVERRIDE = 1;
+   */
+  AGENT_OVERRIDE = 1,
+
+  /**
+   * No pair was named; the first connected model of the task class was used.
+   *
+   * @generated from enum value: MODEL_SOURCE_CLASS_DEFAULT = 2;
+   */
+  CLASS_DEFAULT = 2,
+}
+
+/**
+ * Describes the enum platform.v1.ModelSource.
+ */
+export const ModelSourceSchema: GenEnum<ModelSource> = /*@__PURE__*/
+  enumDesc(file_platform_v1_model, 0);
+
+/**
+ * ModelResolveStatus is the outcome of a ResolveModel call.
+ *
+ * @generated from enum platform.v1.ModelResolveStatus
+ */
+export enum ModelResolveStatus {
+  /**
+   * @generated from enum value: MODEL_RESOLVE_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The model resolves and Generate would accept it.
+   *
+   * @generated from enum value: MODEL_RESOLVE_STATUS_OK = 1;
+   */
+  OK = 1,
+
+  /**
+   * The provider is not connected for this user.
+   *
+   * @generated from enum value: MODEL_RESOLVE_STATUS_PROVIDER_NOT_CONNECTED = 2;
+   */
+  PROVIDER_NOT_CONNECTED = 2,
+
+  /**
+   * The provider is connected but its subscription needs re-authentication.
+   *
+   * @generated from enum value: MODEL_RESOLVE_STATUS_PROVIDER_NEEDS_REAUTH = 3;
+   */
+  PROVIDER_NEEDS_REAUTH = 3,
+
+  /**
+   * The provider/model pair is not allowed (not in the catalogue or allowlist).
+   *
+   * @generated from enum value: MODEL_RESOLVE_STATUS_MODEL_NOT_ALLOWED = 4;
+   */
+  MODEL_NOT_ALLOWED = 4,
+}
+
+/**
+ * Describes the enum platform.v1.ModelResolveStatus.
+ */
+export const ModelResolveStatusSchema: GenEnum<ModelResolveStatus> = /*@__PURE__*/
+  enumDesc(file_platform_v1_model, 1);
 
 /**
  * TaskClass selects the model tier.
@@ -750,7 +908,7 @@ export enum TaskClass {
  * Describes the enum platform.v1.TaskClass.
  */
 export const TaskClassSchema: GenEnum<TaskClass> = /*@__PURE__*/
-  enumDesc(file_platform_v1_model, 0);
+  enumDesc(file_platform_v1_model, 2);
 
 /**
  * MessageRole is the author of a chat message.
@@ -778,7 +936,7 @@ export enum MessageRole {
  * Describes the enum platform.v1.MessageRole.
  */
 export const MessageRoleSchema: GenEnum<MessageRole> = /*@__PURE__*/
-  enumDesc(file_platform_v1_model, 1);
+  enumDesc(file_platform_v1_model, 3);
 
 /**
  * ProviderConnections manages a user's own LLM provider credentials. Callable by
@@ -868,6 +1026,19 @@ export const ModelGateway: GenService<{
     methodKind: "unary";
     input: typeof ListModelsRequestSchema;
     output: typeof ListModelsResponseSchema;
+  },
+  /**
+   * ResolveModel reports the provider/model Generate would use for the given request
+   * fields, without calling any provider. Resolution failures are reported in
+   * ResolveModelResponse.status, not as RPC errors; only a vault outage fails the RPC
+   * (Unavailable), and a malformed user_id is InvalidArgument.
+   *
+   * @generated from rpc platform.v1.ModelGateway.ResolveModel
+   */
+  resolveModel: {
+    methodKind: "unary";
+    input: typeof ResolveModelRequestSchema;
+    output: typeof ResolveModelResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_model, 1);

@@ -9,12 +9,13 @@ import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import { withUserContext } from '@magnet/db';
-import { AgentAdmin, Agents } from '@magnet/guard-proto';
+import { AgentAdmin, Agents, ModelResolveStatus, ModelSource } from '@magnet/guard-proto';
+import type { ModelGateway } from '@magnet/guard-proto';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerAdmin } from '../../agent-registry/src/admin.js';
 import { registerAgents } from '../../agent-registry/src/agents.js';
 import { createRoutes } from './routes.js';
@@ -27,6 +28,8 @@ const PRIVATE_MODEL = 'a-private-model';
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const HANDLE_SUFFIX_LEN = 10;
+const resolveModel = vi.fn();
+const listModels = vi.fn();
 const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
 
 interface RoleRow {
@@ -113,6 +116,7 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
         userDirectory: stubDirectory({ a: USER_A, b: USER_B }, USER_A),
         agents,
         agentAdmin: admin,
+        models: { listModels, resolveModel } as unknown as Client<typeof ModelGateway>,
         pool,
         webOrigin: 'https://app.example',
       }),
@@ -144,6 +148,24 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
     await platform?.close();
     await registry?.close();
     await pool?.end();
+  });
+
+  beforeEach(() => {
+    listModels.mockReset();
+    listModels.mockResolvedValue({
+      models: [
+        { provider: 'anthropic', model: PRIVATE_MODEL },
+        { provider: 'openai', model: 'gpt-x' },
+      ],
+      degraded: false,
+    });
+    resolveModel.mockReset();
+    resolveModel.mockImplementation((r: { provider: string; model: string }) => ({
+      provider: r.provider,
+      model: r.model,
+      source: ModelSource.AGENT_OVERRIDE,
+      status: ModelResolveStatus.OK,
+    }));
   });
 
   it('enforces RLS for the test role', async () => {
@@ -179,7 +201,16 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
       model_provider: 'anthropic',
       model_id: PRIVATE_MODEL,
       version: 1,
+      effective_model: {
+        provider: 'anthropic',
+        model: PRIVATE_MODEL,
+        source: 'agent',
+        status: 'ok',
+      },
     });
+    expect(resolveModel.mock.calls.map((c) => (c[0] as { userId: string }).userId)).toEqual([
+      USER_A,
+    ]);
     const saved = await putModel(agentA, 'a', {
       provider: 'anthropic',
       model: PRIVATE_MODEL,
@@ -194,8 +225,12 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
     const text = await res.text();
     expect(res.status).toBe(HTTP_NOT_FOUND);
     expect(text).not.toContain(PRIVATE_MODEL);
+    expect(text).not.toContain('effective_model');
+    expect(resolveModel).not.toHaveBeenCalled();
     const missing = await http('GET', `/v1/agents/${ulid()}`, 'b');
     expect(missing.status).toBe(res.status);
+    expect(await missing.text()).toBe(text);
+    expect(resolveModel).not.toHaveBeenCalled();
     expect(await snapshotA()).toEqual(before);
   });
 

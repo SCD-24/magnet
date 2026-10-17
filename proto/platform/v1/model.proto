@@ -88,6 +88,55 @@ service ModelGateway {
   // (frontier default, cheap default, then the allowlist in configured order). Models
   // the user has not connected are omitted.
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  // ResolveModel reports the provider/model Generate would use for the given request
+  // fields, without calling any provider. Resolution failures are reported in
+  // ResolveModelResponse.status, not as RPC errors; only a vault outage fails the RPC
+  // (Unavailable), and a malformed user_id is InvalidArgument.
+  rpc ResolveModel(ResolveModelRequest) returns (ResolveModelResponse);
+}
+
+// ModelSource says where a resolved model came from.
+enum ModelSource {
+  MODEL_SOURCE_UNSPECIFIED = 0;
+  // The caller named an explicit provider/model pair.
+  MODEL_SOURCE_AGENT_OVERRIDE = 1;
+  // No pair was named; the first connected model of the task class was used.
+  MODEL_SOURCE_CLASS_DEFAULT = 2;
+}
+
+// ModelResolveStatus is the outcome of a ResolveModel call.
+enum ModelResolveStatus {
+  MODEL_RESOLVE_STATUS_UNSPECIFIED = 0;
+  // The model resolves and Generate would accept it.
+  MODEL_RESOLVE_STATUS_OK = 1;
+  // The provider is not connected for this user.
+  MODEL_RESOLVE_STATUS_PROVIDER_NOT_CONNECTED = 2;
+  // The provider is connected but its subscription needs re-authentication.
+  MODEL_RESOLVE_STATUS_PROVIDER_NEEDS_REAUTH = 3;
+  // The provider/model pair is not allowed (not in the catalogue or allowlist).
+  MODEL_RESOLVE_STATUS_MODEL_NOT_ALLOWED = 4;
+}
+
+// ResolveModelRequest mirrors the model-selecting fields of GenerateRequest.
+message ResolveModelRequest {
+  // Owner whose connections are consulted (ULID).
+  string user_id = 1;
+  // Task class used when no explicit pair is given.
+  TaskClass task_class = 2;
+  // Explicit provider; must be set together with model, or both empty.
+  string provider = 3;
+  // Explicit provider model id.
+  string model = 4;
+}
+
+// ResolveModelResponse is the effective model and whether it is usable.
+message ResolveModelResponse {
+  // Resolved provider; the requested one when status is not OK and a pair was named.
+  string provider = 1;
+  // Resolved model id; the requested one when status is not OK and a pair was named.
+  string model = 2;
+  ModelSource source = 3;
+  ModelResolveStatus status = 4;
 }
 
 // TaskClass selects the model tier.

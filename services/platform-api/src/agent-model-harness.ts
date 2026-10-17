@@ -15,10 +15,13 @@ export const AGENT = ulid();
 export const setAgentModel = vi.fn();
 export const getAgent = vi.fn();
 const agentAdmin = { setAgentModel } as unknown as Client<typeof AgentAdmin>;
-const agents = { getAgent, listAgents: vi.fn() } as unknown as Client<typeof Agents>;
+export const listAgents = vi.fn();
+const agents = { getAgent, listAgents } as unknown as Client<typeof Agents>;
 /** Mock ModelGateway.listModels, wired into the harness server. */
 export const listModels = vi.fn();
-const models = { listModels } as unknown as Client<typeof ModelGateway>;
+/** Mock ModelGateway.resolveModel, wired into the harness server. */
+export const resolveModel = vi.fn();
+const models = { listModels, resolveModel } as unknown as Client<typeof ModelGateway>;
 export const good = { provider: 'anthropic', model: 'claude-x', expected_version: 2 };
 export const registryAgent = {
   id: AGENT,
@@ -114,6 +117,8 @@ export function installHarness(): void {
     setAgentModel.mockReset();
     getAgent.mockReset();
     listModels.mockReset();
+    resolveModel.mockReset();
+    listAgents.mockReset();
     listModels.mockResolvedValue({ models: CATALOGUE, degraded: false });
     getAgent.mockResolvedValue(registryAgent);
   });

@@ -239,6 +239,7 @@ describe('routes', () => {
         version: null,
         model_provider: null,
         model_id: null,
+        effective_model: null,
       },
     ]);
     expect(getAgent).toHaveBeenLastCalledWith({ userId: USER_A, agentId: id });
