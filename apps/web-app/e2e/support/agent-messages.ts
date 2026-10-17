@@ -27,7 +27,13 @@ export interface AgentMessageFixture {
   minutes?: number;
 }
 
-function item(threadId: string, m: AgentMessageFixture) {
+/**
+ * One agent message as the stream and history deliver it.
+ * @param threadId - thread the message belongs to.
+ * @param m - the message.
+ * @returns the thread item.
+ */
+export function item(threadId: string, m: AgentMessageFixture) {
   const MINUTE = 60_000;
   return {
     type: 'agent_message',
@@ -43,10 +49,11 @@ function item(threadId: string, m: AgentMessageFixture) {
 }
 
 const REPLY_COUNT = 3;
+const ONE = 1;
 
 function reply(n: number): AgentMessageFixture {
   return {
-    id: `reply-${String(n)}`,
+    id: `msg-0${String(n + ONE)}`,
     correlation: 'chain-1',
     hop: 1,
     from: RECIPIENT_ID,
@@ -60,10 +67,10 @@ function reply(n: number): AgentMessageFixture {
 export function chainFixture(): AgentMessageFixture[] {
   const forward = { from: SENDER_ID, to: RECIPIENT_ID };
   return [
-    { id: 'root-1', correlation: 'chain-1', hop: 0, ...forward, text: ROOT_TEXT },
+    { id: 'msg-01', correlation: 'chain-1', hop: 0, ...forward, text: ROOT_TEXT },
     ...Array.from({ length: REPLY_COUNT }, (_, index) => reply(index + 1)),
     {
-      id: 'handoff-1',
+      id: 'msg-05',
       correlation: 'chain-2',
       hop: 1,
       ...forward,
@@ -79,6 +86,8 @@ export interface AgentMessageApp {
   deliver: (messages: AgentMessageFixture[]) => void;
   /** The same messages as thread-history items, for stubbing GET /v1/threads/:id/events. */
   history: (messages: AgentMessageFixture[]) => unknown[];
+  /** Pushes any raw event on the stream, for items the helpers do not build. */
+  push: PushEvent;
   threadId: string;
 }
 
@@ -120,5 +129,5 @@ export async function openAgentMessageApp(
   };
   const history = (messages: AgentMessageFixture[]): unknown[] =>
     messages.map((message) => item(threadId, message));
-  return { deliver, history, threadId };
+  return { deliver, history, push, threadId };
 }

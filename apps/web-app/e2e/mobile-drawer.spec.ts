@@ -4,7 +4,7 @@ import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/
 /** Handle of the fixture agent served by the mock API (set-model.200.json). */
 const AGENT_HANDLE = 'triage-bot';
 const SECOND_HANDLE = 'second-bot';
-const MOCK_URL = 'http://localhost:4010';
+const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const DESKTOP_WIDTH = 1280;
 const HEADER_HEIGHT = 56;

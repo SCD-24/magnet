@@ -18,7 +18,7 @@ import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
 import { resetAudit, sendAfterDelay } from './audit.js';
 import { resetOidc } from './oidc.js';
 import { resetPrefs } from './prefs.js';
-import { resetThread, setThreadSeeded } from './thread.js';
+import { isSeededAgentMessage, resetThread, setAgentMessages, setThreadSeeded } from './thread.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty' | 'large';
@@ -198,10 +198,14 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
     pinned?: boolean;
     agents?: string;
     thread?: boolean;
+    agentMessages?: unknown;
   };
   const badCatalog = parsed.models !== undefined && !CATALOGS.includes(parsed.models);
   const badAgents = parsed.agents !== undefined && !AGENT_SETS.includes(parsed.agents);
-  if (badCatalog || badAgents) {
+  const messages = parsed.agentMessages;
+  const badMessages =
+    messages !== undefined && !(Array.isArray(messages) && messages.every(isSeededAgentMessage));
+  if (badCatalog || badAgents || badMessages) {
     sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
     return;
   }
@@ -209,6 +213,7 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (parsed.agents) agents = parsed.agents as Agents;
   if (parsed.pinned === false) pins.set(AGENT_A_ID, loadModelSelectionFixture('unpin.200.json'));
   if (typeof parsed.thread === 'boolean') setThreadSeeded(parsed.thread);
+  if (messages !== undefined) setAgentMessages(messages as Parameters<typeof setAgentMessages>[0]);
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
@@ -216,7 +221,8 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
  * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
  * model catalog ({ models: 'ok' | 'empty' | 'large' }), unpins the agent ({ pinned: false })
  * and/or lists no agents or a second one ({ agents: 'none' | 'one' | 'two' }), and/or seeds the
- * fixture thread's pending approval ({ thread: true }),
+ * fixture thread's pending approval ({ thread: true }), and/or the agent messages thread history
+ * serves ({ agentMessages: [{ fixture?, ...fields }] }, see thread.ts),
  * POST /__mock/reset restores all state.
  * @param req - the request.
  * @param res - the response.

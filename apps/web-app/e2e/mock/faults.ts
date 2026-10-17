@@ -9,7 +9,7 @@ type Fault = { mode: Mode; ms: number };
 export type FaultResult = { status: number; body: unknown } | { delayMs: number };
 
 /** Path of a thread's event history. */
-export const THREAD_EVENTS = /^\/v1\/threads\/[^/]+\/events$/;
+export const THREAD_EVENTS = /^\/v1\/threads\/([^/]+)\/events$/;
 
 const STATUS_INTERNAL = 500;
 const DEFAULT_DELAY_MS = 1500;

@@ -104,7 +104,7 @@ function linkTest(): void {
     await expect(
       page.getByRole('region', { name: `Conversation with ${RECIPIENT}` }),
     ).toBeVisible();
-    await expect(page.locator('#agent-message-root-1')).toBeFocused();
+    await expect(page.locator('#agent-message-msg-01')).toBeFocused();
     expect(errors).toEqual([]);
   });
 }

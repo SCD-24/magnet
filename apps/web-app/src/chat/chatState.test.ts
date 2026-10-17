@@ -108,6 +108,15 @@ describe('chatReducer', () => {
       expect(next.working).toBe(false);
     });
 
+    it('orders agent messages by id whatever order they arrive in', () => {
+      const reply = { id: 'R1', type: 'agent.reply', payload: { threadId: THREAD, text: 'hi' } };
+      const arrived = [item('M3'), item('M1'), item('M2')].reduce(
+        (state, next) => apply(next, state),
+        apply(reply),
+      );
+      expect(arrived.turns.map((t) => t.id)).toEqual(['R1', 'M1', 'M2', 'M3']);
+    });
+
     it('ignores items of another thread and malformed items', () => {
       expect(apply(item('M1', { thread_id: 'other' }))).toBe(initialChatState);
       const bad = [item('M1', { hop: -1 }), item('M1', { text: 7 }), item('M1', { id: '' })];

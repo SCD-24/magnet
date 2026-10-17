@@ -136,6 +136,13 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
   }
 }
 
+/** Inserts an agent message before the first later one, so messages sort by id (a ULID). */
+function insertByMessageId(turns: Turn[], turn: Turn): Turn[] {
+  const later = turns.findIndex((other) => other.role === 'agent-message' && other.id > turn.id);
+  if (later === -1) return [...turns, turn];
+  return [...turns.slice(0, later), turn, ...turns.slice(later)];
+}
+
 function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: string): ChatState {
   if (item.thread_id !== threadId || state.seen.includes(item.id)) return state;
   const turn: Turn = {
@@ -150,7 +157,7 @@ function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: s
     kind: messageKind(item.hop),
     at: item.created_at,
   };
-  return { ...state, seen: [...state.seen, item.id], turns: [...state.turns, turn] };
+  return { ...state, seen: [...state.seen, item.id], turns: insertByMessageId(state.turns, turn) };
 }
 
 function applyOnce(state: ChatState, event: ThreadItem, threadId: string): ChatState {
