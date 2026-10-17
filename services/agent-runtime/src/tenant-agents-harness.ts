@@ -36,13 +36,13 @@ export function scopeAgentsToTenant(userId: string, inner: AgentsClient): Agents
 }
 
 /**
- * Scope a pool's subscriber event reads (selectEventsSql) to one tenant; everything else
+ * Scope a pool's subscriber event reads (selectEventsSql) to a set of tenants; everything else
  * passes through untouched. Filtering in SQL, before the batch LIMIT, keeps batches full.
  * @param pool - the runtime_service pool.
- * @param userId - the only tenant whose events the subscriber may read.
+ * @param userIds - the only tenants whose events the subscriber may read.
  * @returns a pool that never returns another tenant's events to a subscriber drain.
  */
-export function scopePoolToTenant(pool: pg.Pool, userId: string): pg.Pool {
+export function scopePoolToTenants(pool: pg.Pool, userIds: readonly string[]): pg.Pool {
   const query = (text: unknown, params: unknown): unknown => {
     if (
       typeof text === 'string' &&
@@ -56,9 +56,9 @@ export function scopePoolToTenant(pool: pg.Pool, userId: string): pg.Pool {
     }
     const scoped = text.replace(
       EVENT_SELECT_HEAD,
-      EVENT_SELECT_HEAD.slice(0, -1) + 'user_id = $2 AND (',
+      EVENT_SELECT_HEAD.slice(0, -1) + 'user_id = ANY($2::text[]) AND (',
     );
-    return pool.query(scoped, [...(params as unknown[]), userId]);
+    return pool.query(scoped, [...(params as unknown[]), [...userIds]]);
   };
   return new Proxy(pool, {
     get(target, prop) {
@@ -67,4 +67,14 @@ export function scopePoolToTenant(pool: pg.Pool, userId: string): pg.Pool {
       return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
     },
   });
+}
+
+/**
+ * Scope a pool's subscriber event reads (selectEventsSql) to one tenant.
+ * @param pool - the runtime_service pool.
+ * @param userId - the only tenant whose events the subscriber may read.
+ * @returns a pool that never returns another tenant's events to a subscriber drain.
+ */
+export function scopePoolToTenant(pool: pg.Pool, userId: string): pg.Pool {
+  return scopePoolToTenants(pool, [userId]);
 }

@@ -43,6 +43,7 @@ const SELECT_MEMBERS =
 const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, NULL, NULL, $2, $3, now(), $4, $5, $6)`;
+const LOCK_ROOM_EVENTS = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 const SELECT_CAPPED_SEEN = `SELECT 1 FROM event_log.event
   WHERE type = $1 AND payload->>'eventId' = $2 LIMIT 1`;
 const SELECT_IGNORED_SEEN = `SELECT 1 FROM event_log.event
@@ -147,7 +148,11 @@ async function recordRoomEvents(
   capped: RoomWakeCappedPayload | undefined,
 ): Promise<void> {
   if (ignored.length === 0 && capped === undefined) return;
+  const eventId = capped?.eventId ?? ignored[0]?.eventId ?? '';
   await withUserContext(deps.pool, userId, async (c) => {
+    // Serialise per message: concurrent drains of one event would otherwise both pass the
+    // seen-check (read committed) and each append the same room.* event.
+    await c.query(LOCK_ROOM_EVENTS, [`room-events:${eventId}`]);
     for (const body of ignored) {
       const type = EVENT_TYPES.roomMentionIgnored;
       const key = body.handle ?? body.agentId ?? '';

@@ -75,7 +75,8 @@ export interface E2eFixtures {
   userIds: [string, string];
 }
 
-async function insertUser(
+/** Insert a user with one active agent (and handle) per name; the first is the default agent. */
+export async function insertUser(
   admin: pg.Pool,
   id: string,
   name: string,
