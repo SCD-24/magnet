@@ -17,6 +17,7 @@ import type { DeliveryDeps } from './delivery-activities.js';
 import { DIGEST_SIGNAL, digestWorkflowId } from './delivery-types.js';
 import type { DeliveryActivities } from './delivery-types.js';
 import { createNotifyClient } from './notify-client.js';
+import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
 import { createSubscriber } from './subscriber.js';
 
 /** Handle to stop the running runtime. */
@@ -165,7 +166,7 @@ function grpcClients(config: RuntimeConfig) {
 }
 
 interface Parts {
-  subscriber: { stop(): Promise<void> };
+  subscribers: { stop(): Promise<void> }[];
   worker: Worker;
   running: Promise<void>;
   clientConn: Connection;
@@ -174,10 +175,10 @@ interface Parts {
 }
 
 function handleOf(parts: Parts): RuntimeHandle {
-  const { subscriber, worker, running, clientConn, connection, pool } = parts;
+  const { subscribers, worker, running, clientConn, connection, pool } = parts;
   return {
     async close() {
-      await subscriber.stop();
+      await Promise.all(subscribers.map((s) => s.stop()));
       worker.shutdown();
       await running;
       await clientConn.close();
@@ -188,7 +189,7 @@ function handleOf(parts: Parts): RuntimeHandle {
 }
 
 /**
- * Start the Temporal worker and the message subscriber.
+ * Start the Temporal worker and the message.received and agent.message subscribers.
  * @param config - configuration with all runtime keys set.
  * @param logger - service logger.
  * @returns a handle that stops subscriber, worker, and pool.
@@ -203,8 +204,12 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
   };
   const { connection, worker } = await startWorker(config, activities);
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
-  const subscriber = createSubscriber({ pool, listenClientFactory, agents, temporal, logger });
+  const subscriberDeps = { pool, listenClientFactory, agents, temporal, logger };
+  const subscribers = [
+    createSubscriber(subscriberDeps),
+    createAgentMessageSubscriber(subscriberDeps),
+  ];
   const running = worker.run();
-  await subscriber.start();
-  return handleOf({ subscriber, worker, running, clientConn, connection, pool });
+  await Promise.all(subscribers.map((s) => s.start()));
+  return handleOf({ subscribers, worker, running, clientConn, connection, pool });
 }

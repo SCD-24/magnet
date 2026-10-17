@@ -29,8 +29,18 @@ export interface SubscriberDeps {
   temporal: WorkflowStarter;
   logger: Logger;
   newId?: () => string;
-  /** Cursor row name; defaults to CURSOR_NAME. */
+  /** Cursor row name; defaults to the subscriber's own cursor name. */
   cursorName?: string;
+}
+
+/** What distinguishes one event subscriber from another. */
+export interface EventSubscriberSpec {
+  /** Default cursor row name. */
+  cursorName: string;
+  /** Query selecting up to BATCH_SIZE events after $1 (see selectEventsSql). */
+  selectSql: string;
+  /** Handle one event; throws to retry the batch on the next drain. */
+  handle(deps: RoutingDeps, row: EventRow): Promise<void>;
 }
 
 /** Subscriber handle. */
@@ -40,11 +50,20 @@ export interface Subscriber {
   drain(): Promise<void>;
 }
 
-const SELECT_EVENTS = `SELECT id, user_id, payload FROM event_log.event
-  WHERE ($1::text IS NULL OR id > $1) AND type = 'message.received' AND trust = 'user'
+/**
+ * SQL selecting the next batch of events of one type and trust after the cursor ($1).
+ * @param type - event type; a code constant, never user input.
+ * @param trust - event trust level; a code constant, never user input.
+ */
+export function selectEventsSql(type: string, trust: string): string {
+  return `SELECT id, user_id, payload FROM event_log.event
+  WHERE ($1::text IS NULL OR id > $1) AND type = '${type}' AND trust = '${trust}'
   ORDER BY id LIMIT ${String(BATCH_SIZE)}`;
+}
 
-async function handleEvent(deps: RoutingDeps, row: EventRow): Promise<void> {
+const SELECT_MESSAGES = selectEventsSql('message.received', 'user');
+
+async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
   const parsed = messageReceivedSchema.safeParse(row.payload);
   if (!parsed.success) {
     deps.logger.warn({ event: 'message.invalid', eventId: row.id }, 'skipping invalid event');
@@ -59,14 +78,18 @@ async function handleEvent(deps: RoutingDeps, row: EventRow): Promise<void> {
   }
 }
 
-async function drainOnce(deps: RoutingDeps, name: string): Promise<void> {
+async function drainOnce(
+  deps: RoutingDeps,
+  name: string,
+  spec: EventSubscriberSpec,
+): Promise<void> {
   let after = lookbackFloor(await readCursor(deps.pool, name));
   let count = BATCH_SIZE;
   while (count === BATCH_SIZE) {
-    const batch = await deps.pool.query<EventRow>(SELECT_EVENTS, [after]);
+    const batch = await deps.pool.query<EventRow>(spec.selectSql, [after]);
     count = batch.rows.length;
     for (const row of batch.rows) {
-      await handleEvent(deps, row);
+      await spec.handle(deps, row);
       await saveCursor(deps.pool, name, row.id);
       after = row.id;
     }
@@ -77,10 +100,11 @@ async function drainOnce(deps: RoutingDeps, name: string): Promise<void> {
 async function drainPass(
   deps: RoutingDeps,
   name: string,
+  spec: EventSubscriberSpec,
   retry: ReturnType<typeof createBackoff>,
 ): Promise<void> {
   try {
-    await drainOnce(deps, name);
+    await drainOnce(deps, name, spec);
     retry.reset();
   } catch (error) {
     deps.logger.error({ event: 'drain.failed', err: String(error) }, 'drain failed');
@@ -98,7 +122,7 @@ interface Drainer {
  * Errors are logged, never thrown; the cursor only advances past handled events,
  * and a failed drain is retried with exponential backoff.
  */
-function createDrainer(deps: RoutingDeps, name: string): Drainer {
+function createDrainer(deps: RoutingDeps, name: string, spec: EventSubscriberSpec): Drainer {
   let current: Promise<void> | undefined;
   let pending = false;
   const retry = createBackoff({ baseMs: RETRY_BASE_MS, maxMs: RETRY_MAX_MS }, () => {
@@ -107,7 +131,7 @@ function createDrainer(deps: RoutingDeps, name: string): Drainer {
   const loop = async (): Promise<void> => {
     do {
       pending = false;
-      await drainPass(deps, name, retry);
+      await drainPass(deps, name, spec, retry);
     } while (pending);
   };
   const drain = (): Promise<void> => {
@@ -124,13 +148,14 @@ function createDrainer(deps: RoutingDeps, name: string): Drainer {
 }
 
 /**
- * Create the message.received subscriber: LISTEN event_log, route events to tasks.
+ * Create an event subscriber: LISTEN event_log, drain events after its own cursor.
  * @param deps - pool, LISTEN client factory, clients and logger.
+ * @param spec - cursor name, event query and per-event handler.
  * @returns start/stop/drain controls.
  */
-export function createSubscriber(deps: SubscriberDeps): Subscriber {
+export function createEventSubscriber(deps: SubscriberDeps, spec: EventSubscriberSpec): Subscriber {
   const routing: RoutingDeps = { ...deps, newId: deps.newId ?? ulid };
-  const { drain, cancelRetry } = createDrainer(routing, deps.cursorName ?? CURSOR_NAME);
+  const { drain, cancelRetry } = createDrainer(routing, deps.cursorName ?? spec.cursorName, spec);
   const listener = createListener({
     factory: deps.listenClientFactory,
     onWake: drain,
@@ -145,4 +170,17 @@ export function createSubscriber(deps: SubscriberDeps): Subscriber {
       await drain();
     },
   };
+}
+
+/**
+ * Create the message.received subscriber: LISTEN event_log, route events to tasks.
+ * @param deps - pool, LISTEN client factory, clients and logger.
+ * @returns start/stop/drain controls.
+ */
+export function createSubscriber(deps: SubscriberDeps): Subscriber {
+  return createEventSubscriber(deps, {
+    cursorName: CURSOR_NAME,
+    selectSql: SELECT_MESSAGES,
+    handle: handleMessage,
+  });
 }
