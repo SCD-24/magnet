@@ -50,6 +50,31 @@ describe('api', () => {
     expect(JSON.parse(init.body)).toEqual({ threadId: 'T', text: 'hi', targetAgentId: 'A' });
   });
 
+  it('creates an agent with a POST to /v1/agents and resolves the agent', async () => {
+    const agent = { id: 'A9', handle: '@dev-1', status: 'active' };
+    reply(201, agent);
+    const input = {
+      handle: 'dev-1',
+      title: 'Dev',
+      role: 'dev' as const,
+      provider: 'p',
+      model: 'm',
+    };
+    await expect(api.createAgent(input)).resolves.toEqual(agent);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/agents');
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe('Bearer tok');
+    expect(JSON.parse(init.body)).toEqual(input);
+  });
+
+  it('rejects a taken handle with a conflict error', async () => {
+    reply(409, { code: 'handle_taken', message: 'handle is already taken' });
+    const error = await api.createAgent({ handle: 'dev-1', role: 'dev' }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 409, code: 'conflict', reason: 'handle_taken' });
+  });
+
   it('lists approvals with filters and posts decisions', async () => {
     reply(200, { approvals: [], nextAfter: null });
     reply(200, { approved: true, ruleId: null });

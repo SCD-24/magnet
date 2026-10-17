@@ -5,7 +5,8 @@
     "10be89ae",
     "90bb7c6c",
     "cd302562",
-    "36b5c734"
+    "36b5c734",
+    "e1e4b750"
   ],
   "dismissals": [],
   "decisions": [
@@ -50,6 +51,17 @@
         "actor": "external-agent",
         "via": "tty",
         "at": "2026-10-17T01:21:38.947Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "e1e4b750",
+      "title": "Web App calls POST /v1/agents, which Platform API does not declare",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T11:29:41.197Z",
         "verified": false
       }
     }

@@ -2,7 +2,6 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
-const SEED_COMMAND = 'pnpm --filter @magnet/agent-registry seed:agent';
 
 /** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
@@ -25,26 +24,24 @@ async function openEmptyAccount(page: Page, request: APIRequestContext): Promise
 }
 
 function flowTests(): void {
-  test('guides the first agent and focuses its composer', async ({ page, request }) => {
+  test('creates the first agent and focuses its composer', async ({ page, request }) => {
     const errors = collectPageErrors(page);
     await openEmptyAccount(page, request);
     await page.getByRole('button', { name: 'Create your first agent' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Create your first agent' });
-    await expect(dialog).toContainText(SEED_COMMAND);
-    await page.getByRole('button', { name: 'Check for my agent' }).click();
-    await expect(dialog.getByRole('status')).toContainText('No agent found yet');
-    await seedAgents(request, 'one');
-    await page.getByRole('button', { name: 'Check for my agent' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New agent' });
+    await dialog.getByRole('radio', { name: /Coordinator/ }).click();
+    await dialog.getByRole('button', { name: 'Create' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Welcome to Magnet' })).toHaveCount(0);
     await expect(page.getByLabel('Message')).toBeFocused();
     expect(errors).toEqual([]);
   });
 
-  test('Escape closes the dialog and returns focus to the button', async ({ page, request }) => {
+  test('Escape closes the modal and returns focus to the button', async ({ page, request }) => {
     await openEmptyAccount(page, request);
     const open = page.getByRole('button', { name: 'Create your first agent' });
     await open.click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'New agent' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(open).toBeFocused();

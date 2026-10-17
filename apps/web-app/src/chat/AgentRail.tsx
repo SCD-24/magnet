@@ -25,6 +25,8 @@ export interface AgentRailProps extends RailMenuHandlers {
   unreadIds?: ReadonlySet<string>;
   /** Pinned to the bottom of the rail. */
   footer?: ReactNode;
+  /** Shows the '+ New agent' button at the top of the rail. */
+  onNewAgent?: () => void;
 }
 
 interface ListProps extends AgentRailProps {
@@ -86,11 +88,19 @@ function RailList({ agents, selectedId, onSelect, unreadIds, rowProps, tooltip }
   );
 }
 
-/** The wordmark and the TEAMMATES section label above the rows. */
-function RailHeading() {
+/** The wordmark, the optional New agent button and the TEAMMATES section label above the rows. */
+function RailHeading({ onNewAgent }: { onNewAgent?: () => void }) {
   return (
     <>
       <RailBrand />
+      {onNewAgent && (
+        <button type="button" className="rail-new-agent" onClick={onNewAgent}>
+          <span className="rail-new-agent-plus" aria-hidden="true">
+            +
+          </span>
+          <span className="rail-new-agent-text">New agent</span>
+        </button>
+      )}
       <p className="rail-label">{RAIL_LABEL}</p>
     </>
   );
@@ -115,7 +125,7 @@ export function AgentRail(props: AgentRailProps) {
   const enabled = hasMenu(props);
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
-      <RailHeading />
+      <RailHeading onNewAgent={props.onNewAgent} />
       <RailList {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
       <RailTooltip tip={tooltip.tip} />
       {enabled && target && (

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const DEFAULT_PORT = 4010;
 export const STATUS_OK = 200;
+export const STATUS_CREATED = 201;
 export const STATUS_NO_CONTENT = 204;
 export const STATUS_FOUND = 302;
 export const STATUS_BAD_REQUEST = 400;

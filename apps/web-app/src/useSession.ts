@@ -119,6 +119,8 @@ export interface SessionControl extends Session {
    * (never shows loading). A 401 signs out; other errors keep the old list. Always resolves.
    */
   refresh: () => Promise<void>;
+  /** Adds a freshly created agent to the ready session (replacing one with the same id). */
+  addAgent: (agent: Agent) => void;
   /** Reloads after a failed load: shows loading, then ready or error. No-op outside the error phase. */
   retry: () => void;
 }
@@ -225,9 +227,15 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
       return { ...s, agents: s.agents.map((a) => (a.id === id ? { ...a, ...pin } : a)) };
     });
   }, []);
+  const addAgent = useCallback((agent: Agent) => {
+    setSession((s) => {
+      if (s.phase !== 'ready') return s;
+      return { ...s, agents: [...s.agents.filter((a) => a.id !== agent.id), agent] };
+    });
+  }, []);
   const refresh = useRefresh(api, expire, setSession);
   const refreshProviders = useRefreshProviders(api, setSession);
   const retry = useRetry(api, signed, session.phase, setSession);
   useEffect(() => watchAuth(auth, api, signed, setSession), [auth, api]);
-  return { ...session, expire, refreshProviders, applyAgent, refresh, retry };
+  return { ...session, expire, refreshProviders, applyAgent, addAgent, refresh, retry };
 }

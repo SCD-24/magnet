@@ -12,6 +12,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { getCreated, resetCreated } from './created.js';
 import { resetFaults } from './faults.js';
 import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
 import { resetAudit, sendAfterDelay } from './audit.js';
@@ -98,6 +99,10 @@ export function hasAgents(): boolean {
 
 /** The agents served by GET /v1/agents: none, the mock agent, or it plus a second one. */
 export function getAgents(): unknown[] {
+  return [...seededAgents(), ...getCreated()];
+}
+
+function seededAgents(): unknown[] {
   if (agents === 'none') return [];
   const first = getAgent();
   return agents === 'two' ? [first, pins.get(AGENT_B_ID)] : [first];
@@ -234,6 +239,7 @@ export const handleControl: Handler = (req, res, url) => {
   catalog = 'ok';
   resetFaults();
   agents = 'one';
+  resetCreated();
   resetPrefs();
   resetAudit();
   resetThread();

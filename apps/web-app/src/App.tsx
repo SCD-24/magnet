@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccountMenu } from './account/AccountMenu';
+import { NewAgentModal } from './agents/NewAgentModal';
+import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
 import { SettingsModal } from './account/SettingsModal';
 import { useSettingsShortcut } from './account/useSettingsShortcut';
 import type { Api } from './api';
@@ -41,8 +43,7 @@ type BodyProps = AppProps & {
   onSettingsOpen: (open: boolean) => void;
   refreshing: boolean;
   onOpenSettings: () => void;
-  /** Reloads the agents in the background (used by the first-run welcome). */
-  onRefresh: () => Promise<void>;
+  newAgent: NewAgentControl;
   deepLink: DeepLink;
   onRetry: () => void;
   settingsTarget?: SettingsTarget;
@@ -115,7 +116,7 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
     if (gated) return notice;
     return (
       <WithMenu menu={menu}>
-        <WelcomePanel onCheck={props.onRefresh} />
+        <WelcomePanel onCreate={props.newAgent.show} />
       </WithMenu>
     );
   }
@@ -133,7 +134,7 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
 
 function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }) {
   const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
-  const { onAgentChanged, focusComposer } = props;
+  const { onAgentChanged, focusComposer, newAgent } = props;
   return (
     <ChatView
       agents={session.agents}
@@ -148,17 +149,28 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       onAgentChanged={onAgentChanged}
       focusComposer={focusComposer}
       storageScope={session.username}
+      onNewAgent={newAgent.show}
+      openAgent={newAgent.openAgent}
     />
   );
 }
 
 function Ready(props: BodyProps) {
-  const { settingsOpen, onSettingsOpen } = props;
+  const { settingsOpen, onSettingsOpen, newAgent, session } = props;
   return (
     <>
       <div className="view">
         <Chat {...props} />
       </div>
+      {newAgent.open && (
+        <NewAgentModal
+          api={props.api}
+          agents={session.agents}
+          onUnauthorized={props.onUnauthorized}
+          onClose={newAgent.hide}
+          onCreated={newAgent.created}
+        />
+      )}
       {settingsOpen && (
         <SettingsModal title="Settings" onClose={() => onSettingsOpen(false)}>
           <SettingsBody {...props} />
@@ -312,6 +324,7 @@ export function App(props: AppProps) {
   const control = useSession(props.auth, props.api);
   const { expire, refreshProviders, applyAgent, refresh, retry, ...session } = control;
   const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
+  const newAgent = useNewAgent(control, settings.settingsOpen);
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   return (
     <main className="app">
@@ -322,7 +335,7 @@ export function App(props: AppProps) {
         onProvidersChanged={refreshProviders}
         onAgentChanged={applyAgent}
         {...settingsProps(settings)}
-        onRefresh={refresh}
+        newAgent={newAgent}
         deepLink={deepLink}
         onRetry={retry}
         settingsTarget={settings.target}

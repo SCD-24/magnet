@@ -1,4 +1,5 @@
 import type { AgentMessageItem } from '@magnet/api-contract';
+import { agentsApi, type AgentsApi } from './agentsApi';
 import { modelProvidersApi } from './modelProvidersApi';
 import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
@@ -95,6 +96,8 @@ export interface PostMessageInput {
   text: string;
   targetAgentId?: string;
 }
+
+export type { CreateAgentInput, NewAgentRole } from './agentsApi';
 
 /** Paging options of GET /v1/agents. */
 export interface AgentsQuery {
@@ -214,7 +217,7 @@ export interface ChannelsApi {
 export type { ModelProvider, ModelProviderStatus, ModelProvidersApi } from './modelProviderTypes';
 
 /** Backend access used by the UI. */
-export interface Api extends ChannelsApi, ModelsApi, ModelProvidersApi {
+export interface Api extends AgentsApi, ChannelsApi, ModelsApi, ModelProvidersApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -334,7 +337,7 @@ function channelsApi(config: ApiConfig): ChannelsApi {
 
 function coreApi(
   config: ApiConfig,
-): Omit<Api, keyof ChannelsApi | keyof ModelsApi | keyof ModelProvidersApi> {
+): Omit<Api, keyof AgentsApi | keyof ChannelsApi | keyof ModelsApi | keyof ModelProvidersApi> {
   const { apiUrl, ingestionUrl } = config;
   return {
     getMe: () => send<Me>(config, `${apiUrl}/v1/me`),
@@ -366,6 +369,7 @@ function coreApi(
 export function createApi(config: ApiConfig): Api {
   return {
     ...coreApi(config),
+    ...agentsApi(config),
     ...channelsApi(config),
     ...modelsApi(config),
     ...modelProvidersApi(config),

@@ -1,0 +1,164 @@
+/* New agent: rail button, role cards and the modal form. */
+
+.rail-new-agent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  margin: 0 0 var(--space-4);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--motion-fast);
+}
+
+.rail-new-agent:hover {
+  background: var(--color-surface-2);
+}
+
+.rail-new-agent-plus {
+  font-size: var(--font-size-lg);
+  line-height: 1;
+}
+
+.new-agent {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.new-agent-label {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.role-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.role-card:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.role-card[aria-checked='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.role-card:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.role-card:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.role-card-logo {
+  display: block;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: var(--radius-control);
+  object-fit: cover;
+}
+
+.role-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.role-card-name {
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.role-card-desc {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.new-agent .field-error {
+  margin: 0;
+}
+
+.new-agent .field-error:empty {
+  min-height: 0;
+}
+
+.new-agent-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* Under 720px the modal is a full-screen sheet and the cards stack. */
+@media (max-width: 720px) {
+  .modal.new-agent-modal {
+    width: 100vw;
+    height: 100vh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .new-agent {
+    padding: var(--space-4);
+  }
+
+  .role-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .new-agent-actions .button {
+    flex: 1;
+  }
+}
+
+/* Tablet icon rail: the button shows the plus alone; the label stays as its accessible name. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .rail-new-agent {
+    padding: 0;
+  }
+
+  .rail-new-agent-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

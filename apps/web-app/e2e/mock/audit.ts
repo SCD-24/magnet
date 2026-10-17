@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'node:http';
+import { getCreateBodies } from './created.js';
 import {
   STATUS_BAD_REQUEST,
   STATUS_NO_CONTENT,
@@ -85,6 +86,10 @@ async function setDelay(res: ServerResponse, raw: string): Promise<void> {
 export const handleAudit: Handler = (req, res, url) => {
   if (req.method === 'GET' && url.pathname === '/__mock/requests') {
     sendJson(res, STATUS_OK, { requests: log });
+    return true;
+  }
+  if (req.method === 'GET' && url.pathname === '/__mock/created') {
+    sendJson(res, STATUS_OK, { bodies: getCreateBodies() });
     return true;
   }
   if (req.method !== 'POST' || url.pathname !== '/__mock/put-delay') return false;

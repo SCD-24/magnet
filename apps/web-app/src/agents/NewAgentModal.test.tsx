@@ -1,0 +1,166 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { ApiError, type Agent, type Api } from '../api';
+import { NewAgentModal } from './NewAgentModal';
+import { buildInput, defaultModelValue } from './useNewAgentForm';
+
+const MODELS = [
+  { provider: 'openai', model: 'gpt-4o', display_name: 'GPT-4o', default_for: [] },
+  {
+    provider: 'anthropic',
+    model: 'sonnet',
+    display_name: 'Sonnet',
+    default_for: ['COORDINATOR' as const],
+  },
+];
+const CREATED: Agent = { id: 'N1', handle: '@dev-agent', status: 'active' };
+
+function setup(overrides: Partial<Record<keyof Api, jest.Mock>> = {}, agents: Agent[] = []) {
+  const api = {
+    listModels: jest.fn().mockResolvedValue({ models: MODELS }),
+    createAgent: jest.fn().mockResolvedValue(CREATED),
+    ...overrides,
+  };
+  const props = { onClose: jest.fn(), onCreated: jest.fn(), onUnauthorized: jest.fn() };
+  render(<NewAgentModal api={api as unknown as Api} agents={agents} {...props} />);
+  return { api, ...props };
+}
+
+const create = (): HTMLElement => screen.getByRole('button', { name: 'Create' });
+const handle = (): HTMLElement => screen.getByLabelText('Handle');
+
+async function ready(): Promise<void> {
+  await screen.findByRole('combobox', { name: 'Model' });
+}
+
+describe('buildInput / defaultModelValue', () => {
+  it('omits an empty title and the platform-default model', () => {
+    expect(buildInput({ role: 'qa', handle: 'qa-1', title: '  ', model: '' })).toEqual({
+      role: 'qa',
+      handle: 'qa-1',
+    });
+  });
+
+  it('splits the encoded pin into provider and model', () => {
+    const model = JSON.stringify(['openai', 'gpt-4o']);
+    expect(buildInput({ role: 'dev', handle: 'dev-1', title: ' Dev ', model })).toEqual({
+      role: 'dev',
+      handle: 'dev-1',
+      title: 'Dev',
+      provider: 'openai',
+      model: 'gpt-4o',
+    });
+  });
+
+  it('picks the COORDINATOR default or none', () => {
+    expect(defaultModelValue({ models: MODELS })).toBe(JSON.stringify(['anthropic', 'sonnet']));
+    expect(defaultModelValue({ models: [MODELS[0]] })).toBe('');
+    expect(defaultModelValue({ models: null })).toBe('');
+  });
+});
+
+describe('NewAgentModal', () => {
+  it('is a titled dialog with Create disabled until a role is picked, focus on the first card', async () => {
+    setup();
+    await ready();
+    expect(screen.getByRole('dialog', { name: 'New agent' })).toBeVisible();
+    expect(create()).toBeDisabled();
+    expect(screen.getAllByRole('radio')[0]).toHaveFocus();
+  });
+
+  it('fills a suggested handle and title and defaults the model to the role default', async () => {
+    const { api, onCreated } = setup();
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    expect(handle()).toHaveValue('dev-agent');
+    expect(screen.getByLabelText('Title (optional)')).toHaveValue('Developer');
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('Sonnet');
+    expect(create()).toBeEnabled();
+    await act(async () => fireEvent.click(create()));
+    expect(api.createAgent).toHaveBeenCalledWith({
+      handle: 'dev-agent',
+      role: 'dev',
+      title: 'Developer',
+      provider: 'anthropic',
+      model: 'sonnet',
+    });
+    expect(onCreated).toHaveBeenCalledWith(CREATED);
+  });
+
+  it('keeps a handle the user edited when another role is picked', async () => {
+    setup();
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    fireEvent.change(handle(), { target: { value: 'mine' } });
+    fireEvent.click(screen.getByRole('radio', { name: /QA/ }));
+    expect(handle()).toHaveValue('mine');
+    expect(screen.getByLabelText('Title (optional)')).toHaveValue('QA engineer');
+  });
+
+  it.each([
+    ['ab', 'Use 3-32 characters.'],
+    ['Bad_Name', 'Use lowercase letters, digits and hyphens only.'],
+  ])('shows an inline error for %j and disables Create', async (value, message) => {
+    setup();
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    fireEvent.change(handle(), { target: { value } });
+    expect(screen.getByText(message)).toHaveAttribute('role', 'alert');
+    expect(handle()).toHaveAttribute('aria-invalid', 'true');
+    expect(create()).toBeDisabled();
+  });
+
+  it('rejects a handle that an existing agent has, as you type', async () => {
+    setup({}, [{ id: 'A', handle: '@dev-agent', status: 'active' }]);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    expect(screen.getByText(/already taken/)).toBeVisible();
+    expect(create()).toBeDisabled();
+  });
+
+  it('shows a taken-handle error on 409 and keeps what was entered', async () => {
+    const createAgent = jest.fn().mockRejectedValue(new ApiError(409, 'conflict', 'handle_taken'));
+    const { onCreated } = setup({ createAgent });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Design/ }));
+    fireEvent.change(screen.getByLabelText('Title (optional)'), { target: { value: 'Mine' } });
+    await act(async () => fireEvent.click(create()));
+    expect(screen.getByText(/already taken/)).toBeVisible();
+    expect(handle()).toHaveValue('design-agent');
+    expect(screen.getByLabelText('Title (optional)')).toHaveValue('Mine');
+    expect(screen.getByRole('radio', { name: /Design/ })).toHaveAttribute('aria-checked', 'true');
+    expect(create()).toBeDisabled();
+    expect(onCreated).not.toHaveBeenCalled();
+    fireEvent.change(handle(), { target: { value: 'design-2' } });
+    expect(screen.queryByText(/already taken/)).toBeNull();
+    expect(create()).toBeEnabled();
+  });
+
+  it('shows a general error for other failures and signs out on 401', async () => {
+    const createAgent = jest.fn().mockRejectedValueOnce(new ApiError(500, 'unknown'));
+    const { onUnauthorized } = setup({ createAgent });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    await act(async () => fireEvent.click(create()));
+    expect(screen.getByText(/Could not create the agent/)).toBeVisible();
+    createAgent.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
+    await act(async () => fireEvent.click(create()));
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels with the Cancel button and Escape', async () => {
+    const { onClose } = setup();
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('still lets you create with the platform default when models fail to load', async () => {
+    const listModels = jest.fn().mockRejectedValue(new ApiError(500, 'unknown'));
+    const { api } = setup({ listModels });
+    expect(await screen.findByText(/Could not load models/)).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: /Custom/ }));
+    await act(async () => fireEvent.click(create()));
+    expect(api.createAgent).toHaveBeenCalledWith({ handle: 'my-agent', role: 'custom' });
+  });
+});

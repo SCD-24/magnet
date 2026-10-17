@@ -7,6 +7,7 @@ import {
   type Handler,
 } from './http.js';
 import { recordWrite } from './audit.js';
+import { handleCreateAgent } from './created.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { getAgent, getAgents, getCatalog, handlePutModel, hasAgents } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
@@ -48,6 +49,13 @@ function handleMessages(req: IncomingMessage, res: ServerResponse, pathname: str
   return true;
 }
 
+function handleAgentCreate(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  if (req.method !== 'POST' || pathname !== '/v1/agents') return false;
+  const handles = (getAgents() as { handle: string }[]).map((a) => a.handle);
+  void handleCreateAgent(req, res, handles);
+  return true;
+}
+
 /**
  * Serves the platform API fixtures; every route requires the stub bearer token.
  * @param req - the request.
@@ -69,6 +77,7 @@ export const handleApi: Handler = (req, res, url) => {
     void handlePutModel(req, res, decodeURIComponent(target[1] as string));
     return true;
   }
+  if (handleAgentCreate(req, res, url.pathname)) return true;
   if (req.method !== 'GET') {
     sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
     return true;

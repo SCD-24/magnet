@@ -45,6 +45,22 @@ describe('AgentRail rows', () => {
   });
 });
 
+describe('AgentRail New agent button', () => {
+  it('shows a button above the section label only when a handler is given', () => {
+    const props = { agents: [PINNED], selectedId: '1', onSelect: () => undefined };
+    const onNewAgent = jest.fn();
+    const { rerender } = render(<AgentRail {...props} />);
+    expect(screen.queryByRole('button', { name: 'New agent' })).toBeNull();
+    rerender(<AgentRail {...props} onNewAgent={onNewAgent} />);
+    const button = screen.getByRole('button', { name: 'New agent' });
+    expect(button.compareDocumentPosition(screen.getByText('TEAMMATES'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    button.click();
+    expect(onNewAgent).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('AgentRail model badge', () => {
   it('shows the pinned model id, or Default model when unpinned', () => {
     renderRail([PINNED, UNPINNED]);

@@ -32,7 +32,7 @@ export interface AgentLogo {
  * so "design-dev" stays design.
  */
 const ROLE_WORDS: readonly { role: AgentRole; words: readonly string[] }[] = [
-  { role: 'architect', words: ['architect', 'architecture'] },
+  { role: 'architect', words: ['architect', 'architecture', 'coordinator'] },
   { role: 'design', words: ['design', 'designer', 'ux'] },
   { role: 'qa', words: ['qa', 'quality'] },
   { role: 'pm', words: ['pm', 'product'] },
@@ -64,7 +64,12 @@ function neutralOf(seed: string): NeutralLogo {
   return NEUTRALS[hash % NEUTRALS.length] ?? 'neutral-a';
 }
 
-function logoSrc(variant: AgentLogoVariant): string {
+/**
+ * Public URL of a logo variant.
+ * @param variant - the logo file name part.
+ * @returns the SVG url.
+ */
+export function logoSrc(variant: AgentLogoVariant): string {
   return `${BRAND_LOGO}${variant}.svg`;
 }
 

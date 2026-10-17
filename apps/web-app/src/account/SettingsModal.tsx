@@ -12,6 +12,10 @@ export interface SettingsModalProps {
   title?: string;
   /** Accessible name of the close button. Defaults to 'Close settings'. */
   closeLabel?: string;
+  /** Extra class on the dialog panel, for modal-specific layout. */
+  className?: string;
+  /** CSS selector of the control inside the panel that takes initial focus; defaults to Close. */
+  initialFocus?: string;
 }
 
 function useModalEvents(
@@ -36,10 +40,15 @@ function useModalEvents(
   }, [onClose, scrim, panel]);
 }
 
-function useFocusRestore(target: RefObject<HTMLElement>) {
+function useFocusRestore(
+  target: RefObject<HTMLElement>,
+  panel: RefObject<HTMLElement>,
+  initialFocus?: string,
+) {
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    target.current?.focus();
+    const preferred = initialFocus ? panel.current?.querySelector<HTMLElement>(initialFocus) : null;
+    (preferred ?? target.current)?.focus();
     return () => {
       // The saved element can unmount while open (the account menu moves between layouts).
       const next = previous?.isConnected
@@ -47,6 +56,8 @@ function useFocusRestore(target: RefObject<HTMLElement>) {
         : document.querySelector<HTMLElement>('[data-account-menu-trigger]');
       next?.focus();
     };
+    // Initial focus is chosen once, on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 }
 
@@ -91,29 +102,30 @@ function ModalTitle({ title }: { title?: string }) {
   );
 }
 
-function useModal(onClose: () => void) {
+function useModal(onClose: () => void, initialFocus?: string) {
   const scrim = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  useFocusRestore(closeButton);
+  useFocusRestore(closeButton, panel, initialFocus);
   useModalEvents(onClose, scrim, panel);
   return { scrim, panel, closeButton };
 }
 
 /**
  * Modal dialog around the settings content with focus trap and restore.
- * @param props - close callback, content, optional title, label id and close-button label.
+ * @param props - close callback, content, optional title, label id, close-button label, panel
+ *   class and initial-focus selector.
  * @returns the modal.
  */
 export function SettingsModal(props: SettingsModalProps) {
-  const { onClose, children, title, closeLabel = 'Close settings' } = props;
-  const { scrim, panel, closeButton } = useModal(onClose);
+  const { onClose, children, title, closeLabel = 'Close settings', className } = props;
+  const { scrim, panel, closeButton } = useModal(onClose, props.initialFocus);
   const labelledBy = props.labelledBy ?? (title ? TITLE_ID : undefined);
   return (
     <div ref={scrim} className="modal-scrim">
       <div
         ref={panel}
-        className="modal"
+        className={className ? `modal ${className}` : 'modal'}
         role="dialog"
         aria-modal="true"
         aria-label={labelledBy ? undefined : 'Settings'}

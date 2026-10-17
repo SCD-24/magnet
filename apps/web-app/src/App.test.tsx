@@ -39,6 +39,7 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
       batchWindowSecs: 300,
     }),
     putNotificationPrefs: jest.fn(),
+    createAgent: jest.fn(),
   };
 }
 
@@ -210,27 +211,13 @@ describe('App', () => {
     expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
   });
 
-  it('welcomes a new account and explains how to create an agent', async () => {
+  it('welcomes a new account and opens the New agent modal from the button', async () => {
     const api = makeApi([]);
     renderApp(api);
     expect(await screen.findByRole('region', { name: 'Welcome to Magnet' })).toBeInTheDocument();
-    expect(screen.queryByText(/You have no agents yet/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Create your first agent' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Create your first agent' });
-    expect(dialog).toHaveTextContent('pnpm --filter @magnet/agent-registry seed:agent');
+    expect(await screen.findByRole('dialog', { name: 'New agent' })).toBeVisible();
     expect(api.getMe).toHaveBeenCalledTimes(1);
-  });
-
-  it('focuses the composer once the first agent appears', async () => {
-    const api = makeApi([]);
-    renderApp(api);
-    fireEvent.click(await screen.findByRole('button', { name: 'Create your first agent' }));
-    api.listAgents.mockResolvedValue({ agents: [ATLAS], nextPageToken: null });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Check for my agent' }));
-    });
-    expect(await screen.findByLabelText('Message')).toHaveFocus();
-    expect(screen.queryByRole('region', { name: 'Welcome to Magnet' })).toBeNull();
   });
 
   it('does not steal focus when the account already has an agent', async () => {
@@ -242,7 +229,7 @@ describe('App', () => {
     renderApp(makeApi([ATLAS, BOLT], 'A2'));
     await findComposer();
     const nav = screen.getByRole('navigation', { name: 'Agents' });
-    const buttons = nav.querySelectorAll('button');
+    const buttons = nav.querySelectorAll('.rail-item');
     expect(buttons[0]).toHaveTextContent('@bolt');
     expect(buttons[0]).toHaveAttribute('aria-current', 'true');
     expect(buttons[1]).not.toHaveAttribute('aria-current');

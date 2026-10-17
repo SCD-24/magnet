@@ -46,6 +46,13 @@ export interface ChatViewProps {
   focusComposer?: boolean;
   /** Whose hidden/unread rail preferences to use (the username); defaults to 'default'. */
   storageScope?: string;
+  /** Opens the New agent modal; shows the '+ New agent' button at the top of the rail. */
+  onNewAgent?: () => void;
+  /**
+   * Agent to open with the composer focused. A new nonce re-applies the request; the value present
+   * at mount is ignored (the first conversation follows focusComposer instead).
+   */
+  openAgent?: { id: string; nonce: number };
 }
 
 interface ConversationProps extends ChatViewProps {
@@ -148,20 +155,29 @@ function initialAgentId({ agents, resume, focus }: ChatViewProps): string {
 
 function useSelection(props: ChatViewProps) {
   const [selectedId, setSelectedId] = useState(() => initialAgentId(props));
-  const [resume, setResume] = useState(props.resume);
-  const [focus, setFocus] = useState(props.focus);
-  const [focusComposer, setFocusComposer] = useState(props.focusComposer === true);
+  const [target, setTarget] = useState<Pick<ChatViewProps, 'resume' | 'focus' | 'focusComposer'>>({
+    resume: props.resume,
+    focus: props.focus,
+    focusComposer: props.focusComposer,
+  });
   const [reopen, setReopen] = useState<ReopenTarget & { nonce: number }>();
+  const [openedNonce, setOpenedNonce] = useState(props.openAgent?.nonce);
+  const request = props.openAgent;
+  if (request && request.nonce !== openedNonce && props.agents.some((a) => a.id === request.id)) {
+    // Adjusting state during render avoids a frame showing the previous agent.
+    setOpenedNonce(request.nonce);
+    setTarget({ resume: undefined, focus: undefined, focusComposer: true });
+    setReopen(undefined);
+    setSelectedId(request.id);
+  }
   const select = (id: string, link?: ReopenTarget): void => {
-    setResume(undefined);
-    setFocus(undefined);
-    setFocusComposer(false);
+    setTarget({ resume: undefined, focus: undefined, focusComposer: false });
     setReopen((current) => link && { ...link, nonce: (current?.nonce ?? 0) + 1 });
     setSelectedId(id);
   };
   const openAgentChat = (link: AgentChatLink): void => select(link.agentId, link);
   const agent = props.agents.find((candidate) => candidate.id === selectedId) ?? props.agents[0];
-  return { select, openAgentChat, selected: { agent, resume, focus, focusComposer, reopen } };
+  return { select, openAgentChat, selected: { agent, ...target, reopen } };
 }
 
 interface ChatPanelProps extends ChatViewProps {
@@ -253,8 +269,20 @@ function useRailLayout(props: ChatViewProps, selection: SelectionControl, contro
     select(id);
     if (drawer.open) drawer.close();
   };
+  const onNewAgent =
+    props.onNewAgent &&
+    (() => {
+      props.onNewAgent?.();
+      if (drawer.open) drawer.close();
+    });
   return (
-    <AgentRail {...railMenu} selectedId={agent.id} onSelect={onSelect} footer={props.railFooter} />
+    <AgentRail
+      {...railMenu}
+      selectedId={agent.id}
+      onSelect={onSelect}
+      footer={props.railFooter}
+      onNewAgent={onNewAgent}
+    />
   );
 }
 
