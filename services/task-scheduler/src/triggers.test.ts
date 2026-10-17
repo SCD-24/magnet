@@ -8,6 +8,7 @@ import {
   isInternalEvent,
   matchesEvent,
   parseTriggers,
+  routineTrigger,
 } from './triggers.js';
 
 const json = (v: unknown): Uint8Array => Buffer.from(JSON.stringify(v));
@@ -139,5 +140,47 @@ describe('buildUserText', () => {
   it('truncates to the limit', () => {
     const text = buildUserText('g', { type: 't', source: 's', payload: 'x'.repeat(20_000) });
     expect(text).toHaveLength(MAX_USER_TEXT_CHARS);
+  });
+});
+
+describe('routineTrigger', () => {
+  const base = {
+    id: 'R1',
+    kind: 'schedule',
+    cron: '0 9 * * *',
+    timezone: 'Europe/Berlin',
+    event_filter: null,
+    prompt: 'brief me',
+  };
+
+  it('maps a schedule routine to CRON_TZ=<tz> <cron> with the prompt as goal', () => {
+    expect(routineTrigger(base)).toEqual({
+      kind: 'schedule',
+      spec: { schedule: 'CRON_TZ=Europe/Berlin 0 9 * * *' },
+      goal: 'brief me',
+    });
+  });
+
+  it('maps an event routine to its filter with the prompt as goal', () => {
+    const filter = { type: 'email.received', source: 'gmail', match: { folder: 'inbox' }, x: 1 };
+    expect(routineTrigger({ ...base, kind: 'event', cron: null, event_filter: filter })).toEqual({
+      kind: 'event',
+      spec: { type: 'email.received', source: 'gmail', match: { folder: 'inbox' } },
+      goal: 'brief me',
+    });
+  });
+
+  it('returns a warning without the prompt for unusable routines', () => {
+    const warnings = [
+      routineTrigger({ ...base, cron: 'nope' }),
+      routineTrigger({ ...base, cron: null }),
+      routineTrigger({ ...base, timezone: 'Nope/Zone' }),
+      routineTrigger({ ...base, kind: 'event', event_filter: { source: 'x' } }),
+      routineTrigger({ ...base, kind: 'other' }),
+    ];
+    for (const w of warnings) {
+      expect(typeof w).toBe('string');
+      expect(w).not.toContain('brief me');
+    }
   });
 });

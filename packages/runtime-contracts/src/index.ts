@@ -19,6 +19,7 @@ export const EVENT_TYPES = {
   approvalRequested: 'approval.requested',
   approvalDecided: 'approval.decided',
   triggerFired: 'trigger.fired',
+  routineRunSkipped: 'routine.run.skipped',
   agentMessage: 'agent.message',
   agentMessageDropped: 'agent.message.dropped',
 } as const;
@@ -285,6 +286,19 @@ export interface TriggerFiredPayload {
   definitionVersion: number;
   matchedEventId?: string;
   taskId: string;
+  /** Set when the trigger belongs to a routine. */
+  routineId?: string;
+}
+
+/** Why a routine run was skipped. */
+export type RoutineRunSkipReason = 'overlap';
+
+/** Payload of routine.run.skipped (a routine fire dropped by its overlap policy). */
+export interface RoutineRunSkippedPayload {
+  routineId: string;
+  reason: RoutineRunSkipReason;
+  /** The event that would have fired an event routine (idempotency key of the skip). */
+  matchedEventId?: string;
 }
 
 /** Task execution mode. */

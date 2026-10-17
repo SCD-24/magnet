@@ -18,7 +18,8 @@ export interface LoopDeps extends FireDeps {
   cursorName?: string;
 }
 
-const TRIGGER_COLUMNS = 'id, user_id, agent_id, definition_version, kind, spec, goal, next_fire_at';
+const TRIGGER_COLUMNS =
+  'id, user_id, agent_id, definition_version, kind, spec, goal, next_fire_at, routine_id';
 const SELECT_DUE = `SELECT ${TRIGGER_COLUMNS} FROM scheduling."trigger"
   WHERE kind = 'schedule' AND next_fire_at <= $1
   ORDER BY next_fire_at LIMIT ${String(CRON_BATCH_SIZE)}`;

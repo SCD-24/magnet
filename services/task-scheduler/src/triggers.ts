@@ -75,6 +75,41 @@ function eventRow(entry: unknown, index: number): DesiredTrigger | string {
   return { kind: 'event', spec, goal: goal ?? DEFAULT_EVENT_GOAL };
 }
 
+/** The scheduling.routine columns the scheduler turns into a trigger row. */
+export interface RoutineLike {
+  id: string;
+  kind: string;
+  cron: string | null;
+  timezone: string;
+  event_filter: unknown;
+  prompt: string;
+}
+
+/**
+ * Map a routine to the trigger row it needs: a schedule routine becomes
+ * `CRON_TZ=<timezone> <cron>`, an event routine its event filter; the prompt is the goal.
+ * @param routine - the routine row.
+ * @returns the desired trigger, or a warning (never containing the prompt) when unusable.
+ */
+export function routineTrigger(routine: RoutineLike): DesiredTrigger | string {
+  if (routine.kind === 'schedule') {
+    if (routine.cron === null) return `routine ${routine.id} has no cron`;
+    const schedule = `CRON_TZ=${routine.timezone} ${routine.cron.trim()}`;
+    try {
+      parseSchedule(schedule);
+    } catch (error) {
+      return `routine ${routine.id} invalid schedule: ${(error as Error).message}`;
+    }
+    return { kind: 'schedule', spec: { schedule }, goal: routine.prompt };
+  }
+  if (routine.kind !== 'event') return `routine ${routine.id} has unsupported kind`;
+  const built = eventRow(routine.event_filter, 0);
+  if (typeof built === 'string' || built.kind !== 'event') {
+    return `routine ${routine.id} has an unsupported event filter`;
+  }
+  return { kind: 'event', spec: built.spec, goal: routine.prompt };
+}
+
 function collect(
   entries: unknown,
   build: (entry: unknown, index: number) => DesiredTrigger | string,

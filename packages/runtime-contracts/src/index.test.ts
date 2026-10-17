@@ -173,6 +173,11 @@ describe('agent message contracts', () => {
     expect(INTERNAL_EVENT_TYPES.has('agent.message')).toBe(true);
   });
 
+  it('registers routine.run.skipped as an internal event type', () => {
+    expect(EVENT_TYPES.routineRunSkipped).toBe('routine.run.skipped');
+    expect(INTERNAL_EVENT_TYPES.has('routine.run.skipped')).toBe(true);
+  });
+
   it('registers agent.message.dropped as an internal event type', () => {
     expect(EVENT_TYPES.agentMessageDropped).toBe('agent.message.dropped');
     expect(INTERNAL_EVENT_TYPES.has('agent.message.dropped')).toBe(true);

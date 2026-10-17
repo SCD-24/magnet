@@ -3,8 +3,8 @@ import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { encodeTime, ulid } from 'ulid';
-import { parseTriggers } from './triggers.js';
-import type { DesiredTrigger } from './triggers.js';
+import { parseTriggers, routineTrigger } from './triggers.js';
+import type { DesiredTrigger, RoutineLike } from './triggers.js';
 
 /** Agents requested per ListTriggerSources page. */
 export const SYNC_PAGE_SIZE = 200;
@@ -41,6 +41,14 @@ export interface SyncResult {
   unchanged: number;
   failed: number;
   deleted: number;
+  /** Routine triggers inserted or updated. */
+  routinesSynced: number;
+  /** Routine triggers already up to date. */
+  routinesUnchanged: number;
+  /** Routines whose trigger could not be synced. */
+  routinesFailed: number;
+  /** Routine triggers deleted (routine disabled, deleted or unusable). */
+  routinesDeleted: number;
 }
 
 interface StoredRow {
@@ -56,15 +64,16 @@ const ULID_RANDOM_LEN = 16;
 const SYNC_LOCK_PREFIX = 'task-scheduler:sync:';
 const LOCK_AGENT = 'SELECT pg_advisory_xact_lock(hashtext($1))';
 const SELECT_AGENT_TRIGGERS =
-  'SELECT definition_version, kind, spec, goal FROM scheduling."trigger" WHERE agent_id = $1';
-const DELETE_AGENT_TRIGGERS = 'DELETE FROM scheduling."trigger" WHERE agent_id = $1';
+  'SELECT definition_version, kind, spec, goal FROM scheduling."trigger" WHERE agent_id = $1 AND routine_id IS NULL';
+const DELETE_AGENT_TRIGGERS =
+  'DELETE FROM scheduling."trigger" WHERE agent_id = $1 AND routine_id IS NULL';
 const INSERT_TRIGGER = `INSERT INTO scheduling."trigger"
   (id, user_id, agent_id, definition_version, kind, spec, goal, next_fire_at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`;
 const SELECT_STORED_AGENTS =
-  'SELECT DISTINCT agent_id, user_id FROM scheduling."trigger" WHERE id < $1';
+  'SELECT DISTINCT agent_id, user_id FROM scheduling."trigger" WHERE id < $1 AND routine_id IS NULL';
 const DELETE_AGENTS_TRIGGERS =
-  'DELETE FROM scheduling."trigger" WHERE agent_id = ANY($1::text[]) AND id < $2';
+  'DELETE FROM scheduling."trigger" WHERE agent_id = ANY($1::text[]) AND id < $2 AND routine_id IS NULL';
 
 /** Exclusive ULID lower bound of ids minted at or after `ms`. */
 function idFloor(ms: number): string {
@@ -145,6 +154,168 @@ async function deleteVanished(deps: SyncDeps, seen: Set<string>, floor: string):
   return deleted;
 }
 
+/** Routines requested per page of the routine scan. */
+export const ROUTINE_PAGE_SIZE = 500;
+/** Definition version stamped on routine trigger rows (they have no agent definition). */
+const ROUTINE_DEFINITION_VERSION = 0;
+const ROUTINE_LOCK_PREFIX = 'task-scheduler:sync:routine:';
+const SELECT_ROUTINES = `SELECT id, user_id, agent_id, kind, cron, timezone, event_filter, prompt
+  FROM scheduling.routine WHERE enabled AND ($1::text IS NULL OR id > $1::text)
+  ORDER BY id LIMIT $2`;
+const SELECT_ROUTINE_TRIGGER =
+  'SELECT id, agent_id, kind, spec, goal FROM scheduling."trigger" WHERE routine_id = $1';
+const INSERT_ROUTINE_TRIGGER = `INSERT INTO scheduling."trigger"
+  (id, user_id, agent_id, definition_version, kind, spec, goal, next_fire_at, routine_id)
+  VALUES ($1, $2, $3, ${String(ROUTINE_DEFINITION_VERSION)}, $4, $5, $6, $7, $8)`;
+const UPDATE_ROUTINE_TRIGGER = `UPDATE scheduling."trigger"
+  SET agent_id = $2, kind = $3, spec = $4, goal = $5, next_fire_at = $6 WHERE id = $1`;
+const SELECT_ROUTINE_TRIGGERS_BEFORE =
+  'SELECT id, user_id, routine_id FROM scheduling."trigger" WHERE routine_id IS NOT NULL AND id < $1';
+const DELETE_ROUTINE_TRIGGERS =
+  'DELETE FROM scheduling."trigger" WHERE id = ANY($1::text[]) AND routine_id IS NOT NULL AND id < $2';
+
+interface RoutineRow extends RoutineLike {
+  user_id: string;
+  agent_id: string;
+}
+
+interface RoutineTriggerRow {
+  id: string;
+  agent_id: string;
+  kind: string;
+  spec: unknown;
+  goal: string | null;
+}
+
+/** Upsert the routine's trigger row; returns true when a row was written. */
+async function upsertRoutine(
+  deps: SyncDeps,
+  routine: RoutineRow,
+  desired: DesiredTrigger,
+): Promise<boolean> {
+  return withUserContext(deps.pool, routine.user_id, async (c) => {
+    await c.query(LOCK_AGENT, [`${ROUTINE_LOCK_PREFIX}${routine.id}`]);
+    const found = await c.query<RoutineTriggerRow>(SELECT_ROUTINE_TRIGGER, [routine.id]);
+    const stored = found.rows[0];
+    const same =
+      stored !== undefined &&
+      stored.agent_id === routine.agent_id &&
+      key(stored.kind, stored.spec, stored.goal) === key(desired.kind, desired.spec, desired.goal);
+    if (same) return false;
+    await writeRoutineTrigger(c, deps, routine, desired, stored?.id);
+    return true;
+  });
+}
+
+/** Insert (no `existingId`) or update the routine's trigger row. */
+async function writeRoutineTrigger(
+  c: pg.PoolClient,
+  deps: SyncDeps,
+  routine: RoutineRow,
+  desired: DesiredTrigger,
+  existingId: string | undefined,
+): Promise<void> {
+  const now = (deps.now ?? (() => new Date()))();
+  const next = desired.kind === 'schedule' ? nextFireAt(desired.spec.schedule, now) : null;
+  const spec = JSON.stringify(desired.spec);
+  if (existingId === undefined) {
+    const ids = [(deps.newId ?? ulid)(), routine.user_id, routine.agent_id, desired.kind, spec];
+    await c.query(INSERT_ROUTINE_TRIGGER, [...ids, desired.goal, next, routine.id]);
+  } else {
+    const set = [existingId, routine.agent_id, desired.kind, spec, desired.goal, next];
+    await c.query(UPDATE_ROUTINE_TRIGGER, set);
+  }
+}
+
+/** Delete routine trigger rows (minted before `floor`) whose routine is no longer desired. */
+async function deleteStaleRoutineTriggers(
+  deps: SyncDeps,
+  desired: Set<string>,
+  floor: string,
+): Promise<number> {
+  const stored = await deps.pool.query<{ id: string; user_id: string; routine_id: string }>(
+    SELECT_ROUTINE_TRIGGERS_BEFORE,
+    [floor],
+  );
+  const byUser = new Map<string, string[]>();
+  for (const row of stored.rows) {
+    if (desired.has(row.routine_id)) continue;
+    byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), row.id]);
+  }
+  let deleted = 0;
+  for (const [userId, ids] of byUser) {
+    deleted += await withUserContext(deps.pool, userId, async (c) => {
+      const res = await c.query(DELETE_ROUTINE_TRIGGERS, [ids, floor]);
+      return res.rowCount ?? 0;
+    });
+  }
+  return deleted;
+}
+
+/** Upsert one routine's row; returns whether it was written, or null on failure. */
+async function tryUpsert(
+  deps: SyncDeps,
+  routine: RoutineRow,
+  built: DesiredTrigger,
+): Promise<boolean | null> {
+  try {
+    return await upsertRoutine(deps, routine, built);
+  } catch (error) {
+    const fields = { event: 'sync.routine_failed', routineId: routine.id, err: String(error) };
+    deps.logger.error(fields, 'routine sync failed');
+    return null;
+  }
+}
+
+async function syncRoutine(
+  deps: SyncDeps,
+  routine: RoutineRow,
+  desired: Set<string>,
+  result: SyncResult,
+): Promise<void> {
+  const built = routineTrigger(routine);
+  if (typeof built === 'string') {
+    deps.logger.warn(
+      { event: 'sync.routine_skipped', routineId: routine.id, warning: built },
+      'skipped',
+    );
+    return;
+  }
+  // A failed routine keeps its previous row (if any): it stays desired, so it is never pruned.
+  desired.add(routine.id);
+  const written = await tryUpsert(deps, routine, built);
+  if (written === null) result.routinesFailed += 1;
+  else if (written) result.routinesSynced += 1;
+  else result.routinesUnchanged += 1;
+}
+
+/**
+ * Sync enabled routines (scheduling.routine) into scheduling."trigger": one row per routine
+ * (routine_id set; schedule `CRON_TZ=<tz> <cron>` or the event filter; goal = prompt). Rows of
+ * disabled, deleted or unusable routines are deleted. Definition triggers (routine_id NULL)
+ * are never touched. Deletion is skipped after a failed scan.
+ * @param deps - pool and logger.
+ * @param result - counters to update.
+ */
+async function syncRoutines(deps: SyncDeps, result: SyncResult): Promise<void> {
+  const floor = idFloor(Date.now());
+  const desired = new Set<string>();
+  let after: string | null = null;
+  let count = ROUTINE_PAGE_SIZE;
+  while (count === ROUTINE_PAGE_SIZE) {
+    const page: pg.QueryResult<RoutineRow> = await deps.pool.query<RoutineRow>(SELECT_ROUTINES, [
+      after,
+      ROUTINE_PAGE_SIZE,
+    ]);
+    for (const routine of page.rows) await syncRoutine(deps, routine, desired, result);
+    count = page.rows.length;
+    after = page.rows.at(-1)?.id ?? after;
+  }
+  if (result.routinesFailed === 0) {
+    result.routinesDeleted = await deleteStaleRoutineTriggers(deps, desired, floor);
+  }
+}
+
 async function syncPage(
   deps: SyncDeps,
   sources: TriggerSourceLike[],
@@ -168,8 +339,32 @@ async function syncPage(
   }
 }
 
+function emptyResult(): SyncResult {
+  return {
+    agents: 0,
+    replaced: 0,
+    unchanged: 0,
+    failed: 0,
+    deleted: 0,
+    routinesSynced: 0,
+    routinesUnchanged: 0,
+    routinesFailed: 0,
+    routinesDeleted: 0,
+  };
+}
+
+/** Run the routine pass; a failure is logged so the registry sync still runs. */
+async function syncRoutinesSafely(deps: SyncDeps, result: SyncResult): Promise<void> {
+  try {
+    await syncRoutines(deps, result);
+  } catch (error) {
+    result.routinesFailed += 1;
+    deps.logger.error({ event: 'sync.routines_failed', err: String(error) }, 'routine scan failed');
+  }
+}
+
 /**
- * Sync deployed agents' triggers from the registry into scheduling."trigger".
+ * Sync deployed agents' triggers from the registry, and enabled routines, into scheduling."trigger".
  * A registry error aborts the pass (propagates) before anything is pruned; rows of agents
  * the registry no longer returns are deleted only after a complete, failure-free pass.
  * @param deps - pool, registry client, logger.
@@ -177,7 +372,8 @@ async function syncPage(
  * @throws when a registry page cannot be fetched.
  */
 export async function syncTriggers(deps: SyncDeps): Promise<SyncResult> {
-  const result: SyncResult = { agents: 0, replaced: 0, unchanged: 0, failed: 0, deleted: 0 };
+  const result = emptyResult();
+  await syncRoutinesSafely(deps, result);
   const seen = new Set<string>();
   const floor = idFloor(Date.now());
   let pageToken = '';

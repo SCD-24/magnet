@@ -8,6 +8,7 @@ import {
 import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import type {
   TaskCreatedPayload,
+  RoutineRunSkippedPayload,
   TaskWorkflowInput,
   TriggerFiredPayload,
 } from '@magnet/runtime-contracts';
@@ -71,6 +72,8 @@ export interface TriggerRow {
   spec: unknown;
   goal: string | null;
   next_fire_at: Date | null;
+  /** Set on a routine's trigger row; absent/null for definition triggers. */
+  routine_id?: string | null;
 }
 
 /** An event that matched an event trigger. */
@@ -89,12 +92,18 @@ const TRIGGER_STILL_CURRENT = `SELECT 1 FROM scheduling."trigger"
 const FIND_FIRED = `SELECT 1 FROM event_log.event
   WHERE user_id = $1 AND type = 'trigger.fired'
     AND payload->>'triggerId' = $2 AND payload->>'matchedEventId' = $3`;
+const FIND_SKIPPED = `SELECT 1 FROM event_log.event
+  WHERE user_id = $1 AND type = '${EVENT_TYPES.routineRunSkipped}'
+    AND payload->>'routineId' = $2 AND payload->>'matchedEventId' = $3`;
+const LOCK_ROUTINE_PREFIX = 'task-scheduler:routine:';
+const ACTIVE_ROUTINE_TASK = `SELECT 1 FROM runtime.task
+  WHERE user_id = $1 AND routine_id = $2 AND status IN ('queued', 'running') LIMIT 1`;
 const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, '${SCHEDULER_SOURCE}', 'system')`;
 const INSERT_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}')
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 const SELECT_UNSTARTED = `SELECT t.id, t.user_id, t.owner_agent_id, t.goal, t.source_event_id,
     e.payload->>'triggerId' AS trigger_id
@@ -121,7 +130,37 @@ async function claim(c: pg.PoolClient, t: TriggerRow, now: Date): Promise<boolea
 async function alreadyFired(c: pg.PoolClient, t: TriggerRow, matchedId: string): Promise<boolean> {
   await c.query(LOCK, [`${t.id}:${matchedId}`]);
   const res = await c.query(FIND_FIRED, [t.user_id, t.id, matchedId]);
+  if ((res.rowCount ?? 0) > 0) return true;
+  if (t.routine_id == null) return false;
+  // An overlap-skipped event has no trigger.fired: dedupe on its routine.run.skipped.
+  const skipped = await c.query(FIND_SKIPPED, [t.user_id, t.routine_id, matchedId]);
+  return (skipped.rowCount ?? 0) > 0;
+}
+
+/**
+ * Whether the routine still has a queued or running task. Serialised per routine so two
+ * concurrent fires cannot both see "idle".
+ */
+async function routineBusy(c: pg.PoolClient, t: TriggerRow, routineId: string): Promise<boolean> {
+  await c.query(LOCK, [`${LOCK_ROUTINE_PREFIX}${routineId}`]);
+  const res = await c.query(ACTIVE_ROUTINE_TASK, [t.user_id, routineId]);
   return (res.rowCount ?? 0) > 0;
+}
+
+async function insertSkipped(
+  c: pg.PoolClient,
+  t: TriggerRow,
+  routineId: string,
+  matchedEventId: string | undefined,
+  newId: () => string,
+): Promise<void> {
+  const skipped: RoutineRunSkippedPayload = {
+    routineId,
+    reason: 'overlap',
+    ...(matchedEventId === undefined ? {} : { matchedEventId }),
+  };
+  const params = [newId(), t.agent_id, null, EVENT_TYPES.routineRunSkipped];
+  await c.query(INSERT_EVENT, [...params, JSON.stringify(skipped), t.user_id]);
 }
 
 async function admit(
@@ -151,6 +190,7 @@ async function insertFired(
     definitionVersion: t.definition_version,
     ...(matchedEventId === undefined ? {} : { matchedEventId }),
     taskId: p.taskId,
+    ...(t.routine_id == null ? {} : { routineId: t.routine_id }),
   };
   const firedType = EVENT_TYPES.triggerFired;
   await c.query(INSERT_EVENT, [
@@ -193,6 +233,7 @@ async function insertRows(
     workflowIdFor(p.taskId),
     t.user_id,
     p.firedId,
+    t.routine_id ?? null,
   ];
   const res = await c.query(INSERT_TASK, taskParams);
   if ((res.rowCount ?? 0) === 0) return false;
@@ -237,7 +278,9 @@ async function startWorkflow(deps: FireDeps, input: TaskWorkflowInput): Promise<
 /**
  * Fire one trigger: in a single tenant transaction claim it (schedule: optimistic
  * next_fire_at advance; event: per-(trigger, matched event) idempotency), append
- * trigger.fired, create the runtime.task and task.created. After commit the Temporal
+ * trigger.fired, create the runtime.task (with the trigger's routine_id) and task.created.
+ * A routine trigger whose previous task is still queued or running creates no task and
+ * appends routine.run.skipped instead (overlap policy 'skip'). After commit the Temporal
  * workflow is started; if that fails the queued task is recovered by {@link sweepUnstarted}.
  * @param deps - pool, workflow starter, logger.
  * @param trigger - the trigger row.
@@ -254,6 +297,12 @@ export async function fireTrigger(
   const prepared = prepare(newId, trigger, opts.matchedEvent);
   const created = await withUserContext(deps.pool, trigger.user_id, async (c) => {
     if (!(await admit(c, trigger, opts.matchedEvent, now))) return false;
+    // Overlap policy 'skip': no new task while the routine's previous one is queued/running.
+    const routineId = trigger.routine_id ?? null;
+    if (routineId !== null && (await routineBusy(c, trigger, routineId))) {
+      await insertSkipped(c, trigger, routineId, opts.matchedEvent?.id, newId);
+      return false;
+    }
     return insertRows(c, trigger, prepared, opts.matchedEvent?.id, newId);
   });
   if (!created) return 'skipped';

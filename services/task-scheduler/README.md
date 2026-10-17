@@ -8,9 +8,23 @@ trust `system`), inserts the `runtime.task` (`requested_by = 'scheduler'`, statu
 and appends `task.created`; after commit it starts the workflow (thread id = trigger id).
 If the start fails the task stays queued and the sweep restarts it.
 
+## Routines
+
+Enabled `scheduling.routine` rows (schedule or event) are synced into `scheduling."trigger"`
+(`routine_id` set, `definition_version` 0): a schedule routine becomes
+`CRON_TZ=<timezone> <cron>`, an event routine its event filter; the prompt is the goal. Rows of
+disabled, deleted or unusable routines are deleted on the next sync; definition triggers
+(`routine_id IS NULL`) are never touched by the routine pass, nor routine rows by the
+definition reconcile. A fired routine's `runtime.task.routine_id` and `trigger.fired`
+`routineId` are set. Overlap policy `skip`: while the routine's previous task is `queued` or
+`running` a fire creates no task and appends `routine.run.skipped`
+(`{routineId, reason: 'overlap'}`, trust `system`, source `task-scheduler`; event routines also
+carry `matchedEventId` so a replayed event is skipped once). Migration
+`0031_routine_scheduler.sql` allows that event type for `scheduler_service`.
+
 ## Loops
 
-- **sync** (`TRIGGER_SYNC_INTERVAL_MS`): pages `AgentAdmin.ListTriggerSources`, replaces an
+- **sync** (`TRIGGER_SYNC_INTERVAL_MS`): syncs routines (above), then pages `AgentAdmin.ListTriggerSources`, replaces an
   agent's rows when the definition version or trigger set changed, deletes rows of agents the
   registry no longer returns (only after a complete pass). Then runs the **start sweep**.
 - **cron** (`CRON_TICK_MS`): fires due schedule triggers. `next_fire_at` is claimed
