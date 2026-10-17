@@ -196,6 +196,39 @@ describe('runAgentStep events', () => {
       cacheWriteTokens: 3,
     });
   });
+
+  it('sums cost across rounds and flags unknown pricing', async () => {
+    const priced = { costUsdMicros: 1_500_000n, pricingKnown: true };
+    const unpriced = { costUsdMicros: 0n, pricingKnown: false };
+    const h = harness(
+      [
+        { ...useRes('echo'), ...priced },
+        { ...textRes('done'), ...unpriced },
+      ],
+      [allow('ok')],
+    );
+    await h.acts.runAgentStep(base);
+    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
+    expect(payload).toMatchObject({ costUsdMicros: 1_500_000, pricingKnown: false });
+  });
+
+  it('carries cost and pricing flag when the gateway reports them', async () => {
+    const h = harness([{ ...textRes('hi'), costUsdMicros: 10_500_000n, pricingKnown: true }], []);
+    await h.acts.runAgentStep(base);
+    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
+    expect(payload).toMatchObject({ costUsdMicros: 10_500_000, pricingKnown: true });
+  });
+
+  it('omits cost fields when the gateway reports none', async () => {
+    const h = harness([textRes('hi')], []);
+    await h.acts.runAgentStep(base);
+    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('costUsdMicros');
+    expect(payload).not.toHaveProperty('pricingKnown');
+  });
 });
 
 describe('runAgentStep provider errors', () => {

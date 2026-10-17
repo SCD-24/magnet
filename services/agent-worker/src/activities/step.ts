@@ -5,6 +5,7 @@ import type {
   ModelBlock,
   ModelMessage,
   RunAgentStepInput,
+  StepModelCallPayload,
   StepResult,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
@@ -68,6 +69,10 @@ export interface GenerateResult {
   cacheWriteTokens?: number;
   blocks?: ResponseBlock[];
   stopReason?: string;
+  /** Call cost in micro-dollars (gRPC int64 arrives as bigint); absent from older gateways. */
+  costUsdMicros?: bigint | number;
+  /** True when catalogue pricing was available to compute costUsdMicros. */
+  pricingKnown?: boolean;
 }
 
 /** Dependencies of the worker activities. */
@@ -181,6 +186,15 @@ async function persist(
   return ids.replyId;
 }
 
+/** Cost fields of step.model_call; empty when the gateway reported no pricing flag. */
+function costFields(
+  result: GenerateResult,
+): Pick<StepModelCallPayload, 'costUsdMicros' | 'pricingKnown'> {
+  if (result.pricingKnown === undefined) return {};
+  // int64 micros are far below 2^53, and bigint cannot be JSON-serialised.
+  return { costUsdMicros: Number(result.costUsdMicros ?? 0), pricingKnown: result.pricingKnown };
+}
+
 async function appendEvents(
   client: pg.PoolClient,
   input: RunAgentStepInput,
@@ -198,6 +212,7 @@ async function appendEvents(
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
+    ...costFields(result),
   };
   const reply = { taskId, threadId, agentId, text };
   const shared = [agentId, taskId, userId, EVENT_SOURCE, EVENT_TRUST];
@@ -274,10 +289,15 @@ async function guarded<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> 
   }
 }
 
-type UsageTotal = ReturnType<typeof emptyUsage>;
+/** Running totals of a step's model calls; cost fields stay unset until a call reports. */
+interface UsageTotal extends Omit<GenerateResult, 'text'> {
+  provider: string;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
 
 /** Zeroed token totals for a step's model calls. */
-function emptyUsage() {
+function emptyUsage(): UsageTotal {
   return {
     model: '',
     provider: '',
@@ -296,6 +316,9 @@ function addUsage(total: UsageTotal, res: GenerateResult): void {
   total.outputTokens += res.outputTokens;
   total.cacheReadTokens += res.cacheReadTokens ?? 0;
   total.cacheWriteTokens += res.cacheWriteTokens ?? 0;
+  if (res.pricingKnown === undefined) return;
+  total.costUsdMicros = BigInt(total.costUsdMicros ?? 0) + BigInt(res.costUsdMicros ?? 0);
+  total.pricingKnown = (total.pricingKnown ?? true) && res.pricingKnown;
 }
 
 /** Call the gateway; a FailedPrecondition (no usable provider) is non-retryable. */

@@ -108,4 +108,33 @@ describe.skipIf(!process.env['DATABASE_URL'])('runAgentStep (integration)', () =
     expect(generate).toHaveBeenCalledTimes(1);
     expect(await count(userId, eventsSql, taskId)).toBe(2);
   });
+
+  it('records the summed cost and pricing flag on the step.model_call event row', async () => {
+    const [userId, agentId, threadId, taskId] = [ulid(), ulid(), ulid(), ulid()] as const;
+    const generate = vi.fn(() =>
+      Promise.resolve({
+        text: 'hello',
+        model: 'm',
+        inputTokens: 1,
+        outputTokens: 2,
+        costUsdMicros: 10_500_000n,
+        pricingKnown: true,
+      }),
+    );
+    const acts = createActivities({ model: { generate }, pool: worker });
+    await acts.runAgentStep({ ...input, userId, agentId, threadId, taskId });
+    const rows = await withUserContext(
+      admin,
+      userId,
+      async (c) =>
+        (
+          await c.query<{ payload: Record<string, unknown> }>(
+            "SELECT payload FROM event_log.event WHERE task_id = $1 AND type = 'step.model_call'",
+            [taskId],
+          )
+        ).rows,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.payload).toMatchObject({ costUsdMicros: 10_500_000, pricingKnown: true });
+  });
 });

@@ -19,6 +19,8 @@ const NON_CHAT = /embedding|tts|whisper|dall-e|moderation|image|audio|realtime|t
 export interface CatalogPricing {
   inputPerMillion: number;
   outputPerMillion: number;
+  /** USD per million cached-read input tokens, when the catalogue lists one. */
+  cacheReadPerMillion?: number;
 }
 
 /** One model offered by a provider to the user. */
@@ -51,6 +53,11 @@ export interface ProviderCatalogOptions {
 export interface ProviderCatalog {
   list(provider: Provider, credential: Credential): Promise<CatalogResult>;
   has(provider: Provider, credential: Credential, model: string): Promise<boolean>;
+  /**
+   * Pricing of a model from the already-cached catalogue (stale entries included). Never
+   * calls the provider; undefined on a cache miss or when the model has no known price.
+   */
+  priceOf(provider: Provider, credential: Credential, model: string): CatalogPricing | undefined;
 }
 
 /** A non-2xx or malformed provider reply; carries only the HTTP status. */
@@ -215,6 +222,17 @@ async function hasModel(
   return models.some((m) => m.model === model);
 }
 
+/** Price from the cache only (stale entries included); the subscription path is never cached. */
+function cachedPrice(
+  cache: Map<string, Entry>,
+  provider: Provider,
+  cred: Credential,
+  model: string,
+): CatalogPricing | undefined {
+  const hit = cache.get(`${provider}:${fingerprint(cred)}`);
+  return hit?.models.find((m) => m.model === model)?.pricing;
+}
+
 function makeLoader(o: ProviderCatalogOptions, cache: Map<string, Entry>) {
   const ttl = o.ttlMs ?? DEFAULT_CATALOG_TTL_MS;
   return async (key: string, provider: Provider, cred: Credential): Promise<CatalogResult> => {
@@ -261,5 +279,9 @@ export function createProviderCatalog(opts: ProviderCatalogOptions): ProviderCat
     return p;
   }
 
-  return { list, has: (provider, cred, model) => hasModel(list, provider, cred, model) };
+  return {
+    list,
+    priceOf: (provider, cred, model) => cachedPrice(cache, provider, cred, model),
+    has: (provider, cred, model) => hasModel(list, provider, cred, model),
+  };
 }

@@ -76,6 +76,22 @@ describe('ProviderCatalog', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SECRET}`);
   });
 
+  it('priceOf reads only the cache: miss before list, price after, never fetches', async () => {
+    const { catalog, fetchFn, advance } = setup(() => json({ data: [orModel('v/m')] }));
+    expect(catalog.priceOf('openrouter', key(), 'v/m')).toBeUndefined();
+    expect(fetchFn).not.toHaveBeenCalled();
+    await catalog.list('openrouter', key());
+    expect(catalog.priceOf('openrouter', key(), 'v/m')).toEqual({
+      inputPerMillion: 3,
+      outputPerMillion: 15,
+    });
+    expect(catalog.priceOf('openrouter', key(), 'other')).toBeUndefined();
+    expect(catalog.priceOf('openrouter', key('sk-other'), 'v/m')).toBeUndefined();
+    advance(10_000);
+    expect(catalog.priceOf('openrouter', key(), 'v/m')).toBeDefined();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('anthropic: pages with after_id while has_more, api key header', async () => {
     const { catalog, fetchFn } = setup((url) =>
       url.includes('after_id=b')

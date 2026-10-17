@@ -5,7 +5,9 @@ import type { ChatMessage, ContentBlock, GenerateRequest } from '@magnet/guard-p
 import type { ModelRef } from './config.js';
 import { callProvider } from './call-provider.js';
 import { loadConnections, resolveModel } from './connected.js';
+import type { Connected } from './connected.js';
 import { createProviderConnections } from './connections.js';
+import { costMicros } from './cost.js';
 import { isUlid } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import { createListModels } from './list-models.js';
@@ -117,6 +119,7 @@ function logComplete(
   ref: ModelRef,
   reply: ProviderReply,
   blockCount: number,
+  costUsdMicros: number,
 ): void {
   deps.logger.info(
     {
@@ -126,12 +129,19 @@ function logComplete(
       provider: ref.provider,
       model: ref.model,
       ...reply.usage,
+      costUsdMicros,
       blockCount,
       toolCount: req.tools?.length ?? 0,
       stopReason: reply.stopReason,
     },
     'generate complete',
   );
+}
+
+/** Cache-only price lookup (no provider call), taken with the pre-call credential. */
+function cachedPricing(deps: GenerateDeps, connected: Connected, ref: ModelRef) {
+  const cred = connected.get(ref.provider);
+  return cred === undefined ? undefined : deps.catalog?.priceOf(ref.provider, cred, ref.model);
 }
 
 /**
@@ -145,21 +155,22 @@ export function createGenerate(deps: GenerateDeps) {
     if (!isUlid(req.userId)) throw invalid('user_id must be a ULID');
     const connected = await loadConnections(deps.store, deps.logger, req.userId);
     const ref = await resolveModel(req, connected, deps);
-    const reply = await callProvider(deps, req.userId, ref, buildRequest(req, ref));
+    const providerReq = buildRequest(req, ref);
+    const pricing = cachedPricing(deps, connected, ref);
+    const reply = await callProvider(deps, req.userId, ref, providerReq);
     const text = reply.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     const blocks = toOutBlocks(reply.content);
-    const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = reply.usage;
-    logComplete(deps, req, ref, reply, blocks.length);
+    const costUsdMicros = pricing === undefined ? 0 : costMicros(reply.usage, pricing);
+    logComplete(deps, req, ref, reply, blocks.length, costUsdMicros);
     return {
       text,
       model: ref.model,
       provider: ref.provider,
-      inputTokens,
-      outputTokens,
-      cacheReadTokens,
-      cacheWriteTokens,
+      ...reply.usage,
       blocks,
       stopReason: reply.stopReason,
+      costUsdMicros: BigInt(costUsdMicros),
+      pricingKnown: pricing !== undefined,
     };
   };
 }

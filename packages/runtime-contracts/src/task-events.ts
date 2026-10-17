@@ -25,6 +25,10 @@ export interface StepModelCallPayload {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** Cost of the step's model calls in micro-dollars (USD x 1e6) from catalogue pricing. */
+  costUsdMicros?: number;
+  /** True when catalogue pricing was known for every call; false means costUsdMicros is a floor. */
+  pricingKnown?: boolean;
 }
 
 /** Payload of agent.reply. */

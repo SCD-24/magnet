@@ -39,6 +39,8 @@ describe('Generate', () => {
         { block: { case: 'text', value: ' world' } },
       ],
       stopReason: 'end_turn',
+      costUsdMicros: 0n,
+      pricingKnown: false,
     });
     expect(adapters.anthropic.generate).toHaveBeenCalledWith(
       { kind: 'api_key', apiKey: KEY },
@@ -111,7 +113,8 @@ describe('Generate', () => {
 
   it('accepts a catalogue model that is neither default nor allowlisted', async () => {
     const has = vi.fn(async (_p: string, _c: unknown, m: string) => m === 'claude-new');
-    const catalog = { list: vi.fn(), has } as unknown as GenerateDeps['catalog'];
+    const priceOf = vi.fn(() => undefined);
+    const catalog = { list: vi.fn(), has, priceOf } as unknown as GenerateDeps['catalog'];
     const { handler, adapters } = setup(
       vi.fn(async () => okReply),
       allKeys(),
@@ -127,7 +130,8 @@ describe('Generate', () => {
 
   it('denies a catalogue-only model when the catalogue is unavailable', async () => {
     const has = vi.fn(async () => false);
-    const catalog = { list: vi.fn(), has } as unknown as GenerateDeps['catalog'];
+    const priceOf = vi.fn(() => undefined);
+    const catalog = { list: vi.fn(), has, priceOf } as unknown as GenerateDeps['catalog'];
     const { handler } = setup(
       vi.fn(async () => okReply),
       allKeys(),

@@ -86,7 +86,8 @@ Caches break when the instructions, tool set or schemas, or model change, when t
 - `task_class`: `COORDINATOR` → frontier list, `TRIAGE` → cheap list; validated when no explicit model is set.
 - `provider`, `model`: optional explicit selection, set together and allowlisted.
 - `context`, `system`, `messages` (role `USER`/`ASSISTANT`, at least one), `max_tokens` (0 → 1024), `tools`.
-- Response: text, `blocks`, `stop_reason`, `provider` and `model` used, `input_tokens` (including cached), `output_tokens`, `cache_read_tokens`, `cache_write_tokens`.
+- Response: text, `blocks`, `stop_reason`, `provider` and `model` used, `input_tokens` (including cached), `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cost_usd_micros` and `pricing_known`.
+- Cost: `cost_usd_micros` is the call cost in millionths of a USD, rounded half up, from the catalogue list price (input rate for all input tokens, including cached, unless the catalogue has a cache price). The price comes from the catalogue cache `ListModels` fills, with no extra provider call; on a cache miss or an unpriced model `pricing_known` is false and the cost is 0 (the call still succeeds).
 - Retries up to 2 times on 429/5xx with exponential backoff (500 ms base); 401 refreshes/refetches credentials and retries once. Exhausted 429 → `ResourceExhausted`; other provider failures → `Unavailable`.
 - Logs carry ids, provider, model and token counts only, never system, context, messages or credentials.
 

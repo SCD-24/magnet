@@ -268,6 +268,11 @@ message GenerateResponse {
   int32 cache_write_tokens = 8;
   // Provider that served the request.
   string provider = 9;
+  // Cost of this call in millionths of a US dollar, computed from catalogue list
+  // pricing (0 when pricing_known is false).
+  int64 cost_usd_micros = 10;
+  // True when catalogue pricing for the model was available to compute the cost.
+  bool pricing_known = 11;
 }
 
 // ModelPricing is a model's list price in USD per 1M tokens.
