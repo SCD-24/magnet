@@ -30,4 +30,7 @@ message AgentMessage {
   // UNTRUSTED, LLM-written text; at most 16 KiB.
   string text = 11;
   Priority priority = 12;
+  // ULID of the room this message was sent in (equals thread_id); empty for a direct message.
+  // Sender and recipient are both members of that room.
+  string room_id = 13;
 }

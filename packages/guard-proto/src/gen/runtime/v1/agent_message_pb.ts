@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file runtime/v1/agent_message.proto.
  */
 export const file_runtime_v1_agent_message: GenFile = /*@__PURE__*/
-  fileDesc("Ch5ydW50aW1lL3YxL2FnZW50X21lc3NhZ2UucHJvdG8SCnJ1bnRpbWUudjEilAIKDEFnZW50TWVzc2FnZRIKCgJpZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEhcKD3NlbmRlcl9hZ2VudF9pZBgDIAEoCRIaChJyZWNpcGllbnRfYWdlbnRfaWQYBCABKAkSEQoJdGhyZWFkX2lkGAUgASgJEhYKDmNvcnJlbGF0aW9uX2lkGAYgASgJEhMKC2luX3JlcGx5X3RvGAcgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgIIAEoCRILCgNob3AYCSABKAUSFgoOc2VuZGVyX3Rhc2tfaWQYCiABKAkSDAoEdGV4dBgLIAEoCRImCghwcmlvcml0eRgMIAEoDjIULnJ1bnRpbWUudjEuUHJpb3JpdHkqTAoIUHJpb3JpdHkSGAoUUFJJT1JJVFlfVU5TUEVDSUZJRUQQABITCg9QUklPUklUWV9OT1JNQUwQARIRCg1QUklPUklUWV9ISUdIEAJiBnByb3RvMw");
+  fileDesc("Ch5ydW50aW1lL3YxL2FnZW50X21lc3NhZ2UucHJvdG8SCnJ1bnRpbWUudjEipQIKDEFnZW50TWVzc2FnZRIKCgJpZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEhcKD3NlbmRlcl9hZ2VudF9pZBgDIAEoCRIaChJyZWNpcGllbnRfYWdlbnRfaWQYBCABKAkSEQoJdGhyZWFkX2lkGAUgASgJEhYKDmNvcnJlbGF0aW9uX2lkGAYgASgJEhMKC2luX3JlcGx5X3RvGAcgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgIIAEoCRILCgNob3AYCSABKAUSFgoOc2VuZGVyX3Rhc2tfaWQYCiABKAkSDAoEdGV4dBgLIAEoCRImCghwcmlvcml0eRgMIAEoDjIULnJ1bnRpbWUudjEuUHJpb3JpdHkSDwoHcm9vbV9pZBgNIAEoCSpMCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEhMKD1BSSU9SSVRZX05PUk1BTBABEhEKDVBSSU9SSVRZX0hJR0gQAmIGcHJvdG8z");
 
 /**
  * AgentMessage is one immutable message from one agent to another agent of the same user.
@@ -91,6 +91,14 @@ export type AgentMessage = Message<"runtime.v1.AgentMessage"> & {
    * @generated from field: runtime.v1.Priority priority = 12;
    */
   priority: Priority;
+
+  /**
+   * ULID of the room this message was sent in (equals thread_id); empty for a direct message.
+   * Sender and recipient are both members of that room.
+   *
+   * @generated from field: string room_id = 13;
+   */
+  roomId: string;
 };
 
 /**

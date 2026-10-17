@@ -57,18 +57,22 @@ async function countOf(client: pg.PoolClient, sql: string, id: string): Promise<
   return res.rows[0]?.n ?? 0;
 }
 
-/** The fan-out or hourly rate cap this send would exceed; undefined when it fits. */
+/**
+ * The fan-out or hourly rate cap this send would exceed; undefined when it fits. A send of
+ * `count` messages (a room message counts once per recipient) fits only if all of them do.
+ */
 export async function exceededCap(
   client: pg.PoolClient,
   input: SendAgentMessageInput,
   limits: AgentMessageLimits,
+  count = 1,
 ): Promise<Cap | undefined> {
   const sent = await countOf(client, COUNT_TASK_MESSAGES, input.taskId);
-  if (sent >= limits.maxFanOutPerTask) {
+  if (sent + count > limits.maxFanOutPerTask) {
     return { reason: 'fanout_limit', limit: limits.maxFanOutPerTask };
   }
   const lastHour = await countOf(client, COUNT_USER_MESSAGES, input.userId);
-  if (lastHour >= limits.maxPerUserPerHour) {
+  if (lastHour + count > limits.maxPerUserPerHour) {
     return { reason: 'rate_limit', limit: limits.maxPerUserPerHour };
   }
   return undefined;

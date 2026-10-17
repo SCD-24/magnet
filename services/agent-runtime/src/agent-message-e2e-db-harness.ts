@@ -255,6 +255,8 @@ export interface AgentMessageRow {
   text: string;
   priority: string;
   event_id: string;
+  /** Set for a room message (equals thread_id); null for a direct message. */
+  room_id: string | null;
 }
 
 /** An event_log.event row. */
@@ -301,7 +303,7 @@ export const agentMessages = (
     runtime,
     userId,
     `SELECT id, user_id, sender_agent_id, recipient_agent_id, thread_id, correlation_id, in_reply_to,
-            idempotency_key, hop, sender_task_id, text, priority, event_id
+            idempotency_key, hop, sender_task_id, text, priority, event_id, room_id
        FROM runtime.agent_message
       WHERE user_id = $1 AND ($2::text IS NULL OR sender_agent_id = $2) ORDER BY id`,
     [userId, senderAgentId ?? null],

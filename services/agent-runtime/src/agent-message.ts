@@ -1,8 +1,4 @@
-import { createHash } from 'node:crypto';
-import { Code, ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
-import { ActionKind, Outcome } from '@magnet/guard-proto';
-import type { ActionOutcome } from '@magnet/guard-proto';
 import {
   AGENT_MESSAGE_TOOL_INPUT_SCHEMA,
   AGENT_MESSAGE_TOOL_NAME,
@@ -24,35 +20,28 @@ import { capRefusal, droppedPayload, exceededCap, nextHop } from './agent-messag
 import type { Cap } from './agent-message-caps.js';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import type { CapLogger } from './agent-message-dropped.js';
+import { guardArguments, propose, refusal, rejected } from './agent-message-guard.js';
+import type { GuardClient } from './agent-message-guard.js';
+import { NOT_A_MEMBER, planDirect, planRoom } from './agent-message-recipients.js';
+import type { HandleResolver, SendPlan } from './agent-message-recipients.js';
+
+export type { MessageProposal } from './agent-message-guard.js';
 
 const EVENT_TRUST = 'untrusted';
 const DEFAULT_PRIORITY = 'normal';
 const TOOL_DESCRIPTION =
   "Send a message to another of the user's own agents. The recipient is addressed by handle " +
-  'and handles the message as a separate task; you do not get a reply in this turn.';
-
-/** A Guard proposal for a message to another agent (arguments are JCS bytes). */
-export interface MessageProposal {
-  requestId: string;
-  taskId: string;
-  agentId: string;
-  definitionVersion: string;
-  kind: ActionKind;
-  toolRef: string;
-  arguments: Uint8Array;
-  destination: string;
-  credentialHandle: string;
-  taint: string[];
-  justification: string;
-}
+  'and handles the message as a separate task; you do not get a reply in this turn. In a room, ' +
+  'set room: true and `to` to address members of the room; only addressed members are woken.';
+const RLS_VIOLATION = '42501';
 
 /** Dependencies of the sendAgentMessage activity. */
 export interface AgentMessageDeps {
   pool: pg.Pool;
   /** Owner-scoped handle resolution against the registry. */
-  agents: { resolveHandle(req: { userId: string; handle: string }): Promise<{ id: string }> };
+  agents: HandleResolver;
   /** Policy Guard (mTLS as the agent runtime workload). */
-  guard: { proposeAction(req: MessageProposal): Promise<ActionOutcome> };
+  guard: GuardClient;
   newId: () => string;
   /** Hop, fan-out and rate caps; the defaults apply when unset. */
   limits?: AgentMessageLimits;
@@ -73,52 +62,6 @@ export function agentMessageTool(): AgentTool {
     destination: '',
     credentialHandle: '',
   };
-}
-
-const rejected = (error: string): SendAgentMessageResult => ({ status: 'rejected', error });
-
-/** Handles are stored lower-case without the `@` the model may include. */
-function normalizeHandle(raw: string): string {
-  return (raw.startsWith('@') ? raw.slice(1) : raw).toLowerCase();
-}
-
-/**
- * Guard arguments: JCS (RFC 8785) of the four keys, which are plain ASCII strings or null, so
- * writing them in code-point order is canonical. The text itself never leaves the runtime.
- */
-function guardArguments(
-  recipientId: string,
-  input: AgentMessageToolInput,
-  priority: string,
-): Uint8Array {
-  const textSha256 = createHash('sha256').update(input.text, 'utf8').digest('hex');
-  const args = {
-    in_reply_to: input.in_reply_to ?? null,
-    priority,
-    recipient_agent_id: recipientId,
-    text_sha256: textSha256,
-  };
-  return new TextEncoder().encode(JSON.stringify(args));
-}
-
-/** Recipient id for a handle; undefined when it names no agent of this user. */
-async function resolveRecipient(
-  deps: AgentMessageDeps,
-  userId: string,
-  raw: string,
-): Promise<string | undefined> {
-  try {
-    const agent = await deps.agents.resolveHandle({ userId, handle: normalizeHandle(raw) });
-    return agent.id;
-  } catch (err) {
-    if (
-      err instanceof ConnectError &&
-      (err.code === Code.NotFound || err.code === Code.InvalidArgument)
-    ) {
-      return undefined;
-    }
-    throw err;
-  }
 }
 
 interface Scope {
@@ -155,8 +98,8 @@ async function loadScope(
 
 const INSERT_MESSAGE = `INSERT INTO runtime.agent_message
   (id, user_id, sender_agent_id, recipient_agent_id, thread_id, correlation_id, in_reply_to,
-   idempotency_key, hop, sender_task_id, text, priority, event_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+   idempotency_key, hop, sender_task_id, text, priority, event_id, room_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
   ON CONFLICT (user_id, sender_agent_id, idempotency_key) DO NOTHING RETURNING id`;
 
 const SELECT_EXISTING = `SELECT id FROM runtime.agent_message
@@ -169,12 +112,16 @@ const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
 
+/** One message to write: `input.requestId` is its idempotency key. */
 interface WriteArgs {
   input: SendAgentMessageInput;
   msg: AgentMessageToolInput;
   recipientId: string;
   priority: string;
-  ids: { messageId: string; eventId: string };
+  /** The room it is sent in (equals its thread id); null for a direct message. */
+  roomId: string | null;
+  /** `rootId` is the conversation root when the sender task has none: the send's first message. */
+  ids: { messageId: string; eventId: string; rootId: string };
 }
 
 /** The row's derived lineage: thread, correlation id and hop. */
@@ -186,17 +133,16 @@ interface Lineage {
 }
 
 function lineageOf(w: WriteArgs, scope: Scope): Lineage {
-  const { messageId } = w.ids;
   return {
-    threadId: scope.replyThreadId ?? messageId,
-    correlationId: scope.correlationId ?? messageId,
+    threadId: w.roomId ?? scope.replyThreadId ?? w.ids.messageId,
+    correlationId: scope.correlationId ?? w.ids.rootId,
     hop: scope.correlationId === null ? 0 : scope.hop + 1,
     inReplyTo: w.msg.in_reply_to ?? null,
   };
 }
 
 async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Promise<void> {
-  const { input, recipientId, priority, ids } = w;
+  const { input, recipientId, priority, ids, roomId } = w;
   const { userId, senderAgentId, taskId, requestId } = input;
   const { threadId, correlationId, hop, inReplyTo } = l;
   const payload = agentMessageEventPayloadSchema.parse({
@@ -207,6 +153,7 @@ async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Pro
     threadId,
     correlationId,
     ...(inReplyTo === null ? {} : { inReplyTo }),
+    ...(roomId === null ? {} : { roomId }),
     idempotencyKey: requestId,
     hop,
     senderTaskId: taskId,
@@ -225,53 +172,77 @@ async function insertMessage(client: pg.PoolClient, w: WriteArgs, scope: Scope):
   const inserted = await client.query(INSERT_MESSAGE, [
     ...[ids.messageId, input.userId, input.senderAgentId, recipientId, l.threadId],
     ...[l.correlationId, l.inReplyTo, input.requestId, l.hop, input.taskId, msg.text],
-    ...[priority, ids.eventId],
+    ...[priority, ids.eventId, w.roomId],
   ]);
   if (inserted.rowCount === 0) return false;
   await insertEvent(client, w, l);
   return true;
 }
 
-/** Insert one message under the caps, inside the per-user locked transaction. */
-async function writeLocked(
+/** Record the dropped event of a send over a cap and return the refusal. */
+async function refuseCap(
   client: pg.PoolClient,
   deps: AgentMessageDeps,
   w: WriteArgs,
   scope: Scope,
+  cap: Cap,
 ): Promise<SendAgentMessageResult> {
-  const { userId, senderAgentId, requestId } = w.input;
+  const dropped = droppedPayload(w, scope, cap);
+  await recordDropped(client, deps.newId, dropped);
+  logCapped(deps.logger, dropped);
+  return capRefusal(cap);
+}
+
+/**
+ * Insert the messages of one send under the caps, inside the per-user locked transaction. A
+ * room send writes one message per recipient, all or none: it fits the caps only if every one
+ * of them does.
+ */
+async function writeLocked(
+  client: pg.PoolClient,
+  deps: AgentMessageDeps,
+  ws: [WriteArgs, ...WriteArgs[]],
+  scope: Scope,
+): Promise<SendAgentMessageResult> {
+  const [first] = ws;
+  const { userId, senderAgentId } = first.input;
   await client.query(LOCK_USER, [userId]);
   const existing = await client.query<{ id: string }>(SELECT_EXISTING, [
-    ...[userId, senderAgentId, requestId],
+    ...[userId, senderAgentId, first.input.requestId],
   ]);
-  const first = existing.rows[0]?.id;
-  if (first !== undefined) return { status: 'sent', messageId: first, duplicate: true };
-  const cap = await exceededCap(client, w.input, deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS);
-  if (cap !== undefined) {
-    const dropped = droppedPayload(w, scope, cap);
-    await recordDropped(client, deps.newId, dropped);
-    logCapped(deps.logger, dropped);
-    return capRefusal(cap);
+  const firstId = existing.rows[0]?.id;
+  if (firstId !== undefined) return { status: 'sent', messageId: firstId, duplicate: true };
+  const limits = deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
+  const cap = await exceededCap(client, first.input, limits, ws.length);
+  if (cap !== undefined) return refuseCap(client, deps, first, scope, cap);
+  for (const w of ws) {
+    // Never reached for a key under the lock; throwing rolls back the earlier rows of the send.
+    if (!(await insertMessage(client, w, scope))) throw new Error('message could not be sent');
   }
-  const created = await insertMessage(client, w, scope);
-  return created
-    ? { status: 'sent', messageId: w.ids.messageId, duplicate: false }
-    : rejected('message could not be sent');
+  return { status: 'sent', messageId: first.ids.messageId, duplicate: false };
 }
 
 /**
  * Write once per (user, sender, request id); a repeat returns the first message id without
  * counting against the caps. Under the per-user lock a send over the fan-out or hourly cap
- * writes an agent.message.dropped event instead of the message.
+ * writes an agent.message.dropped event instead of the message. A room send the database
+ * refuses because a party is not a member (RLS WITH CHECK) is rejected as not_a_member.
  */
-async function writeMessage(
+async function writeMessages(
   deps: AgentMessageDeps,
-  w: WriteArgs,
+  ws: [WriteArgs, ...WriteArgs[]],
   scope: Scope,
 ): Promise<SendAgentMessageResult> {
-  return withUserContext(deps.pool, w.input.userId, (client) =>
-    writeLocked(client, deps, w, scope),
-  );
+  try {
+    return await withUserContext(deps.pool, ws[0].input.userId, (client) =>
+      writeLocked(client, deps, ws, scope),
+    );
+  } catch (err) {
+    if ((err as { code?: string }).code === RLS_VIOLATION && ws[0].roomId !== null) {
+      return rejected(`${NOT_A_MEMBER}: sender and recipients must all be members of the room`);
+    }
+    throw err;
+  }
 }
 
 /** Refuse a send whose hop exceeds the limit: an agent.message.dropped event, no message row. */
@@ -287,37 +258,65 @@ async function refuseHop(
   return capRefusal(cap);
 }
 
-async function propose(
+/** The first non-ALLOW Guard outcome over the plan's recipients, as a result; else undefined. */
+async function askGuard(
   deps: AgentMessageDeps,
   input: SendAgentMessageInput,
-  recipientId: string,
-  args: Uint8Array,
-): Promise<ActionOutcome> {
-  return deps.guard.proposeAction({
-    requestId: input.requestId,
-    taskId: input.taskId,
-    agentId: input.senderAgentId,
-    definitionVersion: input.definitionVersion,
-    kind: ActionKind.MESSAGE,
-    toolRef: AGENT_MESSAGE_TOOL_REF,
-    arguments: args,
-    destination: `agent:${recipientId}`,
-    credentialHandle: '',
-    taint: [],
-    justification: '',
+  msg: AgentMessageToolInput,
+  plan: SendPlan,
+): Promise<SendAgentMessageResult | undefined> {
+  const priority = msg.priority ?? DEFAULT_PRIORITY;
+  for (const target of plan.targets) {
+    const args = guardArguments(target.id, msg, priority);
+    const out = await propose(
+      deps.guard,
+      { ...input, requestId: target.requestId },
+      target.id,
+      args,
+    );
+    const refused = refusal(out);
+    if (refused !== undefined) return refused;
+  }
+  return undefined;
+}
+
+/** Every recipient's message with its own ids; a room send's messages share the first's root. */
+function writeArgsOf(
+  deps: AgentMessageDeps,
+  input: SendAgentMessageInput,
+  msg: AgentMessageToolInput,
+  plan: SendPlan,
+): WriteArgs[] {
+  const priority = msg.priority ?? DEFAULT_PRIORITY;
+  const rootId = deps.newId();
+  return plan.targets.map((t, i) => {
+    const ids = { messageId: i === 0 ? rootId : deps.newId(), eventId: deps.newId(), rootId };
+    return {
+      ...{ input: { ...input, requestId: t.requestId }, msg, recipientId: t.id },
+      ...{ priority, roomId: plan.roomId, ids },
+    };
   });
 }
 
-/** The non-ALLOW outcomes as results; undefined on ALLOW. */
-function refusal(out: ActionOutcome): SendAgentMessageResult | undefined {
-  if (out.outcome === Outcome.ALLOW) return undefined;
-  if (out.outcome === Outcome.ASK) {
-    return out.approvalId === ''
-      ? rejected('approval unavailable')
-      : { status: 'awaiting_approval', approvalId: out.approvalId };
-  }
-  const name = Outcome[out.outcome] ?? 'UNKNOWN';
-  return rejected(`message not permitted (${name}): ${out.reason}`);
+/** Send a planned message under the hop limit, the Guard and the caps. */
+async function sendPlanned(
+  deps: AgentMessageDeps,
+  input: SendAgentMessageInput,
+  msg: AgentMessageToolInput,
+  plan: SendPlan,
+): Promise<SendAgentMessageResult> {
+  const scope = await withUserContext(deps.pool, input.userId, (c) => loadScope(c, input, msg));
+  if (scope === undefined) return rejected('unknown task or in_reply_to message');
+  const maxHops = (deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
+  const hopCap: Cap = { reason: 'hop_limit', limit: maxHops };
+  const recipientId = plan.targets[0]?.id ?? '';
+  if (nextHop(scope) > maxHops) return refuseHop(deps, { input, recipientId }, scope, hopCap);
+  const refused = await askGuard(deps, input, msg, plan);
+  if (refused !== undefined) return refused;
+  const [first, ...rest] = writeArgsOf(deps, input, msg, plan);
+  return first === undefined
+    ? rejected('no recipients')
+    : writeMessages(deps, [first, ...rest], scope);
 }
 
 /**
@@ -326,6 +325,8 @@ function refusal(out: ActionOutcome): SendAgentMessageResult | undefined {
  * (MESSAGE, arguments carry only a text hash), then on ALLOW write
  * the immutable message row and its untrusted agent.message event in one RLS-scoped
  * transaction. Retries with the same requestId return the first message id and write nothing.
+ * A room send (`room: true`, `to`) is made from a task running in that room: one message per
+ * addressed member (each its own Guard decision and fan-out count), all in the room's thread.
  * @param deps - pool, registry, Guard client and id generator.
  */
 export function createSendAgentMessage(
@@ -335,19 +336,11 @@ export function createSendAgentMessage(
     const parsed = agentMessageToolInputSchema.safeParse(input.input);
     if (!parsed.success) return rejected('invalid send_agent_message input');
     const msg = parsed.data;
-    const recipientId = await resolveRecipient(deps, input.userId, msg.recipient);
-    if (recipientId === undefined) return rejected('unknown recipient agent');
-    if (recipientId === input.senderAgentId) return rejected('cannot send a message to yourself');
-    const scope = await withUserContext(deps.pool, input.userId, (c) => loadScope(c, input, msg));
-    if (scope === undefined) return rejected('unknown task or in_reply_to message');
-    const maxHops = (deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
-    const hopCap: Cap = { reason: 'hop_limit', limit: maxHops };
-    if (nextHop(scope) > maxHops) return refuseHop(deps, { input, recipientId }, scope, hopCap);
-    const priority = msg.priority ?? DEFAULT_PRIORITY;
-    const out = await propose(deps, input, recipientId, guardArguments(recipientId, msg, priority));
-    const refused = refusal(out);
-    if (refused !== undefined) return refused;
-    const ids = { messageId: deps.newId(), eventId: deps.newId() };
-    return writeMessage(deps, { input, msg, recipientId, priority, ids }, scope);
+    const plan =
+      msg.room === true
+        ? await planRoom(deps, input, msg)
+        : await planDirect(deps.agents, input, msg);
+    if ('status' in plan) return plan;
+    return sendPlanned(deps, input, msg, plan);
   };
 }
