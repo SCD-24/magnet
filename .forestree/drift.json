@@ -14,7 +14,8 @@
     "b72a0b38",
     "eb7add28",
     "b5e5e24a",
-    "da00bc93"
+    "da00bc93",
+    "91b0f9d6"
   ],
   "dismissals": [],
   "decisions": [
@@ -158,6 +159,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T18:54:14.782Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "91b0f9d6",
+      "title": "Platform API gains write access to the computer schema",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-17T20:57:24.524Z",
         "verified": false
       }
     }

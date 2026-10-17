@@ -40,7 +40,7 @@ export interface TicketClaims {
   a: string;
   /** VM id the ticket was issued for. */
   vm: string;
-  /** Single-use nonce. */
+  /** Single-use nonce, recorded in Postgres when the ticket is redeemed. */
   n: string;
   /** Expiry, epoch seconds. */
   exp: number;
@@ -95,7 +95,8 @@ function isClaims(v: unknown): v is TicketClaims {
 }
 
 /**
- * Verify a ticket's signature and expiry. Single use is enforced by the stream gateway.
+ * Verify a ticket's signature and expiry. Single use is enforced by the stream gateway through the
+ * shared `computer.view_ticket_redemption` table, so it holds across Platform API replicas.
  * @param secret - HMAC key.
  * @param ticket - the ticket string.
  * @param nowSeconds - current time, epoch seconds.

@@ -10,6 +10,7 @@ import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signTicket } from './computer.js';
 import { createComputerStream } from './computer-stream.js';
+import type { LiveViewStore } from './computer-view-store.js';
 import type { Stream } from './stream.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 import { RfbInputFilter, RfbProtocolError } from './rfb-filter.js';
@@ -23,6 +24,7 @@ const TTL_S = 60;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONFLICT = 409;
+const HTTP_UNAVAILABLE = 503;
 const SETTLE_MS = 150;
 
 const VERSION = Buffer.from('RFB 003.008\n');
@@ -44,13 +46,45 @@ interface State {
   statusReqs: { agentId: string; kind: VmKind }[];
 }
 
+/** In-memory stand-in for the Postgres store; sharing one across hubs models several replicas. */
+function memoryStore(): LiveViewStore & { sessions: Map<string, string>; fail: boolean } {
+  const redeemed = new Set<string>();
+  const sessions = new Map<string, string>();
+  const self = {
+    sessions,
+    fail: false,
+    redeemTicket: (_u: string, nonce: string, exp: number, nowS: number) => {
+      if (self.fail) return Promise.reject(new Error('db down'));
+      if (exp <= nowS || redeemed.has(nonce)) return Promise.resolve(false);
+      redeemed.add(nonce);
+      return Promise.resolve(true);
+    },
+    openSession: (_u: string, agentId: string, id: string, max: number) => {
+      if (self.fail) return Promise.reject(new Error('db down'));
+      const live = [...sessions.entries()].filter(([k, a]) => a === agentId && k !== id).length;
+      if (live >= max) return Promise.resolve(false);
+      sessions.set(id, agentId);
+      return Promise.resolve(true);
+    },
+    touchSession: (_u: string, id: string) => Promise.resolve(sessions.has(id)),
+    closeSession: (_u: string, id: string) => {
+      sessions.delete(id);
+      return Promise.resolve();
+    },
+  };
+  return self;
+}
+
 let st: State;
+const store = memoryStore();
 let now = Date.now();
 let hub: Stream;
 let server: HttpServer;
 let port = 0;
 
 function reset(): void {
+  store.sessions.clear();
+  store.fail = false;
   st = {
     lock: ControlLock.AGENT,
     vmState: VmState.RUNNING,
@@ -101,6 +135,7 @@ beforeAll(async () => {
     userDirectory: stubDirectory({ a: USER_A, b: USER_B }),
     agents,
     computer,
+    store,
     ticketSecret: SECRET,
     logger,
     now: () => now,
@@ -281,6 +316,32 @@ describe('computer stream relay', () => {
     const fourth = connect(ticket());
     expect(await fourth.closed).toBe(ComputerStreamClose.viewerLimit);
     for (const v of viewers) v.ws.close();
+  });
+
+  it('answers 503 when the shared ticket store is unreachable', async () => {
+    store.fail = true;
+    expect(await refusedStatus(connect(ticket()))).toBe(HTTP_UNAVAILABLE);
+  });
+
+  it('closes with upstream-failed when the viewer registry is unreachable', async () => {
+    const original = store.openSession;
+    store.openSession = () => Promise.reject(new Error('db down'));
+    try {
+      expect(await connect(ticket()).closed).toBe(ComputerStreamClose.upstreamFailed);
+    } finally {
+      store.openSession = original;
+    }
+  });
+
+  it('removes the shared viewer row when the viewer disconnects', async () => {
+    const v = connect(ticket());
+    await opened(v);
+    await wait(SETTLE_MS);
+    expect(store.sessions.size).toBe(1);
+    v.ws.close();
+    await v.closed;
+    await wait(SETTLE_MS);
+    expect(store.sessions.size).toBe(0);
   });
 
   it('closes when the agent is deleted', async () => {

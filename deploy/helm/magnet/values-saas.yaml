@@ -31,6 +31,8 @@ spire:
 
 services:
   platform-api:
+    # Safe to run >1 replica: live-view tickets (single use) and the per-desktop viewer cap are
+    # shared through Postgres (computer.view_ticket_redemption / view_session, #195).
     replicas: 2
   event-ingestion:
     replicas: 2

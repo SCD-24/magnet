@@ -1,0 +1,127 @@
+import { withUserContext } from '@magnet/db';
+import type pg from 'pg';
+
+/** How long a viewer session counts toward the cap after its last heartbeat. */
+export const VIEW_SESSION_LIVE_MS = 30_000;
+/** How often a connected viewer refreshes its session row. */
+export const VIEW_HEARTBEAT_MS = 10_000;
+/** A redeemed-ticket row is kept this long past the ticket's expiry, to absorb clock skew. */
+export const TICKET_PRUNE_GRACE_SECONDS = 120;
+/** Session rows unseen for this many live windows are deleted when a viewer opens. */
+const STALE_WINDOWS = 10;
+
+/**
+ * The live-view state that every Platform API replica must share: which single-use tickets have
+ * been redeemed and which viewers are connected to each desktop (issue #195).
+ */
+export interface LiveViewStore {
+  /**
+   * Atomically redeem a ticket.
+   * @param userId - ticket owner (tenant).
+   * @param nonce - the ticket's nonce.
+   * @param expSeconds - the ticket's expiry, epoch seconds.
+   * @param nowSeconds - current time, epoch seconds.
+   * @returns true for the one caller that redeemed it; false when it was already redeemed or has expired.
+   */
+  redeemTicket(
+    userId: string,
+    nonce: string,
+    expSeconds: number,
+    nowSeconds: number,
+  ): Promise<boolean>;
+  /**
+   * Register a viewer unless the desktop already has `max` live viewers (across all replicas).
+   * Idempotent for a session id that is already registered.
+   * @returns true when the viewer is registered, false when the cap is reached.
+   */
+  openSession(userId: string, agentId: string, sessionId: string, max: number): Promise<boolean>;
+  /** Refresh a viewer's `last_seen_at`; false when its row is gone. */
+  touchSession(userId: string, sessionId: string): Promise<boolean>;
+  /** Remove a viewer's row. */
+  closeSession(userId: string, sessionId: string): Promise<void>;
+}
+
+/** Options of {@link createPgLiveViewStore}. */
+export interface PgLiveViewStoreOptions {
+  /** Override of {@link VIEW_SESSION_LIVE_MS} (tests). */
+  liveMs?: number | undefined;
+}
+
+interface Redemption {
+  userId: string;
+  nonce: string;
+  expSeconds: number;
+  nowSeconds: number;
+}
+
+interface Opening {
+  userId: string;
+  agentId: string;
+  sessionId: string;
+  max: number;
+}
+
+const REDEEM_SQL = `INSERT INTO computer.view_ticket_redemption (nonce, user_id, expires_at)
+  SELECT $1::text, $2::text, to_timestamp($3::double precision)
+  WHERE $3::double precision > $4::double precision
+  ON CONFLICT (nonce) DO NOTHING
+  RETURNING nonce`;
+const PRUNE_TICKETS_SQL = `DELETE FROM computer.view_ticket_redemption
+  WHERE expires_at < to_timestamp($1::double precision)`;
+const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))';
+const PRUNE_SESSIONS_SQL = `DELETE FROM computer.view_session
+  WHERE agent_id = $1 AND last_seen_at < now() - make_interval(secs => $2::double precision)`;
+const COUNT_SQL = `SELECT count(*)::int AS live FROM computer.view_session
+  WHERE agent_id = $1 AND session_id <> $3
+    AND last_seen_at > now() - make_interval(secs => $2::double precision)`;
+const OPEN_SQL = `INSERT INTO computer.view_session (session_id, user_id, agent_id)
+  VALUES ($1::text, $2::text, $3::text)
+  ON CONFLICT (session_id) DO UPDATE SET last_seen_at = now()`;
+const TOUCH_SQL = `UPDATE computer.view_session SET last_seen_at = now() WHERE session_id = $1`;
+const CLOSE_SQL = 'DELETE FROM computer.view_session WHERE session_id = $1';
+
+const MS_PER_SECOND = 1000;
+
+const redeem = (pool: pg.Pool, a: Redemption): Promise<boolean> =>
+  withUserContext(pool, a.userId, async (c) => {
+    await c.query(PRUNE_TICKETS_SQL, [a.nowSeconds - TICKET_PRUNE_GRACE_SECONDS]);
+    const r = await c.query(REDEEM_SQL, [a.nonce, a.userId, a.expSeconds, a.nowSeconds]);
+    return r.rowCount === 1;
+  });
+
+/** Count the live viewers (other than this one) under a per-desktop lock, then register. */
+const open = (pool: pg.Pool, liveSeconds: number, a: Opening): Promise<boolean> =>
+  withUserContext(pool, a.userId, async (c) => {
+    // Serialises concurrent opens of one desktop across replicas until this tx commits.
+    await c.query(LOCK_SQL, [a.agentId]);
+    await c.query(PRUNE_SESSIONS_SQL, [a.agentId, liveSeconds * STALE_WINDOWS]);
+    const r = await c.query<{ live: number }>(COUNT_SQL, [a.agentId, liveSeconds, a.sessionId]);
+    if ((r.rows[0]?.live ?? 0) >= a.max) return false;
+    await c.query(OPEN_SQL, [a.sessionId, a.userId, a.agentId]);
+    return true;
+  });
+
+/**
+ * A {@link LiveViewStore} in Postgres, so replicas of Platform API share it. Every statement runs
+ * in a tenant transaction (`app.user_id`), so row-level security applies.
+ * @param pool - pool whose role may write `computer.view_*` (platform_api_computer).
+ * @param options - overrides for tests.
+ */
+export function createPgLiveViewStore(
+  pool: pg.Pool,
+  options: PgLiveViewStoreOptions = {},
+): LiveViewStore {
+  const liveSeconds = (options.liveMs ?? VIEW_SESSION_LIVE_MS) / MS_PER_SECOND;
+  const run = (userId: string, sql: string, params: unknown[]): Promise<number | null> =>
+    withUserContext(pool, userId, async (c) => (await c.query(sql, params)).rowCount);
+  return {
+    redeemTicket: (userId, nonce, expSeconds, nowSeconds) =>
+      redeem(pool, { userId, nonce, expSeconds, nowSeconds }),
+    openSession: (userId, agentId, sessionId, max) =>
+      open(pool, liveSeconds, { userId, agentId, sessionId, max }),
+    touchSession: async (userId, sessionId) => (await run(userId, TOUCH_SQL, [sessionId])) === 1,
+    closeSession: async (userId, sessionId) => {
+      await run(userId, CLOSE_SQL, [sessionId]);
+    },
+  };
+}
