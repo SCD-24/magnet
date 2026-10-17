@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, signIn } from './support/a11y';
 
-const MOCK_URL = 'http://localhost:4010';
+const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
 const MENU_TRIGGER = 'Account menu for e2e-user';
 /** Header buttons: the agent-panel toggle and the model badge. */
 const HEADER_BUTTONS = 2;

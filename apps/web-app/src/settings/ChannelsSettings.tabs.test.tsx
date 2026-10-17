@@ -35,7 +35,8 @@ afterEach(() => {
 describe('ChannelsSettings tabs', () => {
   it('defaults to the Account tab with nothing highlighted', async () => {
     setup();
-    expect(screen.getByRole('heading', { name: 'Settings', level: 2 })).toBeInTheDocument();
+    // The "Settings" title lives in the modal header, not in the page body.
+    expect(screen.queryByRole('heading', { name: 'Settings', level: 2 })).toBeNull();
     expect(selected()).toHaveTextContent('Account');
     expect(document.querySelector('[data-highlighted]')).toBeNull();
     await act(async () => undefined);

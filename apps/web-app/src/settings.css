@@ -28,21 +28,15 @@
 
 .settings {
   flex: 1;
-  overflow-y: auto;
-  padding: var(--space-4);
 }
 
+/* Vertical tab list on the left, the active panel on the right. */
 .settings-page {
-  max-width: var(--thread-max);
-  margin: 0 auto;
+  display: grid;
+  grid-template-columns: var(--modal-tabs-width) minmax(0, 1fr);
 }
 
-.settings-page h2 {
-  margin: 0 0 var(--space-4);
-  font-size: var(--font-size-lg);
-  font-weight: var(--weight-medium);
-}
-
+/* Boxed card; the agent panel keeps this look. */
 .settings-section {
   margin-bottom: var(--space-4);
   padding: var(--space-4);
@@ -55,6 +49,32 @@
   margin: 0 0 var(--space-2);
   font-size: var(--font-size-md);
   font-weight: var(--weight-medium);
+}
+
+/* In the settings modal sections are not boxed: a hairline separates groups. */
+.settings-page .settings-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.settings-page .settings-section + .settings-section {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.settings-page .settings-section h3 {
+  margin: 0 0 var(--space-4);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-page .settings-section[data-highlighted] {
+  border-radius: var(--radius-control);
+  outline-offset: var(--space-2);
+  background: var(--color-accent-soft);
 }
 
 .settings-section[data-highlighted] {
@@ -72,32 +92,47 @@
 }
 
 .settings-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: var(--space-1);
-  margin-bottom: var(--space-4);
-  padding: var(--space-2) var(--space-6) var(--space-2) 0;
-  border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-surface);
+  padding: var(--space-4) var(--space-3);
+  border-right: 1px solid var(--color-border-subtle);
 }
 
 .settings-tab {
-  padding: var(--space-2) var(--space-3);
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-2);
   font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.settings-tab[aria-selected='true'] {
-  border-bottom-color: var(--color-accent);
+.settings-tab:hover {
+  background: var(--color-surface-2);
   color: var(--color-text);
-  font-weight: var(--weight-medium);
+}
+
+.settings-tab[aria-selected='true'] {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-tabpanel {
+  grid-column: 2;
+  grid-row: 1;
+  padding: var(--space-5);
 }
 
 .settings-tab:focus-visible,
@@ -108,6 +143,28 @@
 
 .settings-tabpanel[hidden] {
   display: none;
+}
+
+/* Mobile: the tabs become a scrollable row above the panel. */
+@media (max-width: 639px) {
+  .settings-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-tabs {
+    grid-column: 1;
+    flex-direction: row;
+    padding: var(--space-2) var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-subtle);
+    overflow-x: auto;
+  }
+
+  .settings-tabpanel {
+    grid-column: 1;
+    grid-row: 2;
+    padding: var(--space-4);
+  }
 }
 
 .settings-help,

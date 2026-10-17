@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-const MOCK_URL = 'http://localhost:4010';
+const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
 /** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
 const ACCOUNT_TRIGGER = /Account menu for/;

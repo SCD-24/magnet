@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const MOCK_PORT = 4010;
-const WEB_PORT = 4173;
+/** Both ports can be overridden (E2E_MOCK_PORT, E2E_WEB_PORT) when a stale server holds the defaults. */
+const MOCK_PORT = process.env.E2E_MOCK_PORT ?? '4010';
+const WEB_PORT = process.env.E2E_WEB_PORT ?? '4173';
 const MOCK_URL = `http://localhost:${MOCK_PORT}`;
 const WEB_URL = `http://localhost:${WEB_PORT}`;
 const isCI = Boolean(process.env.CI);

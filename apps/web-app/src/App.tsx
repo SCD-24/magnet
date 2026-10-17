@@ -160,7 +160,7 @@ function Ready(props: BodyProps) {
         <Chat {...props} />
       </div>
       {settingsOpen && (
-        <SettingsModal onClose={() => onSettingsOpen(false)}>
+        <SettingsModal title="Settings" onClose={() => onSettingsOpen(false)}>
           <SettingsBody {...props} />
         </SettingsModal>
       )}

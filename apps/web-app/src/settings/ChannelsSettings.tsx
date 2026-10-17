@@ -56,7 +56,7 @@ function buildPanels(
 }
 
 /**
- * Settings page: tabs for account (providers, channels), appearance and about.
+ * Settings body: tabs for account (providers, channels), appearance and about.
  * @param props - backend, step-up trigger, unauthorized handler and optional target.
  * @returns the page.
  */
@@ -67,7 +67,6 @@ export function ChannelsSettings(props: ChannelsSettingsProps) {
   return (
     <div className="settings">
       <div className="settings-page">
-        <h2>Settings</h2>
         <SettingsTabs active={tab} onSelect={setTab} panels={buildPanels(props, identities)} />
       </div>
     </div>

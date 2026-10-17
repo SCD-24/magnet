@@ -20,6 +20,32 @@ describe('SettingsModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('renders a header with the title as the dialog name and the close button', () => {
+    render(
+      <SettingsModal onClose={jest.fn()} title="Settings">
+        <button type="button">Inner</button>
+      </SettingsModal>,
+    );
+    const heading = screen.getByRole('heading', { name: 'Settings', level: 2 });
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveAttribute(
+      'aria-labelledby',
+      heading.id,
+    );
+    expect(heading.parentElement).toContainElement(
+      screen.getByRole('button', { name: 'Close settings' }),
+    );
+    expect(screen.getByRole('button', { name: 'Close settings' })).toHaveFocus();
+  });
+
+  it('renders no title when none is given and keeps an explicit label', () => {
+    setup();
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveAttribute(
+      'aria-label',
+      'Settings',
+    );
+  });
+
   it('closes on scrim click but not on panel click', () => {
     const { onClose } = setup();
     fireEvent.click(screen.getByRole('dialog'));

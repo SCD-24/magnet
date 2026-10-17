@@ -60,6 +60,11 @@
   --radius-turn: 14px;
   --radius-card: 12px;
   --radius-pill: 999px;
+  --radius-modal: 16px;
+  --modal-width: 720px;
+  --modal-max-height: 80vh;
+  --modal-header-height: 64px;
+  --modal-tabs-width: 180px;
   --shadow-1: 0 1px 2px rgb(23 21 43 / 0.06), 0 1px 1px rgb(23 21 43 / 0.04);
   --shadow-2: 0 6px 20px rgb(23 21 43 / 0.1);
   --rail-width: 248px;

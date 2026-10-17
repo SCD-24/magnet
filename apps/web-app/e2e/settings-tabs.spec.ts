@@ -33,21 +33,31 @@ test('switches tabs with the keyboard', async ({ page }) => {
   await expect(list.getByRole('tab')).toHaveText(TAB_NAMES);
   await selectedTab(page, 'Account');
   await tab(page, 'Account').focus();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
   await selectedTab(page, 'Appearance');
   await expect(dialog.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
   await expect(page.locator('#settings-panel-account')).toBeHidden();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
   await selectedTab(page, 'About');
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
   await selectedTab(page, 'Account');
   await page.keyboard.press('End');
   await selectedTab(page, 'About');
   await page.keyboard.press('Home');
   await selectedTab(page, 'Account');
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
   await selectedTab(page, 'About');
   expect(errors).toEqual([]);
+});
+
+test('the tab list is vertical, so Left and Right do nothing', async ({ page }) => {
+  await openSettingsFromMenu(page);
+  const list = page.getByRole('tablist', { name: 'Settings sections' });
+  await expect(list).toHaveAttribute('aria-orientation', 'vertical');
+  await tab(page, 'Account').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await selectedTab(page, 'Account');
 });
 
 test('deep link opens the row on the right tab', async ({ page }) => {

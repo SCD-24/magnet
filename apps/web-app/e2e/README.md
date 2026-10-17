@@ -59,7 +59,9 @@ pnpm --filter @magnet/web-app exec playwright test -c e2e/playwright.config.ts \
 
 Then run the same command without `--update-snapshots`, review the changed PNGs in the diff and
 commit them. If a port is held by a stale server, `reuseExistingServer` will reuse it and you may
-see old UI; stop it or use a fresh server on other ports.
+see old UI; stop it or use a fresh server on other ports by setting `E2E_MOCK_PORT` (default 4010)
+and `E2E_WEB_PORT` (default 4173), for example
+`E2E_MOCK_PORT=4710 E2E_WEB_PORT=4873 pnpm --filter @magnet/web-app test:e2e`.
 
 On CI a failing screenshot uploads the expected, actual and diff images in the `playwright-report`
 artifact.
