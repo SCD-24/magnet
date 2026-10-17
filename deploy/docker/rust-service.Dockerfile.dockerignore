@@ -12,5 +12,6 @@
 !services/egress-proxy/
 !services/oauth-broker/
 !services/vm-daemon/
+!services/computer-runtime/
 **/target
 **/node_modules

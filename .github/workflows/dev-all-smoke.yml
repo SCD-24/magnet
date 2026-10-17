@@ -122,7 +122,7 @@ jobs:
 
       # Compile up front so the health probe timeout covers service startup, not compilation.
       - name: Build Rust services
-        run: cargo build -p policy-guard -p egress-proxy -p oauth-broker -p vm-daemon
+        run: cargo build -p policy-guard -p egress-proxy -p oauth-broker -p vm-daemon -p computer-runtime
 
       - name: Generate .env
         run: node scripts/dev-all-smoke-env.mjs

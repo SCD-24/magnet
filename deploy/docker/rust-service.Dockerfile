@@ -39,7 +39,7 @@ COPY . .
 RUN cargo build --release --locked --workspace
 
 FROM scratch AS rust-bins
-COPY --from=build /src/target/release/policy-guard /src/target/release/egress-proxy /src/target/release/oauth-broker /src/target/release/vm-daemon /
+COPY --from=build /src/target/release/policy-guard /src/target/release/egress-proxy /src/target/release/oauth-broker /src/target/release/vm-daemon /src/target/release/computer-runtime /
 
 FROM ${RUST_BINS} AS bins-in
 

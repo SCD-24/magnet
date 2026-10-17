@@ -56,6 +56,7 @@ declare -A role_of=(
   [agent-runtime]=magnet_runtime:runtime
   [agent-worker]=magnet_agent_worker:agent_worker
   [task-scheduler]=magnet_task_scheduler:task_scheduler
+  [computer-runtime]=magnet_computer_runtime:computer_runtime
   [agent-registry]=magnet_agent_registry:agent_registry
   [memory-engine]=magnet_memory_engine:memory_engine
   [policy-guard]=magnet:magnet

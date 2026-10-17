@@ -41,6 +41,7 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 | egress-proxy      | 4210 (gRPC 4211) |
 | oauth-broker      | 4220             |
 | vm-daemon         | 4230             |
+| computer-runtime  | 4240 (gRPC 4241) |
 | web-app           | 5173             |
 
 ## Commands

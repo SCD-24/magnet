@@ -499,6 +499,42 @@ services:
       kubernetes: true
       compose: true
 
+  - name: computer-runtime
+    language: rust
+    kind: deployment
+    package: computer-runtime
+    image:
+      repository: ghcr.io/scd-24/magnet-computer-runtime
+    build:
+      dockerfile: deploy/docker/rust-service.Dockerfile
+      args:
+        BIN: computer-runtime
+    ports:
+      http: 4240
+      grpc: 4241
+    healthPath: /healthz
+    env:
+      LOG_LEVEL: info
+      COMPUTER_TLS_CERT: /var/run/magnet/tls/tls.crt
+      COMPUTER_TLS_KEY: /var/run/magnet/tls/tls.key
+      COMPUTER_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/computer-runtime/db
+        key: database_url
+    mtls:
+      prefix: COMPUTER
+      mountPath: /var/run/magnet/tls
+    compose:
+      env:
+        DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      optIn: true
+      dependsOn: [postgres]
+    dependsOnMigrations: true
+    deploy:
+      kubernetes: true
+      compose: true
+
   # Runs inside agent VMs, not as a cluster or Compose workload.
   - name: vm-daemon
     language: rust

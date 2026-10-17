@@ -59,6 +59,7 @@ describe('docker-compose.yml', () => {
       'policy-guard',
       'egress-proxy',
       'oauth-broker',
+      'computer-runtime',
     ];
     const defaults = [
       'migrate',

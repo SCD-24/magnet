@@ -19,6 +19,7 @@ const roles = [
   'magnet_memory_engine',
   'magnet_agent_registry',
   'magnet_task_scheduler',
+  'magnet_computer_runtime',
 ];
 
 describe('db bootstrap script', () => {

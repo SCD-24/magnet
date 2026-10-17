@@ -1,0 +1,272 @@
+//! Postgres `VmStore` (sqlx). Every tenant-scoped statement runs in a transaction that first
+//! sets `app.user_id`, because `computer.vm` uses FORCED row-level security.
+
+use async_trait::async_trait;
+use serde_json::json;
+use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
+use sqlx::Row;
+
+use crate::machine::{VmKind, VmState};
+use crate::store::{IdleVm, NewVm, StoreError, VmKey, VmRow, VmStore};
+
+/// Maximum pool connections.
+const MAX_CONNECTIONS: u32 = 8;
+/// Postgres `insufficient_privilege` SQLSTATE, raised by a violated row-level-security check.
+const INSUFFICIENT_PRIVILEGE: &str = "42501";
+/// Event type appended with every state change.
+pub const EVENT_TYPE: &str = "computer.state_changed";
+/// Event source.
+pub const EVENT_SOURCE: &str = "computer-runtime";
+
+const COLUMNS: &str =
+    "id::text AS id, user_id::text AS user_id, kind, agent_id::text AS agent_id, \
+     state, shared_enabled, image_version, \
+     extract(epoch FROM last_active_at)::bigint AS last_active, version";
+
+type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
+
+/// Handle to the runtime's database.
+#[derive(Clone)]
+pub struct PgStore {
+    pool: PgPool,
+}
+
+fn backend(e: &sqlx::Error) -> StoreError {
+    StoreError::Backend(e.to_string())
+}
+
+fn code_of(e: &sqlx::Error) -> Option<String> {
+    e.as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .map(|c| c.to_string())
+}
+
+fn row_of(r: &PgRow) -> Result<VmRow, sqlx::Error> {
+    let bad = |what: &str, v: &str| sqlx::Error::Decode(format!("unknown {what} {v:?}").into());
+    let kind: String = r.try_get("kind")?;
+    let state: String = r.try_get("state")?;
+    Ok(VmRow {
+        id: r.try_get("id")?,
+        user_id: r.try_get("user_id")?,
+        kind: VmKind::parse(&kind).ok_or_else(|| bad("kind", &kind))?,
+        agent_id: r.try_get("agent_id")?,
+        state: VmState::parse(&state).ok_or_else(|| bad("state", &state))?,
+        shared_enabled: r.try_get("shared_enabled")?,
+        image_version: r.try_get("image_version")?,
+        last_active_at: r.try_get("last_active")?,
+        version: r.try_get("version")?,
+    })
+}
+
+impl PgStore {
+    /// Connects to `url`.
+    pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
+        let pool = PgPoolOptions::new()
+            .max_connections(MAX_CONNECTIONS)
+            .connect(url)
+            .await?;
+        Ok(Self { pool })
+    }
+
+    /// Wraps an existing pool.
+    #[must_use]
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Begins a transaction with `app.user_id` set for row-level security.
+    async fn begin(&self, user_id: &str) -> Result<Tx, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT set_config('app.user_id', $1, true)")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx)
+    }
+}
+
+/// Appends one `computer.state_changed` event inside `tx`.
+async fn insert_event(
+    tx: &mut Tx,
+    row: &VmRow,
+    from: Option<VmState>,
+    reason: &str,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let payload = json!({
+        "vm_id": row.id,
+        "kind": row.kind.as_str(),
+        "agent_id": row.agent_id,
+        "from": from.map(VmState::as_str),
+        "to": row.state.as_str(),
+        "reason": reason,
+    });
+    sqlx::query(
+        "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
+         user_id, source, trust) VALUES ($1::text, $2::text, NULL, $3, $4, to_timestamp($5::bigint), \
+         $6::text, $7, 'system')",
+    )
+    .bind(ulid::Ulid::new().to_string())
+    .bind(&row.agent_id)
+    .bind(EVENT_TYPE)
+    .bind(payload)
+    .bind(now)
+    .bind(&row.user_id)
+    .bind(EVENT_SOURCE)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[async_trait]
+impl VmStore for PgStore {
+    async fn get(&self, key: &VmKey) -> Result<Option<VmRow>, StoreError> {
+        let mut tx = self.begin(&key.user_id).await.map_err(|e| backend(&e))?;
+        let sql = format!(
+            "SELECT {COLUMNS} FROM computer.vm WHERE user_id = $1::text AND kind = $2 \
+             AND agent_id IS NOT DISTINCT FROM $3::text"
+        );
+        let row = sqlx::query(&sql)
+            .bind(&key.user_id)
+            .bind(key.kind.as_str())
+            .bind(&key.agent_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        row.map(|r| row_of(&r)).transpose().map_err(|e| backend(&e))
+    }
+
+    async fn get_by_id(&self, user_id: &str, id: &str) -> Result<Option<VmRow>, StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let sql =
+            format!("SELECT {COLUMNS} FROM computer.vm WHERE user_id = $1::text AND id = $2::text");
+        let row = sqlx::query(&sql)
+            .bind(user_id)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        row.map(|r| row_of(&r)).transpose().map_err(|e| backend(&e))
+    }
+
+    async fn create(&self, new: &NewVm, now: i64) -> Result<Option<VmRow>, StoreError> {
+        let mut tx = self
+            .begin(&new.key.user_id)
+            .await
+            .map_err(|e| backend(&e))?;
+        let sql = format!(
+            "INSERT INTO computer.vm (id, user_id, kind, agent_id, state, shared_enabled, \
+             image_version, last_active_at) VALUES ($1::text, $2::text, $3, $4::text, 'starting', \
+             false, $5, to_timestamp($6::bigint)) ON CONFLICT DO NOTHING RETURNING {COLUMNS}"
+        );
+        let inserted = sqlx::query(&sql)
+            .bind(&new.id)
+            .bind(&new.key.user_id)
+            .bind(new.key.kind.as_str())
+            .bind(&new.key.agent_id)
+            .bind(&new.image_version)
+            .bind(now)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| {
+                // The tenant policy only admits isolated VMs for agents the user owns.
+                if code_of(&e).as_deref() == Some(INSUFFICIENT_PRIVILEGE) {
+                    StoreError::AgentNotOwned
+                } else {
+                    backend(&e)
+                }
+            })?;
+        let Some(r) = inserted else {
+            tx.rollback().await.map_err(|e| backend(&e))?;
+            return Ok(None);
+        };
+        let row = row_of(&r).map_err(|e| backend(&e))?;
+        insert_event(&mut tx, &row, None, "create", now)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(Some(row))
+    }
+
+    async fn transition(
+        &self,
+        row: &VmRow,
+        to: VmState,
+        reason: &str,
+        now: i64,
+        active: bool,
+    ) -> Result<Option<VmRow>, StoreError> {
+        let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
+        let sql = format!(
+            "UPDATE computer.vm SET state = $3, version = version + 1, \
+             last_active_at = CASE WHEN $4 THEN to_timestamp($5::bigint) ELSE last_active_at END \
+             WHERE id = $1::text AND user_id = $2::text AND version = $6 RETURNING {COLUMNS}"
+        );
+        let updated = sqlx::query(&sql)
+            .bind(&row.id)
+            .bind(&row.user_id)
+            .bind(to.as_str())
+            .bind(active)
+            .bind(now)
+            .bind(row.version)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        let Some(r) = updated else {
+            tx.rollback().await.map_err(|e| backend(&e))?;
+            return Ok(None);
+        };
+        let new_row = row_of(&r).map_err(|e| backend(&e))?;
+        insert_event(&mut tx, &new_row, Some(row.state), reason, now)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(Some(new_row))
+    }
+
+    async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {
+        let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
+        sqlx::query(
+            "UPDATE computer.vm SET last_active_at = to_timestamp($3::bigint) \
+             WHERE id = $1::text AND user_id = $2::text",
+        )
+        .bind(&row.id)
+        .bind(&row.user_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))
+    }
+
+    async fn list_idle(
+        &self,
+        state: VmState,
+        before: i64,
+        limit: i64,
+    ) -> Result<Vec<IdleVm>, StoreError> {
+        // Cross-tenant by design: the SECURITY DEFINER function is the only way to see rows
+        // before any `app.user_id` is known.
+        let rows = sqlx::query(
+            "SELECT id::text AS id, user_id::text AS user_id \
+             FROM computer.list_idle_vms($1, to_timestamp($2::bigint), $3::bigint::int)",
+        )
+        .bind(state.as_str())
+        .bind(before)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| backend(&e))?;
+        rows.iter()
+            .map(|r| {
+                Ok(IdleVm {
+                    id: r.try_get("id")?,
+                    user_id: r.try_get("user_id")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| backend(&e))
+    }
+}

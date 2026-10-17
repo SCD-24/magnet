@@ -1,0 +1,64 @@
+//! Computer Runtime binary: health endpoint, the mTLS `Computer` gRPC server and the idle loop.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use computer_runtime::api::ComputerService;
+use computer_runtime::clock::SystemClock;
+use computer_runtime::config::{Config, TLS_ENV_PREFIX};
+use computer_runtime::driver::FakeDriver;
+use computer_runtime::idle::run_idle_loop;
+use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::pg::PgStore;
+use service_kit::mtls::MtlsConfig;
+
+/// Service name reported by the health endpoint.
+const SERVICE_NAME: &str = "computer-runtime";
+/// Default health HTTP port.
+const DEFAULT_PORT: u16 = 4240;
+/// Default gRPC port.
+const DEFAULT_GRPC_PORT: u16 = 4241;
+/// Default log level.
+const DEFAULT_LOG_LEVEL: &str = "info";
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let log_level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| DEFAULT_LOG_LEVEL.to_string());
+    service_kit::init_tracing(SERVICE_NAME, &log_level);
+    let port = service_kit::env_or("PORT", DEFAULT_PORT);
+    let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
+    let cfg = Config::from_env()?;
+    let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
+
+    // No hypervisor driver exists yet: VMs are tracked in the database and driven by the
+    // in-memory fake.
+    tracing::warn!("using the in-memory fake VM driver; no real VMs are started");
+    let lifecycle = Arc::new(Lifecycle::new(
+        Arc::new(PgStore::connect(&cfg.database_url).await?),
+        Arc::new(FakeDriver::new()),
+        Arc::new(SystemClock),
+        cfg.image_version.clone(),
+    ));
+    tokio::spawn(run_idle_loop(
+        lifecycle.clone(),
+        cfg.idle,
+        cfg.idle_scan_interval,
+    ));
+
+    let health = tokio::spawn(service_kit::serve(
+        SocketAddr::from(([0, 0, 0, 0], port)),
+        service_kit::health_router(SERVICE_NAME),
+        shutdown(),
+    ));
+    let grpc = tonic::transport::Server::builder()
+        .tls_config(tls.server_tls())?
+        .add_service(ComputerService::new(lifecycle).into_server())
+        .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), shutdown());
+    grpc.await?;
+    health.await??;
+    Ok(())
+}
+
+async fn shutdown() {
+    let _ = tokio::signal::ctrl_c().await;
+}

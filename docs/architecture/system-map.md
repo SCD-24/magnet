@@ -41,6 +41,7 @@ graph TD
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|Presign (task-scoped URLs handed to the in-VM daemon)| artifact-store
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
+    agent-orchestrator -->|gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)| computer-runtime
     agent-orchestrator -->|Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)| event-log
     agent-orchestrator -->|gRPC (context build)| memory-engine
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
@@ -61,6 +62,8 @@ graph TD
     channel-gateway -->|gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)| policy-engine
     code-tool-sandbox -->|HTTPS (proxied)| egress-proxy
     computer-runtime -->|HTTPS (only egress)| egress-proxy
+    computer-runtime -->|SQL append (computer.state_changed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)| event-log
+    computer-runtime -->|SQL (computer schema: vm, desktop)| operational-store
     connected-apps -->|HTTPS webhooks| event-ingestion
     connector-runner -->|File / S3 API| artifact-store
     connector-runner -->|HTTPS (proxied)| egress-proxy
@@ -167,6 +170,7 @@ graph TD
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
 - [agent-orchestrator → artifact-store](interactions/agent-orchestrator--artifact-store.md) via `Presign (task-scoped URLs handed to the in-VM daemon)`
 - [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
+- [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)`
 - [agent-orchestrator → event-log](interactions/agent-orchestrator--event-log.md) via `Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
 - [agent-orchestrator → memory-engine](interactions/agent-orchestrator--memory-engine.md) via `gRPC (context build)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`
@@ -187,6 +191,8 @@ graph TD
 - [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
 - [code-tool-sandbox → egress-proxy](interactions/code-tool-sandbox--egress-proxy.md) via `HTTPS (proxied)`
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `HTTPS (only egress)`
+- [computer-runtime → event-log](interactions/computer-runtime--event-log.md) via `SQL append (computer.state_changed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)`
+- [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop)`
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
 - [connector-runner → artifact-store](interactions/connector-runner--artifact-store.md) via `File / S3 API`
 - [connector-runner → egress-proxy](interactions/connector-runner--egress-proxy.md) via `HTTPS (proxied)`

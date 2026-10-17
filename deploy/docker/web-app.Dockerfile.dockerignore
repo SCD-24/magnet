@@ -20,6 +20,7 @@ services/policy-guard
 services/egress-proxy
 services/oauth-broker
 services/vm-daemon
+services/computer-runtime
 docs
 .github
 deploy

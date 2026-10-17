@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Root integration-test runner: migrates DATABASE_URL, runs every package's tests with
- * skip guards forced off, runs policy-guard's Rust DB tests, then asserts nothing was skipped.
+ * skip guards forced off, runs policy-guard's and computer-runtime's Rust DB tests, then asserts nothing was skipped.
  * Usage: DATABASE_URL=postgres://... pnpm test:integration
  */
 import console from 'node:console';
@@ -61,7 +61,7 @@ export function main() {
     ],
     env,
   );
-  const cargo = exec('cargo', ['test', '-p', 'policy-guard'], env);
+  const cargo = exec('cargo', ['test', '-p', 'policy-guard', '-p', 'computer-runtime'], env);
   const skipped = assertNoSkipped([reportDir]);
   return vitest || cargo || skipped ? 1 : 0;
 }

@@ -22,6 +22,12 @@ import {
   ToolAdmin,
   TaskClass,
   ToolCatalog,
+  Computer,
+  EnsureRunningRequestSchema,
+  GetStatusResponseSchema,
+  RestorePath,
+  VmKind,
+  VmState,
 } from './index.js';
 import { AgentSchema as PlatformAgentSchema } from './gen/platform/v1/registry_pb.js';
 
@@ -213,5 +219,50 @@ describe('channel contracts', () => {
     expect(outRes.approvals[0]?.expiresAt?.seconds).toBe(1700000000n);
     expect(outRes.approvals[0]?.decidedAt).toBeUndefined();
     expect(outRes.nextPageToken).toBe('ap1');
+  });
+});
+
+describe('computer.v1', () => {
+  it('exposes the lifecycle service', () => {
+    expect(Computer.typeName).toBe('computer.v1.Computer');
+    expect(Computer.method.ensureRunning).toBeDefined();
+    expect(Computer.method.getStatus).toBeDefined();
+    expect(Computer.method.sleep).toBeDefined();
+    expect(Computer.method.reset).toBeDefined();
+  });
+
+  it('defines the VM states', () => {
+    expect(VmState.UNSPECIFIED).toBe(0);
+    expect(VmState.STARTING).toBe(1);
+    expect(VmState.FAILED).toBe(6);
+    expect(VmKind.ISOLATED).toBe(2);
+    expect(RestorePath.COLD).toBe(4);
+  });
+
+  it('round-trips EnsureRunning and GetStatus messages', () => {
+    const req = create(EnsureRunningRequestSchema, {
+      userId: 'u1',
+      agentId: 'a1',
+      kind: VmKind.ISOLATED,
+    });
+    const outReq = fromBinary(
+      EnsureRunningRequestSchema,
+      toBinary(EnsureRunningRequestSchema, req),
+    );
+    expect(outReq.agentId).toBe('a1');
+    expect(outReq.kind).toBe(VmKind.ISOLATED);
+
+    const res = create(GetStatusResponseSchema, {
+      vmId: 'v1',
+      state: VmState.HIBERNATED,
+      version: 7,
+      restorePath: RestorePath.RESTORE,
+      etaSeconds: 15,
+    });
+    const outRes = fromBinary(GetStatusResponseSchema, toBinary(GetStatusResponseSchema, res));
+    expect(outRes.state).toBe(VmState.HIBERNATED);
+    expect(outRes.version).toBe(7);
+    expect(outRes.etaSeconds).toBe(15);
+    expect(outRes.sharedEnabled).toBe(false);
   });
 });

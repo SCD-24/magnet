@@ -1,0 +1,270 @@
+//! Lifecycle behaviour over in-memory fakes: ensure/sleep/reset, failures, concurrency.
+mod common;
+
+use std::time::Duration;
+
+use common::{isolated, shared, Fixture, AGENT, USER};
+use computer_runtime::machine::VmState;
+use tonic::Code;
+
+fn states(f: &Fixture) -> Vec<(Option<VmState>, VmState, String)> {
+    f.store
+        .events()
+        .into_iter()
+        .map(|e| (e.from, e.to, e.reason))
+        .collect()
+}
+
+#[tokio::test]
+async fn ensure_running_creates_a_vm_and_starts_it() {
+    let f = Fixture::new();
+    let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(row.state, VmState::Running);
+    assert!(!row.shared_enabled);
+    assert_eq!(f.driver.count("start"), 1);
+    assert_eq!(
+        states(&f),
+        vec![
+            (None, VmState::Starting, "create".into()),
+            (Some(VmState::Starting), VmState::Running, "started".into()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn ensure_running_is_idempotent_while_running() {
+    let f = Fixture::new();
+    let first = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    let again = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(again.id, first.id);
+    assert_eq!(again.version, first.version);
+    assert_eq!(f.driver.count("start"), 1);
+    assert_eq!(f.store.events().len(), 2);
+}
+
+#[tokio::test]
+async fn concurrent_ensure_running_starts_one_vm() {
+    let f = Fixture::new();
+    f.driver.set_delay(Duration::from_millis(20));
+    let calls: Vec<_> = (0..8)
+        .map(|_| {
+            let lc = f.lifecycle.clone();
+            tokio::spawn(async move { lc.ensure_running(&shared(USER)).await })
+        })
+        .collect();
+    let mut ids = std::collections::HashSet::new();
+    for c in calls {
+        ids.insert(c.await.unwrap().unwrap().id);
+    }
+    assert_eq!(ids.len(), 1);
+    assert_eq!(f.store.rows().len(), 1);
+    assert_eq!(f.driver.count("start"), 1);
+    assert_eq!(f.store.rows()[0].state, VmState::Running);
+}
+
+#[tokio::test]
+async fn concurrent_wake_resumes_once() {
+    let f = Fixture::new();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    f.driver.set_delay(Duration::from_millis(20));
+    let calls: Vec<_> = (0..6)
+        .map(|_| {
+            let lc = f.lifecycle.clone();
+            tokio::spawn(async move { lc.ensure_running(&shared(USER)).await })
+        })
+        .collect();
+    for c in calls {
+        c.await.unwrap().unwrap();
+    }
+    assert_eq!(f.driver.count("resume"), 1);
+    assert_eq!(f.store.rows()[0].state, VmState::Running);
+}
+
+#[tokio::test]
+async fn sleep_steps_running_to_paused_to_hibernated_then_refuses() {
+    let f = Fixture::new();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(
+        f.lifecycle.sleep(&shared(USER)).await.unwrap().state,
+        VmState::Paused
+    );
+    assert_eq!(
+        f.lifecycle.sleep(&shared(USER)).await.unwrap().state,
+        VmState::Hibernated
+    );
+    let err = f.lifecycle.sleep(&shared(USER)).await.unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(
+        (f.driver.count("pause"), f.driver.count("hibernate")),
+        (1, 1)
+    );
+}
+
+#[tokio::test]
+async fn ensure_running_wakes_paused_and_hibernated_vms() {
+    let f = Fixture::new();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    assert_eq!(
+        f.lifecycle
+            .ensure_running(&shared(USER))
+            .await
+            .unwrap()
+            .state,
+        VmState::Running
+    );
+    assert_eq!(f.driver.count("resume"), 1);
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    assert_eq!(
+        f.lifecycle
+            .ensure_running(&shared(USER))
+            .await
+            .unwrap()
+            .state,
+        VmState::Running
+    );
+    assert_eq!(f.driver.count("restore"), 1);
+}
+
+#[tokio::test]
+async fn status_and_sleep_of_a_missing_vm_are_not_found() {
+    let f = Fixture::new();
+    assert_eq!(
+        f.lifecycle.status(&shared(USER)).await.unwrap_err().code(),
+        Code::NotFound
+    );
+    assert_eq!(
+        f.lifecycle.sleep(&shared(USER)).await.unwrap_err().code(),
+        Code::NotFound
+    );
+    assert_eq!(
+        f.lifecycle.reset(&shared(USER)).await.unwrap_err().code(),
+        Code::NotFound
+    );
+}
+
+#[tokio::test]
+async fn a_failed_start_marks_the_vm_failed_and_only_reset_recovers() {
+    let f = Fixture::new();
+    f.driver.fail_on("start");
+    let err = f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+    assert_eq!(f.store.rows()[0].state, VmState::Failed);
+
+    let err = f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(f.driver.count("start"), 1);
+
+    let row = f.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert_eq!(row.state, VmState::Running);
+    assert_eq!(f.driver.count("reset"), 1);
+}
+
+#[tokio::test]
+async fn a_failed_wake_marks_the_vm_failed() {
+    let f = Fixture::new();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    f.driver.fail_on("resume");
+    let err = f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+    assert_eq!(f.store.rows()[0].state, VmState::Failed);
+}
+
+#[tokio::test]
+async fn a_failed_pause_leaves_the_state_unchanged() {
+    let f = Fixture::new();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.driver.fail_on("pause");
+    let err = f.lifecycle.sleep(&shared(USER)).await.unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+    assert_eq!(f.store.rows()[0].state, VmState::Running);
+    assert_eq!(f.store.events().len(), 2);
+}
+
+#[tokio::test]
+async fn reset_rebuilds_from_any_state_and_keeps_the_vm() {
+    let f = Fixture::new();
+    let first = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    let row = f.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert_eq!(row.id, first.id);
+    assert_eq!(row.state, VmState::Running);
+    assert_eq!(f.driver.count("reset"), 1);
+    // Hibernated -> starting (reset) -> running (started).
+    let tail: Vec<_> = states(&f).into_iter().rev().take(2).collect();
+    assert_eq!(
+        tail,
+        vec![
+            (Some(VmState::Starting), VmState::Running, "started".into()),
+            (Some(VmState::Hibernated), VmState::Starting, "reset".into()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn archived_vms_must_be_reset() {
+    let f = Fixture::new();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    let row = f.lifecycle.status(&shared(USER)).await.unwrap();
+    f.lifecycle
+        .advance(&row, computer_runtime::machine::Transition::Archive)
+        .await
+        .unwrap();
+    let err = f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(
+        f.lifecycle.reset(&shared(USER)).await.unwrap().state,
+        VmState::Running
+    );
+}
+
+#[tokio::test]
+async fn isolated_vms_need_an_owned_agent() {
+    let f = Fixture::new();
+    let row = f
+        .lifecycle
+        .ensure_running(&isolated(USER, AGENT))
+        .await
+        .unwrap();
+    assert_eq!(row.agent_id.as_deref(), Some(AGENT));
+    assert!(!row.shared_enabled);
+
+    let other = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+    let err = f
+        .lifecycle
+        .ensure_running(&isolated(USER, other))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+    let err = f
+        .lifecycle
+        .ensure_running(&isolated("01ARZ3NDEKTSV4RRFFQ69G5FAY", AGENT))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+    assert_eq!(f.store.rows().len(), 1);
+    assert_eq!(f.driver.count("start"), 1);
+}
+
+#[tokio::test]
+async fn shared_and_isolated_vms_of_one_user_are_independent() {
+    let f = Fixture::new();
+    let s = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    let i = f
+        .lifecycle
+        .ensure_running(&isolated(USER, AGENT))
+        .await
+        .unwrap();
+    assert_ne!(s.id, i.id);
+    f.lifecycle.sleep(&isolated(USER, AGENT)).await.unwrap();
+    assert_eq!(
+        f.lifecycle.status(&shared(USER)).await.unwrap().state,
+        VmState::Running
+    );
+}

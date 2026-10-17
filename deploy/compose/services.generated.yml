@@ -461,6 +461,33 @@ services:
       PORT: '4220'
     ports:
       - '4220:4220'
+  computer-runtime:
+    image: 'ghcr.io/scd-24/magnet-computer-runtime:${MAGNET_IMAGE_TAG:-dev}'
+    build:
+      context: '../..'
+      dockerfile: 'deploy/docker/rust-service.Dockerfile'
+      args:
+        BIN: 'computer-runtime'
+    profiles:
+      - 'apps'
+    depends_on:
+      migrate:
+        condition: 'service_completed_successfully'
+      postgres:
+        condition: 'service_healthy'
+    environment:
+      COMPUTER_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
+      COMPUTER_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      GRPC_PORT: '4241'
+      LOG_LEVEL: 'info'
+      PORT: '4240'
+    ports:
+      - '4240:4240'
+      - '4241:4241'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/computer-runtime:/var/run/magnet/tls:ro'
   web-app:
     image: 'ghcr.io/scd-24/magnet-web-app:${MAGNET_IMAGE_TAG:-dev}'
     build:

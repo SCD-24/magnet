@@ -12,6 +12,15 @@ pub mod guard {
     }
 }
 
+/// Computer Runtime lifecycle API.
+#[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
+pub mod computer {
+    /// Version 1 of the computer API.
+    pub mod v1 {
+        tonic::include_proto!("computer.v1");
+    }
+}
+
 /// Client-only bindings of the platform API.
 #[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
 pub mod platform {

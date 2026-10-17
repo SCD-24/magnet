@@ -461,6 +461,32 @@ services:
     dependsOnMigrations: false
     replicas: 1
     resources: {}
+  computer-runtime:
+    enabled: true
+    kind: 'deployment'
+    image:
+      repository: 'ghcr.io/scd-24/magnet-computer-runtime'
+      tag: ''
+      digest: ''
+    ports:
+      http: 4240
+      grpc: 4241
+    healthPath: '/healthz'
+    env:
+      COMPUTER_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
+      COMPUTER_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      LOG_LEVEL: 'info'
+    secretEnv:
+      DATABASE_URL:
+        path: 'magnet/computer-runtime/db'
+        key: 'database_url'
+    dependsOnMigrations: true
+    replicas: 1
+    resources: {}
+    mtls:
+      prefix: 'COMPUTER'
+      mountPath: '/var/run/magnet/tls'
   web-app:
     enabled: true
     kind: 'static'

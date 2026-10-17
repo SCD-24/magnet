@@ -161,7 +161,7 @@
                   "path": "/v1/messages"
                 },
                 {
-                  "desc": "mTLS, channel-gateway only: verified channel message → message.received (source=<channel>, trust=user, payload.channel)",
+                  "desc": "mTLS, channel-gateway only: verified channel message \u2192 message.received (source=<channel>, trust=user, payload.channel)",
                   "method": "POST",
                   "path": "/v1/channel-messages"
                 }
@@ -355,7 +355,7 @@
         "widgets": [
           {
             "data": {
-              "text": "A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny → ask → allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation or handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data, and treats each agent as its own principal, authenticated by its SPIFFE identity."
+              "text": "A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny \u2192 ask \u2192 allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation or handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data, and treats each agent as its own principal, authenticated by its SPIFFE identity."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -592,7 +592,7 @@
         "widgets": [
           {
             "data": {
-              "text": "One persistent microVM per agent (Firecracker or Kata, self-hostable; E2B or Modal as an optional managed adapter). Each has headless Chromium driven by Playwright over CDP, a shell, language runtimes and a persistent workspace volume. A Rust in-VM daemon exposes browser, shell and file tool endpoints, and accepts only Policy-Guard-forwarded actions carrying a valid Execution Token. The user reaches a noVNC/WebRTC take-over view through the Platform API to watch and to handle CAPTCHAs and 2FA. The VM holds no secrets and runs default-deny networking, with the Egress Proxy as the only route out. File transfers use task-scoped presigned URLs that Agent Runtime hands to the daemon; there is no direct storage access. Lifecycle: running → warm snapshot → hibernated → archived."
+              "text": "One persistent microVM per agent (Firecracker or Kata, self-hostable; E2B or Modal as an optional managed adapter). Each has headless Chromium driven by Playwright over CDP, a shell, language runtimes and a persistent workspace volume. A Rust in-VM daemon exposes browser, shell and file tool endpoints, and accepts only Policy-Guard-forwarded actions carrying a valid Execution Token. The user reaches a noVNC/WebRTC take-over view through the Platform API to watch and to handle CAPTCHAs and 2FA. The VM holds no secrets and runs default-deny networking, with the Egress Proxy as the only route out. File transfers use task-scoped presigned URLs that Agent Runtime hands to the daemon; there is no direct storage access. Lifecycle: running \u2192 warm snapshot \u2192 hibernated \u2192 archived."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -746,7 +746,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table."
+              "text": "The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases and triggers. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), and scheduling (trigger, Task Scheduler). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -2643,31 +2643,6 @@
                   "desc": "Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/model"
-                },
-                {
-                  "desc": "List the user's shared files (paginated via opaque page token)",
-                  "method": "GET",
-                  "path": "/v1/shared-files"
-                },
-                {
-                  "desc": "Download a shared file (attachment disposition)",
-                  "method": "GET",
-                  "path": "/v1/shared-files/{path}"
-                },
-                {
-                  "desc": "Upload/overwrite a shared file (max 100 MiB; optional If-Match version; 412 version_mismatch, 413 too_large)",
-                  "method": "PUT",
-                  "path": "/v1/shared-files/{path}"
-                },
-                {
-                  "desc": "Delete a shared file",
-                  "method": "DELETE",
-                  "path": "/v1/shared-files/{path}"
-                },
-                {
-                  "desc": "Move/rename a shared file (409 exists if destination present)",
-                  "method": "POST",
-                  "path": "/v1/shared-files:move"
                 }
               ]
             },
@@ -2992,7 +2967,7 @@
     },
     {
       "from": "agent-worker",
-      "protocol": "gRPC / protobuf (action request; TS→Rust trust boundary)",
+      "protocol": "gRPC / protobuf (action request; TS\u2192Rust trust boundary)",
       "to": "policy-engine"
     },
     {
@@ -3097,7 +3072,7 @@
     },
     {
       "from": "channel-gateway",
-      "protocol": "gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)",
+      "protocol": "gRPC mTLS (DecideChannelApproval; Slack/Teams \u2264 write_reversible, SMS/email read only)",
       "to": "policy-engine"
     },
     {
@@ -3256,6 +3231,21 @@
       "to": "event-log"
     },
     {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)",
+      "to": "computer-runtime"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL (computer schema: vm, desktop)",
+      "to": "operational-store"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL append (computer.state_changed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)",
+      "to": "event-log"
+    },
+    {
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
@@ -3300,7 +3290,7 @@
     },
     {
       "description": "A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve low-risk actions.",
-      "lifecycle": "pending → approved | denied | expired; the owning task waits in waiting_approval meanwhile. Once approved, the guard issues an Execution Token for the matching hash only.",
+      "lifecycle": "pending \u2192 approved | denied | expired; the owning task waits in waiting_approval meanwhile. Once approved, the guard issues an Execution Token for the matching hash only.",
       "structure": "",
       "term": "Approval"
     },
@@ -3329,7 +3319,7 @@
       "term": "Grant"
     },
     {
-      "description": "A user-scoped rule the Policy Guard evaluates, such as a standing approval, a deny or an always-ask entry. The guard evaluates in this order: always-ask entries, then hard rules (risk class, scopes, domains, spend, rate), then user rules resolved deny → ask → allow across scopes, then the agent's mode (e.g. proactive is read-only), then the intent judge. Always-ask entries cannot be overridden by any rule.",
+      "description": "A user-scoped rule the Policy Guard evaluates, such as a standing approval, a deny or an always-ask entry. The guard evaluates in this order: always-ask entries, then hard rules (risk class, scopes, domains, spend, rate), then user rules resolved deny \u2192 ask \u2192 allow across scopes, then the agent's mode (e.g. proactive is read-only), then the intent judge. Always-ask entries cannot be overridden by any rule.",
       "lifecycle": "",
       "structure": "id, user_id, scope (user / agent / tool), conditions, mode (allow / ask / deny), always_ask, expires_at",
       "term": "Policy Rule"
@@ -3348,13 +3338,13 @@
     },
     {
       "description": "One agent asking another to take on a goal. The Policy Guard checks it against can_delegate_to / accepts_tasks_from, hop limits and depth caps. It runs as a Temporal child workflow with its own task row under the target agent's own grants, never the requester's.",
-      "lifecycle": "requested → guard-checked → child task queued → running → done | failed | cancelled. The parent gets status events and the result.",
+      "lifecycle": "requested \u2192 guard-checked \u2192 child task queued \u2192 running \u2192 done | failed | cancelled. The parent gets status events and the result.",
       "structure": "",
       "term": "Delegation"
     },
     {
       "description": "A proposal filed by an agent to create a new persistent agent (a proposed definition plus a reason). Only the user's approval creates the agent and assigns its handle.",
-      "lifecycle": "pending → approved (agent created) | rejected | expired",
+      "lifecycle": "pending \u2192 approved (agent created) | rejected | expired",
       "structure": "",
       "term": "Agent Request"
     }
