@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMPUTER_VIEW_TICKET_TTL_SECONDS,
+  ComputerControlRequest,
+  ComputerControlResponse,
   ComputerStatus,
   ComputerStreamClose,
   ComputerViewState,
@@ -34,5 +36,29 @@ describe('computer contract', () => {
     const codes = Object.values(ComputerStreamClose);
     expect(new Set(codes).size).toBe(codes.length);
     for (const c of codes) expect(c).toBeGreaterThanOrEqual(4000);
+  });
+});
+
+describe('computer control contract', () => {
+  it('parses a control request and rejects bad actions and versions', () => {
+    const ok = { action: 'take_over', lock_version: 2 };
+    expect(ComputerControlRequest.parse(ok)).toEqual(ok);
+    expect(ComputerControlRequest.safeParse({ action: 'hand_back', lock_version: 0 }).success).toBe(
+      true,
+    );
+    expect(ComputerControlRequest.safeParse({ ...ok, action: 'steal' }).success).toBe(false);
+    expect(ComputerControlRequest.safeParse({ ...ok, lock_version: -1 }).success).toBe(false);
+    expect(ComputerControlRequest.safeParse({ action: 'take_over' }).success).toBe(false);
+  });
+
+  it('parses a control response', () => {
+    const ok = { lock: 'user', lock_version: 1, control_requested: false, expires_at: 0 };
+    expect(ComputerControlResponse.parse(ok)).toEqual(ok);
+    expect(ComputerControlResponse.safeParse({ ...ok, lock: 'requested' }).success).toBe(false);
+  });
+
+  it('lets a status say the agent asked for control', () => {
+    const s = { state: 'agent', eta_seconds: 0, lock_version: 1, control_requested: true };
+    expect(ComputerStatus.parse(s)).toEqual(s);
   });
 });

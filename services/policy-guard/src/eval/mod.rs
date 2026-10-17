@@ -30,6 +30,15 @@ pub const STAGE_TAINT: &str = "taint";
 /// Stage name: grant (default allow).
 pub const STAGE_GRANT: &str = "grant";
 
+/// Tool-ref prefix of the computer tool: its actions drive the agent's virtual computer.
+pub const COMPUTER_TOOL_PREFIX: &str = "computer@";
+
+/// Whether `tool_ref` names a computer action.
+#[must_use]
+pub fn is_computer_tool(tool_ref: &str) -> bool {
+    tool_ref.starts_with(COMPUTER_TOOL_PREFIX)
+}
+
 /// Evaluation outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -201,6 +210,9 @@ pub struct EvalCtx<'a> {
     pub rules: &'a [Rule],
     /// An approved approval satisfies only ask / always-ask outcomes.
     pub approved: bool,
+    /// The user holds the agent's computer input lock (`computer.control_lock`); only
+    /// consulted for computer tools.
+    pub control_held_by_user: bool,
     /// No human is attending the task (a routine run): high-risk actions are denied.
     pub unattended: bool,
 }

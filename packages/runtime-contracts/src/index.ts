@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ulid } from './ulid.js';
 
 export * from './agent-message.js';
+export * from './control.js';
 export * from './room-events.js';
 export * from './task-events.js';
 
@@ -150,6 +151,8 @@ export interface PendingToolUse {
   modelName: string;
   input: unknown;
   requestId: string;
+  /** Set when the Guard refused a computer action because the user holds the control lock. */
+  awaitControl?: boolean;
 }
 
 /** A tool_result content block. */
@@ -208,6 +211,7 @@ export const stepStateSchema = z.object({
       modelName: z.string(),
       input: jsonValueSchema,
       requestId: z.string(),
+      awaitControl: z.boolean().optional(),
     }),
   ),
   completed: z.array(toolResultBlockSchema).optional(),
@@ -239,6 +243,7 @@ export interface AgentMessageCall {
 export type StepResult =
   | { kind: 'replied'; replyEventId: string }
   | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState }
+  | { kind: 'awaiting_control'; state: StepState }
   | {
       kind: 'agent_messages';
       calls: AgentMessageCall[];

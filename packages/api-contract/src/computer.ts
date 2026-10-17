@@ -42,6 +42,8 @@ export const ComputerStatus = z.object({
   eta_seconds: z.number().int().min(0),
   /** Bumped on every input-lock change. */
   lock_version: z.number().int().min(0),
+  /** True while the agent has asked the user for control and waits (the agent still drives). */
+  control_requested: z.boolean().optional(),
 });
 /** Inferred type of {@link ComputerStatus}. */
 export type ComputerStatus = z.infer<typeof ComputerStatus>;
@@ -53,3 +55,31 @@ export const ComputerViewTicket = z.object({
 });
 /** Inferred type of {@link ComputerViewTicket}. */
 export type ComputerViewTicket = z.infer<typeof ComputerViewTicket>;
+
+/** What the user asks of the input lock: take it from the agent, or give it back. */
+export const ComputerControlAction = z.enum(['take_over', 'hand_back']);
+/** Inferred type of {@link ComputerControlAction}. */
+export type ComputerControlAction = z.infer<typeof ComputerControlAction>;
+
+/** Body of `POST /v1/agents/{id}/computer/control`. */
+export const ComputerControlRequest = z.object({
+  action: ComputerControlAction,
+  /** The `lock_version` the client saw; a stale one is refused with 409 `lock_conflict`. */
+  lock_version: z.number().int().min(0),
+});
+/** Inferred type of {@link ComputerControlRequest}. */
+export type ComputerControlRequest = z.infer<typeof ComputerControlRequest>;
+
+/** Response of `POST /v1/agents/{id}/computer/control`: the lock after the change. */
+export const ComputerControlResponse = z.object({
+  /** Who holds the input lock. */
+  lock: z.enum(['agent', 'user']),
+  /** Bumped on every lock change. */
+  lock_version: z.number().int().min(0),
+  /** True while the agent has asked the user for control. */
+  control_requested: z.boolean(),
+  /** Unix seconds at which the current state lapses back to the agent; 0 at rest. */
+  expires_at: z.number().int().min(0),
+});
+/** Inferred type of {@link ComputerControlResponse}. */
+export type ComputerControlResponse = z.infer<typeof ComputerControlResponse>;

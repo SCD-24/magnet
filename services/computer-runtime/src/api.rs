@@ -7,15 +7,17 @@ use std::sync::Arc;
 
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
-    ControlLock, EnsureRunningRequest, EnsureRunningResponse, GetStatusRequest, GetStatusResponse,
-    OpenStreamRequest, OpenStreamResponse, ResetRequest, ResetResponse, SleepRequest,
-    SleepResponse,
+    AcquireControlRequest, ControlLock, ControlResponse, EnsureRunningRequest,
+    EnsureRunningResponse, GetControlRequest, GetStatusRequest, GetStatusResponse,
+    OpenStreamRequest, OpenStreamResponse, ReleaseControlRequest, RequestControlRequest,
+    ResetRequest, ResetResponse, SleepRequest, SleepResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 
+use crate::control::{Action, Control, ControlState, LockRow};
 use crate::desktop::{DesktopStream, STREAM_BUFFER};
 
 use crate::config::{ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS};
@@ -111,15 +113,24 @@ fn stream_target(first: &OpenStreamRequest) -> Result<(VmKey, String), Status> {
 fn relay(
     stream: DesktopStream,
     mut inbound: Streaming<OpenStreamRequest>,
+    control: Arc<Control>,
+    user_id: String,
+    agent_id: String,
 ) -> ReceiverStream<Result<OpenStreamResponse, Status>> {
     let DesktopStream {
         to_desktop,
         mut from_desktop,
     } = stream;
     let (out_tx, out_rx) = mpsc::channel(STREAM_BUFFER);
+    let (c, u, a) = (control.clone(), user_id.clone(), agent_id.clone());
     tokio::spawn(async move {
         while let Ok(Some(m)) = inbound.message().await {
-            if !m.data.is_empty() && to_desktop.send(m.data).await.is_err() {
+            if m.data.is_empty() {
+                continue;
+            }
+            // Bytes from the viewer count as the user being active on a user-held desktop.
+            c.activity(&u, &a).await;
+            if to_desktop.send(m.data).await.is_err() {
                 break;
             }
         }
@@ -130,8 +141,45 @@ fn relay(
                 break;
             }
         }
+        control.viewer_closed(&user_id, &agent_id).await;
     });
     ReceiverStream::new(out_rx)
+}
+
+/// The wire form of a lock state.
+#[must_use]
+pub fn lock_of(state: ControlState) -> ControlLock {
+    match state {
+        ControlState::Agent => ControlLock::Agent,
+        ControlState::User => ControlLock::User,
+        ControlState::HandoffPending => ControlLock::HandoffPending,
+        ControlState::Requested => ControlLock::Requested,
+    }
+}
+
+fn control_response(row: &LockRow) -> ControlResponse {
+    ControlResponse {
+        agent_id: row.agent_id.clone(),
+        lock: lock_of(row.state) as i32,
+        lock_version: row.version,
+        expires_at: row.expires_at.unwrap_or(0),
+    }
+}
+
+/// Validates the `(user_id, agent_id)` of a control request.
+fn control_target(user_id: &str, agent_id: &str) -> Result<(), Status> {
+    if !is_ulid(user_id) {
+        return Err(Status::invalid_argument("user_id must be a ULID"));
+    }
+    if !is_ulid(agent_id) {
+        return Err(Status::invalid_argument("agent_id must be a ULID"));
+    }
+    Ok(())
+}
+
+/// A request's `expected_version` as the optional version check (0 or less: no check).
+fn expected(v: i32) -> Option<i32> {
+    (v > 0).then_some(v)
 }
 
 /// Estimated seconds until `row` is RUNNING.
@@ -175,13 +223,18 @@ impl Computer for ComputerService {
             .lifecycle
             .status(&vm_key(&r.user_id, &r.agent_id, r.kind)?)
             .await?;
+        let lock = if r.agent_id.is_empty() {
+            (ControlLock::Agent, 0)
+        } else {
+            let l = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
+            (lock_of(l.state), l.version)
+        };
         Ok(Response::new(GetStatusResponse {
             eta_seconds: eta_seconds(&row),
             restore_path: RestorePath::of(Some(row.state)).to_proto() as i32,
             shared_enabled: row.shared_enabled,
-            // Take-over does not exist yet, so the agent always holds the lock.
-            lock: ControlLock::Agent as i32,
-            lock_version: 0,
+            lock: lock.0 as i32,
+            lock_version: lock.1,
             version: row.version,
             state: row.state.to_proto() as i32,
             kind: row.kind.to_proto() as i32,
@@ -205,7 +258,81 @@ impl Computer for ComputerService {
             .ok_or_else(|| Status::invalid_argument("first message must name the desktop"))?;
         let (key, agent_id) = stream_target(&first)?;
         let stream = self.lifecycle.open_stream(&key, &agent_id).await?;
-        Ok(Response::new(relay(stream, inbound)))
+        let control = self.lifecycle.control.clone();
+        control.viewer_opened(&key.user_id, &agent_id).await;
+        Ok(Response::new(relay(
+            stream,
+            inbound,
+            control,
+            key.user_id.clone(),
+            agent_id,
+        )))
+    }
+
+    async fn get_control(
+        &self,
+        request: Request<GetControlRequest>,
+    ) -> Result<Response<ControlResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        control_target(&r.user_id, &r.agent_id)?;
+        let row = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
+        Ok(Response::new(control_response(&row)))
+    }
+
+    async fn acquire_control(
+        &self,
+        request: Request<AcquireControlRequest>,
+    ) -> Result<Response<ControlResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        control_target(&r.user_id, &r.agent_id)?;
+        let row = self
+            .lifecycle
+            .control
+            .apply(
+                &r.user_id,
+                &r.agent_id,
+                Action::TakeOver,
+                expected(r.expected_version),
+            )
+            .await?;
+        Ok(Response::new(control_response(&row)))
+    }
+
+    async fn release_control(
+        &self,
+        request: Request<ReleaseControlRequest>,
+    ) -> Result<Response<ControlResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        control_target(&r.user_id, &r.agent_id)?;
+        let row = self
+            .lifecycle
+            .control
+            .apply(
+                &r.user_id,
+                &r.agent_id,
+                Action::HandBack,
+                expected(r.expected_version),
+            )
+            .await?;
+        Ok(Response::new(control_response(&row)))
+    }
+
+    async fn request_control(
+        &self,
+        request: Request<RequestControlRequest>,
+    ) -> Result<Response<ControlResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        control_target(&r.user_id, &r.agent_id)?;
+        let row = self
+            .lifecycle
+            .control
+            .apply(&r.user_id, &r.agent_id, Action::Request, None)
+            .await?;
+        Ok(Response::new(control_response(&row)))
     }
 
     async fn sleep(

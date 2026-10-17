@@ -4,8 +4,9 @@ package computer.v1;
 
 // Computer is the lifecycle control surface of the Computer Runtime. Callers are the Platform API
 // and the Agent Runtime (mTLS, SPIFFE allow-list); other callers get PERMISSION_DENIED.
-// Illegal lifecycle transitions return FAILED_PRECONDITION. Control RPCs (take-over of the input
-// lock) are out of scope here; OpenStream only relays the desktop's RFB bytes.
+// Illegal lifecycle transitions return FAILED_PRECONDITION. The control RPCs (GetControl,
+// AcquireControl, ReleaseControl, RequestControl) move the per-agent input lock between the agent
+// and the user; OpenStream only relays the desktop's RFB bytes.
 service Computer {
   // Creates the VM if there is none, or resumes/restores it from PAUSED or HIBERNATED.
   // Concurrent calls for one VM start only one VM. Idempotent while STARTING or RUNNING.
@@ -22,6 +23,18 @@ service Computer {
   // (FAILED_PRECONDITION otherwise); the desktop is started if it is not yet. The server stream
   // ends when the desktop closes. The caller filters client input; this RPC does not.
   rpc OpenStream(stream OpenStreamRequest) returns (stream OpenStreamResponse);
+  // The input lock of an agent's desktop. A lock nobody changed is AGENT at version 0.
+  rpc GetControl(GetControlRequest) returns (ControlResponse);
+  // The user takes the lock (from AGENT, REQUESTED or HANDOFF_PENDING). ABORTED ("lock_conflict")
+  // when expected_version is stale; PERMISSION_DENIED when the user does not own the agent.
+  // Repeating it while the user already holds the lock changes nothing.
+  rpc AcquireControl(AcquireControlRequest) returns (ControlResponse);
+  // The user gives the lock back to the agent (also declines a REQUESTED lock). ABORTED
+  // ("lock_conflict") when expected_version is stale.
+  rpc ReleaseControl(ReleaseControlRequest) returns (ControlResponse);
+  // The agent asks the user for control (AGENT to REQUESTED, lapsing after 5 minutes).
+  // FAILED_PRECONDITION while the user already holds the lock.
+  rpc RequestControl(RequestControlRequest) returns (ControlResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -29,6 +42,11 @@ enum ControlLock {
   CONTROL_LOCK_UNSPECIFIED = 0;
   CONTROL_LOCK_AGENT = 1;
   CONTROL_LOCK_USER = 2;
+  // The user holds it but the last viewer left; it returns to the agent after a 60 s grace
+  // unless a viewer reconnects. The agent's input stays blocked meanwhile.
+  CONTROL_LOCK_HANDOFF_PENDING = 3;
+  // The agent asked the user for control and waits; the agent still drives.
+  CONTROL_LOCK_REQUESTED = 4;
 }
 
 // Which VM a user owns: one shared VM per user, or one isolated VM per agent.
@@ -139,4 +157,36 @@ message OpenStreamRequest {
 message OpenStreamResponse {
   // Bytes from the desktop's VNC socket.
   bytes data = 1;
+}
+
+message GetControlRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+message AcquireControlRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The lock_version the caller saw; the change is refused with ABORTED when it is stale.
+  int32 expected_version = 3;
+}
+
+message ReleaseControlRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  int32 expected_version = 3;
+}
+
+message RequestControlRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+message ControlResponse {
+  string agent_id = 1;
+  ControlLock lock = 2;
+  // Bumped on every lock change; 0 while the lock never changed.
+  int32 lock_version = 3;
+  // Unix seconds at which the current state lapses back to the agent; 0 at rest.
+  int64 expires_at = 4;
 }

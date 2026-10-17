@@ -12,6 +12,7 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
+use crate::control::{Control, ControlSink, ControlState, LockStore, MemLockStore};
 use crate::desktop::{DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
 use crate::machine::{next, Transition, VmKind, VmState};
@@ -27,6 +28,55 @@ pub struct Lifecycle {
     pub(crate) clock: Arc<dyn Clock>,
     desktops: Arc<dyn DesktopDriver>,
     image_version: String,
+    locks: Arc<dyn LockStore>,
+    /// The control lock service; in memory until [`Lifecycle::with_locks`] supplies a store.
+    pub control: Arc<Control>,
+}
+
+/// Pushes lock changes to the VM daemon that hosts the agent's desktop.
+struct DaemonGate {
+    store: Arc<dyn VmStore>,
+    desktops: Arc<dyn DesktopDriver>,
+}
+
+#[async_trait::async_trait]
+impl ControlSink for DaemonGate {
+    async fn changed(&self, user_id: &str, agent_id: &str, state: ControlState) {
+        let keys = [
+            VmKey {
+                user_id: user_id.to_string(),
+                kind: VmKind::Isolated,
+                agent_id: Some(agent_id.to_string()),
+            },
+            VmKey {
+                user_id: user_id.to_string(),
+                kind: VmKind::Shared,
+                agent_id: None,
+            },
+        ];
+        for key in keys {
+            let vm = match self.store.get(&key).await {
+                Ok(Some(vm)) if vm.state == VmState::Running => vm,
+                Ok(_) => continue,
+                Err(e) => {
+                    tracing::warn!(error = %e, "lock not pushed to the vm daemon");
+                    return;
+                }
+            };
+            // A VM without this agent's desktop has nothing to gate; the lock is pushed again
+            // when the desktop starts.
+            if !matches!(self.store.desktop(&vm, agent_id).await, Ok(Some(_))) {
+                continue;
+            }
+            if let Err(e) = self
+                .desktops
+                .set_control(&vm.spec(), agent_id, state.blocks_agent())
+                .await
+            {
+                tracing::warn!(error = %e, vm_id = %vm.id, "lock not pushed to the vm daemon");
+            }
+        }
+    }
 }
 
 fn driver_status(e: &DriverError) -> Status {
@@ -47,19 +97,54 @@ impl Lifecycle {
         clock: Arc<dyn Clock>,
         image_version: String,
     ) -> Self {
+        let locks: Arc<dyn LockStore> = Arc::new(MemLockStore::new());
+        let desktops: Arc<dyn DesktopDriver> = Arc::new(FakeDesktopDriver::new());
+        let control = Self::wire(&locks, &clock, &store, &desktops);
         Self {
             store,
             driver,
             clock,
-            desktops: Arc::new(FakeDesktopDriver::new()),
+            desktops,
             image_version,
+            locks,
+            control,
         }
+    }
+
+    fn wire(
+        locks: &Arc<dyn LockStore>,
+        clock: &Arc<dyn Clock>,
+        store: &Arc<dyn VmStore>,
+        desktops: &Arc<dyn DesktopDriver>,
+    ) -> Arc<Control> {
+        Arc::new(
+            Control::new(locks.clone(), clock.clone()).with_sink(Arc::new(DaemonGate {
+                store: store.clone(),
+                desktops: desktops.clone(),
+            })),
+        )
+    }
+
+    /// Persists control locks in `locks` (the default is process-local memory).
+    #[must_use]
+    pub fn with_locks(mut self, locks: Arc<dyn LockStore>) -> Self {
+        self.locks = locks;
+        self.control = Self::wire(&self.locks, &self.clock, &self.store, &self.desktops);
+        self
+    }
+
+    /// Replaces the control service (tests that need other timers).
+    #[must_use]
+    pub fn with_control(mut self, control: Arc<Control>) -> Self {
+        self.control = control;
+        self
     }
 
     /// Uses `desktops` to start and stop agent desktops (the default is the in-memory fake).
     #[must_use]
     pub fn with_desktops(mut self, desktops: Arc<dyn DesktopDriver>) -> Self {
         self.desktops = desktops;
+        self.control = Self::wire(&self.locks, &self.clock, &self.store, &self.desktops);
         self
     }
 
@@ -79,7 +164,11 @@ impl Lifecycle {
             shared_enabled: vm.shared_enabled,
         };
         match self.desktops.ensure(&vm.spec(), &spec).await {
-            Ok(handle) => Ok((desktop, handle)),
+            Ok(handle) => {
+                // A restarted daemon forgot who holds the lock.
+                self.control.resync(&vm.user_id, agent_id).await;
+                Ok((desktop, handle))
+            }
             Err(e) => {
                 self.close_desktop_best_effort(&vm, agent_id).await;
                 Err(driver_status(&e))

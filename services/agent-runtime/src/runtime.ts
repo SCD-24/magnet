@@ -18,6 +18,7 @@ import { DIGEST_SIGNAL, digestWorkflowId } from './delivery-types.js';
 import type { DeliveryActivities } from './delivery-types.js';
 import { createNotifyClient } from './notify-client.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
+import { createControlSubscriber } from './control-subscriber.js';
 import { createSubscriber } from './subscriber.js';
 
 /** Handle to stop the running runtime. */
@@ -188,6 +189,13 @@ function handleOf(parts: Parts): RuntimeHandle {
   };
 }
 
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, control lock. */
+const SUBSCRIBERS = [
+  createSubscriber,
+  createAgentMessageSubscriber,
+  createControlSubscriber,
+] as const;
+
 /**
  * Start the Temporal worker and the message.received and agent.message subscribers.
  * @param config - configuration with all runtime keys set.
@@ -212,7 +220,7 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
     ...{ pool, listenClientFactory, agents, temporal, logger, agentMessageLimits: limits },
     roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
   };
-  const subscribers = [createSubscriber(deps), createAgentMessageSubscriber(deps)];
+  const subscribers = SUBSCRIBERS.map((create) => create(deps));
   const running = worker.run();
   await Promise.all(subscribers.map((s) => s.start()));
   return handleOf({ subscribers, worker, running, clientConn, connection, pool });

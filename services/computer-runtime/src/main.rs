@@ -6,6 +6,7 @@ use std::sync::Arc;
 use computer_runtime::api::ComputerService;
 use computer_runtime::clock::SystemClock;
 use computer_runtime::config::{Config, TLS_ENV_PREFIX};
+use computer_runtime::control::run_control_loop;
 use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDriver};
 use computer_runtime::driver::FakeDriver;
 use computer_runtime::idle::run_idle_loop;
@@ -19,6 +20,8 @@ const SERVICE_NAME: &str = "computer-runtime";
 const DEFAULT_PORT: u16 = 4240;
 /// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4241;
+/// How often locks are scanned for expiry and idle warnings.
+const CONTROL_SCAN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 /// Default log level.
 const DEFAULT_LOG_LEVEL: &str = "info";
 
@@ -44,19 +47,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("VM_DAEMON_URL_TEMPLATE not set: using the in-memory fake desktops");
         Arc::new(FakeDesktopDriver::new())
     };
+    let pg = Arc::new(PgStore::connect(&cfg.database_url).await?);
     let lifecycle = Arc::new(
         Lifecycle::new(
-            Arc::new(PgStore::connect(&cfg.database_url).await?),
+            pg.clone(),
             Arc::new(FakeDriver::new()),
             Arc::new(SystemClock),
             cfg.image_version.clone(),
         )
-        .with_desktops(desktops),
+        .with_desktops(desktops)
+        .with_locks(pg),
     );
     tokio::spawn(run_idle_loop(
         lifecycle.clone(),
         cfg.idle,
         cfg.idle_scan_interval,
+    ));
+    tokio::spawn(run_control_loop(
+        lifecycle.control.clone(),
+        CONTROL_SCAN_INTERVAL,
     ));
 
     let health = tokio::spawn(service_kit::serve(

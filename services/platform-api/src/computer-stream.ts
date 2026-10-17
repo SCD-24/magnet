@@ -181,7 +181,10 @@ class Session {
     if (!binary) return this.close(CLOSE_UNSUPPORTED, 'binary frames only');
     let out: Buffer;
     try {
-      out = this.filter.push(toBuffer(data), this.lock === ControlLock.USER);
+      out = this.filter.push(
+        toBuffer(data),
+        this.lock === ControlLock.USER || this.lock === ControlLock.HANDOFF_PENDING,
+      );
     } catch {
       return this.close(CLOSE_PROTOCOL, 'protocol error');
     }

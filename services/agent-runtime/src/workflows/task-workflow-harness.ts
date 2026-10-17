@@ -1,0 +1,152 @@
+/*
+ * Temporal test harness for task-workflow.test.ts: a time-skipping environment with recording
+ * activities. Test-only (excluded from the build).
+ */
+import { fileURLToPath } from 'node:url';
+import type { RuntimeActivities, SendAgentMessageInput } from '@magnet/runtime-contracts';
+import { timeSkippingOptions } from '../__fixtures__/temporal.js';
+
+/*
+ * Needs a Temporal test server (binary download), so it only runs when
+ * TEMPORAL_TEST_SERVER is set (CI sets it). @temporalio/testing is imported
+ * dynamically. One time-skipping environment is shared by all tests.
+ */
+const TESTING_MODULE = '@temporalio/testing';
+const WORKER_MODULE = '@temporalio/worker';
+
+const input = {
+  taskId: 'T',
+  userId: 'U',
+  ownerAgentId: 'A',
+  threadId: 'TH',
+  sourceEventId: 'E',
+  mode: 'normal',
+  userText: 'hello',
+};
+
+interface StepControl {
+  impl: (i: { resume?: unknown }) => Promise<unknown>;
+  inputs: { resume?: unknown; model?: unknown; unattended?: unknown }[];
+}
+
+interface SendControl {
+  impl: (i: SendAgentMessageInput) => Promise<unknown>;
+  inputs: SendAgentMessageInput[];
+}
+
+interface Handle {
+  signal(name: string, arg: unknown): Promise<void>;
+  result(): Promise<unknown>;
+}
+
+export interface Harness {
+  step: StepControl;
+  send: SendControl;
+  start(unattended?: boolean): Promise<Handle>;
+  calls: string[];
+  events: { type: string; payload: unknown }[];
+  run(failStep: boolean, unattended?: boolean): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+function recordingActivities(
+  calls: string[],
+  events: { type: string; payload: unknown }[],
+  send: SendControl,
+): RuntimeActivities {
+  return {
+    sendAgentMessage: (i) => {
+      calls.push('sendAgentMessage');
+      send.inputs.push(i);
+      return send.impl(i) as ReturnType<RuntimeActivities['sendAgentMessage']>;
+    },
+    setTaskStatus: (i) => {
+      calls.push(`status:${i.status}`);
+      return Promise.resolve();
+    },
+    buildContext: () => {
+      calls.push('buildContext');
+      return Promise.resolve({
+        context: { turns: [], memoryItems: [] },
+        instructions: 'i',
+        modelClass: 'triage',
+        tools: [],
+        definitionVersion: '',
+        model: { provider: 'openai', id: 'gpt-x' },
+      });
+    },
+    appendTaskEvent: (i) => {
+      calls.push(`event:${i.type}`);
+      events.push({ type: i.type, payload: i.payload });
+      return Promise.resolve({ eventId: 'EV' });
+    },
+  };
+}
+
+export async function startHarness(): Promise<Harness> {
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const testing: any = await import(TESTING_MODULE);
+  const workerMod: any = await import(WORKER_MODULE);
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+  const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
+  const calls: string[] = [];
+  const events: { type: string; payload: unknown }[] = [];
+  let failStep = false;
+  let runs = 0;
+  const replied = (): Promise<unknown> => Promise.resolve({ kind: 'replied', replyEventId: 'R' });
+  const step: StepControl = { impl: replied, inputs: [] };
+  const send: SendControl = {
+    impl: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
+    inputs: [],
+  };
+  const workerActs = {
+    runAgentStep: (i: { resume?: unknown; model?: unknown; unattended?: unknown }) => {
+      calls.push('runAgentStep');
+      step.inputs.push(i);
+      return failStep ? Promise.reject(new Error('boom')) : step.impl(i);
+    },
+  };
+  const workflowsPath = fileURLToPath(new URL('./task-workflow.ts', import.meta.url));
+  const mk = (taskQueue: string, activities: object): unknown =>
+    workerMod.Worker.create({
+      connection: env.nativeConnection,
+      taskQueue,
+      workflowsPath,
+      activities,
+    });
+  const [w1, w2] = (await Promise.all([
+    mk('agent-runtime', recordingActivities(calls, events, send)),
+    mk('agent-worker', workerActs),
+  ])) as { run(): Promise<void>; shutdown(): void }[];
+  const running = Promise.all([w1?.run(), w2?.run()]);
+  return {
+    step,
+    send,
+    start: async (unattended = false) => {
+      failStep = false;
+      runs += 1;
+      return env.workflowClient.start('taskWorkflow', {
+        taskQueue: 'agent-runtime',
+        workflowId: `wf-${String(runs)}`,
+        args: [unattended ? { ...input, unattended: true } : input],
+      });
+    },
+    calls,
+    events,
+    run: (fail, unattended = false) => {
+      failStep = fail;
+      runs += 1;
+      return env.workflowClient.execute('taskWorkflow', {
+        taskQueue: 'agent-runtime',
+        workflowId: `wf-${String(runs)}`,
+        args: [unattended ? { ...input, unattended: true } : input],
+      });
+    },
+    close: async () => {
+      w1?.shutdown();
+      w2?.shutdown();
+      await running;
+      await env.teardown();
+    },
+  };
+}

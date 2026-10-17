@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
-use guard_proto::vmdaemon::v1::{EnsureDesktopRequest, StopDesktopRequest, StreamDesktopRequest};
+use guard_proto::vmdaemon::v1::{
+    EnsureDesktopRequest, SetControlRequest, StopDesktopRequest, StreamDesktopRequest,
+};
 use service_kit::mtls::MtlsConfig;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -73,6 +75,14 @@ pub trait DesktopDriver: Send + Sync {
     async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError>;
     /// Opens a byte relay to the agent's running desktop (its VNC socket).
     async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError>;
+    /// Tells the daemon whether the user holds the agent's input lock, so it refuses the
+    /// agent's input meanwhile.
+    async fn set_control(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        held_by_user: bool,
+    ) -> Result<(), DriverError>;
 }
 
 /// Talks to the VM daemon of each VM over mTLS.
@@ -114,6 +124,23 @@ impl GrpcDesktopDriver {
 
 #[async_trait]
 impl DesktopDriver for GrpcDesktopDriver {
+    async fn set_control(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        held_by_user: bool,
+    ) -> Result<(), DriverError> {
+        self.client(vm)
+            .await?
+            .set_control(SetControlRequest {
+                agent_id: agent_id.to_string(),
+                held_by_user,
+            })
+            .await
+            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?;
+        Ok(())
+    }
+
     async fn ensure(
         &self,
         vm: &VmSpec,
@@ -195,6 +222,8 @@ pub struct DesktopCall {
     pub shared_enabled: bool,
     /// The display an `ensure` was given; 0 for `stop`.
     pub display: i32,
+    /// The flag a `set_control` was given; false otherwise.
+    pub held_by_user: bool,
 }
 
 /// A desktop driver that records calls and can be told to fail.
@@ -263,6 +292,7 @@ impl DesktopDriver for FakeDesktopDriver {
             agent_id: desktop.agent_id.clone(),
             shared_enabled: desktop.shared_enabled,
             display: desktop.display,
+            held_by_user: false,
         })?;
         let user = fake_user(&desktop.agent_id);
         Ok(DesktopHandle {
@@ -279,6 +309,23 @@ impl DesktopDriver for FakeDesktopDriver {
             agent_id: agent_id.to_string(),
             shared_enabled: false,
             display: 0,
+            held_by_user: false,
+        })
+    }
+
+    async fn set_control(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        held_by_user: bool,
+    ) -> Result<(), DriverError> {
+        self.record(DesktopCall {
+            op: "set_control",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user,
         })
     }
 
@@ -290,6 +337,7 @@ impl DesktopDriver for FakeDesktopDriver {
             agent_id: agent_id.to_string(),
             shared_enabled: false,
             display: 0,
+            held_by_user: false,
         })?;
         let (to_desktop, mut to_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
         let (from_tx, from_desktop) = mpsc::channel(STREAM_BUFFER);

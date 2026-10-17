@@ -119,6 +119,33 @@ describe('runAgentStep tool loop', () => {
     expect(v.content).toBe('approval not granted in time');
   });
 
+  it('suspends awaiting control when the user holds the lock, then re-proposes after the wait', async () => {
+    const held = { outcome: Outcome.BLOCK, reason: 'control_held_by_user' };
+    const h1 = harness([useRes('echo')], [held]);
+    const res = await h1.acts.runAgentStep(base);
+    if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
+    expect(res.state.pending).toHaveLength(1);
+    expect(res.state.pending[0]?.awaitControl).toBe(true);
+    const h2 = harness([textRes('ok')], [allow('done')]);
+    const out = await h2.acts.runAgentStep({ ...base, resume: res.state });
+    expect(out.kind).toBe('replied');
+    expect(h2.proposed).toHaveLength(1);
+    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as { isError: boolean };
+    expect(v.isError).toBe(false);
+  });
+
+  it('turns a repeated control block after the wait into an error result', async () => {
+    const held = { outcome: Outcome.BLOCK, reason: 'control_held_by_user' };
+    const h1 = harness([useRes('echo')], [held]);
+    const res = await h1.acts.runAgentStep(base);
+    if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
+    const h2 = harness([textRes('ok')], [held]);
+    const out = await h2.acts.runAgentStep({ ...base, resume: res.state });
+    expect(out.kind).toBe('replied');
+    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as { isError: boolean };
+    expect(v.isError).toBe(true);
+  });
+
   it('answers an unknown tool with an error result without calling the guard', async () => {
     const h = harness([useRes('nope'), textRes('ok')], []);
     await h.acts.runAgentStep(base);

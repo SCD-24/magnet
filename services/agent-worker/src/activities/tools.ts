@@ -1,6 +1,10 @@
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import { AGENT_MESSAGE_TOOL_NAME, AGENT_MESSAGE_TOOL_REF } from '@magnet/runtime-contracts';
+import {
+  AGENT_MESSAGE_TOOL_NAME,
+  AGENT_MESSAGE_TOOL_REF,
+  CONTROL_HELD_REASON,
+} from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
   AgentTool,
@@ -118,6 +122,10 @@ function settle(call: Call, requestId: string, out: ActionOutcome, resumed: bool
     if (out.approvalId === '') return { result: errorResult(id, 'approval unavailable') };
     return { pending: { ...call, requestId }, approvalId: out.approvalId };
   }
+  if (out.reason === CONTROL_HELD_REASON && !resumed) {
+    // The user is driving: the workflow waits for the hand-back, then re-proposes under a new id.
+    return { pending: { ...call, requestId, awaitControl: true }, approvalId: '' };
+  }
   const name = Outcome[out.outcome] ?? 'UNKNOWN';
   return { result: errorResult(id, `action not permitted (${name}): ${out.reason}`) };
 }
@@ -192,7 +200,7 @@ export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promi
     if ('result' in s) batch.results.push(s.result);
     else {
       batch.pending.push(s.pending);
-      batch.approvalIds.push(s.approvalId);
+      if (s.approvalId !== '') batch.approvalIds.push(s.approvalId);
     }
   }
   return batch;
@@ -210,7 +218,9 @@ export async function resumePending(
 ): Promise<ToolResultBlock[]> {
   const results: ToolResultBlock[] = [];
   for (const p of pending) {
-    const s = await propose(ctx, p, p.requestId, true);
+    // A control wait ends with a fresh proposal: the earlier request id carries the BLOCK.
+    const requestId = p.awaitControl === true ? ctx.newRequestId() : p.requestId;
+    const s = await propose(ctx, p, requestId, true);
     if ('result' in s) results.push(s.result);
   }
   return results;

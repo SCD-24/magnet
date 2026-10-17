@@ -2,6 +2,7 @@
 //! first sets `app.user_id`, because the tables use FORCED row-level security.
 
 mod approvals;
+mod control;
 mod decisions;
 mod rules;
 

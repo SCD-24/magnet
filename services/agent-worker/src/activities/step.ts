@@ -136,7 +136,10 @@ export function buildGenerateRequest(
 }
 
 type Ids = { userTurnId: string; replyId: string; callId: string };
-type Suspended = Extract<StepResult, { kind: 'awaiting_approval' | 'agent_messages' }>;
+type Suspended = Extract<
+  StepResult,
+  { kind: 'awaiting_approval' | 'awaiting_control' | 'agent_messages' }
+>;
 type Loop = { kind: 'final'; result: GenerateResult } | Suspended;
 
 async function findAgentTurn(client: pg.PoolClient, taskId: string): Promise<string | undefined> {
@@ -254,6 +257,7 @@ async function toolRound(
     };
   }
   if (done.pending.length === 0) return undefined;
+  if (done.approvalIds.length === 0) return { kind: 'awaiting_control', state };
   return { kind: 'awaiting_approval', approvalIds: done.approvalIds, state };
 }
 

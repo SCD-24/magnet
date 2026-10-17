@@ -7,7 +7,8 @@
 //! every other home (`ProtectHome=tmpfs` + a bind of the agent's own), and `NoNewPrivileges`
 //! with no sudo or setuid helpers in the image.
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use tokio::sync::Mutex;
 
@@ -86,6 +87,8 @@ pub struct DesktopManager {
     cfg: DesktopConfig,
     // Serialises mutations: useradd, group edits and unit starts must not interleave.
     lock: Mutex<()>,
+    /// Agents (lowercase ids) whose input lock the user holds; their `AgentInput` is refused.
+    held_by_user: StdMutex<HashSet<String>>,
 }
 
 fn is_ulid(s: &str) -> bool {
@@ -119,6 +122,43 @@ fn slice_name(lower_id: &str) -> String {
     format!("magnet_agent_{lower_id}.slice")
 }
 
+fn bad_input(m: &str) -> DesktopError {
+    DesktopError::InvalidArgument(m.to_string())
+}
+
+fn is_int(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 5 && s.chars().all(|c| c.is_ascii_digit())
+}
+
+/// The `xdotool` argv for one input action; the action is validated, never interpreted by a
+/// shell.
+fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, DesktopError> {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let words = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    match (kind, a.as_slice()) {
+        ("move", [x, y]) if is_int(x) && is_int(y) => Ok(words(&["mousemove", x, y])),
+        ("click", [b]) if matches!(*b, "1" | "2" | "3") => Ok(words(&["click", b])),
+        ("scroll", ["up"]) => Ok(words(&["click", "4"])),
+        ("scroll", ["down"]) => Ok(words(&["click", "5"])),
+        ("type", [text]) if !text.is_empty() && text.len() <= 4_096 => {
+            Ok(words(&["type", "--delay", "20", "--", text]))
+        }
+        ("key", [combo])
+            if !combo.is_empty()
+                && combo.len() <= 64
+                && combo
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '+') =>
+        {
+            Ok(words(&["key", "--", combo]))
+        }
+        ("move" | "click" | "scroll" | "type" | "key", _) => {
+            Err(bad_input("malformed input arguments"))
+        }
+        _ => Err(bad_input("kind must be move, click, scroll, type or key")),
+    }
+}
+
 impl DesktopManager {
     /// A manager acting through `host`.
     #[must_use]
@@ -127,7 +167,69 @@ impl DesktopManager {
             host,
             cfg,
             lock: Mutex::new(()),
+            held_by_user: StdMutex::new(HashSet::new()),
         }
+    }
+
+    /// Records who holds the agent's input lock. Idempotent.
+    ///
+    /// # Panics
+    /// Only if the gate mutex is poisoned.
+    pub fn set_control(&self, agent_id: &str, held_by_user: bool) -> Result<(), DesktopError> {
+        let id = validate_agent(agent_id)?;
+        let mut held = self.held_by_user.lock().unwrap();
+        if held_by_user {
+            held.insert(id);
+        } else {
+            held.remove(&id);
+        }
+        Ok(())
+    }
+
+    /// Whether the user holds the agent's input lock.
+    ///
+    /// # Panics
+    /// Only if the gate mutex is poisoned.
+    pub fn is_held_by_user(&self, agent_id: &str) -> Result<bool, DesktopError> {
+        let id = validate_agent(agent_id)?;
+        Ok(self.held_by_user.lock().unwrap().contains(&id))
+    }
+
+    /// Performs one agent input action through `xdotool` as the agent's user. Refused with
+    /// [`DesktopError::ControlHeldByUser`], before anything runs, while the user holds the lock.
+    ///
+    /// # Errors
+    /// On an invalid agent, display or action, or while the user holds control.
+    ///
+    /// # Panics
+    /// If the control-state mutex is poisoned.
+    pub async fn agent_input(
+        &self,
+        agent_id: &str,
+        display: i32,
+        kind: &str,
+        args: &[String],
+    ) -> Result<(), DesktopError> {
+        let id = validate_agent(agent_id)?;
+        if !(1..=MAX_DISPLAY).contains(&display) {
+            return Err(DesktopError::InvalidArgument(format!(
+                "display must be 1..={MAX_DISPLAY}"
+            )));
+        }
+        let xdo_args = xdotool_args(kind, args)?;
+        if self.held_by_user.lock().unwrap().contains(&id) {
+            return Err(DesktopError::ControlHeldByUser);
+        }
+        let mut cmd_args: Vec<String> = vec![
+            "-u".into(),
+            user_name(&id),
+            "--".into(),
+            "env".into(),
+            format!("DISPLAY=:{display}"),
+            "xdotool".into(),
+        ];
+        cmd_args.extend(xdo_args);
+        run_ok(self.host.as_ref(), &Cmd::new("runuser", cmd_args)).await
     }
 
     fn home(&self, user: &str) -> String {
@@ -576,5 +678,78 @@ mod tests {
                 format!("rm --force /run/magnet/{USER}/vnc.sock"),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn agent_input_runs_xdotool_as_the_agent_user_on_its_display() {
+        let host = healthy_host();
+        manager(&host)
+            .agent_input(AGENT, 3, "click", &["1".to_string()])
+            .await
+            .unwrap();
+        assert_eq!(
+            host.lines(),
+            [format!(
+                "runuser -u {USER} -- env DISPLAY=:3 xdotool click 1"
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn agent_input_is_refused_while_the_user_holds_the_lock_and_runs_nothing() {
+        let host = healthy_host();
+        let m = manager(&host);
+        m.set_control(AGENT, true).unwrap();
+        assert!(m.is_held_by_user(AGENT).unwrap());
+        let err = m
+            .agent_input(AGENT, 3, "type", &["hello".to_string()])
+            .await
+            .unwrap_err();
+        assert_eq!(err, DesktopError::ControlHeldByUser);
+        assert_eq!(host.lines().len(), 0);
+        m.set_control(AGENT, false).unwrap();
+        m.agent_input(AGENT, 3, "type", &["hello".to_string()])
+            .await
+            .unwrap();
+        assert_eq!(host.lines().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_gate_is_per_agent() {
+        let host = healthy_host();
+        let m = manager(&host);
+        m.set_control(AGENT, true).unwrap();
+        let other = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+        assert!(!m.is_held_by_user(other).unwrap());
+        m.agent_input(other, 4, "key", &["ctrl+l".to_string()])
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn agent_input_rejects_malformed_actions_before_touching_the_host() {
+        let host = healthy_host();
+        let m = manager(&host);
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        for (kind, args) in [
+            ("drag", s(&[])),
+            ("click", s(&["9"])),
+            ("move", s(&["1"])),
+            ("move", s(&["a", "b"])),
+            ("key", s(&["ctrl; rm -rf /"])),
+            ("type", s(&[""])),
+        ] {
+            let err = m.agent_input(AGENT, 3, kind, &args).await.unwrap_err();
+            assert!(matches!(err, DesktopError::InvalidArgument(_)), "{kind}");
+        }
+        assert!(matches!(
+            m.agent_input("nope", 3, "click", &s(&["1"])).await,
+            Err(DesktopError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            m.agent_input(AGENT, 0, "click", &s(&["1"])).await,
+            Err(DesktopError::InvalidArgument(_))
+        ));
+        assert_eq!(host.lines().len(), 0);
     }
 }

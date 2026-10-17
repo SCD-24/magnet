@@ -20,6 +20,8 @@ pub enum DesktopError {
     },
     /// The host state violates the isolation policy (for example a low uid).
     Policy(String),
+    /// The user holds the input lock, so the agent's input is refused.
+    ControlHeldByUser,
 }
 
 impl fmt::Display for DesktopError {
@@ -29,6 +31,7 @@ impl fmt::Display for DesktopError {
             Self::Host(e) => e.fmt(f),
             Self::CommandFailed { cmd, status } => write!(f, "`{cmd}` exited with {status}"),
             Self::Policy(m) => write!(f, "policy violation: {m}"),
+            Self::ControlHeldByUser => f.write_str("control_held_by_user"),
         }
     }
 }

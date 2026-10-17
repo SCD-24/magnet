@@ -47,6 +47,7 @@ impl Case {
             grant: self.grant.as_ref(),
             rules: &self.rules,
             approved: self.approved,
+            control_held_by_user: false,
             unattended: self.unattended,
         };
         evaluate(&ctx, judge)
@@ -292,6 +293,7 @@ fn eval_msg(
         grant: None,
         rules: &c.rules,
         approved,
+        control_held_by_user: false,
         unattended: false,
     };
     evaluate_message(&ctx, recipient)
@@ -353,6 +355,40 @@ fn glob_matching() {
     assert!(glob_match("*:send", "mail@1:send"));
     assert!(glob_match("*", ""));
     assert!(!glob_match("mail@2*", "mail@1:send"));
+}
+
+fn computer_eval(tool_ref: &str, held: bool) -> Decision {
+    let c = Case::new();
+    let ctx = EvalCtx {
+        agent_id: "AGENT",
+        tool_ref,
+        host: Some("api.example.com"),
+        arguments: &c.args,
+        taint: &[],
+        justification: "",
+        mode: AgentMode::Normal,
+        risk: RiskClass::WriteReversible,
+        allowed_domains: &c.domains,
+        grant: c.grant.as_ref(),
+        rules: &[],
+        approved: false,
+        control_held_by_user: held,
+        unattended: false,
+    };
+    evaluate(&ctx, JudgeResult::Allow)
+}
+
+#[test]
+fn computer_actions_blocked_while_user_drives() {
+    let d = computer_eval("computer@1:click", true);
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "control_held_by_user");
+    assert_eq!(
+        computer_eval("computer@1:click", false).outcome,
+        Outcome::Allow
+    );
+    // Non-computer tools are unaffected by the lock.
+    assert_eq!(computer_eval("mail@1:send", true).outcome, Outcome::Allow);
 }
 
 #[test]

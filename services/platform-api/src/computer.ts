@@ -131,8 +131,16 @@ export function toViewStatus(s: RuntimeStatus): ComputerStatus {
   switch (s.state) {
     case VmState.STARTING:
       return { ...base, state: 'waking' };
-    case VmState.RUNNING:
-      return { ...base, state: s.lock === ControlLock.USER ? 'user' : 'agent', eta_seconds: 0 };
+    case VmState.RUNNING: {
+      const user = s.lock === ControlLock.USER || s.lock === ControlLock.HANDOFF_PENDING;
+      const requested = s.lock === ControlLock.REQUESTED;
+      return {
+        ...base,
+        state: user ? 'user' : 'agent',
+        eta_seconds: 0,
+        ...(requested ? { control_requested: true } : {}),
+      };
+    }
     case VmState.PAUSED:
     case VmState.HIBERNATED:
       return { ...base, state: 'asleep' };

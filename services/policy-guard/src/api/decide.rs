@@ -162,6 +162,7 @@ impl Call<'_> {
             grant: None,
             rules: &rules,
             approved,
+            control_held_by_user: false,
             unattended: self.req.unattended,
         };
         Ok(Evaluated {
@@ -237,6 +238,16 @@ impl Call<'_> {
         let rules = self.d.store.load_rules(&self.tp.user_id).await;
         let rules = rules.map_err(|e| store_err(&e))?;
         let host = parse_destination(&self.req.destination, "GET").map(|d| d.host);
+        let control_held_by_user = if eval::is_computer_tool(&self.req.tool_ref) {
+            let held = self
+                .d
+                .store
+                .control_held_by_user(&self.tp.user_id, &self.req.agent_id)
+                .await;
+            held.map_err(|e| store_err(&e))?
+        } else {
+            false
+        };
         let ctx = EvalCtx {
             agent_id: &self.req.agent_id,
             tool_ref: &self.req.tool_ref,
@@ -254,6 +265,7 @@ impl Call<'_> {
             grant: facts.grant.as_ref(),
             rules: &rules,
             approved,
+            control_held_by_user,
             unattended: self.req.unattended,
         };
         let decision = match eval::run_stages(&ctx) {

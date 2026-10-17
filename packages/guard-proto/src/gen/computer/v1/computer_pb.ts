@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file computer/v1/computer.proto.
  */
 export const file_computer_v1_computer: GenFile = /*@__PURE__*/
-  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiXAoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIhCgRraW5kGAMgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJYChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCK5AgoRR2V0U3RhdHVzUmVzcG9uc2USDQoFdm1faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIhCgRraW5kGAQgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEiMKBXN0YXRlGAUgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAYgASgFEhYKDnNoYXJlZF9lbmFibGVkGAcgASgIEi4KDHJlc3RvcmVfcGF0aBgIIAEoDjIYLmNvbXB1dGVyLnYxLlJlc3RvcmVQYXRoEhMKC2V0YV9zZWNvbmRzGAkgASgFEiYKBGxvY2sYCiABKA4yGC5jb21wdXRlci52MS5Db250cm9sTG9jaxIUCgxsb2NrX3ZlcnNpb24YCyABKAUiVAoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCJUCg1TbGVlcFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFIlQKDFJlc2V0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQiVAoNUmVzZXRSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJnChFPcGVuU3RyZWFtUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSDAoEZGF0YRgEIAEoDCIiChJPcGVuU3RyZWFtUmVzcG9uc2USDAoEZGF0YRgBIAEoDCpaCgtDb250cm9sTG9jaxIcChhDT05UUk9MX0xPQ0tfVU5TUEVDSUZJRUQQABIWChJDT05UUk9MX0xPQ0tfQUdFTlQQARIVChFDT05UUk9MX0xPQ0tfVVNFUhACKksKBlZtS2luZBIXChNWTV9LSU5EX1VOU1BFQ0lGSUVEEAASEgoOVk1fS0lORF9TSEFSRUQQARIUChBWTV9LSU5EX0lTT0xBVEVEEAIqqgEKB1ZtU3RhdGUSGAoUVk1fU1RBVEVfVU5TUEVDSUZJRUQQABIVChFWTV9TVEFURV9TVEFSVElORxABEhQKEFZNX1NUQVRFX1JVTk5JTkcQAhITCg9WTV9TVEFURV9QQVVTRUQQAxIXChNWTV9TVEFURV9ISUJFUk5BVEVEEAQSFQoRVk1fU1RBVEVfQVJDSElWRUQQBRITCg9WTV9TVEFURV9GQUlMRUQQBiqMAQoLUmVzdG9yZVBhdGgSHAoYUkVTVE9SRV9QQVRIX1VOU1BFQ0lGSUVEEAASFQoRUkVTVE9SRV9QQVRIX05PTkUQARIXChNSRVNUT1JFX1BBVEhfUkVTVU1FEAISGAoUUkVTVE9SRV9QQVRIX1JFU1RPUkUQAxIVChFSRVNUT1JFX1BBVEhfQ09MRBAEMoEDCghDb21wdXRlchJWCg1FbnN1cmVSdW5uaW5nEiEuY29tcHV0ZXIudjEuRW5zdXJlUnVubmluZ1JlcXVlc3QaIi5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVzcG9uc2USSgoJR2V0U3RhdHVzEh0uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVxdWVzdBoeLmNvbXB1dGVyLnYxLkdldFN0YXR1c1Jlc3BvbnNlEj4KBVNsZWVwEhkuY29tcHV0ZXIudjEuU2xlZXBSZXF1ZXN0GhouY29tcHV0ZXIudjEuU2xlZXBSZXNwb25zZRI+CgVSZXNldBIZLmNvbXB1dGVyLnYxLlJlc2V0UmVxdWVzdBoaLmNvbXB1dGVyLnYxLlJlc2V0UmVzcG9uc2USUQoKT3BlblN0cmVhbRIeLmNvbXB1dGVyLnYxLk9wZW5TdHJlYW1SZXF1ZXN0Gh8uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlc3BvbnNlKAEwAWIGcHJvdG8z");
+  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiXAoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIhCgRraW5kGAMgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJYChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCK5AgoRR2V0U3RhdHVzUmVzcG9uc2USDQoFdm1faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIhCgRraW5kGAQgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEiMKBXN0YXRlGAUgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAYgASgFEhYKDnNoYXJlZF9lbmFibGVkGAcgASgIEi4KDHJlc3RvcmVfcGF0aBgIIAEoDjIYLmNvbXB1dGVyLnYxLlJlc3RvcmVQYXRoEhMKC2V0YV9zZWNvbmRzGAkgASgFEiYKBGxvY2sYCiABKA4yGC5jb21wdXRlci52MS5Db250cm9sTG9jaxIUCgxsb2NrX3ZlcnNpb24YCyABKAUiVAoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSIQoEa2luZBgDIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZCJUCg1TbGVlcFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFIlQKDFJlc2V0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQiVAoNUmVzZXRSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJnChFPcGVuU3RyZWFtUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEiEKBGtpbmQYAyABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSDAoEZGF0YRgEIAEoDCIiChJPcGVuU3RyZWFtUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI2ChFHZXRDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIlQKFUFjcXVpcmVDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhgKEGV4cGVjdGVkX3ZlcnNpb24YAyABKAUiVAoVUmVsZWFzZUNvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBSI6ChVSZXF1ZXN0Q29udHJvbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJ1Cg9Db250cm9sUmVzcG9uc2USEAoIYWdlbnRfaWQYASABKAkSJgoEbG9jaxgCIAEoDjIYLmNvbXB1dGVyLnYxLkNvbnRyb2xMb2NrEhQKDGxvY2tfdmVyc2lvbhgDIAEoBRISCgpleHBpcmVzX2F0GAQgASgDKpgBCgtDb250cm9sTG9jaxIcChhDT05UUk9MX0xPQ0tfVU5TUEVDSUZJRUQQABIWChJDT05UUk9MX0xPQ0tfQUdFTlQQARIVChFDT05UUk9MX0xPQ0tfVVNFUhACEiAKHENPTlRST0xfTE9DS19IQU5ET0ZGX1BFTkRJTkcQAxIaChZDT05UUk9MX0xPQ0tfUkVRVUVTVEVEEAQqSwoGVm1LaW5kEhcKE1ZNX0tJTkRfVU5TUEVDSUZJRUQQABISCg5WTV9LSU5EX1NIQVJFRBABEhQKEFZNX0tJTkRfSVNPTEFURUQQAiqqAQoHVm1TdGF0ZRIYChRWTV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVZNX1NUQVRFX1NUQVJUSU5HEAESFAoQVk1fU1RBVEVfUlVOTklORxACEhMKD1ZNX1NUQVRFX1BBVVNFRBADEhcKE1ZNX1NUQVRFX0hJQkVSTkFURUQQBBIVChFWTV9TVEFURV9BUkNISVZFRBAFEhMKD1ZNX1NUQVRFX0ZBSUxFRBAGKowBCgtSZXN0b3JlUGF0aBIcChhSRVNUT1JFX1BBVEhfVU5TUEVDSUZJRUQQABIVChFSRVNUT1JFX1BBVEhfTk9ORRABEhcKE1JFU1RPUkVfUEFUSF9SRVNVTUUQAhIYChRSRVNUT1JFX1BBVEhfUkVTVE9SRRADEhUKEVJFU1RPUkVfUEFUSF9DT0xEEAQyyQUKCENvbXB1dGVyElYKDUVuc3VyZVJ1bm5pbmcSIS5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVxdWVzdBoiLmNvbXB1dGVyLnYxLkVuc3VyZVJ1bm5pbmdSZXNwb25zZRJKCglHZXRTdGF0dXMSHS5jb21wdXRlci52MS5HZXRTdGF0dXNSZXF1ZXN0Gh4uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVzcG9uc2USPgoFU2xlZXASGS5jb21wdXRlci52MS5TbGVlcFJlcXVlc3QaGi5jb21wdXRlci52MS5TbGVlcFJlc3BvbnNlEj4KBVJlc2V0EhkuY29tcHV0ZXIudjEuUmVzZXRSZXF1ZXN0GhouY29tcHV0ZXIudjEuUmVzZXRSZXNwb25zZRJRCgpPcGVuU3RyZWFtEh4uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlcXVlc3QaHy5jb21wdXRlci52MS5PcGVuU3RyZWFtUmVzcG9uc2UoATABEkoKCkdldENvbnRyb2wSHi5jb21wdXRlci52MS5HZXRDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5BY3F1aXJlQ29udHJvbBIiLmNvbXB1dGVyLnYxLkFjcXVpcmVDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZWxlYXNlQ29udHJvbBIiLmNvbXB1dGVyLnYxLlJlbGVhc2VDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZXF1ZXN0Q29udHJvbBIiLmNvbXB1dGVyLnYxLlJlcXVlc3RDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * @generated from message computer.v1.EnsureRunningRequest
@@ -345,6 +345,142 @@ export const OpenStreamResponseSchema: GenMessage<OpenStreamResponse> = /*@__PUR
   messageDesc(file_computer_v1_computer, 9);
 
 /**
+ * @generated from message computer.v1.GetControlRequest
+ */
+export type GetControlRequest = Message<"computer.v1.GetControlRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message computer.v1.GetControlRequest.
+ * Use `create(GetControlRequestSchema)` to create a new message.
+ */
+export const GetControlRequestSchema: GenMessage<GetControlRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 10);
+
+/**
+ * @generated from message computer.v1.AcquireControlRequest
+ */
+export type AcquireControlRequest = Message<"computer.v1.AcquireControlRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * The lock_version the caller saw; the change is refused with ABORTED when it is stale.
+   *
+   * @generated from field: int32 expected_version = 3;
+   */
+  expectedVersion: number;
+};
+
+/**
+ * Describes the message computer.v1.AcquireControlRequest.
+ * Use `create(AcquireControlRequestSchema)` to create a new message.
+ */
+export const AcquireControlRequestSchema: GenMessage<AcquireControlRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 11);
+
+/**
+ * @generated from message computer.v1.ReleaseControlRequest
+ */
+export type ReleaseControlRequest = Message<"computer.v1.ReleaseControlRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: int32 expected_version = 3;
+   */
+  expectedVersion: number;
+};
+
+/**
+ * Describes the message computer.v1.ReleaseControlRequest.
+ * Use `create(ReleaseControlRequestSchema)` to create a new message.
+ */
+export const ReleaseControlRequestSchema: GenMessage<ReleaseControlRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 12);
+
+/**
+ * @generated from message computer.v1.RequestControlRequest
+ */
+export type RequestControlRequest = Message<"computer.v1.RequestControlRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message computer.v1.RequestControlRequest.
+ * Use `create(RequestControlRequestSchema)` to create a new message.
+ */
+export const RequestControlRequestSchema: GenMessage<RequestControlRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 13);
+
+/**
+ * @generated from message computer.v1.ControlResponse
+ */
+export type ControlResponse = Message<"computer.v1.ControlResponse"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: computer.v1.ControlLock lock = 2;
+   */
+  lock: ControlLock;
+
+  /**
+   * Bumped on every lock change; 0 while the lock never changed.
+   *
+   * @generated from field: int32 lock_version = 3;
+   */
+  lockVersion: number;
+
+  /**
+   * Unix seconds at which the current state lapses back to the agent; 0 at rest.
+   *
+   * @generated from field: int64 expires_at = 4;
+   */
+  expiresAt: bigint;
+};
+
+/**
+ * Describes the message computer.v1.ControlResponse.
+ * Use `create(ControlResponseSchema)` to create a new message.
+ */
+export const ControlResponseSchema: GenMessage<ControlResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 14);
+
+/**
  * Who holds the desktop's input lock: the agent drives it, or the user took over.
  *
  * @generated from enum computer.v1.ControlLock
@@ -364,6 +500,21 @@ export enum ControlLock {
    * @generated from enum value: CONTROL_LOCK_USER = 2;
    */
   USER = 2,
+
+  /**
+   * The user holds it but the last viewer left; it returns to the agent after a 60 s grace
+   * unless a viewer reconnects. The agent's input stays blocked meanwhile.
+   *
+   * @generated from enum value: CONTROL_LOCK_HANDOFF_PENDING = 3;
+   */
+  HANDOFF_PENDING = 3,
+
+  /**
+   * The agent asked the user for control and waits; the agent still drives.
+   *
+   * @generated from enum value: CONTROL_LOCK_REQUESTED = 4;
+   */
+  REQUESTED = 4,
 }
 
 /**
@@ -497,8 +648,9 @@ export const RestorePathSchema: GenEnum<RestorePath> = /*@__PURE__*/
 /**
  * Computer is the lifecycle control surface of the Computer Runtime. Callers are the Platform API
  * and the Agent Runtime (mTLS, SPIFFE allow-list); other callers get PERMISSION_DENIED.
- * Illegal lifecycle transitions return FAILED_PRECONDITION. Control RPCs (take-over of the input
- * lock) are out of scope here; OpenStream only relays the desktop's RFB bytes.
+ * Illegal lifecycle transitions return FAILED_PRECONDITION. The control RPCs (GetControl,
+ * AcquireControl, ReleaseControl, RequestControl) move the per-agent input lock between the agent
+ * and the user; OpenStream only relays the desktop's RFB bytes.
  *
  * @generated from service computer.v1.Computer
  */
@@ -557,6 +709,50 @@ export const Computer: GenService<{
     methodKind: "bidi_streaming";
     input: typeof OpenStreamRequestSchema;
     output: typeof OpenStreamResponseSchema;
+  },
+  /**
+   * The input lock of an agent's desktop. A lock nobody changed is AGENT at version 0.
+   *
+   * @generated from rpc computer.v1.Computer.GetControl
+   */
+  getControl: {
+    methodKind: "unary";
+    input: typeof GetControlRequestSchema;
+    output: typeof ControlResponseSchema;
+  },
+  /**
+   * The user takes the lock (from AGENT, REQUESTED or HANDOFF_PENDING). ABORTED ("lock_conflict")
+   * when expected_version is stale; PERMISSION_DENIED when the user does not own the agent.
+   * Repeating it while the user already holds the lock changes nothing.
+   *
+   * @generated from rpc computer.v1.Computer.AcquireControl
+   */
+  acquireControl: {
+    methodKind: "unary";
+    input: typeof AcquireControlRequestSchema;
+    output: typeof ControlResponseSchema;
+  },
+  /**
+   * The user gives the lock back to the agent (also declines a REQUESTED lock). ABORTED
+   * ("lock_conflict") when expected_version is stale.
+   *
+   * @generated from rpc computer.v1.Computer.ReleaseControl
+   */
+  releaseControl: {
+    methodKind: "unary";
+    input: typeof ReleaseControlRequestSchema;
+    output: typeof ControlResponseSchema;
+  },
+  /**
+   * The agent asks the user for control (AGENT to REQUESTED, lapsing after 5 minutes).
+   * FAILED_PRECONDITION while the user already holds the lock.
+   *
+   * @generated from rpc computer.v1.Computer.RequestControl
+   */
+  requestControl: {
+    methodKind: "unary";
+    input: typeof RequestControlRequestSchema;
+    output: typeof ControlResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_computer_v1_computer, 0);

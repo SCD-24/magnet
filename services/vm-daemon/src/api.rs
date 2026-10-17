@@ -8,7 +8,8 @@ use std::sync::Arc;
 use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
-    EnsureDesktopRequest, EnsureDesktopResponse, StopDesktopRequest, StopDesktopResponse,
+    AgentInputRequest, AgentInputResponse, EnsureDesktopRequest, EnsureDesktopResponse,
+    SetControlRequest, SetControlResponse, StopDesktopRequest, StopDesktopResponse,
     StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
@@ -59,6 +60,8 @@ fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
 fn status_of(e: &DesktopError) -> Status {
     if let DesktopError::InvalidArgument(m) = e {
         Status::invalid_argument(m.clone())
+    } else if matches!(e, DesktopError::ControlHeldByUser) {
+        Status::failed_precondition("control_held_by_user")
     } else {
         tracing::error!(error = %e, "desktop provisioning failed");
         Status::internal("desktop_failed")
@@ -108,6 +111,31 @@ impl Desktop for DesktopService {
             .await
             .map_err(|e| status_of(&e))?;
         Ok(Response::new(StopDesktopResponse {}))
+    }
+
+    async fn set_control(
+        &self,
+        request: Request<SetControlRequest>,
+    ) -> Result<Response<SetControlResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        self.manager
+            .set_control(&r.agent_id, r.held_by_user)
+            .map_err(|e| status_of(&e))?;
+        Ok(Response::new(SetControlResponse {}))
+    }
+
+    async fn agent_input(
+        &self,
+        request: Request<AgentInputRequest>,
+    ) -> Result<Response<AgentInputResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        self.manager
+            .agent_input(&r.agent_id, r.display, &r.kind, &r.args)
+            .await
+            .map_err(|e| status_of(&e))?;
+        Ok(Response::new(AgentInputResponse {}))
     }
 
     type StreamDesktopStream = stream::Outbound;

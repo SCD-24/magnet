@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{Decision, EvalCtx, GrantMode, Recipient, RiskClass, STAGE_HARD};
+use super::{is_computer_tool, Decision, EvalCtx, GrantMode, Recipient, RiskClass, STAGE_HARD};
 
 /// Default JSON pointer of the spend amount in the arguments.
 const DEFAULT_AMOUNT_PATH: &str = "/amount";
@@ -58,6 +58,9 @@ pub(super) fn message(sender: &str, recipient: &Recipient<'_>) -> Option<Decisio
 
 /// Evaluates the hard rules; `Some` is terminal.
 pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    if ctx.control_held_by_user && is_computer_tool(ctx.tool_ref) {
+        return Some(Decision::block(STAGE_HARD, "control_held_by_user"));
+    }
     let Some(grant) = ctx.grant else {
         return Some(Decision::block(STAGE_HARD, "no_grant"));
     };

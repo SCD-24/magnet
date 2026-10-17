@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   APPROVAL_RESOLVED_SIGNAL,
+  CONTROL_HELD_REASON,
+  CONTROL_RELEASED_SIGNAL,
+  controlChangedSchema,
   APPROVAL_WAIT_MS,
   EVENT_TYPES,
   INTERNAL_EVENT_TYPES,
@@ -26,6 +29,16 @@ describe('workflowIdFor', () => {
   it('is deterministic and prefixed', () => {
     expect(workflowIdFor('abc')).toBe('task-abc');
     expect(workflowIdFor('abc')).toBe(workflowIdFor('abc'));
+  });
+});
+
+describe('control contracts', () => {
+  it('exposes the control signal and parses a control_changed payload', () => {
+    expect(CONTROL_RELEASED_SIGNAL).toBe('controlReleased');
+    expect(CONTROL_HELD_REASON).toBe('control_held_by_user');
+    const ok = controlChangedSchema.safeParse({ agent_id: 'A', from: 'user', to: 'agent', x: 1 });
+    expect(ok.success).toBe(true);
+    expect(controlChangedSchema.safeParse({ from: 'user', to: 'agent' }).success).toBe(false);
   });
 });
 

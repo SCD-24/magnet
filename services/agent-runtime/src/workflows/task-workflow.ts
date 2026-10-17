@@ -19,6 +19,8 @@ import type {
 } from '@magnet/runtime-contracts';
 import { installApprovalHandler } from './approval-wait.js';
 import type { ApprovalWaiter } from './approval-wait.js';
+import { installControlHandler } from './control-wait.js';
+import type { ControlWaiter } from './control-wait.js';
 import type { ChannelTaskInput } from '../delivery-types.js';
 import { deliverApprovals, deliverBlocker, deliverReply } from './task-delivery.js';
 
@@ -55,6 +57,13 @@ async function awaitApprovals(
   if (!resolved && input.unattended === true) {
     throw ApplicationFailure.nonRetryable(APPROVAL_EXPIRED_ERROR);
   }
+  await runtime.setTaskStatus({ userId, taskId, status: 'running' });
+}
+
+async function awaitControl(input: TaskWorkflowInput, control: ControlWaiter): Promise<void> {
+  const { taskId, userId } = input;
+  await runtime.setTaskStatus({ userId, taskId, status: 'awaiting_control' });
+  await control.waitForRelease();
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
 }
 
@@ -129,25 +138,43 @@ function waitCounter(): () => void {
   };
 }
 
+type Suspension = Exclude<StepResult, { kind: 'replied' }>;
+
+/** Wait out whatever suspended the step; returns the state to resume it with. */
+async function resumeState(
+  input: ChannelTaskInput,
+  base: RunAgentStepInput,
+  result: Suspension,
+  waiters: { approvals: ApprovalWaiter; control: ControlWaiter; countWait: () => void },
+): Promise<StepState> {
+  const { approvals, control, countWait } = waiters;
+  if (result.kind === 'awaiting_control') {
+    await awaitControl(input, control);
+    return result.state;
+  }
+  if (result.kind === 'agent_messages') {
+    return runMessages(input, base, result, approvals, countWait);
+  }
+  countWait();
+  await deliverApprovals(input, result.approvalIds);
+  await awaitApprovals(input, result.approvalIds, approvals);
+  return result.state;
+}
+
 /** Run the step, suspending on approvals until it replies; returns the reply event id. */
 async function stepUntilReply(
   input: ChannelTaskInput,
   base: RunAgentStepInput,
   approvals: ApprovalWaiter,
+  control: ControlWaiter,
 ): Promise<string> {
   let resume: StepState | undefined;
   const countWait = waitCounter();
   for (let rounds = 0; rounds < MAX_STEP_ROUNDS; rounds += 1) {
+    control.reset();
     const result = await worker.runAgentStep(resume === undefined ? base : { ...base, resume });
     if (result.kind === 'replied') return result.replyEventId;
-    if (result.kind === 'agent_messages') {
-      resume = await runMessages(input, base, result, approvals, countWait);
-      continue;
-    }
-    countWait();
-    await deliverApprovals(input, result.approvalIds);
-    await awaitApprovals(input, result.approvalIds, approvals);
-    resume = result.state;
+    resume = await resumeState(input, base, result, { approvals, control, countWait });
   }
   throw ApplicationFailure.nonRetryable('too_many_step_rounds');
 }
@@ -170,12 +197,13 @@ function toStepInput(
 async function runStep(
   input: ChannelTaskInput,
   approvals: ApprovalWaiter,
+  control: ControlWaiter,
 ): Promise<{ replyEventId: string }> {
   const { taskId, userId, ownerAgentId, threadId } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
   const built = await runtime.buildContext({ userId, agentId: ownerAgentId, threadId });
   const step = toStepInput(input, built);
-  const replyEventId = await stepUntilReply(input, step, approvals);
+  const replyEventId = await stepUntilReply(input, step, approvals, control);
   await runtime.setTaskStatus({ userId, taskId, status: 'done' });
   await runtime.appendTaskEvent({
     taskId,
@@ -205,8 +233,9 @@ async function recordFailure(input: TaskWorkflowInput, error: string): Promise<v
  */
 export async function taskWorkflow(input: ChannelTaskInput): Promise<{ replyEventId: string }> {
   const approvals = installApprovalHandler();
+  const control = installControlHandler();
   try {
-    return await runStep(input, approvals);
+    return await runStep(input, approvals, control);
   } catch (error) {
     await recordFailure(input, error instanceof Error ? error.message : String(error));
     await deliverBlocker(input, error instanceof Error ? error.message : undefined);
