@@ -18,6 +18,8 @@
 #   compose.env  Compose-only overrides. DATABASE_URL is built from the password
 #                variables docker-compose.yml's postgres service already requires.
 #   compose.dependsOn  infra or other compose services started first under Compose.
+#                  `vault` is rendered as a wait for the `vault-init` one-shot
+#                  (service_completed_successfully), i.e. Vault initialised and unsealed.
 #   compose.optIn  true => only started with `--profile apps` (not in the default stack).
 #                  Default-stack services must not depend on opt-in ones.
 #   dependsOnMigrations  Helm waits for the migrator Job before starting.

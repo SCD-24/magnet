@@ -84,4 +84,18 @@ describe('infraStatus', () => {
   it('rejects migrate when it exited non-zero', () => {
     expect(check(1)).toEqual(['migrate']);
   });
+
+  it('treats the vault-init one-shot as satisfied once it exited 0, not before', () => {
+    const wanted = ['vault', 'vault-init'];
+    const status = (initState: string, initExit: number) => {
+      const { running, completed } = infraStatus([
+        entry('vault', 'running', 0),
+        entry('vault-init', initState, initExit),
+      ]);
+      return missingInfra(wanted, running, completed);
+    };
+    expect(status('exited', 0)).toEqual([]);
+    expect(status('exited', 1)).toEqual(['vault-init']);
+    expect(status('running', 0)).toEqual([]);
+  });
 });

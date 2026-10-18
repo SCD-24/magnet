@@ -331,8 +331,8 @@ services:
       args:
         SERVICE: 'model-gateway'
     depends_on:
-      vault:
-        condition: 'service_started'
+      vault-init:
+        condition: 'service_completed_successfully'
     environment:
       ANTHROPIC_CACHE_TTL: '5m'
       ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'

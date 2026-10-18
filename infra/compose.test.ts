@@ -114,6 +114,52 @@ describe('docker-compose.yml', () => {
     expect(read('../infra/minio/Dockerfile')).toContain('COPY --from=mc-build /out/mc /usr/bin/mc');
   });
 
+  it('runs a persistent file-storage Vault, not dev mode, with its data on a named volume', () => {
+    const vault = services.vault as
+      (Service & { command?: unknown; entrypoint?: string[] }) | undefined;
+    expect(composeText).not.toMatch(/server -dev/);
+    expect(JSON.stringify(vault?.environment)).not.toContain('VAULT_DEV_ROOT_TOKEN_ID');
+    expect(vault?.entrypoint).toEqual(['/bin/sh', '/vault/entrypoint.sh']);
+    expect(vault?.volumes).toContain('vault-data:/vault/file');
+    expect(vault?.volumes).toContain('./infra/vault/config.hcl:/vault/config/config.hcl:ro');
+    expect(vault?.volumes).toContain('./infra/vault/entrypoint.sh:/vault/entrypoint.sh:ro');
+    expect(vault?.healthcheck?.test).toBeTruthy();
+    const declared = (parse(composeText) as { volumes: Record<string, unknown> }).volumes;
+    expect(Object.keys(declared)).toEqual(
+      expect.arrayContaining(['vault-data', 'vault-init-data']),
+    );
+    // The storage path in the config is the mounted data volume.
+    expect(read('../infra/vault/config.hcl')).toContain('path = "/vault/file"');
+  });
+
+  it('initialises and unseals Vault with a one-shot vault-init service', () => {
+    const init = services['vault-init'] as
+      (Service & { entrypoint?: string[]; depends_on?: string[]; restart?: string }) | undefined;
+    expect(init?.entrypoint).toEqual(['/bin/sh', '/vault/init.sh']);
+    expect(init?.depends_on).toContain('vault');
+    expect(init?.restart).toBe('no');
+    expect(init?.volumes).toContain('./infra/vault/init.sh:/vault/init.sh:ro');
+    expect(init?.volumes).toContain('vault-init-data:/vault/init');
+    expect(envEntries(init as Service)).toContainEqual([
+      'VAULT_DEV_ROOT_TOKEN',
+      '${VAULT_DEV_ROOT_TOKEN:?set in .env}',
+    ]);
+    expect(services.vault?.volumes).toContain('vault-init-data:/vault/init:ro');
+  });
+
+  it('makes services that depend on vault wait for vault-init to complete', () => {
+    for (const [name, svc] of Object.entries(generated)) {
+      const deps = (svc as { depends_on?: Record<string, { condition: string }> }).depends_on ?? {};
+      expect(deps, name).not.toHaveProperty('vault');
+    }
+    const gateway = generated['model-gateway'] as {
+      depends_on?: Record<string, { condition: string }>;
+    };
+    expect(gateway.depends_on?.['vault-init']).toEqual({
+      condition: 'service_completed_successfully',
+    });
+  });
+
   it('mounts the spire-server volume at its data_dir, a path the image owns', () => {
     const conf = read('../infra/spire/server.conf');
     const dataDir = /data_dir\s*=\s*"([^"]+)"/.exec(conf)?.[1] ?? '';

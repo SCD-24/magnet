@@ -39,6 +39,8 @@ const dump = (value) => stringify(value, YAML_OPTIONS);
 const byKey = ([a], [b]) => (a < b ? -1 : 1);
 const sorted = (obj) => Object.fromEntries(Object.entries(obj).sort(byKey));
 const INFRA = ['postgres', 'temporal', 'keycloak', 'vault'];
+// One-shot in docker-compose.yml that initialises and unseals the persistent dev Vault.
+const VAULT_INIT = 'vault-init';
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
 
 /**
@@ -184,6 +186,12 @@ function composeEnv(svc) {
 function composeDependsOn(svc, byName) {
   const deps = {};
   for (const dep of svc.compose?.dependsOn ?? []) {
+    if (dep === 'vault') {
+      // Vault is persistent and sealed after every restart: wait for the one-shot that
+      // initialises/unseals it (and creates the dev root token), not just for the container.
+      deps[VAULT_INIT] = { condition: 'service_completed_successfully' };
+      continue;
+    }
     const target = byName.get(dep);
     const healthy = dep === 'postgres' || (target !== undefined && healthcheck(target));
     deps[dep] = { condition: healthy ? 'service_healthy' : 'service_started' };

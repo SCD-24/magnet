@@ -10,6 +10,10 @@
 #   The agent's key persists in the spire-agent-data volume, so the one-time
 #   token is only consumed once; after `down -v`, generate a new token.
 #
+# Vault is persistent (file storage in the vault-data volume) and auto-unsealed; the one-shot
+# vault-init service initialises it on first start. Provider API keys stored in Vault survive
+# `down`/`up` and restarts; `down -v` wipes them (it removes both vault-data and vault-init-data).
+#
 # Plain `docker compose up -d --build` starts infra, runs the one-shot `migrate` service,
 # then starts the default application stack (agent-registry, platform-api, event-ingestion,
 # model-gateway, memory-engine, agent-runtime, agent-worker, task-scheduler, web-app).
@@ -98,16 +102,44 @@ services:
     ports:
       - '8080:8080'
 
+  # Persistent (file-storage) Vault, not dev mode: secrets such as users' provider API keys survive
+  # `docker compose down`/`up` and restarts. entrypoint.sh auto-unseals it with the key vault-init
+  # stored on the vault-init-data volume. Only `down -v` wipes the data.
   vault:
     image: hashicorp/vault:1.18.3
-    command: server -dev
-    cap_add:
-      - IPC_LOCK
+    entrypoint: ['/bin/sh', '/vault/entrypoint.sh']
     environment:
-      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:?set in .env}
-      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
     ports:
       - '8200:8200'
+    volumes:
+      - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
+      - ./infra/vault/entrypoint.sh:/vault/entrypoint.sh:ro
+      - vault-data:/vault/file
+      - vault-init-data:/vault/init:ro
+    healthcheck:
+      # Healthy only once Vault is initialised and unsealed (`vault status` exits 0).
+      test: ['CMD-SHELL', 'vault status >/dev/null 2>&1']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  # One-shot: initialises Vault on first boot, makes sure it is unsealed, enables KV v2 at secret/
+  # and creates the VAULT_DEV_ROOT_TOKEN token. Safe on every `up`; services that use Vault wait
+  # for it to complete (see compose.dependsOn in deploy/services.yaml).
+  vault-init:
+    image: hashicorp/vault:1.18.3
+    entrypoint: ['/bin/sh', '/vault/init.sh']
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_DEV_ROOT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?set in .env}
+    volumes:
+      - ./infra/vault/init.sh:/vault/init.sh:ro
+      - vault-init-data:/vault/init
+    depends_on:
+      - vault
+    restart: 'no'
 
   seed-agent:
     image: ghcr.io/scd-24/magnet-agent-registry:${MAGNET_IMAGE_TAG:-dev}
@@ -192,5 +224,7 @@ services:
 volumes:
   postgres-data:
   minio-data:
+  vault-data:
+  vault-init-data:
   spire-server-data:
   spire-agent-data:
