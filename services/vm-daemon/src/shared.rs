@@ -6,7 +6,8 @@
 //! - Agent users are in group `shared` only on the shared VM, or on an isolated VM whose
 //!   `shared_enabled` is true. On an isolated VM with `shared_enabled` false, `/shared` is
 //!   removed (only if empty: user data is never deleted, and a non-empty `/shared` is left in
-//!   place without failing the desktop).
+//!   place without failing the desktop). A kept `/shared` is logged with a warning and has its
+//!   owner and mode (`root:shared`, `2770`) re-applied.
 
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
@@ -69,9 +70,26 @@ pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopErro
         host.run(&Cmd::new("umount", ["--lazy", SHARED_PATH]))
             .await?;
         // rmdir refuses a directory that still holds files: that is the data-preserving outcome,
-        // not an error. The leftover directory stays `root:shared 2770`, so an agent outside
-        // group `shared` cannot reach it.
-        host.run(&Cmd::new("rmdir", [SHARED_PATH])).await?;
+        // not an error, but it is worth a warning. The leftover directory must stay
+        // `root:shared 2770` so an agent outside group `shared` cannot reach it; re-apply owner
+        // and mode in case something changed them since it was provisioned.
+        let removed = host.run(&Cmd::new("rmdir", [SHARED_PATH])).await?;
+        if !removed.ok() && host.exists(SHARED_PATH) {
+            tracing::warn!(
+                path = SHARED_PATH,
+                status = removed.status,
+                "shared_not_removed: /shared could not be removed and is kept; re-applying owner and mode"
+            );
+            for cmd in [
+                Cmd::new("chown", [&format!("root:{SHARED_GROUP}"), SHARED_PATH]),
+                Cmd::new("chmod", [SHARED_MODE, SHARED_PATH]),
+            ] {
+                // Best effort: the desktop must not fail because a kept directory is locked down.
+                if let Err(e) = run_ok(host, &cmd).await {
+                    tracing::warn!(error = %e, "shared_reapply_failed: could not re-apply /shared owner or mode");
+                }
+            }
+        }
         Ok(())
     } else {
         Ok(())
@@ -148,10 +166,36 @@ mod tests {
         host.add_path(SHARED_PATH);
         host.reply("rmdir", 1, "");
         provision(&host, false).await.unwrap();
-        assert_eq!(host.lines(), ["umount --lazy /shared", "rmdir /shared"]);
-        // Provisioning again (the next EnsureDesktop) is just as quiet and still deletes nothing.
+        assert_eq!(
+            host.lines(),
+            [
+                "umount --lazy /shared",
+                "rmdir /shared",
+                "chown root:shared /shared",
+                "chmod 2770 /shared"
+            ]
+        );
+        // Provisioning again (the next EnsureDesktop) still deletes nothing.
         provision(&host, false).await.unwrap();
         assert!(host.lines().iter().all(|l| !l.contains("rm -")));
+    }
+
+    #[tokio::test]
+    async fn a_failed_reapply_of_owner_and_mode_does_not_fail_provisioning() {
+        let host = FakeHost::new();
+        host.add_path(SHARED_PATH);
+        host.reply("rmdir", 1, "");
+        host.reply("chown", 1, "");
+        provision(&host, false).await.unwrap();
+        assert!(host.lines().contains(&"chmod 2770 /shared".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_successful_removal_does_not_reapply_owner_and_mode() {
+        let host = FakeHost::new();
+        host.add_path(SHARED_PATH);
+        provision(&host, false).await.unwrap();
+        assert!(host.lines().iter().all(|l| !l.starts_with("ch")));
     }
 
     #[tokio::test]
