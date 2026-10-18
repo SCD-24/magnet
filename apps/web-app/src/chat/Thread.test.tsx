@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { DROP_NOTE_TEXT, type Turn } from './chatState';
 import { Thread } from './Thread';
 
@@ -76,6 +76,68 @@ describe('Thread', () => {
       const { container } = render(<Thread turns={[turn]} agents={AGENTS} />);
       expect(container.querySelector('code.turn-code-inline')).toHaveTextContent('ls');
       expect(container.querySelector('pre.turn-code')).toHaveTextContent('echo hi');
+    });
+
+    it('renders an agent reply as markdown but keeps user text literal', () => {
+      const turns = [
+        { id: 'u1', role: 'user', text: 'is *this* literal?' },
+        { id: 'a1', role: 'agent', text: '**bold** and\n\n- one\n- two', agentId: 'A1' },
+      ] as Turn[];
+      const { container } = render(<Thread turns={turns} agents={AGENTS} />);
+      const userBubble = container.querySelector('.turn-user .turn-bubble');
+      expect(userBubble).toHaveTextContent('is *this* literal?');
+      expect(userBubble?.querySelector('em')).toBeNull();
+      const agentBubble = container.querySelector('.turn-agent .turn-bubble');
+      expect(agentBubble?.querySelector('strong')).toHaveTextContent('bold');
+      expect(agentBubble?.querySelectorAll('li')).toHaveLength(2);
+    });
+
+    it('puts Copy reply under each agent bubble, always visible on the latest only', () => {
+      const turns = [
+        { id: 'a1', role: 'agent', text: 'older', agentId: 'A1' },
+        { id: 'u1', role: 'user', text: 'and?' },
+        { id: 'a2', role: 'agent', text: 'newest', agentId: 'A1' },
+      ] as Turn[];
+      const { container } = render(<Thread turns={turns} agents={AGENTS} />);
+      const rows = container.querySelectorAll('.turn-agent .reply-actions');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).not.toHaveClass('reply-actions-latest');
+      expect(rows[1]).toHaveClass('reply-actions-latest');
+      expect(container.querySelector('.turn-main > .turn-bubble + .reply-actions')).not.toBeNull();
+      expect(container.querySelectorAll('.turn-user .reply-actions')).toHaveLength(0);
+    });
+
+    it('announces a copy in the thread live region', async () => {
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      const turn = { id: 'a1', role: 'agent', text: '**hi**', agentId: 'A1' } as Turn;
+      render(<Thread turns={[turn]} agents={AGENTS} />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy reply' }));
+      });
+      expect(writeText).toHaveBeenCalledWith('**hi**');
+      const regions = document.querySelectorAll('[aria-live="polite"]');
+      expect(regions).toHaveLength(1);
+      expect(regions[0]).toHaveTextContent('Copied');
+      Reflect.deleteProperty(navigator, 'clipboard');
+    });
+
+    it('has no reply actions on error bubbles, the streaming bubble or agent cards', () => {
+      const error = { id: 'e1', role: 'error', text: 'Error: boom' } as Turn;
+      const card = {
+        id: 'm1',
+        role: 'agent-message',
+        text: 'handoff',
+        senderAgentId: 'A1',
+        recipientAgentId: 'A1',
+        correlationId: 'C1',
+        threadId: 'TH',
+        kind: 'delegation',
+      } as Turn;
+      const { container } = render(
+        <Thread turns={[TURN, error, card]} agents={AGENTS} streaming={AGENTS[0]} />,
+      );
+      expect(container.querySelector('.reply-actions')).toBeNull();
     });
 
     it('shows a typing bubble for the streaming agent, labelled for assistive tech', () => {

@@ -21,6 +21,7 @@ import './rooms.css';
 import './routines.css';
 import './routineDialog.css';
 import './computer.css';
+import './chat/markdown.css';
 import { App } from './App';
 import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
 import { createApi } from './api';

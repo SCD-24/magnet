@@ -1,0 +1,222 @@
+/* Agent reply markdown (Markdown.tsx), code blocks (CodeBlock.tsx) and reply actions. */
+
+.md {
+  min-width: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height);
+  overflow-wrap: anywhere;
+}
+
+.md > * + *,
+.md li > * + * {
+  margin-top: var(--space-2);
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md hr,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 0;
+}
+
+.md > .md-heading:not(:first-child) {
+  margin-top: var(--space-3);
+}
+
+.md .md-heading {
+  font-family: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-semibold);
+  line-height: 22px;
+}
+
+.md h6.md-heading {
+  font-size: var(--font-size-sm);
+}
+
+.md strong {
+  font-weight: var(--weight-semibold);
+}
+
+.md ul,
+.md ol {
+  padding-left: var(--space-5);
+}
+
+.md li + li {
+  margin-top: var(--space-1);
+}
+
+.md ul.contains-task-list {
+  padding-left: 0;
+  list-style: none;
+}
+
+.md ul.contains-task-list ul,
+.md ul.contains-task-list ol {
+  padding-left: var(--space-5);
+}
+
+.md .task-list-item input {
+  margin: 0 var(--space-2) 0 0;
+  vertical-align: middle;
+}
+
+.md blockquote {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-border-strong);
+  color: var(--color-text-2);
+}
+
+.md a {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.md a:hover {
+  color: var(--color-accent-strong);
+}
+
+.md hr {
+  height: 0;
+  margin: var(--space-3) 0;
+  border: 0;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+/* Tables scroll inside the bubble; they never widen it or the page. */
+.md-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.md-table table {
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.md-table th,
+.md-table td {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  text-align: left;
+  overflow-wrap: normal;
+}
+
+.md-table th {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+/* Code block: header row (language + Copy) above the scrollable code. */
+.code-block {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+}
+
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.code-block-lang {
+  color: var(--color-text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.code-block .turn-code {
+  border-radius: 0;
+  background: transparent;
+}
+
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-2);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.copy-button:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.code-block .copy-button:hover {
+  background: var(--color-surface);
+}
+
+.copy-button-icon {
+  justify-content: center;
+  width: var(--control-height-sm);
+  padding: 0;
+}
+
+.copy-icon {
+  flex: none;
+}
+
+/* Reply actions: a row under the bubble; hidden until hover/focus on hover-capable screens. */
+.reply-actions {
+  display: flex;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+@media (hover: hover) {
+  .reply-actions:not(.reply-actions-latest) {
+    opacity: 0;
+    transition: opacity var(--motion-fast);
+  }
+
+  .turn-agent:hover .reply-actions,
+  .turn-agent:focus-within .reply-actions {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .copy-button {
+    min-width: var(--control-height-touch);
+    height: var(--control-height-touch);
+  }
+
+  .copy-button-icon {
+    width: var(--control-height-touch);
+  }
+
+  .code-block-header {
+    height: var(--control-height-touch);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-button,
+  .reply-actions {
+    transition: none !important;
+  }
+}

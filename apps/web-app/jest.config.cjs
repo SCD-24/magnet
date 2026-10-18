@@ -1,3 +1,37 @@
+/** ESM-only packages (and their ESM-only dependencies) that Jest must transform. */
+const ESM_ONLY_PACKAGES = [
+  'react-markdown',
+  'remark-[^/]+',
+  'micromark[^/]*',
+  'mdast-[^/]+',
+  'hast-[^/]+',
+  'unist-[^/]+',
+  'estree-[^/]+',
+  'vfile[^/]*',
+  'unified',
+  'devlop',
+  'bail',
+  'trough',
+  'is-plain-obj',
+  'decode-named-character-reference',
+  'character-entities[^/]*',
+  'ccount',
+  'escape-string-regexp',
+  'comma-separated-tokens',
+  'space-separated-tokens',
+  'property-information',
+  'html-url-attributes',
+  'trim-lines',
+  'zwitch',
+  'longest-streak',
+  'markdown-table',
+  'stringify-entities',
+  'parse-entities',
+  'html-void-elements',
+  'style-to-[^/]+',
+  'inline-style-parser',
+].join('|');
+
 /** @type {import('jest').Config} */
 module.exports = {
   testEnvironment: 'jsdom',
@@ -11,11 +45,14 @@ module.exports = {
     '^@magnet/api-contract$': '<rootDir>/../../packages/api-contract/src/index.ts',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
+  // react-markdown and its unified/micromark/mdast/hast tree ship ESM only; compile them to CJS.
+  transformIgnorePatterns: [`node_modules/(?!\\.pnpm/|(?:${ESM_ONLY_PACKAGES})/)`],
   transform: {
-    '^.+\\.tsx?$': [
+    '^.+\\.(m?js|tsx?)$': [
       'ts-jest',
       {
         tsconfig: {
+          allowJs: true,
           jsx: 'react-jsx',
           module: 'commonjs',
           moduleResolution: 'node10',

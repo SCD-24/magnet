@@ -52,6 +52,11 @@ describe('theme text contrast (WCAG AA)', () => {
       ['--color-text', '--color-approval-bg'],
       ['--color-text-2', '--color-approval-bg'],
       ['--color-warning', '--color-surface'],
+      // Markdown replies (#268): link text on the agent bubble, hover link, table header.
+      ['--color-accent', '--color-bubble-agent'],
+      ['--color-accent-strong', '--color-bubble-agent'],
+      ['--color-text', '--color-surface-2'],
+      ['--color-text-2', '--color-bubble-agent'],
     ])('%s on %s is at least 4.5:1', (fg, bg) => {
       const fgHex = tokens[fg];
       const bgHex = tokens[bg];

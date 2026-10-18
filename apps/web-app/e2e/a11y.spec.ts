@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
+import { FORMATTED_REPLY, openReplyApp, sendAndReply } from './support/markdown';
 
 const PANEL_NAME = '@triage-bot details';
 const MENU_TRIGGER = 'Account menu for e2e-user';
@@ -99,3 +100,18 @@ test.describe('axe: serious and critical violations', () => {
     expect(errors).toEqual([]);
   });
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`axe: markdown reply (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('markdown reply', async ({ page }) => {
+      const errors = collectPageErrors(page);
+      await sendAndReply(page, await openReplyApp(page), FORMATTED_REPLY);
+      await expectNoSeriousViolations(page, '.thread');
+      expect(errors).toEqual([]);
+    });
+  });
+}

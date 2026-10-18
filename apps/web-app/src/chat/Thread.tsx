@@ -15,7 +15,10 @@ import {
 } from './failureCopy';
 import { FailureCard, PendingRow } from './PendingTurns';
 import { formatHandle } from './handle';
+import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
+import { AgentText } from './AgentText';
 import { MessageText } from './MessageText';
+import { ReplyActions } from './ReplyActions';
 import { timeOf } from './turnTime';
 import { InlineError } from '../states/InlineError';
 import { ThreadSkeleton } from './ThreadSkeleton';
@@ -153,7 +156,7 @@ function AuthorLine({ name, at }: { name: string; at?: string }) {
   );
 }
 
-function AgentTurn({ turn, agents }: { turn: Turn; agents: Agent[] }) {
+function AgentTurn({ turn, agents, latest }: { turn: Turn; agents: Agent[]; latest: boolean }) {
   const agent = turnAgent(turn, agents);
   return (
     <li className="turn turn-agent">
@@ -161,8 +164,9 @@ function AgentTurn({ turn, agents }: { turn: Turn; agents: Agent[] }) {
       <div className="turn-main">
         <AuthorLine name={authorOf(turn, agents)} at={turn.at} />
         <div className="turn-bubble">
-          <MessageText text={turn.text} />
+          <AgentText text={turn.text} />
         </div>
+        <ReplyActions text={turn.text} latest={latest} />
       </div>
     </li>
   );
@@ -249,11 +253,12 @@ function announcement(props: ThreadProps): string {
   return '';
 }
 
-/** One polite live region per thread: announces each pending/failed/stopped transition once. */
+/** One polite live region per thread: announces each pending/failed/stopped/copy transition once. */
 function LiveRegion(props: ThreadProps) {
+  const copied = useCopyMessage();
   return (
     <div className="visually-hidden" aria-live="polite" aria-atomic="true">
-      {announcement(props)}
+      {announcement(props) || copied}
     </div>
   );
 }
@@ -262,7 +267,10 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
   const { turns, index, agents, onResend, resendDisabled } = props;
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
-  if (turn.role === 'agent') return <AgentTurn turn={turn} agents={agents} />;
+  if (turn.role === 'agent') {
+    const latest = !turns.slice(index + 1).some((later) => later.role === 'agent');
+    return <AgentTurn turn={turn} agents={agents} latest={latest} />;
+  }
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} />;
   if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;
   const previous = previousUserText(turns, index);
@@ -331,8 +339,10 @@ export function Thread(props: ThreadProps) {
   useFocusMessage(props.focusMessageId, props.turns);
   return (
     <div className="thread">
-      {(props.status ?? 'ready') === 'ready' && <LiveRegion {...props} />}
-      <ThreadBody {...props} />
+      <CopyAnnouncerProvider>
+        {(props.status ?? 'ready') === 'ready' && <LiveRegion {...props} />}
+        <ThreadBody {...props} />
+      </CopyAnnouncerProvider>
     </div>
   );
 }

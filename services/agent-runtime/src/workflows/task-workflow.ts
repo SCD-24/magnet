@@ -32,6 +32,7 @@ export { notificationDigestWorkflow } from './notification-digest.js';
 
 const RUNTIME_MAX_ATTEMPTS = 5;
 const WORKER_MAX_ATTEMPTS = 3;
+const MS_PER_SECOND = 1000;
 /** Max worker resumes per task (approval waits and send_agent_message rounds together). */
 const MAX_STEP_ROUNDS = 32;
 const APPROVAL_NOT_GRANTED_TEXT = 'approval not granted in time';
@@ -50,7 +51,7 @@ const runtime = proxyActivities<RuntimeActivities>({
 // retried by Temporal) fails the step instead, and taskWorkflow records task.failed.
 const worker = proxyActivities<WorkerActivities>({
   taskQueue: AGENT_WORKER_QUEUE,
-  scheduleToStartTimeout: `${String(WORKER_SCHEDULE_TO_START_SECONDS)}s`,
+  scheduleToStartTimeout: WORKER_SCHEDULE_TO_START_SECONDS * MS_PER_SECOND,
   startToCloseTimeout: '2m',
   retry: { maximumAttempts: WORKER_MAX_ATTEMPTS },
 });
