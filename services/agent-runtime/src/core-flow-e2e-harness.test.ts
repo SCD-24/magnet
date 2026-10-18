@@ -1,0 +1,89 @@
+/*
+ * Guards for the core-flow harness (#261): the environment each real service is started with is
+ * the dev manifest's own (deploy/services.yaml via buildServiceList) with ONLY host:port values
+ * rewritten, and the harness starts both services through their real `start()`.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { MANIFEST_PATH, REAL_SERVICES, deriveEnv, readManifest } from './core-flow-e2e-harness.js';
+import type { Targets } from './core-flow-e2e-harness.js';
+
+const DB_URL = 'postgres://magnet:ci-only-password@127.0.0.1:55541/magnet';
+const TARGETS: Targets = {
+  registry: '127.0.0.1:41001',
+  gateway: '127.0.0.1:41002',
+  memory: '127.0.0.1:41003',
+  temporal: '127.0.0.1:41004',
+};
+const HOST_PORT = /(?:localhost|127\.0\.0\.1):\d+/g;
+
+const entries = (env: Record<string, string>): string[] =>
+  Object.entries(env)
+    .map(([key, value]) => `${key}=${value.replace(HOST_PORT, '<host:port>')}`)
+    .sort();
+
+/** Empty string when equal; otherwise the `-expected` / `+actual` lines that differ. */
+function diff(expected: string[], actual: string[]): string {
+  const lines = [
+    ...expected.filter((line) => !actual.includes(line)).map((line) => `- ${line}`),
+    ...actual.filter((line) => !expected.includes(line)).map((line) => `+ ${line}`),
+  ];
+  return lines.length === 0 ? '' : `${MANIFEST_PATH} vs the harness env:\n${lines.join('\n')}`;
+}
+
+describe('core-flow harness environment', () => {
+  it.each(REAL_SERVICES)(
+    '%s starts with the manifest env: its non-empty keys, only host:port rewritten',
+    (service) => {
+      const { manifest, env, rewrites } = deriveEnv(service, DB_URL, TARGETS);
+      // The service's own PORT is the one host:port value that is not a URL: ephemeral in-process.
+      const expected = entries({
+        ...Object.fromEntries(Object.entries(manifest).filter(([, v]) => v !== '')),
+        PORT: '0',
+      });
+      expect(diff(expected, entries(env))).toBe('');
+      expect(Object.keys(env).sort()).toEqual(
+        Object.keys(manifest)
+          .filter((key) => manifest[key] !== '')
+          .sort(),
+      );
+      // Every rewritten value points at an in-process listener, never a localhost dev default.
+      expect(Object.values(env).filter((value) => value.includes('localhost'))).toEqual([]);
+      expect(Object.values(rewrites)).toContain(TARGETS.registry);
+      expect(env['PORT']).toBe('0');
+    },
+  );
+
+  it('declares in the manifest every env key the harness hands agent-runtime', () => {
+    const yamlEnv = readManifest().services.find(
+      (svc) => svc.name === 'agent-runtime',
+    ) as unknown as {
+      env: Record<string, string>;
+    };
+    const { env } = deriveEnv('agent-runtime', DB_URL, TARGETS);
+    for (const [key, value] of Object.entries(yamlEnv.env)) {
+      if (value !== '') expect(env, `${key} from ${MANIFEST_PATH}`).toHaveProperty(key);
+    }
+    expect(env).toHaveProperty('REGISTRY_URL');
+  });
+
+  it('drops a key from the env only when asked, adding nothing else', () => {
+    const full = deriveEnv('agent-runtime', DB_URL, TARGETS).env;
+    const dropped = deriveEnv('agent-runtime', DB_URL, TARGETS, ['REGISTRY_URL']).env;
+    expect(Object.keys(full).filter((key) => !(key in dropped))).toEqual(['REGISTRY_URL']);
+  });
+
+  it('fails loudly when a real service would keep a dev-default localhost endpoint', () => {
+    expect(() => deriveEnv('agent-runtime', DB_URL, {})).toThrow(/dev-default localhost endpoint/);
+  });
+
+  it('starts agent-runtime and agent-worker through their real start() from main.ts', () => {
+    const source = readFileSync(new URL('./core-flow-e2e-harness.ts', import.meta.url), 'utf8');
+    expect(source).toMatch(/import \{[^}]*\bstart as startRuntime\b[^}]*\} from '\.\/main\.js'/);
+    expect(source).toMatch(
+      /import \{[^}]*\bstart as startWorker\b[^}]*\} from '\.\.\/\.\.\/agent-worker\/src\/main\.js'/,
+    );
+    expect(source).toMatch(/await startRuntime\(/);
+    expect(source).toMatch(/await startWorker\(/);
+  });
+});

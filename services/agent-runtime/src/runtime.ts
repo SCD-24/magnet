@@ -181,9 +181,23 @@ function guardClient(config: RuntimeConfig) {
   return createGrpcClient(PolicyGuard, { baseUrl: config.GUARD_URL, tls: tlsMaterial(config) });
 }
 
+const withAt = (handle: string): string =>
+  handle === '' || handle.startsWith('@') ? handle : `@${handle}`;
+
+/**
+ * Registry Agents client whose ResolveHandle accepts the bare handle that message mentions and
+ * `send_agent_message` carry: the registry stores handles `@`-prefixed, so a bare one never matched.
+ */
+function agentsClient(config: RuntimeConfig) {
+  const client = createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL });
+  const resolveHandle: typeof client.resolveHandle = (req, options) =>
+    client.resolveHandle({ ...req, handle: withAt(req.handle ?? '') }, options);
+  return { ...client, resolveHandle };
+}
+
 function grpcClients(config: RuntimeConfig, logger: Logger) {
   return {
-    agents: createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL }),
+    agents: agentsClient(config),
     memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
     tools: toolCatalogClient(config, logger),
     guard: guardClient(config),

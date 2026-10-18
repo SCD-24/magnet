@@ -89,6 +89,8 @@ export interface E2E {
   provider: StubProvider;
   /** Platform-api base URL (`http://127.0.0.1:<port>`). */
   baseUrl: string;
+  /** Base URLs (`http://127.0.0.1:<port>`) of the in-process gRPC registry and model-gateway. */
+  urls: { registry: string; gateway: string };
   /** Real agent-registry clients (as platform-api uses them). */
   registry: {
     agents: Client<typeof Agents>;
@@ -139,7 +141,8 @@ export interface E2E {
   usage(user: E2EUser, agentId?: string, query?: string): Promise<AgentUsage>;
 }
 
-const verifier: Verifier = {
+/** Verifier accepting `Bearer good-<subject>` with a username unique per subject. */
+export const e2eVerifier: Verifier = {
   verify(input) {
     const token = (input ?? '').replace(/^Bearer\s+/i, '');
     if (!token.startsWith('good-')) return Promise.reject(new AuthError('invalid', 'bad'));
@@ -214,7 +217,7 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
     host: '127.0.0.1',
     logger,
     handler: createRoutes({
-      verifier,
+      verifier: e2eVerifier,
       userDirectory: clients.registry.users,
       agents: clients.registry.agents,
       agentAdmin: clients.registry.admin,
@@ -241,6 +244,10 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
     ...clients,
     servers,
     baseUrl: `http://127.0.0.1:${String(http.port)}`,
+    urls: {
+      registry: `http://127.0.0.1:${String(registry.port)}`,
+      gateway: `http://127.0.0.1:${String(gateway.port)}`,
+    },
   });
 }
 
@@ -258,6 +265,7 @@ interface Parts {
   gateway: E2E['gateway'];
   servers: { http: HttpServer; registry: GrpcServer; gateway: GrpcServer };
   baseUrl: string;
+  urls: E2E['urls'];
 }
 
 function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {

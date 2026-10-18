@@ -63,6 +63,51 @@ export interface PlatformUsers {
 }
 
 /**
+ * Open `/v1/stream` on a local platform-api, authenticate with `token` and wait for `ready`.
+ * @param port - the HTTP server's port on 127.0.0.1.
+ * @param token - the bearer token sent in the auth frame.
+ * @param sockets - collects the socket so the caller can close it later.
+ */
+export async function openStreamCapture(
+  port: number,
+  token: string,
+  sockets: MinimalWs[] = [],
+): Promise<StreamCapture> {
+  // Node >= 22 ships a global WebSocket client; avoids a direct `ws` dependency in this package.
+  const WS = (globalThis as unknown as { WebSocket: new (u: string) => MinimalWs }).WebSocket;
+  const ws = new WS(`ws://127.0.0.1:${port}/v1/stream`);
+  sockets.push(ws);
+  const frames: StreamFrame[] = [];
+  const waiters: (() => void)[] = [];
+  let ready: () => void = () => undefined;
+  const isReady = new Promise<void>((resolve) => (ready = resolve));
+  ws.addEventListener('message', (e) => {
+    const frame = JSON.parse(String(e.data)) as StreamFrame;
+    if (frame.type === 'ready') return ready();
+    frames.push(frame);
+    waiters.forEach((w) => w());
+  });
+  ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'auth', token })));
+  await isReady;
+  return {
+    frames,
+    close: () => ws.close(),
+    async waitForFrame(pred, timeoutMs = 20_000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const hit = frames.find(pred);
+        if (hit) return hit;
+        if (Date.now() > deadline) throw new Error('timed out waiting for a stream frame');
+        await new Promise<void>((resolve) => {
+          waiters.push(resolve);
+          setTimeout(resolve, 100);
+        });
+      }
+    },
+  };
+}
+
+/**
  * Start platform-api's real `createRoutes` and `createStream` on one HTTP server, reading as the
  * `reader` pool (role platform_api_reader) with a stub verifier (`good-u` / `good-v`) and
  * directory. The stream LISTENs on `url`.
@@ -91,8 +136,6 @@ export async function startPlatformHarness(
   });
   const baseUrl = `http://127.0.0.1:${server.port}`;
   const sockets: MinimalWs[] = [];
-  // Node >= 22 ships a global WebSocket client; avoids a direct `ws` dependency in this package.
-  const WS = (globalThis as unknown as { WebSocket: new (u: string) => MinimalWs }).WebSocket;
   return {
     baseUrl,
     async getThreadEvents(user, threadId, query = '') {
@@ -103,40 +146,7 @@ export async function startPlatformHarness(
       const { events = [], nextAfter = null } = body;
       return { status: res.status, raw, events, nextAfter };
     },
-    async openStream(user) {
-      const ws = new WS(`ws://127.0.0.1:${server.port}/v1/stream`);
-      sockets.push(ws);
-      const frames: StreamFrame[] = [];
-      const waiters: (() => void)[] = [];
-      let ready: () => void = () => undefined;
-      const isReady = new Promise<void>((resolve) => (ready = resolve));
-      ws.addEventListener('message', (e) => {
-        const frame = JSON.parse(String(e.data)) as StreamFrame;
-        if (frame.type === 'ready') return ready();
-        frames.push(frame);
-        waiters.forEach((w) => w());
-      });
-      ws.addEventListener('open', () =>
-        ws.send(JSON.stringify({ type: 'auth', token: `good-${user}` })),
-      );
-      await isReady;
-      return {
-        frames,
-        close: () => ws.close(),
-        async waitForFrame(pred, timeoutMs = 20_000) {
-          const deadline = Date.now() + timeoutMs;
-          for (;;) {
-            const hit = frames.find(pred);
-            if (hit) return hit;
-            if (Date.now() > deadline) throw new Error('timed out waiting for a stream frame');
-            await new Promise<void>((resolve) => {
-              waiters.push(resolve);
-              setTimeout(resolve, 100);
-            });
-          }
-        },
-      };
-    },
+    openStream: (user) => openStreamCapture(server.port, `good-${user}`, sockets),
     async close() {
       sockets.forEach((s) => s.close());
       await stream.close();
