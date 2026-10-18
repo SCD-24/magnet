@@ -1,13 +1,14 @@
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
+import { fixture } from './__fixtures__/db.js';
 import { migrate } from './migrate.js';
 import { withUserContext } from './with-user-context.js';
 
 const url = process.env['DATABASE_URL'] ?? '';
-const U = '0'.repeat(25) + 'C';
-const T = '0'.repeat(25) + 'D';
-const R = '0'.repeat(25) + 'E';
-const OTHER = '0'.repeat(25) + 'J';
+const U = fixture('C');
+const T = fixture('D');
+const R = fixture('E');
+const OTHER = fixture('J');
 
 async function insertDecision(c: pg.Client, id: string, outcome: string): Promise<void> {
   await c.query(
@@ -67,10 +68,10 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
       expect(leak.rows).toEqual([]);
       await c.query("SELECT set_config('app.user_id', $1, true)", [U]);
       await c.query('SET LOCAL ROLE policy_owner');
-      await insertDecision(c, '0'.repeat(25) + 'F', 'ask');
-      await insertDecision(c, '0'.repeat(25) + 'G', 'allow');
+      await insertDecision(c, fixture('F'), 'ask');
+      await insertDecision(c, fixture('G'), 'allow');
       await c.query('SAVEPOINT s');
-      await expect(insertDecision(c, '0'.repeat(25) + 'H', 'allow')).rejects.toMatchObject({
+      await expect(insertDecision(c, fixture('H'), 'allow')).rejects.toMatchObject({
         code: '23505',
       });
       await c.query('ROLLBACK TO s');

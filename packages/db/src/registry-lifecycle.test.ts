@@ -1,10 +1,11 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fixture } from './__fixtures__/db.js';
 import { migrate } from './migrate.js';
 
 const url = process.env['DATABASE_URL'] ?? '';
-const A = '0'.repeat(25) + 'A';
-const B = '0'.repeat(25) + 'B';
+const A = fixture('A');
+const B = fixture('B');
 const toolId = 'lifecycle-test-tool';
 
 async function asRole(client: pg.Client, role: string, userId: string): Promise<void> {

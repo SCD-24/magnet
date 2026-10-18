@@ -9,18 +9,38 @@ export const ULID_BODY_LENGTH = 25;
 export const ULID_LENGTH = 26;
 export const PG_UNIQUE_VIOLATION = '23505';
 export const PG_INSUFFICIENT_PRIVILEGE = '42501';
-export const A = '0'.repeat(ULID_BODY_LENGTH) + 'K';
-export const B = '0'.repeat(ULID_BODY_LENGTH) + 'M';
-/** ULID-shaped id so fixture rows stay inside the 128-bit primary-key domain. */
-export const fixture = (suffix: string): string => '0'.repeat(ULID_LENGTH - suffix.length) + suffix;
+const SALT_LENGTH = 8;
 
-/** A fresh valid ULID (first char 0 keeps it within 128 bits). */
-export function randomUlid(): string {
-  let out = '0';
-  for (let i = 0; i < ULID_BODY_LENGTH; i += 1) {
+/** Random Crockford characters. */
+function randomChars(length: number): string {
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
     out += CROCKFORD[Math.floor(Math.random() * CROCKFORD.length)];
   }
   return out;
+}
+
+/**
+ * Per-test-file salt. Vitest loads this module once per test file (own worker, own module
+ * graph), so every file seeds its own ids. Fixed ids shared by files that run in parallel
+ * made their uncommitted inserts wait on each other's unique-index entries (registry.user
+ * user_pkey), and opposite insert orders formed a lock cycle: "deadlock detected".
+ */
+const FILE_SALT = randomChars(SALT_LENGTH);
+
+/**
+ * ULID-shaped id so fixture rows stay inside the 128-bit primary-key domain. Ids are unique
+ * per test file (salt) and still sort by suffix within one file; the leading zeros keep them
+ * below any real ULID.
+ */
+export const fixture = (suffix: string): string =>
+  '0'.repeat(ULID_LENGTH - SALT_LENGTH - suffix.length) + FILE_SALT + suffix;
+export const A = fixture('K');
+export const B = fixture('M');
+
+/** A fresh valid ULID (first char 0 keeps it within 128 bits). */
+export function randomUlid(): string {
+  return '0' + randomChars(ULID_BODY_LENGTH);
 }
 
 /** Run `fn` on a migrated connection inside a transaction that is always rolled back. */

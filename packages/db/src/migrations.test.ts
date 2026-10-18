@@ -65,8 +65,8 @@ describe('migration SQL (static)', () => {
 });
 
 async function probeIsolation(client: pg.Client): Promise<number | null> {
-  const a = '0'.repeat(25) + 'A';
-  const b = '0'.repeat(25) + 'B';
+  const a = fixture('A');
+  const b = fixture('B');
   await client.query('BEGIN');
   await client.query("SELECT set_config('app.user_id', $1, true)", [b]);
   await client.query('SET LOCAL ROLE history_owner');
