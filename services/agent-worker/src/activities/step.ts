@@ -17,6 +17,7 @@ import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
+import { addUsage, fromStepUsage, toStepUsage } from './usage.js';
 
 /** Max tokens requested from the model gateway per step. */
 export const MAX_TOKENS = 1024;
@@ -302,39 +303,6 @@ async function guarded<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> 
   }
 }
 
-/** Running totals of a step's model calls; cost fields stay unset until a call reports. */
-interface UsageTotal extends Omit<GenerateResult, 'text'> {
-  provider: string;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-}
-
-/** Zeroed token totals for a step's model calls. */
-function emptyUsage(): UsageTotal {
-  return {
-    model: '',
-    provider: '',
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-  };
-}
-
-/** Fold one model reply into the totals; model/provider track the latest non-empty value. */
-function addUsage(total: UsageTotal, res: GenerateResult): void {
-  total.model = res.model;
-  total.provider = res.provider || total.provider;
-  if (res.fallbackFrom) total.fallbackFrom = res.fallbackFrom;
-  total.inputTokens += res.inputTokens;
-  total.outputTokens += res.outputTokens;
-  total.cacheReadTokens += res.cacheReadTokens ?? 0;
-  total.cacheWriteTokens += res.cacheWriteTokens ?? 0;
-  if (res.pricingKnown === undefined) return;
-  total.costUsdMicros = BigInt(total.costUsdMicros ?? 0) + BigInt(res.costUsdMicros ?? 0);
-  total.pricingKnown = (total.pricingKnown ?? true) && res.pricingKnown;
-}
-
 /** Call the gateway; a FailedPrecondition (no usable provider) is non-retryable. */
 async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise<GenerateResult> {
   try {
@@ -349,7 +317,7 @@ async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise
 
 async function loop(ctx: ToolContext, deps: ActivityDeps, input: RunAgentStepInput): Promise<Loop> {
   const messages = await startMessages(ctx, input);
-  const total = emptyUsage();
+  const total = fromStepUsage(input.resume?.usage);
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const res = await generateOrFail(deps, buildGenerateRequest(input, messages));
     addUsage(total, res);
@@ -359,7 +327,9 @@ async function loop(ctx: ToolContext, deps: ActivityDeps, input: RunAgentStepInp
       return { kind: 'final', result: { ...total, text: res.text } };
     }
     const waiting = await toolRound(ctx, messages, blocks, uses);
-    if (waiting !== undefined) return waiting;
+    if (waiting !== undefined) {
+      return { ...waiting, state: { ...waiting.state, usage: toStepUsage(total) } };
+    }
   }
   return { kind: 'final', result: { ...total, text: TOO_MANY_ROUNDS_TEXT } };
 }

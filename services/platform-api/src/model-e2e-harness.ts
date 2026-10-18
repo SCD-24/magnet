@@ -30,7 +30,7 @@ import { registerAdmin } from '../../agent-registry/src/admin.js';
 import { registerAgents } from '../../agent-registry/src/agents.js';
 import { registerUsers } from '../../agent-registry/src/users.js';
 import { registerModelGateway } from '../../model-gateway/src/generate.js';
-import type { RunAgentStepInput } from '@magnet/runtime-contracts';
+import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import { AuthError } from '@magnet/service-kit';
@@ -82,6 +82,8 @@ export interface E2EUser {
 /** Result of {@link E2E.runStep}. */
 export interface StepRun {
   kind: string;
+  /** The step's result (a suspension carries the state to resume with), when it did not fail. */
+  result: StepResult | undefined;
   /** The thread/task ids used. */
   taskId: string;
   threadId: string;
@@ -148,6 +150,10 @@ export interface StepOptions {
   taskId?: string;
   userText?: string;
   instructions?: string;
+  /** Tools offered to the model (default none). */
+  tools?: AgentTool[];
+  /** Resume a suspended step with this state (pass the same `taskId`). */
+  resume?: RunAgentStepInput['resume'];
 }
 
 const verifier: Verifier = {
@@ -335,6 +341,7 @@ async function runStep(p: Parts, user: E2EUser, step: StepOptions = {}): Promise
   if (agentId === null) throw new Error('user has no agent');
   const out: StepRun = {
     kind: '',
+    result: undefined,
     taskId: ulid(),
     threadId: ulid(),
     request: undefined,
@@ -365,13 +372,15 @@ async function runStep(p: Parts, user: E2EUser, step: StepOptions = {}): Promise
     instructions: step.instructions ?? 'You are helpful.',
     modelClass: step.modelClass ?? (agent.modelClass === '' ? 'coordinator' : agent.modelClass),
     context: { turns: [], memoryItems: [] },
-    tools: [],
+    tools: step.tools ?? [],
     definitionVersion: agent.definitionVersion === '' ? '1' : agent.definitionVersion,
     ...(model === undefined ? {} : { model }),
+    ...(step.resume === undefined ? {} : { resume: step.resume }),
   };
   out.taskId = input.taskId;
   try {
-    out.kind = (await acts.runAgentStep(input)).kind;
+    out.result = await acts.runAgentStep(input);
+    out.kind = out.result.kind;
   } catch (err) {
     out.error = err;
   }

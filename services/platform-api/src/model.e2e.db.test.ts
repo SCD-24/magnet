@@ -394,7 +394,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       }
     });
 
-    // Pre-suspension rounds are dropped today; #227 fixes that and turns this into a real test.
-    it.todo('counts usage written before a suspension in the same window (#227)');
+    // Pre-suspension rounds are covered by model.usage-suspend.e2e.db.test.ts (#227).
   });
 });

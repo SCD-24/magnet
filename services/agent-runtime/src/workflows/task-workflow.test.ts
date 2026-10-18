@@ -126,6 +126,53 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
     SERVER_TIMEOUT_MS,
   );
 
+  const USAGE = {
+    model: 'm',
+    provider: 'p',
+    inputTokens: 11,
+    outputTokens: 7,
+    cacheReadTokens: 3,
+    cacheWriteTokens: 2,
+    costUsdMicros: 1234,
+    pricingKnown: true,
+    fallbackFrom: 'a:b',
+  };
+
+  it(
+    'passes the usage of an approval-suspended step intact to the resumed step',
+    async () => {
+      const state = { ...STATE, usage: USAGE };
+      h.step.impl = (i) =>
+        Promise.resolve(
+          i.resume === undefined
+            ? { kind: 'awaiting_approval', approvalIds: ['AP'], state }
+            : { kind: 'replied', replyEventId: 'R' },
+        );
+      const handle = await h.start();
+      await handle.signal('approvalResolved', { approvalId: 'AP', approved: true });
+      expect(await handle.result()).toEqual({ replyEventId: 'R' });
+      expect(h.step.inputs[1]?.resume).toMatchObject({ usage: USAGE });
+      expect(h.step.inputs[1]?.resume).toEqual(state);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'passes the usage of an agent_messages-suspended step intact to the resumed step',
+    async () => {
+      const state = { ...STATE, usage: USAGE };
+      h.step.impl = (i) =>
+        Promise.resolve(
+          i.resume === undefined
+            ? { kind: 'agent_messages', calls: [CALL], approvalIds: [], state }
+            : { kind: 'replied', replyEventId: 'R' },
+        );
+      expect(await h.run(false)).toEqual({ replyEventId: 'R' });
+      expect(h.step.inputs[1]?.resume).toMatchObject({ usage: USAGE });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
   it(
     'resumes after the wait timeout without a signal',
     async () => {

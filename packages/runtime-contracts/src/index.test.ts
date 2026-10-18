@@ -81,6 +81,37 @@ describe('approval contracts', () => {
     ).toBe(false);
   });
 
+  it('round-trips StepState usage through JSON and validates it strictly', () => {
+    const usage = {
+      model: 'm',
+      provider: 'p',
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 2,
+      costUsdMicros: 1234,
+      pricingKnown: true,
+      fallbackFrom: 'a:b',
+    };
+    const withUsage = (u: unknown) => ({ messages: [], pending: [], usage: u });
+    const parsed = stepStateSchema.parse(JSON.parse(JSON.stringify(withUsage(usage))));
+    expect(parsed.usage).toEqual(usage);
+    const minimal = { ...usage, costUsdMicros: undefined, pricingKnown: undefined };
+    delete minimal.costUsdMicros;
+    delete minimal.pricingKnown;
+    delete (minimal as { fallbackFrom?: string }).fallbackFrom;
+    expect(stepStateSchema.safeParse(withUsage(minimal)).success).toBe(true);
+    expect(stepStateSchema.safeParse({ messages: [], pending: [] }).success).toBe(true);
+    expect(stepStateSchema.safeParse(withUsage({ ...usage, costUsdMicros: 1n })).success).toBe(
+      false,
+    );
+    expect(stepStateSchema.safeParse(withUsage({ ...usage, inputTokens: -1 })).success).toBe(false);
+    expect(stepStateSchema.safeParse(withUsage({ ...usage, outputTokens: 1.5 })).success).toBe(
+      false,
+    );
+    expect(stepStateSchema.safeParse(withUsage({ ...usage, extra: 1 })).success).toBe(false);
+  });
+
   it('rejects tool inputs that are not JSON values', () => {
     const pending = (input: unknown) => ({
       messages: [],

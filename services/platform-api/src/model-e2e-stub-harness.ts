@@ -128,6 +128,8 @@ export interface ScriptStep {
   inputTokens?: number;
   outputTokens?: number;
   cacheReadTokens?: number;
+  /** Answer with this tool call (stop reason tool_use) instead of finishing with text. */
+  toolCall?: { id: string; name: string; arguments: string };
 }
 
 /** One request seen by the stub provider. */
@@ -222,14 +224,18 @@ function okBody(provider: ProviderName, model: string, step: ScriptStep): unknow
   const text = step.text ?? `stub reply from ${provider}`;
   const input = step.inputTokens ?? 10;
   const output = step.outputTokens ?? 5;
+  const call = step.toolCall;
   if (provider === 'anthropic') {
+    const tool = call && [
+      { type: 'tool_use', id: call.id, name: call.name, input: JSON.parse(call.arguments) },
+    ];
     return {
       id: 'msg_stub',
       type: 'message',
       role: 'assistant',
       model,
-      content: [{ type: 'text', text }],
-      stop_reason: 'end_turn',
+      content: tool ?? [{ type: 'text', text }],
+      stop_reason: call ? 'tool_use' : 'end_turn',
       stop_sequence: null,
       usage: {
         input_tokens: input,
@@ -243,7 +249,25 @@ function okBody(provider: ProviderName, model: string, step: ScriptStep): unknow
     object: 'chat.completion',
     created: 1,
     model,
-    choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+    choices: [
+      {
+        index: 0,
+        message: call
+          ? {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: call.id,
+                  type: 'function',
+                  function: { name: call.name, arguments: call.arguments },
+                },
+              ],
+            }
+          : { role: 'assistant', content: text },
+        finish_reason: call ? 'tool_calls' : 'stop',
+      },
+    ],
     usage: {
       prompt_tokens: input,
       completion_tokens: output,

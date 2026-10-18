@@ -158,10 +158,28 @@ export interface PendingToolUse {
 /** A tool_result content block. */
 export type ToolResultModelBlock = Extract<ModelBlock, { type: 'tool_result' }>;
 
+/** Model usage accumulated by a step's rounds so far (JSON-safe: plain numbers, no bigint). */
+export interface StepUsage {
+  model: string;
+  provider: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Summed cost in micro-dollars over the rounds that reported pricing; absent when none did. */
+  costUsdMicros?: number;
+  /** False when any reporting round lacked catalogue pricing; absent when no round reported. */
+  pricingKnown?: boolean;
+  /** provider:model of the class default that was unavailable before a round was served. */
+  fallbackFrom?: string;
+}
+
 /** JSON-serialisable state of a step suspended on approvals or agent message sends. */
 export interface StepState {
   messages: ModelMessage[];
   pending: PendingToolUse[];
+  /** Usage of the rounds that ran before the step suspended; seeds the resumed step's totals. */
+  usage?: StepUsage;
   /** Tool results the workflow produced for the step (send_agent_message); merged on resume. */
   completed?: ToolResultModelBlock[];
 }
@@ -200,8 +218,26 @@ const modelBlockSchema = z.discriminatedUnion('type', [
   toolResultBlockSchema,
 ]);
 
+const tokenCount = z.number().int().nonnegative();
+
+/** Zod schema of StepUsage; strict so unknown keys and bigint are rejected. */
+export const stepUsageSchema = z
+  .object({
+    model: z.string(),
+    provider: z.string(),
+    inputTokens: tokenCount,
+    outputTokens: tokenCount,
+    cacheReadTokens: tokenCount,
+    cacheWriteTokens: tokenCount,
+    costUsdMicros: tokenCount.optional(),
+    pricingKnown: z.boolean().optional(),
+    fallbackFrom: z.string().optional(),
+  })
+  .strict();
+
 /** Zod schema of StepState. */
 export const stepStateSchema = z.object({
+  usage: stepUsageSchema.optional(),
   messages: z.array(
     z.object({ role: z.enum(['user', 'assistant']), blocks: z.array(modelBlockSchema) }),
   ),
