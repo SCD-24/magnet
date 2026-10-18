@@ -32,12 +32,29 @@ describe('promptContext computer notice', () => {
   });
 });
 
+describe('promptContext messaging sentence', () => {
+  const teammates = [{ handle: 'research', title: 'Researcher', description: 'Finds sources' }];
+
+  it('names send_agent_message only when messaging is offered', () => {
+    const on = promptContext({ ...base, teammates, messaging: true });
+    expect(on).toContain('which you can reach with send_agent_message:');
+    for (const messaging of [undefined, false]) {
+      const extra = messaging === undefined ? {} : { messaging };
+      const off = promptContext({ ...base, teammates, ...extra });
+      expect(off).not.toContain('send_agent_message');
+      expect(off).toContain("Messaging teammates isn't available right now");
+      expect(off).toContain('- @research — Researcher — Finds sources');
+    }
+  });
+});
+
 describe('handles render with a single @', () => {
   it.each(['coord', '@coord', '@@coord'])('never doubles the @ for stored handle %s', (stored) => {
     const context: RunContext = {
       ...base,
       self: { handle: stored, title: 'Coordinator' },
       teammates: [{ handle: stored, title: 'Researcher', description: 'Finds sources' }],
+      messaging: true,
     };
     const text = promptContext(context);
     expect(text).toContain('- @coord — Researcher — Finds sources');

@@ -313,16 +313,15 @@ export interface RunContext {
   memoryItems: { kind: string; content: string; scope: string }[];
   /** The agent running this turn; optional so in-flight workflows replay. */
   self?: { handle: string; title: string };
-  /**
-   * The user's other agents (sorted by handle, at most 20); unset when the roster could not be
-   * read. Optional so in-flight workflows replay.
-   */
+  /** The user's other agents (by handle, max 20); unset if unreadable. Optional for replay. */
   teammates?: { handle: string; title: string; description: string }[];
   /**
    * True when this deployment cannot run agent computers (no real VM driver yet), so the agent must
    * not claim or promise VM access. Unset otherwise; optional so in-flight workflows replay.
    */
   computerUnavailable?: boolean;
+  /** True when this turn offers send_agent_message; else the agent must not claim it. Optional for replay. */
+  messaging?: boolean;
 }
 
 /** Input of the sendAgentMessage activity. */

@@ -12,7 +12,7 @@ describe('runAgentStep teammates block', () => {
 
   it('renders the roster after the facts and puts identity first in system', async () => {
     const memoryItems = [{ kind: 'fact', content: 'likes tea', scope: 'user' }];
-    const req = await run({ self, teammates: [mate], memoryItems });
+    const req = await run({ self, teammates: [mate], memoryItems, messaging: true });
     expect(req?.system).toBe(`You are @coord (Coordinator).\n\n${base.instructions}`);
     expect(req?.system.split('\n')[0]).toBe('You are @coord (Coordinator).');
     expect(req?.context).toBe(
@@ -27,6 +27,25 @@ describe('runAgentStep teammates block', () => {
         ].join('\n'),
       ].join('\n\n'),
     );
+  });
+
+  it('mentions send_agent_message only when the run context says messaging is offered', async () => {
+    for (const messaging of [undefined, false]) {
+      const extra = messaging === undefined ? {} : { messaging };
+      const req = await run({ self, teammates: [mate], ...extra });
+      expect(req?.context).not.toContain('send_agent_message');
+      expect(req?.context).toContain("Messaging teammates isn't available right now");
+      expect(req?.context).toContain('- @research — Researcher — Finds sources');
+      expect(req?.system.split('\n')[0]).toBe('You are @coord (Coordinator).');
+    }
+  });
+
+  it('keeps the lone-agent line the same whether or not messaging is offered', async () => {
+    for (const messaging of [true, false]) {
+      const req = await run({ self, teammates: [], messaging });
+      expect(req?.context).toContain('You have no other agents.');
+      expect(req?.context).not.toContain('send_agent_message');
+    }
   });
 
   it('escapes injected markup so the block closes only once', async () => {

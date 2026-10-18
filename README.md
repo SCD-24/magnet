@@ -101,7 +101,7 @@ Copy `services/platform-api` to `services/<name>`, rename the package in `packag
 
 1. `cp .env.example .env` and fill in every value.
 2. `docker compose up -d --build` starts the infrastructure, applies `db/migrations` via the one-shot `migrate` service, then starts the default application services.
-3. Optional: `docker compose --profile apps up -d --build` adds the opt-in services (policy-guard and egress-proxy also need `MAGNET_TLS_DIR`).
+3. Optional: `docker compose --profile apps up -d --build` adds the opt-in services (policy-guard and egress-proxy also need `MAGNET_TLS_DIR`). Agent-to-agent messaging (`send_agent_message`) is only offered when agent-runtime has `GUARD_URL` plus `RUNTIME_TLS_*` pointing at a reachable policy-guard; the default compose stack leaves them unset, so agents there are told messaging is unavailable.
 
 ### B. Kubernetes (providers/none)
 

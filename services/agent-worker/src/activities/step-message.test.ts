@@ -71,7 +71,7 @@ describe('runAgentStep send_agent_message', () => {
     expect(v).toMatchObject({ content: 'invalid tool input', isError: true });
   });
 
-  it('treats the name as a plain unknown tool when it is not offered', async () => {
+  it('answers a not-available error when send_agent_message is not offered', async () => {
     const h = harness(
       [msgRes(msgUse('m1', 'send_agent_message', JSON.stringify(msgInput))), textRes('ok')],
       [],
@@ -79,7 +79,7 @@ describe('runAgentStep send_agent_message', () => {
     const res = await h.acts.runAgentStep(base);
     expect(res.kind).toBe('replied');
     const v = h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as { content: string };
-    expect(v.content).toBe('unknown tool');
+    expect(v.content).toBe('send_agent_message is not available');
   });
 
   it('resume appends state.completed tool_results to the conversation', async () => {

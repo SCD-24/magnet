@@ -288,6 +288,7 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
         ...thread,
         ...roster,
         ...(deps.computerConfigured === true ? {} : { computerUnavailable: true }),
+        messaging,
       },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
@@ -334,7 +335,7 @@ export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActiv
   return {
     sendAgentMessage:
       messaging === undefined
-        ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not configured' })
+        ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not available' })
         : createSendAgentMessage(messaging),
     async setTaskStatus({ userId, taskId, status }) {
       await withUserContext(deps.pool, userId, (c) =>

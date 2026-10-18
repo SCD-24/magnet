@@ -53,7 +53,7 @@ export const configSchema = z
     RUNTIME_TLS_CERT: z.string().min(1).optional(),
     RUNTIME_TLS_KEY: z.string().min(1).optional(),
     RUNTIME_TLS_CA: z.string().min(1).optional(),
-    /** Policy Guard URL (mTLS as agent-runtime); the send_agent_message tool is off when unset. */
+    /** Policy Guard URL (mTLS as agent-runtime); the send_agent_message tool is off (and agents are told so) when unset. */
     GUARD_URL: z.string().min(1).optional(),
     /** Computer Runtime URL (as set on agent-worker); computer tools are not offered when unset. */
     COMPUTER_URL: z.string().min(1).optional(),

@@ -182,7 +182,13 @@ async function propose(
   resumed: boolean,
 ): Promise<Settled> {
   const tool = ctx.tools.find((t) => t.modelName === call.modelName);
-  if (tool === undefined) return { result: errorResult(call.toolUseId, 'unknown tool') };
+  if (tool === undefined) {
+    const text =
+      call.modelName === AGENT_MESSAGE_TOOL_NAME
+        ? 'send_agent_message is not available'
+        : 'unknown tool';
+    return { result: errorResult(call.toolUseId, text) };
+  }
   if (typeof call.input !== 'object' || call.input === null || Array.isArray(call.input)) {
     return { result: errorResult(call.toolUseId, 'invalid tool input') };
   }

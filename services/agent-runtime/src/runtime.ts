@@ -171,8 +171,14 @@ function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, lo
 }
 
 /** Guard client over mTLS as the agent-runtime workload; absent when GUARD_URL is unset. */
-function guardClient(config: RuntimeConfig) {
-  if (config.GUARD_URL === undefined) return undefined;
+function guardClient(config: RuntimeConfig, logger: Logger) {
+  if (config.GUARD_URL === undefined) {
+    logger.warn(
+      { event: 'agent_messaging.disabled', reason: 'guard_unset' },
+      'agent messaging disabled: GUARD_URL unset; send_agent_message is not offered and agents are not told they can message teammates',
+    );
+    return undefined;
+  }
   return createGrpcClient(PolicyGuard, { baseUrl: config.GUARD_URL, tls: tlsMaterial(config) });
 }
 
@@ -195,7 +201,7 @@ function grpcClients(config: RuntimeConfig, logger: Logger) {
     agents: agentsClient(config),
     memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
     tools: toolCatalogClient(config, logger),
-    guard: guardClient(config),
+    guard: guardClient(config, logger),
   };
 }
 

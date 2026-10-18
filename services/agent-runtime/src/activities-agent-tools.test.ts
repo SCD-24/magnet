@@ -106,3 +106,36 @@ describe('buildContext after a SetAgentTools change', () => {
     expect(out.tools).toEqual([]);
   });
 });
+
+describe('buildContext messaging flag', () => {
+  const run = async (extra: Partial<RuntimeActivityDeps>) => {
+    const agent = mutableAgent([]);
+    const acts = createRuntimeActivities({ pool, memory, agents: agent.client, ...extra });
+    return acts.buildContext({ userId: USER, agentId: AGENT, threadId: THREAD });
+  };
+
+  it('sets context.messaging when send_agent_message is among the tools', async () => {
+    const out = await run({ guard });
+    expect(out.tools.map((t) => t.action)).toContain('send_agent_message');
+    expect(out.context.messaging).toBe(true);
+  });
+
+  it('leaves context.messaging false when the Guard is not wired', async () => {
+    const out = await run({});
+    expect(out.tools).toEqual([]);
+    expect(out.context.messaging).toBe(false);
+  });
+
+  it('rejects an unoffered sendAgentMessage as not available', async () => {
+    const acts = createRuntimeActivities({ pool, memory, agents: mutableAgent([]).client });
+    const res = await acts.sendAgentMessage({
+      userId: USER,
+      taskId: THREAD,
+      senderAgentId: AGENT,
+      definitionVersion: 'v1',
+      requestId: THREAD,
+      input: {},
+    });
+    expect(res).toEqual({ status: 'rejected', error: 'agent messaging is not available' });
+  });
+});

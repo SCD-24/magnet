@@ -70,6 +70,13 @@ describe('configSchema', () => {
     expect(paths).toEqual(expect.arrayContaining(Object.keys(TLS)));
   });
 
+  it('leaves GUARD_URL unset by default and requires the TLS trio when it is set', () => {
+    expect(configSchema.parse({}).GUARD_URL).toBeUndefined();
+    expect(configSchema.safeParse({ GUARD_URL: 'https://guard:50051' }).success).toBe(false);
+    const full = { ...TLS, GUARD_URL: 'https://guard:50051' };
+    expect(configSchema.parse(full).GUARD_URL).toBe('https://guard:50051');
+  });
+
   it('defaults the agent message limits', () => {
     expect(agentMessageLimits(configSchema.parse({}))).toEqual(DEFAULT_AGENT_MESSAGE_LIMITS);
   });

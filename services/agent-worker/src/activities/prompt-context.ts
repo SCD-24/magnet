@@ -34,10 +34,13 @@ function teammatesBlock(context: RunContext): string {
   const rows = teammates.map(
     (t) => `- ${atHandle(t.handle)} — ${escapeField(t.title)} — ${escapeField(t.description)}`,
   );
-  const intro =
-    rows.length === 0
-      ? 'You have no other agents.'
-      : "The user's other agents, which you can reach with send_agent_message:";
+  const reachable = context.messaging === true;
+  let intro = 'You have no other agents.';
+  if (rows.length > 0) {
+    intro = reachable
+      ? "The user's other agents, which you can reach with send_agent_message:"
+      : "The user's other agents. Messaging teammates isn't available right now, so do not claim or promise to message them:";
+  }
   return [
     '<teammates>',
     intro,
