@@ -259,6 +259,23 @@ describe('Generate', () => {
     expect(fetches).toHaveLength(3);
     expect(adapters.anthropic.generate).toHaveBeenCalledTimes(2);
     const again = setup(vi.fn().mockRejectedValue(httpErr(401)));
-    expect(await codeOf(again.handler(req()))).toBe(Code.Unavailable);
+    expect(await codeOf(again.handler(req()))).toBe(Code.Unauthenticated);
+  });
+
+  it('maps a provider 403 to Unauthenticated with a fixed message and no key material', async () => {
+    const { handler, adapters, lines } = setup(vi.fn().mockRejectedValue(httpErr(403)));
+    const err = await errOf(handler(req()));
+    expect(err.code).toBe(Code.Unauthenticated);
+    expect(err.rawMessage).toBe('model provider rejected the credential');
+    expect(err.rawMessage).not.toMatch(/sk-ant|sk-openai/);
+    expect(adapters.anthropic.generate).toHaveBeenCalledTimes(1);
+    expect(lines.join('')).not.toMatch(/sk-ant|sk-openai/);
+  });
+
+  it('maps a repeated provider 401 to Unauthenticated with a fixed message', async () => {
+    const { handler } = setup(vi.fn().mockRejectedValue(httpErr(401)));
+    const err = await errOf(handler(req()));
+    expect(err.code).toBe(Code.Unauthenticated);
+    expect(err.rawMessage).toBe('model provider rejected the credential');
   });
 });

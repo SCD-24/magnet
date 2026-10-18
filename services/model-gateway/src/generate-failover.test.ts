@@ -48,10 +48,10 @@ describe('Generate class-default failover', () => {
     expect(adapters.openai.generate).not.toHaveBeenCalled();
   });
 
-  it('does not fail over for a rejected credential (401)', async () => {
+  it.each([401, 403])('does not fail over for a rejected credential (%i)', async (status) => {
     const { handler, adapters } = setup(vi.fn(async () => okReply));
-    adapters.anthropic.generate.mockRejectedValue(httpErr(401));
-    expect(await codeOf(handler(req()))).toBe(Code.Unavailable);
+    adapters.anthropic.generate.mockRejectedValue(httpErr(status));
+    expect(await codeOf(handler(req()))).toBe(Code.Unauthenticated);
     expect(adapters.openai.generate).not.toHaveBeenCalled();
   });
 

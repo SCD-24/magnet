@@ -349,21 +349,24 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
     SERVER_TIMEOUT_MS,
   );
 
-  it(
-    'carries the provider reason code of a model gateway failure through Temporal',
-    async () => {
+  it.each([
+    ['Unavailable', 'provider'],
+    ['Unauthenticated', 'auth'],
+  ])(
+    'carries the reason code of a model gateway %s failure through Temporal',
+    async (gatewayCode, code) => {
       h.step.impl = () =>
         Promise.reject(
           ApplicationFailure.create({
-            message: '[unavailable] model provider unavailable',
+            message: `[${gatewayCode}] model gateway failure`,
             type: WORKER_FAILURE_TYPES.modelGateway,
             nonRetryable: true,
-            details: [{ [MODEL_GATEWAY_CODE_DETAIL]: 'Unavailable' }],
+            details: [{ [MODEL_GATEWAY_CODE_DETAIL]: gatewayCode }],
           }),
         );
       await expect(h.run(false)).rejects.toThrow();
       expect(h.events.at(-1)?.type).toBe('task.failed');
-      expect(h.events.at(-1)?.payload).toMatchObject({ code: 'provider' });
+      expect(h.events.at(-1)?.payload).toMatchObject({ code });
     },
     SERVER_TIMEOUT_MS,
   );

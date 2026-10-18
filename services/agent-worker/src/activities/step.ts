@@ -256,8 +256,9 @@ async function guarded<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> 
 
 /**
  * Call the gateway. A FailedPrecondition (no usable provider) is non-retryable; any other
- * gateway error stays retryable but carries its Connect code name in the failure details, since
- * Temporal would otherwise keep only the message of a plain ConnectError.
+ * gateway error carries its Connect code name in the failure details, since Temporal would
+ * otherwise keep only the message of a plain ConnectError. It stays retryable except
+ * Unauthenticated (the provider rejected the credential), which a retry cannot fix.
  */
 async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise<GenerateResult> {
   try {
@@ -270,7 +271,7 @@ async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise
     throw ApplicationFailure.create({
       message: err.message,
       type: MODEL_GATEWAY_ERROR,
-      nonRetryable: false,
+      nonRetryable: err.code === Code.Unauthenticated,
       details: [{ [MODEL_GATEWAY_CODE_DETAIL]: Code[err.code] }],
       cause: err,
     });

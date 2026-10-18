@@ -265,10 +265,11 @@ describe('runAgentStep provider errors', () => {
   });
 
   it.each([
-    [Code.Unavailable, 'Unavailable'],
-    [Code.ResourceExhausted, 'ResourceExhausted'],
-    [Code.PermissionDenied, 'PermissionDenied'],
-  ])('keeps a gateway %s retryable with its code name in the details', async (code, name) => {
+    [Code.Unavailable, 'Unavailable', false],
+    [Code.ResourceExhausted, 'ResourceExhausted', false],
+    [Code.PermissionDenied, 'PermissionDenied', false],
+    [Code.Unauthenticated, 'Unauthenticated', true],
+  ])('maps a gateway %s with its code name in the details', async (code, name, nonRetryable) => {
     const e = new ConnectError('down', code);
     const err: unknown = await rejecting(e)
       .runAgentStep(base)
@@ -277,7 +278,7 @@ describe('runAgentStep provider errors', () => {
     expect(err).toMatchObject({
       message: e.message,
       type: 'ModelGatewayError',
-      nonRetryable: false,
+      nonRetryable,
       details: [{ modelGatewayCode: name }],
     });
   });
