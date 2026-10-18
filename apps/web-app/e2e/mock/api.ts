@@ -17,6 +17,7 @@ import { handlePrefs } from './prefs.js';
 import { handleRooms } from './rooms.js';
 import { handleRoutines } from './routines.js';
 import { handleSharedFiles } from './sharedFiles.js';
+import { agentOverview } from './usage.js';
 import { MESSAGE_EVENT_ID, getApprovals, getThreadEvents } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
@@ -43,6 +44,8 @@ function routes(pathname: string): unknown {
   if (pathname === '/v1/approvals') return { approvals: getApprovals(agent.id), nextAfter: null };
   if (pathname === '/v1/model-providers') return { providers: [] };
   if (pathname === '/v1/channel-identities') return { identities: [], nextPageToken: null };
+  const overview = agentOverview(pathname);
+  if (overview !== undefined) return overview;
   const thread = THREAD_EVENTS.exec(pathname);
   if (thread) {
     return { events: getThreadEvents(decodeURIComponent(thread[1] as string)), nextAfter: null };

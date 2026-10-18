@@ -2,6 +2,8 @@ import type { Room } from '@magnet/api-contract';
 import type { ComponentProps, ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
+import { AgentUsageSection } from '../agents/AgentUsageSection';
+import { EffectiveModelSection } from '../agents/EffectiveModelSection';
 import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection, type ModelSectionProps } from '../settings/ModelSection';
 import { NotificationsSection } from '../settings/NotificationsSection';
@@ -51,6 +53,8 @@ export interface ChatViewProps {
   storageScope?: string;
   /** Opens the New agent modal; shows the '+ New agent' button at the top of the rail. */
   onNewAgent?: () => void;
+  /** Opens Settings (where model providers are connected); the Overview tab's provider action uses it. */
+  onOpenSettings?: () => void;
   /** Opens the Shared files view; adds a 'Shared files' rail item and a link in the agent panel. */
   onOpenSharedFiles?: () => void;
   /** Computer status and live view for the Computer tab; without it the tab says it is unavailable. */
@@ -85,11 +89,17 @@ function AgentRoutines({ api, selection, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Model and Notifications of the agent. */
+/** Overview tab: effective model, Model, 30-day usage and Notifications of the agent. */
 function OverviewTab(props: ChatPanelProps) {
-  const { agent, api, onUnauthorized, onAgentChanged } = props;
+  const { agent, api, stream, onUnauthorized, onAgentChanged, onOpenSettings } = props;
   return (
     <>
+      <EffectiveModelSection
+        api={api}
+        agent={agent}
+        onUnauthorized={onUnauthorized}
+        onOpenSettings={onOpenSettings}
+      />
       <ModelSection
         key={agent.id}
         api={api}
@@ -97,12 +107,13 @@ function OverviewTab(props: ChatPanelProps) {
         onUnauthorized={onUnauthorized}
         onAgentChanged={onAgentChanged}
       />
+      <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
     </>
   );
 }
 
-/** The open agent panel: Overview (Model, Notifications), Routines and Computer tabs. */
+/** The open agent panel: Overview (Model, Usage, Notifications), Routines and Computer tabs. */
 function ChatPanel(props: ChatPanelProps) {
   const { panel, agent } = props;
   return (

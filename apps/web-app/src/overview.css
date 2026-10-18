@@ -1,0 +1,78 @@
+/* Overview tab: effective model status and 30-day usage cards. */
+.overview-model {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+
+.overview-model-name {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.overview-model-provider {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.overview-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.overview-warning p {
+  margin: 0;
+}
+
+.usage-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.usage-totals dt {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.usage-totals dd {
+  margin: 0;
+  font-weight: var(--weight-medium);
+}
+
+.usage-scroll {
+  overflow-x: auto;
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.usage-table th,
+.usage-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.usage-table th:first-child {
+  text-align: left;
+  font-weight: var(--weight-medium);
+}
+
+.usage-table thead th {
+  color: var(--color-text-2);
+  font-weight: var(--weight-medium);
+}

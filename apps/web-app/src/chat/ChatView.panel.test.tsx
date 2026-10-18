@@ -245,7 +245,12 @@ describe('ChatView agent panel placeholder sections', () => {
     const names = screen
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent ?? '');
-    expect(names).toEqual(['Model for @atlas', 'Notifications for @atlas']);
+    expect(names).toEqual([
+      'Current model',
+      'Model for @atlas',
+      'Usage, last 30 days',
+      'Notifications for @atlas',
+    ]);
     fireEvent.click(screen.getByRole('tab', { name: 'Routines' }));
     expect(screen.getByRole('heading', { name: 'Routines' })).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: 'Computer' }));

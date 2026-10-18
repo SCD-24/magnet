@@ -7,6 +7,7 @@ import './settings.css';
 import './account.css';
 import './modelBadge.css';
 import './agentPanel.css';
+import './overview.css';
 import './chatStates.css';
 import './welcome.css';
 import './railMenu.css';

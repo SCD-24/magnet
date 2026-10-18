@@ -33,6 +33,8 @@ function makeApi() {
     listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
     setAgentModel: jest.fn(),
     getAgent: jest.fn(),
+    getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
+    getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),

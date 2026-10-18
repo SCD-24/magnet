@@ -1,0 +1,229 @@
+import type { AgentUsage, AgentUsageModel } from '@magnet/api-contract';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ApiError, type ThreadItem } from '../api';
+import type { StreamFactory, StreamHandlers } from '../stream';
+import { AgentUsageSection } from './AgentUsageSection';
+
+const FIELDS = {
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+};
+
+function model(name: string, extra: Partial<AgentUsageModel> = {}): AgentUsageModel {
+  return {
+    model: name,
+    calls: 3,
+    input_tokens: 12_000,
+    output_tokens: 3_400,
+    cost_usd_micros: 1_500_000,
+    cost_complete: true,
+    ...FIELDS,
+    ...extra,
+  };
+}
+
+function usage(rows: AgentUsageModel[]): AgentUsage {
+  const sum = (pick: (m: AgentUsageModel) => number): number =>
+    rows.reduce((total, m) => total + pick(m), 0);
+  return {
+    agent_id: 'A1',
+    from: '2025-01-01T00:00:00.000Z',
+    to: '2025-01-31T00:00:00.000Z',
+    totals: {
+      calls: sum((m) => m.calls),
+      input_tokens: sum((m) => m.input_tokens),
+      output_tokens: sum((m) => m.output_tokens),
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      cost_usd_micros: sum((m) => m.cost_usd_micros),
+      cost_complete: rows.every((m) => m.cost_complete),
+    },
+    by_model: rows,
+  };
+}
+
+function totalsList(): HTMLElement {
+  return document.querySelector('.usage-totals') as HTMLElement;
+}
+
+function setup(result: AgentUsage | Error) {
+  const getAgentUsage = jest.fn();
+  if (result instanceof Error) getAgentUsage.mockRejectedValue(result);
+  else getAgentUsage.mockResolvedValue(result);
+  const onUnauthorized = jest.fn();
+  render(
+    <AgentUsageSection
+      api={{ getAgentUsage }}
+      agent={{ id: 'A1' }}
+      onUnauthorized={onUnauthorized}
+    />,
+  );
+  return { getAgentUsage, onUnauthorized };
+}
+
+describe('AgentUsageSection', () => {
+  it('shows totals and a row per model', async () => {
+    const { getAgentUsage } = setup(
+      usage([model('claude-sonnet-4'), model('gpt-5', { calls: 1, cost_usd_micros: 500_000 })]),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Loading usage');
+    expect(await screen.findByRole('table')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Usage, last 30 days' })).toBeVisible();
+    expect(getAgentUsage).toHaveBeenCalledWith('A1');
+    const totals = totalsList();
+    expect(within(totals).getByText('4')).toBeInTheDocument();
+    expect(within(totals).getByText('24,000')).toBeInTheDocument();
+    expect(within(totals).getByText('$2.00')).toBeInTheDocument();
+    const table = screen.getByRole('table');
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1] as HTMLElement).getByRole('rowheader')).toHaveTextContent(
+      'claude-sonnet-4',
+    );
+    expect(rows[1]).toHaveTextContent('12,000');
+    expect(rows[1]).toHaveTextContent('3,400');
+    expect(rows[1]).toHaveTextContent('$1.50');
+    expect(rows[2]).toHaveTextContent('gpt-5');
+    expect(rows[2]).toHaveTextContent('$0.50');
+    const headers = within(table).getAllByRole('columnheader');
+    expect(headers.map((h) => h.textContent)).toEqual([
+      'Model',
+      'Calls',
+      'Input',
+      'Output',
+      'Cost',
+    ]);
+  });
+
+  it('sorts the model rows by cost, highest first', async () => {
+    setup(
+      usage([
+        model('a-cheap', { cost_usd_micros: 100_000 }),
+        model('b-dear', { cost_usd_micros: 9_000_000 }),
+        model('c-mid', { cost_usd_micros: 2_000_000 }),
+      ]),
+    );
+    const rows = within(await screen.findByRole('table')).getAllByRole('row');
+    expect(rows.slice(1).map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
+      'b-dear',
+      'c-mid',
+      'a-cheap',
+    ]);
+  });
+
+  it('marks incomplete costs as at least, in the total and the model row', async () => {
+    setup(usage([model('claude-sonnet-4'), model('mystery', { cost_complete: false })]));
+    const table = await screen.findByRole('table');
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1]).not.toHaveTextContent('at least');
+    expect(rows[2]).toHaveTextContent('at least $1.50');
+    const totals = totalsList();
+    expect(totals).toHaveTextContent('at least $3.00');
+  });
+
+  it('shows an empty state when there were no calls', async () => {
+    setup(usage([]));
+    expect(await screen.findByText('No model calls yet')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('shows an inline error and retries without leaving the section', async () => {
+    const { getAgentUsage } = setup(new ApiError(500, 'unknown'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load usage.');
+    expect(screen.getByRole('heading', { name: 'Usage, last 30 days' })).toBeVisible();
+    getAgentUsage.mockResolvedValue(usage([model('gpt-5')]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getAgentUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the rest of the panel working when the usage request fails', async () => {
+    const getAgentUsage = jest.fn().mockRejectedValue(new ApiError(500, 'unknown'));
+    render(
+      <>
+        <button type="button">Other control</button>
+        <AgentUsageSection
+          api={{ getAgentUsage }}
+          agent={{ id: 'A1' }}
+          onUnauthorized={jest.fn()}
+        />
+      </>,
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load usage.');
+    expect(within(alert.parentElement as HTMLElement).getByRole('button')).toHaveTextContent(
+      'Retry',
+    );
+    expect(screen.getByRole('button', { name: 'Other control' })).toBeEnabled();
+  });
+
+  it('signs out when the session ended', async () => {
+    const { onUnauthorized } = setup(new ApiError(401, 'unauthorized'));
+    await screen.findByRole('alert');
+    expect(onUnauthorized).toHaveBeenCalled();
+  });
+
+  it('makes the scrolling table reachable by keyboard', async () => {
+    setup(usage([model('gpt-5')]));
+    const region = await screen.findByRole('region', { name: 'Usage by model' });
+    expect(region).toHaveAttribute('tabindex', '0');
+  });
+});
+
+describe('AgentUsageSection refresh', () => {
+  function setupStream() {
+    let handlers: StreamHandlers | undefined;
+    const close = jest.fn();
+    const stream: StreamFactory = (given) => {
+      handlers = given;
+      return close;
+    };
+    const emit = (item: { type: string; agent_id?: string; payload?: Record<string, unknown> }) =>
+      act(() => handlers?.onEvent({ id: 'E', payload: {}, ...item } as ThreadItem));
+    const getAgentUsage = jest.fn().mockResolvedValue(usage([model('gpt-5')]));
+    const view = render(
+      <AgentUsageSection
+        api={{ getAgentUsage }}
+        agent={{ id: 'A1' }}
+        stream={stream}
+        onUnauthorized={jest.fn()}
+      />,
+    );
+    return { getAgentUsage, emit, close, view };
+  }
+
+  it('fetches again after a model call of this agent, keeping the shown rows', async () => {
+    const { getAgentUsage, emit } = setupStream();
+    await screen.findByRole('table');
+    getAgentUsage.mockResolvedValue(usage([model('gpt-5', { calls: 7 })]));
+    emit({ type: 'step.model_call', agent_id: 'A1' });
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(screen.getByRole('table')).getAllByRole('row')[1]).toHaveTextContent('7'),
+    );
+    expect(getAgentUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('also refreshes on task.completed carrying the agent id in the payload', async () => {
+    const { getAgentUsage, emit } = setupStream();
+    await screen.findByRole('table');
+    emit({ type: 'task.completed', payload: { agentId: 'A1' } });
+    expect(getAgentUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores other agents and other events', async () => {
+    const { getAgentUsage, emit } = setupStream();
+    await screen.findByRole('table');
+    emit({ type: 'step.model_call', agent_id: 'A2' });
+    emit({ type: 'agent.reply', agent_id: 'A1' });
+    expect(getAgentUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening when it unmounts', async () => {
+    const { close, view } = setupStream();
+    await screen.findByRole('table');
+    view.unmount();
+    expect(close).toHaveBeenCalled();
+  });
+});

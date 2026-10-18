@@ -1,0 +1,93 @@
+import { agentsApi } from './agentsApi';
+
+const fetchMock = jest.fn();
+const api = agentsApi({ apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => 'tok' });
+
+function reply(status: number, body: unknown): void {
+  fetchMock.mockResolvedValueOnce({ ok: status < 300, status, json: async () => body });
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
+});
+
+const DETAIL = {
+  id: 'A1',
+  handle: 'atlas',
+  status: 'active',
+  title: 'atlas',
+  description: '',
+  instructions: '',
+  modelClass: 'coordinator',
+  version: 2,
+  model_provider: null,
+  model_id: null,
+  effective_model: {
+    provider: 'anthropic',
+    model: 'claude-sonnet-4',
+    source: 'default',
+    status: 'provider_needs_reauth',
+  },
+};
+
+const TOTALS = {
+  calls: 1,
+  input_tokens: 10,
+  output_tokens: 5,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+  cost_usd_micros: 42,
+  cost_complete: false,
+};
+
+describe('getAgentDetail', () => {
+  it('GETs the agent with the bearer token and parses effective_model', async () => {
+    reply(200, DETAIL);
+    await expect(api.getAgentDetail('a/1')).resolves.toEqual(DETAIL);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a%2F1');
+    expect(init.method).toBe('GET');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+  });
+
+  it('accepts a null effective_model', async () => {
+    reply(200, { ...DETAIL, effective_model: null });
+    await expect(api.getAgentDetail('A1')).resolves.toMatchObject({ effective_model: null });
+  });
+
+  it('rejects a body that does not match the contract', async () => {
+    reply(200, { ...DETAIL, effective_model: { ...DETAIL.effective_model, status: 'weird' } });
+    await expect(api.getAgentDetail('A1')).rejects.toThrow();
+  });
+
+  it('rejects with an ApiError on a failure status', async () => {
+    reply(404, { code: 'not_found' });
+    await expect(api.getAgentDetail('A1')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('getAgentUsage', () => {
+  it('GETs the usage with the default window and parses it', async () => {
+    const usage = {
+      agent_id: 'A1',
+      from: '2025-01-01T00:00:00.000Z',
+      to: '2025-01-31T00:00:00.000Z',
+      totals: TOTALS,
+      by_model: [{ model: 'gpt-5', ...TOTALS }],
+    };
+    reply(200, usage);
+    await expect(api.getAgentUsage('A1')).resolves.toEqual(usage);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://api/v1/agents/A1/usage');
+  });
+
+  it('rejects a body that does not match the contract', async () => {
+    reply(200, { agent_id: 'A1' });
+    await expect(api.getAgentUsage('A1')).rejects.toThrow();
+  });
+
+  it('rejects with an ApiError on a failure status', async () => {
+    reply(500, { code: 'boom' });
+    await expect(api.getAgentUsage('A1')).rejects.toMatchObject({ status: 500 });
+  });
+});

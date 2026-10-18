@@ -154,7 +154,6 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
 
 function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }) {
   const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
-  const { onAgentChanged, focusComposer, newAgent } = props;
   return (
     <ChatView
       agents={session.agents}
@@ -166,14 +165,15 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       resume={resume?.returnTo === undefined ? resume : undefined}
       focus={deepLink.target}
       railFooter={menu}
+      onOpenSettings={props.onOpenSettings}
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
       computer={props.computer}
-      onAgentChanged={onAgentChanged}
-      focusComposer={focusComposer}
+      onAgentChanged={props.onAgentChanged}
+      focusComposer={props.focusComposer}
       greetAgentId={session.firstAgentId ?? undefined}
       storageScope={session.username}
-      onNewAgent={newAgent.show}
-      openAgent={newAgent.openAgent}
+      onNewAgent={props.newAgent.show}
+      openAgent={props.newAgent.openAgent}
     />
   );
 }

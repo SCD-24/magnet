@@ -22,6 +22,7 @@ import { resetPrefs } from './prefs.js';
 import { resetRooms } from './rooms.js';
 import { resetRoutines } from './routines.js';
 import { resetComputer } from './computer.js';
+import { resetOverview } from './usage.js';
 import { resetSharedFiles } from './sharedFiles.js';
 import { isSeededAgentMessage, resetThread, setAgentMessages, setThreadSeeded } from './thread.js';
 
@@ -265,6 +266,7 @@ function resetAll(): void {
     resetSharedFiles,
     resetRoutines,
     resetComputer,
+    resetOverview,
   ]) {
     reset();
   }

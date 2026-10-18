@@ -1,3 +1,4 @@
+import { AgentDetail, AgentUsage } from '@magnet/api-contract';
 import { send, type Agent, type AgentBootstrapStatus, type ApiConfig } from './api';
 
 /** Result of POST /v1/agents:bootstrap (an error response when it could not run). */
@@ -24,6 +25,14 @@ export interface AgentsApi {
   createAgent(input: CreateAgentInput): Promise<Agent>;
   /** Retries creating the user's first agent; a no-op once they have one. */
   bootstrapAgent(): Promise<BootstrapResult>;
+  /** The agent with the model it would run on now (`effective_model`, null when unknown). */
+  getAgentDetail(agentId: string): Promise<AgentDetail>;
+  /** Tokens and cost by model over the last 30 days (the server's default window). */
+  getAgentUsage(agentId: string): Promise<AgentUsage>;
+}
+
+function agentUrl(base: string, agentId: string, suffix = ''): string {
+  return `${base}/v1/agents/${encodeURIComponent(agentId)}${suffix}`;
 }
 
 /**
@@ -36,5 +45,9 @@ export function agentsApi(config: ApiConfig): AgentsApi {
   return {
     createAgent: (input) => send<Agent>(config, `${base}/v1/agents`, input),
     bootstrapAgent: () => send<BootstrapResult>(config, `${base}/v1/agents:bootstrap`, {}),
+    getAgentDetail: async (agentId) =>
+      AgentDetail.parse(await send<unknown>(config, agentUrl(base, agentId))),
+    getAgentUsage: async (agentId) =>
+      AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
   };
 }
