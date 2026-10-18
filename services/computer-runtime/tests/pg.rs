@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{isolated, shared, IMAGE, T0};
+use common::{isolated, scoped, shared, IMAGE, T0};
 use computer_runtime::clock::{Clock, FakeClock};
 use computer_runtime::config::IdleTimers;
 use computer_runtime::control::{Action, ControlError, ControlState, IDLE_SECS};
@@ -134,18 +134,35 @@ async fn seed(pool: &PgPool) -> (String, String) {
     (user, agent)
 }
 
+/// Rows of `sql` (one bind, `arg`) read as `platform_api_reader` scoped to `user`, so row-level
+/// security applies as for the product's own readers (the plain login sees no event rows under
+/// CI's non-superuser `DATABASE_URL`).
+async fn read_events<T>(pool: &PgPool, user: &str, sql: &str, arg: &str) -> Vec<T>
+where
+    T: for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> + Send + Unpin,
+{
+    let mut tx = scoped(pool, "platform_api_reader", user).await;
+    let rows = sqlx::query_as(sql)
+        .bind(arg)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    rows
+}
+
 /// `(from, to, reason)` of every `computer.state_changed` event of `vm_id`, sorted (event ids
 /// are not ordered within one millisecond).
-async fn events(pool: &PgPool, vm_id: &str) -> Vec<(Option<String>, String, String)> {
-    let rows: Vec<(serde_json::Value,)> = sqlx::query_as(
+async fn events(pool: &PgPool, user: &str, vm_id: &str) -> Vec<(Option<String>, String, String)> {
+    let rows: Vec<(serde_json::Value,)> = read_events(
+        pool,
+        user,
         "SELECT payload FROM event_log.event WHERE type = 'computer.state_changed' \
          AND payload->>'vm_id' = $1 AND source = 'computer-runtime' AND trust = 'system' \
          ",
+        vm_id,
     )
-    .bind(vm_id)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .await;
     let mut out: Vec<_> = rows
         .into_iter()
         .map(|(p,)| {
@@ -180,7 +197,7 @@ async fn concurrent_ensure_running_starts_one_vm() {
     assert_eq!(vm.state, VmState::Running);
     assert!(!vm.shared_enabled);
     assert_eq!(
-        events(&e.admin, &vm.id).await,
+        events(&e.admin, &user, &vm.id).await,
         vec![
             (None, "starting".into(), "create".into()),
             (Some("starting".into()), "running".into(), "started".into()),
@@ -255,7 +272,7 @@ async fn idle_steps_each_append_one_event_and_wake_resumes() {
     assert_eq!(woke.state, VmState::Running);
     assert_eq!(e.driver.count("restore"), 1);
 
-    let mut reasons: Vec<String> = events(&e.admin, &vm.id)
+    let mut reasons: Vec<String> = events(&e.admin, &user, &vm.id)
         .await
         .into_iter()
         .map(|(_, _, r)| r)
@@ -314,13 +331,15 @@ async fn desktops_get_distinct_stable_displays_and_follow_start_and_stop() {
     assert_eq!(displays, vec![1, 2]);
 
     e.lifecycle.stop_desktop(&shared(&user), &a).await.unwrap();
+    let mut tx = scoped(&e.admin, "computer_service", &user).await;
     let states: Vec<(String, String)> = sqlx::query_as(
         "SELECT agent_id::text, state FROM computer.desktop WHERE vm_id = $1::text ORDER BY display",
     )
     .bind(&vm.id)
-    .fetch_all(&e.admin)
+    .fetch_all(&mut *tx)
     .await
     .unwrap();
+    tx.rollback().await.unwrap();
     let state_of = |agent: &str| states.iter().find(|(id, _)| id == agent).unwrap().1.clone();
     assert_eq!(
         (state_of(&a), state_of(&b)),
@@ -344,16 +363,16 @@ async fn a_desktop_for_an_agent_the_user_does_not_own_is_refused() {
 }
 
 /// Payloads of the `computer.control_changed` state changes of `agent`, in version order.
-async fn control_events(pool: &PgPool, agent: &str) -> Vec<serde_json::Value> {
-    let rows: Vec<(serde_json::Value,)> = sqlx::query_as(
+async fn control_events(pool: &PgPool, user: &str, agent: &str) -> Vec<serde_json::Value> {
+    let rows: Vec<(serde_json::Value,)> = read_events(
+        pool,
+        user,
         "SELECT payload FROM event_log.event WHERE type = 'computer.control_changed' \
          AND agent_id = $1::text AND payload->>'reason' <> 'idle_warning' \
          ORDER BY (payload->>'version')::int",
+        agent,
     )
-    .bind(agent)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .await;
     rows.into_iter().map(|r| r.0).collect()
 }
 
@@ -382,7 +401,7 @@ async fn control_lock_changes_are_versioned_and_append_one_event_each() {
         (back.state, back.version, back.expires_at),
         (ControlState::Agent, 2, None)
     );
-    let ev = control_events(&e.admin, &agent).await;
+    let ev = control_events(&e.admin, &user, &agent).await;
     let shape: Vec<(String, String, i64)> = ev
         .iter()
         .map(|p| {
@@ -425,7 +444,7 @@ async fn concurrent_take_overs_with_one_expected_version_have_one_winner() {
         .iter()
         .filter_map(|r| r.as_ref().err())
         .all(|e| matches!(e, ControlError::Conflict(_))));
-    assert_eq!(control_events(&e.admin, &agent).await.len(), 1);
+    assert_eq!(control_events(&e.admin, &user, &agent).await.len(), 1);
 }
 
 #[tokio::test]
@@ -460,15 +479,15 @@ async fn expired_locks_return_to_the_agent_and_user_holds_are_warned_first() {
         .unwrap();
     e.clock.advance(IDLE_SECS - 30);
     c.tick().await;
-    let warned: (i64,) = sqlx::query_as(
+    let warned: Vec<(i64,)> = read_events(
+        &e.admin,
+        &user,
         "SELECT count(*) FROM event_log.event WHERE type = 'computer.control_changed' \
          AND agent_id = $1::text AND payload->>'reason' = 'idle_warning'",
+        &agent,
     )
-    .bind(&agent)
-    .fetch_one(&e.admin)
-    .await
-    .unwrap();
-    assert_eq!(warned.0, 1);
+    .await;
+    assert_eq!(warned[0].0, 1);
     assert_eq!(
         c.get(&user, &agent).await.unwrap().state,
         ControlState::User
@@ -477,20 +496,20 @@ async fn expired_locks_return_to_the_agent_and_user_holds_are_warned_first() {
     c.tick().await;
     let row = c.get(&user, &agent).await.unwrap();
     assert_eq!((row.state, row.version), (ControlState::Agent, 2));
-    let ev = control_events(&e.admin, &agent).await;
+    let ev = control_events(&e.admin, &user, &agent).await;
     assert_eq!(ev.last().unwrap()["reason"], "idle_timeout");
 }
 
 /// Payloads of the `computer.settings_changed` events of `agent`, in version order.
-async fn settings_events(pool: &PgPool, agent: &str) -> Vec<serde_json::Value> {
-    let mut rows: Vec<(serde_json::Value,)> = sqlx::query_as(
+async fn settings_events(pool: &PgPool, user: &str, agent: &str) -> Vec<serde_json::Value> {
+    let mut rows: Vec<(serde_json::Value,)> = read_events(
+        pool,
+        user,
         "SELECT payload FROM event_log.event WHERE type = 'computer.settings_changed' \
          AND payload->>'agent_id' = $1 AND source = 'computer-runtime' AND trust = 'system'",
+        agent,
     )
-    .bind(agent)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .await;
     rows.sort_by_key(|(p,)| p["version"].as_i64());
     rows.into_iter().map(|(p,)| p).collect()
 }
@@ -579,7 +598,7 @@ async fn settings_are_versioned_audited_and_decide_placement() {
         .await
         .unwrap();
 
-    let events = settings_events(&e.admin, &agent).await;
+    let events = settings_events(&e.admin, &user, &agent).await;
     let versions: Vec<_> = events
         .iter()
         .map(|p| p["version"].as_i64().unwrap())
@@ -596,7 +615,7 @@ async fn settings_cannot_be_saved_for_an_agent_the_user_does_not_own() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, _) = seed(&e.admin).await;
-    let (_, foreign) = seed(&e.admin).await;
+    let (owner, foreign) = seed(&e.admin).await;
     let err = e
         .lifecycle
         .update_settings(
@@ -611,7 +630,7 @@ async fn settings_cannot_be_saved_for_an_agent_the_user_does_not_own() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::PermissionDenied);
-    assert_eq!(settings_events(&e.admin, &foreign).await.len(), 0);
+    assert_eq!(settings_events(&e.admin, &owner, &foreign).await.len(), 0);
 }
 
 /// Seeds an `outcome` decision for `user`'s `agent` with the Action Hash of a click, decided
@@ -628,6 +647,8 @@ async fn seed_decision(e: &Env, user: &str, agent: &str, outcome: &str, age: i64
         "",
         &serde_json::json!({ "button": "1" }),
     );
+    // Decisions are written by the policy engine, whose table owner is the only role that may.
+    let mut tx = scoped(&e.admin, "policy_owner", user).await;
     sqlx::query(
         "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
          outcome, stage, reason, decided_at, request_id, tool_ref) \
@@ -643,9 +664,10 @@ async fn seed_decision(e: &Env, user: &str, agent: &str, outcome: &str, age: i64
     .bind(e.clock.now_secs() - age)
     .bind(&request)
     .bind(tool)
-    .execute(&e.admin)
+    .execute(&mut *tx)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
     ActionRequest {
         decision_id: decision,
         request_id: request,
@@ -663,16 +685,16 @@ fn click() -> computer_runtime::execute::Input {
 
 /// `(type, reason)` of the action audit events of `agent`, with the payload checked to carry no
 /// arguments.
-async fn action_events(pool: &PgPool, agent: &str) -> Vec<(String, Option<String>)> {
-    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+async fn action_events(pool: &PgPool, user: &str, agent: &str) -> Vec<(String, Option<String>)> {
+    let rows: Vec<(String, serde_json::Value)> = read_events(
+        pool,
+        user,
         "SELECT type, payload FROM event_log.event WHERE agent_id = $1::text \
          AND type IN ('computer.action_executed', 'computer.action_refused') \
          AND source = 'computer-runtime' AND trust = 'system' ORDER BY id::text COLLATE \"C\"",
+        agent,
     )
-    .bind(agent)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    .await;
     rows.into_iter()
         .map(|(t, p)| {
             assert!(p.get("arguments").is_none());
@@ -681,12 +703,18 @@ async fn action_events(pool: &PgPool, agent: &str) -> Vec<(String, Option<String
         .collect()
 }
 
-async fn execution_status(pool: &PgPool, decision: &str) -> Option<String> {
-    sqlx::query_scalar("SELECT status FROM computer.action_execution WHERE decision_id = $1::text")
-        .bind(decision)
-        .fetch_optional(pool)
-        .await
-        .unwrap()
+/// Status of the execution of `decision`, read as `computer_service` scoped to `user`.
+async fn execution_status(pool: &PgPool, user: &str, decision: &str) -> Option<String> {
+    let mut tx = scoped(pool, "computer_service", user).await;
+    let status = sqlx::query_scalar(
+        "SELECT status FROM computer.action_execution WHERE decision_id = $1::text",
+    )
+    .bind(decision)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    status
 }
 
 #[tokio::test]
@@ -697,7 +725,7 @@ async fn an_allow_decision_executes_once_and_replays_are_refused() {
     let req = seed_decision(&e, &user, &agent, "allow", 5).await;
     e.lifecycle.execute_action(&req, &click()).await.unwrap();
     assert_eq!(
-        execution_status(&e.admin, &req.decision_id)
+        execution_status(&e.admin, &user, &req.decision_id)
             .await
             .as_deref(),
         Some("executed")
@@ -710,7 +738,7 @@ async fn an_allow_decision_executes_once_and_replays_are_refused() {
     assert_eq!(err.code(), Code::FailedPrecondition);
     assert_eq!(err.message(), "decision_used");
     assert_eq!(
-        action_events(&e.admin, &agent).await,
+        action_events(&e.admin, &user, &agent).await,
         [
             ("computer.action_executed".to_string(), None),
             (
@@ -742,7 +770,7 @@ async fn concurrent_executions_of_one_decision_have_one_winner() {
         }
     }
     assert_eq!(ok, 1);
-    let events = action_events(&e.admin, &agent).await;
+    let events = action_events(&e.admin, &user, &agent).await;
     assert_eq!(
         events
             .iter()
@@ -770,9 +798,12 @@ async fn stale_non_allow_and_forged_requests_are_refused_and_audited() {
         let err = e.lifecycle.execute_action(req, &click()).await.unwrap_err();
         assert_eq!(err.code(), Code::FailedPrecondition);
         assert_eq!(err.message(), reason);
-        assert_eq!(execution_status(&e.admin, &req.decision_id).await, None);
+        assert_eq!(
+            execution_status(&e.admin, &user, &req.decision_id).await,
+            None
+        );
     }
-    let reasons: Vec<_> = action_events(&e.admin, &agent)
+    let reasons: Vec<_> = action_events(&e.admin, &user, &agent)
         .await
         .into_iter()
         .map(|(_, r)| r.unwrap())
@@ -796,7 +827,10 @@ async fn another_users_decision_is_invisible_and_a_user_hold_blocks_execution() 
         .await
         .unwrap_err();
     assert_eq!(err.message(), "decision_not_found");
-    assert_eq!(execution_status(&e.admin, &theirs.decision_id).await, None);
+    assert_eq!(
+        execution_status(&e.admin, &other, &theirs.decision_id).await,
+        None
+    );
 
     let mine = seed_decision(&e, &user, &agent, "allow", 0).await;
     e.lifecycle
@@ -810,7 +844,10 @@ async fn another_users_decision_is_invisible_and_a_user_hold_blocks_execution() 
         .await
         .unwrap_err();
     assert_eq!(err.message(), "control_held_by_user");
-    assert_eq!(execution_status(&e.admin, &mine.decision_id).await, None);
+    assert_eq!(
+        execution_status(&e.admin, &user, &mine.decision_id).await,
+        None
+    );
     e.lifecycle
         .control
         .apply(&user, &agent, Action::HandBack, None)

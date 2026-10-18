@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { SharedFileQuotaExceededError, putSharedFile } from '@magnet/db';
+import { SharedFileQuotaExceededError, putSharedFile, withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -135,10 +135,13 @@ describe.skipIf(!configured)('shared folder limits and failures (Postgres + MinI
     // The row appears between the upload and the insert: the unique index refuses the write.
     h.faults.afterPut = async (key) => {
       puts.push(key);
-      await h.admin.query(
-        `INSERT INTO computer.shared_file (id, user_id, path, object_key, size_bytes, sha256, updated_by)
-         VALUES ($1, $2, 'fail/db.txt', 'nowhere', 1, $3, 'platform-api')`,
-        [ulid(), h.userA, sha256('x')],
+      // A competing writer: the same service role and tenant context the API's own writes use.
+      await withUserContext(h.files, h.userA, (c) =>
+        c.query(
+          `INSERT INTO computer.shared_file (id, user_id, path, object_key, size_bytes, sha256, updated_by)
+           VALUES ($1, $2, 'fail/db.txt', 'nowhere', 1, $3, 'platform-api')`,
+          [ulid(), h.userA, sha256('x')],
+        ),
       );
     };
     const res = await put(h, 'fail/db.txt', 'late');
@@ -146,7 +149,9 @@ describe.skipIf(!configured)('shared folder limits and failures (Postgres + MinI
     expect(puts).toHaveLength(1);
     expect(await head(h, puts[0] ?? '')).toBe(HTTP.notFound);
     expect(h.orphans).toEqual([]);
-    await h.admin.query('DELETE FROM computer.shared_file WHERE user_id = $1', [h.userA]);
+    await withUserContext(h.files, h.userA, (c) =>
+      c.query('DELETE FROM computer.shared_file WHERE user_id = $1', [h.userA]),
+    );
   });
 
   it('answers a clean JSON error when the object is missing or the store fails', async () => {

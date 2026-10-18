@@ -6,7 +6,7 @@ mod common;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use common::{isolated, shared, IMAGE, T0};
+use common::{isolated, scoped, shared, IMAGE, T0};
 use computer_runtime::clock::FakeClock;
 use computer_runtime::driver::FakeDriver;
 use computer_runtime::lifecycle::Lifecycle;
@@ -142,16 +142,20 @@ fn service(e: &Env, size: i64, quota: i64) -> SharedFiles {
     )
 }
 
-/// `(type, trust, source, agent_id)` of the user's `shared_file.*` events, by type.
+/// `(type, trust, source, agent_id)` of the user's `shared_file.*` events, by type. Read as
+/// `platform_api_reader` scoped to the user, so row-level security applies as for the product's
+/// own readers (the plain login sees no event rows under CI's non-superuser `DATABASE_URL`).
 async fn events(pool: &PgPool, user: &str) -> Vec<(String, String, String, Option<String>)> {
+    let mut tx = scoped(pool, "platform_api_reader", user).await;
     let mut rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
         "SELECT type, trust, source, agent_id::text FROM event_log.event \
          WHERE user_id = $1::text AND type LIKE 'shared_file.%'",
     )
     .bind(user)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await
     .unwrap();
+    tx.rollback().await.unwrap();
     rows.sort();
     rows
 }
@@ -271,14 +275,16 @@ async fn quota_holds_under_concurrent_commits() {
         }
     }
     assert_eq!(ok, 2);
+    let mut tx = scoped(&e.admin, "computer_service", &c.user_id).await;
     let used: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM computer.shared_file \
          WHERE user_id = $1::text",
     )
     .bind(&c.user_id)
-    .fetch_one(&e.admin)
+    .fetch_one(&mut *tx)
     .await
     .unwrap();
+    tx.rollback().await.unwrap();
     assert_eq!(used, 80);
     let err = svc.put(&c, "g", &sha(9), 40, "", None).await.unwrap_err();
     assert_eq!(err, SharedError::QuotaExceeded);

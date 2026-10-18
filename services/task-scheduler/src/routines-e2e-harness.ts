@@ -5,14 +5,15 @@
  *
  * Every service pool runs `SET ROLE <its service role>` so row-level security and grants apply
  * exactly as in production: the API as `platform_api_routines`, a read-only pool as
- * `platform_api_reader`, the scheduler as `scheduler_service`. Only the seeding pool (`admin`)
- * stays the migrator. Needs a migrated Postgres at `DATABASE_URL`.
+ * `platform_api_reader`, the scheduler as `scheduler_service`. Fixtures are seeded through the
+ * service roles too (see routines-seed.ts); nothing touches a tenant table as the plain
+ * `DATABASE_URL` login. Needs a migrated Postgres at `DATABASE_URL`.
  */
-import { createPool, saveCursor, withUserContext } from '@magnet/db';
+import { saveCursor } from '@magnet/db';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
-import { monotonicFactory, ulid } from 'ulid';
+import { monotonicFactory } from 'ulid';
 import { vi } from 'vitest';
 import { createRoutes } from '../../platform-api/src/routes.js';
 import {
@@ -23,6 +24,16 @@ import {
 } from '../../platform-api/src/test-helpers.js';
 import { cronTick, eventDrain } from './loops.js';
 import type { LoopDeps } from './loops.js';
+import {
+  createSeed,
+  eventIds,
+  execAs,
+  insertEvent,
+  insertRoutine,
+  insertRuns,
+  purge,
+} from './routines-seed.js';
+import type { Seed } from './routines-seed.js';
 import { syncTriggers } from './sync.js';
 import type { SyncResult, TriggerSourcesClient } from './sync.js';
 
@@ -76,7 +87,8 @@ export interface StartedInput {
 
 /** A running Platform API and Task Scheduler over one database. */
 export interface E2E {
-  admin: pg.Pool;
+  /** Service-role pools for fixtures, assertions and raw SQL (see routines-seed.ts). */
+  seed: Seed;
   /** `platform_api_reader` pool (read-only). */
   reader: pg.Pool;
   /** `platform_api_routines` pool: the one the API serves from. */
@@ -111,7 +123,7 @@ export interface E2E {
   events(userId: string, type: string): Promise<EventRecord[]>;
   /** Insert finished routine tasks whose ULID time is each age (ms) before `at`. */
   seedRuns(userId: string, routineId: string, at: Date, ages: number[]): Promise<void>;
-  /** Insert a routine directly as the owner (bypassing the API's validation). */
+  /** Insert a routine directly as `platform_api_routines` (bypassing the API's validation). */
   seedRoutine(userId: string, agentId: string, over?: Record<string, unknown>): Promise<string>;
   /** Remove everything the test's fixtures created (events are append-only and stay). */
   cleanup(): Promise<void>;
@@ -124,12 +136,6 @@ const START_CLOCK = '2026-01-01T00:00:00Z';
 const none: TriggerSourcesClient = {
   listTriggerSources: () => Promise.resolve({ sources: [], nextPageToken: '' }),
 };
-
-function serviceRolePool(url: string, role: string): pg.Pool {
-  const pool = createPool(url);
-  pool.on('connect', (c) => void c.query(`SET ROLE ${role}`));
-  return pool;
-}
 
 /** A valid schedule-routine create body (the agent comes from the path). */
 export const scheduleBody = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -150,23 +156,13 @@ export const eventBody = (over: Record<string, unknown> = {}): Record<string, un
   ...over,
 });
 
-const CLEANUP_STEPS = [
-  'DELETE FROM scheduling."trigger" WHERE user_id = ANY($1::text[])',
-  'DELETE FROM scheduling.routine WHERE user_id = ANY($1::text[])',
-  'DELETE FROM runtime.task WHERE user_id = ANY($1::text[])',
-  'DELETE FROM registry.agent WHERE owner_id = ANY($1::text[])',
-  'DELETE FROM registry."user" WHERE id = ANY($1::text[])',
-];
-
 /**
  * Start the Platform API and wire the scheduler against `url`.
  * @param url - a migrated Postgres connection string.
  */
 export async function startE2E(url: string): Promise<E2E> {
-  const admin = createPool(url);
-  const routines = serviceRolePool(url, 'platform_api_routines');
-  const reader = serviceRolePool(url, 'platform_api_reader');
-  const scheduler = serviceRolePool(url, 'scheduler_service');
+  const seed = createSeed(url);
+  const { routines, reader, scheduler } = seed;
   const logger = createLogger('test', 'silent');
   const subjects: Record<string, string> = {};
   const created: string[] = [];
@@ -174,6 +170,9 @@ export async function startE2E(url: string): Promise<E2E> {
   // One strictly increasing id source for everything this harness writes (events, cursors and
   // the scheduler's own rows), so ids made in the same millisecond still sort in creation order.
   const newId = monotonicFactory();
+  // Events and cursors written by the tests sort after any event another suite left stamped in the
+  // future; the scheduler's own rows keep real-time ids so the rolling 24h windows read them right.
+  const eventId = await eventIds(scheduler);
   const start = vi.fn().mockResolvedValue({});
   const server: HttpServer = await startHttpServer({
     service: 'platform-api',
@@ -200,28 +199,33 @@ export async function startE2E(url: string): Promise<E2E> {
     created.push(id);
     return { id, subject };
   };
-  const rows = async <T>(sql: string, params: unknown[]): Promise<T[]> =>
-    (await admin.query(sql, params)).rows as T[];
+  const asReader = async <T>(userId: string, sql: string, params: unknown[]): Promise<T[]> =>
+    (await execAs(reader, userId, sql, params)).rows as T[];
   // The loops scan every tenant, so their own return value would count rows other tests left
   // behind. Count only the fires of this test's tenants instead.
-  const firedCount = async (): Promise<number> =>
-    (
-      await admin.query<{ n: number }>(
-        "SELECT count(*)::int AS n FROM event_log.event WHERE type = 'trigger.fired' AND user_id = ANY($1::text[])",
-        [created],
-      )
-    ).rows[0]?.n ?? 0;
+  const firedCount = async (): Promise<number> => {
+    let n = 0;
+    for (const userId of created) {
+      const [row] = await asReader<{ n: number }>(
+        userId,
+        "SELECT count(*)::int AS n FROM event_log.event WHERE type = 'trigger.fired' AND user_id = $1",
+        [userId],
+      );
+      n += row?.n ?? 0;
+    }
+    return n;
+  };
   const counted = async (run: () => Promise<unknown>): Promise<number> => {
     const before = await firedCount();
     await run();
     return (await firedCount()) - before;
   };
   return {
-    ...{ admin, reader, routines, scheduler, logger, start, deps },
+    ...{ seed, reader, routines, scheduler, logger, start, deps },
     async fixtures() {
       const [uId, vId] = [newId(), newId()];
-      const u = await insertAgentPair(admin, uId);
-      const v = await insertAgentPair(admin, vId);
+      const u = await insertAgentPair(seed.registry, uId);
+      const v = await insertAgentPair(seed.registry, vId);
       return {
         u: { ...person(uId), x: u.senderAgentId, y: u.recipientAgentId },
         v: { ...person(vId), w: v.senderAgentId },
@@ -241,80 +245,60 @@ export async function startE2E(url: string): Promise<E2E> {
     tick: (over) => counted(() => cronTick(deps(over))),
     async cursor() {
       const name = `e2e-${newId()}`;
-      await saveCursor(scheduler, name, newId());
+      await saveCursor(scheduler, name, eventId());
       return name;
     },
     drain: (cursorName, over) => counted(() => eventDrain(deps({ cursorName, ...over }))),
-    async event(userId, type, payload, source = 'web') {
-      const id = newId();
-      await admin.query(
-        `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-         VALUES ($1, NULL, NULL, $2, $3, now(), $4, $5, 'untrusted')`,
-        [id, type, JSON.stringify(payload), userId, source],
-      );
-      return id;
-    },
+    event: (userId, type, payload, source = 'web') =>
+      insertEvent(seed, userId, type, payload, source, eventId()),
     startsOf: (userId) =>
       start.mock.calls
         .map((call) => (call[1] as { args: [StartedInput] }).args[0])
         .filter((input) => input.userId === userId),
-    triggers: (routineId) =>
-      rows<TriggerRecord>(
-        `SELECT id, agent_id, kind, spec, goal, next_fire_at, definition_version
-         FROM scheduling."trigger" WHERE routine_id = $1`,
-        [routineId],
-      ),
+    triggers: async (routineId) =>
+      (
+        await scheduler.query<TriggerRecord>(
+          `SELECT id, agent_id, kind, spec, goal, next_fire_at, definition_version
+           FROM scheduling."trigger" WHERE routine_id = $1`,
+          [routineId],
+        )
+      ).rows,
     tasks: (userId) =>
-      rows<TaskRecord>(
+      asReader<TaskRecord>(
+        userId,
         'SELECT id, goal, routine_id, status, owner_agent_id FROM runtime.task WHERE user_id = $1 ORDER BY id',
         [userId],
       ),
     events: (userId, type) =>
-      rows<EventRecord>(
+      asReader<EventRecord>(
+        userId,
         'SELECT id, payload, trust, source FROM event_log.event WHERE user_id = $1 AND type = $2 ORDER BY id',
         [userId, type],
       ),
-    async seedRuns(userId, routineId, at, ages) {
-      for (const age of ages) {
-        await admin.query(
-          `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, status, routine_id)
-           VALUES ($1, $2, $3, 'normal', 0, 'done', $4)`,
-          [ulid(at.getTime() - age), ulid(), userId, routineId],
-        );
-      }
-    },
+    seedRuns: (userId, routineId, at, ages) => insertRuns(seed, userId, routineId, at, ages),
     async seedRoutine(userId, agentId, over = {}) {
-      const id = ulid();
-      const r: Record<string, unknown> = {
-        ...{ kind: 'schedule', cron: '0 * * * *', timezone: 'UTC' },
-        ...over,
-      };
-      await withUserContext(admin, userId, (c) =>
-        c.query(
-          `INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled)
-           VALUES ($1, $2, $3, 'seeded', $4, $5, $6, $7, 'seeded prompt', true)`,
-          [
-            id,
-            userId,
-            agentId,
-            r.kind,
-            r.kind === 'schedule' ? r.cron : null,
-            r.timezone,
-            r.kind === 'event' ? JSON.stringify(r['event_filter'] ?? { type: 'ext.ping' }) : null,
-          ],
-        ),
-      );
-      return id;
+      const kind = over['kind'] === 'event' ? 'event' : 'schedule';
+      return insertRoutine(seed, {
+        userId,
+        agentId,
+        kind,
+        name: 'seeded',
+        prompt: 'seeded prompt',
+        cron: typeof over['cron'] === 'string' ? over['cron'] : '0 * * * *',
+        timezone: typeof over['timezone'] === 'string' ? over['timezone'] : 'UTC',
+        eventFilter: over['event_filter'],
+      });
     },
     async cleanup() {
-      const ids = created.splice(0);
-      for (const sql of CLEANUP_STEPS) await admin.query(sql, [ids]);
+      // Routines and triggers are the rows the services may delete; tasks, agents, users and
+      // events are append-only for every service role and stay (each test uses fresh ULID tenants).
+      await purge(seed, created.splice(0));
       start.mockClear();
       clock.now = new Date(START_CLOCK);
     },
     async close() {
       await server.close();
-      await Promise.all([admin.end(), routines.end(), reader.end(), scheduler.end()]);
+      await seed.close();
     },
   };
 }

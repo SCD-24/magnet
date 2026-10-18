@@ -12,6 +12,7 @@ import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { eventBody, scheduleBody, startE2E } from './routines-e2e-harness.js';
 import type { E2E, Fixtures, Person } from './routines-e2e-harness.js';
+import { setTaskStatus } from './routines-seed.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
@@ -143,10 +144,7 @@ describe.skipIf(!DATABASE_URL)('routines end to end (schedule, event, overlap)',
       await h.tick();
       // Hourly ticks through the repeated 02:30 (01:30Z) must not fire the night routine again.
       for (const hour of ['01', '02', '03']) {
-        await h.admin.query(
-          "UPDATE runtime.task SET status = 'done' WHERE user_id = $1 AND routine_id = $2",
-          [f.u.id, ambiguous.id],
-        );
+        await setTaskStatus(h.seed, f.u.id, 'done', { routineId: ambiguous.id });
         h.at(`2026-10-25T${hour}:30:10Z`);
         await h.tick();
       }
@@ -272,7 +270,7 @@ describe.skipIf(!DATABASE_URL)('routines end to end (schedule, event, overlap)',
       await h.tick();
       await h.tick();
       expect(await h.tasks(f.u.id)).toHaveLength(1);
-      await h.admin.query("UPDATE runtime.task SET status = 'running' WHERE id = $1", [first?.id]);
+      await setTaskStatus(h.seed, f.u.id, 'running', { id: first?.id });
       h.at('2026-06-01T13:00:10Z');
       await h.tick();
       expect(await h.tasks(f.u.id)).toHaveLength(1);
@@ -284,7 +282,7 @@ describe.skipIf(!DATABASE_URL)('routines end to end (schedule, event, overlap)',
         source: 'task-scheduler',
       });
 
-      await h.admin.query("UPDATE runtime.task SET status = 'done' WHERE id = $1", [first?.id]);
+      await setTaskStatus(h.seed, f.u.id, 'done', { id: first?.id });
       h.at('2026-06-01T14:00:10Z');
       await h.tick();
       expect(await h.tasks(f.u.id)).toHaveLength(2);

@@ -139,11 +139,7 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       const user = await e2e.signIn();
       await connect(user, 'openai');
       const { version } = await agentOf(user);
-      await e2e.adminPool.query(
-        `INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed)
-         VALUES ($1, $2, $3, false)`,
-        [user.agentId, Number(version) + 1, user.userId],
-      );
+      await e2e.recordFailedEval(user, Number(version) + 1);
       const res = await putModel(user, 'openai', 'gpt-5', { acknowledge: true });
       expect(res.status).toBe(422);
       expect(await res.json()).toMatchObject({ code: 'eval_failed' });

@@ -6,7 +6,7 @@ mod common;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use common::{isolated, shared, IMAGE, T0};
+use common::{isolated, scoped, shared, IMAGE, T0};
 use computer_runtime::clock::FakeClock;
 use computer_runtime::driver::FakeDriver;
 use computer_runtime::lifecycle::Lifecycle;
@@ -177,21 +177,6 @@ async fn audit(
     tx.rollback().await.unwrap();
     rows.sort_by_key(|r| r.3["version"].as_i64());
     rows
-}
-
-/// A transaction as `role` with `app.user_id` set to `user`, on the admin pool.
-async fn scoped(pool: &PgPool, role: &str, user: &str) -> Transaction<'static, Postgres> {
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query(&format!("SET LOCAL ROLE {role}"))
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("SELECT set_config('app.user_id', $1, true)")
-        .bind(user)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx
 }
 
 /// Whether `r` failed with `insufficient_privilege` (row-level security refusal).

@@ -95,8 +95,15 @@ afterAll(async () => {
   await readerPool.end();
 });
 
+/** Seeds as the event-ingestion service role (the writer of `message.received`) for one tenant. */
+const asIngestion = <T>(userId: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
+  withUserContext(pool, userId, async (c) => {
+    await c.query('SET LOCAL ROLE event_ingestion_writer');
+    return fn(c);
+  });
+
 async function insertEvent(userId: string, id: string): Promise<string> {
-  await withUserContext(pool, userId, (c) =>
+  await asIngestion(userId, (c) =>
     c.query(
       `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
        VALUES ($1, 'message.received', '{}', now(), $2, 'web-app', 'user')`,
@@ -108,10 +115,12 @@ async function insertEvent(userId: string, id: string): Promise<string> {
 
 async function insertMany(userId: string, count: number): Promise<string[]> {
   const ids = Array.from({ length: count }, () => next());
-  await pool.query(
-    `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
-     SELECT i, 'message.received', '{}', now(), $2, 'web-app', 'user' FROM unnest($1::text[]) AS i`,
-    [ids, userId],
+  await asIngestion(userId, (c) =>
+    c.query(
+      `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+       SELECT i, 'message.received', '{}', now(), $2, 'web-app', 'user' FROM unnest($1::text[]) AS i`,
+      [ids, userId],
+    ),
   );
   return ids;
 }

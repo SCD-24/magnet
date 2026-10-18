@@ -183,18 +183,21 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
       expect((await e2e.runStep(owner)).error).toBeUndefined();
       const before = await e2e.usage(owner);
 
-      // A row naming the owner's agent but belonging to another tenant (as RLS-bypassing fixture).
-      await e2e.adminPool.query(
-        `INSERT INTO event_log.event
-           (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-         VALUES ($1, $2, $3, 'step.model_call', $4, now(), $5, 'forged', 'untrusted')`,
-        [
-          ulid(),
-          owner.agentId,
-          ulid(),
-          JSON.stringify({ model: 'forged-model', inputTokens: 999999, outputTokens: 999999 }),
-          other.userId,
-        ],
+      // A row naming the owner's agent but belonging to another tenant, written the way
+      // event ingestion writes events: as its service role, under the other tenant's context.
+      await e2e.asRole('event_ingestion_writer', other.userId, (c) =>
+        c.query(
+          `INSERT INTO event_log.event
+             (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, $2, $3, 'step.model_call', $4, now(), $5, 'forged', 'untrusted')`,
+          [
+            ulid(),
+            owner.agentId,
+            ulid(),
+            JSON.stringify({ model: 'forged-model', inputTokens: 999999, outputTokens: 999999 }),
+            other.userId,
+          ],
+        ),
       );
       const after = await e2e.usage(owner);
       expect(after.totals).toEqual(before.totals);
@@ -241,9 +244,11 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
       const userId = String(bodies[0]?.userId);
       const agentIds = new Set(bodies.map((b) => b.defaultAgentId).filter((id) => id !== null));
       expect(agentIds.size).toBe(1);
-      const count = await e2e.adminPool.query<{ n: string }>(
-        'SELECT count(*)::text AS n FROM registry.agent WHERE owner_id = $1',
-        [userId],
+      const count = await e2e.asRole('registry_service', userId, (c) =>
+        c.query<{ n: string }>(
+          'SELECT count(*)::text AS n FROM registry.agent WHERE owner_id = $1',
+          [userId],
+        ),
       );
       expect(count.rows[0]?.n).toBe('1');
     });
@@ -283,10 +288,12 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
       ]);
       for (const r of runs) expect(r.error).toBeUndefined();
 
-      const events = await e2e.adminPool.query<{ type: string; n: string }>(
-        `SELECT type, count(*)::text AS n FROM event_log.event
-          WHERE task_id = $1 AND type IN ('step.model_call', 'agent.reply') GROUP BY type`,
-        [taskId],
+      const events = await e2e.asRole('platform_api_reader', user.userId, (c) =>
+        c.query<{ type: string; n: string }>(
+          `SELECT type, count(*)::text AS n FROM event_log.event
+            WHERE task_id = $1 AND type IN ('step.model_call', 'agent.reply') GROUP BY type`,
+          [taskId],
+        ),
       );
       const byType = Object.fromEntries(events.rows.map((r) => [r.type, r.n]));
       expect(byType).toEqual({ 'step.model_call': '1', 'agent.reply': '1' });

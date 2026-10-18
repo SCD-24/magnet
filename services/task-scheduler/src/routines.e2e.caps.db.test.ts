@@ -8,6 +8,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eventBody, scheduleBody, startE2E } from './routines-e2e-harness.js';
 import type { E2E, Fixtures } from './routines-e2e-harness.js';
+import { execAs, setTaskStatus } from './routines-seed.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
@@ -37,8 +38,7 @@ describe.skipIf(!DATABASE_URL)('routines end to end (concurrency and caps)', () 
     Promise.all(Array.from({ length: n }, (_, i) => fn(i)));
   const reasons = async (userId: string) =>
     (await h.events(userId, SKIPPED)).map((e) => e.payload['reason']);
-  const finish = (userId: string) =>
-    h.admin.query("UPDATE runtime.task SET status = 'done' WHERE user_id = $1", [userId]);
+  const finish = (userId: string) => setTaskStatus(h.seed, userId, 'done');
 
   it(
     'fires a due schedule routine once when many ticks race for it',
@@ -165,7 +165,9 @@ describe.skipIf(!DATABASE_URL)('routines end to end (concurrency and caps)', () 
         expect(await res.json()).toMatchObject({ code: 'routine_limit' });
       }
       const count = () =>
-        h.admin.query<{ n: number }>(
+        execAs<{ n: number }>(
+          h.reader,
+          f.u.id,
           'SELECT count(*)::int AS n FROM scheduling.routine WHERE user_id = $1',
           [f.u.id],
         );

@@ -11,6 +11,7 @@ import { ulid } from 'ulid';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eventBody, scheduleBody, startE2E } from './routines-e2e-harness.js';
 import type { E2E, Fixtures, Person } from './routines-e2e-harness.js';
+import { deleteAgent, execAs } from './routines-seed.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
@@ -140,7 +141,7 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
       const made = await create(f.u, f.u.y, scheduleBody({ cron: '0 13 * * *' }));
       const keep = await create(f.u, f.u.x, scheduleBody({ cron: '0 13 * * *' }));
       await h.sync();
-      await h.admin.query('DELETE FROM registry.agent WHERE id = $1', [f.u.y]);
+      await deleteAgent(h.seed, f.u.id, f.u.y);
 
       // The tenant policy needs the agent to exist, so the orphan can neither be edited nor
       // listed under its agent; it can still be deleted, which is the way to clean it up.
@@ -260,8 +261,11 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
       );
       expect(long.status).toBe(400);
       expect(
-        (await h.admin.query('SELECT 1 FROM scheduling.routine WHERE user_id = $1', [f.u.id]))
-          .rowCount,
+        (
+          await execAs(h.reader, f.u.id, 'SELECT 1 FROM scheduling.routine WHERE user_id = $1', [
+            f.u.id,
+          ])
+        ).rowCount,
       ).toBe(1);
     },
     TIMEOUT_MS,

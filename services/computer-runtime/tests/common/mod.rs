@@ -63,3 +63,25 @@ impl Fixture {
         }
     }
 }
+
+/// A transaction on `pool` as `role` (`SET LOCAL ROLE`) with `app.user_id` set to `user`, so
+/// grants and row-level security apply exactly as for the service that owns `role`. The plain
+/// `DATABASE_URL` login sees and writes no tenant rows under CI's non-superuser setup, so
+/// fixtures and assertions go through the role that reads or writes the table in production.
+pub async fn scoped(
+    pool: &sqlx::PgPool,
+    role: &str,
+    user: &str,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(&format!("SET LOCAL ROLE {role}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SELECT set_config('app.user_id', $1, true)")
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}

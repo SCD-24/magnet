@@ -16,7 +16,7 @@ import { createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import type { AgentUsage } from '@magnet/api-contract';
-import { createPool } from '@magnet/db';
+import { createPool, withUserContext } from '@magnet/db';
 import {
   AgentAdmin,
   Agents,
@@ -24,13 +24,10 @@ import {
   ProviderConnections,
   UserDirectory,
 } from '@magnet/guard-proto';
-import type { GenerateRequest as WorkerGenerateRequest } from '../../agent-worker/src/activities/step.js';
-import { createActivities } from '../../agent-worker/src/activities/step.js';
 import { registerAdmin } from '../../agent-registry/src/admin.js';
 import { registerAgents } from '../../agent-registry/src/agents.js';
 import { registerUsers } from '../../agent-registry/src/users.js';
 import { registerModelGateway } from '../../model-gateway/src/generate.js';
-import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import { AuthError } from '@magnet/service-kit';
@@ -40,12 +37,15 @@ import { gatewayDeps } from './model-e2e-gateway-harness.js';
 import type { GatewayOptions } from './model-e2e-gateway-harness.js';
 import { createLogCapture, installOutboundGuard } from './model-e2e-guard-harness.js';
 import type { LogCapture, OutboundGuard } from './model-e2e-guard-harness.js';
+import { runStep } from './model-e2e-step-harness.js';
+import type { StepOptions, StepRun } from './model-e2e-step-harness.js';
 import { startStubProvider, startStubVault } from './model-e2e-stub-harness.js';
 import type { StubProvider, StubVault } from './model-e2e-stub-harness.js';
 import { createRoutes } from './routes.js';
 import type { Verifier } from './routes.js';
 
 export type { OutboundGuard, LogCapture } from './model-e2e-guard-harness.js';
+export type { StepOptions, StepRun } from './model-e2e-step-harness.js';
 export type {
   CatalogueEntry,
   ProviderName,
@@ -55,6 +55,10 @@ export type {
   StubVault,
   VaultMode,
 } from './model-e2e-stub-harness.js';
+
+/** Service roles fixtures may assume (all grantable to the DATABASE_URL login). */
+export type ServiceRole =
+  'registry_service' | 'event_ingestion_writer' | 'platform_api_reader' | 'agent_worker_writer';
 
 const TEST_API_ROLE = 'platform_api_e2e_test';
 const CREATE_API_ROLE_SQL = `DO $$ BEGIN
@@ -79,20 +83,6 @@ export interface E2EUser {
   me: Record<string, unknown>;
 }
 
-/** Result of {@link E2E.runStep}. */
-export interface StepRun {
-  kind: string;
-  /** The step's result (a suspension carries the state to resume with), when it did not fail. */
-  result: StepResult | undefined;
-  /** The thread/task ids used. */
-  taskId: string;
-  threadId: string;
-  /** The request the worker sent to the gateway (provider/model pin, task class). */
-  request: WorkerGenerateRequest | undefined;
-  /** Rejection of the step (ConnectError / ApplicationFailure), when it failed. */
-  error: unknown;
-}
-
 /** The running harness. */
 export interface E2E {
   vault: StubVault;
@@ -107,8 +97,18 @@ export interface E2E {
   };
   /** Real model-gateway clients. */
   gateway: { models: Client<typeof ModelGateway>; connections: Client<typeof ProviderConnections> };
-  /** Superuser-ish pool (the DATABASE_URL role) for fixtures and assertions. */
-  adminPool: pg.Pool;
+  /**
+   * Run fixtures and assertions as a service role under one tenant: a transaction with
+   * `SET LOCAL ROLE <role>` and `app.user_id` set, so RLS applies exactly as in production.
+   * The DATABASE_URL login itself is never used to touch tenant tables.
+   */
+  asRole<T>(
+    role: ServiceRole,
+    userId: string,
+    fn: (client: pg.PoolClient) => Promise<T>,
+  ): Promise<T>;
+  /** Record a failed definition eval for `version` (as `registry_service`, under the tenant). */
+  recordFailedEval(user: E2EUser, version: number): Promise<void>;
   /** Pool running as `registry_service`. */
   registryPool: pg.Pool;
   /** Pool running as `agent_worker_writer`. */
@@ -137,23 +137,6 @@ export interface E2E {
   runStep(user: E2EUser, step?: StepOptions): Promise<StepRun>;
   /** `GET /v1/agents/<id>/usage` parsed (default agent = the user's first agent). */
   usage(user: E2EUser, agentId?: string, query?: string): Promise<AgentUsage>;
-}
-
-/** Options of {@link E2E.runStep}. */
-export interface StepOptions {
-  agentId?: string;
-  /** `triage` selects the cheap list, anything else the frontier list. */
-  modelClass?: string;
-  /** Override of the model pin; default is the agent's active definition pin. */
-  model?: { provider: string; id: string };
-  /** Reuse a task id (duplicate delivery); default a fresh ULID. */
-  taskId?: string;
-  userText?: string;
-  instructions?: string;
-  /** Tools offered to the model (default none). */
-  tools?: AgentTool[];
-  /** Resume a suspended step with this state (pass the same `taskId`). */
-  resume?: RunAgentStepInput['resume'];
 }
 
 const verifier: Verifier = {
@@ -187,8 +170,8 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
   const logs = createLogCapture();
   const logger = createLogger('model-e2e', 'debug', logs.destination);
   const sleeps: number[] = [];
-  const adminPool = createPool(url);
-  await adminPool.query(CREATE_API_ROLE_SQL);
+  const loginPool = createPool(url);
+  await loginPool.query(CREATE_API_ROLE_SQL);
   const registryPool = rolePool(url, 'registry_service');
   const workerPool = rolePool(url, 'agent_worker_writer');
   const apiPool = rolePool(url, TEST_API_ROLE);
@@ -247,7 +230,7 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
     sleeps,
     logs,
     guard,
-    adminPool,
+    loginPool,
     registryPool,
     workerPool,
     apiPool,
@@ -267,7 +250,7 @@ interface Parts {
   sleeps: number[];
   logs: LogCapture;
   guard: OutboundGuard;
-  adminPool: pg.Pool;
+  loginPool: pg.Pool;
   registryPool: pg.Pool;
   workerPool: pg.Pool;
   apiPool: pg.Pool;
@@ -287,8 +270,23 @@ function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  const { loginPool, ...exposed } = p;
   const e2e: E2E & { stop(): Promise<void> } = {
-    ...p,
+    ...exposed,
+    asRole: (role, userId, fn) =>
+      withUserContext(loginPool, userId, async (client) => {
+        await client.query(`SET LOCAL ROLE ${role}`);
+        return fn(client);
+      }),
+    recordFailedEval: async (user, version) => {
+      await e2e.asRole('registry_service', user.userId, (c) =>
+        c.query(
+          `INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed)
+           VALUES ($1, $2, $3, false)`,
+          [user.agentId, version, user.userId],
+        ),
+      );
+    },
     assertNoOutbound: () => {
       if (p.guard.violations.length > 0) throw new Error(p.guard.violations.join('; '));
     },
@@ -328,63 +326,12 @@ function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {
       await gateway.close();
       await registry.close();
       await Promise.all([p.vault.close(), p.provider.close()]);
-      await Promise.all([p.adminPool, p.registryPool, p.workerPool, p.apiPool].map((x) => x.end()));
+      await Promise.all([loginPool, p.registryPool, p.workerPool, p.apiPool].map((x) => x.end()));
       p.guard.restore();
       e2e.assertNoOutbound();
     },
   };
   return e2e;
-}
-
-async function runStep(p: Parts, user: E2EUser, step: StepOptions = {}): Promise<StepRun> {
-  const agentId = step.agentId ?? user.agentId;
-  if (agentId === null) throw new Error('user has no agent');
-  const out: StepRun = {
-    kind: '',
-    result: undefined,
-    taskId: ulid(),
-    threadId: ulid(),
-    request: undefined,
-    error: undefined,
-  };
-  const acts = createActivities({
-    pool: p.workerPool,
-    model: {
-      generate: (req) => {
-        out.request = req;
-        return p.gateway.models.generate(req) as never;
-      },
-    },
-  });
-  // Like the runtime, take the model pin and class from the agent's active definition.
-  const agent = await p.registry.agents.getAgent({ userId: user.userId, agentId });
-  const pinned =
-    agent.modelProvider !== '' && agent.modelId !== ''
-      ? { provider: agent.modelProvider, id: agent.modelId }
-      : undefined;
-  const model = step.model ?? pinned;
-  const input: RunAgentStepInput = {
-    taskId: step.taskId ?? out.taskId,
-    userId: user.userId,
-    agentId,
-    threadId: out.threadId,
-    userText: step.userText ?? 'hello e2e',
-    instructions: step.instructions ?? 'You are helpful.',
-    modelClass: step.modelClass ?? (agent.modelClass === '' ? 'coordinator' : agent.modelClass),
-    context: { turns: [], memoryItems: [] },
-    tools: step.tools ?? [],
-    definitionVersion: agent.definitionVersion === '' ? '1' : agent.definitionVersion,
-    ...(model === undefined ? {} : { model }),
-    ...(step.resume === undefined ? {} : { resume: step.resume }),
-  };
-  out.taskId = input.taskId;
-  try {
-    out.result = await acts.runAgentStep(input);
-    out.kind = out.result.kind;
-  } catch (err) {
-    out.error = err;
-  }
-  return out;
 }
 
 /**

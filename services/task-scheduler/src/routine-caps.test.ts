@@ -1,8 +1,15 @@
 import { createLogger } from '@magnet/service-kit';
-import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { cronTick } from './loops.js';
+import {
+  createSeed,
+  execAs,
+  insertRoutine,
+  insertRuns,
+  purge,
+  setTaskStatus,
+} from './routines-seed.js';
 import { syncTriggers } from './sync.js';
 import type { TriggerSourcesClient } from './sync.js';
 
@@ -16,36 +23,30 @@ const none: TriggerSourcesClient = {
 };
 
 describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
-  // Seeding runs as the owner; the scheduler under test as scheduler_service.
-  const admin = new pg.Pool({ connectionString: DATABASE_URL });
-  const pool = new pg.Pool({ connectionString: DATABASE_URL });
-  pool.on('connect', (c) => void c.query('SET ROLE scheduler_service'));
+  // Fixtures go through the service roles (see routines-seed.ts); the scheduler under test runs
+  // as scheduler_service.
+  const seed = createSeed(DATABASE_URL ?? '');
+  const pool = seed.scheduler;
   const logger = createLogger('test', 'silent');
   const users: string[] = [];
 
   afterAll(async () => {
-    await admin.query('DELETE FROM scheduling.routine WHERE user_id = ANY($1::text[])', [users]);
-    await admin.query('DELETE FROM scheduling."trigger" WHERE user_id = ANY($1::text[])', [users]);
-    await Promise.all([admin.end(), pool.end()]);
+    await purge(seed, users);
+    await seed.close();
   });
 
-  const hourly = async (userId: string): Promise<string> => {
-    const id = ulid();
+  const hourly = (userId: string): Promise<string> => {
     users.push(userId);
-    await admin.query(
-      `INSERT INTO scheduling.routine
-         (id, user_id, agent_id, name, kind, cron, timezone, prompt, enabled)
-       VALUES ($1, $2, $3, 'r', 'schedule', '0 * * * *', 'UTC', 'run the routine', true)`,
-      [id, userId, ulid()],
-    );
-    return id;
+    return insertRoutine(seed, { userId, agentId: ulid(), cron: '0 * * * *' });
   };
 
   const sync = (now: Date) => syncTriggers({ pool, logger, registry: none, now: () => now });
 
   const tasks = async (userId: string) =>
     (
-      await admin.query<{ id: string; routine_id: string | null; status: string }>(
+      await execAs<{ id: string; routine_id: string | null; status: string }>(
+        seed.reader,
+        userId,
         'SELECT id, routine_id, status FROM runtime.task WHERE user_id = $1 ORDER BY id',
         [userId],
       )
@@ -53,23 +54,17 @@ describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
 
   const skipped = async (userId: string) =>
     (
-      await admin.query<{ payload: Record<string, unknown>; trust: string; source: string }>(
+      await execAs<{ payload: Record<string, unknown>; trust: string; source: string }>(
+        seed.reader,
+        userId,
         'SELECT payload, trust, source FROM event_log.event WHERE user_id = $1 AND type = $2 ORDER BY id',
         [userId, SKIPPED],
       )
     ).rows;
   const reasons = async (userId: string) => (await skipped(userId)).map((e) => e.payload['reason']);
 
-  /** Seed finished routine tasks whose ULID time is each age (ms) before `at`. */
-  const seedRuns = async (userId: string, routineId: string, at: Date, ages: number[]) => {
-    for (const age of ages) {
-      await admin.query(
-        `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, status, routine_id)
-         VALUES ($1, $2, $3, 'normal', 0, 'done', $4)`,
-        [ulid(at.getTime() - age), ulid(), userId, routineId],
-      );
-    }
-  };
+  const seedRuns = (userId: string, routineId: string, at: Date, ages: number[]) =>
+    insertRuns(seed, userId, routineId, at, ages);
 
   it(
     'skips the 49th run of a routine within 24h, then fires again once runs age out',
@@ -94,7 +89,7 @@ describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
       expect(await reasons(userId)).toEqual([]);
 
       // 49th: the routine is idle again but the cap is reached -> no task, cap_routine skip.
-      await admin.query("UPDATE runtime.task SET status = 'done' WHERE id = $1", [fired?.id]);
+      await setTaskStatus(seed, userId, 'done', { id: fired?.id });
       await cronTick(at('2025-06-01T12:00:10Z'));
       expect(await tasks(userId)).toHaveLength(48);
       expect(await reasons(userId)).toEqual(['cap_routine']);
