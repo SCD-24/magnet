@@ -7,6 +7,8 @@ import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@
 import type { GrpcTlsOptions, HealthServer } from '@magnet/service-kit';
 import { readFileSync } from 'node:fs';
 import type pg from 'pg';
+import { createComputerClient } from './computer/client.js';
+import type { ComputerClient } from './computer/client.js';
 import { createAgentGuardClients } from './guard/client.js';
 import type { GuardClient } from './guard/client.js';
 import { createActivities } from './activities/index.js';
@@ -32,6 +34,20 @@ function guardResolver(config: Config): ((agentId: string) => GuardClient) | und
     ca: readFileSync(GUARD_TLS_CA),
     dir: GUARD_TLS_DIR,
   });
+}
+
+function computerClient(config: Config): { computerClient?: ComputerClient } {
+  const url = config.COMPUTER_URL;
+  const cert = config.COMPUTER_TLS_CERT;
+  const key = config.COMPUTER_TLS_KEY;
+  const ca = config.COMPUTER_TLS_CA;
+  if (!url || !cert || !key || !ca) return {};
+  return {
+    computerClient: createComputerClient({
+      url,
+      tls: { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) },
+    }),
+  };
 }
 
 function modelGatewayTls(config: Config): GrpcTlsOptions | undefined {
@@ -67,6 +83,7 @@ async function createWorker(
       model: createModelClient(config, gateway),
       pool,
       guardClientFor: guardResolver(config),
+      ...computerClient(config),
     }),
   });
 }

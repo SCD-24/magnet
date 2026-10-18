@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+action-hash.workspace = true
 async-trait.workspace = true
 guard-proto.workspace = true
 hex.workspace = true

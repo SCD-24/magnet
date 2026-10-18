@@ -6,10 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{isolated, shared, IMAGE, T0};
-use computer_runtime::clock::FakeClock;
+use computer_runtime::clock::{Clock, FakeClock};
 use computer_runtime::config::IdleTimers;
 use computer_runtime::control::{Action, ControlError, ControlState, IDLE_SECS};
 use computer_runtime::driver::FakeDriver;
+use computer_runtime::execute::{hash_of, input_of, ActionRequest};
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::{VmKind, VmState};
 use computer_runtime::pg::PgStore;
@@ -94,6 +95,8 @@ async fn env() -> Option<Env> {
             IMAGE.into(),
         )
         .with_settings(Arc::new(store.clone()))
+        .with_actions(Arc::new(store.clone()))
+        .with_decision_ttl(60)
         .with_locks(Arc::new(store)),
     );
     Some(Env {
@@ -566,4 +569,209 @@ async fn settings_cannot_be_saved_for_an_agent_the_user_does_not_own() {
         .unwrap_err();
     assert_eq!(err.code(), Code::PermissionDenied);
     assert_eq!(settings_events(&e.admin, &foreign).await.len(), 0);
+}
+
+/// Seeds an `outcome` decision for `user`'s `agent` with the Action Hash of a click, decided
+/// `age` seconds before the test clock; returns the request that executes it.
+async fn seed_decision(e: &Env, user: &str, agent: &str, outcome: &str, age: i64) -> ActionRequest {
+    let (decision, request, task) = (ulid(), ulid(), ulid());
+    let tool = "computer@1:click";
+    let hash = hash_of(
+        user,
+        agent,
+        &task,
+        tool,
+        "",
+        "",
+        &serde_json::json!({ "button": "1" }),
+    );
+    sqlx::query(
+        "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
+         outcome, stage, reason, decided_at, request_id, tool_ref) \
+         VALUES ($1::text, $2::text, $3::text, $4::text, $5, $6, 's', 'r', \
+         to_timestamp($7::bigint), $8::text, $9)",
+    )
+    .bind(&decision)
+    .bind(user)
+    .bind(agent)
+    .bind(&task)
+    .bind(hash.to_vec())
+    .bind(outcome)
+    .bind(e.clock.now_secs() - age)
+    .bind(&request)
+    .bind(tool)
+    .execute(&e.admin)
+    .await
+    .unwrap();
+    ActionRequest {
+        decision_id: decision,
+        request_id: request,
+        task_id: task,
+        user_id: user.into(),
+        agent_id: agent.into(),
+        tool_ref: tool.into(),
+        action_hash: hash,
+    }
+}
+
+fn click() -> computer_runtime::execute::Input {
+    input_of("computer@1:click", &serde_json::json!({ "button": "1" })).unwrap()
+}
+
+/// `(type, reason)` of the action audit events of `agent`, with the payload checked to carry no
+/// arguments.
+async fn action_events(pool: &PgPool, agent: &str) -> Vec<(String, Option<String>)> {
+    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT type, payload FROM event_log.event WHERE agent_id = $1::text \
+         AND type IN ('computer.action_executed', 'computer.action_refused') \
+         AND source = 'computer-runtime' AND trust = 'system' ORDER BY id::text COLLATE \"C\"",
+    )
+    .bind(agent)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(t, p)| {
+            assert!(p.get("arguments").is_none());
+            (t, p["reason"].as_str().map(str::to_string))
+        })
+        .collect()
+}
+
+async fn execution_status(pool: &PgPool, decision: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT status FROM computer.action_execution WHERE decision_id = $1::text")
+        .bind(decision)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_allow_decision_executes_once_and_replays_are_refused() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let req = seed_decision(&e, &user, &agent, "allow", 5).await;
+    e.lifecycle.execute_action(&req, &click()).await.unwrap();
+    assert_eq!(
+        execution_status(&e.admin, &req.decision_id)
+            .await
+            .as_deref(),
+        Some("executed")
+    );
+    let err = e
+        .lifecycle
+        .execute_action(&req, &click())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(err.message(), "decision_used");
+    assert_eq!(
+        action_events(&e.admin, &agent).await,
+        [
+            ("computer.action_executed".to_string(), None),
+            (
+                "computer.action_refused".to_string(),
+                Some("decision_used".to_string())
+            )
+        ]
+    );
+}
+
+#[tokio::test]
+async fn concurrent_executions_of_one_decision_have_one_winner() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let req = seed_decision(&e, &user, &agent, "allow", 0).await;
+    let mut tasks = Vec::new();
+    for _ in 0..6 {
+        let (l, r) = (e.lifecycle.clone(), req.clone());
+        tasks.push(tokio::spawn(
+            async move { l.execute_action(&r, &click()).await },
+        ));
+    }
+    let mut ok = 0;
+    for t in tasks {
+        match t.await.unwrap() {
+            Ok(()) => ok += 1,
+            Err(s) => assert_eq!(s.message(), "decision_used"),
+        }
+    }
+    assert_eq!(ok, 1);
+    let events = action_events(&e.admin, &agent).await;
+    assert_eq!(
+        events
+            .iter()
+            .filter(|(t, _)| t == "computer.action_executed")
+            .count(),
+        1
+    );
+    assert_eq!(events.len(), 6);
+}
+
+#[tokio::test]
+async fn stale_non_allow_and_forged_requests_are_refused_and_audited() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let stale = seed_decision(&e, &user, &agent, "allow", 120).await;
+    let asked = seed_decision(&e, &user, &agent, "ask", 0).await;
+    let mut forged = seed_decision(&e, &user, &agent, "allow", 0).await;
+    forged.action_hash = [9; 32];
+    for (req, reason) in [
+        (&stale, "decision_expired"),
+        (&asked, "decision_not_allowed"),
+        (&forged, "decision_mismatch"),
+    ] {
+        let err = e.lifecycle.execute_action(req, &click()).await.unwrap_err();
+        assert_eq!(err.code(), Code::FailedPrecondition);
+        assert_eq!(err.message(), reason);
+        assert_eq!(execution_status(&e.admin, &req.decision_id).await, None);
+    }
+    let reasons: Vec<_> = action_events(&e.admin, &agent)
+        .await
+        .into_iter()
+        .map(|(_, r)| r.unwrap())
+        .collect();
+    assert_eq!(reasons.len(), 3);
+}
+
+#[tokio::test]
+async fn another_users_decision_is_invisible_and_a_user_hold_blocks_execution() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let (other, other_agent) = seed(&e.admin).await;
+    let theirs = seed_decision(&e, &other, &other_agent, "allow", 0).await;
+    let mut forged = theirs.clone();
+    forged.user_id = user.clone();
+    forged.agent_id = agent.clone();
+    let err = e
+        .lifecycle
+        .execute_action(&forged, &click())
+        .await
+        .unwrap_err();
+    assert_eq!(err.message(), "decision_not_found");
+    assert_eq!(execution_status(&e.admin, &theirs.decision_id).await, None);
+
+    let mine = seed_decision(&e, &user, &agent, "allow", 0).await;
+    e.lifecycle
+        .control
+        .apply(&user, &agent, Action::TakeOver, None)
+        .await
+        .unwrap();
+    let err = e
+        .lifecycle
+        .execute_action(&mine, &click())
+        .await
+        .unwrap_err();
+    assert_eq!(err.message(), "control_held_by_user");
+    assert_eq!(execution_status(&e.admin, &mine.decision_id).await, None);
+    e.lifecycle
+        .control
+        .apply(&user, &agent, Action::HandBack, None)
+        .await
+        .unwrap();
+    e.lifecycle.execute_action(&mine, &click()).await.unwrap();
 }

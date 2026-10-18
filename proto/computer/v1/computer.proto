@@ -51,6 +51,20 @@ service Computer {
   // FAILED_PRECONDITION while the user already holds the lock.
   rpc RequestControl(RequestControlRequest) returns (ControlResponse);
 
+  // Executes one computer action on the agent's desktop after the Policy Guard allowed it. The
+  // only caller is the Agent Worker (mTLS, SPIFFE allow-list); every other caller gets
+  // PERMISSION_DENIED. The runtime never trusts the caller: in one transaction it re-reads the
+  // Guard's decision (decision_id) and requires that it is an unexpired ALLOW, that user, agent,
+  // task, request and tool_ref match it, that the Action Hash recomputed from this request equals
+  // the decision's, that the decision was not executed before, and that the user does not hold
+  // the desktop's input lock. Otherwise nothing is executed and the status is FAILED_PRECONDITION
+  // with one of the reasons decision_not_found, decision_not_allowed, decision_expired,
+  // decision_mismatch, decision_used, control_held_by_user, or INVALID_ARGUMENT
+  // (arguments_not_canonical_json). Each outcome appends one computer.action_executed or
+  // computer.action_refused event that never carries the arguments. The VM is placed and woken
+  // by the runtime, never chosen by the caller.
+  rpc ExecuteComputerAction(ExecuteComputerActionRequest) returns (ExecuteComputerActionResponse);
+
   // Shared-folder writes by an agent running in a VM. Callers are the VMs themselves (SPIFFE
   // spiffe://magnet.local/vm/<vm_id>, which must equal the request's vm_id); every other caller
   // gets PERMISSION_DENIED. The VM must belong to user_id, host a desktop of agent_id and be a
@@ -259,6 +273,31 @@ message ControlResponse {
   int32 lock_version = 3;
   // Unix seconds at which the current state lapses back to the agent; 0 at rest.
   int64 expires_at = 4;
+}
+
+message ExecuteComputerActionRequest {
+  // The Policy Guard decision (ULID) that allowed this action.
+  string decision_id = 1;
+  // The request id (ULID) the action was proposed under.
+  string request_id = 2;
+  string task_id = 3;
+  string user_id = 4;
+  string agent_id = 5;
+  // Pinned tool reference, e.g. "computer@1:click".
+  string tool_ref = 6;
+  // The arguments exactly as proposed: RFC 8785 (JCS) canonical JSON bytes.
+  bytes arguments = 7;
+  // Destination and credential handle as proposed; they are part of the Action Hash, which the
+  // runtime recomputes and compares with the decision's.
+  string destination = 8;
+  string credential_handle = 9;
+}
+
+message ExecuteComputerActionResponse {
+  // "executed" once the desktop daemon carried the action out.
+  string status = 1;
+  // The desktop's reply. Untrusted: it comes from inside the VM and must be treated as data.
+  bytes result = 2;
 }
 
 // The caller's identity in every shared-file request: the user that owns the VM, the VM the call

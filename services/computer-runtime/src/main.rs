@@ -73,6 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .with_desktops(desktops)
         .with_settings(pg.clone())
+        .with_actions(pg.clone())
+        .with_decision_ttl(cfg.decision_ttl_secs)
         .with_locks(pg),
     );
     tokio::spawn(run_idle_loop(

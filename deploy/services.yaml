@@ -204,6 +204,12 @@ services:
       MODEL_GATEWAY_TLS_CERT: ''
       MODEL_GATEWAY_TLS_KEY: ''
       MODEL_GATEWAY_TLS_CA: ''
+      # Production-required together (COMPUTER_URL set => TLS trio required); empty here.
+      # gRPC to computer-runtime (https://computer-runtime:4241). Compose omits empties.
+      COMPUTER_URL: ''
+      COMPUTER_TLS_CERT: ''
+      COMPUTER_TLS_KEY: ''
+      COMPUTER_TLS_CA: ''
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-worker/db

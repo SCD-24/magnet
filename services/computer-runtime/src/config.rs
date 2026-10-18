@@ -11,6 +11,10 @@ pub const TLS_ENV_PREFIX: &str = "COMPUTER";
 pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
 /// Workload path of the Agent Runtime, allowed to call the lifecycle RPCs.
 pub const AGENT_RUNTIME_WORKLOAD: &str = "/agent-runtime";
+/// Workload path of the Agent Worker, allowed to call `ExecuteComputerAction` only.
+pub const AGENT_WORKER_WORKLOAD: &str = "/agent-worker";
+/// Seconds an ALLOW decision may be executed after it was made.
+pub const DEFAULT_DECISION_TTL_SECS: i64 = 60;
 /// Workloads allowed to call `Computer`; every other peer gets `PERMISSION_DENIED`.
 pub const ALLOWED_CALLERS: [&str; 2] = [PLATFORM_API_WORKLOAD, AGENT_RUNTIME_WORKLOAD];
 
@@ -98,6 +102,8 @@ pub struct Config {
     pub shared_s3: Option<S3Config>,
     /// Most bytes one user may keep in the shared folder.
     pub shared_quota_bytes: i64,
+    /// Seconds an ALLOW decision may be executed after it was made.
+    pub decision_ttl_secs: i64,
 }
 
 impl Config {
@@ -167,6 +173,11 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_VM_DAEMON_TLS_DOMAIN.to_string()),
             shared_s3,
             shared_quota_bytes: num(&get, "SHARED_FILES_QUOTA_BYTES", DEFAULT_SHARED_QUOTA_BYTES)?,
+            decision_ttl_secs: num(
+                &get,
+                "COMPUTER_DECISION_TTL_SECS",
+                DEFAULT_DECISION_TTL_SECS,
+            )?,
         })
     }
 }
@@ -234,6 +245,24 @@ mod tests {
         assert_eq!(cfg.idle.pause_after, 600);
         assert_eq!(cfg.idle.hibernate_after, 7_200);
         assert_eq!(cfg.image_version, DEFAULT_IMAGE_VERSION);
+    }
+
+    #[test]
+    fn decision_ttl_defaults_to_a_minute_and_is_configurable() {
+        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+        assert_eq!(cfg.decision_ttl_secs, 60);
+        let cfg = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("COMPUTER_DECISION_TTL_SECS", "5"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.decision_ttl_secs, 5);
+        let err = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("COMPUTER_DECISION_TTL_SECS", "0"),
+        ])
+        .unwrap_err();
+        assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
     }
 
     #[test]

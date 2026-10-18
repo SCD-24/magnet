@@ -5,6 +5,7 @@ import type { AgentTool, RunAgentStepInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { createActivities } from './index.js';
 import type { GenerateRequest, GenerateResult } from './index.js';
+import type { ComputerClient } from '../computer/client.js';
 import type { ProposeInput } from '../guard/client.js';
 
 export const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -65,7 +66,11 @@ export function fakePool() {
 
 export type OutcomeInit = MessageInitShape<typeof ActionOutcomeSchema>;
 
-export function harness(responses: GenerateResult[], outcomes: OutcomeInit[]) {
+export function harness(
+  responses: GenerateResult[],
+  outcomes: OutcomeInit[],
+  computer?: ComputerClient,
+) {
   const { pool, queries } = fakePool();
   const requests: GenerateRequest[] = [];
   const proposed: ProposeInput[] = [];
@@ -81,6 +86,7 @@ export function harness(responses: GenerateResult[], outcomes: OutcomeInit[]) {
         return Promise.resolve(responses[Math.min(m++, responses.length - 1)] as GenerateResult);
       },
     },
+    ...(computer === undefined ? {} : { computerClient: computer }),
     guardClientFor: () => ({
       proposeAction: (i) => {
         proposed.push(i);

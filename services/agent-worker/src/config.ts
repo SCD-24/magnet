@@ -12,6 +12,14 @@ const GUARD_KEYS = [
   'GUARD_TLS_DIR',
 ] as const;
 
+/** Environment keys for the Computer Runtime connection (URL plus mTLS material). */
+const COMPUTER_KEYS = [
+  'COMPUTER_URL',
+  'COMPUTER_TLS_CERT',
+  'COMPUTER_TLS_KEY',
+  'COMPUTER_TLS_CA',
+] as const;
+
 /** mTLS client material presented to model-gateway (all three or none). */
 const MODEL_GATEWAY_TLS_KEYS = [
   'MODEL_GATEWAY_TLS_CERT',
@@ -37,6 +45,10 @@ export const configSchema = z
     GUARD_TLS_KEY: z.string().min(1).optional(),
     GUARD_TLS_CA: z.string().min(1).optional(),
     GUARD_TLS_DIR: z.string().min(1).optional(),
+    COMPUTER_URL: z.string().min(1).optional(),
+    COMPUTER_TLS_CERT: z.string().min(1).optional(),
+    COMPUTER_TLS_KEY: z.string().min(1).optional(),
+    COMPUTER_TLS_CA: z.string().min(1).optional(),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV !== 'production') return;
@@ -50,6 +62,15 @@ export const configSchema = z
       }
     }
   })
+  .refine(
+    (env) =>
+      COMPUTER_KEYS.every((key) => env[key] === undefined) ||
+      COMPUTER_KEYS.every((key) => env[key] !== undefined),
+    {
+      message:
+        'COMPUTER_URL, COMPUTER_TLS_CERT, COMPUTER_TLS_KEY and COMPUTER_TLS_CA must be set together',
+    },
+  )
   .refine(
     (env) => {
       const set = MODEL_GATEWAY_TLS_KEYS.filter((key) => env[key] !== undefined);

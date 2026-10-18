@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "action-hash"
+version = "0.0.0"
+dependencies = [
+ "serde_jcs",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -262,6 +271,7 @@ dependencies = [
 name = "computer-runtime"
 version = "0.0.0"
 dependencies = [
+ "action-hash",
  "async-trait",
  "guard-proto",
  "hex",
@@ -1482,6 +1492,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "policy-guard"
 version = "0.0.0"
 dependencies = [
+ "action-hash",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -1497,10 +1508,8 @@ dependencies = [
  "rcgen",
  "reqwest",
  "serde",
- "serde_jcs",
  "serde_json",
  "service-kit",
- "sha2",
  "sqlx",
  "tokio",
  "tokio-stream",

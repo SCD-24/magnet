@@ -12,9 +12,13 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
+use crate::config::DEFAULT_DECISION_TTL_SECS;
 use crate::control::{Control, ControlSink, ControlState, LockStore, MemLockStore};
-use crate::desktop::{DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, FakeDesktopDriver};
+use crate::desktop::{
+    DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, FakeDesktopDriver, InputError,
+};
 use crate::driver::{DriverError, VmDriver};
+use crate::execute::{ActionRequest, ActionStore, Input};
 use crate::machine::{next, Transition, VmKind, VmState};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{DesktopRow, DesktopState, NewVm, VmKey, VmRow, VmStore};
@@ -33,6 +37,10 @@ pub struct Lifecycle {
     locks: Arc<dyn LockStore>,
     /// The control lock service; in memory until [`Lifecycle::with_locks`] supplies a store.
     pub control: Arc<Control>,
+    /// Where executed decisions are recorded; `ExecuteComputerAction` needs it.
+    actions: Option<Arc<dyn ActionStore>>,
+    /// How many seconds an ALLOW decision may be executed after it was made.
+    decision_ttl: i64,
 }
 
 /// Pushes lock changes to the VM daemon that hosts the agent's desktop.
@@ -111,7 +119,23 @@ impl Lifecycle {
             image_version,
             locks,
             control,
+            actions: None,
+            decision_ttl: DEFAULT_DECISION_TTL_SECS,
         }
+    }
+
+    /// Enables `ExecuteComputerAction`, re-checking decisions through `actions`.
+    #[must_use]
+    pub fn with_actions(mut self, actions: Arc<dyn ActionStore>) -> Self {
+        self.actions = Some(actions);
+        self
+    }
+
+    /// Sets how long an ALLOW decision stays executable.
+    #[must_use]
+    pub fn with_decision_ttl(mut self, secs: i64) -> Self {
+        self.decision_ttl = secs;
+        self
     }
 
     fn wire(
@@ -225,6 +249,59 @@ impl Lifecycle {
                 Err(driver_status(&e))
             }
         }
+    }
+
+    /// Carries out `input` on the agent's desktop, but only after re-checking the Policy Guard's
+    /// decision: it must be an unexpired ALLOW for exactly this action, not executed before, and
+    /// the user must not hold the input lock. The VM is placed from the agent's settings and
+    /// woken if needed. A refusal executes nothing and is audited; a decision is consumed once
+    /// claimed, even if the desktop then fails.
+    pub async fn execute_action(&self, req: &ActionRequest, input: &Input) -> Result<(), Status> {
+        let actions = self
+            .actions
+            .as_ref()
+            .ok_or_else(|| Status::unavailable("actions_unavailable"))?;
+        let held = self
+            .control
+            .get(&req.user_id, &req.agent_id)
+            .await?
+            .state
+            .blocks_agent();
+        let now = self.clock.now_secs();
+        if let Err(reason) = actions.claim(req, held, now, self.decision_ttl).await? {
+            return Err(reason.status());
+        }
+        let done = self.perform(req, input).await;
+        let at = self.clock.now_secs();
+        if let Err(e) = actions.finish(req, done.is_ok(), at).await {
+            tracing::error!(error = %e, decision_id = %req.decision_id, "action audit not recorded");
+        }
+        done
+    }
+
+    /// Wakes the agent's VM and desktop, then forwards `input` to the daemon.
+    async fn perform(&self, req: &ActionRequest, input: &Input) -> Result<(), Status> {
+        let place = self.place(&req.user_id, &req.agent_id).await?;
+        let vm = self.ensure_running(&place.key).await?;
+        if vm.state != VmState::Running {
+            return Err(Status::failed_precondition("vm_not_running"));
+        }
+        let (desktop, _) = self.ensure_desktop(&place.key, &req.agent_id).await?;
+        self.store.touch(&vm, self.clock.now_secs()).await?;
+        self.desktops
+            .agent_input(
+                &vm.spec(),
+                &req.agent_id,
+                desktop.display,
+                input.kind,
+                &input.args,
+            )
+            .await
+            .map_err(|e| match e {
+                InputError::HeldByUser => Status::failed_precondition("control_held_by_user"),
+                InputError::Rejected => Status::invalid_argument("input_rejected"),
+                InputError::Driver(e) => driver_status(&e),
+            })
     }
 
     /// Opens a byte relay to `agent_id`'s desktop on the VM for `key`, starting the desktop if

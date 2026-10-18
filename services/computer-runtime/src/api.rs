@@ -9,12 +9,12 @@ use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
     AcquireControlRequest, CommitSharedFileRequest, ComputerSettings, ControlLock, ControlResponse,
     DeleteSharedFileRequest, DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
-    GetComputerSettingsRequest, GetControlRequest, GetStatusRequest, GetStatusResponse,
-    ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest,
-    OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest,
-    RequestControlRequest, ResetRequest, ResetResponse, SharedFile as PbSharedFile,
-    SharedFileChange, SharedFileResponse, SleepRequest, SleepResponse,
-    UpdateComputerSettingsRequest,
+    ExecuteComputerActionRequest, ExecuteComputerActionResponse, GetComputerSettingsRequest,
+    GetControlRequest, GetStatusRequest, GetStatusResponse, ListSharedChangesRequest,
+    ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest, OpenStreamResponse,
+    PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest, RequestControlRequest,
+    ResetRequest, ResetResponse, SharedFile as PbSharedFile, SharedFileChange, SharedFileResponse,
+    SleepRequest, SleepResponse, UpdateComputerSettingsRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio::sync::mpsc;
@@ -25,8 +25,10 @@ use crate::control::{Action, Control, ControlState, LockRow};
 use crate::desktop::{DesktopStream, STREAM_BUFFER};
 
 use crate::config::{
-    ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS, VM_WORKLOAD_PREFIX,
+    AGENT_WORKER_WORKLOAD, ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS,
+    VM_WORKLOAD_PREFIX,
 };
+use crate::execute::{hash_of, input_of, ActionRequest, STATUS_EXECUTED};
 use crate::lifecycle::Lifecycle;
 use crate::machine::RestorePath;
 use crate::settings::{Change, Settings};
@@ -101,6 +103,15 @@ impl ComputerService {
 /// Refuses every workload except the Platform API and the Agent Runtime.
 pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
     if ALLOWED_CALLERS.contains(&peer.workload()) {
+        Ok(())
+    } else {
+        Err(Status::permission_denied("caller_not_allowed"))
+    }
+}
+
+/// Refuses every workload except the Agent Worker, the only caller of `ExecuteComputerAction`.
+pub fn check_executor(peer: &SpiffeId) -> Result<(), Status> {
+    if peer.workload() == AGENT_WORKER_WORKLOAD {
         Ok(())
     } else {
         Err(Status::permission_denied("caller_not_allowed"))
@@ -519,6 +530,51 @@ impl Computer for ComputerService {
         }))
     }
 
+    async fn execute_computer_action(
+        &self,
+        request: Request<ExecuteComputerActionRequest>,
+    ) -> Result<Response<ExecuteComputerActionResponse>, Status> {
+        check_executor(&peer_spiffe_id(&request)?)?;
+        let r = request.into_inner();
+        ids(&r.user_id, &r.agent_id)?;
+        for (name, id) in [
+            ("decision_id", &r.decision_id),
+            ("request_id", &r.request_id),
+            ("task_id", &r.task_id),
+        ] {
+            if !is_ulid(id) {
+                return Err(Status::invalid_argument(format!("{name} must be a ULID")));
+            }
+        }
+        let arguments = action_hash::canonical_arguments(&r.arguments)
+            .map_err(|_| Status::invalid_argument("arguments_not_canonical_json"))?;
+        let input = input_of(&r.tool_ref, &arguments)
+            .ok_or_else(|| Status::invalid_argument("unsupported_action"))?;
+        let action_hash = hash_of(
+            &r.user_id,
+            &r.agent_id,
+            &r.task_id,
+            &r.tool_ref,
+            &r.destination,
+            &r.credential_handle,
+            &arguments,
+        );
+        let req = ActionRequest {
+            decision_id: r.decision_id,
+            request_id: r.request_id,
+            task_id: r.task_id,
+            user_id: r.user_id,
+            agent_id: r.agent_id,
+            tool_ref: r.tool_ref,
+            action_hash,
+        };
+        self.lifecycle.execute_action(&req, &input).await?;
+        Ok(Response::new(ExecuteComputerActionResponse {
+            status: STATUS_EXECUTED.to_string(),
+            result: Vec::new(),
+        }))
+    }
+
     async fn reset(
         &self,
         request: Request<ResetRequest>,
@@ -568,6 +624,23 @@ mod tests {
             let err = check_vm_caller(&id(&uri), vm).unwrap_err();
             assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
             assert_eq!(err.message(), "caller_not_allowed");
+        }
+    }
+
+    #[test]
+    fn only_the_agent_worker_may_execute_actions_and_it_may_do_nothing_else() {
+        let id = |uri: &str| SpiffeId::parse(uri).unwrap();
+        assert!(check_executor(&id("spiffe://magnet.local/agent-worker")).is_ok());
+        assert!(check_caller(&id("spiffe://magnet.local/agent-worker")).is_err());
+        for uri in [
+            "spiffe://magnet.local/platform-api",
+            "spiffe://magnet.local/agent-runtime",
+            "spiffe://magnet.local/policy-guard",
+            "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAX",
+            "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        ] {
+            let err = check_executor(&id(uri)).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
         }
     }
 

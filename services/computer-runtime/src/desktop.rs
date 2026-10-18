@@ -11,7 +11,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::{
-    EnsureDesktopRequest, SetControlRequest, StopDesktopRequest, StreamDesktopRequest,
+    AgentInputRequest, EnsureDesktopRequest, SetControlRequest, StopDesktopRequest,
+    StreamDesktopRequest,
 };
 use service_kit::mtls::MtlsConfig;
 use tokio::sync::mpsc;
@@ -29,6 +30,20 @@ pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
 pub const STREAM_BUFFER: usize = 32;
 /// What the fake desktop sends first: an RFB protocol version banner.
 pub const FAKE_RFB_BANNER: &[u8] = b"RFB 003.008\n";
+
+/// The daemon's refusal message while the user holds the agent's input lock.
+const HELD_BY_USER: &str = "control_held_by_user";
+
+/// Why the daemon did not carry out an agent input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputError {
+    /// The user holds the agent's input lock; nothing was sent to the desktop.
+    HeldByUser,
+    /// The daemon rejected the input as malformed.
+    Rejected,
+    /// The daemon could not be reached or failed.
+    Driver(DriverError),
+}
 
 /// A byte relay to one agent's VNC socket. Dropping `to_desktop` closes the desktop side;
 /// `from_desktop` ends when the desktop closes.
@@ -83,6 +98,16 @@ pub trait DesktopDriver: Send + Sync {
         agent_id: &str,
         held_by_user: bool,
     ) -> Result<(), DriverError>;
+    /// Performs one input action (`kind` with `args`, as the daemon defines them) on the agent's
+    /// desktop `display`.
+    async fn agent_input(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        display: i32,
+        kind: &str,
+        args: &[String],
+    ) -> Result<(), InputError>;
 }
 
 /// Talks to the VM daemon of each VM over mTLS.
@@ -124,6 +149,38 @@ impl GrpcDesktopDriver {
 
 #[async_trait]
 impl DesktopDriver for GrpcDesktopDriver {
+    async fn agent_input(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        display: i32,
+        kind: &str,
+        args: &[String],
+    ) -> Result<(), InputError> {
+        let mut client = self.client(vm).await.map_err(InputError::Driver)?;
+        let res = client
+            .agent_input(AgentInputRequest {
+                agent_id: agent_id.to_string(),
+                display,
+                kind: kind.to_string(),
+                args: args.to_vec(),
+            })
+            .await;
+        match res {
+            Ok(_) => Ok(()),
+            Err(s)
+                if s.code() == tonic::Code::FailedPrecondition && s.message() == HELD_BY_USER =>
+            {
+                Err(InputError::HeldByUser)
+            }
+            Err(s) if s.code() == tonic::Code::InvalidArgument => Err(InputError::Rejected),
+            Err(s) => Err(InputError::Driver(DriverError(format!(
+                "vm-daemon: {}",
+                s.code()
+            )))),
+        }
+    }
+
     async fn set_control(
         &self,
         vm: &VmSpec,
@@ -232,6 +289,23 @@ pub struct FakeDesktopDriver {
     calls: Mutex<Vec<DesktopCall>>,
     failing: Mutex<HashSet<&'static str>>,
     received: Arc<Mutex<Vec<u8>>>,
+    inputs: Mutex<Vec<FakeInput>>,
+    held_by_user: Mutex<bool>,
+}
+
+/// One input the fake desktop was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeInput {
+    /// The VM the input was for.
+    pub vm_id: String,
+    /// The agent whose desktop got it.
+    pub agent_id: String,
+    /// The desktop's display number.
+    pub display: i32,
+    /// `move`, `click`, `scroll`, `type` or `key`.
+    pub kind: String,
+    /// The kind's arguments.
+    pub args: Vec<String>,
 }
 
 impl FakeDesktopDriver {
@@ -255,6 +329,17 @@ impl FakeDesktopDriver {
     #[must_use]
     pub fn calls(&self) -> Vec<DesktopCall> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// Every input the fake desktop carried out, in order.
+    #[must_use]
+    pub fn inputs(&self) -> Vec<FakeInput> {
+        self.inputs.lock().unwrap().clone()
+    }
+
+    /// Makes the fake daemon refuse agent input (as while the user holds the lock) or not.
+    pub fn hold_for_user(&self, held: bool) {
+        *self.held_by_user.lock().unwrap() = held;
     }
 
     /// Every byte the streams opened so far delivered to the fake desktop.
@@ -281,6 +366,36 @@ pub fn fake_user(agent_id: &str) -> String {
 
 #[async_trait]
 impl DesktopDriver for FakeDesktopDriver {
+    async fn agent_input(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        display: i32,
+        kind: &str,
+        args: &[String],
+    ) -> Result<(), InputError> {
+        self.record(DesktopCall {
+            op: "agent_input",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display,
+            held_by_user: false,
+        })
+        .map_err(InputError::Driver)?;
+        if *self.held_by_user.lock().unwrap() {
+            return Err(InputError::HeldByUser);
+        }
+        self.inputs.lock().unwrap().push(FakeInput {
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            display,
+            kind: kind.to_string(),
+            args: args.to_vec(),
+        });
+        Ok(())
+    }
+
     async fn ensure(
         &self,
         vm: &VmSpec,

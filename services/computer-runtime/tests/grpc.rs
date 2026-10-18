@@ -6,8 +6,9 @@ use computer_runtime::api::ComputerService;
 use computer_runtime::machine::VmKind as RowKind;
 use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
-    ComputerSettings, EnsureRunningRequest, GetComputerSettingsRequest, GetStatusRequest,
-    ResetRequest, RestorePath, SleepRequest, UpdateComputerSettingsRequest, VmKind, VmState,
+    ComputerSettings, EnsureRunningRequest, ExecuteComputerActionRequest,
+    GetComputerSettingsRequest, GetStatusRequest, ResetRequest, RestorePath, SleepRequest,
+    UpdateComputerSettingsRequest, VmKind, VmState,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -421,4 +422,67 @@ async fn callers_cannot_override_or_borrow_placement() {
         (rows[0].user_id.as_str(), rows[0].kind),
         (USER, RowKind::Shared)
     );
+}
+
+fn execute(user: &str, agent: &str) -> ExecuteComputerActionRequest {
+    ExecuteComputerActionRequest {
+        decision_id: "01ARZ3NDEKTSV4RRFFQ69G5FC0".into(),
+        request_id: "01ARZ3NDEKTSV4RRFFQ69G5FC1".into(),
+        task_id: "01ARZ3NDEKTSV4RRFFQ69G5FC2".into(),
+        user_id: user.into(),
+        agent_id: agent.into(),
+        tool_ref: "computer@1:click".into(),
+        arguments: br#"{"button":"1"}"#.to_vec(),
+        destination: String::new(),
+        credential_handle: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn only_the_agent_worker_may_execute_actions() {
+    let env = serve().await;
+    for caller in [
+        "spiffe://magnet.local/platform-api",
+        "spiffe://magnet.local/agent-runtime",
+        "spiffe://magnet.local/policy-guard",
+    ] {
+        let err = env
+            .client(caller)
+            .execute_computer_action(execute(USER, AGENT))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), Code::PermissionDenied, "{caller}");
+    }
+    // The agent worker passes the caller check (this fixture has no action store configured).
+    let err = env
+        .client("spiffe://magnet.local/agent-worker")
+        .execute_computer_action(execute(USER, AGENT))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+    // ...and may call nothing else.
+    let err = env
+        .client("spiffe://magnet.local/agent-worker")
+        .get_status(status(USER, AGENT))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+}
+
+#[tokio::test]
+async fn malformed_execute_requests_are_rejected_before_any_lookup() {
+    let env = serve().await;
+    let mut worker = env.client("spiffe://magnet.local/agent-worker");
+    let mut bad = execute(USER, AGENT);
+    bad.decision_id = "nope".into();
+    let err = worker.execute_computer_action(bad).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+    let mut bad = execute(USER, AGENT);
+    bad.arguments = br#"{ "button": "1" }"#.to_vec();
+    let err = worker.execute_computer_action(bad).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+    let mut bad = execute(USER, AGENT);
+    bad.tool_ref = "computer@1:format_disk".into();
+    let err = worker.execute_computer_action(bad).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
 }

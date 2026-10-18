@@ -6,6 +6,7 @@ pub mod config;
 pub mod control;
 pub mod desktop;
 pub mod driver;
+pub mod execute;
 pub mod idle;
 pub mod lifecycle;
 pub mod machine;

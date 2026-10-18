@@ -23,6 +23,34 @@ async fn allow_dispatches_once_and_replay_does_not() {
     seed.cleanup().await;
 }
 
+#[tokio::test]
+async fn allowed_computer_action_is_recorded_but_never_dispatched() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("computer".into(), guard_proto::guard::v1::GrantMode::Allow));
+    let mut req = seed.request();
+    req.tool_ref = "computer@1:click".into();
+    req.arguments = br#"{"x":1,"y":2}"#.to_vec();
+    let out = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow);
+    assert_ne!(out.decision_id, "");
+    assert_eq!(out.result, Vec::<u8>::new());
+    assert_eq!(h.dispatches(), 0);
+    assert_eq!(seed.count_rows("policy.execution_token").await, 0);
+    let again = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(again.outcome(), Outcome::Allow);
+    assert_eq!(again.decision_id, out.decision_id);
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
 /// Proposes the default request and returns the request the executor received.
 async fn dispatched(read: bool) -> Option<(guard_proto::guard::v1::ExecuteRequest, Vec<u8>)> {
     let pool = connect().await?;

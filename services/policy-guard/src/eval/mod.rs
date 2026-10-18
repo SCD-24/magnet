@@ -4,7 +4,6 @@
 
 mod dest;
 mod hard;
-pub mod hash;
 pub mod matcher;
 mod rules;
 #[cfg(test)]
@@ -12,8 +11,10 @@ mod tests;
 
 use serde_json::Value;
 
+pub use ::action_hash::{
+    action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments,
+};
 pub use dest::{parse_agent_destination, parse_destination};
-pub use hash::{action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments};
 
 /// Stage name: always-ask rules.
 pub const STAGE_ALWAYS_ASK: &str = "always_ask";

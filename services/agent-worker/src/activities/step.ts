@@ -13,6 +13,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
@@ -84,6 +85,8 @@ export interface ActivityDeps {
   newId?: () => string;
   newRequestId?: () => string;
   guardClientFor?: (agentId: string) => GuardClient;
+  /** Carries out ALLOWed computer actions; absent when COMPUTER_URL is unset. */
+  computerClient?: ComputerClient;
 }
 
 function toBlockInit(b: ModelBlock): BlockInit {
@@ -235,10 +238,12 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext 
   };
   return {
     taskId: input.taskId,
+    userId: input.userId,
     agentId: input.agentId,
     definitionVersion: input.definitionVersion,
     tools: input.tools,
     guardFor: deps.guardClientFor ?? unavailable,
+    ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
   };

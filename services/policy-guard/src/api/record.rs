@@ -11,7 +11,7 @@ use super::convert::{
 use super::decide::Evaluated;
 use super::propose::Call;
 use crate::config::UNATTENDED_APPROVAL_TTL_SECS;
-use crate::eval::{parse_destination, Decision, RiskClass};
+use crate::eval::{is_computer_tool, parse_destination, Decision, RiskClass};
 use crate::store::{self, is_unique_violation, NewApproval, NewDecision, NewToken, Tx};
 use crate::token::{self, Minted};
 
@@ -213,7 +213,9 @@ impl Call<'_> {
         ev: &Evaluated,
         approval_id: Option<&str>,
     ) -> Result<ActionOutcome, Status> {
-        if self.req.kind != ActionKind::ToolCall as i32 {
+        // A computer action is never dispatched to the executor: the agent worker executes it
+        // through the Computer Runtime's `ExecuteComputerAction`, which re-checks this decision.
+        if self.req.kind != ActionKind::ToolCall as i32 || is_computer_tool(&self.req.tool_ref) {
             return self.commit_allow_untokened(ev, approval_id).await;
         }
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
@@ -254,7 +256,8 @@ impl Call<'_> {
         self.dispatch(&did, (&minted, method), &ev.decision).await
     }
 
-    /// ALLOW for an action that is not a tool call: recorded, but nothing is minted or dispatched.
+    /// ALLOW for an action that is not dispatched by the guard (a message, or a computer
+    /// action): recorded, but nothing is minted or dispatched and the result is empty.
     async fn commit_allow_untokened(
         &self,
         ev: &Evaluated,

@@ -12,6 +12,10 @@ import type {
   ModelBlock,
   PendingToolUse,
 } from '@magnet/runtime-contracts';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { ApplicationFailure } from '@temporalio/activity';
+import { isComputerTool } from '../computer/client.js';
+import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 
 /** Max characters of a tool result passed back to the model. */
@@ -34,10 +38,13 @@ export interface ResponseBlock {
 /** What the tool executor needs from the step. */
 export interface ToolContext {
   taskId: string;
+  userId: string;
   agentId: string;
   definitionVersion: string;
   tools: AgentTool[];
   guardFor: (agentId: string) => GuardClient;
+  /** Computer Runtime client; the Guard only decides, this carries out computer actions. */
+  computer?: ComputerClient;
   newRequestId: () => string;
   /** True for routine runs; forwarded to the Guard. */
   unattended?: boolean;
@@ -111,10 +118,16 @@ function errorResult(id: string, content: string): ToolResultBlock {
   return { type: 'tool_result', toolUseId: id, content, isError: true };
 }
 
-function settle(call: Call, requestId: string, out: ActionOutcome, resumed: boolean): Settled {
+function settle(
+  call: Call,
+  requestId: string,
+  out: ActionOutcome,
+  resumed: boolean,
+  result: Uint8Array = out.result,
+): Settled {
   const id = call.toolUseId;
   if (out.outcome === Outcome.ALLOW) {
-    const text = wrapUntrusted(call.modelName, new TextDecoder().decode(out.result));
+    const text = wrapUntrusted(call.modelName, new TextDecoder().decode(result));
     return { result: { type: 'tool_result', toolUseId: id, content: text, isError: false } };
   }
   if (out.outcome === Outcome.ASK) {
@@ -160,8 +173,59 @@ async function propose(
     destination: tool.destination,
     credentialHandle: tool.credentialHandle,
   });
-  if (out.outcome === Outcome.ALLOW) ctx.executed = true;
-  return settle(call, requestId, out, resumed);
+  if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
+  ctx.executed = true;
+  if (!isComputerTool(tool.toolRef)) return settle(call, requestId, out, resumed);
+  // The Guard only decided; the Computer Runtime re-checks the decision and carries it out.
+  return executeComputer(ctx, { call, requestId, out, resumed, tool });
+}
+
+/** gRPC codes by which the runtime refuses an action (nothing ran); the model sees an error. */
+const REFUSAL_CODES = new Set([
+  Code.FailedPrecondition,
+  Code.InvalidArgument,
+  Code.PermissionDenied,
+  Code.NotFound,
+]);
+
+interface ComputerAllow {
+  call: Call;
+  requestId: string;
+  out: ActionOutcome;
+  resumed: boolean;
+  tool: AgentTool;
+}
+
+function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
+  return {
+    decisionId: a.out.decisionId,
+    requestId: a.requestId,
+    taskId: ctx.taskId,
+    userId: ctx.userId,
+    agentId: ctx.agentId,
+    toolRef: a.tool.toolRef,
+    arguments: a.call.input,
+    destination: a.tool.destination,
+    credentialHandle: a.tool.credentialHandle,
+  };
+}
+
+/** Carry out an ALLOWed computer action. Never reached for ASK/BLOCK or non-computer tools. */
+async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+  if (ctx.computer === undefined) {
+    throw ApplicationFailure.nonRetryable('Computer is not configured', 'ComputerNotConfigured');
+  }
+  try {
+    const res = await ctx.computer.executeComputerAction(executeInput(ctx, a));
+    return settle(a.call, a.requestId, a.out, a.resumed, res.result);
+  } catch (err) {
+    if (err instanceof ConnectError && REFUSAL_CODES.has(err.code)) {
+      return {
+        result: errorResult(a.call.toolUseId, `computer action refused: ${err.rawMessage}`),
+      };
+    }
+    throw err;
+  }
 }
 
 function isJsonObject(input: unknown): input is { [key: string]: JsonValue } {

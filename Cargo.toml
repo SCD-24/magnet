@@ -4,6 +4,7 @@ members = [
   "crates/guard-proto",
   "crates/service-kit",
   "crates/exec-token",
+  "crates/action-hash",
   "services/policy-guard",
   "services/egress-proxy",
   "services/oauth-broker",
@@ -46,6 +47,7 @@ tokio-stream = { version = "0.1", features = ["net"] }
 guard-proto = { path = "crates/guard-proto" }
 service-kit = { path = "crates/service-kit" }
 exec-token = { path = "crates/exec-token" }
+action-hash = { path = "crates/action-hash" }
 
 [workspace.lints.rust]
 missing_docs = "warn"
