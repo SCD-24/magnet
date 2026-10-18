@@ -36,6 +36,11 @@ describe('main entry is browser-safe', () => {
       'AGENT_MEMORY_MAX_ITEMS',
       'AGENT_MEMORY_MAX_PAGE_SIZE',
       'AGENT_MEMORY_MAX_VERSION',
+      'AGENT_TOOLS_MAX_TOOLS',
+      'AGENT_TOOLS_MAX_ACTIONS',
+      'AGENT_TOOLS_MAX_VERSION',
+      'AGENT_TOOLS_GET_FIXTURE',
+      'AGENT_TOOLS_PUT_FIXTURE',
       'AGENT_TITLE_MAX',
       'AGENT_INSTRUCTIONS_MAX',
     ]);

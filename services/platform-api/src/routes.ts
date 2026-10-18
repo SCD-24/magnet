@@ -17,6 +17,7 @@ import type {
   ModelGateway,
   PolicyGuard,
   ProviderConnections,
+  ToolAdmin,
   UserDirectory,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
@@ -30,6 +31,7 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import { dispatchAgentMemory } from './agent-memory.js';
+import { dispatchAgentTools } from './agent-tools.js';
 import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import { dispatchAgentSpend } from './agent-budget.js';
@@ -83,6 +85,8 @@ export interface RoutesDeps {
   computer?: Client<typeof Computer> | undefined;
   /** memory-engine MemoryAdmin client; absent when MEMORY_ENGINE_URL is unset, memory routes then answer 503. */
   memoryAdmin?: Client<typeof MemoryAdmin> | undefined;
+  /** Tool registry ToolAdmin client; absent when TOOL_REGISTRY_URL is unset, the agent tools routes then answer 503. */
+  toolAdmin?: Client<typeof ToolAdmin> | undefined;
   /** HMAC key of computer view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */
   computerTicketSecret?: string | undefined;
   /** Clock in epoch milliseconds for ticket expiry (tests). */
@@ -303,6 +307,21 @@ function dispatchFeature(
   return dispatchAgentMemory(deps, c.userId, req, path, q, res);
 }
 
+/** Route to the agent-tools and feature handlers, or null when none matches. */
+function dispatchRouted(
+  deps: RoutesDeps,
+  c: Caller,
+  req: IncomingMessage,
+  path: string,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> | null {
+  return (
+    dispatchAgentTools(deps, c.userId, req, path, res) ??
+    dispatchFeature(deps, c, req, path, q, res)
+  );
+}
+
 /**
  * Dispatch an authenticated request to its handler.
  * @param deps - route dependencies.
@@ -323,7 +342,7 @@ async function dispatch(
     return handleSharedFiles(deps.sharedFiles, c.userId, req, path, q, res);
   }
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
-  const feature = dispatchFeature(deps, c, req, path, q, res);
+  const feature = dispatchRouted(deps, c, req, path, q, res);
   if (feature !== null) return feature;
   const spend = dispatchAgentSpend(deps, c.userId, req, path, q, res);
   if (spend !== null) return spend;

@@ -113,6 +113,37 @@ describe('memory engine config', () => {
   });
 });
 
+describe('tool registry config', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('treats an empty TOOL_REGISTRY_URL as unset and keeps a set value', () => {
+    expect(configSchema.parse({ TOOL_REGISTRY_URL: '' }).TOOL_REGISTRY_URL).toBeUndefined();
+    expect(configSchema.parse({}).TOOL_REGISTRY_URL).toBeUndefined();
+    const url = 'http://tool-mcp-registry:4111';
+    expect(configSchema.parse({ TOOL_REGISTRY_URL: url }).TOOL_REGISTRY_URL).toBe(url);
+  });
+
+  it('requires https in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(() =>
+      start({
+        PORT: 0,
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: 'postgres://x',
+        OIDC_ISSUER: 'i',
+        OIDC_AUDIENCE: 'a',
+        REGISTRY_URL: 'http://r',
+        WEB_ORIGIN: 'https://w',
+        GUARD_URL: 'u',
+        GUARD_TLS_CERT: 'c',
+        GUARD_TLS_KEY: 'k',
+        GUARD_TLS_CA: 'a',
+        TOOL_REGISTRY_URL: 'http://x',
+      }),
+    ).toThrow(/TOOL_REGISTRY_URL must be https/);
+  });
+});
+
 describe('oidc discovery config', () => {
   it('treats empty as unset and keeps a set value', () => {
     expect(configSchema.parse({ OIDC_DISCOVERY_URL: '' }).OIDC_DISCOVERY_URL).toBeUndefined();

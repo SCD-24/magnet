@@ -10,6 +10,7 @@ import {
   listAgentRequestsTx,
   rejectAgentRequestTx,
 } from './agent-requests.js';
+import { setAgentToolsTx } from './agent-tools.js';
 import { createAgentTx, getAgentTx, listAgentsTx, renameHandleTx, toAgent } from './agents.js';
 import { parseInput, ulidSchema } from './common.js';
 import {
@@ -39,6 +40,7 @@ export const ALLOWED_CALLERS = {
   deployDefinition: PLATFORM,
   rollbackDeployment: PLATFORM,
   setAgentModel: PLATFORM,
+  setAgentTools: PLATFORM,
   updateAgentProfile: PLATFORM,
   recordEvalResult: ids('evals-analytics'),
   createAgentRequest: ids('policy-guard'),
@@ -98,6 +100,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     deployDefinition: scoped(a.deployDefinition, deployDefinitionTx),
     rollbackDeployment: scoped(a.rollbackDeployment, rollbackDeploymentTx),
     setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
+    setAgentTools: scoped(a.setAgentTools, setAgentToolsTx),
     updateAgentProfile: scoped(a.updateAgentProfile, updateAgentProfileTx),
     recordEvalResult: scoped(a.recordEvalResult, recordEvalResultTx),
     createAgentRequest: scoped(a.createAgentRequest, createAgentRequestTx),

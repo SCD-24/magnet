@@ -25,6 +25,9 @@ service AgentAdmin {
   // SetAgentModel creates and deploys a new definition version with only spec.model replaced;
   // caller is platform-api.
   rpc SetAgentModel(SetAgentModelRequest) returns (SetAgentModelResponse);
+  // SetAgentTools creates and deploys a new definition version with only spec.tools replaced
+  // (the per-agent tool allowlist); caller is platform-api.
+  rpc SetAgentTools(SetAgentToolsRequest) returns (SetAgentToolsResponse);
   // UpdateAgentProfile creates and activates a new definition version with only spec.name,
   // spec.description and spec.instructions replaced (model and tools carried over exactly);
   // caller is platform-api.
@@ -141,6 +144,36 @@ message SetAgentModelRequest {
 }
 
 message SetAgentModelResponse {
+  Agent agent = 1;
+  Definition definition = 2;
+  // Unset when unchanged.
+  Deployment deployment = 3;
+  bool changed = 4;
+}
+
+// AgentToolGrant is one tool version and the actions of it the agent may call.
+message AgentToolGrant {
+  string tool_id = 1;
+  // Pinned tool version, >= 1.
+  int32 version = 2;
+  // 1-20 actions.
+  repeated string actions = 3;
+}
+
+// SetAgentToolsRequest replaces the whole allowlist (spec.tools) of the active definition.
+message SetAgentToolsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The complete new allowlist, max 20 grants; empty removes every tool. Duplicate tool_id is
+  // invalid.
+  repeated AgentToolGrant tools = 3;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 4;
+  // Caller acknowledges the change is risky and not evaluated.
+  bool acknowledge = 5;
+}
+
+message SetAgentToolsResponse {
   Agent agent = 1;
   Definition definition = 2;
   // Unset when unchanged.

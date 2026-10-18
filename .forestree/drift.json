@@ -24,7 +24,9 @@
     "541a8097",
     "74559af0",
     "925a9f76",
-    "50e49ef1"
+    "50e49ef1",
+    "c781dc3e",
+    "c2f43557"
   ],
   "dismissals": [],
   "decisions": [
@@ -278,6 +280,28 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-18T11:29:53.438Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c781dc3e",
+      "title": "New GET /v1/agents/:id/tools endpoint not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T11:50:22.715Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c2f43557",
+      "title": "New PUT /v1/agents/:id/tools endpoint not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T11:50:22.729Z",
         "verified": false
       }
     }

@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AGENT_TOOLS_GET_FIXTURE,
+  AGENT_TOOLS_MAX_ACTIONS,
+  AGENT_TOOLS_MAX_TOOLS,
+  AGENT_TOOLS_PUT_FIXTURE,
+  GetAgentToolsResponse,
+  PutAgentToolsRequest,
+  PutAgentToolsResponse,
+} from './index.js';
+
+const grant = (tool_id: string, actions = ['a']): object => ({ tool_id, version: 1, actions });
+
+describe('agent tools contract', () => {
+  it('accepts the fixtures', () => {
+    expect(GetAgentToolsResponse.safeParse(AGENT_TOOLS_GET_FIXTURE).success).toBe(true);
+    expect(PutAgentToolsRequest.safeParse(AGENT_TOOLS_PUT_FIXTURE).success).toBe(true);
+    const res = {
+      agent: { id: 'a', handle: '@h', status: 'active', version: 4 },
+      changed: true,
+      version: 4,
+    };
+    expect(PutAgentToolsResponse.safeParse(res).success).toBe(true);
+  });
+
+  it('allows an empty allowlist and omitted acknowledge', () => {
+    expect(PutAgentToolsRequest.safeParse({ tools: [], expected_version: 1 }).success).toBe(true);
+  });
+
+  it('rejects duplicate tool_id', () => {
+    const body = { tools: [grant('t'), grant('t')], expected_version: 1 };
+    expect(PutAgentToolsRequest.safeParse(body).success).toBe(false);
+  });
+
+  it('enforces the tool and action limits', () => {
+    const many = Array.from({ length: AGENT_TOOLS_MAX_TOOLS + 1 }, (_, i) => grant(`t${i}`));
+    expect(PutAgentToolsRequest.safeParse({ tools: many, expected_version: 1 }).success).toBe(
+      false,
+    );
+    const atMax = many.slice(0, AGENT_TOOLS_MAX_TOOLS);
+    expect(PutAgentToolsRequest.safeParse({ tools: atMax, expected_version: 1 }).success).toBe(
+      true,
+    );
+    const acts = Array.from({ length: AGENT_TOOLS_MAX_ACTIONS + 1 }, (_, i) => `a${i}`);
+    const body = { tools: [grant('t', acts)], expected_version: 1 };
+    expect(PutAgentToolsRequest.safeParse(body).success).toBe(false);
+  });
+
+  it('rejects bad versions, empty actions and unknown fields', () => {
+    const bad = [
+      { tools: [], expected_version: 0 },
+      { tools: [{ tool_id: 't', version: 0, actions: ['a'] }], expected_version: 1 },
+      { tools: [grant('t', [])], expected_version: 1 },
+      { tools: [], expected_version: 1, extra: true },
+      { expected_version: 1 },
+    ];
+    for (const b of bad) expect(PutAgentToolsRequest.safeParse(b).success).toBe(false);
+  });
+});

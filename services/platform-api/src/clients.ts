@@ -9,6 +9,7 @@ import {
   ModelGateway,
   PolicyGuard,
   ProviderConnections,
+  ToolAdmin,
   UserDirectory,
 } from '@magnet/guard-proto';
 import { createGrpcClient } from '@magnet/service-kit';
@@ -30,6 +31,8 @@ export type ClientDeps = {
   computerUrl?: string;
   /** memory-engine MemoryAdmin gRPC URL; mTLS is used only for an https:// URL. */
   memoryEngineUrl?: string;
+  /** Tool registry ToolAdmin gRPC URL; mTLS is used only for an https:// URL. */
+  toolRegistryUrl?: string;
   /**
    * Dev-only: when registry mTLS is not configured, build AgentAdmin and ChannelLinks as
    * plaintext clients on `registry`. mTLS is still preferred when configured. Must be false in
@@ -51,6 +54,7 @@ export type Clients = {
   providerConnections: Client<typeof ProviderConnections> | undefined;
   computer: Client<typeof Computer> | undefined;
   memoryAdmin: Client<typeof MemoryAdmin> | undefined;
+  toolAdmin: Client<typeof ToolAdmin> | undefined;
 };
 
 /**
@@ -125,5 +129,6 @@ export function buildClients(deps: ClientDeps): Clients {
     providerConnections: modelsClient(ProviderConnections, deps.modelGatewayUrl, deps.tls),
     computer: modelsClient(Computer, deps.computerUrl, deps.tls),
     memoryAdmin: modelsClient(MemoryAdmin, deps.memoryEngineUrl, deps.tls),
+    toolAdmin: modelsClient(ToolAdmin, deps.toolRegistryUrl, deps.tls),
   };
 }

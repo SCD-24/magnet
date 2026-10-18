@@ -28,7 +28,8 @@ const optionalString = z.preprocess(
  * required when NODE_ENV is production (enforced by `start`). MODEL_GATEWAY_URL is optional
  * everywhere (unset → `GET /v1/models` answers 503). MEMORY_ENGINE_URL (MemoryAdmin gRPC; mTLS only
  * for an https:// URL) is optional everywhere (unset → the /v1/agents/:id/memories routes answer
- * 503). OIDC_DISCOVERY_URL is optional everywhere
+ * 503). TOOL_REGISTRY_URL (tool-mcp-registry ToolAdmin gRPC; mTLS only for an https:// URL) is
+ * optional everywhere (unset → the /v1/agents/:id/tools routes answer 503). OIDC_DISCOVERY_URL is optional everywhere
  * (empty = unset): when set, OIDC discovery is fetched from it instead of OIDC_ISSUER, while
  * the token `iss` is still checked against OIDC_ISSUER. SHARED_FILES_S3_ENDPOINT / _ACCESS_KEY /
  * _SECRET_KEY (all or none; optional _REGION) point at the MinIO bucket behind the shared folder
@@ -57,6 +58,7 @@ export const configSchema = z
       z.string().min(1).optional(),
     ),
     MEMORY_ENGINE_URL: optionalString,
+    TOOL_REGISTRY_URL: optionalString,
     GUARD_URL: z.string().min(1).optional(),
     GUARD_TLS_CERT: z.string().min(1).optional(),
     GUARD_TLS_KEY: z.string().min(1).optional(),
