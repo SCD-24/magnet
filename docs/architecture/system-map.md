@@ -11,6 +11,7 @@ graph TD
     ci-pipeline["CI Pipeline <br/> <small>(CUSTOM)</small>"]
     code-tool-sandbox["Code Tool Sandbox <br/> <small>(CUSTOM)</small>"]
     computer-runtime["Agent VMs <br/> <small>(CUSTOM)</small>"]
+    vm-daemon["In-VM Daemon <br/> <small>(CUSTOM)</small>"]
     connected-apps["Connected Applications <br/> <small>(CUSTOM)</small>"]
     connector-runner["Connector Runner <br/> <small>(BACKEND)</small>"]
     egress-proxy["Egress Proxy <br/> <small>(GATEWAY)</small>"]
@@ -41,7 +42,8 @@ graph TD
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|Presign (task-scoped URLs handed to the in-VM daemon)| artifact-store
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
-    agent-orchestrator -->|gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)| computer-runtime
+    agent-orchestrator -->|gRPC mTLS (decide computer action: allow / deny / approval)| policy-engine
+    agent-orchestrator -->|gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset; execute computer action after guard allow)| computer-runtime
     agent-orchestrator -->|Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)| event-log
     agent-orchestrator -->|gRPC (context build)| memory-engine
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
@@ -64,6 +66,7 @@ graph TD
     computer-runtime -->|HTTPS (only egress)| egress-proxy
     computer-runtime -->|SQL append (computer.state_changed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)| event-log
     computer-runtime -->|SQL (computer schema: vm, desktop)| operational-store
+    computer-runtime -->|gRPC mTLS, SPIFFE (Desktop: EnsureDesktop, StopDesktop, StreamDesktop, SetControl, AgentInput; sole caller)| vm-daemon
     connected-apps -->|HTTPS webhooks| event-ingestion
     connector-runner -->|File / S3 API| artifact-store
     connector-runner -->|HTTPS (proxied)| egress-proxy
@@ -106,7 +109,6 @@ graph TD
     platform-api -->|gRPC (tool & MCP registration)| tool-mcp-registry
     policy-engine -->|gRPC (grants & principals)| agent-registry
     policy-engine -->|Sandbox RPC (authorized action + Execution Token)| code-tool-sandbox
-    policy-engine -->|Sandbox RPC over isolated network (authorized action + Execution Token)| computer-runtime
     policy-engine -->|gRPC (authorized action + Execution Token)| connector-runner
     policy-engine -->|Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution| egress-proxy
     policy-engine -->|SQL append (decisions, approval.requested, guard-approved messages & broadcasts)| event-log
@@ -137,6 +139,7 @@ graph TD
 - [CI Pipeline](overview.md) (`ci-pipeline`, custom)
 - [Code Tool Sandbox](overview.md) (`code-tool-sandbox`, custom)
 - [Agent VMs](overview.md) (`computer-runtime`, custom)
+- [In-VM Daemon](agent-computer.md) (`vm-daemon`, custom)
 - [Connected Applications](overview.md) (`connected-apps`, custom)
 - [Connector Runner](overview.md) (`connector-runner`, backend)
 - [Egress Proxy](overview.md) (`egress-proxy`, gateway)
@@ -170,7 +173,8 @@ graph TD
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
 - [agent-orchestrator → artifact-store](interactions/agent-orchestrator--artifact-store.md) via `Presign (task-scoped URLs handed to the in-VM daemon)`
 - [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
-- [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)`
+- [agent-orchestrator → policy-engine](interactions/agent-orchestrator--policy-engine.md) via `gRPC mTLS (decide computer action: allow / deny / approval)`
+- [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset; execute computer action after guard allow)`
 - [agent-orchestrator → event-log](interactions/agent-orchestrator--event-log.md) via `Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
 - [agent-orchestrator → memory-engine](interactions/agent-orchestrator--memory-engine.md) via `gRPC (context build)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`
@@ -193,6 +197,7 @@ graph TD
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `HTTPS (only egress)`
 - [computer-runtime → event-log](interactions/computer-runtime--event-log.md) via `SQL append (computer.state_changed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)`
 - [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop)`
+- [computer-runtime → vm-daemon](interactions/computer-runtime--vm-daemon.md) via `gRPC mTLS, SPIFFE (Desktop: EnsureDesktop, StopDesktop, StreamDesktop, SetControl, AgentInput; sole caller)`
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
 - [connector-runner → artifact-store](interactions/connector-runner--artifact-store.md) via `File / S3 API`
 - [connector-runner → egress-proxy](interactions/connector-runner--egress-proxy.md) via `HTTPS (proxied)`
@@ -235,7 +240,6 @@ graph TD
 - [platform-api → tool-mcp-registry](interactions/platform-api--tool-mcp-registry.md) via `gRPC (tool & MCP registration)`
 - [policy-engine → agent-registry](interactions/policy-engine--agent-registry.md) via `gRPC (grants & principals)`
 - [policy-engine → code-tool-sandbox](interactions/policy-engine--code-tool-sandbox.md) via `Sandbox RPC (authorized action + Execution Token)`
-- [policy-engine → computer-runtime](interactions/policy-engine--computer-runtime.md) via `Sandbox RPC over isolated network (authorized action + Execution Token)`
 - [policy-engine → connector-runner](interactions/policy-engine--connector-runner.md) via `gRPC (authorized action + Execution Token)`
 - [policy-engine → egress-proxy](interactions/policy-engine--egress-proxy.md) via `Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution`
 - [policy-engine → event-log](interactions/policy-engine--event-log.md) via `SQL append (decisions, approval.requested, guard-approved messages & broadcasts)`

@@ -17,16 +17,16 @@ The user watches an agent's desktop in the Computer tab through a **stream gatew
 | Lifecycle state machine | built (#127) behind a fake driver | `services/computer-runtime/src/lifecycle.rs`, `idle.rs`, `driver.rs`; `0028_computer_vm.sql` |
 | Per-agent desktops | built (#128) | `services/vm-daemon/src/desktop.rs`, `shared.rs` |
 | Live view tickets and gateway | built (#129, #195) | `services/platform-api/src/computer.ts`, `computer-stream.ts`; `0041_computer_live_view.sql` |
-| Control lock | built (#130). Follow-ups planned in #194 | `services/computer-runtime/src/control.rs`, `services/platform-api/src/computer-control.ts`; `0034_control_lock.sql` |
-| Shared VM by default, per-agent `isolated`/`shared_enabled` | built (#180) | `computer.agent_settings` (`0037_computer_agent_settings.sql`), `vmKindFor` in `computer.ts` |
+| Control lock | built (#130), including the Policy Guard block. Follow-ups planned in #194 | `services/computer-runtime/src/control.rs`, `services/platform-api/src/computer-control.ts`; `0034_control_lock.sql` |
+| Shared VM by default, per-agent `isolated`/`shared_enabled` | built (#180). Moving placement into computer-runtime is planned in #224 | `computer.agent_settings` (`0037_computer_agent_settings.sql`), `vmKindFor` in `computer.ts` |
 | Agent writes to `/shared` | built (#181) | `PutSharedFile` / `CommitSharedFile` / `MoveSharedFile` / `DeleteSharedFile` / `ListSharedChanges` in `proto/computer/v1/computer.proto` |
 | In-VM `/shared` sync | built (#183) | `services/vm-daemon/src/sync.rs` |
 | Computer tab UI | built (#172), view-only live view | `apps/web-app/src/` (Computer tab) |
 | Real VM driver | **planned**: spike #182, then #184 | none |
 | Per-agent egress and network deny | **planned** (#185) | none |
-| Overview text update | **planned** (#186) | `docs/system-level.yml` |
+| Overview text update | done (#186) | `docs/architecture/overview.md`, `docs/domain/glossary.md`, interaction docs |
 
-This doc replaces the "one persistent microVM per agent" line in `docs/architecture/overview.md` (Agent VMs section). That section is generated from `docs/system-level.yml` and should be updated there in a follow-up.
+This doc replaces the "one persistent microVM per agent" line in `docs/architecture/overview.md` (Agent VMs section) and the glossary. Both generated blocks were updated by hand in #186; `docs/system-level.yml` holds no component text.
 
 ## 2. Requirements
 
@@ -106,7 +106,7 @@ There is one Linux user per agent (`agent-<agent_id_lowercase>`, uid ≥ 20000),
 
 - Each agent gets its own display (`Xvfb :<n>`), a window manager, Chromium (driven over CDP by the agent's tools) and `x11vnc` bound to the unix socket above, never to TCP.
 - Desktops run in separate systemd slices with memory and CPU limits, `ProtectHome=tmpfs` except for their own home, `PrivateTmp=yes`, and `NoNewPrivileges=yes`. No agent user has sudo.
-- vm-daemon is the only process that runs as root. It accepts only Policy-Guard-forwarded actions that carry a valid Execution Token (as in today's overview), and it runs each action as the target agent's user.
+- vm-daemon is the only process that runs as root. It accepts calls only from computer-runtime, which sends an agent action only after Policy Guard has allowed it, and it runs each action as the target agent's user.
 - We looked at a container per agent inside the VM. Systemd slices give the same separation at lower cost, and keep `/shared` a plain bind mount. That leaves containers as a fallback if hardening turns out to need them.
 
 ## 6. `/shared`: layout, permissions and audit
@@ -171,7 +171,7 @@ There is one lock per agent desktop, stored in `computer.control_lock` (`0034_co
 ```
 
 - **REST:** `POST /v1/agents/{id}/computer/control` with `{action, expected_version}` (`services/platform-api/src/computer-control.ts`). Every change bumps `version`, and a stale version returns 409.
-- **The agent pauses while the user holds the lock.** The task workflow waits for the `computer.control_released` signal (`services/agent-runtime/src/workflows/control-wait.ts`, `control-subscriber.ts`). The Policy Guard deny described in §9 (`computer.control_state`) is **not built yet**, and completing the in-VM refusal of agent input is part of #194.
+- **The agent pauses while the user holds the lock.** The task workflow waits for the `computer.control_released` signal (`services/agent-runtime/src/workflows/control-wait.ts`, `control-subscriber.ts`). Policy Guard also blocks computer tools with `control_held_by_user` while the lock is `user` or `handoff_pending` (§9). vm-daemon refuses `AgentInput` once computer-runtime pushes the lock with `SetControl`; wiring agent input end to end is part of #194.
 - **Audit:** every transition appends one `computer.control_changed` event.
 - **Gaps, planned in #194:**
   - the stream gateway re-reads the lock on a 3 s poll instead of being pushed changes
@@ -180,10 +180,10 @@ There is one lock per agent desktop, stored in `computer.control_lock` (`0034_co
 
 ## 9. Policy Guard and audit integration
 
-- Computer tool actions (browser, shell, file) keep the existing path: the runtime proposes, Policy Guard decides and issues an Execution Token, and vm-daemon executes. The new guard input is `computer.control_state`: the guard denies with `control_held_by_user` while the user drives, without asking the user.
+- Computer tool actions (browser, shell, file): agent-runtime asks Policy Guard to decide (allow, deny or approval). Only after an allow does agent-runtime ask computer-runtime to execute, and computer-runtime is the only caller of vm-daemon. **Policy Guard never calls the VM**, the same way the runtime performs storage writes elsewhere only after guard approval. **Built:** for `computer@…` tools, Decide reads `computer.control_lock` (`services/policy-guard/src/store/control.rs`) and blocks at the hard stage with `control_held_by_user` while the user drives, without asking the user (`src/eval/hard.rs`). **Not built yet:** the execute-after-allow call from agent-runtime to computer-runtime (the `Computer` proto has no action rpc today).
 - User actions in the live view are **not** proposed to the guard. They are the user acting directly. We record the takeover and hand-back, but not keystrokes.
 - An isolated VM's `shared_enabled` toggle is a user-only setting, written through platform-api and recorded as `computer.settings_changed`.
-- SPIFFE ids: `spiffe://magnet/computer-runtime` for the orchestrator, and `spiffe://magnet/vm/<vm_id>` for each VM's daemon, issued at boot by a SPIRE node attestor tied to the VM id. Only computer-runtime and Policy Guard may call vm-daemon.
+- SPIFFE ids: `spiffe://magnet/computer-runtime` for the orchestrator, and `spiffe://magnet/vm/<vm_id>` for each VM's daemon, issued at boot by a SPIRE node attestor tied to the VM id. Only computer-runtime may call vm-daemon (`COMPUTER_RUNTIME_WORKLOAD` in `services/vm-daemon/src/api.rs`).
 
 ## 10. Egress
 
