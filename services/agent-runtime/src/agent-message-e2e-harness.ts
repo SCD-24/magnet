@@ -21,6 +21,7 @@ import type {
   SendAgentMessageResult,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
+import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import type { Worker } from '@temporalio/worker';
 import type pg from 'pg';
@@ -220,8 +221,21 @@ export interface RuntimeRecord {
   statuses: { taskId: string; status: string }[];
   /** appendTaskEvent calls in order. */
   events: { taskId: string; type: string }[];
-  /** Workflow start attempts through {@link E2eTemporal.temporal}, in order. */
-  starts: { workflowId: string; taskId: string; userId: string; ownerAgentId: string }[];
+  /** Workflow starts the server ACCEPTED via {@link E2eTemporal.temporal}, in order (one per execution). */
+  starts: StartRecord[];
+  /**
+   * Start attempts rejected as duplicates. Drains re-read the cursor lookback window and
+   * re-attempt already-routed starts on purpose (crash healing); REJECT_DUPLICATE no-ops them.
+   */
+  rejectedStarts: StartRecord[];
+}
+
+/** One workflow start (attempt) seen by the test starter. */
+export interface StartRecord {
+  workflowId: string;
+  taskId: string;
+  userId: string;
+  ownerAgentId: string;
 }
 
 /** Options of {@link startE2eTemporal}. */
@@ -266,7 +280,10 @@ export async function startE2eTemporal(options: E2eTemporalOptions): Promise<E2e
   const testing = await import('@temporalio/testing');
   const workerMod = await import('@temporalio/worker');
   const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
-  const record: RuntimeRecord = { sends: [], steps: [], statuses: [], events: [], starts: [] };
+  const record: RuntimeRecord = {
+    ...{ sends: [], steps: [], statuses: [], events: [] },
+    ...{ starts: [], rejectedStarts: [] },
+  };
   let script: StepScript = options.runAgentStep ?? repliesWith();
   const runtimeActs = {
     sendAgentMessage: async (input: SendAgentMessageInput) => {
@@ -315,11 +332,22 @@ export async function startE2eTemporal(options: E2eTemporalOptions): Promise<E2e
       start: (name, o) => {
         const input: ChannelTaskInput = o.args[0];
         if (allowed !== undefined && !allowed.includes(input.userId)) return Promise.resolve({});
-        record.starts.push({
+        const attempt: StartRecord = {
           ...{ workflowId: o.workflowId, taskId: input.taskId },
           ...{ userId: input.userId, ownerAgentId: input.ownerAgentId },
-        });
-        return env.client.workflow.start(name, o);
+        };
+        return env.client.workflow.start(name, o).then(
+          (started) => {
+            record.starts.push(attempt);
+            return started;
+          },
+          (error: unknown) => {
+            if (error instanceof WorkflowExecutionAlreadyStartedError) {
+              record.rejectedStarts.push(attempt);
+            }
+            throw error;
+          },
+        );
       },
     },
   };

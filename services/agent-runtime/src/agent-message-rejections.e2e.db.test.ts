@@ -34,6 +34,7 @@ import type {
   SendActivity,
 } from './agent-message-e2e-db-harness.js';
 import type { AgentsClient } from './routing.js';
+import { scopePoolToTenants } from './tenant-agents-harness.js';
 
 const DATABASE_URL = e2eDatabaseUrl();
 const TIMEOUT_MS = 60_000;
@@ -180,13 +181,15 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
     async () => {
       const { x } = fx.u.agents;
       const before = await snapshot();
+      // Fixtures are shared by the file's tests (in any order): X may already have sent messages.
+      const sentBefore = await agentMessages(pools.runtime, fx.u.id, x.id);
       for (const recipient of [x.handle, `@${x.handle}`, x.handle.toUpperCase()]) {
         const { result } = await sendAs(ctx, x, recipient, 'talking to myself');
         expect(result).toEqual({ status: 'rejected', error: 'cannot send a message to yourself' });
       }
       expect(guard.callCount).toBe(0);
       expect(await snapshot()).toEqual(before);
-      expect(await agentMessages(pools.runtime, fx.u.id, x.id)).toEqual([]);
+      expect(await agentMessages(pools.runtime, fx.u.id, x.id)).toEqual(sentBefore);
     },
     TIMEOUT_MS,
   );
@@ -240,8 +243,10 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
       const logger = createLogger('e2e', 'silent');
       const warn = vi.spyOn(logger, 'warn');
       const start = vi.fn(() => Promise.resolve({}));
+      // Scoped to this file's tenants: DB test files run in parallel on one event log, and a fresh
+      // cursor would otherwise drain (and move past) their events too.
       const sub = createAgentMessageSubscriber({
-        pool: pools.runtime,
+        pool: scopePoolToTenants(pools.runtime, fx.userIds),
         listenClientFactory: () => Promise.reject(new Error('unused')),
         agents,
         temporal: { workflow: { start } },

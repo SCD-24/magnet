@@ -187,15 +187,18 @@ export async function seedTask(runtime: pg.Pool, seed: TaskSeed): Promise<string
       `INSERT INTO runtime.task
          (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth,
           source_event_id, requested_by, hop, correlation_id)
-       VALUES ($1, $2, 'e2e sender task', 'running', $3, $4, 'normal', 0, $5, 'user', $6, $7)`,
+       VALUES ($1, $2, $8, 'running', $3, $4, 'normal', 0, $5, 'user', $6, $7)`,
       [
         ...[id, seed.ownerAgentId, `wf-${id}`, seed.userId, ulid()],
-        ...[seed.hop ?? 0, seed.correlationId ?? null],
+        ...[seed.hop ?? 0, seed.correlationId ?? null, SENDER_TASK_GOAL],
       ],
     ),
   );
   return id;
 }
+
+/** Goal of the sender tasks {@link seedTask} seeds; no code under test creates them. */
+export const SENDER_TASK_GOAL = 'e2e sender task';
 
 /** A callable `sendAgentMessage` activity (the real one from `createSendAgentMessage`). */
 export type SendActivity = (input: SendAgentMessageInput) => Promise<SendAgentMessageResult>;
@@ -374,24 +377,22 @@ export const cursorNames = (suffix: string): { router: string; agentMessages: st
   agentMessages: `e2e-agent-message-${suffix}`,
 });
 
-/** A cheap summary of observable state, for `drainUntilStable`. */
+/**
+ * A cheap summary of what the code under test writes (agent messages, events, tasks), for
+ * `drainUntilStable` and "nothing was written" checks. Sender tasks seeded by `seedTask` are
+ * test setup and not counted, so a rejected `sendAs` does not look like a write.
+ */
 export async function stateFingerprint(
   runtime: pg.Pool,
   userIds: readonly string[],
 ): Promise<string> {
-  const parts: number[] = [];
-  for (const userId of userIds) {
-    const r = await rowsOf<{ n: number }>(
-      runtime,
-      userId,
-      `SELECT (SELECT count(*) FROM runtime.agent_message WHERE user_id = $1)::int
-            + (SELECT count(*) FROM runtime.task WHERE user_id = $1)::int
-            + (SELECT count(*) FROM event_log.event WHERE user_id = $1)::int AS n`,
-      [userId],
-    );
-    parts.push(r[0]?.n ?? 0);
-  }
-  return parts.join(',');
+  const sql = `SELECT (SELECT count(*) FROM runtime.agent_message WHERE user_id = $1)::int
+            + (SELECT count(*) FROM runtime.task WHERE user_id = $1 AND goal IS DISTINCT FROM $2)::int
+            + (SELECT count(*) FROM event_log.event WHERE user_id = $1)::int AS n`;
+  const counts = await Promise.all(
+    userIds.map((id) => rowsOf<{ n: number }>(runtime, id, sql, [id, SENDER_TASK_GOAL])),
+  );
+  return counts.map((r) => r[0]?.n ?? 0).join(',');
 }
 
 export * from './agent-message-e2e-platform-harness.js';

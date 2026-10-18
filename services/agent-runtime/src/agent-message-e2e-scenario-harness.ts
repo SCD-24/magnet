@@ -29,6 +29,7 @@ import type {
 } from './agent-message-e2e-db-harness.js';
 import type { WorkflowStarter } from './routing.js';
 import { createSubscriber } from './subscriber.js';
+import { scopePoolToTenants } from './tenant-agents-harness.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 
 /** Live handles of the suite, read lazily because they are created in `beforeAll`. */
@@ -117,7 +118,8 @@ export function createScenarioKit(env: ScenarioEnv): ScenarioKit {
       cursors.push(name);
     }
     const build = (temporal: WorkflowStarter, cursorName: string): SubscriberDeps => ({
-      pool: runtime,
+      // Only this scenario's tenants: parallel DB test files share the event log (see #192).
+      pool: scopePoolToTenants(runtime, fx.userIds),
       listenClientFactory: () => Promise.reject(new Error('unused')),
       agents: createRegistryAgents(admin, fx.userIds),
       temporal,
@@ -179,6 +181,8 @@ export function createScenarioKit(env: ScenarioEnv): ScenarioKit {
     expect(t.record.steps.filter((s) => s.taskId === taskId)).toHaveLength(1);
     expect(await t.countExecutions(taskId)).toBe(1);
     const starts = t.record.starts.filter((s) => s.taskId === taskId);
+    // Exactly one start was accepted; every further attempt (lookback re-reads) was rejected.
+    expect(starts).toHaveLength(1);
     expect(new Set(starts.map((s) => s.workflowId))).toEqual(new Set([workflowIdFor(taskId)]));
   }
 
