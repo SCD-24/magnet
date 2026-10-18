@@ -9,15 +9,19 @@ import type { Computer } from '@magnet/guard-proto';
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
-import { SHARED_BUCKET, createPool } from '@magnet/db';
+import {
+  ObjectStoreError,
+  SHARED_BUCKET,
+  createPool,
+  sha256Hex,
+  signRequest,
+  type SharedFilesStore,
+} from '@magnet/db';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { createRoutes } from './routes.js';
-import type { SharedFilesStore } from './s3-store.js';
-import { ObjectStoreError } from './s3-store.js';
-import { sha256Hex, signRequest } from './s3-sign.js';
 import type { SharedFilesService } from './shared-files.js';
 import { buildSharedFilesService } from './shared-files-service.js';
 import type { SharedFilesSettings } from './shared-files-service.js';

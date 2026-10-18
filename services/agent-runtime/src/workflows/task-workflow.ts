@@ -33,6 +33,8 @@ export { notificationDigestWorkflow } from './notification-digest.js';
 const RUNTIME_MAX_ATTEMPTS = 5;
 const WORKER_MAX_ATTEMPTS = 3;
 const MS_PER_SECOND = 1000;
+/** Silence after which Temporal treats a running agent step as lost and retries it. */
+const WORKER_HEARTBEAT_SECONDS = 30;
 /** Max worker resumes per task (approval waits and send_agent_message rounds together). */
 const MAX_STEP_ROUNDS = 32;
 const APPROVAL_NOT_GRANTED_TEXT = 'approval not granted in time';
@@ -53,6 +55,9 @@ const worker = proxyActivities<WorkerActivities>({
   taskQueue: AGENT_WORKER_QUEUE,
   scheduleToStartTimeout: WORKER_SCHEDULE_TO_START_SECONDS * MS_PER_SECOND,
   startToCloseTimeout: '2m',
+  // A step heartbeats its checkpoint while it runs (#270): a worker that goes silent is retried
+  // within this time instead of waiting out the whole start-to-close timeout.
+  heartbeatTimeout: WORKER_HEARTBEAT_SECONDS * MS_PER_SECOND,
   retry: { maximumAttempts: WORKER_MAX_ATTEMPTS },
 });
 

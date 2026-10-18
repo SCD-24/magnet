@@ -32,3 +32,10 @@ export {
   type SharedFilesDeps,
   type SharedObjectStore,
 } from './shared-files.js';
+export { encodeSegment, sha256Hex, signRequest, type S3SignConfig } from './s3-sign.js';
+export {
+  ObjectStoreError,
+  createS3Store,
+  type S3StoreConfig,
+  type SharedFilesStore,
+} from './s3-store.js';

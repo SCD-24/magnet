@@ -1,6 +1,5 @@
-import { SHARED_BUCKET, createPool } from '@magnet/db';
+import { SHARED_BUCKET, createPool, createS3Store } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
-import { createS3Store } from './s3-store.js';
 import { DEFAULT_SHARED_QUOTA_BYTES } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
 

@@ -27,6 +27,13 @@ const MODEL_GATEWAY_TLS_KEYS = [
   'MODEL_GATEWAY_TLS_CA',
 ] as const;
 
+/** Shared-files object store (MinIO/S3) holding checkpointed tool results (all three or none). */
+const SHARED_FILES_S3_KEYS = [
+  'SHARED_FILES_S3_ENDPOINT',
+  'SHARED_FILES_S3_ACCESS_KEY',
+  'SHARED_FILES_S3_SECRET_KEY',
+] as const;
+
 /** Environment schema for agent-worker. */
 export const configSchema = z
   .object({
@@ -49,6 +56,10 @@ export const configSchema = z
     COMPUTER_TLS_CERT: z.string().min(1).optional(),
     COMPUTER_TLS_KEY: z.string().min(1).optional(),
     COMPUTER_TLS_CA: z.string().min(1).optional(),
+    SHARED_FILES_S3_ENDPOINT: z.string().min(1).optional(),
+    SHARED_FILES_S3_ACCESS_KEY: z.string().min(1).optional(),
+    SHARED_FILES_S3_SECRET_KEY: z.string().min(1).optional(),
+    SHARED_FILES_S3_REGION: z.string().min(1).optional(),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV !== 'production') return;
@@ -69,6 +80,16 @@ export const configSchema = z
     {
       message:
         'COMPUTER_URL, COMPUTER_TLS_CERT, COMPUTER_TLS_KEY and COMPUTER_TLS_CA must be set together',
+    },
+  )
+  .refine(
+    (env) => {
+      const set = SHARED_FILES_S3_KEYS.filter((key) => env[key] !== undefined);
+      return set.length === 0 || set.length === SHARED_FILES_S3_KEYS.length;
+    },
+    {
+      message:
+        'SHARED_FILES_S3_ENDPOINT, SHARED_FILES_S3_ACCESS_KEY and SHARED_FILES_S3_SECRET_KEY must be set together',
     },
   )
   .refine(

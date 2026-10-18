@@ -26,7 +26,9 @@
     "925a9f76",
     "50e49ef1",
     "c781dc3e",
-    "c2f43557"
+    "c2f43557",
+    "c967fa14",
+    "33f4e572"
   ],
   "dismissals": [],
   "decisions": [
@@ -302,6 +304,28 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-18T11:50:22.729Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c967fa14",
+      "title": "Agent worker writes large tool results to a local temp-dir store",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T16:43:04.572Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "33f4e572",
+      "title": "Agent worker writes checkpoints to the shared-files S3 bucket",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T16:43:04.586Z",
         "verified": false
       }
     }

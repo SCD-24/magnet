@@ -99,6 +99,9 @@ async function startRig(): Promise<Rig> {
   const acts = createActivities({
     pool: fakePool().pool,
     computerClient: computer,
+    // These tests model a loss inside a round, before any checkpoint of it exists (#270 covers
+    // the checkpointed path in task-workflow-checkpoint.test.ts).
+    checkpoint: () => undefined,
     model: {
       generate: (req) => {
         requests.push(structuredClone(req));

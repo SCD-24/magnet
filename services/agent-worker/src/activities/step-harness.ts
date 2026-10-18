@@ -4,7 +4,7 @@ import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import type { AgentTool, RunAgentStepInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { createActivities } from './index.js';
-import type { GenerateRequest, GenerateResult } from './index.js';
+import type { ActivityDeps, GenerateRequest, GenerateResult } from './index.js';
 import type { ComputerClient } from '../computer/client.js';
 import type { ProposeInput } from '../guard/client.js';
 
@@ -66,10 +66,14 @@ export function fakePool() {
 
 export type OutcomeInit = MessageInitShape<typeof ActionOutcomeSchema>;
 
+/** A harness response: a model reply, or an error the gateway call fails with. */
+export type Response = GenerateResult | Error;
+
 export function harness(
-  responses: GenerateResult[],
+  responses: Response[],
   outcomes: OutcomeInit[],
   computer?: ComputerClient,
+  extra: Partial<ActivityDeps> = {},
 ) {
   const { pool, queries } = fakePool();
   const requests: GenerateRequest[] = [];
@@ -83,9 +87,11 @@ export function harness(
     model: {
       generate: (req) => {
         requests.push(structuredClone(req));
-        return Promise.resolve(responses[Math.min(m++, responses.length - 1)] as GenerateResult);
+        const res = responses[Math.min(m++, responses.length - 1)] as Response;
+        return res instanceof Error ? Promise.reject(res) : Promise.resolve(res);
       },
     },
+    ...extra,
     ...(computer === undefined ? {} : { computerClient: computer }),
     guardClientFor: () => ({
       proposeAction: (i) => {

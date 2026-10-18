@@ -35,6 +35,12 @@ export function addUsage(total: UsageTotal, res: GenerateResult): void {
   total.pricingKnown = (total.pricingKnown ?? true) && res.pricingKnown;
 }
 
+/** Fold usage carried as a snapshot (a checkpoint or suspended state) into the totals. */
+export function addStepUsage(total: UsageTotal, usage: StepUsage | undefined): void {
+  if (usage === undefined) return;
+  addUsage(total, { ...usage, text: '' });
+}
+
 /** JSON-safe snapshot of the totals (bigint cost becomes a number; unset fields stay absent). */
 export function toStepUsage(total: UsageTotal): StepUsage {
   const { model, provider, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = total;

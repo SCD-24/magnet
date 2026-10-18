@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import type { SharedObjectStore } from '@magnet/db';
+import type { SharedObjectStore } from './shared-files-core.js';
 import { encodeSegment, sha256Hex, signRequest } from './s3-sign.js';
 import type { S3SignConfig } from './s3-sign.js';
 

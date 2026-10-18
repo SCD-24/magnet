@@ -15,13 +15,22 @@ import { ulid } from 'ulid';
 import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { createStepBudget } from './budget.js';
-import type { CatalogueModel, StepBudget } from './budget.js';
-import { findAgentTurn, persist, recordFailedUsage } from './step-events.js';
+import type { CatalogueModel } from './budget.js';
+import type { ResultStore, StepCheckpoint } from './checkpoint.js';
+import { checkpointFor, checkpointRound, finish, restore, roundRecord } from './step-checkpoint.js';
+import type { RoundState } from './step-checkpoint.js';
+import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext } from './prompt-context.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
-import { addUsage, fromStepUsage, newUsageTotal, spentMicros, toStepUsage } from './usage.js';
-import type { UsageTotal } from './usage.js';
+import {
+  addStepUsage,
+  addUsage,
+  fromStepUsage,
+  newUsageTotal,
+  spentMicros,
+  toStepUsage,
+} from './usage.js';
 
 /** Max tokens requested from the model gateway per step. */
 export const MAX_TOKENS = 1024;
@@ -94,6 +103,17 @@ export interface ActivityDeps {
   guardClientFor?: (agentId: string) => GuardClient;
   /** Carries out ALLOWed computer actions; absent when COMPUTER_URL is unset. */
   computerClient?: ComputerClient;
+  /**
+   * Checkpoint of the running step, keyed by the step. Absent = the heartbeat details of the
+   * running activity (none outside an activity), so a retried attempt resumes after the last
+   * completed round instead of calling the model again. Returning undefined turns it off.
+   */
+  checkpoint?: (key: string) => StepCheckpoint | undefined;
+  /**
+   * Where checkpointed tool results over the inline limit are kept (the shared-files object store,
+   * reachable from every worker). Absent = such rounds are not checkpointed and a retry redoes them.
+   */
+  resultStore?: ResultStore;
 }
 
 function toBlockInit(b: ModelBlock): BlockInit {
@@ -155,7 +175,7 @@ type Suspended = Extract<
   StepResult,
   { kind: 'awaiting_approval' | 'awaiting_control' | 'agent_messages' }
 >;
-type Loop = { kind: 'final'; result: GenerateResult } | Suspended;
+export type Loop = { kind: 'final'; result: GenerateResult } | Suspended;
 
 function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext {
   const unavailable = (): GuardClient => {
@@ -257,41 +277,63 @@ async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise
   }
 }
 
-async function loop(ctx: ToolContext, deps: ActivityDeps, input: RunAgentStepInput): Promise<Loop> {
+async function startState(
+  ctx: ToolContext,
+  deps: ActivityDeps,
+  input: RunAgentStepInput,
+  checkpoint: StepCheckpoint | undefined,
+): Promise<RoundState> {
   const messages = await startMessages(ctx, input);
+  const startExecuted = ctx.executed === true;
+  const saved = await restore(checkpoint, messages);
   const total = fromStepUsage(input.resume?.usage);
-  const own = newUsageTotal();
-  const budget = createStepBudget(deps, input);
+  addStepUsage(total, saved?.usage);
+  const progress =
+    checkpoint === undefined
+      ? {}
+      : { progress: { checkpoint, carried: saved?.usage, startExecuted } };
+  return {
+    ...{ messages, total, own: newUsageTotal(), unsaved: newUsageTotal() },
+    ...{ budget: createStepBudget(deps, input), firstRound: saved?.rounds.length ?? 0 },
+    ...progress,
+  };
+}
+
+async function loop(
+  ctx: ToolContext,
+  deps: ActivityDeps,
+  input: RunAgentStepInput,
+  checkpoint: StepCheckpoint | undefined,
+): Promise<Loop> {
+  const state = await startState(ctx, deps, input, checkpoint);
+  const stopKeepAlive = checkpoint?.keepAlive();
   try {
-    return await rounds(ctx, deps, input, { messages, total, own, budget });
+    return await rounds(ctx, deps, input, state);
   } catch (err) {
     const terminal =
       ctx.executed === true || (err instanceof ApplicationFailure && err.nonRetryable);
-    await recordFailedUsage(deps, input, terminal ? total : own);
+    // A retry carries the checkpointed usage on; only the calls it does not cover are recorded.
+    await recordFailedUsage(deps, input, terminal ? state.total : state.unsaved);
+    if (terminal) await checkpoint?.discard();
     throw err;
+  } finally {
+    stopKeepAlive?.();
   }
-}
-
-interface RoundState {
-  messages: ModelMessage[];
-  /** Usage of the whole step: carried from suspended attempts plus this attempt's calls. */
-  total: UsageTotal;
-  /** Usage of this attempt's own calls only. */
-  own: UsageTotal;
-  budget: StepBudget;
 }
 
 /** One budgeted gateway call: enforce the limits, call, settle the cost and fold it into the usage. */
 async function budgetedCall(
   deps: ActivityDeps,
   input: RunAgentStepInput,
-  { messages, total, own, budget }: RoundState,
+  state: RoundState,
 ): Promise<GenerateResult> {
+  const { messages, total, own, budget } = state;
   await budget.check(spentMicros(total));
   const raw = await generateOrFail(deps, buildGenerateRequest(input, messages));
   const { reply, failure } = await budget.settle(raw);
   addUsage(total, reply);
   addUsage(own, reply);
+  addUsage(state.unsaved, reply);
   if (failure !== undefined) throw failure;
   return reply;
 }
@@ -303,18 +345,20 @@ async function rounds(
   state: RoundState,
 ): Promise<Loop> {
   const { messages, total } = state;
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+  for (let round = state.firstRound; round < MAX_TOOL_ROUNDS; round++) {
     const res = await budgetedCall(deps, input, state);
     const blocks = toModelBlocks(res.blocks, res.text);
     const uses = blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');
     if (res.stopReason !== 'tool_use' || uses.length === 0) {
       return { kind: 'final', result: { ...total, text: res.text } };
     }
-    ctx.round = messages.length;
+    const before = messages.length;
+    ctx.round = before;
     const waiting = await toolRound(ctx, messages, blocks, uses);
     if (waiting !== undefined) {
       return { ...waiting, state: { ...waiting.state, usage: toStepUsage(total) } };
     }
+    await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
   }
   return { kind: 'final', result: { ...total, text: TOO_MANY_ROUNDS_TEXT } };
 }
@@ -327,7 +371,6 @@ async function rounds(
  * @returns the activity implementations.
  */
 export function createActivities(deps: ActivityDeps): WorkerActivities {
-  const newId = deps.newId ?? ulid;
   return {
     async runAgentStep(input) {
       const existing = await withUserContext(deps.pool, input.userId, (c) =>
@@ -335,15 +378,10 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
       );
       if (existing !== undefined) return { kind: 'replied', replyEventId: existing };
       const ctx = toolContext(deps, input);
-      return guarded(ctx, async () => {
-        const out = await loop(ctx, deps, input);
-        if (out.kind !== 'final') return out;
-        const ids = { userTurnId: newId(), replyId: newId(), callId: ulid() };
-        const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>
-          persist(c, input, out.result, ids),
-        );
-        return { kind: 'replied', replyEventId };
-      });
+      const checkpoint = checkpointFor(deps, input);
+      return guarded(ctx, async () =>
+        finish(deps, input, await loop(ctx, deps, input, checkpoint), checkpoint),
+      );
     },
   };
 }

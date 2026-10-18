@@ -91,4 +91,15 @@ describe('configSchema', () => {
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);
     expect(paths).toEqual(['DATABASE_URL', 'MODEL_GATEWAY_URL', undefined]);
   });
+
+  it('takes the shared-files object store settings all together or not at all', () => {
+    const all = {
+      SHARED_FILES_S3_ENDPOINT: 'http://minio:9000',
+      SHARED_FILES_S3_ACCESS_KEY: 'ak',
+      SHARED_FILES_S3_SECRET_KEY: 'sk',
+    };
+    expect(configSchema.safeParse(all).success).toBe(true);
+    const partial = configSchema.safeParse({ SHARED_FILES_S3_ENDPOINT: 'http://minio:9000' });
+    expect(partial.success).toBe(false);
+  });
 });

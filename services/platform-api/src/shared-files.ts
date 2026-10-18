@@ -10,10 +10,10 @@ import {
   putSharedFile,
   sharedFilesUsage,
   type SharedFile,
+  type SharedFilesStore,
 } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
-import type { SharedFilesStore } from './s3-store.js';
 import {
   SHARED_FILE_PREFIX,
   SHARED_MOVE_PATH,

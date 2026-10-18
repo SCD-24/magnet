@@ -11,7 +11,7 @@ import {
 import type { GrpcServer } from '@magnet/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from './config.js';
-import { createModelClient, start } from './main.js';
+import { createModelClient, resultStore, start } from './main.js';
 
 vi.mock('@magnet/service-kit', async (importActual) => {
   const actual = await importActual<typeof import('@magnet/service-kit')>();
@@ -102,5 +102,20 @@ describe('createModelClient', () => {
     const noCert = configSchema.parse({ MODEL_GATEWAY_URL: baseUrl });
     const plain = createModelClient(noCert, baseUrl.replace('https', 'http'));
     await expect(plain.listModels({ userId: 'u' })).rejects.toThrow();
+  });
+});
+
+describe('resultStore', () => {
+  it('is absent without SHARED_FILES_S3_*', () => {
+    expect(resultStore(configSchema.parse({}))).toEqual({});
+  });
+
+  it('keeps oversized checkpoint results in the shared-files bucket when configured', () => {
+    const config = configSchema.parse({
+      SHARED_FILES_S3_ENDPOINT: 'http://minio:9000',
+      SHARED_FILES_S3_ACCESS_KEY: 'ak',
+      SHARED_FILES_S3_SECRET_KEY: 'sk',
+    });
+    expect(resultStore(config).resultStore).toBeDefined();
   });
 });

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SharedFile as SharedFileJson, SharedFileErrorCode } from '@magnet/api-contract';
 import {
   MAX_SHARED_FILE_BYTES,
+  ObjectStoreError,
   SharedFileConflictError,
   SharedFileNotFoundError,
   SharedFileQuotaExceededError,
@@ -11,7 +12,6 @@ import {
   type SharedFile,
 } from '@magnet/db';
 import { sendError } from '@magnet/service-kit';
-import { ObjectStoreError } from './s3-store.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;

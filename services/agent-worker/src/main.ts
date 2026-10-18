@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { NativeConnection, Worker } from '@temporalio/worker';
-import { createPool } from '@magnet/db';
+import { SHARED_BUCKET, createPool, createS3Store } from '@magnet/db';
 import { ModelGateway } from '@magnet/guard-proto';
 import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
@@ -11,6 +11,8 @@ import { createComputerClient } from './computer/client.js';
 import type { ComputerClient } from './computer/client.js';
 import { createAgentGuardClients } from './guard/client.js';
 import type { GuardClient } from './guard/client.js';
+import { sharedFilesResultStore } from './activities/checkpoint.js';
+import type { ResultStore } from './activities/checkpoint.js';
 import { createActivities } from './activities/index.js';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
@@ -50,6 +52,20 @@ function computerClient(config: Config): { computerClient?: ComputerClient } {
   };
 }
 
+/**
+ * Store of checkpointed tool results over the inline limit: the shared-files bucket, so a retried
+ * step that lands on another worker still resolves them.
+ * @param config - parsed service configuration.
+ * @returns the result store, or nothing when SHARED_FILES_S3_* is unset.
+ */
+export function resultStore(config: Config): { resultStore?: ResultStore } {
+  const { SHARED_FILES_S3_ENDPOINT: endpoint, SHARED_FILES_S3_ACCESS_KEY: accessKey } = config;
+  const { SHARED_FILES_S3_SECRET_KEY: secretKey, SHARED_FILES_S3_REGION: region } = config;
+  if (endpoint === undefined || accessKey === undefined || secretKey === undefined) return {};
+  const store = createS3Store({ endpoint, accessKey, secretKey, region, bucket: SHARED_BUCKET });
+  return { resultStore: sharedFilesResultStore(store) };
+}
+
 function modelGatewayTls(config: Config): GrpcTlsOptions | undefined {
   const { MODEL_GATEWAY_TLS_CERT: cert, MODEL_GATEWAY_TLS_KEY: key } = config;
   const { MODEL_GATEWAY_TLS_CA: ca } = config;
@@ -86,6 +102,7 @@ async function createWorker(
       logger,
       guardClientFor: guardResolver(config),
       ...computerClient(config),
+      ...resultStore(config),
     }),
   });
 }
