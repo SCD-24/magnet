@@ -74,6 +74,7 @@ async function createWorker(
   pool: pg.Pool,
   gateway: string,
   connection: NativeConnection,
+  logger: ReturnType<typeof createLogger>,
 ): Promise<Worker> {
   return Worker.create({
     connection,
@@ -82,6 +83,7 @@ async function createWorker(
     activities: createActivities({
       model: createModelClient(config, gateway),
       pool,
+      logger,
       guardClientFor: guardResolver(config),
       ...computerClient(config),
     }),
@@ -100,7 +102,7 @@ async function startWorker(
   let worker: Worker;
   try {
     connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
-    worker = await createWorker(config, pool, gateway, connection);
+    worker = await createWorker(config, pool, gateway, connection, logger);
   } catch (err) {
     await connection?.close().catch(() => undefined);
     await pool.end().catch(() => undefined);

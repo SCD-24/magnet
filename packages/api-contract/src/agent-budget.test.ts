@@ -14,6 +14,8 @@ const budget = {
   version: 2,
   spent_today_usd_micros: 1200,
   spent_month_usd_micros: 5000,
+  estimated_today_usd_micros: 0,
+  estimated_month_usd_micros: 300,
   cost_complete: true,
 };
 
@@ -55,6 +57,8 @@ describe('AgentBudget', () => {
       version: 0,
       spent_today_usd_micros: 0,
       spent_month_usd_micros: 0,
+      estimated_today_usd_micros: 0,
+      estimated_month_usd_micros: 0,
     };
     expect(AgentBudget.safeParse(fresh).success).toBe(true);
   });
@@ -62,6 +66,9 @@ describe('AgentBudget', () => {
   it('rejects negative spend and a missing cost_complete', () => {
     expect(AgentBudget.safeParse({ ...budget, spent_today_usd_micros: -1 }).success).toBe(false);
     expect(AgentBudget.safeParse({ ...budget, cost_complete: undefined }).success).toBe(false);
+    expect(AgentBudget.safeParse({ ...budget, estimated_month_usd_micros: -1 }).success).toBe(
+      false,
+    );
   });
 });
 

@@ -25,6 +25,7 @@ export function addUsage(total: UsageTotal, res: GenerateResult): void {
   total.model = res.model;
   total.provider = res.provider || total.provider;
   if (res.fallbackFrom) total.fallbackFrom = res.fallbackFrom;
+  if (res.costEstimated) total.costEstimated = true;
   total.inputTokens += res.inputTokens;
   total.outputTokens += res.outputTokens;
   total.cacheReadTokens += res.cacheReadTokens ?? 0;
@@ -48,8 +49,19 @@ export function toStepUsage(total: UsageTotal): StepUsage {
   // int64 micros are far below 2^53, and bigint cannot be JSON-serialised.
   if (total.costUsdMicros !== undefined) usage.costUsdMicros = Number(total.costUsdMicros);
   if (total.pricingKnown !== undefined) usage.pricingKnown = total.pricingKnown;
+  if (total.costEstimated) usage.costEstimated = true;
   if (total.fallbackFrom) usage.fallbackFrom = total.fallbackFrom;
   return usage;
+}
+
+/** Whether any call has been folded into the totals (tokens or cost). */
+export function hasUsage(total: UsageTotal): boolean {
+  return total.inputTokens > 0 || total.outputTokens > 0 || spentMicros(total) > BigInt(0);
+}
+
+/** Zeroed totals for the calls one activity attempt makes itself (excludes carried-over usage). */
+export function newUsageTotal(): UsageTotal {
+  return emptyUsage();
 }
 
 /** Totals seeded from the usage a suspended step carried; zeroed for a fresh or pre-usage state. */
@@ -59,4 +71,9 @@ export function fromStepUsage(usage: StepUsage | undefined): UsageTotal {
   Object.assign(total, usage);
   if (usage.costUsdMicros !== undefined) total.costUsdMicros = BigInt(usage.costUsdMicros);
   return total;
+}
+
+/** Micro-dollars the totals' priced and estimated calls cost. */
+export function spentMicros(total: UsageTotal): bigint {
+  return BigInt(total.costUsdMicros ?? 0);
 }

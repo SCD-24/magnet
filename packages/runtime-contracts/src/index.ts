@@ -170,6 +170,8 @@ export interface StepUsage {
   costUsdMicros?: number;
   /** False when any reporting round lacked catalogue pricing; absent when no round reported. */
   pricingKnown?: boolean;
+  /** True when costUsdMicros includes a conservative estimate for an unpriced round. */
+  costEstimated?: boolean;
   /** provider:model of the class default that was unavailable before a round was served. */
   fallbackFrom?: string;
 }
@@ -231,6 +233,7 @@ export const stepUsageSchema = z
     cacheWriteTokens: tokenCount,
     costUsdMicros: tokenCount.optional(),
     pricingKnown: z.boolean().optional(),
+    costEstimated: z.boolean().optional(),
     fallbackFrom: z.string().optional(),
   })
   .strict();

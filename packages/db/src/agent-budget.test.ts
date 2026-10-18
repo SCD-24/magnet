@@ -49,6 +49,91 @@ describe('0045_agent_budgets (static)', () => {
   });
 });
 
+const SPEND_FILE = '0049_agent_period_spend.sql';
+const SPEND_FN = 'usage.agent_period_spend(text, text, text, timestamptz)';
+const EVENT_AT_SQL = `INSERT INTO event_log.event (id, agent_id, type, payload, occurred_at, user_id, source, trust)
+  VALUES ($1, $2, 'step.model_call', $3, $4, $5, 'agent-worker', 'untrusted')`;
+const SPEND_SQL =
+  'SELECT spent::text, estimated::text, complete FROM usage.agent_period_spend($1, $2, $3, $4)';
+
+describe('0049_agent_period_spend (static)', () => {
+  const sql = readFileSync(resolve(migrationsDir, SPEND_FILE), 'utf8');
+
+  it('is an invoker-rights, idempotent function that only the two callers may run', () => {
+    expect(sql).toContain('CREATE SCHEMA IF NOT EXISTS usage;');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION usage.agent_period_spend(');
+    expect(sql).toContain('SECURITY INVOKER');
+    expect(sql).not.toMatch(/SECURITY\s+DEFINER/);
+    expect(sql).toContain('FROM PUBLIC;');
+    expect(sql).toContain('TO agent_worker_writer, platform_api_budgets;');
+    expect(sql).not.toMatch(/\bLOGIN PASSWORD\b/);
+  });
+});
+
+describe.skipIf(!dbUrl)('usage.agent_period_spend (0049, integration)', () => {
+  it('re-applies cleanly on top of an already migrated database', async () => {
+    await inTx(async (c) => {
+      const sql = readFileSync(resolve(migrationsDir, SPEND_FILE), 'utf8');
+      await c.query(sql);
+      await c.query(sql);
+    });
+  });
+
+  it('is SECURITY INVOKER and executable by the worker and budgets roles only', async () => {
+    await inTx(async (c) => {
+      const fn = await c.query<{ prosecdef: boolean }>(
+        `SELECT prosecdef FROM pg_proc WHERE oid = '${SPEND_FN}'::regprocedure`,
+      );
+      expect(fn.rows).toEqual([{ prosecdef: false }]);
+      const grants = await c.query<{ role: string; allowed: boolean }>(
+        `SELECT r AS role, has_function_privilege(r, '${SPEND_FN}', 'EXECUTE') AS allowed
+         FROM unnest(ARRAY['agent_worker_writer', 'platform_api_budgets',
+           'platform_api_reader', 'runtime_service']) AS r ORDER BY r`,
+      );
+      expect(grants.rows).toEqual([
+        { role: 'agent_worker_writer', allowed: true },
+        { role: 'platform_api_budgets', allowed: true },
+        { role: 'platform_api_reader', allowed: false },
+        { role: 'runtime_service', allowed: false },
+      ]);
+    });
+  });
+
+  it('sums the period in the zone, flags estimates and stays inside the tenant', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      const at = new Date('2026-10-25T22:45:00Z'); // 23:45 Berlin on the 25th, DST ends that night
+      const events: [string, Date, Record<string, unknown>][] = [
+        ['P1', new Date('2026-10-25T21:30:00Z'), { costUsdMicros: 100, pricingKnown: true }],
+        ['P2', new Date('2026-10-25T22:00:00Z'), { costUsdMicros: 40, costEstimated: true }],
+        ['P3', new Date('2026-10-24T21:30:00Z'), { costUsdMicros: 1000, pricingKnown: true }],
+        ['P4', new Date('2026-09-30T22:30:00Z'), { costUsdMicros: 5000, pricingKnown: true }],
+      ];
+      for (const [id, when, payload] of events) {
+        await c.query(EVENT_AT_SQL, [fixture(id), a1, JSON.stringify(payload), when, A]);
+      }
+      await asTenant(c, B);
+      await c.query(EVENT_AT_SQL, [fixture('P5'), b1, '{"costUsdMicros":7}', at, B]);
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE agent_worker_writer');
+      const berlin = 'Europe/Berlin';
+      expect((await c.query(SPEND_SQL, [a1, 'day', berlin, at])).rows).toEqual([
+        { spent: '140', estimated: '40', complete: false },
+      ]);
+      expect((await c.query(SPEND_SQL, [a1, 'month', berlin, at])).rows).toEqual([
+        { spent: '6140', estimated: '40', complete: false },
+      ]);
+      expect((await c.query(SPEND_SQL, [a1, 'month', 'UTC', at])).rows).toEqual([
+        { spent: '1140', estimated: '40', complete: false },
+      ]);
+      expect((await c.query(SPEND_SQL, [b1, 'day', berlin, at])).rows).toEqual([
+        { spent: '0', estimated: '0', complete: true },
+      ]);
+      await expectDenied(c, SPEND_SQL, [a1, 'week', berlin, at], '22023');
+    });
+  });
+});
+
 describe.skipIf(!dbUrl)('runtime.agent_budget (0045, integration)', () => {
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {

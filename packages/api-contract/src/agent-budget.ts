@@ -56,7 +56,11 @@ export const AgentBudget = z.object({
   spent_today_usd_micros: spent,
   /** Spend since the first of the month in `timezone`, micro-dollars. */
   spent_month_usd_micros: spent,
-  /** False when some call this month had unknown pricing, so the spent amounts are floors. */
+  /** Part of `spent_today_usd_micros` that came from estimated (not provider-priced) call costs. */
+  estimated_today_usd_micros: spent,
+  /** Part of `spent_month_usd_micros` that came from estimated call costs. */
+  estimated_month_usd_micros: spent,
+  /** False when some call this month was unpriced or estimated: spent amounts are floors or partly estimates. */
   cost_complete: z.boolean(),
 });
 /** Inferred type of {@link AgentBudget}. */

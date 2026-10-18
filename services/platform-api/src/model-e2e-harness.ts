@@ -15,7 +15,7 @@
 import { createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
-import type { AgentUsage } from '@magnet/api-contract';
+import type { AgentBudget, AgentUsage, PutAgentBudget } from '@magnet/api-contract';
 import { createPool, withUserContext } from '@magnet/db';
 import {
   AgentAdmin,
@@ -64,6 +64,10 @@ const TEST_API_ROLE = 'platform_api_e2e_test';
 const CREATE_API_ROLE_SQL = `DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${TEST_API_ROLE}') THEN
     CREATE ROLE ${TEST_API_ROLE} NOLOGIN IN ROLE platform_api_reader, platform_api_bootstrap;
+  END IF;
+  -- A role created before the budget endpoint existed lacks its grants.
+  IF NOT pg_has_role('${TEST_API_ROLE}', 'platform_api_budgets', 'MEMBER') THEN
+    GRANT platform_api_budgets TO ${TEST_API_ROLE};
   END IF;
 END $$`;
 
@@ -139,6 +143,10 @@ export interface E2E {
   runStep(user: E2EUser, step?: StepOptions): Promise<StepRun>;
   /** `GET /v1/agents/<id>/usage` parsed (default agent = the user's first agent). */
   usage(user: E2EUser, agentId?: string, query?: string): Promise<AgentUsage>;
+  /** `GET /v1/agents/<id>/budget` parsed (default agent = the user's first agent). */
+  budget(user: E2EUser, agentId?: string): Promise<AgentBudget>;
+  /** `PUT /v1/agents/<id>/budget` (default agent = the user's first agent); the raw response. */
+  putBudget(user: E2EUser, body: PutAgentBudget, agentId?: string): Promise<Response>;
 }
 
 /** Verifier accepting `Bearer good-<subject>` with a username unique per subject. */
@@ -327,6 +335,18 @@ function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {
       );
       if (res.status !== 200) throw new Error(`usage answered ${String(res.status)}`);
       return (await res.json()) as AgentUsage;
+    },
+    budget: async (user, agentId) => {
+      const id = agentId ?? user.agentId;
+      if (id === null) throw new Error('user has no agent');
+      const res = await api(user, 'GET', `/v1/agents/${id}/budget`);
+      if (res.status !== 200) throw new Error(`budget answered ${String(res.status)}`);
+      return (await res.json()) as AgentBudget;
+    },
+    putBudget: (user, body, agentId) => {
+      const id = agentId ?? user.agentId;
+      if (id === null) throw new Error('user has no agent');
+      return api(user, 'PUT', `/v1/agents/${id}/budget`, body);
     },
     stop: async () => {
       const { http, registry, gateway } = p.servers;

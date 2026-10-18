@@ -59,6 +59,7 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
   let agentZ = '';
   let agentW = '';
   let agentB = '';
+  let agentE = '';
   let owner = new Map<string, string>();
   let admin: pg.Pool;
   let api: pg.Pool;
@@ -121,13 +122,17 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     agentZ = pairA.recipientAgentId;
     agentB = pairB.senderAgentId;
     agentW = ulid();
-    await withUserContext(admin, userA, (c) =>
-      c.query("INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')", [
-        agentW,
-        userA,
-      ]),
-    );
+    agentE = ulid();
+    for (const id of [agentW, agentE]) {
+      await withUserContext(admin, userA, (c) =>
+        c.query("INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')", [
+          id,
+          userA,
+        ]),
+      );
+    }
     owner = new Map([
+      [agentE, userA],
       [agentX, userA],
       [agentZ, userA],
       [agentW, userA],
@@ -170,6 +175,13 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
       pricingKnown: false,
     });
     await seed(userB, agentB, '2025-06-15T08:00:00Z', priced(9));
+    // A priced call plus a conservatively estimated one (pricingKnown false, costEstimated true).
+    await seed(userA, agentE, '2025-06-15T08:00:00Z', priced(500));
+    await seed(userA, agentE, '2025-06-15T09:00:00Z', {
+      ...priced(150),
+      pricingKnown: false,
+      costEstimated: true,
+    });
   });
 
   afterAll(async () => {
@@ -185,6 +197,8 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
       version: 0,
       spent_today_usd_micros: 500,
       spent_month_usd_micros: 1000,
+      estimated_today_usd_micros: 0,
+      estimated_month_usd_micros: 0,
       cost_complete: true,
     });
     expect(await get(agentW)).toMatchObject({ spent_today_usd_micros: 0, cost_complete: true });
@@ -201,6 +215,8 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
       version: 1,
       spent_today_usd_micros: 800,
       spent_month_usd_micros: 2000,
+      estimated_today_usd_micros: 0,
+      estimated_month_usd_micros: 0,
       cost_complete: true,
     });
     expect(await get(agentX)).toEqual(saved);
@@ -232,6 +248,16 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     expect(await get(agentZ)).toMatchObject({
       spent_today_usd_micros: 700,
       spent_month_usd_micros: 700,
+      cost_complete: false,
+    });
+  });
+
+  it('counts estimated calls in spend, reports them separately and marks cost incomplete', async () => {
+    expect(await get(agentE)).toMatchObject({
+      spent_today_usd_micros: 650,
+      spent_month_usd_micros: 650,
+      estimated_today_usd_micros: 150,
+      estimated_month_usd_micros: 150,
       cost_complete: false,
     });
   });

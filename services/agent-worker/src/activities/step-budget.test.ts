@@ -6,6 +6,8 @@
  * cleanly without it. event_log.event is append-only, so fixtures (unique ids per run) are
  * never cleaned up.
  */
+import { create } from '@bufbuild/protobuf';
+import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
 import { ApplicationFailure } from '@temporalio/activity';
@@ -13,8 +15,9 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_BUDGET_EXCEEDED, createActivities } from './index.js';
-import type { GenerateRequest } from './index.js';
-import { base, textRes } from './step-harness.js';
+import type { GenerateRequest, GenerateResult } from './index.js';
+import { base, textRes, useRes } from './step-harness.js';
+import type { CatalogueModel } from './budget.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const TEST_ROLE = 'agent_worker_budget_test';
@@ -48,17 +51,52 @@ describe.skipIf(databaseUrl === undefined)(
     let admin: pg.Pool;
     let worker: pg.Pool;
     let gatewayCalls: GenerateRequest[] = [];
+    const free = (): GenerateResult => ({
+      ...textRes('ok'),
+      costUsdMicros: 0n,
+      pricingKnown: true,
+    });
+    let reply: () => GenerateResult = free;
+    let catalogue: CatalogueModel[] = [];
+    let listCalls = 0;
 
     const acts = () =>
       createActivities({
         model: {
           generate: (req) => {
             gatewayCalls.push(req);
-            return Promise.resolve(textRes('ok'));
+            return Promise.resolve(reply());
+          },
+          listModels: () => {
+            listCalls++;
+            return Promise.resolve({ models: catalogue });
           },
         },
         pool: worker,
+        guardClientFor: () => ({
+          proposeAction: () =>
+            Promise.resolve(
+              create(ActionOutcomeSchema, {
+                outcome: Outcome.ALLOW,
+                result: new TextEncoder().encode('done'),
+              }),
+            ),
+        }),
       });
+    /** The step.model_call payloads recorded for a task, oldest first. */
+    const recorded = async (input: RunAgentStepInput): Promise<Record<string, unknown>[]> => {
+      const res = await withUserContext(admin, input.userId, (c) =>
+        c.query<{ payload: Record<string, unknown> }>(
+          "SELECT payload FROM event_log.event WHERE task_id = $1 AND type = 'step.model_call' ORDER BY id",
+          [input.taskId],
+        ),
+      );
+      return res.rows.map((r) => r.payload);
+    };
+    const toolCall = (cost: number | undefined): GenerateResult => ({
+      ...useRes('echo'),
+      ...(cost === undefined ? {} : { costUsdMicros: BigInt(cost), pricingKnown: true }),
+    });
 
     /** A fresh user and agent, optionally with a budget row. */
     const fixture = async (budget?: {
@@ -83,6 +121,9 @@ describe.skipIf(databaseUrl === undefined)(
         }
       });
       gatewayCalls = [];
+      reply = free;
+      catalogue = [];
+      listCalls = 0;
       return { ...base, userId, agentId, taskId: ulid(), threadId: ulid() };
     };
     const spend = (
@@ -190,6 +231,112 @@ describe.skipIf(databaseUrl === undefined)(
       await spend(nulls, new Date(), priced(100 * ONE_DOLLAR));
       expect((await acts().runAgentStep(nulls)).kind).toBe('replied');
       expect(gatewayCalls).toHaveLength(1);
+    });
+
+    it('stops a multi-call step mid-loop once its own calls reach the limit', async () => {
+      const input = await fixture({ daily: ONE_DOLLAR, monthly: null, timezone: 'UTC' });
+      reply = () => toolCall(600_000);
+      const failure = await failureOf(input);
+      expect(failure.type).toBe(AGENT_BUDGET_EXCEEDED);
+      expect(failure.nonRetryable).toBe(true);
+      expect(failure.details).toEqual([{ period: 'daily', limit: ONE_DOLLAR, spent: 1_200_000 }]);
+      expect(gatewayCalls).toHaveLength(2);
+      // The failed attempt's two calls are recorded, so the next task sees them.
+      const events = await recorded(input);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ costUsdMicros: 1_200_000, pricingKnown: true });
+      const next = { ...input, taskId: ulid() };
+      expect((await failureOf(next)).type).toBe(AGENT_BUDGET_EXCEEDED);
+      expect(gatewayCalls).toHaveLength(2);
+    });
+
+    it('estimates an unpriced call from the catalogue and counts it against the budget', async () => {
+      const input = await fixture({ daily: ONE_DOLLAR, monthly: null, timezone: 'UTC' });
+      catalogue = [
+        { provider: 'p', model: 'cheap', pricing: { inputPerMillion: 1, outputPerMillion: 2 } },
+        { provider: 'p', model: 'dear', pricing: { inputPerMillion: 100, outputPerMillion: 200 } },
+      ];
+      // 1000 in + 1000 out at the dearest price = 300_000 micros per call.
+      reply = () => ({
+        ...useRes('echo'),
+        provider: 'p',
+        inputTokens: 1000,
+        outputTokens: 1000,
+        costUsdMicros: 0n,
+        pricingKnown: false,
+      });
+      const failure = await failureOf(input);
+      expect(failure.type).toBe(AGENT_BUDGET_EXCEEDED);
+      expect(gatewayCalls).toHaveLength(4);
+      expect(listCalls).toBe(1);
+      const [event] = await recorded(input);
+      expect(event).toMatchObject({
+        costUsdMicros: 1_200_000,
+        pricingKnown: false,
+        costEstimated: true,
+      });
+    });
+
+    it('fails closed when a limited agent has an unpriced call and no catalogue price', async () => {
+      const input = await fixture({ daily: ONE_DOLLAR, monthly: null, timezone: 'UTC' });
+      reply = () => ({ ...textRes('ok'), costUsdMicros: 0n, pricingKnown: false });
+      const failure = await failureOf(input);
+      expect(failure.nonRetryable).toBe(true);
+      expect(failure.type).toBe('AgentBudgetUnpriced');
+      expect(gatewayCalls).toHaveLength(1);
+      expect(await recorded(input)).toHaveLength(1);
+    });
+
+    it('lets an unlimited agent run unpriced calls without a catalogue lookup', async () => {
+      const input = await fixture({ daily: null, monthly: null, timezone: 'UTC' });
+      reply = () => ({ ...textRes('ok'), costUsdMicros: 0n, pricingKnown: false });
+      expect((await acts().runAgentStep(input)).kind).toBe('replied');
+      expect(listCalls).toBe(0);
+    });
+
+    it('stops after the call that crosses the limit, counting a round-3 step total', async () => {
+      const input = await fixture({ daily: 250_000, monthly: null, timezone: 'UTC' });
+      reply = () => toolCall(100_000);
+      const failure = await failureOf(input);
+      expect(failure.type).toBe(AGENT_BUDGET_EXCEEDED);
+      expect(failure.details).toEqual([{ period: 'daily', limit: 250_000, spent: 300_000 }]);
+      expect(gatewayCalls).toHaveLength(3);
+      expect(await recorded(input)).toEqual([expect.objectContaining({ costUsdMicros: 300_000 })]);
+    });
+
+    it('counts usage carried from a suspended step before the first call', async () => {
+      const input = await fixture({ daily: 100_000, monthly: null, timezone: 'UTC' });
+      const usage = { model: 'm', provider: 'p', inputTokens: 1, outputTokens: 1 };
+      const carried = { ...usage, cacheReadTokens: 0, cacheWriteTokens: 0, costUsdMicros: 90_000 };
+      const resume = {
+        messages: [{ role: 'user' as const, blocks: [{ type: 'text' as const, text: 'hi' }] }],
+        pending: [],
+        usage: { ...carried, pricingKnown: true },
+      };
+      reply = () => toolCall(40_000);
+      const failure = await failureOf({ ...input, resume });
+      // 90k carried is below the limit, so one call runs; 130k then stops the next round.
+      expect(failure.details).toEqual([{ period: 'daily', limit: 100_000, spent: 130_000 }]);
+      expect(gatewayCalls).toHaveLength(1);
+    });
+
+    it('bounds the overshoot of N concurrent steps to N-1 calls', async () => {
+      const input = await fixture({ daily: ONE_DOLLAR, monthly: null, timezone: 'UTC' });
+      reply = () => ({ ...textRes('ok'), costUsdMicros: BigInt(ONE_DOLLAR), pricingKnown: true });
+      const run = (i: RunAgentStepInput) =>
+        acts()
+          .runAgentStep(i)
+          .then(
+            () => 'ok',
+            () => 'failed',
+          );
+      const steps = [0, 1, 2, 3].map(() => ({ ...input, taskId: ulid(), threadId: ulid() }));
+      await Promise.all(steps.map(run));
+      // One call crosses the limit; all four may read 0 spend, but none after the first lands.
+      expect(gatewayCalls.length).toBeGreaterThanOrEqual(1);
+      expect(gatewayCalls.length).toBeLessThanOrEqual(4);
+      expect(await run({ ...input, taskId: ulid(), threadId: ulid() })).toBe('failed');
+      expect(gatewayCalls.length).toBeLessThanOrEqual(4);
     });
 
     it("does not count another agent's spend", async () => {

@@ -41,8 +41,8 @@ interface BudgetRow {
 }
 
 interface SpendRow {
-  today: string;
-  month: string;
+  spent: string;
+  estimated: string;
   complete: boolean;
 }
 
@@ -50,19 +50,15 @@ const BUDGET_SQL = `SELECT daily_usd_micros::text, monthly_usd_micros::text, tim
   FROM runtime.agent_budget WHERE user_id = $1 AND agent_id = $2`;
 
 /**
- * Spend of step.model_call events since the start of the day ($4 in zone $3) and of the month,
- * under the (user_id, agent_id, type, occurred_at) index. A call without `pricingKnown: true`
- * makes the sums floors (`complete` false); unpriced calls carry no cost and add 0.
+ * Spend of an agent's step.model_call events in the period ($2: 'day' | 'month') containing $4 in
+ * zone $3, from the function the Agent Worker enforces budgets with, so both always agree. It
+ * filters by the `app.user_id` of the surrounding user context.
  */
-const SPEND_SQL = `WITH b AS (
-    SELECT date_trunc('day', $4::timestamptz AT TIME ZONE $3::text) AT TIME ZONE $3::text AS day_start,
-      date_trunc('month', $4::timestamptz AT TIME ZONE $3::text) AT TIME ZONE $3::text AS month_start)
-  SELECT coalesce(sum((e.payload->>'costUsdMicros')::bigint) FILTER (WHERE e.occurred_at >= b.day_start), 0)::text AS today,
-    coalesce(sum((e.payload->>'costUsdMicros')::bigint), 0)::text AS month,
-    coalesce(bool_and(coalesce((e.payload->>'pricingKnown')::boolean, false)), true) AS complete
-  FROM b CROSS JOIN event_log.event e
-  WHERE e.user_id = $1 AND e.agent_id = $2 AND e.type = 'step.model_call'
-    AND e.occurred_at >= b.month_start`;
+const SPEND_SQL = `SELECT spent::text, estimated::text, complete
+  FROM usage.agent_period_spend($1, $2, $3, $4)`;
+
+const PERIOD_DAY = 'day';
+const PERIOD_MONTH = 'month';
 
 const ZONE_SQL = 'SELECT 1 FROM pg_timezone_names WHERE name = $1';
 
@@ -83,16 +79,21 @@ async function readBudget(
 ): Promise<AgentBudget> {
   const saved = (await c.query<BudgetRow>(BUDGET_SQL, [userId, agentId])).rows[0];
   const timezone = saved?.timezone ?? AGENT_BUDGET_DEFAULT_TIMEZONE;
-  const spend = await c.query<SpendRow>(SPEND_SQL, [userId, agentId, timezone, new Date(nowMs)]);
-  const row = spend.rows[0] as SpendRow;
+  const at = new Date(nowMs);
+  const period = async (name: string): Promise<SpendRow> =>
+    (await c.query<SpendRow>(SPEND_SQL, [agentId, name, timezone, at])).rows[0] as SpendRow;
+  const today = await period(PERIOD_DAY);
+  const month = await period(PERIOD_MONTH);
   return {
     daily_usd_micros: toNumber(saved?.daily_usd_micros ?? null),
     monthly_usd_micros: toNumber(saved?.monthly_usd_micros ?? null),
     timezone,
     version: saved?.version ?? 0,
-    spent_today_usd_micros: Number(row.today),
-    spent_month_usd_micros: Number(row.month),
-    cost_complete: row.complete,
+    spent_today_usd_micros: Number(today.spent),
+    spent_month_usd_micros: Number(month.spent),
+    estimated_today_usd_micros: Number(today.estimated),
+    estimated_month_usd_micros: Number(month.estimated),
+    cost_complete: today.complete && month.complete,
   };
 }
 

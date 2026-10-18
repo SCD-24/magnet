@@ -39,6 +39,10 @@ export const WORKER_FAILURE_TYPES = {
   modelProviderNotConnected: 'ModelProviderNotConnected',
   /** Any other model gateway error; the Connect code name rides in the failure details. */
   modelGateway: 'ModelGatewayError',
+  /** The agent's daily or monthly spend limit is reached; details `{ period, limit, spent }`. */
+  agentBudgetExceeded: 'AgentBudgetExceeded',
+  /** A budget is set but a call could not be priced or estimated; details `{ model }`. */
+  agentBudgetUnpriced: 'AgentBudgetUnpriced',
 } as const;
 
 /** Details key holding the model gateway's Connect code name (e.g. `Unavailable`). */
@@ -77,6 +81,11 @@ export interface StepModelCallPayload {
   costUsdMicros?: number;
   /** True when catalogue pricing was known for every call; false means costUsdMicros is a floor. */
   pricingKnown?: boolean;
+  /**
+   * True when costUsdMicros includes a conservative estimate (a call the catalogue could not
+   * price, counted against a budget at the highest known per-token price); absent otherwise.
+   */
+  costEstimated?: boolean;
   /** provider:model of the class default that was unavailable before the serving provider took over; absent when no failover happened. */
   fallbackFrom?: string;
 }

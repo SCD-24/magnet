@@ -1,15 +1,10 @@
 import { MessageRole, TaskClass } from '@magnet/guard-proto';
 import { withUserContext } from '@magnet/db';
-import {
-  EVENT_TYPES,
-  MODEL_GATEWAY_CODE_DETAIL,
-  WORKER_FAILURE_TYPES,
-} from '@magnet/runtime-contracts';
+import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import type {
   ModelBlock,
   ModelMessage,
   RunAgentStepInput,
-  StepModelCallPayload,
   StepResult,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
@@ -19,11 +14,14 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
-import { enforceBudget } from './budget.js';
+import { createStepBudget } from './budget.js';
+import type { CatalogueModel, StepBudget } from './budget.js';
+import { findAgentTurn, persist, recordFailedUsage } from './step-events.js';
 import { promptContext } from './prompt-context.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
-import { addUsage, fromStepUsage, toStepUsage } from './usage.js';
+import { addUsage, fromStepUsage, newUsageTotal, spentMicros, toStepUsage } from './usage.js';
+import type { UsageTotal } from './usage.js';
 
 /** Max tokens requested from the model gateway per step. */
 export const MAX_TOKENS = 1024;
@@ -34,14 +32,6 @@ const TOO_MANY_ROUNDS_TEXT = 'I stopped after too many tool calls without reachi
 export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNotConnected;
 /** Temporal failure type of any other model gateway error (Connect code name in details). */
 export const MODEL_GATEWAY_ERROR = WORKER_FAILURE_TYPES.modelGateway;
-const EVENT_SOURCE = 'agent-worker';
-const EVENT_TRUST = 'untrusted';
-
-/** Appends step.model_call ($6-$8) and agent.reply ($9-$11) sharing agent, task, user, source, trust ($1-$5). */
-const INSERT_STEP_EVENTS = `INSERT INTO event_log.event
-  (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-  VALUES ($6, $1, $2, $7, $8, now(), $3, $4, $5), ($9, $1, $2, $10, $11, now(), $3, $4, $5)`;
-
 /** Content block sent to the gateway. */
 export type BlockInit =
   | { block: { case: 'text'; value: string } }
@@ -83,14 +73,22 @@ export interface GenerateResult {
   costUsdMicros?: bigint | number;
   /** True when catalogue pricing was available to compute costUsdMicros. */
   pricingKnown?: boolean;
+  /** True when costUsdMicros is the worker's conservative estimate for a call the gateway could not price. */
+  costEstimated?: boolean;
   /** provider:model of the class default that was unavailable before this reply's provider served it. */
   fallbackFrom?: string;
 }
 
 /** Dependencies of the worker activities. */
 export interface ActivityDeps {
-  model: { generate(req: GenerateRequest): Promise<GenerateResult> };
+  model: {
+    generate(req: GenerateRequest): Promise<GenerateResult>;
+    /** The user's model catalogue with prices; used to estimate calls the gateway could not price. */
+    listModels?(req: { userId: string }): Promise<{ models: CatalogueModel[] }>;
+  };
   pool: pg.Pool;
+  /** Receives `budget.unpriced` warnings; absent = silent. */
+  logger?: { warn(obj: object, msg: string): void };
   newId?: () => string;
   newRequestId?: () => string;
   guardClientFor?: (agentId: string) => GuardClient;
@@ -153,92 +151,11 @@ export function buildGenerateRequest(
   };
 }
 
-type Ids = { userTurnId: string; replyId: string; callId: string };
 type Suspended = Extract<
   StepResult,
   { kind: 'awaiting_approval' | 'awaiting_control' | 'agent_messages' }
 >;
 type Loop = { kind: 'final'; result: GenerateResult } | Suspended;
-
-async function findAgentTurn(client: pg.PoolClient, taskId: string): Promise<string | undefined> {
-  const prior = await client.query<{ id: string }>(
-    "SELECT id FROM history.interaction_turn WHERE task_id = $1 AND role = 'agent'",
-    [taskId],
-  );
-  return prior.rows[0]?.id;
-}
-
-/** Insert both turns; true when this attempt inserted the agent row. */
-async function insertTurns(
-  client: pg.PoolClient,
-  input: RunAgentStepInput,
-  result: GenerateResult,
-  ids: Ids,
-): Promise<boolean> {
-  const { userId, agentId, taskId, threadId } = input;
-  const turns = await client.query<{ role: string }>(
-    `INSERT INTO history.interaction_turn (id, user_id, thread_id, agent_id, role, content, task_id)
-     VALUES ($1, $2, $3, $4, 'user', $5, $6), ($7, $2, $3, $4, 'agent', $8, $6)
-     ON CONFLICT DO NOTHING RETURNING role`,
-    [ids.userTurnId, userId, threadId, agentId, input.userText, taskId, ids.replyId, result.text],
-  );
-  return turns.rows.some((r) => r.role === 'agent');
-}
-
-async function persist(
-  client: pg.PoolClient,
-  input: RunAgentStepInput,
-  result: GenerateResult,
-  ids: Ids,
-): Promise<string> {
-  const { taskId } = input;
-  if (!(await insertTurns(client, input, result, ids))) {
-    return (await findAgentTurn(client, taskId)) ?? ids.replyId;
-  }
-  await appendEvents(client, input, result, ids);
-  return ids.replyId;
-}
-
-/** Cost fields of step.model_call; empty when the gateway reported no pricing flag. */
-function costFields(
-  result: GenerateResult,
-): Pick<StepModelCallPayload, 'costUsdMicros' | 'pricingKnown'> {
-  if (result.pricingKnown === undefined) return {};
-  // int64 micros are far below 2^53, and bigint cannot be JSON-serialised.
-  return { costUsdMicros: Number(result.costUsdMicros ?? 0), pricingKnown: result.pricingKnown };
-}
-
-/** Cost and failover fields of step.model_call; each is absent when the gateway reported none. */
-function optionalFields(result: GenerateResult): Partial<StepModelCallPayload> {
-  const failover = result.fallbackFrom ? { fallbackFrom: result.fallbackFrom } : {};
-  return { ...costFields(result), ...failover };
-}
-
-async function appendEvents(
-  client: pg.PoolClient,
-  input: RunAgentStepInput,
-  result: GenerateResult,
-  ids: Ids,
-): Promise<void> {
-  const { userId, agentId, taskId, threadId } = input;
-  const { model, inputTokens, outputTokens, text, provider = '' } = result;
-  const { cacheReadTokens = 0, cacheWriteTokens = 0 } = result;
-  const call = {
-    taskId,
-    model,
-    provider,
-    inputTokens,
-    outputTokens,
-    cacheReadTokens,
-    cacheWriteTokens,
-    ...optionalFields(result),
-  };
-  const reply = { taskId, threadId, agentId, text };
-  const shared = [agentId, taskId, userId, EVENT_SOURCE, EVENT_TRUST];
-  const first = [ids.callId, EVENT_TYPES.stepModelCall, JSON.stringify(call)];
-  const second = [ids.replyId, EVENT_TYPES.agentReply, JSON.stringify(reply)];
-  await client.query(INSERT_STEP_EVENTS, [...shared, ...first, ...second]);
-}
 
 function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext {
   const unavailable = (): GuardClient => {
@@ -343,9 +260,51 @@ async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise
 async function loop(ctx: ToolContext, deps: ActivityDeps, input: RunAgentStepInput): Promise<Loop> {
   const messages = await startMessages(ctx, input);
   const total = fromStepUsage(input.resume?.usage);
+  const own = newUsageTotal();
+  const budget = createStepBudget(deps, input);
+  try {
+    return await rounds(ctx, deps, input, { messages, total, own, budget });
+  } catch (err) {
+    const terminal =
+      ctx.executed === true || (err instanceof ApplicationFailure && err.nonRetryable);
+    await recordFailedUsage(deps, input, terminal ? total : own);
+    throw err;
+  }
+}
+
+interface RoundState {
+  messages: ModelMessage[];
+  /** Usage of the whole step: carried from suspended attempts plus this attempt's calls. */
+  total: UsageTotal;
+  /** Usage of this attempt's own calls only. */
+  own: UsageTotal;
+  budget: StepBudget;
+}
+
+/** One budgeted gateway call: enforce the limits, call, settle the cost and fold it into the usage. */
+async function budgetedCall(
+  deps: ActivityDeps,
+  input: RunAgentStepInput,
+  { messages, total, own, budget }: RoundState,
+): Promise<GenerateResult> {
+  await budget.check(spentMicros(total));
+  const raw = await generateOrFail(deps, buildGenerateRequest(input, messages));
+  const { reply, failure } = await budget.settle(raw);
+  addUsage(total, reply);
+  addUsage(own, reply);
+  if (failure !== undefined) throw failure;
+  return reply;
+}
+
+async function rounds(
+  ctx: ToolContext,
+  deps: ActivityDeps,
+  input: RunAgentStepInput,
+  state: RoundState,
+): Promise<Loop> {
+  const { messages, total } = state;
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const res = await generateOrFail(deps, buildGenerateRequest(input, messages));
-    addUsage(total, res);
+    const res = await budgetedCall(deps, input, state);
     const blocks = toModelBlocks(res.blocks, res.text);
     const uses = blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');
     if (res.stopReason !== 'tool_use' || uses.length === 0) {
@@ -375,7 +334,6 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
         findAgentTurn(c, input.taskId),
       );
       if (existing !== undefined) return { kind: 'replied', replyEventId: existing };
-      await enforceBudget(deps.pool, input);
       const ctx = toolContext(deps, input);
       return guarded(ctx, async () => {
         const out = await loop(ctx, deps, input);
