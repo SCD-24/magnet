@@ -24,6 +24,8 @@ const databaseUrl = process.env.DATABASE_URL;
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const BULK_EVENTS = 100_000;
+/** Seeding 100k rows plus ANALYZE takes ~5 s under a full suite, past Vitest's default. */
+const BULK_TEST_TIMEOUT_MS = 60_000;
 const NOISE_AGENTS = 50;
 const TEST_ROLE = 'platform_api_usage_test';
 /** Role for the API pool: inherits platform_api_reader, as the deployed service role does. */
@@ -223,28 +225,40 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
     expect(raw.rows).toEqual([{ n: 0 }]);
   });
 
-  it('uses event_agent_type_time_idx on 100k events', async () => {
-    const bulkUser = ulid();
-    const noise = Array.from({ length: NOISE_AGENTS }, () => ulid());
-    await withUserContext(admin, bulkUser, (c) =>
-      c.query(INSERT_BULK, [bulkUser, noise, NOISE_AGENTS, BULK_EVENTS]),
-    );
-    await admin.query('ANALYZE event_log.event').catch(() => undefined);
-    const target = noise[0] ?? '';
-    const sql = `EXPLAIN (FORMAT JSON) SELECT coalesce(payload->>'model', 'unknown') AS model,
+  it(
+    'uses event_agent_type_time_idx on 100k events',
+    async () => {
+      const bulkUser = ulid();
+      const noise = Array.from({ length: NOISE_AGENTS }, () => ulid());
+      await withUserContext(admin, bulkUser, (c) =>
+        c.query(INSERT_BULK, [bulkUser, noise, NOISE_AGENTS, BULK_EVENTS]),
+      );
+      await admin.query('ANALYZE event_log.event');
+      const target = noise[0] ?? '';
+      const sql = `EXPLAIN (FORMAT JSON) SELECT coalesce(payload->>'model', 'unknown') AS model,
         count(*) FROM event_log.event
       WHERE user_id = $1 AND agent_id = $2 AND type = 'step.model_call'
         AND occurred_at >= $3 AND occurred_at < $4 GROUP BY 1`;
-    const plan = await withUserContext(api, bulkUser, (c) =>
-      c.query<{ 'QUERY PLAN': unknown }>(sql, [bulkUser, target, new Date(FROM), new Date(TO)]),
-    );
-    const text = JSON.stringify(plan.rows[0]?.['QUERY PLAN']);
-    expect(text).toContain('event_agent_type_time_idx');
-    expect(text).not.toContain('Seq Scan');
-    const counted = await queryAgentUsage(api, bulkUser, target, {
-      from: new Date(FROM),
-      to: new Date(TO),
-    });
-    expect(counted.totals.calls).toBeGreaterThan(0);
-  });
+      const plan = await withUserContext(api, bulkUser, async (c) => {
+        // The test asserts the index is usable for this query shape; other files' concurrent
+        // inserts make the planner's cost estimates race, so forbid the sequential scan.
+        await c.query('SET LOCAL enable_seqscan = off');
+        return c.query<{ 'QUERY PLAN': unknown }>(sql, [
+          bulkUser,
+          target,
+          new Date(FROM),
+          new Date(TO),
+        ]);
+      });
+      const text = JSON.stringify(plan.rows[0]?.['QUERY PLAN']);
+      expect(text).toContain('event_agent_type_time_idx');
+      expect(text).not.toContain('Seq Scan');
+      const counted = await queryAgentUsage(api, bulkUser, target, {
+        from: new Date(FROM),
+        to: new Date(TO),
+      });
+      expect(counted.totals.calls).toBeGreaterThan(0);
+    },
+    BULK_TEST_TIMEOUT_MS,
+  );
 });

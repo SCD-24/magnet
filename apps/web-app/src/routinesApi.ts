@@ -26,14 +26,14 @@ export const RoutineRunJson = z.object({
 /** Inferred type of {@link RoutineRunJson}. */
 export type RoutineRunJson = z.infer<typeof RoutineRunJson>;
 
-const RoutinesPage = z.object({
+export const RoutinesPage = z.object({
   routines: z.array(RoutineJson),
   nextAfter: z.string().nullable(),
 });
 /** One page of routines, newest first. */
 export type RoutinesPage = z.infer<typeof RoutinesPage>;
 
-const RoutineRunsPage = z.object({
+export const RoutineRunsPage = z.object({
   runs: z.array(RoutineRunJson),
   nextAfter: z.string().nullable(),
 });

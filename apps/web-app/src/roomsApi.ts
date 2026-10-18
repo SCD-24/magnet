@@ -13,7 +13,7 @@ export const RoomDetail = Room.extend({ members: z.array(RoomMember) });
 /** Inferred type of {@link RoomDetail}. */
 export type RoomDetail = z.infer<typeof RoomDetail>;
 
-const RoomsPage = z.object({ rooms: z.array(Room), nextPageToken: z.string() });
+export const RoomsPage = z.object({ rooms: z.array(Room), nextPageToken: z.string() });
 
 /** Page of rooms; `nextPageToken` is empty on the last page. */
 export interface RoomsPageResult {

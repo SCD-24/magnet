@@ -1,15 +1,7 @@
-import {
-  act,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
-import { App } from './App';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type Agent } from './api';
 import { readFixture } from './test/contractFixtures';
+import { baseAppApi, makeAuth, renderApp as renderHarness } from './test/appHarness';
 import { useSession } from './useSession';
 
 const AGENT = {
@@ -27,20 +19,15 @@ const DEFAULT_BADGE = 'Model: Default model';
 const SETTINGS_HEADING = 'Settings';
 
 function makeApi() {
-  return {
-    getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 's', defaultAgentId: null }),
+  return baseAppApi({
     listAgents: jest.fn().mockResolvedValue({ agents: [AGENT], nextPageToken: null }),
     listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
     setAgentModel: jest.fn(),
     getAgent: jest.fn(),
     getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
     getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
-    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn(),
-    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     decideApproval: jest.fn(),
-    listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listAllRoutines: jest.fn().mockResolvedValue([]),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       quietStartMin: null,
@@ -48,25 +35,11 @@ function makeApi() {
       timezone: 'UTC',
       batchWindowSecs: 300,
     }),
-  };
-}
-
-function makeAuth() {
-  return {
-    load: jest.fn().mockResolvedValue('tok'),
-    getToken: () => 'tok',
-    signIn: jest.fn(),
-    signOut: jest.fn(),
-    completeSignIn: jest.fn(),
-    stepUp: jest.fn(),
-    onChange: jest.fn(() => () => undefined),
-  };
+  });
 }
 
 function renderApp(api: ReturnType<typeof makeApi>, resume?: unknown): void {
-  const stream = () => () => undefined;
-  const props = { auth: makeAuth(), api: api as never, stream, newId: () => 'N1' };
-  render(<App {...props} resume={resume as never} />);
+  renderHarness({ api, resume });
 }
 
 /** A promise settled from the outside. */

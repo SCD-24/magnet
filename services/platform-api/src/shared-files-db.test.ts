@@ -14,6 +14,12 @@ const databaseUrl = process.env.DATABASE_URL;
 const QUOTA_BYTES = 1000;
 const STREAM_DEADLINE_MS = 2000;
 const FILE_BYTES = 600;
+const SETUP_DEADLINE_MS = 30_000;
+const LISTEN_POLL_MS = 50;
+const STREAM_TEST_TIMEOUT_MS = SETUP_DEADLINE_MS * 2;
+/** This harness's hub only: other files' hubs run the same LISTEN, so match by application_name. */
+const LISTEN_ACTIVE_SQL = `SELECT 1 FROM pg_stat_activity
+  WHERE query = 'LISTEN event_log' AND state = 'idle' AND application_name = $1`;
 
 interface FileJson {
   path: string;
@@ -161,26 +167,46 @@ describe.skipIf(databaseUrl === undefined)('shared files API (requires DATABASE_
     for (const name of ['p/1', 'p/2', 'p/3']) await call('DELETE', `/v1/shared-files/${name}`);
   });
 
-  it('streams shared_file.created to the owner within 2 s of an upload', async () => {
-    const ws = new WebSocket(h.wsUrl);
-    await new Promise((resolve) => ws.once('open', resolve));
-    const frames: { type: string; event?: { type: string } }[] = [];
-    ws.on('message', (d) => frames.push(JSON.parse(String(d))));
-    ws.send(JSON.stringify({ type: 'auth', token: 'good-a' }));
-    await waitFor(() => frames.some((f) => f.type === 'ready'));
-    await call('PUT', '/v1/shared-files/s/stream.txt', { body: 'x' });
-    await waitFor(() => frames.some((f) => f.event?.type === 'shared_file.created'));
-    ws.close();
-    await call('DELETE', '/v1/shared-files/s/stream.txt');
-  });
+  /** The hub runs LISTEN asynchronously; a NOTIFY sent before it is active would be lost. */
+  const listenActive = async (): Promise<boolean> =>
+    (await h.admin.query(LISTEN_ACTIVE_SQL, [`shared-files-stream-${h.userA}`])).rowCount !== 0;
+
+  const untilListening = async (): Promise<void> => {
+    const started = Date.now();
+    while (!(await listenActive())) {
+      if (Date.now() - started > SETUP_DEADLINE_MS) throw new Error('LISTEN never became active');
+      await new Promise((resolve) => setTimeout(resolve, LISTEN_POLL_MS));
+    }
+  };
+
+  it(
+    'streams shared_file.created to the owner within 2 s of an upload',
+    async () => {
+      const ws = new WebSocket(h.wsUrl);
+      await new Promise((resolve) => ws.once('open', resolve));
+      const frames: { type: string; event?: { type: string } }[] = [];
+      ws.on('message', (d) => frames.push(JSON.parse(String(d))));
+      ws.send(JSON.stringify({ type: 'auth', token: 'good-a' }));
+      await waitFor(() => frames.some((f) => f.type === 'ready'), SETUP_DEADLINE_MS);
+      await untilListening();
+      await call('PUT', '/v1/shared-files/s/stream.txt', { body: 'x' });
+      await waitFor(() => frames.some((f) => f.event?.type === 'shared_file.created'));
+      ws.close();
+      await call('DELETE', '/v1/shared-files/s/stream.txt');
+    },
+    STREAM_TEST_TIMEOUT_MS,
+  );
 });
 
-/** Poll until `predicate` holds, failing after the 2 s stream deadline. */
-async function waitFor(predicate: () => boolean): Promise<void> {
+/** Poll until `predicate` holds, failing after `deadlineMs` (default: the 2 s stream deadline). */
+async function waitFor(
+  predicate: () => boolean,
+  deadlineMs: number = STREAM_DEADLINE_MS,
+): Promise<void> {
   const started = Date.now();
   const pollMs = 20;
   while (!predicate()) {
-    if (Date.now() - started > STREAM_DEADLINE_MS) throw new Error('timed out waiting for frame');
+    if (Date.now() - started > deadlineMs) throw new Error('timed out waiting for frame');
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
 }

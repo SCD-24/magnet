@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { App } from './App';
+import { screen, waitFor } from '@testing-library/react';
 import type { Agent } from './api';
 import { rememberPendingApproval } from './deepLink';
+import { baseAppApi, makeAuth, renderApp } from './test/appHarness';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active' };
@@ -22,32 +22,20 @@ const approval = {
 const ME = { userId: 'U', username: 's', defaultAgentId: null, modelProvidersReady: null };
 
 function makeApi(approvals: unknown[]) {
-  return {
+  return baseAppApi({
     getMe: jest.fn().mockResolvedValue(ME),
     listAgents: jest.fn().mockResolvedValue({ agents: [ATLAS, BOLT], nextPageToken: null }),
-    listModels: jest.fn().mockResolvedValue({ models: [] }),
     setAgentModel: jest.fn(),
     getAgent: jest.fn(),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
-    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals, nextAfter: null }),
     decideApproval: jest.fn(),
-  };
+  });
 }
 
 function open(api: ReturnType<typeof makeApi>, search: string) {
   window.history.replaceState({}, '', `/${search}`);
-  const auth = {
-    load: jest.fn().mockResolvedValue('tok'),
-    getToken: () => 'tok',
-    signIn: jest.fn(),
-    signOut: jest.fn(),
-    completeSignIn: jest.fn(),
-    stepUp: jest.fn(),
-    onChange: jest.fn(() => () => undefined),
-  };
-  render(<App auth={auth} api={api as never} stream={() => () => undefined} newId={() => 'N1'} />);
+  renderApp({ api });
 }
 
 afterEach(() => {
@@ -74,17 +62,7 @@ describe('approval deep link across sign-in', () => {
     const signIn = jest.fn(async () => {
       stored = window.sessionStorage.getItem('magnet.pendingApproval');
     });
-    const auth = {
-      load: jest.fn().mockResolvedValue(null),
-      getToken: () => null,
-      signIn,
-      signOut: jest.fn(),
-      completeSignIn: jest.fn(),
-      stepUp: jest.fn(),
-      onChange: jest.fn(() => () => undefined),
-    };
-    const api = makeApi([]) as never;
-    render(<App auth={auth} api={api} stream={() => () => undefined} newId={() => 'N1'} />);
+    renderApp({ api: makeApi([]), auth: { ...makeAuth(null), signIn } });
     await screen.findByText('Redirecting to sign-in…');
     expect(signIn).toHaveBeenCalledTimes(1);
     expect(stored).toBe(ID);

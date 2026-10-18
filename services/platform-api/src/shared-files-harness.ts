@@ -227,6 +227,9 @@ export async function startHarness(
   // A distinct application_name lets a test find this harness's own connections.
   const filesUrl = new URL(databaseUrl);
   filesUrl.searchParams.set('application_name', `shared-files-${userA}`);
+  // Likewise the stream hub's LISTEN connection, so a test can wait for its own LISTEN.
+  const streamUrl = new URL(databaseUrl);
+  streamUrl.searchParams.set('application_name', `shared-files-stream-${userA}`);
   const admin = createPool(databaseUrl);
   const agents = poolAs(databaseUrl, 'computer_service');
   const reader = poolAs(databaseUrl, 'platform_api_reader');
@@ -264,7 +267,7 @@ export async function startHarness(
     userDirectory,
     pool: reader,
     logger,
-    databaseUrl,
+    databaseUrl: streamUrl.toString(),
   });
   const handler = createRoutes({
     verifier,

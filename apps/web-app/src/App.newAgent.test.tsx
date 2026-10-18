@@ -1,30 +1,17 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { App } from './App';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import type { Agent } from './api';
+import { baseAppApi, renderApp as renderHarness } from './test/appHarness';
 import { findComposer } from './test/composer';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 
 function renderApp(agents: Agent[], created?: Agent) {
-  const api = {
+  const api = baseAppApi({
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 'sam', defaultAgentId: null }),
     listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
-    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
-    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
-    listModels: jest.fn().mockResolvedValue({ models: [] }),
     createAgent: jest.fn().mockResolvedValue(created),
-  };
-  const auth = {
-    load: jest.fn().mockResolvedValue('tok'),
-    getToken: () => 'tok',
-    signIn: jest.fn(),
-    signOut: jest.fn(),
-    completeSignIn: jest.fn(),
-    stepUp: jest.fn(),
-    onChange: jest.fn(() => () => undefined),
-  };
-  render(<App auth={auth} api={api as never} stream={() => () => undefined} newId={() => 'N1'} />);
+  });
+  renderHarness({ api });
   return api;
 }
 

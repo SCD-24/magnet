@@ -1,39 +1,22 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { App } from './App';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Agent } from './api';
+import { baseAppApi, makeAuth, renderApp } from './test/appHarness';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 const PENDING_KEY = 'magnet.pendingSettings';
 const ME = { userId: 'U', username: 's', defaultAgentId: null, modelProvidersReady: null };
 
 function makeApi() {
-  return {
+  return baseAppApi({
     getMe: jest.fn().mockResolvedValue(ME),
     listAgents: jest.fn().mockResolvedValue({ agents: [ATLAS], nextPageToken: null }),
-    listModels: jest.fn().mockResolvedValue({ models: [] }),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
-    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
-    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
-    listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
-  };
+  });
 }
 
 function open(url: string, token: string | null = 'tok') {
   window.history.replaceState({}, '', url);
-  const auth = {
-    load: jest.fn().mockResolvedValue(token),
-    getToken: () => token,
-    signIn: jest.fn(),
-    signOut: jest.fn(),
-    completeSignIn: jest.fn(),
-    stepUp: jest.fn(),
-    onChange: jest.fn(() => () => undefined),
-  };
-  render(
-    <App auth={auth} api={makeApi() as never} stream={() => () => undefined} newId={() => 'N1'} />,
-  );
-  return auth;
+  return renderApp({ api: makeApi(), auth: makeAuth(token) });
 }
 
 const selected = () => screen.getByRole('tab', { selected: true });

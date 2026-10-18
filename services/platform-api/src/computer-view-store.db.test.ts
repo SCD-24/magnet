@@ -29,6 +29,8 @@ const nowS = (): number => Math.floor(Date.now() / 1000);
 describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_URL)', () => {
   const user = ulid();
   const agent = ulid();
+  /** Used only by the input test, so sessions leaked by other tests never count against MAX. */
+  const inputAgent = ulid();
   let admin: pg.Pool;
   const pools: pg.Pool[] = [];
 
@@ -45,6 +47,7 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     await withUserContext(admin, user, async (c) => {
       await c.query(USER_SQL, [user, `lv-${user}`]);
       await c.query(AGENT_SQL, [agent, user]);
+      await c.query(AGENT_SQL, [inputAgent, user]);
     });
   });
 
@@ -103,30 +106,30 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
   it('records the one tab that took input, shares it across replicas, and clears it on hand back', async () => {
     const [a, b] = [replica(), replica()];
     const tabs = [ulid(), ulid()];
-    for (const id of tabs) expect(await a.openSession(user, agent, id, MAX)).toBe(true);
+    for (const id of tabs) expect(await a.openSession(user, inputAgent, id, MAX)).toBe(true);
     const [first, second] = tabs as [string, string];
     expect([await a.holdsInput(user, first), await a.holdsInput(user, second)]).toEqual([
       false,
       false,
     ]);
-    await a.claimInput(user, agent, first);
+    await a.claimInput(user, inputAgent, first);
     expect([await b.holdsInput(user, first), await b.holdsInput(user, second)]).toEqual([
       true,
       false,
     ]);
     // A later take over by the other tab moves the hold; it is never held by both.
-    await b.claimInput(user, agent, second);
+    await b.claimInput(user, inputAgent, second);
     expect([await a.holdsInput(user, first), await a.holdsInput(user, second)]).toEqual([
       false,
       true,
     ]);
     // A client that names no tab marks every tab as holding input.
-    await a.claimInput(user, agent, undefined);
+    await a.claimInput(user, inputAgent, undefined);
     expect([await b.holdsInput(user, first), await b.holdsInput(user, second)]).toEqual([
       true,
       true,
     ]);
-    await b.releaseInput(user, agent);
+    await b.releaseInput(user, inputAgent);
     expect([await a.holdsInput(user, first), await a.holdsInput(user, second)]).toEqual([
       false,
       false,

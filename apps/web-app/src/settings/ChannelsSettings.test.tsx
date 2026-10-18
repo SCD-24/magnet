@@ -122,14 +122,43 @@ describe('ChannelsSettings link flow', () => {
   });
 });
 
-describe('ChannelsSettings model picker', () => {
-  it('no longer renders a model section or notification controls', async () => {
+describe('link confirm', () => {
+  const PREVIEW = { kind: 'slack', display: 'Acme', address: 'U999' };
+
+  it('clears the preview when the code is edited', async () => {
     setup();
-    await screen.findByText('No linked channels yet');
-    expect(screen.queryByRole('tab', { name: 'Notifications' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Time zone')).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Model per agent' })).not.toBeInTheDocument();
+    enterCode('ABCD2345');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByRole('button', { name: 'Confirm link' });
+    enterCode('ABCD234');
+    expect(screen.queryByRole('button', { name: 'Confirm link' })).not.toBeInTheDocument();
+  });
+
+  it('ignores a stale preview response after the code changed', async () => {
+    const api = makeApi();
+    let finish: (v: unknown) => void = () => undefined;
+    api.previewChannelLink.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    setup(api);
+    enterCode('ABCD2345');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    enterCode('ABCD2346');
+    finish(PREVIEW);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Confirm link' })).not.toBeInTheDocument();
+    expect(api.confirmChannelLink).not.toHaveBeenCalled();
+  });
+
+  it('ignores a stale preview error after the code changed', async () => {
+    const api = makeApi();
+    let fail: (e: unknown) => void = () => undefined;
+    api.previewChannelLink.mockReturnValueOnce(new Promise((_r, reject) => (fail = reject)));
+    setup(api);
+    enterCode('ABCD2345');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    enterCode('ABCD2346');
+    fail(new Error('expired'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled());
+    expect(screen.queryByText(/Could not check that code/)).not.toBeInTheDocument();
   });
 });
 

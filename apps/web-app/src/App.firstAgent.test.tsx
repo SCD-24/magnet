@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { App } from './App';
+import { fireEvent, screen } from '@testing-library/react';
 import type { Agent, AgentBootstrapStatus } from './api';
+import { baseAppApi, renderApp as renderHarness } from './test/appHarness';
 
 const ASSISTANT: Agent = { id: 'A1', handle: 'sam-agent', status: 'active' };
 
@@ -9,7 +9,7 @@ function renderApp(
   defaultAgentId: string | null,
   bootstrap: AgentBootstrapStatus,
 ) {
-  const api = {
+  const api = baseAppApi({
     getMe: jest.fn().mockResolvedValue({
       userId: 'U',
       username: 'sam',
@@ -18,21 +18,8 @@ function renderApp(
     }),
     bootstrapAgent: jest.fn().mockResolvedValue({ status: 'created', agentId: 'A1' }),
     listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
-    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
-    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
-    listModels: jest.fn().mockResolvedValue({ models: [] }),
-  };
-  const auth = {
-    load: jest.fn().mockResolvedValue('tok'),
-    getToken: () => 'tok',
-    signIn: jest.fn(),
-    signOut: jest.fn(),
-    completeSignIn: jest.fn(),
-    stepUp: jest.fn(),
-    onChange: jest.fn(() => () => undefined),
-  };
-  render(<App auth={auth} api={api as never} stream={() => () => undefined} newId={() => 'N1'} />);
+  });
+  renderHarness({ api });
   return api;
 }
 

@@ -13,7 +13,8 @@ import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 /*
  * Needs a Temporal test server (binary download), so it only runs when
  * TEMPORAL_TEST_SERVER is set (CI sets it). @temporalio/testing is imported
- * dynamically. One time-skipping environment is shared by all tests.
+ * dynamically. Each startHarness() call creates (and close() tears down) its own
+ * time-skipping environment.
  */
 const TESTING_MODULE = '@temporalio/testing';
 const WORKER_MODULE = '@temporalio/worker';

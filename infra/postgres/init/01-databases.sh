@@ -38,7 +38,7 @@ SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'keycloak', :'keycloak_pw')
 ALTER ROLE keycloak LOGIN PASSWORD :'keycloak_pw';
 -- magnet runs db/migrations: CREATEROLE for the NOLOGIN schema-owner roles, and
 -- createrole_self_grant (PG16) so it can SET to them for ALTER ... OWNER TO.
-SELECT format('CREATE ROLE %I LOGIN CREATEROLE PASSWORD %L', 'magnet', :'magnet_pw')
+SELECT format('CREATE ROLE %I LOGIN CREATEROLE CREATEDB PASSWORD %L', 'magnet', :'magnet_pw')
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet') \gexec
 ALTER ROLE magnet LOGIN CREATEROLE PASSWORD :'magnet_pw';
 ALTER ROLE magnet SET createrole_self_grant = 'set, inherit';
@@ -78,5 +78,9 @@ SELECT 'CREATE DATABASE magnet OWNER magnet'
 -- pgvector is not a trusted extension; create it as superuser so 0001's
 -- CREATE EXTENSION IF NOT EXISTS is a no-op for the non-superuser migrator.
 \connect magnet
+CREATE EXTENSION IF NOT EXISTS vector;
+-- Same for the per-package test databases that `pnpm test` creates (magnet has
+-- CREATEDB): every CREATE DATABASE copies template1, so they inherit vector.
+\connect template1
 CREATE EXTENSION IF NOT EXISTS vector;
 EOSQL

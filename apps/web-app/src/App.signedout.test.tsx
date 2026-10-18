@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { App } from './App';
 import { ApiError } from './api';
@@ -91,8 +91,11 @@ describe('App signed-out behaviour', () => {
     const auth = makeAuth('tok');
     const { getStream } = open(auth);
     await findComposer();
-    act(() => getStream()?.onAuthError());
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    // The chat subscribes after its thread lookup settles (the rail stream registers first): retry.
+    await waitFor(() => {
+      act(() => getStream()?.onAuthError());
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    });
     expect(auth.signIn).not.toHaveBeenCalled();
   });
 

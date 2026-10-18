@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "migrate": "tsx --conditions=development src/migrate.ts"
+    "migrate": "tsx --conditions=development src/migrate.ts",
+    "test-dbs": "tsx --conditions=development src/test-databases.ts"
   },
   "dependencies": {
     "@magnet/service-kit": "workspace:*",

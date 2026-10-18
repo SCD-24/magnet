@@ -74,8 +74,8 @@ export interface ComputerSettingsHarness {
   reset(): void;
   /** Make the stub answer `rpc` with an error until {@link reset}. */
   failRpc(rpc: ComputerRpc, code?: Code): void;
-  /** Stop the agent-registry server (it stays stopped). */
-  stopRegistry(): Promise<void>;
+  /** Keep the registry bound but make its Agents service answer UNAVAILABLE (until closed). */
+  failRegistry(): void;
   /** The VM the stub currently resolves for an agent, from the settings it stores. */
   vmOf(user: Caller, agentId: string): string;
   /** Fields of recorded requests that go beyond what each RPC may carry from a caller. */
@@ -207,6 +207,28 @@ function computerRoutes(state: StubState): (router: ConnectRouter) => void {
   };
 }
 
+/** Wrap every handler of a service so it throws UNAVAILABLE while `down()` holds. */
+function gateHandlers<T extends object>(impl: T, down: () => boolean): T {
+  const gated: Record<string, unknown> = {};
+  for (const [name, fn] of Object.entries(impl)) {
+    gated[name] = (...args: unknown[]): unknown => {
+      if (down()) throw new ConnectError('registry down', Code.Unavailable);
+      return (fn as (...a: unknown[]) => unknown)(...args);
+    };
+  }
+  return gated as T;
+}
+
+/**
+ * A router whose registered services fail while `down()` holds. Only `service(def, impl)` is
+ * gated (registerAgents makes one such call); `rpc` and service options are not forwarded.
+ */
+function gateRouter(router: ConnectRouter, down: () => boolean): ConnectRouter {
+  const service = ((def: never, impl: object) =>
+    router.service(def, gateHandlers(impl, down) as never)) as ConnectRouter['service'];
+  return { ...router, service };
+}
+
 /** Read a refused upgrade's JSON body and headers. */
 function refusal(ws: WebSocket): Promise<StreamAttempt> {
   return new Promise((resolve) => {
@@ -252,9 +274,14 @@ export async function startComputerSettingsHarness(
     ...{ service: 'computer-stub', port: 0, host: '127.0.0.1', logger },
     routes: computerRoutes(state),
   });
-  let registry: GrpcServer | undefined = await startGrpcServer({
+  let registryDown = false;
+  const registry: GrpcServer = await startGrpcServer({
     ...{ service: 'agent-registry-test', port: 0, host: '127.0.0.1', logger },
-    routes: (r) => registerAgents(r, registryPool),
+    routes: (r) =>
+      registerAgents(
+        gateRouter(r, () => registryDown),
+        registryPool,
+      ),
   });
   const agents = createGrpcClient(Agents, { baseUrl: `http://127.0.0.1:${registry.port}` });
   const computer: Client<typeof Computer> = createGrpcClient(Computer, {
@@ -307,10 +334,8 @@ export async function startComputerSettingsHarness(
       state.failures.clear();
     },
     failRpc: (rpc, code = Code.Internal) => void state.failures.set(rpc, code),
-    async stopRegistry() {
-      const stopping = registry;
-      registry = undefined;
-      await stopping?.close();
+    failRegistry() {
+      registryDown = true;
     },
     vmOf: (user, agentId) => state.vmOf(owners[user], agentId),
     unexpectedFields: () =>
@@ -342,7 +367,7 @@ export async function startComputerSettingsHarness(
     async close() {
       await stream.close();
       await server.close();
-      await Promise.all([registry?.close(), computerServer.close()]);
+      await Promise.all([registry.close(), computerServer.close()]);
       await Promise.all(pools.map((p) => p.end()));
     },
   };

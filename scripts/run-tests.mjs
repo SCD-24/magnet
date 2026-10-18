@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { preferRustup } from './rustup-path.mjs';
+import { readDatabaseUrl, runWithTestDatabases } from './run-tests-db.mjs';
 
 preferRustup();
 
@@ -101,10 +102,40 @@ function cargoTest(crateDir, file) {
   return run('cargo', ['test', '--manifest-path', join(crateDir, 'Cargo.toml'), ...target], root);
 }
 
+/**
+ * Whole-repo run. With a base DATABASE_URL, packages run one at a time against their own migrated
+ * test copies (the dev database is never written). If provisioning fails, warn once and fall
+ * back to the shared database, one package at a time, since parallel runs would exhaust its
+ * connection slots. Without a database the DB suites skip and packages stay parallel.
+ * @param {string} baseUrl - base DATABASE_URL, or empty.
+ * @returns {Promise<number>} exit status.
+ */
+async function runAll(baseUrl) {
+  if (baseUrl) {
+    const isolated = await runWithTestDatabases(root, baseUrl);
+    if ('status' in isolated) return isolated.status;
+    process.stderr.write(`warning: ${isolated.reason}; using the shared database\n`);
+  }
+  return runShared(baseUrl);
+}
+
+/**
+ * Run `pnpm -r test` then cargo, and name whichever failed as the last stderr line.
+ * @param {string} baseUrl - base DATABASE_URL, or empty (packages then stay parallel).
+ * @returns {number} exit status.
+ */
+function runShared(baseUrl) {
+  const concurrency = baseUrl ? ['--workspace-concurrency=1'] : [];
+  const pnpmStatus = pnpm(['-r', ...concurrency, '--if-present', 'test'], root);
+  const cargoStatus = run('cargo', ['test', '--workspace'], root);
+  const failed = [pnpmStatus && 'pnpm -r test', cargoStatus && 'cargo'].filter(Boolean);
+  if (failed.length > 0) process.stderr.write(`failed: ${failed.join(', ')}\n`);
+  return cargoStatus || pnpmStatus;
+}
+
 let status = 0;
 if (files.length === 0) {
-  status = pnpm(['-r', '--if-present', 'test'], root);
-  status = run('cargo', ['test', '--workspace'], root) || status;
+  status = await runAll(readDatabaseUrl(root));
 } else {
   const rustFiles = files.filter((file) => file.endsWith('.rs') && crateDirOf(file));
   for (const file of rustFiles) {

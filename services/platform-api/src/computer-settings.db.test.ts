@@ -169,7 +169,7 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     async () => {
       const own = await startComputerSettingsHarness(databaseUrl ?? '');
       try {
-        await own.stopRegistry();
+        own.failRegistry();
         const body = { isolated: true, shared_enabled: false, expected_version: 0 };
         for (const res of [
           await own.getSettings('u', own.agentU1),

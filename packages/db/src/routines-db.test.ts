@@ -39,6 +39,18 @@ async function seed(c: pg.Client): Promise<void> {
 const schedule = (c: pg.Client, id: string, user: string, agent: string): Promise<unknown> =>
   c.query(ROUTINE_SQL, [id, user, agent, 'schedule', '0 9 * * *', null]);
 
+/**
+ * Ids of the given routines visible to the current role, sorted. Scoped to the test's own
+ * fixture ids so rows committed to a shared database by other suites cannot skew the result.
+ */
+async function visibleIds(c: pg.Client, ids: string[]): Promise<string[]> {
+  const res = await c.query<{ id: string }>(
+    'SELECT id FROM scheduling.routine WHERE id = ANY($1)',
+    [ids],
+  );
+  return res.rows.map((r) => r.id).sort();
+}
+
 describe('0029_routines (static)', () => {
   const sql = readFileSync(resolve(migrationsDir, '0029_routines.sql'), 'utf8');
 
@@ -131,7 +143,7 @@ describe.skipIf(!dbUrl)('routines (0029, integration)', () => {
       await schedule(c, fixture('1'), A, a1);
       for (const role of ['platform_api_reader', 'scheduler_service']) {
         await c.query(`SET LOCAL ROLE ${role}`);
-        expect((await c.query('SELECT id FROM scheduling.routine')).rowCount).toBe(1);
+        expect(await visibleIds(c, [fixture('1')])).toEqual([fixture('1')]);
         await expectDenied(
           c,
           ROUTINE_SQL,
@@ -153,9 +165,12 @@ describe.skipIf(!dbUrl)('routines (0029, integration)', () => {
     await inTx(async (c) => {
       await seed(c);
       await schedule(c, fixture('1'), A, a1);
+      await asTenant(c, B);
+      await schedule(c, fixture('2'), B, b1);
       await c.query('SET LOCAL ROLE scheduler_service');
       await c.query("SELECT set_config('app.user_id', '', true)");
-      expect((await c.query('SELECT id FROM scheduling.routine')).rowCount).toBe(1);
+      const ids = [fixture('1'), fixture('2')];
+      expect(await visibleIds(c, ids)).toEqual([...ids].sort());
     });
   });
 

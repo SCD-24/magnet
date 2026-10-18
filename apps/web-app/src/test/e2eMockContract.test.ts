@@ -1,0 +1,65 @@
+/**
+ * Guards the Playwright mock server against drifting from the web app's zod schemas: each
+ * mock route that has a schema (rooms list/detail, routines list, routine runs) must answer
+ * 200 with a body the schema accepts. Routes with no zod schema (approvals, channel
+ * identities, model providers, etc.) are out of scope.
+ */
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ZodType } from 'zod';
+import { AGENT_A_ID, fixtureId } from '../../e2e/mock/ids.js';
+import { ORIGIN } from '../../e2e/mock/http.js';
+import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
+import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
+import { RoomDetail, RoomsPage } from '../roomsApi';
+import { RoutineRunsPage, RoutinesPage } from '../routinesApi';
+
+type Handle = (req: IncomingMessage, res: ServerResponse, url: URL) => boolean;
+
+/** Calls a handler with a fake GET and returns the recorded status and parsed JSON body. */
+function get(handle: Handle, path: string): { status: number; body: unknown } {
+  let status = 0;
+  let raw = '';
+  const res = {
+    writeHead: (code: number) => {
+      status = code;
+      return res;
+    },
+    end: (chunk?: string) => {
+      raw = chunk ?? '';
+    },
+  };
+  const req = { method: 'GET' } as IncomingMessage;
+  const handled = handle(req, res as unknown as ServerResponse, new URL(`${ORIGIN}${path}`));
+  expect(handled).toBe(true);
+  return { status, body: JSON.parse(raw) };
+}
+
+function expectValid(handle: Handle, path: string, schema: ZodType): void {
+  const { status, body } = get(handle, path);
+  expect(status).toBe(200);
+  expect(() => schema.parse(body)).not.toThrow();
+}
+
+beforeEach(() => {
+  resetRooms();
+  resetRoutines();
+});
+
+describe('e2e mock server matches the web app schemas', () => {
+  it('GET /v1/rooms matches RoomsPage', () => {
+    expectValid(handleRooms, '/v1/rooms?include_archived=true', RoomsPage);
+  });
+
+  it('GET /v1/rooms/:id matches RoomDetail', () => {
+    expectValid(handleRooms, '/v1/rooms/e2e-room-launch', RoomDetail);
+  });
+
+  it('GET /v1/agents/:id/routines matches RoutinesPage', () => {
+    expectValid(handleRoutines, `/v1/agents/${AGENT_A_ID}/routines`, RoutinesPage);
+  });
+
+  it('GET /v1/routines/:id/runs matches RoutineRunsPage', () => {
+    const id = fixtureId('routine', 1);
+    expectValid(handleRoutines, `/v1/routines/${id}/runs`, RoutineRunsPage);
+  });
+});
