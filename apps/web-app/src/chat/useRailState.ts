@@ -38,6 +38,8 @@ export interface RailState {
   /** Agents working for another agent right now, by agent id. */
   workingFor: Readonly<Record<string, WorkingFor>>;
   hide: (id: string) => void;
+  /** Shows a hidden agent in the rail again. */
+  unhide: (id: string) => void;
   markRead: (id: string) => void;
 }
 
@@ -111,7 +113,7 @@ function useRailStream(
  * tracks which agents are working for another agent, from the same stream subscription; that
  * tracking is reset when the stream reports that events may have been missed.
  * @param opts - agents, selected id, stream factory and the storage scope.
- * @returns the hidden and unread id sets, the working-for map and the hide / mark-read actions.
+ * @returns the hidden and unread id sets, the working-for map and the hide / unhide / mark-read actions.
  */
 export function useRailState(opts: RailStateOptions): RailState {
   const { scope, selectedId } = opts;
@@ -121,9 +123,10 @@ export function useRailState(opts: RailStateOptions): RailState {
   useRailStream(opts, setUnread, feedWork);
   useEffect(() => setUnread((prev) => withoutId(prev, selectedId)), [selectedId, setUnread]);
   const hide = useCallback((id: string) => setHidden((prev) => withId(prev, id)), [setHidden]);
+  const unhide = useCallback((id: string) => setHidden((prev) => withoutId(prev, id)), [setHidden]);
   const markRead = useCallback(
     (id: string) => setUnread((prev) => withoutId(prev, id)),
     [setUnread],
   );
-  return { hiddenIds, unreadIds, workingFor: work.active, hide, markRead };
+  return { hiddenIds, unreadIds, workingFor: work.active, hide, unhide, markRead };
 }

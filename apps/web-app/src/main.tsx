@@ -12,6 +12,7 @@ import './chatStates.css';
 import './welcome.css';
 import './railMenu.css';
 import './railDrawer.css';
+import './chat/quickSwitcher.css';
 import './iconRail.css';
 import './newAgent.css';
 import './workingFor.css';

@@ -1,0 +1,311 @@
+/* Cmd/Ctrl+K quick switcher: centred modal on desktop, full-screen sheet on mobile. */
+
+.qs-root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+}
+
+.qs-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--color-scrim);
+}
+
+.qs-dialog {
+  position: absolute;
+  top: 15vh;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: 560px;
+  max-width: calc(100vw - 2 * var(--space-4));
+  max-height: 70vh;
+  transform: translateX(-50%);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-modal);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  animation: qs-in var(--motion-med) ease-out;
+}
+
+.qs-mobile .qs-dialog {
+  top: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  transform: none;
+  border: 0;
+  border-radius: 0;
+  animation-name: qs-in-mobile;
+}
+
+.qs-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.qs-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap-target-size);
+  height: var(--tap-target-size);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: var(--font-size-lg);
+  cursor: pointer;
+}
+
+.qs-input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.qs-input:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.qs-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-2);
+}
+
+.qs-heading {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.qs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-target-size);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-label);
+  cursor: pointer;
+}
+
+.qs-row-active {
+  background: var(--color-accent-soft);
+}
+
+.qs-row-archived {
+  color: var(--color-text-2);
+}
+
+.qs-row .agent-avatar {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.qs-room-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  color: var(--color-text-2);
+  font-weight: 600;
+}
+
+.qs-name {
+  font-weight: 600;
+}
+
+.qs-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qs-row-new .qs-name {
+  flex: 1;
+}
+
+.qs-row mark {
+  background: transparent;
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.qs-current {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}
+
+.qs-working {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}
+
+.qs-unread-dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.qs-empty {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
+.qs-footer {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}
+
+.qs-footer-shortcut {
+  margin-left: auto;
+  font-family: var(--font-mono);
+}
+
+.qs-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@keyframes qs-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(calc(-1 * var(--space-2)));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+@keyframes qs-in-mobile {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Rail trigger: a field-style button below New agent. */
+.rail-jump {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  margin: 0 0 var(--space-4);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: var(--font-size-label);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast);
+}
+
+.rail-jump:hover {
+  background: var(--color-surface-2);
+}
+
+.rail-jump-text {
+  flex: 1;
+}
+
+.rail-jump-kbd {
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: var(--font-size-xs);
+}
+
+.rail-jump-kbd::after {
+  content: attr(data-hint);
+}
+
+/* Phone drawer: a tap-target-sized field. */
+@media (max-width: 639px) {
+  .rail-jump {
+    min-height: var(--tap-target-size);
+  }
+}
+
+/* Tablet icon rail: the search icon alone; the aria-label stays the accessible name. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .rail-jump {
+    justify-content: center;
+    width: var(--icon-button-size);
+    min-height: var(--icon-button-size);
+    height: var(--icon-button-size);
+    margin: 0 auto var(--space-3);
+    padding: 0;
+  }
+
+  .rail-jump-text,
+  .rail-jump-kbd {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qs-dialog {
+    animation: none;
+  }
+}

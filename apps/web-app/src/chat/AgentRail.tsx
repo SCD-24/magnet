@@ -12,6 +12,7 @@ import {
 } from './RailTooltip';
 import { RoomRailGroup, type RoomRailGroupProps } from './RoomRailGroup';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
+import { isMac, shortcutLabel } from './useQuickSwitcher';
 import { RailBrand } from './Wordmark';
 import { WorkingDot, type WorkingStatus } from './WorkingStatus';
 
@@ -33,8 +34,12 @@ export interface AgentRailProps extends RailMenuHandlers {
   onNewAgent?: () => void;
   /** Shows a 'Shared files' item above the footer. */
   onSharedFiles?: () => void;
-  /** Shows the Rooms group under the agent rows. */
+  /** Shows the rooms group under the agent rows. */
   rooms?: RoomRailGroupProps;
+  /** Shows the 'Jump to…' field that opens the quick switcher. */
+  onJumpTo?: () => void;
+  /** Whether the quick switcher is open (aria-expanded of the field). */
+  jumpOpen?: boolean;
 }
 
 interface ListProps extends AgentRailProps {
@@ -115,8 +120,54 @@ function RailList(props: ListProps) {
   );
 }
 
-/** The wordmark, the optional New agent button and the TEAMMATES section label above the rows. */
-function RailHeading({ onNewAgent }: { onNewAgent?: () => void }) {
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+interface JumpFieldProps {
+  onJump: () => void;
+  open?: boolean;
+  tooltip: RailTooltipControl;
+}
+
+/** The 'Jump to…' field; on the icon rail it is a search icon with a tooltip. */
+function JumpField({ onJump, open, tooltip }: JumpFieldProps) {
+  const hint = shortcutLabel();
+  return (
+    <button
+      type="button"
+      className="rail-jump"
+      aria-label="Jump to…"
+      aria-haspopup="dialog"
+      aria-expanded={open ?? false}
+      aria-keyshortcuts={isMac() ? 'Meta+K' : 'Control+K'}
+      onClick={onJump}
+      {...tooltip.labelHandlers('jump-to', `Jump to… (${hint})`)}
+    >
+      <SearchIcon />
+      <span className="rail-jump-text" aria-hidden="true">
+        Jump to…
+      </span>
+      {/* The hint is drawn by CSS so the visible text stays equal to the accessible name. */}
+      <kbd className="rail-jump-kbd" aria-hidden="true" data-hint={hint} />
+    </button>
+  );
+}
+
+interface HeadingProps {
+  onNewAgent?: () => void;
+  onJumpTo?: () => void;
+  jumpOpen?: boolean;
+  tooltip: RailTooltipControl;
+}
+
+/** The wordmark, the New agent button, the Jump to field and the TEAMMATES label above the rows. */
+function RailHeading({ onNewAgent, onJumpTo, jumpOpen, tooltip }: HeadingProps) {
   return (
     <>
       <RailBrand />
@@ -128,6 +179,7 @@ function RailHeading({ onNewAgent }: { onNewAgent?: () => void }) {
           <span className="rail-new-agent-text">New agent</span>
         </button>
       )}
+      {onJumpTo && <JumpField onJump={onJumpTo} open={jumpOpen} tooltip={tooltip} />}
       <p className="rail-label">{RAIL_LABEL}</p>
     </>
   );
@@ -174,6 +226,10 @@ function hasMenu({ onOpenDetails, onMarkRead, onHide }: RailMenuHandlers): boole
   return Boolean(onOpenDetails ?? onMarkRead ?? onHide);
 }
 
+function unreadOf(props: AgentRailProps, agentId: string): boolean {
+  return props.unreadIds?.has(agentId) ?? false;
+}
+
 function useRailMenuState(props: AgentRailProps) {
   const nav = useRef<HTMLElement>(null);
   const { target, rowProps, close } = useRowContextMenu();
@@ -193,14 +249,14 @@ export function AgentRail(props: AgentRailProps) {
   const tooltip = useRailTooltip();
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
-      <RailHeading onNewAgent={props.onNewAgent} />
+      <RailHeading {...props} tooltip={tooltip} />
       <RailList {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
       {props.rooms && <RoomRailGroup {...props.rooms} />}
       <RailTooltip tip={tooltip.tip} />
       {enabled && target && (
         <RailMenuHost
           target={target}
-          unread={props.unreadIds?.has(target.agentId) ?? false}
+          unread={unreadOf(props, target.agentId)}
           handlers={props}
           nav={nav}
           close={close}

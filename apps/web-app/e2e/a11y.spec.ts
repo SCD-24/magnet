@@ -101,6 +101,36 @@ test.describe('axe: serious and critical violations', () => {
   });
 });
 
+const QUICK_SWITCHER_ROOT = '[data-quick-switcher]';
+const QUICK_SWITCHER_SHORTCUT = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
+
+async function openSwitcher(page: Page): Promise<Locator> {
+  await signIn(page);
+  await page.keyboard.press(QUICK_SWITCHER_SHORTCUT);
+  const field = page.getByRole('combobox', { name: 'Jump to' });
+  await expect(field).toBeFocused();
+  return field;
+}
+
+test.describe('axe: quick switcher', () => {
+  test('quick switcher open (results)', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await openSwitcher(page);
+    await expect(page.getByRole('option').first()).toBeVisible();
+    await expectNoSeriousViolations(page, QUICK_SWITCHER_ROOT);
+    expect(errors).toEqual([]);
+  });
+
+  test('quick switcher open (no results)', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    const field = await openSwitcher(page);
+    await field.fill('zzzzqq');
+    await expect(page.getByText('No results for “zzzzqq”')).toBeVisible();
+    await expectNoSeriousViolations(page, QUICK_SWITCHER_ROOT);
+    expect(errors).toEqual([]);
+  });
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`axe: markdown reply (${scheme})`, () => {
     test.beforeEach(async ({ page }) => {

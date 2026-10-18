@@ -2,21 +2,17 @@ import type { Room } from '@magnet/api-contract';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
-import { AgentUsageSection } from '../agents/AgentUsageSection';
-import { EffectiveModelSection } from '../agents/EffectiveModelSection';
-import { RoutinesSection } from '../routines/RoutinesSection';
-import { ModelSection, type ModelSectionProps } from '../settings/ModelSection';
-import { NotificationsSection } from '../settings/NotificationsSection';
+import type { ModelSectionProps } from '../settings/ModelSection';
 import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
-import { AgentPanel } from './AgentPanel';
 import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
 import { MOBILE_QUERY } from './breakpoints';
+import { ChatPanel, thenClose } from './ChatPanelSlot';
 import { Conversation } from './Conversation';
-import { ComputerSection } from '../computer/ComputerSection';
 import type { ComputerAccess } from '../computerApi';
 import { RailDrawer } from './RailDrawer';
+import { useQuickSwitcherControl } from './quickSwitcherSlot';
 import { RoomPane } from './RoomPane';
 import { useAgentPanel } from './useAgentPanel';
 import { useMediaQuery } from './useMediaQuery';
@@ -68,84 +64,6 @@ export interface ChatViewProps {
   greetAgentId?: string;
 }
 
-interface ChatPanelProps extends ChatViewProps {
-  agent: Agent;
-  selection: Pick<ReturnType<typeof useSelection>, 'agent' | 'openAgentChat'>;
-  panel: ReturnType<typeof useAgentPanel>;
-}
-
-/** Routines of the agent; a run's conversation opens in the agent's chat. */
-function AgentRoutines({ api, selection, onUnauthorized }: ChatPanelProps) {
-  const { agent, openAgentChat } = selection;
-  const onOpenThread = (threadId: string): void =>
-    openAgentChat({ agentId: agent.id, threadId, messageId: '' });
-  return (
-    <RoutinesSection
-      api={api}
-      agent={agent}
-      onUnauthorized={onUnauthorized}
-      onOpenThread={onOpenThread}
-    />
-  );
-}
-
-/** Overview tab: effective model, Model, 30-day usage and Notifications of the agent. */
-function OverviewTab(props: ChatPanelProps) {
-  const { agent, api, stream, onUnauthorized, onAgentChanged, onOpenSettings } = props;
-  return (
-    <>
-      <EffectiveModelSection
-        api={api}
-        agent={agent}
-        onUnauthorized={onUnauthorized}
-        onOpenSettings={onOpenSettings}
-      />
-      <ModelSection
-        key={agent.id}
-        api={api}
-        agent={agent}
-        onUnauthorized={onUnauthorized}
-        onAgentChanged={onAgentChanged}
-      />
-      <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
-      <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
-    </>
-  );
-}
-
-/** The open agent panel: Overview (Model, Usage, Notifications), Routines and Computer tabs. */
-function ChatPanel(props: ChatPanelProps) {
-  const { panel, agent } = props;
-  return (
-    <AgentPanel
-      agent={agent}
-      narrow={panel.narrow}
-      section={panel.section ?? undefined}
-      onClose={panel.close}
-      tab={panel.tab}
-      onTabChange={panel.setTab}
-      overview={<OverviewTab {...props} />}
-      routines={<AgentRoutines {...props} />}
-      computer={<ComputerTab {...props} />}
-    />
-  );
-}
-
-function ComputerTab(props: ChatPanelProps) {
-  const { panel, agent } = props;
-  return (
-    <ComputerSection
-      access={props.computer}
-      agentId={agent.id}
-      handle={agent.handle}
-      stream={props.stream}
-      active={panel.tab === 'computer'}
-      onUnauthorized={props.onUnauthorized}
-      onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
-    />
-  );
-}
-
 interface SelectionControl {
   agent: Agent;
   select: (id: string) => void;
@@ -192,21 +110,13 @@ function useRailMenu(props: ChatViewProps, selection: SelectionControl, controls
   const shown = agents.filter((a) => !rail.hiddenIds.has(a.id) || a.id === agent.id);
   const visible = shown.length > 0 ? shown : agents;
   return {
+    railState: rail,
     agents: visible,
     unreadIds: rail.unreadIds,
     working: workingStatuses(rail.workingFor, agents),
     canHide: (id: string): boolean => visible.some((a) => a.id !== id),
     ...railActions({ agent, select, visible, rail }, controls),
   };
-}
-
-/** Wraps `action` so `close` runs first; undefined when there is no action. */
-function thenClose(close: () => unknown, action?: () => void): (() => void) | undefined {
-  const run = (): void => {
-    close();
-    action?.();
-  };
-  return action && run;
 }
 
 /** Rail callbacks that also close the phone drawer. */
@@ -230,30 +140,51 @@ function drawerHandlers(
   };
 }
 
-/** The agent rail, the phone drawer state and the selection handler that closes the drawer. */
+interface RailNodeArgs {
+  props: ChatViewProps;
+  selection: SelectionControl;
+  rooms: RoomsControl;
+  drawer: RailDrawerState;
+  menu: Omit<ReturnType<typeof useRailMenu>, 'railState'>;
+  jump: ReturnType<typeof useQuickSwitcherControl>;
+}
+
+function railNode({ props, selection, rooms, drawer, menu, jump }: RailNodeArgs): ReactNode {
+  return (
+    <AgentRail
+      {...menu}
+      {...drawerHandlers(props, selection.select, drawer)}
+      selectedId={rooms.roomId === undefined ? selection.agent.id : ''}
+      footer={props.railFooter}
+      onJumpTo={jump.onJumpTo}
+      jumpOpen={jump.jumpOpen}
+      rooms={railRooms(rooms, drawer)}
+    />
+  );
+}
+
+/** The agent rail, the quick switcher and the selection handlers that close the phone drawer. */
 function useRailLayout(
   props: ChatViewProps,
   selection: SelectionControl,
   controls: RailControls,
-  roomsControl: RoomsControl,
+  rooms: RoomsControl,
 ) {
-  const { agent, select } = selection;
-  const railMenu = useRailMenu(props, selection, controls);
-  const { onSelect, onNewAgent, onSharedFiles } = drawerHandlers(props, select, controls.drawer);
   const { drawer } = controls;
+  const { railState, ...menu } = useRailMenu(props, selection, controls);
+  const { working } = menu;
+  const jump = useQuickSwitcherControl({
+    props,
+    selection,
+    rooms,
+    rail: railState,
+    working,
+    drawer,
+  });
   return {
-    working: railMenu.working,
-    rail: (
-      <AgentRail
-        {...railMenu}
-        selectedId={roomsControl.roomId === undefined ? agent.id : ''}
-        onSelect={onSelect}
-        footer={props.railFooter}
-        onNewAgent={onNewAgent}
-        onSharedFiles={onSharedFiles}
-        rooms={railRooms(roomsControl, drawer)}
-      />
-    ),
+    working,
+    switcher: jump.node,
+    rail: railNode({ props, selection, rooms, drawer, menu, jump }),
   };
 }
 
@@ -370,15 +301,14 @@ export function ChatView(props: ChatViewProps) {
   const selection = useSelection(props);
   const layout = useChatLayout(selection.agent.id);
   const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
-  const { rail, working } = useRailLayout(props, selection, layout, rooms.control);
-  const { room } = rooms;
-  const panelOpen = layout.panel.open && !room;
+  const { rail, working, switcher } = useRailLayout(props, selection, layout, rooms.control);
+  const panelOpen = layout.panel.open && !rooms.room;
   return (
     <div className={panelOpen ? 'chat chat-panel-open' : 'chat'}>
       {!layout.mobile && rail}
       <MainSlot
         {...props}
-        room={room}
+        room={rooms.room}
         layout={layout}
         selection={selection}
         working={working[selection.agent.id]}
@@ -388,6 +318,7 @@ export function ChatView(props: ChatViewProps) {
         <ChatPanel {...props} panel={layout.panel} agent={selection.agent} selection={selection} />
       )}
       <CreateRoomSlot {...props} {...rooms} />
+      {switcher}
     </div>
   );
 }

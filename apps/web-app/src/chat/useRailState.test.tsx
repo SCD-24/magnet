@@ -43,6 +43,16 @@ describe('useRailState hidden', () => {
     expect(loadIds('hidden', 'bob')).toEqual([]);
   });
 
+  it('unhides an agent and persists it', () => {
+    saveIds('hidden', 'ann', ['b']);
+    const { result } = setup();
+    act(() => result.current.unhide('b'));
+    expect(result.current.hiddenIds.size).toBe(0);
+    expect(loadIds('hidden', 'ann')).toEqual([]);
+    act(() => result.current.unhide('zzz'));
+    expect(result.current.hiddenIds.size).toBe(0);
+  });
+
   it('restores stored hidden ids and ignores other users', () => {
     saveIds('hidden', 'ann', ['b']);
     saveIds('hidden', 'bob', ['a']);

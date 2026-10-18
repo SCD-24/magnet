@@ -89,6 +89,18 @@ describe('ChatView agent drawer (mobile)', () => {
   });
 });
 
+describe('ChatView Jump to in the drawer (mobile)', () => {
+  beforeEach(() => stubMatchMedia(true));
+
+  it('closes the drawer and opens the switcher', async () => {
+    await renderChat();
+    fireEvent.click(menuButton());
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to\u2026' }));
+    expect(screen.queryByRole('dialog', { name: 'Agents' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Jump to' })).toBeInTheDocument();
+  });
+});
+
 describe('ChatView without a drawer (wide)', () => {
   beforeEach(() => stubMatchMedia(false));
 

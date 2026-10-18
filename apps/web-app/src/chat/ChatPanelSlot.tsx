@@ -1,0 +1,104 @@
+import { AgentUsageSection } from '../agents/AgentUsageSection';
+import { EffectiveModelSection } from '../agents/EffectiveModelSection';
+import { ComputerSection } from '../computer/ComputerSection';
+import { RoutinesSection } from '../routines/RoutinesSection';
+import { ModelSection } from '../settings/ModelSection';
+import { NotificationsSection } from '../settings/NotificationsSection';
+import type { Agent } from '../api';
+import { AgentPanel } from './AgentPanel';
+import type { ChatViewProps } from './ChatView';
+import type { useAgentPanel } from './useAgentPanel';
+import type { useSelection } from './useSelection';
+
+/** Props of ChatPanel. */
+export interface ChatPanelProps extends ChatViewProps {
+  agent: Agent;
+  selection: Pick<ReturnType<typeof useSelection>, 'agent' | 'openAgentChat'>;
+  panel: ReturnType<typeof useAgentPanel>;
+}
+
+/**
+ * Wraps `action` so `close` runs first.
+ * @param close - runs first.
+ * @param action - the wrapped action.
+ * @returns the wrapper; undefined when there is no action.
+ */
+export function thenClose(close: () => unknown, action?: () => void): (() => void) | undefined {
+  const run = (): void => {
+    close();
+    action?.();
+  };
+  return action && run;
+}
+
+/** Routines of the agent; a run's conversation opens in the agent's chat. */
+function AgentRoutines({ api, selection, onUnauthorized }: ChatPanelProps) {
+  const { agent, openAgentChat } = selection;
+  const onOpenThread = (threadId: string): void =>
+    openAgentChat({ agentId: agent.id, threadId, messageId: '' });
+  return (
+    <RoutinesSection
+      api={api}
+      agent={agent}
+      onUnauthorized={onUnauthorized}
+      onOpenThread={onOpenThread}
+    />
+  );
+}
+
+/** Overview tab: effective model, Model, 30-day usage and Notifications of the agent. */
+function OverviewTab(props: ChatPanelProps) {
+  const { agent, api, stream, onUnauthorized, onAgentChanged, onOpenSettings } = props;
+  return (
+    <>
+      <EffectiveModelSection
+        api={api}
+        agent={agent}
+        onUnauthorized={onUnauthorized}
+        onOpenSettings={onOpenSettings}
+      />
+      <ModelSection
+        key={agent.id}
+        api={api}
+        agent={agent}
+        onUnauthorized={onUnauthorized}
+        onAgentChanged={onAgentChanged}
+      />
+      <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
+      <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
+    </>
+  );
+}
+
+function ComputerTab(props: ChatPanelProps) {
+  const { panel, agent } = props;
+  return (
+    <ComputerSection
+      access={props.computer}
+      agentId={agent.id}
+      handle={agent.handle}
+      stream={props.stream}
+      active={panel.tab === 'computer'}
+      onUnauthorized={props.onUnauthorized}
+      onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
+    />
+  );
+}
+
+/** The open agent panel: Overview (Model, Usage, Notifications), Routines and Computer tabs. */
+export function ChatPanel(props: ChatPanelProps) {
+  const { panel, agent } = props;
+  return (
+    <AgentPanel
+      agent={agent}
+      narrow={panel.narrow}
+      section={panel.section ?? undefined}
+      onClose={panel.close}
+      tab={panel.tab}
+      onTabChange={panel.setTab}
+      overview={<OverviewTab {...props} />}
+      routines={<AgentRoutines {...props} />}
+      computer={<ComputerTab {...props} />}
+    />
+  );
+}

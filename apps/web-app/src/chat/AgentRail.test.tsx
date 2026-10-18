@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { Agent } from '../api';
 import { AgentRail, RAIL_LABEL } from './AgentRail';
 
@@ -72,6 +72,34 @@ describe('AgentRail New agent button', () => {
     );
     button.click();
     expect(onNewAgent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AgentRail Jump to field', () => {
+  it('shows a described trigger below New agent only when a handler is given', () => {
+    const props = { agents: [PINNED], selectedId: '1', onSelect: () => undefined };
+    const onJumpTo = jest.fn();
+    const { rerender } = render(<AgentRail {...props} onNewAgent={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Jump to\u2026' })).toBeNull();
+    rerender(<AgentRail {...props} onNewAgent={jest.fn()} onJumpTo={onJumpTo} jumpOpen />);
+    const button = screen.getByRole('button', { name: 'Jump to\u2026' });
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'Control+K');
+    expect(button.querySelector('kbd')).toHaveAttribute('data-hint', 'Ctrl+K');
+    expect(screen.getByRole('button', { name: 'New agent' }).compareDocumentPosition(button)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    button.click();
+    expect(onJumpTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a tooltip with the shortcut on focus', () => {
+    render(
+      <AgentRail agents={[PINNED]} selectedId="1" onSelect={jest.fn()} onJumpTo={jest.fn()} />,
+    );
+    fireEvent.focus(screen.getByRole('button', { name: 'Jump to\u2026' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Jump to\u2026 (Ctrl+K)');
   });
 });
 

@@ -24,18 +24,32 @@ export interface RailTipHandlers {
 export interface RailTooltipControl {
   tip: RailTip | null;
   handlers: (agent: Agent) => RailTipHandlers;
+  /** Handlers for a row that is not an agent, with its own id and text. */
+  labelHandlers: (id: string, text: string) => RailTipHandlers;
 }
 
 const HALF = 0.5;
 
-function tipFor(agent: Agent, row: HTMLElement): RailTip {
+function tipFor(id: string, text: string, row: HTMLElement): RailTip {
   const box = row.getBoundingClientRect();
   return {
-    id: agent.id,
-    text: formatHandle(agent.handle),
+    id,
+    text,
     top: box.top + box.height * HALF,
     left: box.right,
   };
+}
+
+/** Hides the tooltip on Escape while it is shown. */
+function useEscapeDismiss(shown: boolean, hide: () => void): void {
+  useEffect(() => {
+    if (!shown) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') hide();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [shown, hide]);
 }
 
 /**
@@ -46,26 +60,23 @@ function tipFor(agent: Agent, row: HTMLElement): RailTip {
 export function useRailTooltip(): RailTooltipControl {
   const [tip, setTip] = useState<RailTip | null>(null);
   const hide = useCallback(() => setTip(null), []);
-  useEffect(() => {
-    if (!tip) return undefined;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setTip(null);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [tip]);
-  const handlers = useCallback(
-    (agent: Agent): RailTipHandlers => ({
+  useEscapeDismiss(tip !== null, hide);
+  const labelHandlers = useCallback(
+    (id: string, text: string): RailTipHandlers => ({
       onPointerEnter: (event) => {
-        if (event.pointerType !== 'touch') setTip(tipFor(agent, event.currentTarget));
+        if (event.pointerType !== 'touch') setTip(tipFor(id, text, event.currentTarget));
       },
       onPointerLeave: hide,
-      onFocus: (event) => setTip(tipFor(agent, event.currentTarget)),
+      onFocus: (event) => setTip(tipFor(id, text, event.currentTarget)),
       onBlur: hide,
     }),
     [hide],
   );
-  return { tip, handlers };
+  const handlers = useCallback(
+    (agent: Agent) => labelHandlers(agent.id, formatHandle(agent.handle)),
+    [labelHandlers],
+  );
+  return { tip, handlers, labelHandlers };
 }
 
 /** Props of RailTooltip. */
