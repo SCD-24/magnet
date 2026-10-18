@@ -6,7 +6,7 @@
  * the DB CI job.
  */
 import { withUserContext } from '@magnet/db';
-import { ulid } from 'ulid';
+import { monotonicFactory } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRoomsHarness } from './rooms-harness.js';
 import type { RoomsHarness } from './rooms-harness.js';
@@ -14,6 +14,8 @@ import type { RoomsHarness } from './rooms-harness.js';
 const databaseUrl = process.env.DATABASE_URL;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
+// Monotonic so back-to-back events within one millisecond still sort in insertion order.
+const ulid = monotonicFactory();
 
 interface ThreadsBody {
   threads: { thread_id: string; last_event_id: string; last_activity_at: string }[];

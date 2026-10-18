@@ -3,7 +3,7 @@ import { createPool } from '@magnet/db';
 import type { Agents, UserDirectory } from '@magnet/guard-proto';
 import { AuthError } from '@magnet/service-kit';
 import { withUserContext } from '@magnet/db';
-import { ulid } from 'ulid';
+import { monotonicFactory, ulid } from 'ulid';
 import type { Verifier } from './routes.js';
 
 /** Test verifier: token `good-<name>` yields subject `<name>`; anything else is rejected. */
@@ -36,13 +36,19 @@ export function stubAgents(listAgents: (req: unknown) => unknown): Client<typeof
   >;
 }
 
+/**
+ * Event-id source for the inserters below. Plain `ulid()` is random within one millisecond, so two
+ * events inserted back to back could sort out of insertion order; a monotonic factory never does.
+ */
+const eventUlid = monotonicFactory();
+
 /** Insert a message.received event for a user (append-only log; never cleaned up). */
 export async function insertMessage(
   pool: ReturnType<typeof createPool>,
   userId: string,
   threadId: string,
 ): Promise<string> {
-  const id = ulid();
+  const id = eventUlid();
   await withUserContext(pool, userId, (c) =>
     c.query(
       `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
@@ -114,7 +120,7 @@ export async function insertAgentMessage(
   pool: ReturnType<typeof createPool>,
   seed: AgentMessageSeed,
 ): Promise<InsertedAgentMessage> {
-  const eventId = ulid();
+  const eventId = eventUlid();
   const messageId = ulid();
   const { userId, threadId, senderAgentId, recipientAgentId, text } = seed;
   const payload = agentEventPayload(seed, messageId);
