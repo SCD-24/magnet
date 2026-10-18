@@ -126,15 +126,22 @@ function ChatPanel(props: ChatPanelProps) {
       onTabChange={panel.setTab}
       overview={<OverviewTab {...props} />}
       routines={<AgentRoutines {...props} />}
-      computer={
-        <ComputerSection
-          access={props.computer}
-          agentId={agent.id}
-          active={panel.tab === 'computer'}
-          onUnauthorized={props.onUnauthorized}
-          onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
-        />
-      }
+      computer={<ComputerTab {...props} />}
+    />
+  );
+}
+
+function ComputerTab(props: ChatPanelProps) {
+  const { panel, agent } = props;
+  return (
+    <ComputerSection
+      access={props.computer}
+      agentId={agent.id}
+      handle={agent.handle}
+      stream={props.stream}
+      active={panel.tab === 'computer'}
+      onUnauthorized={props.onUnauthorized}
+      onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
     />
   );
 }

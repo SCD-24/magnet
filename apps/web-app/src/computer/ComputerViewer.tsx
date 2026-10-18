@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { trapTab } from '../a11y/focusTrap';
 import { LiveView } from './LiveView';
 
@@ -6,45 +6,109 @@ import { LiveView } from './LiveView';
 export interface ComputerViewerProps {
   host: HTMLElement;
   onClose: () => void;
+  /** The agent's handle with its leading @, for the accessible names. */
+  handle?: string;
+  /** True while this window drives: Escape then belongs to the remote desktop. */
+  driving?: boolean;
+  /** The control banner, shown directly under the header. */
+  banner?: ReactNode;
+}
+
+interface Keys {
+  dialog: RefObject<HTMLElement>;
+  close: RefObject<HTMLElement>;
+  onClose: () => void;
+  keepsEscape: () => boolean;
+}
+
+/** True while this window drives and the remote keyboard has focus. */
+function keeps(driving: boolean, host: HTMLElement): boolean {
+  return driving && host.contains(document.activeElement);
+}
+
+/** Escape closes unless the remote keyboard has it; Tab stays inside the dialog. */
+function keyHandler(keys: RefObject<Keys>) {
+  return (event: KeyboardEvent): void => {
+    const current = keys.current;
+    if (!current) return;
+    if (event.key === 'Escape') {
+      // While the remote keyboard has focus, Escape is the remote desktop's key.
+      if (current.keepsEscape()) return;
+      event.stopPropagation();
+      current.onClose();
+    } else if (event.key === 'Tab') {
+      trapTab(event, current.dialog.current);
+    }
+  };
 }
 
 /** Moves focus to Close on open and back to the opener on close; Escape closes, Tab stays inside. */
-function useViewerKeys(
-  dialog: RefObject<HTMLElement>,
-  close: RefObject<HTMLElement>,
-  onClose: () => void,
-): void {
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+function useViewerKeys(keys: Keys): void {
+  const latest = useRef(keys);
+  latest.current = keys;
+  const { close } = keys;
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     close.current?.focus();
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        closeRef.current();
-      } else if (event.key === 'Tab') {
-        trapTab(event, dialog.current);
-      }
-    };
+    const onKeyDown = keyHandler(latest);
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
       opener?.focus?.();
     };
-  }, [dialog, close]);
+  }, [close]);
+}
+
+function viewerTitle(driving: boolean): string {
+  return driving ? "Computer · You're in control" : 'Computer · view only';
+}
+
+interface HeadProps {
+  title: string;
+  close: RefObject<HTMLButtonElement>;
+  onClose: () => void;
+}
+
+function ViewerHead({ title, close, onClose }: HeadProps) {
+  return (
+    <div className="computer-viewer-head">
+      <span className="computer-viewer-title">{title}</span>
+      <button type="button" className="button button-sm" ref={close} onClick={onClose}>
+        Close
+      </button>
+    </div>
+  );
+}
+
+interface FrameProps {
+  host: HTMLElement;
+  handle: string | undefined;
+  driving: boolean;
+}
+
+function ExpandedFrame({ host, handle, driving }: FrameProps) {
+  return (
+    <LiveView
+      host={host}
+      label="Expanded live view of the computer"
+      {...(handle ? { handle } : {})}
+      interactive={driving}
+    />
+  );
 }
 
 /**
- * Expanded, view-only dialog over the live desktop. Escape or Close returns to the panel; Tab stays
- * inside; focus moves in on open and back to the opener on close.
- * @param props - the shared host element and the close callback.
+ * Expanded dialog over the live desktop. Escape or Close returns to the panel; Tab stays inside;
+ * focus moves in on open and back to the opener on close. While the user drives, Escape goes to the
+ * remote desktop until Shift+F12 moves focus out of it.
+ * @param props - the shared host element, the close callback, the handle, the driving flag and the banner.
  * @returns the dialog.
  */
-export function ComputerViewer({ host, onClose }: ComputerViewerProps) {
+export function ComputerViewer(props: ComputerViewerProps) {
+  const { host, onClose, handle, driving = false, banner } = props;
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useViewerKeys(dialog, close, onClose);
+  useViewerKeys({ dialog, close, onClose, keepsEscape: () => keeps(driving, host) });
   return (
     <div className="computer-viewer-backdrop">
       <div
@@ -54,13 +118,9 @@ export function ComputerViewer({ host, onClose }: ComputerViewerProps) {
         aria-label="Computer view"
         ref={dialog}
       >
-        <div className="computer-viewer-head">
-          <span className="computer-viewer-title">Computer · view only</span>
-          <button type="button" className="button button-sm" ref={close} onClick={onClose}>
-            Close
-          </button>
-        </div>
-        <LiveView host={host} label="Expanded live view of the computer" />
+        <ViewerHead title={viewerTitle(driving)} close={close} onClose={onClose} />
+        {banner}
+        <ExpandedFrame host={host} handle={handle} driving={driving} />
       </div>
     </div>
   );

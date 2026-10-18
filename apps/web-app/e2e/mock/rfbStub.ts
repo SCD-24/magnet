@@ -25,10 +25,10 @@ function paint(canvas: HTMLCanvasElement): void {
 
 /** The subset of noVNC's RFB the live view uses. */
 export default class RFB extends EventTarget {
-  viewOnly = false;
   scaleViewport = false;
-  focusOnClick = true;
+  showDotCursor = false;
   private canvas: HTMLCanvasElement | undefined;
+  private input = { viewOnly: false, focusOnClick: true };
   private done = false;
 
   constructor(
@@ -43,12 +43,38 @@ export default class RFB extends EventTarget {
       this.canvas.height = HEIGHT;
       this.canvas.setAttribute('data-testid', 'rfb-canvas');
       this.canvas.style.cssText = 'display:block;width:100%;height:100%';
+      this.canvas.tabIndex = 0;
+      this.canvas.setAttribute('data-view-only', String(this.input.viewOnly));
+      this.canvas.setAttribute('data-focus-on-click', String(this.input.focusOnClick));
       paint(this.canvas);
       this.target.appendChild(this.canvas);
       this.dispatchEvent(new Event('connect'));
     };
     if (channel.readyState === WebSocket.OPEN) open();
     else channel.addEventListener('open', open);
+  }
+
+  get viewOnly(): boolean {
+    return this.input.viewOnly;
+  }
+
+  set viewOnly(value: boolean) {
+    this.input.viewOnly = value;
+    this.canvas?.setAttribute('data-view-only', String(value));
+  }
+
+  get focusOnClick(): boolean {
+    return this.input.focusOnClick;
+  }
+
+  set focusOnClick(value: boolean) {
+    this.input.focusOnClick = value;
+    this.canvas?.setAttribute('data-focus-on-click', String(value));
+  }
+
+  /** Focuses the canvas like noVNC does, so keyboard input would reach the remote desktop. */
+  focus(): void {
+    this.canvas?.focus();
   }
 
   disconnect(): void {

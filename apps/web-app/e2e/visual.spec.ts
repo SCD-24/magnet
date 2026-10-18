@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { PushEvent } from './support/a11y';
+import { AGENT_A_ID, FIXED_TIME } from './mock/ids';
 import { ROOT_TEXT, chainFixture, item } from './support/agent-messages';
 import {
   AGENT_HANDLE,
@@ -24,6 +25,10 @@ const COMPOSER_LINES = 12;
 const FULL_THREAD_AGENT_TURNS = 2;
 const ROOT_TEXT_PREFIX = 20;
 const SEEDED_ROUTINES = 4;
+const WARNING_SECONDS = 30;
+const MS_PER_SECOND = 1000;
+/** Unix seconds the idle warning counts down to; the page clock is frozen at FIXED_TIME. */
+const FAR_FUTURE_SECONDS = Date.parse(FIXED_TIME) / MS_PER_SECOND + WARNING_SECONDS;
 
 useFixedClock();
 
@@ -128,7 +133,7 @@ async function openComputerTab(page: Page): Promise<void> {
 
 async function showComputerAsleep(page: Page): Promise<void> {
   await openComputerTab(page);
-  await expect(page.getByTestId('computer-section').getByRole('status')).toHaveText('Asleep');
+  await expect(page.locator('.computer-status')).toHaveText('Asleep');
   await expect(page.getByRole('button', { name: 'Wake and watch' })).toBeVisible();
 }
 
@@ -142,6 +147,64 @@ async function showComputerLive(page: Page, { request }: Ctx): Promise<void> {
   await page.getByRole('button', { name: 'Watch live' }).click();
   await expect(page.getByTestId('rfb-canvas')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop watching' })).toBeVisible();
+}
+
+async function watchComputer(page: Page, { request }: Ctx, data: Record<string, unknown>) {
+  await request.post(`${MOCK_URL}/__mock/computer`, { data: { state: 'agent', ...data } });
+  await openComputerTab(page);
+  await page.getByRole('button', { name: 'Watch live' }).click();
+  await expect(page.getByTestId('rfb-canvas')).toBeVisible();
+}
+
+async function settleBanner(page: Page, text: string | RegExp): Promise<void> {
+  await expect(page.getByTestId('control-banner')).toContainText(text);
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    ),
+  );
+}
+
+function controlEvent(push: PushEvent, payload: Record<string, unknown>): void {
+  push({
+    id: `evt-${String(payload.version)}`,
+    type: 'computer.control_changed',
+    payload: { agent_id: AGENT_A_ID, ...payload },
+  });
+}
+
+async function showControlDriving(page: Page, ctx: Ctx): Promise<void> {
+  await watchComputer(page, ctx, {});
+  await page.getByRole('button', { name: 'Take over' }).click();
+  await settleBanner(page, "You're in control.");
+}
+
+async function showControlRequested(page: Page, ctx: Ctx): Promise<void> {
+  await watchComputer(page, ctx, { controlRequested: true });
+  await settleBanner(page, 'needs you to take over');
+}
+
+async function showControlElsewhere(page: Page, ctx: Ctx): Promise<void> {
+  await watchComputer(page, ctx, {});
+  await ctx.request.post(`${MOCK_URL}/__mock/computer`, {
+    data: { state: 'user', lockVersion: 2 },
+  });
+  controlEvent(ctx.push, { to: 'user', version: 2, expires_at: FAR_FUTURE_SECONDS });
+  await settleBanner(page, 'in another tab');
+}
+
+async function showControlWarning(page: Page, ctx: Ctx): Promise<void> {
+  await showControlDriving(page, ctx);
+  controlEvent(ctx.push, {
+    to: 'user',
+    version: 2,
+    expires_at: FAR_FUTURE_SECONDS,
+    reason: 'idle_warning',
+  });
+  await settleBanner(page, 'Handing back to');
 }
 
 async function showModelPicker(page: Page): Promise<void> {
@@ -264,6 +327,10 @@ const SCREENS: Screen[] = [
   { name: 'agent-panel-tabs', show: showPanelTabs },
   { name: 'computer-asleep', show: showComputerAsleep },
   { name: 'computer-live', before: stubComputerStream, show: showComputerLive },
+  { name: 'computer-control-driving', before: stubComputerStream, show: showControlDriving },
+  { name: 'computer-control-requested', before: stubComputerStream, show: showControlRequested },
+  { name: 'computer-control-elsewhere', before: stubComputerStream, show: showControlElsewhere },
+  { name: 'computer-control-warning', before: stubComputerStream, show: showControlWarning },
   { name: 'model-picker', show: showModelPicker },
   { name: 'routines-list', region: routinesSection, show: showRoutines },
   { name: 'routines-empty', desktopOnly: true, region: routinesSection, show: showRoutinesEmpty },

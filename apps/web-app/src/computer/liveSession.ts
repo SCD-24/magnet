@@ -45,6 +45,14 @@ export interface LiveViewOptions {
   onWake: () => void;
   /** Called when a live view ends by itself (not by {@link LiveViewControl.stop}). */
   onEnded: (end: LiveEnd) => void;
+  /** True while this window drives the computer: a hidden page then keeps the connection. */
+  driving?: boolean;
+  /** Called before the view disconnects because the tab was left or the panel closed. */
+  beforeDisconnect?: () => void;
+  /** Called when the user has pressed a key or the pointer on the canvas while it is interactive. */
+  onInput?: () => void;
+  /** Called for Shift+F12 on the canvas: the user leaves the remote keyboard. */
+  onLeaveKeyboard?: () => void;
 }
 
 /** What the live view shows. */
@@ -90,6 +98,7 @@ function endOf(error: unknown): LiveEnd {
  */
 export class LiveSession {
   private session: Session | null = null;
+  private interactive = false;
 
   /**
    * @param host - the element noVNC draws into.
@@ -100,7 +109,49 @@ export class LiveSession {
     readonly host: HTMLElement,
     private readonly options: () => LiveViewOptions,
     private readonly show: (view: View) => void,
-  ) {}
+  ) {
+    // Capturing on the host sees keys before noVNC, which swallows Tab and Escape.
+    host.addEventListener('keydown', this.onKey, true);
+    host.addEventListener('pointerdown', this.onPointer, true);
+  }
+
+  private readonly onKey = (event: KeyboardEvent): void => {
+    if (!this.interactive) return;
+    if (event.key === 'F12' && event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.options().onLeaveKeyboard?.();
+      return;
+    }
+    this.options().onInput?.();
+  };
+
+  private readonly onPointer = (): void => {
+    if (this.interactive) this.options().onInput?.();
+  };
+
+  /**
+   * Turns input on or off on the current connection without reconnecting: the same noVNC client
+   * flips between view only and driving. Turning it on moves focus into the canvas.
+   * @param on - true to send the user's keys and pointer to the computer.
+   */
+  readonly setInteractive = (on: boolean): void => {
+    this.interactive = on;
+    const rfb = this.session?.rfb;
+    if (rfb) this.applyInteractive(rfb);
+    if (on) rfb?.focus();
+  };
+
+  /** Moves keyboard focus into the canvas. */
+  readonly focusCanvas = (): void => {
+    this.session?.rfb?.focus();
+  };
+
+  private applyInteractive(rfb: RfbClient): void {
+    rfb.viewOnly = !this.interactive;
+    rfb.focusOnClick = this.interactive;
+    rfb.showDotCursor = this.interactive;
+  }
 
   /** Closes the socket and clears the canvas. */
   readonly teardown = (): void => {
@@ -189,9 +240,8 @@ export class LiveSession {
 
   /** Configures the noVNC client as view only and reports its connect and disconnect. */
   private view(s: Session, rfb: RfbClient): void {
-    rfb.viewOnly = true;
     rfb.scaleViewport = true;
-    rfb.focusOnClick = false;
+    this.applyInteractive(rfb);
     s.rfb = rfb;
     rfb.addEventListener('connect', () => {
       if (this.session === s) this.show({ phase: 'live' });

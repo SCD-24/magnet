@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { ComputerAccess } from '../computerApi';
+import type { StreamFactory } from '../stream';
+import { useComputerStatus } from './useComputerStatus';
+import { useControl, type ControlState } from './useControl';
+import { useLiveView, type LiveViewControl } from './useLiveView';
+
+/** What {@link useComputerSession} needs. */
+export interface SessionOptions {
+  access: ComputerAccess;
+  agentId: string;
+  /** True while the Computer tab is showing. */
+  active: boolean;
+  /** Live events; without it the lock follows status reads and responses only. */
+  stream?: StreamFactory | undefined;
+  onUnauthorized: () => void;
+}
+
+/** Moves focus to the Hand back button: Shift+F12 leaves the remote keyboard. */
+export function focusHandBack(): void {
+  document.querySelector<HTMLElement>('[data-control-action="hand-back"]')?.focus();
+}
+
+/** Input follows who drives: on while this window holds the lock, off the moment it does not. */
+function useInputSync(live: LiveViewControl, control: ControlState): void {
+  const { setInteractive, phase } = live;
+  const { driving } = control;
+  useEffect(() => setInteractive(driving), [setInteractive, driving, phase]);
+}
+
+type Deferred = 'take_over' | 'control_here';
+
+/**
+ * Take over and Control here need the live view. When it is not open they wake and connect first,
+ * then ask for control once it is live.
+ */
+function useDeferredControl(live: LiveViewControl, control: ControlState) {
+  const [deferred, setDeferred] = useState<Deferred | null>(null);
+  const { phase } = live;
+  useEffect(() => {
+    if (!deferred) return;
+    if (phase === 'ended') setDeferred(null);
+    if (phase !== 'live') return;
+    setDeferred(null);
+    void (deferred === 'take_over' ? control.takeOver() : control.controlHere());
+  }, [deferred, phase, control]);
+  const ask = (which: Deferred): void => {
+    if (phase === 'live') void (which === 'take_over' ? control.takeOver() : control.controlHere());
+    else {
+      setDeferred(which);
+      if (phase === 'idle' || phase === 'ended') live.watch();
+    }
+  };
+  return { ask, cancel: () => setDeferred(null) };
+}
+
+/** Focus follows the lock: to Take over after a hand back, to the status line after a timeout. */
+function useFocusMoves(live: LiveViewControl, control: ControlState) {
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const takeOverRef = useRef<HTMLButtonElement>(null);
+  const [refocus, setRefocus] = useState(false);
+  const returned = control.notice?.kind === 'returned';
+  useEffect(() => {
+    if (refocus) takeOverRef.current?.focus();
+    setRefocus(false);
+  }, [refocus]);
+  useEffect(() => {
+    // Control left the user by itself while the keyboard was in the canvas.
+    if (returned && live.host.contains(document.activeElement)) statusRef.current?.focus();
+  }, [returned, live.host]);
+  return { statusRef, takeOverRef, focusTakeOver: () => setRefocus(true) };
+}
+
+/** What the Computer tab shows and does, wired together. */
+export interface ComputerSession {
+  control: ControlState;
+  /** True until the first status read settles. */
+  loading: boolean;
+  /** True while the last status read failed. */
+  failed: boolean;
+  live: LiveViewControl;
+  expanded: boolean;
+  setExpanded: (on: boolean) => void;
+  /** Stops watching; hands back first when driving. */
+  stop: () => void;
+  takeOver: () => void;
+  controlHere: () => void;
+  handBack: () => void;
+  statusRef: RefObject<HTMLParagraphElement>;
+  takeOverRef: RefObject<HTMLButtonElement>;
+}
+
+/** The polled status and the input lock merged over it. */
+function usePolledControl({ access, agentId, active, stream, onUnauthorized }: SessionOptions) {
+  const polled = useComputerStatus({ api: access.api, agentId, enabled: active, onUnauthorized });
+  const { status, refresh } = polled;
+  const control = useControl({
+    api: access.api,
+    agentId,
+    status,
+    stream,
+    enabled: active,
+    refresh,
+    onUnauthorized,
+  });
+  return { polled, control };
+}
+
+/** The live view, which hands back before it disconnects and stops driving when it ends. */
+function useSessionLive(
+  { access, agentId, active, onUnauthorized }: SessionOptions,
+  { polled, control }: ReturnType<typeof usePolledControl>,
+  setExpanded: (on: boolean) => void,
+): LiveViewControl {
+  const { assume, refresh } = polled;
+  return useLiveView({
+    access,
+    agentId,
+    state: control.status?.state,
+    active,
+    driving: control.driving,
+    beforeDisconnect: control.release,
+    onInput: control.dismissWarning,
+    onLeaveKeyboard: focusHandBack,
+    onWake: () => assume('waking'),
+    onEnded: (end) => {
+      setExpanded(false);
+      control.stopDriving();
+      if (end === 'session') onUnauthorized();
+      refresh();
+    },
+  });
+}
+
+/** The actions of the tab: stop, take over, control here and hand back. */
+function useActions(session: Pick<ComputerSession, 'control' | 'live' | 'setExpanded'>) {
+  const { control, live, setExpanded } = session;
+  const deferred = useDeferredControl(live, control);
+  const focus = useFocusMoves(live, control);
+  return {
+    stop: () => {
+      control.release();
+      deferred.cancel();
+      setExpanded(false);
+      live.stop();
+    },
+    takeOver: () => deferred.ask('take_over'),
+    controlHere: () => deferred.ask('control_here'),
+    handBack: () => {
+      live.setInteractive(false);
+      void control.handBack().then((ok) => ok && focus.focusTakeOver());
+    },
+    statusRef: focus.statusRef,
+    takeOverRef: focus.takeOverRef,
+  };
+}
+
+/**
+ * Status polling, the input lock and the live view of one agent's Computer tab. Who drives sets
+ * whether the live view takes input; handing back, leaving the tab or closing the panel returns
+ * the lock before the view disconnects.
+ * @param options - access, agent, tab activity, stream and the unauthorized handler.
+ * @returns the pieces the tab renders and the actions it offers.
+ */
+export function useComputerSession(options: SessionOptions): ComputerSession {
+  const [expanded, setExpanded] = useState(false);
+  const merged = usePolledControl(options);
+  const { control, polled } = merged;
+  const live = useSessionLive(options, merged, setExpanded);
+  useInputSync(live, control);
+  const actions = useActions({ control, live, setExpanded });
+  return {
+    control,
+    loading: polled.loading,
+    failed: polled.failed,
+    live,
+    expanded,
+    setExpanded,
+    ...actions,
+  };
+}

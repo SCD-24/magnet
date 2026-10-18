@@ -1,7 +1,9 @@
 import {
   COMPUTER_STREAM_BEARER_PROTOCOL,
+  ComputerControlResponse,
   ComputerStatus,
   ComputerViewTicket,
+  type ComputerControlRequest,
 } from '@magnet/api-contract';
 import { send, type ApiConfig } from './api';
 
@@ -14,6 +16,11 @@ export interface ComputerApi {
   getComputerStatus(agentId: string): Promise<ComputerStatus>;
   /** Wakes the computer if needed and issues a single-use, 60 s stream ticket. */
   createViewTicket(agentId: string): Promise<ComputerViewTicket>;
+  /**
+   * Takes the input lock from the agent or hands it back, guarded by the `lock_version` the caller
+   * saw. A stale version rejects with a 409 ApiError whose `body.current` holds the lock now.
+   */
+  setControl(agentId: string, request: ComputerControlRequest): Promise<ComputerControlResponse>;
 }
 
 /** Everything the Computer tab needs to read the status and open the live view. */
@@ -38,6 +45,15 @@ export function computerApi(config: ApiConfig): ComputerApi {
   return {
     getComputerStatus: async (agentId) =>
       ComputerStatus.parse(await send<unknown>(config, computerUrl(config.apiUrl, agentId))),
+    setControl: async (agentId, request) =>
+      ComputerControlResponse.parse(
+        await send<unknown>(
+          config,
+          computerUrl(config.apiUrl, agentId, '/control'),
+          request,
+          'POST',
+        ),
+      ),
     createViewTicket: async (agentId) =>
       ComputerViewTicket.parse(
         await send<unknown>(

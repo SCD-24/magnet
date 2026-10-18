@@ -58,7 +58,7 @@ test.afterEach(async ({ request }) => {
 test('shows the status of an asleep computer without waking it', async ({ page, request }) => {
   const errors = collectPageErrors(page);
   const computer = await openComputer(page);
-  await expect(computer.getByRole('status')).toHaveText('Asleep');
+  await expect(computer.locator('.computer-status')).toHaveText('Asleep');
   await expect(computer.getByRole('button', { name: 'Wake and watch' })).toBeVisible();
   await expect.poll(async () => (await counters(request)).statusReads).toBeGreaterThan(0);
   expect((await counters(request)).tickets).toBe(0);
@@ -78,9 +78,9 @@ test('wakes the computer and watches it live, view only', async ({ page, request
   const log = await stubStream(page);
   const computer = await openComputer(page);
   await computer.getByRole('button', { name: 'Wake and watch' }).click();
-  await expect(computer.getByRole('status')).toHaveText(/Waking up/);
+  await expect(computer.locator('.computer-status')).toHaveText(/Waking up/);
   await expect(computer.getByTestId('rfb-canvas')).toBeVisible();
-  await expect(computer.getByRole('status')).toHaveText('Agent is working');
+  await expect(computer.locator('.computer-status')).toHaveText('Agent is working');
   await expect(computer.getByRole('img', { name: /view only/ })).toBeVisible();
   expect(log.urls).toHaveLength(1);
   expect(log.urls[0]).toMatch(/\?ticket=ticket-1&agent=/);
@@ -100,7 +100,7 @@ test('expands the live view into a dialog and returns focus on Escape', async ({
   await configure(request, { state: 'user' });
   await stubStream(page);
   const computer = await openComputer(page);
-  await expect(computer.getByRole('status')).toHaveText('You have control');
+  await expect(computer.locator('.computer-status')).toHaveText("You're in control in another tab");
   await computer.getByRole('button', { name: 'Watch live' }).click();
   await expect(computer.getByTestId('rfb-canvas')).toBeVisible();
   await computer.getByRole('button', { name: 'Expand' }).click();
@@ -144,7 +144,9 @@ test('says so when the computer is not ready for a view', async ({ page, request
 test('shows a status error when the computer cannot be reached', async ({ page, request }) => {
   await configure(request, { statusFailure: 503 });
   const computer = await openComputer(page);
-  await expect(computer.getByRole('status')).toHaveText("Can't reach the computer right now");
+  await expect(computer.locator('.computer-status')).toHaveText(
+    "Can't reach the computer right now",
+  );
 });
 
 test.describe('on a phone', () => {

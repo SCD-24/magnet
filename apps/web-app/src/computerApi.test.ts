@@ -66,6 +66,35 @@ describe('createViewTicket', () => {
   });
 });
 
+describe('setControl', () => {
+  it('POSTs the action and the lock version to control and parses the lock', async () => {
+    const lock = { lock: 'user', lock_version: 2, control_requested: false, expires_at: 900 };
+    reply(200, lock);
+    await expect(api.setControl('a/1', { action: 'take_over', lock_version: 1 })).resolves.toEqual(
+      lock,
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a%2F1/computer/control');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ action: 'take_over', lock_version: 1 });
+  });
+
+  it('keeps the current lock of a 409 in the error body', async () => {
+    const current = { lock: 'user', lock_version: 5, control_requested: false, expires_at: 0 };
+    reply(409, { code: 'lock_conflict', message: 'reload', current });
+    const error = (await api
+      .setControl('a', { action: 'hand_back', lock_version: 1 })
+      .catch((e: unknown) => e)) as ApiError;
+    expect(error).toMatchObject({ status: 409, reason: 'lock_conflict' });
+    expect((error.body as { current: unknown }).current).toEqual(current);
+  });
+
+  it('rejects a response that does not match the contract', async () => {
+    reply(200, { lock: 'nobody' });
+    await expect(api.setControl('a', { action: 'hand_back', lock_version: 0 })).rejects.toThrow();
+  });
+});
+
 describe('computerStreamTarget', () => {
   it('puts the ticket and agent in the query and the bearer in a subprotocol', () => {
     expect(computerStreamTarget('ws://h/v1/computer/stream', 'ag 1', 't+/', 'tok')).toEqual({

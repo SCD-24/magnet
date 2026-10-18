@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ComputerStatus } from '@magnet/api-contract';
+import type { ComputerControlResponse, ComputerStatus } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerAccess } from '../computerApi';
 import { ComputerSection } from './ComputerSection';
@@ -34,6 +34,10 @@ class FakeSocket extends EventTarget {
 
 jest.mock('./rfbLoader', () => ({ loadRfb: async () => FakeRfb }));
 
+function statusLine(): HTMLElement {
+  return document.querySelector<HTMLElement>('.computer-status') as HTMLElement;
+}
+
 async function closeWith(code: number): Promise<void> {
   const event = new Event('close') as Event & { code: number };
   event.code = code;
@@ -54,13 +58,14 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
     lock_version: 1,
   }));
   const createViewTicket = jest.fn(async () => ({ ticket: 'tk', expires_in: 60 as const }));
+  const setControl = jest.fn<Promise<ComputerControlResponse>, [string, unknown]>();
   const access: ComputerAccess = {
-    api: { getComputerStatus, createViewTicket },
+    api: { getComputerStatus, createViewTicket, setControl },
     streamUrl: 'ws://h/v1/computer/stream',
     getToken: () => 'tok',
   };
   states.push(next);
-  return { access, getComputerStatus, createViewTicket };
+  return { access, getComputerStatus, createViewTicket, setControl };
 }
 
 async function settle(): Promise<void> {
@@ -100,7 +105,7 @@ describe('ComputerSection', () => {
     const { access, createViewTicket } = setup('asleep');
     renderSection(access);
     await settle();
-    expect(screen.getByRole('status')).toHaveTextContent('Asleep');
+    expect(statusLine()).toHaveTextContent('Asleep');
     expect(screen.getByRole('button', { name: 'Wake and watch' })).toBeInTheDocument();
     expect(createViewTicket).not.toHaveBeenCalled();
   });
@@ -129,7 +134,7 @@ describe('ComputerSection', () => {
     renderSection(access);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Wake and watch' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Waking up');
+    expect(statusLine()).toHaveTextContent('Waking up');
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     await settle();
     expect(createViewTicket).toHaveBeenCalledTimes(1);

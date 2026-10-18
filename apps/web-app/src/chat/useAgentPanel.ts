@@ -52,6 +52,14 @@ function otherModalOpen(): boolean {
   );
 }
 
+/** True while the remote keyboard has focus: Escape then belongs to the remote desktop. */
+function remoteKeyboardFocused(event: KeyboardEvent): boolean {
+  const target = event.target;
+  return (
+    target instanceof Element && target.closest(".computer-frame[data-interactive='true']") !== null
+  );
+}
+
 function restoreFocus(opener: HTMLElement | null): void {
   const target = opener?.isConnected
     ? opener
@@ -103,7 +111,7 @@ function usePanelKeys(openRef: { current: boolean }, toggle: () => void, close: 
         event.preventDefault();
         toggle();
       } else if (event.key === 'Escape' && openRef.current) {
-        if (!event.defaultPrevented && !otherModalOpen()) close();
+        if (!event.defaultPrevented && !otherModalOpen() && !remoteKeyboardFocused(event)) close();
       }
     };
     document.addEventListener('keydown', onKey);

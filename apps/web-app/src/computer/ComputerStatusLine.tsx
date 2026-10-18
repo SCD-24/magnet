@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import type { ComputerStatus, ComputerViewState } from '@magnet/api-contract';
 
 /** Props of ComputerStatusLine. */
@@ -8,17 +9,21 @@ export interface ComputerStatusLineProps {
   loading: boolean;
   /** True while the last read failed. */
   failed: boolean;
+  /** True while this window drives the computer; otherwise a user hold is from another tab. */
+  driving?: boolean;
+  /** Receives focus when control returns by itself while focus was in the live view. */
+  focusRef?: Ref<HTMLParagraphElement>;
 }
 
 const LABELS: Record<ComputerViewState, string> = {
   asleep: 'Asleep',
   waking: 'Waking up',
   agent: 'Agent is working',
-  user: 'You have control',
+  user: "You're in control in another tab",
   offline: 'Offline',
 };
 
-function describe({ status, loading, failed }: ComputerStatusLineProps): {
+function describe({ status, loading, failed, driving }: ComputerStatusLineProps): {
   tone: string;
   text: string;
 } {
@@ -26,7 +31,7 @@ function describe({ status, loading, failed }: ComputerStatusLineProps): {
     if (failed) return { tone: 'error', text: "Can't reach the computer right now" };
     return { tone: 'idle', text: loading ? 'Checking the computer' : 'Unknown' };
   }
-  const label = LABELS[status.state];
+  const label = status.state === 'user' && driving ? "You're in control" : LABELS[status.state];
   if (status.state === 'waking' && status.eta_seconds > 0) {
     return { tone: 'waking', text: `${label}, about ${String(status.eta_seconds)} s` };
   }
@@ -43,7 +48,13 @@ function describe({ status, loading, failed }: ComputerStatusLineProps): {
 export function ComputerStatusLine(props: ComputerStatusLineProps) {
   const { tone, text } = describe(props);
   return (
-    <p className="computer-status" data-state={tone} role="status">
+    <p
+      className="computer-status"
+      data-state={tone}
+      role="status"
+      tabIndex={-1}
+      ref={props.focusRef}
+    >
       <span className="computer-status-dot" aria-hidden="true" />
       <span>{text}</span>
     </p>

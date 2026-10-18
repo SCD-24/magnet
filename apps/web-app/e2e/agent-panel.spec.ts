@@ -140,7 +140,8 @@ function placeholderTests(): void {
     await panel.getByRole('tab', { name: 'Computer' }).click();
     const computer = panel.getByRole('region', { name: 'Computer', exact: true });
     await expect(computer.getByRole('heading', { name: 'Computer', exact: true })).toBeVisible();
-    await expect(computer.getByRole('status')).toBeVisible();
+    // The Computer region also holds the always-present (initially empty) control-banner live region.
+    await expect(computer.getByRole('status').filter({ hasText: /asleep/i })).toBeVisible();
     await expect(computer.getByText('Coming soon')).toHaveCount(0);
     await expect(panel.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
     expect(errors).toEqual([]);

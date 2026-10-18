@@ -5,6 +5,10 @@ export interface RfbClient {
   /** True: the canvas is scaled to fit its target. */
   scaleViewport: boolean;
   focusOnClick: boolean;
+  /** True: the remote pointer is drawn as a dot (input is on). */
+  showDotCursor: boolean;
+  /** Moves keyboard focus into the canvas. */
+  focus(): void;
   addEventListener(type: 'connect' | 'disconnect', listener: (event: Event) => void): void;
   /** Closes the connection. */
   disconnect(): void;

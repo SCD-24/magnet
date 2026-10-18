@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
+import { InlineError } from '../states/InlineError';
+import type { StreamFactory } from '../stream';
 import { ComputerStatusLine } from './ComputerStatusLine';
 import { ComputerViewer } from './ComputerViewer';
+import { ControlBanner, type BannerKind } from './ControlBanner';
 import { LiveView } from './LiveView';
-import { useComputerStatus } from './useComputerStatus';
-import { useLiveView, type LiveEnd, type LivePhase } from './useLiveView';
+import { CONTROL_ERRORS, type ControlNotice, type ControlState } from './useControl';
+import { useComputerSession, type ComputerSession } from './useComputerSession';
+import type { LiveEnd, LivePhase } from './useLiveView';
 
 /** Props of ComputerSection. */
 export interface ComputerSectionProps {
@@ -16,6 +21,10 @@ export interface ComputerSectionProps {
   onUnauthorized: () => void;
   /** Adds a 'Shared files' button. */
   onOpenSharedFiles?: () => void;
+  /** Live events for the input lock; without it the lock follows status reads and responses. */
+  stream?: StreamFactory;
+  /** The agent's handle, named in the control banner and the live view labels. */
+  handle?: string;
 }
 
 const END_TEXT: Record<LiveEnd, string> = {
@@ -36,64 +45,70 @@ interface BodyProps extends ComputerSectionProps {
   access: ComputerAccess;
 }
 
-/** Status, live view and the expanded flag of the Computer tab, wired together. */
-function useComputer({ access, agentId, active, onUnauthorized }: BodyProps) {
-  const [expanded, setExpanded] = useState(false);
-  const control = useComputerStatus({ api: access.api, agentId, enabled: active, onUnauthorized });
-  const { status, refresh, assume } = control;
-  const live = useLiveView({
-    access,
-    agentId,
-    state: status?.state,
-    active,
-    onWake: () => assume('waking'),
-    onEnded: (end) => {
-      setExpanded(false);
-      if (end === 'session') onUnauthorized();
-      refresh();
-    },
-  });
-  const stop = (): void => {
-    setExpanded(false);
-    live.stop();
-  };
-  return { control, live, expanded, setExpanded, stop };
-}
-
 const BUSY: ReadonlySet<LivePhase> = new Set<LivePhase>(['waking', 'connecting', 'live']);
 
 interface ActionsProps {
-  phase: LivePhase;
-  asleep: boolean;
-  watch: () => void;
-  stop: () => void;
-  expand: () => void;
+  session: ComputerSession;
+  canTakeOver: boolean;
   onOpenSharedFiles?: (() => void) | undefined;
 }
 
-function ComputerActions({ phase, asleep, watch, stop, expand, onOpenSharedFiles }: ActionsProps) {
+function WatchButton({ session }: { session: ComputerSession }) {
+  const { live, control, stop } = session;
+  const asleep = control.status?.state === 'asleep';
+  if (BUSY.has(live.phase)) {
+    return (
+      <button type="button" className="button button-sm" onClick={stop}>
+        {live.phase === 'waking' ? 'Cancel' : 'Stop watching'}
+      </button>
+    );
+  }
   return (
-    <div className="computer-actions">
-      {BUSY.has(phase) ? (
-        <button type="button" className="button button-sm" onClick={stop}>
-          {phase === 'waking' ? 'Cancel' : 'Stop watching'}
-        </button>
-      ) : (
-        <button type="button" className="button button-sm" onClick={watch}>
-          {asleep ? 'Wake and watch' : 'Watch live'}
-        </button>
-      )}
-      {phase === 'live' && (
-        <button type="button" className="button button-sm" onClick={expand}>
-          Expand
-        </button>
-      )}
-      {onOpenSharedFiles && (
-        <button type="button" className="button button-sm" onClick={onOpenSharedFiles}>
-          Shared files
-        </button>
-      )}
-    </div>
+    <button type="button" className="button button-sm" onClick={live.watch}>
+      {asleep ? 'Wake and watch' : 'Watch live'}
+    </button>
+  );
+}
+
+function TakeOverButton({ session }: { session: ComputerSession }) {
+  const { control, takeOver, takeOverRef } = session;
+  return (
+    <button
+      type="button"
+      className="button button-sm"
+      ref={takeOverRef}
+      aria-busy={control.pending ? 'true' : undefined}
+      aria-disabled={control.pending ? 'true' : undefined}
+      onClick={control.pending ? undefined : takeOver}
+    >
+      {control.pending ? 'Taking over…' : 'Take over'}
+    </button>
+  );
+}
+
+function ComputerActions({ session, canTakeOver, onOpenSharedFiles }: ActionsProps) {
+  return (
+    <>
+      <div className="computer-actions">
+        <WatchButton session={session} />
+        {canTakeOver && <TakeOverButton session={session} />}
+        {session.live.phase === 'live' && (
+          <button
+            type="button"
+            className="button button-sm"
+            onClick={() => session.setExpanded(true)}
+          >
+            Expand
+          </button>
+        )}
+        {onOpenSharedFiles && (
+          <button type="button" className="button button-sm" onClick={onOpenSharedFiles}>
+            Shared files
+          </button>
+        )}
+      </div>
+      {canTakeOver && <p className="settings-help computer-hint">Works best with a keyboard.</p>}
+    </>
   );
 }
 
@@ -109,25 +124,120 @@ function ComputerNotice({ phase, end }: { phase: LivePhase; end: LiveEnd | undef
   );
 }
 
-function ComputerBody(props: BodyProps) {
-  const { control, live, expanded, setExpanded, stop } = useComputer(props);
-  const { status } = control;
-  const showFrame = live.phase === 'live' || live.phase === 'connecting';
+/** The banner that fits who holds the lock, or null while the agent works undisturbed. */
+function bannerKind(control: ControlState): BannerKind | null {
+  const state = control.status?.state;
+  if (state !== 'agent' && state !== 'user') return null;
+  if (control.failed === 'hand_back') return 'failed';
+  if (control.driving) return control.warningUntil > 0 ? 'warning' : 'driving';
+  if (control.heldElsewhere) return 'elsewhere';
+  return control.requested ? 'requested' : null;
+}
+
+function noticeText(notice: ControlNotice | null, handle: string): string {
+  if (!notice) return '';
+  if (notice.kind === 'handed_back') return `Handed back. ${handle} is continuing.`;
+  const why = notice.idle ? ' after 5 minutes without input' : '';
+  return `Control returned to ${handle}${why}.`;
+}
+
+interface MessagesProps {
+  session: ComputerSession;
+  handle: string;
+}
+
+/** What the last control action left to say: a polite notice, a conflict, or a retryable error. */
+function ControlMessages({ session, handle }: MessagesProps) {
+  const { control } = session;
+  const retry = control.failed === 'hand_back' ? null : control.error;
+  const conflict = retry === CONTROL_ERRORS.conflict;
   return (
     <>
-      <ComputerStatusLine status={status} loading={control.loading} failed={control.failed} />
+      <p className="settings-help computer-notice" role="status">
+        {noticeText(control.notice, handle)}
+      </p>
+      {conflict && <p className="settings-help computer-conflict">{retry}</p>}
+      {retry && !conflict && (
+        <InlineError message={retry} retrying={control.pending} onRetry={session.takeOver} />
+      )}
+    </>
+  );
+}
+
+function renderBanner(session: ComputerSession, handle: string) {
+  const { control } = session;
+  return (
+    <ControlBanner
+      kind={bannerKind(control)}
+      handle={handle}
+      warningUntil={control.warningUntil}
+      pending={control.pending}
+      onTakeOver={session.takeOver}
+      onHandBack={session.handBack}
+      onControlHere={session.controlHere}
+      onStay={() => {
+        control.dismissWarning();
+        session.live.focusCanvas();
+      }}
+      onRetry={session.handBack}
+    />
+  );
+}
+
+function Frame({ session, handle }: MessagesProps) {
+  const { live, control, expanded } = session;
+  const showFrame = live.phase === 'live' || live.phase === 'connecting';
+  if (!showFrame || expanded) return null;
+  return <LiveView host={live.host} handle={handle} interactive={control.driving} />;
+}
+
+function StatusLine({ session }: { session: ComputerSession }) {
+  const { control } = session;
+  return (
+    <ComputerStatusLine
+      status={control.status}
+      loading={session.loading}
+      failed={session.failed}
+      driving={control.driving}
+      focusRef={session.statusRef}
+    />
+  );
+}
+
+function Expanded({ session, handle, banner }: MessagesProps & { banner: ReactNode }) {
+  const { live, control, setExpanded } = session;
+  return (
+    <ComputerViewer
+      host={live.host}
+      handle={handle}
+      driving={control.driving}
+      banner={banner}
+      onClose={() => setExpanded(false)}
+    />
+  );
+}
+
+function ComputerBody(props: BodyProps) {
+  const session = useComputerSession(props);
+  const { control, live, expanded } = session;
+  const handle = props.handle ? formatHandle(props.handle) : 'The agent';
+  const banner = renderBanner(session, handle);
+  const canTakeOver =
+    live.phase === 'live' && control.status?.state === 'agent' && !control.requested;
+  return (
+    <>
+      {!expanded && banner}
+      <StatusLine session={session} />
       <ComputerNotice phase={live.phase} end={live.end} />
-      {showFrame && !expanded && <LiveView host={live.host} />}
+      <Frame session={session} handle={handle} />
       <ComputerActions
-        phase={live.phase}
-        asleep={status?.state === 'asleep'}
-        watch={live.watch}
-        stop={stop}
-        expand={() => setExpanded(true)}
+        session={session}
+        canTakeOver={canTakeOver}
         onOpenSharedFiles={props.onOpenSharedFiles}
       />
+      <ControlMessages session={session} handle={handle} />
       {expanded && live.phase === 'live' && (
-        <ComputerViewer host={live.host} onClose={() => setExpanded(false)} />
+        <Expanded session={session} handle={handle} banner={banner} />
       )}
     </>
   );
@@ -135,9 +245,10 @@ function ComputerBody(props: BodyProps) {
 
 /**
  * Computer tab of the agent panel: the state of the agent's computer, a Wake and watch / Watch live
- * action and a view-only live desktop that can expand into a dialog. The status is read only while
- * the tab is open and never wakes the computer; watching does.
- * @param props - access, agent, tab activity and callbacks.
+ * action, a live desktop that can expand into a dialog, and Take over / Hand back with the banner
+ * that says who is in control. The status is read only while the tab is open and never wakes the
+ * computer; watching does.
+ * @param props - access, agent, tab activity, stream and callbacks.
  * @returns the section.
  */
 export function ComputerSection(props: ComputerSectionProps) {
