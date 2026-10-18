@@ -27,6 +27,9 @@ pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
 pub const DEFAULT_STEP_UP_MAX_AGE_SECS: i64 = 300;
 /// Default per-request deadline for the intent judge, in milliseconds.
 pub const DEFAULT_INTENT_JUDGE_TIMEOUT_MS: u64 = 5_000;
+/// Default seconds a computer ALLOW stays executable. Must match the Computer Runtime's
+/// `COMPUTER_DECISION_TTL_SECS` default, which both services read from the same variable.
+pub const DEFAULT_COMPUTER_DECISION_TTL_SECS: i64 = 60;
 /// Interval between periodic key pushes.
 pub const KEY_PUSH_INTERVAL: Duration = Duration::from_secs(60);
 /// First retry delay after a failed key push.
@@ -81,6 +84,9 @@ pub struct Config {
     pub temporal_address: String,
     /// Temporal namespace.
     pub temporal_namespace: String,
+    /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`, shared with the
+    /// Computer Runtime): an older, never-executed ALLOW is superseded by a fresh proposal.
+    pub computer_decision_ttl_secs: i64,
 }
 
 impl Config {
@@ -107,6 +113,14 @@ impl Config {
                 .ok_or_else(|| ConfigError("INTENT_JUDGE_TIMEOUT_MS".to_string()))?,
             None => DEFAULT_INTENT_JUDGE_TIMEOUT_MS,
         };
+        let computer_ttl = match get("COMPUTER_DECISION_TTL_SECS").filter(|v| !v.is_empty()) {
+            Some(v) => v
+                .parse::<i64>()
+                .ok()
+                .filter(|s| *s > 0)
+                .ok_or_else(|| ConfigError("COMPUTER_DECISION_TTL_SECS".to_string()))?,
+            None => DEFAULT_COMPUTER_DECISION_TTL_SECS,
+        };
         Ok(Self {
             database_url: req("DATABASE_URL")?,
             user_directory_url: req("USER_DIRECTORY_URL")?,
@@ -124,6 +138,7 @@ impl Config {
             step_up_max_age_secs: max_age,
             temporal_address: req("TEMPORAL_ADDRESS")?,
             temporal_namespace: req("TEMPORAL_NAMESPACE")?,
+            computer_decision_ttl_secs: computer_ttl,
         })
     }
 }
@@ -167,6 +182,17 @@ mod tests {
         assert_eq!(cfg.step_up_acr, DEFAULT_STEP_UP_ACR);
         assert_eq!(cfg.step_up_max_age_secs, 300);
         assert_eq!(cfg.intent_judge_timeout, Duration::from_millis(5000));
+        assert_eq!(cfg.computer_decision_ttl_secs, 60);
+    }
+
+    #[test]
+    fn computer_decision_ttl_is_configurable_and_must_be_positive() {
+        let cfg = parse(&env(&[("COMPUTER_DECISION_TTL_SECS", "5")])).unwrap();
+        assert_eq!(cfg.computer_decision_ttl_secs, 5);
+        for bad in ["0", "-1", "x"] {
+            let err = parse(&env(&[("COMPUTER_DECISION_TTL_SECS", bad)])).unwrap_err();
+            assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
+        }
     }
 
     #[test]

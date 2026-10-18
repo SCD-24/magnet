@@ -260,6 +260,7 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext 
 async function startMessages(ctx: ToolContext, input: RunAgentStepInput): Promise<ModelMessage[]> {
   if (input.resume === undefined) return initialMessages(input);
   const messages = [...input.resume.messages];
+  ctx.round = messages.length;
   const results = [
     ...(await resumePending(ctx, input.resume.pending)),
     ...(input.resume.completed ?? []),
@@ -350,6 +351,7 @@ async function loop(ctx: ToolContext, deps: ActivityDeps, input: RunAgentStepInp
     if (res.stopReason !== 'tool_use' || uses.length === 0) {
       return { kind: 'final', result: { ...total, text: res.text } };
     }
+    ctx.round = messages.length;
     const waiting = await toolRound(ctx, messages, blocks, uses);
     if (waiting !== undefined) {
       return { ...waiting, state: { ...waiting.state, usage: toStepUsage(total) } };

@@ -57,7 +57,10 @@ service Computer {
   // Guard's decision (decision_id) and requires that it is an unexpired ALLOW, that user, agent,
   // task, request and tool_ref match it, that the Action Hash recomputed from this request equals
   // the decision's, that the decision was not executed before, and that the user does not hold
-  // the desktop's input lock. Otherwise nothing is executed and the status is FAILED_PRECONDITION
+  // the desktop's input lock. A repeat of a request whose decision already EXECUTED (matching
+  // user, agent, task, request, tool_ref and Action Hash; the decision's age no longer matters)
+  // is not run again: it succeeds with already_executed = true and the recorded redacted
+  // summary. A superseded decision is refused as decision_expired. Otherwise nothing is executed and the status is FAILED_PRECONDITION
   // with one of the reasons decision_not_found, decision_not_allowed, decision_expired,
   // decision_mismatch, decision_used, control_held_by_user, or INVALID_ARGUMENT
   // (arguments_not_canonical_json). Each outcome appends one computer.action_executed or
@@ -300,7 +303,11 @@ message ExecuteComputerActionResponse {
   // "executed" once the desktop daemon carried the action out.
   string status = 1;
   // The desktop's reply. Untrusted: it comes from inside the VM and must be treated as data.
+  // On a replay (already_executed) it is the redacted summary recorded by the first execution.
   bytes result = 2;
+  // True when this decision had already been executed and nothing ran now: the response is
+  // answered from the recorded execution.
+  bool already_executed = 3;
 }
 
 // The caller's identity in every shared-file request: the user that owns the VM, the VM the call

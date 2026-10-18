@@ -55,6 +55,8 @@ export const configSchema = z
     RUNTIME_TLS_CA: z.string().min(1).optional(),
     /** Policy Guard URL (mTLS as agent-runtime); the send_agent_message tool is off when unset. */
     GUARD_URL: z.string().min(1).optional(),
+    /** Computer Runtime URL (as set on agent-worker); computer tools are not offered when unset. */
+    COMPUTER_URL: z.string().min(1).optional(),
     /** Channel gateway POST /internal/notify URL; delivery is disabled when unset. */
     CHANNEL_GATEWAY_NOTIFY_URL: z.string().min(1).optional(),
     /** Registry URL for mTLS ChannelLinks calls (notification routes). */

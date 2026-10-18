@@ -31,11 +31,75 @@ pub struct HashInput<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidArguments;
 
-/// Parses `bytes` as JSON and requires them to already be RFC 8785 canonical.
+/// Largest integer magnitude a JS number holds exactly (I-JSON, RFC 7493). The TypeScript side
+/// cannot represent anything larger, so such arguments could never hash identically there.
+const MAX_EXACT_INTEGER: u64 = 1 << 53;
+
+/// True when every integer in `value` is within the I-JSON exact range.
+fn integers_in_range(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.as_u64().map_or_else(
+            || {
+                n.as_i64()
+                    .is_none_or(|i| i.unsigned_abs() <= MAX_EXACT_INTEGER)
+            },
+            |u| u <= MAX_EXACT_INTEGER,
+        ),
+        Value::Array(items) => items.iter().all(integers_in_range),
+        Value::Object(map) => map.values().all(integers_in_range),
+        _ => true,
+    }
+}
+
+/// RFC 8785 canonical form of `value`. `serde_jcs` orders object keys by UTF-8 bytes, which
+/// differs from the RFC's UTF-16 code-unit order (and from the TypeScript side) when a key holds
+/// a code point above U+FFFF next to one in U+E000..U+FFFF, so objects are ordered here; scalars
+/// still go through `serde_jcs` for its number formatting.
+#[must_use]
+pub fn canonicalize(value: &Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    write_canonical(value, &mut out);
+    out
+}
+
+fn write_canonical(value: &Value, out: &mut Vec<u8>) {
+    match value {
+        Value::Array(items) => {
+            out.push(b'[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(b']');
+        }
+        Value::Object(map) => {
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+            out.push(b'{');
+            for (i, (key, item)) in entries.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                out.extend(serde_jcs::to_vec(key).unwrap_or_default());
+                out.push(b':');
+                write_canonical(item, out);
+            }
+            out.push(b'}');
+        }
+        scalar => out.extend(serde_jcs::to_vec(scalar).unwrap_or_default()),
+    }
+}
+
+/// Parses `bytes` as JSON and requires them to already be RFC 8785 canonical, with every
+/// integer within +/-2^53 (the TypeScript side cannot hold more).
 pub fn canonical_arguments(bytes: &[u8]) -> Result<Value, InvalidArguments> {
     let value: Value = serde_json::from_slice(bytes).map_err(|_| InvalidArguments)?;
-    let canonical = serde_jcs::to_vec(&value).map_err(|_| InvalidArguments)?;
-    if canonical == bytes {
+    if !integers_in_range(&value) {
+        return Err(InvalidArguments);
+    }
+    if canonicalize(&value) == bytes {
         Ok(value)
     } else {
         Err(InvalidArguments)
@@ -55,8 +119,7 @@ pub fn action_hash_value(input: &HashInput<'_>, arguments: &Value) -> [u8; 32] {
         "destination": input.destination,
         "credential_handle": input.credential_handle,
     });
-    let jcs = serde_jcs::to_vec(&object).unwrap_or_default();
-    Sha256::digest(jcs).into()
+    Sha256::digest(canonicalize(&object)).into()
 }
 
 /// Action Hash of `input` with `arguments` given as canonical JSON bytes.

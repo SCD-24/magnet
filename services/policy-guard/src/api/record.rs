@@ -319,7 +319,7 @@ impl Call<'_> {
     }
 
     /// The decision already recorded for this request (another call won the race);
-    /// `request_id_reused` when it was made for a different action.
+    /// `request_id_conflict` when it was made for a different action.
     pub(super) async fn recorded(&self) -> Result<ActionOutcome, Status> {
         let found = self
             .d
@@ -330,7 +330,7 @@ impl Call<'_> {
             .map_err(|e| store_err(&e))?
             .ok_or_else(|| Status::internal("decision_missing"))?;
         if row.action_hash != self.hash {
-            return Err(Status::failed_precondition("request_id_reused"));
+            return Err(Status::invalid_argument("request_id_conflict"));
         }
         Ok(from_row(&row, ""))
     }

@@ -91,12 +91,13 @@ async fn same_request_id_different_args_rejected() {
     let err = propose_action(&h.deps, &seed.agent, other)
         .await
         .unwrap_err();
-    assert_eq!(err.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert_eq!(err.message(), "request_id_conflict");
     seed.cleanup().await;
 }
 
 #[tokio::test]
-async fn concurrent_reuse_with_different_args_fails_precondition() {
+async fn concurrent_reuse_with_different_args_is_a_conflict() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
     let h = Harness::new(Store::from_pool(pool));
@@ -110,7 +111,8 @@ async fn concurrent_reuse_with_different_args_fails_precondition() {
     let codes = [a.as_ref().err(), b.as_ref().err()];
     assert_eq!(codes.iter().flatten().count(), 1);
     let err = codes.into_iter().flatten().next().unwrap();
-    assert_eq!(err.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert_eq!(err.message(), "request_id_conflict");
     assert_eq!(h.dispatches(), 1);
     seed.cleanup().await;
 }

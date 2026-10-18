@@ -53,6 +53,8 @@ pub struct Deps {
     pub keyring: SharedKeyring,
     /// Seconds a new approval stays valid.
     pub approval_ttl_secs: i64,
+    /// Seconds a computer ALLOW stays executable before a fresh proposal supersedes it.
+    pub computer_decision_ttl_secs: i64,
     /// User OIDC token validation.
     pub oidc: Arc<dyn TokenVerifier>,
     /// Step-up requirements.

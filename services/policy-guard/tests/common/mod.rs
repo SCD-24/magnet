@@ -309,6 +309,7 @@ impl Harness {
             judge: judge.clone(),
             keyring: SharedKeyring::new(ring),
             approval_ttl_secs: 3600,
+            computer_decision_ttl_secs: 60,
             oidc: Arc::new(FakeOidc),
             step_up: StepUp {
                 acr: "stepup".into(),

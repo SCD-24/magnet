@@ -6,6 +6,7 @@ version = 4
 name = "action-hash"
 version = "0.0.0"
 dependencies = [
+ "hex",
  "serde_jcs",
  "serde_json",
  "sha2",
@@ -273,8 +274,11 @@ version = "0.0.0"
 dependencies = [
  "action-hash",
  "async-trait",
+ "exec-token",
  "guard-proto",
  "hex",
+ "policy-guard",
+ "prost",
  "reqwest",
  "serde_json",
  "service-kit",
@@ -283,6 +287,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+ "tower 0.5.3",
  "tracing",
  "ulid",
  "unicode-normalization",

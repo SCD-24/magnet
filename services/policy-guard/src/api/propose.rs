@@ -7,8 +7,10 @@ use tonic::Status;
 use super::convert::{is_ulid, store_err, unrecorded_block};
 use super::decide::Prefetched;
 use super::Deps;
-use crate::eval::{action_hash, canonical_arguments, Decision, HashInput};
-use crate::store::TaskPrincipal;
+use crate::eval::{
+    action_hash, canonical_arguments, is_computer_tool, Decision, HashInput, Outcome,
+};
+use crate::store::{DecisionRow, TaskPrincipal};
 
 /// A validated proposal bound to its task lookup and recomputed hash.
 pub(super) struct Call<'a> {
@@ -50,9 +52,12 @@ fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<Decision> {
 }
 
 fn hash_request(tp: &TaskPrincipal, req: &ActionRequest) -> Result<(Value, [u8; 32]), Status> {
+    // The Action Hash names the kind without the proto enum prefix (`TOOL_CALL`), the spelling
+    // the Computer Runtime and the shared hash vectors use.
     let kind = ActionKind::try_from(req.kind)
         .map_err(|_| Status::invalid_argument("unknown_kind"))?
         .as_str_name();
+    let kind = kind.strip_prefix("ACTION_KIND_").unwrap_or(kind);
     let input = HashInput {
         user_id: &tp.user_id,
         agent_id: &req.agent_id,
@@ -104,12 +109,75 @@ pub(super) async fn process(
     }
     let prior = d.store.latest_decision(&tp.user_id, &req.request_id).await;
     match prior.map_err(|e| store_err(&e))? {
-        Some(row) => call.resume(row).await,
+        Some(row) => call.replay_or_supersede(row).await,
         None => call.fresh().await,
     }
 }
 
 impl Call<'_> {
+    /// Replays the live decision for a repeated request id. A computer ALLOW that outlived its
+    /// lifetime without the Computer Runtime ever executing it is superseded first, so the
+    /// retry gets a fresh, executable decision under the same request id.
+    async fn replay_or_supersede(&self, prior: DecisionRow) -> Result<ActionOutcome, Status> {
+        let expired = prior.outcome == "allow"
+            && prior.action_hash == self.hash
+            && self.req.kind == ActionKind::ToolCall as i32
+            && is_computer_tool(&self.req.tool_ref)
+            && prior.age_secs > self.d.computer_decision_ttl_secs;
+        if !expired {
+            return self.resume(prior).await;
+        }
+        let ttl = self.d.computer_decision_ttl_secs;
+        let done = self
+            .d
+            .store
+            .supersede_expired_allow(&self.tp.user_id, &prior.id, ttl)
+            .await;
+        if !done.map_err(|e| store_err(&e))? {
+            // Executed meanwhile, or a concurrent retry already superseded it.
+            return self.resume_live().await;
+        }
+        self.fresh_carrying_approval().await
+    }
+
+    /// Replays whatever decision is live now.
+    async fn resume_live(&self) -> Result<ActionOutcome, Status> {
+        let found = self
+            .d
+            .store
+            .latest_decision(&self.tp.user_id, &self.req.request_id)
+            .await;
+        match found.map_err(|e| store_err(&e))? {
+            Some(row) => self.resume(row).await,
+            None => self.fresh().await,
+        }
+    }
+
+    /// A fresh decision after a supersede. An approval consumed by the superseded ALLOW still
+    /// stands (one approval per request), so it is not asked for again.
+    async fn fresh_carrying_approval(&self) -> Result<ActionOutcome, Status> {
+        let found = self
+            .d
+            .store
+            .approval_for_request(&self.tp.user_id, &self.req.request_id)
+            .await;
+        let approval = found.map_err(|e| store_err(&e))?;
+        let carried = approval
+            .as_ref()
+            .is_some_and(|a| a.status == "consumed" && a.action_hash == self.hash);
+        if !carried {
+            return self.fresh().await;
+        }
+        let ev = self.decide(true).await?;
+        match ev.decision.outcome {
+            Outcome::Allow | Outcome::Block => self.record(&ev, None).await,
+            Outcome::Ask => {
+                let d = Decision::block("approval", "approval_already_consumed");
+                self.record_block(&d).await
+            }
+        }
+    }
+
     async fn fresh(&self) -> Result<ActionOutcome, Status> {
         let ev = self.decide(false).await?;
         self.record(&ev, None).await

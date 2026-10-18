@@ -13,10 +13,10 @@ import type {
   PendingToolUse,
 } from '@magnet/runtime-contracts';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { ApplicationFailure } from '@temporalio/activity';
 import { isComputerTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
+import { computerRequestId } from './request-id.js';
 
 /** Max characters of a tool result passed back to the model. */
 export const MAX_TOOL_RESULT_CHARS = 8000;
@@ -46,6 +46,11 @@ export interface ToolContext {
   /** Computer Runtime client; the Guard only decides, this carries out computer actions. */
   computer?: ComputerClient;
   newRequestId: () => string;
+  /**
+   * Position of the current model round (conversation length before it). Computer actions derive
+   * their request id from it, so a retried activity re-derives the ids it already used.
+   */
+  round?: number;
   /** True for routine runs; forwarded to the Guard. */
   unattended?: boolean;
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
@@ -154,6 +159,22 @@ function proposalBase(ctx: ToolContext) {
   };
 }
 
+function proposeToGuard(
+  ctx: ToolContext,
+  call: Call,
+  tool: AgentTool,
+  requestId: string,
+): Promise<ActionOutcome> {
+  return ctx.guardFor(ctx.agentId).proposeAction({
+    ...proposalBase(ctx),
+    requestId,
+    toolRef: tool.toolRef,
+    arguments: call.input,
+    destination: tool.destination,
+    credentialHandle: tool.credentialHandle,
+  });
+}
+
 async function propose(
   ctx: ToolContext,
   call: Call,
@@ -165,19 +186,12 @@ async function propose(
   if (typeof call.input !== 'object' || call.input === null || Array.isArray(call.input)) {
     return { result: errorResult(call.toolUseId, 'invalid tool input') };
   }
-  const out = await ctx.guardFor(ctx.agentId).proposeAction({
-    ...proposalBase(ctx),
-    requestId,
-    toolRef: tool.toolRef,
-    arguments: call.input,
-    destination: tool.destination,
-    credentialHandle: tool.credentialHandle,
-  });
+  const out = await proposeToGuard(ctx, call, tool, requestId);
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
   ctx.executed = true;
   if (!isComputerTool(tool.toolRef)) return settle(call, requestId, out, resumed);
   // The Guard only decided; the Computer Runtime re-checks the decision and carries it out.
-  return executeComputer(ctx, { call, requestId, out, resumed, tool });
+  return executeComputer(ctx, { call, requestId, out, resumed, tool, retried: false });
 }
 
 /** gRPC codes by which the runtime refuses an action (nothing ran); the model sees an error. */
@@ -203,6 +217,23 @@ interface ComputerAllow {
   out: ActionOutcome;
   resumed: boolean;
   tool: AgentTool;
+  /** True once an expired decision was re-proposed; a second expiry is an error. */
+  retried: boolean;
+}
+
+/** What the model is told for each reason the runtime refuses an action (nothing ran). */
+const REFUSAL_HINTS: Record<string, string> = {
+  decision_not_found: 'the approval for this action was not found; propose the action again',
+  decision_not_allowed: 'the action was not allowed',
+  decision_expired: 'the approval for this action expired; propose the action again',
+  decision_mismatch: 'the action differs from the one that was approved',
+  decision_used: 'this action is already being carried out',
+  [CONTROL_HELD_REASON]: 'the user is controlling the desktop',
+};
+
+function refusalText(err: ConnectError): string {
+  const hint = REFUSAL_HINTS[err.rawMessage];
+  return `computer action refused: ${err.rawMessage}${hint === undefined ? '' : ` (${hint})`}`;
 }
 
 function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
@@ -219,15 +250,38 @@ function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
   };
 }
 
+function isDecisionExpired(err: unknown): boolean {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.FailedPrecondition &&
+    err.rawMessage === 'decision_expired'
+  );
+}
+
+/**
+ * The ALLOW outlived the runtime's decision age before it was executed (nothing ran): propose the
+ * same action again once. The Guard supersedes the expired ALLOW under the same request id, so the
+ * action still runs at most once.
+ */
+async function reproposeExpired(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+  const out = await proposeToGuard(ctx, a.call, a.tool, a.requestId);
+  if (out.outcome !== Outcome.ALLOW) return settle(a.call, a.requestId, out, a.resumed);
+  return executeComputer(ctx, { ...a, out, retried: true });
+}
+
 /** Carry out an ALLOWed computer action. Never reached for ASK/BLOCK or non-computer tools. */
 async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
   if (ctx.computer === undefined) {
-    throw ApplicationFailure.nonRetryable('Computer is not configured', 'ComputerNotConfigured');
+    // Nothing ran; the model learns the computer is unavailable instead of the task failing.
+    return { result: errorResult(a.call.toolUseId, 'computer_not_configured') };
   }
   try {
+    // `alreadyExecuted` answers a repeated request from the record: the recorded summary is the
+    // result and the action did not run again.
     const res = await ctx.computer.executeComputerAction(executeInput(ctx, a));
     return settle(a.call, a.requestId, a.out, a.resumed, res.result);
   } catch (err) {
+    if (isDecisionExpired(err) && !a.retried) return reproposeExpired(ctx, a);
     // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so wait
     // for the hand-back like a Guard BLOCK would (once; a repeat after the wait is an error).
     if (isControlHeld(err) && !a.resumed) {
@@ -238,11 +292,34 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
     }
     if (err instanceof ConnectError && REFUSAL_CODES.has(err.code)) {
       return {
-        result: errorResult(a.call.toolUseId, `computer action refused: ${err.rawMessage}`),
+        result: errorResult(a.call.toolUseId, refusalText(err)),
       };
     }
     throw err;
   }
+}
+
+/** Request id of a tool use: deterministic for computer tools, fresh for the rest. */
+function requestIdFor(
+  ctx: ToolContext,
+  call: Call,
+  ordinal: number,
+  salt: string | undefined,
+): string {
+  const tool = ctx.tools.find((t) => t.modelName === call.modelName);
+  if (tool === undefined || !isComputerTool(tool.toolRef) || !isJsonObject(call.input)) {
+    return ctx.newRequestId();
+  }
+  return computerRequestId({
+    taskId: ctx.taskId,
+    round: ctx.round ?? 0,
+    ordinal,
+    ...(salt === undefined ? {} : { salt }),
+    toolRef: tool.toolRef,
+    arguments: call.input,
+    destination: tool.destination,
+    credentialHandle: tool.credentialHandle,
+  });
 }
 
 function isJsonObject(input: unknown): input is { [key: string]: JsonValue } {
@@ -267,7 +344,7 @@ function isAgentMessage(ctx: ToolContext, use: ToolUseBlock): boolean {
  */
 export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promise<ToolBatch> {
   const batch: ToolBatch = { results: [], pending: [], approvalIds: [], messageCalls: [] };
-  for (const u of uses) {
+  for (const [ordinal, u] of uses.entries()) {
     if (isAgentMessage(ctx, u)) {
       if (isJsonObject(u.input)) {
         batch.messageCalls.push({ toolUseId: u.id, requestId: ctx.newRequestId(), input: u.input });
@@ -277,7 +354,7 @@ export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promi
       continue;
     }
     const call = { toolUseId: u.id, modelName: u.name, input: u.input };
-    const s = await propose(ctx, call, ctx.newRequestId(), false);
+    const s = await propose(ctx, call, requestIdFor(ctx, call, ordinal, undefined), false);
     if ('result' in s) batch.results.push(s.result);
     else {
       batch.pending.push(s.pending);
@@ -298,9 +375,10 @@ export async function resumePending(
   pending: PendingToolUse[],
 ): Promise<ToolResultBlock[]> {
   const results: ToolResultBlock[] = [];
-  for (const p of pending) {
+  for (const [ordinal, p] of pending.entries()) {
     // A control wait ends with a fresh proposal: the earlier request id carries the BLOCK.
-    const requestId = p.awaitControl === true ? ctx.newRequestId() : p.requestId;
+    const requestId =
+      p.awaitControl === true ? requestIdFor(ctx, p, ordinal, 'control') : p.requestId;
     const s = await propose(ctx, p, requestId, true);
     if ('result' in s) results.push(s.result);
   }

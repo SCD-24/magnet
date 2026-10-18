@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
 import type { AgentTool } from '@magnet/runtime-contracts';
-import { ApplicationFailure } from '@temporalio/activity';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import { allow, ask, base, harness, textRes, useRes, ID } from './step-harness.js';
 
@@ -18,6 +17,7 @@ const computerTool: AgentTool = {
   credentialHandle: 'cred',
 };
 const input = { ...base, tools: [computerTool] };
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 function fake(result: string | ConnectError) {
   const calls: ExecuteInput[] = [];
@@ -25,7 +25,11 @@ function fake(result: string | ConnectError) {
     executeComputerAction: (i) => {
       calls.push(i);
       if (typeof result !== 'string') return Promise.reject(result);
-      return Promise.resolve({ status: 'ok', result: new TextEncoder().encode(result) });
+      return Promise.resolve({
+        status: 'ok',
+        result: new TextEncoder().encode(result),
+        alreadyExecuted: false,
+      });
     },
   };
   return { client, calls };
@@ -52,7 +56,7 @@ describe('computer tool execution after ALLOW', () => {
     expect(calls).toEqual([
       {
         decisionId: 'dec1',
-        requestId: 'req0',
+        requestId: expect.stringMatching(ULID) as unknown,
         taskId: ID,
         userId: ID,
         agentId: ID,
@@ -90,7 +94,10 @@ describe('computer tool execution after ALLOW', () => {
     const h2 = harness([textRes('final')], [decided('g')], client);
     const res = await h2.acts.runAgentStep({ ...input, resume: first.state });
     expect(res.kind).toBe('replied');
-    expect(calls[0]).toMatchObject({ decisionId: 'dec1', requestId: 'req0' });
+    expect(calls[0]).toMatchObject({
+      decisionId: 'dec1',
+      requestId: first.state.pending[0]?.requestId,
+    });
   });
 
   it('turns a runtime refusal into an error tool result', async () => {
@@ -109,7 +116,8 @@ describe('computer tool execution after ALLOW', () => {
     const res = await h1.acts.runAgentStep(input);
     if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
     expect(res.state.pending).toHaveLength(1);
-    expect(res.state.pending[0]).toMatchObject({ awaitControl: true, requestId: 'req0' });
+    expect(res.state.pending[0]).toMatchObject({ awaitControl: true });
+    expect(res.state.pending[0]?.requestId).toMatch(ULID);
     // After the hand-back the action is re-proposed (a fresh request id) and executes.
     const back = fake('clicked');
     const h2 = harness([textRes('final')], [decided('g')], back.client);
@@ -143,11 +151,110 @@ describe('computer tool execution after ALLOW', () => {
     await expect(h.acts.runAgentStep(input)).rejects.toThrow(/down/);
   });
 
-  it('fails non-retryably when the runtime is not configured', async () => {
-    const h = harness([useRes('computer_click')], [decided('g')]);
-    const err: unknown = await h.acts.runAgentStep(input).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApplicationFailure);
-    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+  it('returns the computer_not_configured tool error when the runtime is not configured', async () => {
+    const h = harness([useRes('computer_click'), textRes('done')], [decided('g')]);
+    const res = await h.acts.runAgentStep(input);
+    expect(res.kind).toBe('replied');
+    const v = toolResult(h);
+    expect(v.isError).toBe(true);
+    expect(v.content).toBe('computer_not_configured');
+  });
+
+  it('derives the same request id when the activity is retried, a different one per action', async () => {
+    const ids: string[] = [];
+    for (const args of ['{"a":1}', '{"a":1}', '{"a":2}']) {
+      const { client, calls } = fake('x');
+      const res = useRes('computer_click');
+      const use = res.blocks?.[0]?.block.value as { inputJson: string };
+      use.inputJson = args;
+      const h = harness([res, textRes('done')], [decided('g')], client);
+      await h.acts.runAgentStep(input);
+      ids.push(calls[0]?.requestId ?? '');
+    }
+    expect(ids[0]).toMatch(ULID);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('gives each tool use in a round its own request id', async () => {
+    const { client, calls } = fake('x');
+    const h = harness(
+      [useRes('computer_click', 'computer_click'), textRes('done')],
+      [decided('g')],
+      client,
+    );
+    await h.acts.runAgentStep(input);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.requestId).not.toBe(calls[1]?.requestId);
+  });
+
+  it('returns the recorded summary of an already executed action as a success', async () => {
+    const client: ComputerClient = {
+      executeComputerAction: () =>
+        Promise.resolve({
+          status: 'executed',
+          result: new TextEncoder().encode('recorded summary'),
+          alreadyExecuted: true,
+        }),
+    };
+    const h = harness([useRes('computer_click'), textRes('done')], [decided('g')], client);
+    await h.acts.runAgentStep(input);
+    const v = toolResult(h);
+    expect(v.isError).toBe(false);
+    expect(v.content).toContain('recorded summary');
+  });
+
+  it('maps each runtime refusal to its own tool error', async () => {
+    const seen = new Set<string>();
+    for (const reason of ['decision_not_found', 'decision_not_allowed', 'decision_mismatch']) {
+      const { client } = fake(new ConnectError(reason, Code.FailedPrecondition));
+      const h = harness([useRes('computer_click'), textRes('done')], [decided('g')], client);
+      await h.acts.runAgentStep(input);
+      const v = toolResult(h);
+      expect(v.isError).toBe(true);
+      expect(v.content).toContain(reason);
+      seen.add(v.content);
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('re-proposes an expired decision once under the same request id, then executes', async () => {
+    let n = 0;
+    const calls: ExecuteInput[] = [];
+    const client: ComputerClient = {
+      executeComputerAction: (i) => {
+        calls.push(i);
+        n += 1;
+        if (n === 1)
+          return Promise.reject(new ConnectError('decision_expired', Code.FailedPrecondition));
+        return Promise.resolve({
+          status: 'executed',
+          result: new TextEncoder().encode('ok'),
+          alreadyExecuted: false,
+        });
+      },
+    };
+    const h = harness(
+      [useRes('computer_click'), textRes('done')],
+      [decided('first'), { ...decided('second'), decisionId: 'dec2' }],
+      client,
+    );
+    await h.acts.runAgentStep(input);
+    expect(h.proposed).toHaveLength(2);
+    expect(h.proposed[1]?.requestId).toBe(h.proposed[0]?.requestId);
+    expect(calls.map((c) => c.decisionId)).toEqual(['dec1', 'dec2']);
+    expect(toolResult(h).isError).toBe(false);
+  });
+
+  it('retries an expired decision only once', async () => {
+    const { client, calls } = fake(new ConnectError('decision_expired', Code.FailedPrecondition));
+    const h = harness([useRes('computer_click'), textRes('done')], [decided('g')], client);
+    await h.acts.runAgentStep(input);
+    expect(h.proposed).toHaveLength(2);
+    expect(calls).toHaveLength(2);
+    const v = toolResult(h);
+    expect(v.isError).toBe(true);
+    expect(v.content).toContain('decision_expired');
   });
 
   it('leaves non-computer tools on the Guard result', async () => {

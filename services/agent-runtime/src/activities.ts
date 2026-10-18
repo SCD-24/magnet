@@ -82,9 +82,17 @@ export interface RuntimeActivityDeps {
   newId?: () => string;
   /** Agent message caps; the contract defaults apply when unset. */
   agentMessageLimits?: AgentMessageLimits;
-  /** Receives agent_message.capped warnings. */
+  /** Receives agent_message.capped and computer.disabled warnings. */
   logger?: CapLogger;
+  /**
+   * True when the Computer Runtime is configured (COMPUTER_URL). Otherwise `computer@*` tools are
+   * not offered to the model, since the worker could not carry them out.
+   */
+  computerConfigured?: boolean;
 }
+
+/** Tool references the Computer Runtime executes. */
+const COMPUTER_TOOL_PREFIX = 'computer@';
 
 function toAgentTool(t: DescribedTool): AgentTool | undefined {
   try {
@@ -169,6 +177,23 @@ async function readThread(
   return { turns, memoryItems: ctx.memoryItems };
 }
 
+/** Drops computer tools unless the Computer Runtime is configured; warns once per task. */
+function withoutDisabledComputer(
+  deps: RuntimeActivityDeps,
+  tools: AgentTool[],
+  agentId: string,
+): AgentTool[] {
+  if (deps.computerConfigured === true) return tools;
+  const kept = tools.filter((t) => !t.toolRef.startsWith(COMPUTER_TOOL_PREFIX));
+  if (kept.length < tools.length) {
+    deps.logger?.warn(
+      { event: 'computer.disabled', agentId, filtered: tools.length - kept.length },
+      'computer tools not offered: COMPUTER_URL is not configured',
+    );
+  }
+  return kept;
+}
+
 const ROSTER_PAGE_SIZE = 50;
 const ROSTER_MAX = 20;
 const TITLE_MAX = 80;
@@ -228,6 +253,20 @@ async function readRoster(
   };
 }
 
+/** The model tools of a turn: catalog tools (computer ones only when configured) and messaging. */
+async function contextTools(
+  deps: RuntimeActivityDeps,
+  req: { userId: string; agentId: string },
+  refs: ToolRef[],
+  messaging: boolean,
+): Promise<AgentTool[]> {
+  const catalog = await resolveTools(deps, req.userId, refs);
+  return [
+    ...withoutDisabledComputer(deps, catalog, req.agentId),
+    ...(messaging ? [agentMessageTool()] : []),
+  ];
+}
+
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messaging = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
   return async ({ userId, agentId, threadId }) => {
@@ -241,10 +280,7 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       context: { ...thread, ...roster },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
-      tools: [
-        ...(await resolveTools(deps, userId, agent.tools ?? [])),
-        ...(messaging ? [agentMessageTool()] : []),
-      ],
+      tools: await contextTools(deps, { userId, agentId }, agent.tools ?? [], messaging),
       definitionVersion: agent.definitionVersion ?? '',
       ...(model === undefined ? {} : { model }),
     };
@@ -278,6 +314,12 @@ function appendTaskEventActivity(
  */
 export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActivities {
   const messaging = messagingDeps(deps, deps.newId ?? ulid);
+  if (deps.computerConfigured !== true) {
+    deps.logger?.warn(
+      { event: 'computer.disabled' },
+      'computer tools are not offered: COMPUTER_URL is not configured',
+    );
+  }
   return {
     sendAgentMessage:
       messaging === undefined

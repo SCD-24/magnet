@@ -39,6 +39,8 @@ export interface ExecuteInput {
 export interface ExecuteResult {
   status: string;
   result: Uint8Array;
+  /** True when the runtime answered from its record of an earlier run; nothing ran again. */
+  alreadyExecuted: boolean;
 }
 
 /** Client for the Computer Runtime. */
@@ -90,7 +92,7 @@ export function createComputerClient(options: ComputerClientOptions): ComputerCl
           credentialHandle: input.credentialHandle,
         }),
       );
-      return { status: res.status, result: res.result };
+      return { status: res.status, result: res.result, alreadyExecuted: res.alreadyExecuted };
     },
   };
 }

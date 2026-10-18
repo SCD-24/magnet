@@ -28,7 +28,7 @@ use crate::config::{
     AGENT_WORKER_WORKLOAD, ALLOWED_CALLERS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS,
     VM_WORKLOAD_PREFIX,
 };
-use crate::execute::{hash_of, input_of, ActionRequest, STATUS_EXECUTED};
+use crate::execute::{hash_of, input_of, ActionRequest, Outcome, STATUS_EXECUTED};
 use crate::lifecycle::Lifecycle;
 use crate::machine::RestorePath;
 use crate::settings::{Change, Settings};
@@ -569,10 +569,14 @@ impl Computer for ComputerService {
             tool_ref: r.tool_ref,
             action_hash,
         };
-        self.lifecycle.execute_action(&req, &input).await?;
+        let (result, already_executed) = match self.lifecycle.execute_action(&req, &input).await? {
+            Outcome::Executed => (Vec::new(), false),
+            Outcome::Replayed(summary) => (summary.into_bytes(), true),
+        };
         Ok(Response::new(ExecuteComputerActionResponse {
             status: STATUS_EXECUTED.to_string(),
-            result: Vec::new(),
+            result,
+            already_executed,
         }))
     }
 

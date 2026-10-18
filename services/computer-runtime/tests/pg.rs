@@ -10,7 +10,7 @@ use computer_runtime::clock::{Clock, FakeClock};
 use computer_runtime::config::IdleTimers;
 use computer_runtime::control::{Action, ControlError, ControlState, IDLE_SECS};
 use computer_runtime::driver::FakeDriver;
-use computer_runtime::execute::{hash_of, input_of, ActionRequest};
+use computer_runtime::execute::{hash_of, input_of, ActionRequest, Outcome};
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::{VmKind, VmState};
 use computer_runtime::pg::PgStore;
@@ -718,7 +718,7 @@ async fn execution_status(pool: &PgPool, user: &str, decision: &str) -> Option<S
 }
 
 #[tokio::test]
-async fn an_allow_decision_executes_once_and_replays_are_refused() {
+async fn an_allow_decision_executes_once_and_replays_are_answered_from_the_record() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
@@ -730,22 +730,62 @@ async fn an_allow_decision_executes_once_and_replays_are_refused() {
             .as_deref(),
         Some("executed")
     );
+    // A different action hash for the same decision is a mismatch, not a replay.
+    let mut forged = req.clone();
+    forged.action_hash = [9; 32];
     let err = e
         .lifecycle
-        .execute_action(&req, &click())
+        .execute_action(&forged, &click())
         .await
         .unwrap_err();
-    assert_eq!(err.code(), Code::FailedPrecondition);
-    assert_eq!(err.message(), "decision_used");
+    assert_eq!(err.message(), "decision_mismatch");
+    // Asked again, even long after the decision expired: answered, not run, nothing appended
+    // beyond the mismatch refusal above.
+    e.clock.advance(3600);
+    match e.lifecycle.execute_action(&req, &click()).await.unwrap() {
+        Outcome::Replayed(summary) => {
+            assert!(summary.contains("computer@1:click"));
+            assert!(!summary.contains("button"));
+        }
+        Outcome::Executed => panic!("a replay must not execute again"),
+    }
+    let mut events = action_events(&e.admin, &user, &agent).await;
+    events.sort();
     assert_eq!(
-        action_events(&e.admin, &user, &agent).await,
+        events,
         [
             ("computer.action_executed".to_string(), None),
             (
                 "computer.action_refused".to_string(),
-                Some("decision_used".to_string())
-            )
+                Some("decision_mismatch".to_string())
+            ),
         ]
+    );
+}
+
+#[tokio::test]
+async fn a_superseded_decision_is_refused_as_expired() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let superseded = seed_decision(&e, &user, &agent, "allow", 0).await;
+    let mut tx = scoped(&e.admin, "policy_owner", &user).await;
+    sqlx::query("UPDATE policy.policy_decision SET superseded_at = now() WHERE id = $1::text")
+        .bind(&superseded.decision_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let err = e
+        .lifecycle
+        .execute_action(&superseded, &click())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(err.message(), "decision_expired");
+    assert_eq!(
+        execution_status(&e.admin, &user, &superseded.decision_id).await,
+        None
     );
 }
 
@@ -762,14 +802,19 @@ async fn concurrent_executions_of_one_decision_have_one_winner() {
             async move { l.execute_action(&r, &click()).await },
         ));
     }
-    let mut ok = 0;
+    let (mut ran, mut refused) = (0, 0);
     for t in tasks {
         match t.await.unwrap() {
-            Ok(()) => ok += 1,
-            Err(s) => assert_eq!(s.message(), "decision_used"),
+            Ok(Outcome::Executed) => ran += 1,
+            // A loser that arrives after the winner finished is answered from the record.
+            Ok(Outcome::Replayed(_)) => {}
+            Err(s) => {
+                assert_eq!(s.message(), "decision_used");
+                refused += 1;
+            }
         }
     }
-    assert_eq!(ok, 1);
+    assert_eq!(ran, 1);
     let events = action_events(&e.admin, &user, &agent).await;
     assert_eq!(
         events
@@ -778,7 +823,8 @@ async fn concurrent_executions_of_one_decision_have_one_winner() {
             .count(),
         1
     );
-    assert_eq!(events.len(), 6);
+    // Only the in-flight losers are refused and audited.
+    assert_eq!(events.len(), 1 + refused);
 }
 
 #[tokio::test]

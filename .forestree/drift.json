@@ -23,7 +23,8 @@
     "048b9e09",
     "541a8097",
     "74559af0",
-    "925a9f76"
+    "925a9f76",
+    "50e49ef1"
   ],
   "dismissals": [],
   "decisions": [
@@ -266,6 +267,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-18T09:01:22.014Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "50e49ef1",
+      "title": "Policy Guard role reads Computer Runtime's action_execution table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T11:29:53.438Z",
         "verified": false
       }
     }

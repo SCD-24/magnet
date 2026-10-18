@@ -208,10 +208,11 @@ function runtimeActivities(
   pool: pg.Pool,
   logger: Logger,
   limits: ReturnType<typeof agentMessageLimits>,
+  computerConfigured: boolean,
 ) {
   const { agents, memory, tools, guard } = clients;
   return createRuntimeActivities({
-    ...{ pool, memory, agents, logger, agentMessageLimits: limits },
+    ...{ pool, memory, agents, logger, agentMessageLimits: limits, computerConfigured },
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
   });
@@ -270,7 +271,7 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
   const { clientConn, temporal } = await connectClient(config);
   const limits = agentMessageLimits(config);
   const activities = {
-    ...runtimeActivities(clients, pool, logger, limits),
+    ...runtimeActivities(clients, pool, logger, limits, config.COMPUTER_URL !== undefined),
     ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
   };
   const { connection, worker } = await startWorker(config, activities);

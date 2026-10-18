@@ -112,8 +112,40 @@ pub struct Decision {
     pub action_hash: Vec<u8>,
     /// Whether the outcome is `allow`.
     pub allowed: bool,
+    /// Whether a fresh decision under the same request id replaced this one.
+    pub superseded: bool,
     /// Unix seconds the decision was made.
     pub decided_at: i64,
+}
+
+/// What a successful claim of a decision means for the caller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Claim {
+    /// The decision is now claimed: carry the action out.
+    Run,
+    /// The decision was executed before: do nothing, answer with the recorded redacted summary.
+    Executed(String),
+}
+
+/// How `execute_action` ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The action was carried out by this call.
+    Executed,
+    /// An earlier call carried it out; this one only replays the recorded summary.
+    Replayed(String),
+}
+
+/// The redacted summary recorded when an action was executed: identifiers only, never the
+/// arguments or anything the desktop replied.
+#[must_use]
+pub fn result_summary(req: &ActionRequest) -> String {
+    json!({
+        "status": STATUS_EXECUTED,
+        "decision_id": req.decision_id,
+        "tool_ref": req.tool_ref,
+    })
+    .to_string()
 }
 
 /// Whether `decision` authorizes `req` at `now`, given that decisions live `ttl` seconds.
@@ -130,6 +162,9 @@ pub fn check(
     }
     if !d.allowed {
         return Err(Reason::DecisionNotAllowed);
+    }
+    if d.superseded {
+        return Err(Reason::DecisionExpired);
     }
     if now.saturating_sub(d.decided_at) > ttl {
         return Err(Reason::DecisionExpired);
@@ -219,14 +254,17 @@ pub trait ActionStore: Send + Sync {
     /// Atomically re-checks the decision and claims it for execution: reads it (scoped to
     /// `req.user_id`), applies [`check`], refuses with `ControlHeldByUser` when `held_by_user`,
     /// and records the decision as used. `Ok(Err(reason))` appends `computer.action_refused`;
-    /// of any number of concurrent claims of one decision exactly one returns `Ok(Ok(()))`.
+    /// of any number of concurrent claims of one decision exactly one returns `Ok(Ok(Claim::Run))`.
+    /// A decision that was already executed to completion, asked again by the very request it was
+    /// made for, returns `Claim::Executed` with the recorded summary whatever its age or the
+    /// input lock, and appends nothing.
     async fn claim(
         &self,
         req: &ActionRequest,
         held_by_user: bool,
         now: i64,
         ttl: i64,
-    ) -> Result<Result<(), Reason>, StoreError>;
+    ) -> Result<Result<Claim, Reason>, StoreError>;
 
     /// Records the end of a claimed execution: `computer.action_executed` when `executed`,
     /// otherwise `computer.action_refused` with reason `execution_failed`.
@@ -265,7 +303,8 @@ pub struct MemEvent {
 #[derive(Default)]
 struct Inner {
     decisions: HashMap<(String, String), Decision>,
-    executions: HashMap<String, String>,
+    /// decision id -> (status, summary of an executed action)
+    executions: HashMap<String, (String, Option<String>)>,
     events: Vec<MemEvent>,
 }
 
@@ -298,7 +337,23 @@ impl MemActions {
     /// The recorded status of an executed decision.
     #[must_use]
     pub fn status_of(&self, decision_id: &str) -> Option<String> {
-        self.0.lock().unwrap().executions.get(decision_id).cloned()
+        self.0
+            .lock()
+            .unwrap()
+            .executions
+            .get(decision_id)
+            .map(|(s, _)| s.clone())
+    }
+
+    /// The summary recorded for an executed decision.
+    #[must_use]
+    pub fn summary_of(&self, decision_id: &str) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .executions
+            .get(decision_id)
+            .and_then(|(_, s)| s.clone())
     }
 }
 
@@ -310,25 +365,30 @@ impl ActionStore for MemActions {
         held_by_user: bool,
         now: i64,
         ttl: i64,
-    ) -> Result<Result<(), Reason>, StoreError> {
+    ) -> Result<Result<Claim, Reason>, StoreError> {
         let mut g = self.0.lock().unwrap();
         let found = g
             .decisions
             .get(&(req.user_id.clone(), req.decision_id.clone()))
             .cloned();
+        if let Some((status, Some(summary))) = g.executions.get(&req.decision_id) {
+            if status == STATUS_EXECUTED && check(found.as_ref(), req, now, i64::MAX).is_ok() {
+                return Ok(Ok(Claim::Executed(summary.clone())));
+            }
+        }
         let verdict = check(found.as_ref(), req, now, ttl).and_then(|()| {
             if held_by_user {
                 Err(Reason::ControlHeldByUser)
             } else if g.executions.contains_key(&req.decision_id) {
                 Err(Reason::DecisionUsed)
             } else {
-                Ok(())
+                Ok(Claim::Run)
             }
         });
         match verdict {
-            Ok(()) => {
+            Ok(_) => {
                 g.executions
-                    .insert(req.decision_id.clone(), STATUS_STARTED.to_string());
+                    .insert(req.decision_id.clone(), (STATUS_STARTED.to_string(), None));
             }
             Err(r) => g.events.push(MemEvent {
                 user_id: req.user_id.clone(),
@@ -351,8 +411,9 @@ impl ActionStore for MemActions {
         } else {
             (STATUS_FAILED, EVENT_REFUSED, Some(REASON_EXECUTION_FAILED))
         };
+        let summary = executed.then(|| result_summary(req));
         g.executions
-            .insert(req.decision_id.clone(), status.to_string());
+            .insert(req.decision_id.clone(), (status.to_string(), summary));
         g.events.push(MemEvent {
             user_id: req.user_id.clone(),
             event_type,
@@ -387,6 +448,7 @@ mod tests {
             tool_ref: Some("computer@1:click".into()),
             action_hash: vec![7; 32],
             allowed: true,
+            superseded: false,
             decided_at: 100,
         }
     }
@@ -411,6 +473,9 @@ mod tests {
             check(Some(&decision()), &r, 161, 60),
             Err(Reason::DecisionExpired)
         );
+        let mut d = decision();
+        d.superseded = true;
+        assert_eq!(check(Some(&d), &r, 110, 60), Err(Reason::DecisionExpired));
         let mutations: [fn(&mut Decision); 6] = [
             |d| d.agent_id = "X".into(),
             |d| d.task_id = "X".into(),

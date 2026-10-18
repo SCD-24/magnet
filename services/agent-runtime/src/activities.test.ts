@@ -120,6 +120,35 @@ describe('buildContext tools', () => {
   });
 });
 
+describe('buildContext computer tools', () => {
+  const computer = { ...described, modelName: 'click', toolRef: 'computer@1:click' };
+  const run = async (extra: { computerConfigured?: boolean }) => {
+    const { pool } = fakePool();
+    const warn = vi.fn();
+    const t = { describeTools: vi.fn().mockResolvedValue({ tools: [described, computer] }) };
+    const acts = createRuntimeActivities({
+      ...{ pool, memory, agents: withAgent({ tools: REFS }), tools: t, logger: { warn } },
+      ...extra,
+    });
+    const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+    return { out, warn };
+  };
+
+  it('filters computer@* tools and warns computer.disabled when not configured', async () => {
+    const { out, warn } = await run({});
+    expect(out.tools.map((t) => t.toolRef)).toEqual(['T1@2#send']);
+    const events = warn.mock.calls.map((c) => (c[0] as { event: string }).event);
+    expect(events).toEqual(['computer.disabled', 'computer.disabled']);
+    expect(warn.mock.calls[1]?.[0]).toMatchObject({ agentId: AGENT, filtered: 1 });
+  });
+
+  it('offers computer@* tools and stays quiet when configured', async () => {
+    const { out, warn } = await run({ computerConfigured: true });
+    expect(out.tools.map((t) => t.toolRef)).toEqual(['T1@2#send', 'computer@1:click']);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
 describe('buildContext model', () => {
   const run = async (extra: object): Promise<{ model?: unknown }> => {
     const { pool } = fakePool();
@@ -169,6 +198,8 @@ describe('buildContext teammate roster', () => {
       memory,
       agents: a,
       tools,
+      // Computer configured, so the only warning these tests can see is the roster's own.
+      computerConfigured: true,
       ...(logger === undefined ? {} : { logger }),
     });
     const out = await acts.buildContext({ userId: USER, agentId: `ID-${self}`, threadId: TASK });

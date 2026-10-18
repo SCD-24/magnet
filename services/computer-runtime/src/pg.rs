@@ -8,8 +8,9 @@ use sqlx::Row;
 
 use crate::control::{ControlState, LockRow, LockStore, Next, EVENT_TYPE as CONTROL_EVENT_TYPE};
 use crate::execute::{
-    check, event_payload, ActionRequest, ActionStore, Decision, Reason, EVENT_EXECUTED,
-    EVENT_REFUSED, REASON_EXECUTION_FAILED, STATUS_EXECUTED, STATUS_FAILED, STATUS_STARTED,
+    check, event_payload, result_summary, ActionRequest, ActionStore, Claim, Decision, Reason,
+    EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, STATUS_EXECUTED, STATUS_FAILED,
+    STATUS_STARTED,
 };
 use crate::machine::{VmKind, VmState};
 use crate::presign::object_key;
@@ -1078,6 +1079,7 @@ fn decision_of(r: &PgRow) -> Result<Decision, sqlx::Error> {
         tool_ref: r.try_get("tool_ref")?,
         action_hash: r.try_get("action_hash")?,
         allowed: outcome == "allow",
+        superseded: r.try_get("superseded")?,
         decided_at: r.try_get("decided")?,
     })
 }
@@ -1090,12 +1092,13 @@ impl ActionStore for PgStore {
         held_by_user: bool,
         now: i64,
         ttl: i64,
-    ) -> Result<Result<(), Reason>, StoreError> {
+    ) -> Result<Result<Claim, Reason>, StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
         let found = sqlx::query(
             "SELECT user_id::text AS user_id, agent_id::text AS agent_id, \
              task_id::text AS task_id, request_id::text AS request_id, tool_ref, action_hash, \
-             outcome, extract(epoch FROM decided_at)::bigint AS decided \
+             outcome, superseded_at IS NOT NULL AS superseded, \
+             extract(epoch FROM decided_at)::bigint AS decided \
              FROM policy.policy_decision WHERE id = $1::text",
         )
         .bind(&req.decision_id)
@@ -1105,6 +1108,22 @@ impl ActionStore for PgStore {
         .map(|r| decision_of(&r))
         .transpose()
         .map_err(|e| backend(&e))?;
+        // A decision executed to completion is answered from the record, whatever its age.
+        if check(found.as_ref(), req, now, i64::MAX).is_ok() {
+            let done: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT result_summary FROM computer.action_execution \
+                 WHERE decision_id = $1::text AND status = $2",
+            )
+            .bind(&req.decision_id)
+            .bind(STATUS_EXECUTED)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+            if let Some(Some(summary)) = done {
+                tx.commit().await.map_err(|e| backend(&e))?;
+                return Ok(Ok(Claim::Executed(summary)));
+            }
+        }
         let mut verdict = check(found.as_ref(), req, now, ttl);
         if verdict.is_ok() && held_by_user {
             verdict = Err(Reason::ControlHeldByUser);
@@ -1133,7 +1152,7 @@ impl ActionStore for PgStore {
                 .map_err(|e| backend(&e))?;
         }
         tx.commit().await.map_err(|e| backend(&e))?;
-        Ok(verdict)
+        Ok(verdict.map(|()| Claim::Run))
     }
 
     async fn finish(
@@ -1149,10 +1168,13 @@ impl ActionStore for PgStore {
             (STATUS_FAILED, EVENT_REFUSED, Some(REASON_EXECUTION_FAILED))
         };
         sqlx::query(
-            "UPDATE computer.action_execution SET status = $2 WHERE decision_id = $1::text",
+            "UPDATE computer.action_execution SET status = $2, result_summary = $3, \
+             finished_at = to_timestamp($4::bigint) WHERE decision_id = $1::text",
         )
         .bind(&req.decision_id)
         .bind(status)
+        .bind(executed.then(|| result_summary(req)))
+        .bind(now)
         .execute(&mut *tx)
         .await
         .map_err(|e| backend(&e))?;

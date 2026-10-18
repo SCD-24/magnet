@@ -43,9 +43,35 @@ pub struct DecisionRow {
     pub stage: String,
     /// Reason.
     pub reason: String,
+    /// Whole seconds since the decision was recorded.
+    pub age_secs: i64,
 }
 
 impl Store {
+    /// Marks the ALLOW `decision_id` superseded when it is older than `ttl_secs` and the
+    /// Computer Runtime never executed it; true when this call superseded it. A single
+    /// conditional UPDATE, so concurrent callers supersede it at most once.
+    pub async fn supersede_expired_allow(
+        &self,
+        user_id: &str,
+        decision_id: &str,
+        ttl_secs: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let done = sqlx::query(
+            "UPDATE policy.policy_decision d SET superseded_at = clock_timestamp() \
+             WHERE d.id = $1::text AND d.outcome = 'allow' AND d.superseded_at IS NULL \
+             AND d.decided_at < clock_timestamp() - ($2::bigint * interval '1 second') \
+             AND NOT EXISTS (SELECT 1 FROM computer.action_execution e WHERE e.decision_id = d.id)",
+        )
+        .bind(decision_id)
+        .bind(ttl_secs)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(done.rows_affected() > 0)
+    }
+
     /// The latest decision recorded for `request_id`.
     pub async fn latest_decision(
         &self,
@@ -79,14 +105,15 @@ impl Store {
     }
 }
 
-/// The latest decision for `request_id`, read inside `tx`.
+/// The latest live (not superseded) decision for `request_id`, read inside `tx`.
 pub async fn latest_decision_in(
     tx: &mut Tx,
     request_id: &str,
 ) -> Result<Option<DecisionRow>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT id::text AS id, action_hash, outcome, stage, reason \
-         FROM policy.policy_decision WHERE request_id = $1::text \
+        "SELECT id::text AS id, action_hash, outcome, stage, reason, \
+         floor(extract(epoch FROM clock_timestamp() - decided_at))::bigint AS age_secs \
+         FROM policy.policy_decision WHERE request_id = $1::text AND superseded_at IS NULL \
          ORDER BY decided_at DESC, id DESC LIMIT 1",
     )
     .bind(request_id)
@@ -99,6 +126,7 @@ pub async fn latest_decision_in(
             outcome: r.try_get("outcome")?,
             stage: r.try_get("stage")?,
             reason: r.try_get("reason")?,
+            age_secs: r.try_get("age_secs")?,
         })
     })
     .transpose()

@@ -169,6 +169,8 @@ services:
       TOOL_REGISTRY_URL: ''
       # Optional: Policy Guard URL (needs the RUNTIME_TLS_* trio); enables send_agent_message.
       GUARD_URL: ''
+      # Optional: same value as agent-worker's COMPUTER_URL; computer tools are not offered when empty.
+      COMPUTER_URL: ''
       RUNTIME_TLS_CERT: ''
       RUNTIME_TLS_KEY: ''
       RUNTIME_TLS_CA: ''

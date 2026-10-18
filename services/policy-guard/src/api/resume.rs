@@ -38,7 +38,7 @@ impl Call<'_> {
     /// Replays the recorded decision for a repeated `request_id`.
     pub(super) async fn resume(&self, prior: DecisionRow) -> Result<ActionOutcome, Status> {
         if prior.action_hash != self.hash {
-            return Err(Status::failed_precondition("request_id_reused"));
+            return Err(Status::invalid_argument("request_id_conflict"));
         }
         if prior.outcome != "ask" {
             return Ok(from_row(&prior, ""));

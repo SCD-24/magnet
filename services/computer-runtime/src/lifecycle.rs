@@ -18,7 +18,7 @@ use crate::desktop::{
     DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, FakeDesktopDriver, InputError,
 };
 use crate::driver::{DriverError, VmDriver};
-use crate::execute::{ActionRequest, ActionStore, Input};
+use crate::execute::{ActionRequest, ActionStore, Claim, Input, Outcome};
 use crate::machine::{next, Transition, VmKind, VmState};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{shared_access, DesktopRow, DesktopState, NewVm, VmKey, VmRow, VmStore};
@@ -265,8 +265,13 @@ impl Lifecycle {
     /// decision: it must be an unexpired ALLOW for exactly this action, not executed before, and
     /// the user must not hold the input lock. The VM is placed from the agent's settings and
     /// woken if needed. A refusal executes nothing and is audited; a decision is consumed once
-    /// claimed, even if the desktop then fails.
-    pub async fn execute_action(&self, req: &ActionRequest, input: &Input) -> Result<(), Status> {
+    /// claimed, even if the desktop then fails. A decision that already executed is not run
+    /// again: the call answers `Outcome::Replayed` with the recorded summary.
+    pub async fn execute_action(
+        &self,
+        req: &ActionRequest,
+        input: &Input,
+    ) -> Result<Outcome, Status> {
         let actions = self
             .actions
             .as_ref()
@@ -278,15 +283,17 @@ impl Lifecycle {
             .state
             .blocks_agent();
         let now = self.clock.now_secs();
-        if let Err(reason) = actions.claim(req, held, now, self.decision_ttl).await? {
-            return Err(reason.status());
+        match actions.claim(req, held, now, self.decision_ttl).await? {
+            Ok(Claim::Run) => {}
+            Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
+            Err(reason) => return Err(reason.status()),
         }
         let done = self.perform(req, input).await;
         let at = self.clock.now_secs();
         if let Err(e) = actions.finish(req, done.is_ok(), at).await {
             tracing::error!(error = %e, decision_id = %req.decision_id, "action audit not recorded");
         }
-        done
+        done.map(|()| Outcome::Executed)
     }
 
     /// Wakes the agent's VM and desktop, then forwards `input` to the daemon.
