@@ -35,3 +35,80 @@ message BuildContextResponse {
   repeated ContextTurn turns = 1;
   repeated MemoryItem memory_items = 2;
 }
+
+// MemoryAdmin is hosted by memory-engine; platform-api is the only caller. It lets a user
+// list, add, edit and delete the private memories of one of their agents.
+service MemoryAdmin {
+  // ListMemories returns an agent's private memories (trusted and untrusted), newest
+  // updated_at first.
+  rpc ListMemories(ListMemoriesRequest) returns (ListMemoriesResponse);
+  // CreateMemory stores a user-written memory (trust trusted, source user).
+  rpc CreateMemory(CreateMemoryRequest) returns (MemoryRecord);
+  // UpdateMemory edits a memory under an optimistic version check (Aborted version_conflict).
+  rpc UpdateMemory(UpdateMemoryRequest) returns (MemoryRecord);
+  // DeleteMemory removes a memory (NotFound when missing or another tenant's).
+  rpc DeleteMemory(DeleteMemoryRequest) returns (DeleteMemoryResponse);
+}
+
+// MemoryRecord is one stored memory item.
+message MemoryRecord {
+  string id = 1;
+  string agent_id = 2;
+  string scope = 3;
+  string kind = 4;
+  string content = 5;
+  // trust is "trusted" or "untrusted".
+  string trust = 6;
+  string source = 7;
+  int32 version = 8;
+  // created_at and updated_at are RFC 3339 timestamps.
+  string created_at = 9;
+  string updated_at = 10;
+}
+
+// ListMemoriesRequest selects one agent's private memories.
+message ListMemoriesRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // page_size is at most 100; 0 means the default of 50.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+// ListMemoriesResponse is one page of memories.
+message ListMemoriesResponse {
+  repeated MemoryRecord items = 1;
+  // next_page_token is empty on the last page.
+  string next_page_token = 2;
+}
+
+// CreateMemoryRequest adds a private memory to an agent.
+message CreateMemoryRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string kind = 3;
+  string content = 4;
+}
+
+// UpdateMemoryRequest edits kind and/or content of a memory.
+message UpdateMemoryRequest {
+  string user_id = 1;
+  string memory_id = 2;
+  int32 expected_version = 3;
+  optional string kind = 4;
+  optional string content = 5;
+  // agent_id, when set, scopes the edit: a memory of another agent is NotFound. platform-api
+  // sets it from the request path so a memory id cannot be used under another agent.
+  string agent_id = 6;
+}
+
+// DeleteMemoryRequest removes a memory.
+message DeleteMemoryRequest {
+  string user_id = 1;
+  string memory_id = 2;
+  // agent_id, when set, scopes the delete the same way as UpdateMemoryRequest.agent_id.
+  string agent_id = 3;
+}
+
+// DeleteMemoryResponse is empty.
+message DeleteMemoryResponse {}

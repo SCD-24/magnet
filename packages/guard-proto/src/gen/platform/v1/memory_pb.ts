@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/memory.proto.
  */
 export const file_platform_v1_memory: GenFile = /*@__PURE__*/
-  fileDesc("ChhwbGF0Zm9ybS92MS9tZW1vcnkucHJvdG8SC3BsYXRmb3JtLnYxIl4KE0J1aWxkQ29udGV4dFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIRCgl0aHJlYWRfaWQYAyABKAkSEQoJbWF4X3R1cm5zGAQgASgFIj0KC0NvbnRleHRUdXJuEgwKBHJvbGUYASABKAkSDAoEdGV4dBgCIAEoCRISCgpjcmVhdGVkX2F0GAMgASgJIjoKCk1lbW9yeUl0ZW0SDAoEa2luZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEg0KBXNjb3BlGAMgASgJIm4KFEJ1aWxkQ29udGV4dFJlc3BvbnNlEicKBXR1cm5zGAEgAygLMhgucGxhdGZvcm0udjEuQ29udGV4dFR1cm4SLQoMbWVtb3J5X2l0ZW1zGAIgAygLMhcucGxhdGZvcm0udjEuTWVtb3J5SXRlbTJkCg1NZW1vcnlDb250ZXh0ElMKDEJ1aWxkQ29udGV4dBIgLnBsYXRmb3JtLnYxLkJ1aWxkQ29udGV4dFJlcXVlc3QaIS5wbGF0Zm9ybS52MS5CdWlsZENvbnRleHRSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChhwbGF0Zm9ybS92MS9tZW1vcnkucHJvdG8SC3BsYXRmb3JtLnYxIl4KE0J1aWxkQ29udGV4dFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIRCgl0aHJlYWRfaWQYAyABKAkSEQoJbWF4X3R1cm5zGAQgASgFIj0KC0NvbnRleHRUdXJuEgwKBHJvbGUYASABKAkSDAoEdGV4dBgCIAEoCRISCgpjcmVhdGVkX2F0GAMgASgJIjoKCk1lbW9yeUl0ZW0SDAoEa2luZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEg0KBXNjb3BlGAMgASgJIm4KFEJ1aWxkQ29udGV4dFJlc3BvbnNlEicKBXR1cm5zGAEgAygLMhgucGxhdGZvcm0udjEuQ29udGV4dFR1cm4SLQoMbWVtb3J5X2l0ZW1zGAIgAygLMhcucGxhdGZvcm0udjEuTWVtb3J5SXRlbSKyAQoMTWVtb3J5UmVjb3JkEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg0KBXNjb3BlGAMgASgJEgwKBGtpbmQYBCABKAkSDwoHY29udGVudBgFIAEoCRINCgV0cnVzdBgGIAEoCRIOCgZzb3VyY2UYByABKAkSDwoHdmVyc2lvbhgIIAEoBRISCgpjcmVhdGVkX2F0GAkgASgJEhIKCnVwZGF0ZWRfYXQYCiABKAkiXwoTTGlzdE1lbW9yaWVzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoBRISCgpwYWdlX3Rva2VuGAQgASgJIlkKFExpc3RNZW1vcmllc1Jlc3BvbnNlEigKBWl0ZW1zGAEgAygLMhkucGxhdGZvcm0udjEuTWVtb3J5UmVjb3JkEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJXChNDcmVhdGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEa2luZBgDIAEoCRIPCgdjb250ZW50GAQgASgJIqMBChNVcGRhdGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbWVtb3J5X2lkGAIgASgJEhgKEGV4cGVjdGVkX3ZlcnNpb24YAyABKAUSEQoEa2luZBgEIAEoCUgAiAEBEhQKB2NvbnRlbnQYBSABKAlIAYgBARIQCghhZ2VudF9pZBgGIAEoCUIHCgVfa2luZEIKCghfY29udGVudCJLChNEZWxldGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbWVtb3J5X2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJIhYKFERlbGV0ZU1lbW9yeVJlc3BvbnNlMmQKDU1lbW9yeUNvbnRleHQSUwoMQnVpbGRDb250ZXh0EiAucGxhdGZvcm0udjEuQnVpbGRDb250ZXh0UmVxdWVzdBohLnBsYXRmb3JtLnYxLkJ1aWxkQ29udGV4dFJlc3BvbnNlMtECCgtNZW1vcnlBZG1pbhJTCgxMaXN0TWVtb3JpZXMSIC5wbGF0Zm9ybS52MS5MaXN0TWVtb3JpZXNSZXF1ZXN0GiEucGxhdGZvcm0udjEuTGlzdE1lbW9yaWVzUmVzcG9uc2USSwoMQ3JlYXRlTWVtb3J5EiAucGxhdGZvcm0udjEuQ3JlYXRlTWVtb3J5UmVxdWVzdBoZLnBsYXRmb3JtLnYxLk1lbW9yeVJlY29yZBJLCgxVcGRhdGVNZW1vcnkSIC5wbGF0Zm9ybS52MS5VcGRhdGVNZW1vcnlSZXF1ZXN0GhkucGxhdGZvcm0udjEuTWVtb3J5UmVjb3JkElMKDERlbGV0ZU1lbW9yeRIgLnBsYXRmb3JtLnYxLkRlbGV0ZU1lbW9yeVJlcXVlc3QaIS5wbGF0Zm9ybS52MS5EZWxldGVNZW1vcnlSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * BuildContextRequest identifies the thread.
@@ -129,6 +129,263 @@ export const BuildContextResponseSchema: GenMessage<BuildContextResponse> = /*@_
   messageDesc(file_platform_v1_memory, 3);
 
 /**
+ * MemoryRecord is one stored memory item.
+ *
+ * @generated from message platform.v1.MemoryRecord
+ */
+export type MemoryRecord = Message<"platform.v1.MemoryRecord"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string scope = 3;
+   */
+  scope: string;
+
+  /**
+   * @generated from field: string kind = 4;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string content = 5;
+   */
+  content: string;
+
+  /**
+   * trust is "trusted" or "untrusted".
+   *
+   * @generated from field: string trust = 6;
+   */
+  trust: string;
+
+  /**
+   * @generated from field: string source = 7;
+   */
+  source: string;
+
+  /**
+   * @generated from field: int32 version = 8;
+   */
+  version: number;
+
+  /**
+   * created_at and updated_at are RFC 3339 timestamps.
+   *
+   * @generated from field: string created_at = 9;
+   */
+  createdAt: string;
+
+  /**
+   * @generated from field: string updated_at = 10;
+   */
+  updatedAt: string;
+};
+
+/**
+ * Describes the message platform.v1.MemoryRecord.
+ * Use `create(MemoryRecordSchema)` to create a new message.
+ */
+export const MemoryRecordSchema: GenMessage<MemoryRecord> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 4);
+
+/**
+ * ListMemoriesRequest selects one agent's private memories.
+ *
+ * @generated from message platform.v1.ListMemoriesRequest
+ */
+export type ListMemoriesRequest = Message<"platform.v1.ListMemoriesRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * page_size is at most 100; 0 means the default of 50.
+   *
+   * @generated from field: int32 page_size = 3;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 4;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message platform.v1.ListMemoriesRequest.
+ * Use `create(ListMemoriesRequestSchema)` to create a new message.
+ */
+export const ListMemoriesRequestSchema: GenMessage<ListMemoriesRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 5);
+
+/**
+ * ListMemoriesResponse is one page of memories.
+ *
+ * @generated from message platform.v1.ListMemoriesResponse
+ */
+export type ListMemoriesResponse = Message<"platform.v1.ListMemoriesResponse"> & {
+  /**
+   * @generated from field: repeated platform.v1.MemoryRecord items = 1;
+   */
+  items: MemoryRecord[];
+
+  /**
+   * next_page_token is empty on the last page.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message platform.v1.ListMemoriesResponse.
+ * Use `create(ListMemoriesResponseSchema)` to create a new message.
+ */
+export const ListMemoriesResponseSchema: GenMessage<ListMemoriesResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 6);
+
+/**
+ * CreateMemoryRequest adds a private memory to an agent.
+ *
+ * @generated from message platform.v1.CreateMemoryRequest
+ */
+export type CreateMemoryRequest = Message<"platform.v1.CreateMemoryRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string kind = 3;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string content = 4;
+   */
+  content: string;
+};
+
+/**
+ * Describes the message platform.v1.CreateMemoryRequest.
+ * Use `create(CreateMemoryRequestSchema)` to create a new message.
+ */
+export const CreateMemoryRequestSchema: GenMessage<CreateMemoryRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 7);
+
+/**
+ * UpdateMemoryRequest edits kind and/or content of a memory.
+ *
+ * @generated from message platform.v1.UpdateMemoryRequest
+ */
+export type UpdateMemoryRequest = Message<"platform.v1.UpdateMemoryRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string memory_id = 2;
+   */
+  memoryId: string;
+
+  /**
+   * @generated from field: int32 expected_version = 3;
+   */
+  expectedVersion: number;
+
+  /**
+   * @generated from field: optional string kind = 4;
+   */
+  kind?: string | undefined;
+
+  /**
+   * @generated from field: optional string content = 5;
+   */
+  content?: string | undefined;
+
+  /**
+   * agent_id, when set, scopes the edit: a memory of another agent is NotFound. platform-api
+   * sets it from the request path so a memory id cannot be used under another agent.
+   *
+   * @generated from field: string agent_id = 6;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message platform.v1.UpdateMemoryRequest.
+ * Use `create(UpdateMemoryRequestSchema)` to create a new message.
+ */
+export const UpdateMemoryRequestSchema: GenMessage<UpdateMemoryRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 8);
+
+/**
+ * DeleteMemoryRequest removes a memory.
+ *
+ * @generated from message platform.v1.DeleteMemoryRequest
+ */
+export type DeleteMemoryRequest = Message<"platform.v1.DeleteMemoryRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string memory_id = 2;
+   */
+  memoryId: string;
+
+  /**
+   * agent_id, when set, scopes the delete the same way as UpdateMemoryRequest.agent_id.
+   *
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message platform.v1.DeleteMemoryRequest.
+ * Use `create(DeleteMemoryRequestSchema)` to create a new message.
+ */
+export const DeleteMemoryRequestSchema: GenMessage<DeleteMemoryRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 9);
+
+/**
+ * DeleteMemoryResponse is empty.
+ *
+ * @generated from message platform.v1.DeleteMemoryResponse
+ */
+export type DeleteMemoryResponse = Message<"platform.v1.DeleteMemoryResponse"> & {
+};
+
+/**
+ * Describes the message platform.v1.DeleteMemoryResponse.
+ * Use `create(DeleteMemoryResponseSchema)` to create a new message.
+ */
+export const DeleteMemoryResponseSchema: GenMessage<DeleteMemoryResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 10);
+
+/**
  * MemoryContext is hosted by memory-engine.
  *
  * @generated from service platform.v1.MemoryContext
@@ -146,4 +403,55 @@ export const MemoryContext: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_memory, 0);
+
+/**
+ * MemoryAdmin is hosted by memory-engine; platform-api is the only caller. It lets a user
+ * list, add, edit and delete the private memories of one of their agents.
+ *
+ * @generated from service platform.v1.MemoryAdmin
+ */
+export const MemoryAdmin: GenService<{
+  /**
+   * ListMemories returns an agent's private memories (trusted and untrusted), newest
+   * updated_at first.
+   *
+   * @generated from rpc platform.v1.MemoryAdmin.ListMemories
+   */
+  listMemories: {
+    methodKind: "unary";
+    input: typeof ListMemoriesRequestSchema;
+    output: typeof ListMemoriesResponseSchema;
+  },
+  /**
+   * CreateMemory stores a user-written memory (trust trusted, source user).
+   *
+   * @generated from rpc platform.v1.MemoryAdmin.CreateMemory
+   */
+  createMemory: {
+    methodKind: "unary";
+    input: typeof CreateMemoryRequestSchema;
+    output: typeof MemoryRecordSchema;
+  },
+  /**
+   * UpdateMemory edits a memory under an optimistic version check (Aborted version_conflict).
+   *
+   * @generated from rpc platform.v1.MemoryAdmin.UpdateMemory
+   */
+  updateMemory: {
+    methodKind: "unary";
+    input: typeof UpdateMemoryRequestSchema;
+    output: typeof MemoryRecordSchema;
+  },
+  /**
+   * DeleteMemory removes a memory (NotFound when missing or another tenant's).
+   *
+   * @generated from rpc platform.v1.MemoryAdmin.DeleteMemory
+   */
+  deleteMemory: {
+    methodKind: "unary";
+    input: typeof DeleteMemoryRequestSchema;
+    output: typeof DeleteMemoryResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_platform_v1_memory, 1);
 

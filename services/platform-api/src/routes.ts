@@ -13,13 +13,14 @@ import type {
   Agents,
   ChannelLinks,
   Computer,
+  MemoryAdmin,
   ModelGateway,
   PolicyGuard,
   ProviderConnections,
   UserDirectory,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
-import { BOOTSTRAP_PATH, ensureFirstAgent, handleBootstrap } from './agent-bootstrap.js';
+import { BOOTSTRAP_PATH, handleBootstrap } from './agent-bootstrap.js';
 import { createAgent } from './agent-create.js';
 import {
   AGENT_MODEL_PATH,
@@ -28,6 +29,7 @@ import {
   toAgentDetailJson,
   toAgentJson,
 } from './agent-model.js';
+import { dispatchAgentMemory } from './agent-memory.js';
 import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import { dispatchAgentSpend } from './agent-budget.js';
@@ -45,6 +47,7 @@ import { handleComputerControl, isComputerControlRoute, withLiveView } from './c
 import { handleComputer, isComputerRoute } from './computer.js';
 import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
 import { listThreadEvents } from './events.js';
+import { sendMe } from './me.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
 import { isFeatureRoute } from './route-match.js';
@@ -53,6 +56,8 @@ import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
 import { sendUpstreamError } from './upstream-errors.js';
+
+export { ME_PROVIDERS_TIMEOUT_MS } from './me.js';
 
 /** Bearer verifier used by routes and the stream. */
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
@@ -76,13 +81,15 @@ export interface RoutesDeps {
   providerConnections?: Client<typeof ProviderConnections> | undefined;
   /** Computer Runtime client; absent when COMPUTER_URL is unset, computer routes then answer 503. */
   computer?: Client<typeof Computer> | undefined;
+  /** memory-engine MemoryAdmin client; absent when MEMORY_ENGINE_URL is unset, memory routes then answer 503. */
+  memoryAdmin?: Client<typeof MemoryAdmin> | undefined;
   /** HMAC key of computer view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */
   computerTicketSecret?: string | undefined;
   /** Clock in epoch milliseconds for ticket expiry (tests). */
   now?: (() => number) | undefined;
   /** Shared folder storage; absent without SHARED_FILES_S3_*, /v1/shared-files then answers 503. */
   sharedFiles?: SharedFilesService | undefined;
-  /** Deadline for the /v1/me ListConnections call; defaults to {@link ME_PROVIDERS_TIMEOUT_MS}. */
+  /** Deadline for the /v1/me ListConnections call; defaults to `ME_PROVIDERS_TIMEOUT_MS`. */
   providersTimeoutMs?: number | undefined;
 }
 
@@ -93,8 +100,6 @@ interface Caller {
   acr?: string | undefined;
 }
 
-/** Deadline for the ListConnections call behind GET /v1/me, in milliseconds. */
-export const ME_PROVIDERS_TIMEOUT_MS = 1500;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -242,48 +247,6 @@ function dispatchMutation(
 }
 
 /**
- * Whether any provider connection is active; null when unknown (never throws).
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- */
-async function providersReady(deps: RoutesDeps, userId: string): Promise<boolean | null> {
-  if (deps.providerConnections === undefined) return null;
-  const timeoutMs = deps.providersTimeoutMs ?? ME_PROVIDERS_TIMEOUT_MS;
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
-  });
-  try {
-    const call = deps.providerConnections.listConnections({ userId }, { timeoutMs });
-    const r = await Promise.race([call, deadline]);
-    return r === null ? null : r.connections.some((x) => x.status === 'active');
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Answer GET /v1/me.
- * @param deps - route dependencies.
- * @param c - authenticated caller.
- * @param res - response.
- */
-async function sendMe(deps: RoutesDeps, c: Caller, res: ServerResponse): Promise<void> {
-  const { userId, username, defaultAgentId } = c;
-  const [modelProvidersReady, boot] = await Promise.all([
-    providersReady(deps, userId),
-    ensureFirstAgent(deps, c),
-  ]);
-  const dflt = boot.agentId ?? (defaultAgentId || null);
-  sendJson(res, HTTP_OK, {
-    ...{ userId, username, defaultAgentId: dflt, modelProvidersReady },
-    agentBootstrap: boot.status,
-  });
-}
-
-/**
  * Handle the read routes; unmatched paths fall through to thread events.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
@@ -337,7 +300,7 @@ function dispatchFeature(
     return handleComputer(deps, c.userId, path, req.method, res);
   }
   if (isRoomRoute(req.method, path)) return handleRooms(deps, c.userId, req, path, q, res);
-  return null;
+  return dispatchAgentMemory(deps, c.userId, req, path, q, res);
 }
 
 /**

@@ -82,6 +82,37 @@ describe('model gateway config', () => {
   });
 });
 
+describe('memory engine config', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('treats an empty MEMORY_ENGINE_URL as unset and keeps a set value', () => {
+    expect(configSchema.parse({ MEMORY_ENGINE_URL: '' }).MEMORY_ENGINE_URL).toBeUndefined();
+    expect(configSchema.parse({}).MEMORY_ENGINE_URL).toBeUndefined();
+    const url = 'http://memory-engine:4103';
+    expect(configSchema.parse({ MEMORY_ENGINE_URL: url }).MEMORY_ENGINE_URL).toBe(url);
+  });
+
+  it('requires https in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(() =>
+      start({
+        PORT: 0,
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: 'postgres://x',
+        OIDC_ISSUER: 'i',
+        OIDC_AUDIENCE: 'a',
+        REGISTRY_URL: 'http://r',
+        WEB_ORIGIN: 'https://w',
+        GUARD_URL: 'u',
+        GUARD_TLS_CERT: 'c',
+        GUARD_TLS_KEY: 'k',
+        GUARD_TLS_CA: 'a',
+        MEMORY_ENGINE_URL: 'http://x',
+      }),
+    ).toThrow(/MEMORY_ENGINE_URL must be https/);
+  });
+});
+
 describe('oidc discovery config', () => {
   it('treats empty as unset and keeps a set value', () => {
     expect(configSchema.parse({ OIDC_DISCOVERY_URL: '' }).OIDC_DISCOVERY_URL).toBeUndefined();

@@ -1,4 +1,5 @@
 import { isAgentBudgetRoute } from './agent-budget.js';
+import { isAgentMemoryRoute } from './agent-memory.js';
 import { isChannelRoute } from './channels.js';
 import { isComputerControlRoute } from './computer-control.js';
 import { isComputerRoute } from './computer.js';
@@ -10,7 +11,7 @@ import { isSharedFilesRoute } from './shared-files.js';
 
 /**
  * Whether a request belongs to one of the feature modules that own their routes (shared files,
- * channels, model providers, routines, computer, rooms), whatever the method.
+ * agent memories, channels, model providers, routines, computer, rooms), whatever the method.
  * @param method - request method.
  * @param path - request path.
  */
@@ -18,6 +19,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
   return (
     isSharedFilesRoute(method, path) ||
     isAgentBudgetRoute(method, path) ||
+    isAgentMemoryRoute(method, path) ||
     isChannelRoute(method, path) ||
     isModelProviderRoute(method, path) ||
     isRoutineRoute(method, path) ||

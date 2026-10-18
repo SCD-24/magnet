@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import type { ConnectRouter } from '@connectrpc/connect';
 import { createPool } from '@magnet/db';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
 import type pg from 'pg';
+import { registerAdmin } from './admin.js';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { registerContext } from './context.js';
@@ -35,6 +37,13 @@ function cleanupThenThrow(health: HealthServer, pool: pg.Pool): (err: unknown) =
   };
 }
 
+function registerRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
+  return (router) => {
+    registerContext(router, pool);
+    registerAdmin(router, pool);
+  };
+}
+
 async function startRpc(
   config: Config,
   logger: ReturnType<typeof createLogger>,
@@ -46,7 +55,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: (router) => registerContext(router, pool),
+    routes: registerRoutes(pool),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   return {

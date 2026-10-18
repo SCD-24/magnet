@@ -61,7 +61,8 @@ services:
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
         MODEL_GATEWAY_URL: http://model-gateway:4102
-      dependsOn: [postgres, keycloak, agent-registry, model-gateway]
+        MEMORY_ENGINE_URL: http://memory-engine:4103
+      dependsOn: [postgres, keycloak, agent-registry, model-gateway, memory-engine]
     dependsOnMigrations: true
     deploy:
       kubernetes: true

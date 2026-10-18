@@ -31,6 +31,10 @@ function assertProduction(config: Config): void {
   if (gw !== undefined && !gw.startsWith('https://')) {
     throw new Error('MODEL_GATEWAY_URL must be https:// (mTLS) when NODE_ENV is production');
   }
+  const memory = config.MEMORY_ENGINE_URL;
+  if (memory !== undefined && !memory.startsWith('https://')) {
+    throw new Error('MEMORY_ENGINE_URL must be https:// (mTLS) when NODE_ENV is production');
+  }
 }
 
 type FullDeps = ClientDeps & {
@@ -163,6 +167,7 @@ function optionalDeps(
   const tls = cert && key && ca ? { cert, key, ca } : undefined;
   const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
   const { COMPUTER_URL: computerUrl, COMPUTER_TICKET_SECRET: computerTicketSecret } = config;
+  const memoryEngineUrl = config.MEMORY_ENGINE_URL;
   const discoveryUrl = config.OIDC_DISCOVERY_URL;
   const sharedFiles = sharedFilesSettings(config);
   return {
@@ -172,6 +177,7 @@ function optionalDeps(
     ...(registryMtls ? { registryMtls } : {}),
     ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
     ...(computerUrl ? { computerUrl } : {}),
+    ...(memoryEngineUrl ? { memoryEngineUrl } : {}),
     ...(computerTicketSecret ? { computerTicketSecret } : {}),
     ...(discoveryUrl ? { discoveryUrl } : {}),
     ...(sharedFiles ? { sharedFiles } : {}),

@@ -122,6 +122,15 @@ describe('buildClients', () => {
     expect(buildClients({ registry: 'http://r', tls }).models).toBeUndefined();
   });
 
+  it('builds memoryAdmin only with a URL, with tls only for https', () => {
+    expect(buildClients({ registry: 'http://r', tls }).memoryAdmin).toBeUndefined();
+    buildClients({ registry: 'http://r', memoryEngineUrl: 'https://me', tls });
+    expect(optsFor('MemoryAdmin')?.tls?.cert?.toString()).toBe('CERT');
+    spy.mockClear();
+    buildClients({ registry: 'http://r', memoryEngineUrl: 'http://me', tls });
+    expect(optsFor('MemoryAdmin')).toEqual({ baseUrl: 'http://me' });
+  });
+
   it('still passes tls to guard, channels and agentAdmin for an http URL', () => {
     buildClients({ registry: 'http://r', guardUrl: 'http://g', registryMtls: 'http://m', tls });
     for (const name of ['PolicyGuard', 'ChannelLinks', 'AgentAdmin']) {

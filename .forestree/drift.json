@@ -21,7 +21,9 @@
     "5f25144e",
     "7f6919ae",
     "048b9e09",
-    "541a8097"
+    "541a8097",
+    "74559af0",
+    "925a9f76"
   ],
   "dismissals": [],
   "decisions": [
@@ -242,6 +244,28 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-18T07:44:44.229Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "74559af0",
+      "title": "Platform API gains per-agent memory CRUD endpoints that are not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T08:52:34.919Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "925a9f76",
+      "title": "Undeclared memory create endpoint on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T09:01:22.014Z",
         "verified": false
       }
     }

@@ -12,7 +12,7 @@ export const MAX_TURNS_CAP = 50;
 /** Maximum memory items returned. */
 export const MAX_MEMORY_ITEMS = 20;
 
-const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+export const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const ulid = z.string().regex(ULID_PATTERN, 'must be a ULID');
 const requestSchema = z.object({ userId: ulid, agentId: ulid, threadId: ulid });
 

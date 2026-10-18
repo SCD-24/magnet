@@ -26,6 +26,8 @@ services:
         condition: 'service_healthy'
       keycloak:
         condition: 'service_started'
+      memory-engine:
+        condition: 'service_healthy'
       migrate:
         condition: 'service_completed_successfully'
       model-gateway:
@@ -35,6 +37,7 @@ services:
     environment:
       DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       LOG_LEVEL: 'info'
+      MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
       OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
       OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'

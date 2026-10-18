@@ -5,6 +5,7 @@ import {
   Agents,
   ChannelLinks,
   Computer,
+  MemoryAdmin,
   ModelGateway,
   PolicyGuard,
   ProviderConnections,
@@ -27,6 +28,8 @@ export type ClientDeps = {
   modelGatewayUrl?: string;
   /** Computer Runtime gRPC URL; mTLS is used only for an https:// URL. */
   computerUrl?: string;
+  /** memory-engine MemoryAdmin gRPC URL; mTLS is used only for an https:// URL. */
+  memoryEngineUrl?: string;
   /**
    * Dev-only: when registry mTLS is not configured, build AgentAdmin and ChannelLinks as
    * plaintext clients on `registry`. mTLS is still preferred when configured. Must be false in
@@ -47,6 +50,7 @@ export type Clients = {
   models: Client<typeof ModelGateway> | undefined;
   providerConnections: Client<typeof ProviderConnections> | undefined;
   computer: Client<typeof Computer> | undefined;
+  memoryAdmin: Client<typeof MemoryAdmin> | undefined;
 };
 
 /**
@@ -120,5 +124,6 @@ export function buildClients(deps: ClientDeps): Clients {
     models: modelsClient(ModelGateway, deps.modelGatewayUrl, deps.tls),
     providerConnections: modelsClient(ProviderConnections, deps.modelGatewayUrl, deps.tls),
     computer: modelsClient(Computer, deps.computerUrl, deps.tls),
+    memoryAdmin: modelsClient(MemoryAdmin, deps.memoryEngineUrl, deps.tls),
   };
 }

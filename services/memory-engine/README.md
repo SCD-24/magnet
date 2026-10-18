@@ -11,6 +11,19 @@ Under one `withUserContext(user_id)` transaction (RLS applies) it runs two param
 - the last `max_turns` turns of the thread, returned oldest-first (`role`, `text`, `created_at` as ISO-8601 string);
 - up to 20 `memory_item`s with `trust='trusted'` and scope `team`/`profile`, or `private` for the requesting `agent_id`, newest `updated_at` first (`kind`, `content`, `scope`).
 
+## RPC: `MemoryAdmin` (platform-api only)
+
+Lets a user list, add, edit and delete the private memories of one of their agents (`platform.v1.MemoryAdmin` in `proto/platform/v1/memory.proto`). Every handler calls `requireCaller` and accepts only the `platform-api` SPIFFE id (`PermissionDenied` otherwise; without a peer id, as in dev, it is allowed outside production). platform-api checks agent ownership against the registry first, because memory-engine cannot see the registry. All queries run in a `withUserContext(user_id)` transaction, as the dev login `magnet_memory_engine`, which inherits `memory_engine_writer` (`SELECT, INSERT, UPDATE, DELETE` on `memory.memory_item`, migration `0047_memory_admin.sql`); the `tenant_isolation` policy has an explicit `WITH CHECK`, so a write can never carry another tenant's `user_id`.
+
+| RPC            | Behaviour                                                                                                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ListMemories` | `user_id`, `agent_id`, `page_size` (default 50, max 100), `page_token`. Rows with `scope='private'` and that `agent_id`, trusted and untrusted, newest `updated_at` first; `next_page_token` is empty on the last page.                         |
+| `CreateMemory` | `user_id`, `agent_id`, `kind`, `content`. Stores `trust='trusted'`, `source='user'`, `confidence=1.0`, `version=1`. The 201st private item of an agent is `ResourceExhausted` `memory_limit_reached` (200 max, counted under a per-agent lock). |
+| `UpdateMemory` | `user_id`, `memory_id`, `expected_version`, optional `kind` / `content`, optional `agent_id` scope. Bumps `version` and `updated_at`. A stale version is `Aborted` `version_conflict` carrying the current `MemoryRecord` as an error detail.   |
+| `DeleteMemory` | `user_id`, `memory_id`, optional `agent_id` scope. Returns `{}`.                                                                                                                                                                                |
+
+Validation is `InvalidArgument`: ids must be ULIDs, `kind` one of `profile`, `preference`, `fact`, `goal`, `experience`, `project`, `content` 1 to 2000 characters (no NUL), `expected_version` at least 1. A missing row, another tenant's row, or a row of another agent when `agent_id` is given is `NotFound`. Content is stored byte for byte; escaping happens at prompt build. `BuildContext` is unchanged and still recalls only trusted items, so an untrusted row is listed (with `trust: "untrusted"`) but never recalled.
+
 ## Config
 
 | Variable                                         | Default | Notes                                                                             |
