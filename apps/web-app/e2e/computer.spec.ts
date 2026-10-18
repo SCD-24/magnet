@@ -48,6 +48,29 @@ async function openComputer(page: Page) {
   return panel.getByRole('region', { name: 'Computer', exact: true });
 }
 
+/**
+ * Waits until every finite animation in the region has finished, so axe reads the final colours
+ * and not the blend of a banner that is still fading in. Endless animations (the warning pulse)
+ * are left running.
+ */
+async function settleAnimations(page: Page, selector: string): Promise<void> {
+  await page
+    .locator(selector)
+    .first()
+    .evaluate(async (region) => {
+      const running = region
+        .getAnimations({ subtree: true })
+        .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+    });
+}
+
+/** Scans the region for serious violations once its entrance animations have finished. */
+async function expectSettledNoSeriousViolations(page: Page, selector: string): Promise<void> {
+  await settleAnimations(page, selector);
+  await expectNoSeriousViolations(page, selector);
+}
+
 test.beforeEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });
@@ -62,7 +85,7 @@ test('shows the status of an asleep computer without waking it', async ({ page, 
   await expect(computer.getByRole('button', { name: 'Wake and watch' })).toBeVisible();
   await expect.poll(async () => (await counters(request)).statusReads).toBeGreaterThan(0);
   expect((await counters(request)).tickets).toBe(0);
-  await expectNoSeriousViolations(page, '[data-testid="computer-section"]');
+  await expectSettledNoSeriousViolations(page, '[data-testid="computer-section"]');
   expect(errors).toEqual([]);
 });
 
@@ -79,7 +102,7 @@ test("says agent computers aren't available yet when the deployment has no VM dr
   await expect(computer.getByRole('button', { name: 'Wake and watch' })).toHaveCount(0);
   await expect(computer.locator('.computer-status')).toHaveCount(0);
   expect((await counters(request)).tickets).toBe(0);
-  await expectNoSeriousViolations(page, '[data-testid="computer-section"]');
+  await expectSettledNoSeriousViolations(page, '[data-testid="computer-section"]');
   expect(errors).toEqual([]);
 });
 
@@ -124,7 +147,7 @@ test('expands the live view into a dialog and returns focus on Escape', async ({
   const dialog = page.getByRole('dialog', { name: 'Computer view' });
   await expect(dialog.getByTestId('rfb-canvas')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
-  await expectNoSeriousViolations(page, '.computer-viewer');
+  await expectSettledNoSeriousViolations(page, '.computer-viewer');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(computer.getByTestId('rfb-canvas')).toBeVisible();
