@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -142,7 +142,10 @@ describe('agent-vm.Dockerfile isolation properties', () => {
   });
 
   it('serves VNC on a unix socket only, with no TCP listener', () => {
-    expect(session).toContain('-unixsockonly "$socket"');
+    // x11vnc 0.9.16 (Debian) has `-unixsock <path>`; `-unixsockonly` is rejected ("unrecognized
+    // option"), which made every desktop crash-loop (#191).
+    expect(session).toContain('-unixsock "$socket"');
+    expect(session).not.toContain('-unixsockonly');
     expect(session).toContain('-rfbport 0');
     expect(session).toContain('-nolisten tcp');
     expect(session).not.toMatch(/-rfbport\s+[1-9]/);
@@ -312,5 +315,55 @@ describe('infra workflow triggers and gating', () => {
     for (const glob of required) expect(smoke).toContain(glob);
     expect(smoke.some((glob) => glob.includes('Dockerfile'))).toBe(true);
     for (const glob of smoke) expect(filters.infra).toContain(glob);
+  });
+});
+
+describe('agent-vm-image workflow job (#191)', () => {
+  interface Step {
+    name?: string;
+    run?: string;
+    uses?: string;
+    'timeout-minutes'?: number;
+  }
+  const workflow = parse(read('.github/workflows/infra.yml')) as {
+    jobs: Record<
+      string,
+      {
+        needs?: string | string[];
+        if?: string;
+        env?: Record<string, string>;
+        'timeout-minutes'?: number;
+        steps: Step[];
+      }
+    >;
+  };
+  const job = workflow.jobs['agent-vm-image'];
+  const filters = parse(
+    (
+      workflow.jobs.changes?.steps as unknown as { id?: string; with?: { filters?: string } }[]
+    ).find((s) => s.id === 'filter')?.with?.filters ?? '',
+  ) as Record<string, string[]>;
+
+  it('runs the container test script and fails rather than skips when the image is missing', () => {
+    expect(job).toBeDefined();
+    expect(job?.steps.some((s) => s.run?.includes('scripts/agent-vm-test.sh'))).toBe(true);
+    expect(job?.env?.REQUIRE_AGENT_VM_IMAGE).toBe('1');
+    expect(job?.['timeout-minutes']).toBeGreaterThan(0);
+  });
+
+  it('is gated on the infra output and re-runs when the image, daemon or test script change', () => {
+    expect(job?.needs).toContain('changes');
+    expect(job?.if).toContain('needs.changes.outputs.infra');
+    for (const glob of ['agent-vm/**', 'services/vm-daemon/**', 'scripts/agent-vm-test.sh']) {
+      expect(filters.infra, glob).toContain(glob);
+    }
+  });
+
+  it('ships an executable script that honours CONTAINER_ENGINE', () => {
+    const script = read('scripts/agent-vm-test.sh');
+    expect(script).toContain('CONTAINER_ENGINE');
+    expect(script).toContain('--privileged');
+    expect(script).toContain('tests/image.rs');
+    expect(statSync(`${root}scripts/agent-vm-test.sh`).mode & 0o111).not.toBe(0);
   });
 });

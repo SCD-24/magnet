@@ -36,7 +36,7 @@ chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage \
 pids="$pids $!"
 
 rm -f "$socket"
-x11vnc -display "$DISPLAY" -unixsockonly "$socket" -rfbport 0 -forever -shared -nopw -quiet &
+x11vnc -display "$DISPLAY" -unixsock "$socket" -rfbport 0 -forever -shared -nopw -quiet &
 x11vnc_pid=$!
 pids="$pids $x11vnc_pid"
 wait "$x11vnc_pid"

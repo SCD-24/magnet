@@ -59,6 +59,10 @@ jobs:
               - '**/Dockerfile'
               - '**/Dockerfile.*'
               - '**/*.Dockerfile'
+              - 'agent-vm/**'
+              - 'services/vm-daemon/**'
+              - 'proto/vmdaemon/**'
+              - 'scripts/agent-vm-test.sh'
             smoke:
               - 'infra/**'
               - 'deploy/**'
@@ -314,6 +318,34 @@ jobs:
 
       - name: Render, validate and scan overlays
         run: deploy/ci/render-chart.sh "$RUNNER_TEMP/rendered"
+
+  # Boots the real agent VM image (systemd, Xvfb, x11vnc, Chromium, vm-daemon) and drives it over its
+  # mTLS gRPC API: users, homes, /shared, hardening, VNC socket (#191). The script builds the image
+  # and removes its containers; REQUIRE_AGENT_VM_IMAGE makes a missing image fail instead of skip.
+  agent-vm-image:
+    name: Agent VM image
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      REQUIRE_AGENT_VM_IMAGE: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Installs the toolchain and components pinned in rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup toolchain install && rustup show
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+
+      - name: Build the image and run the container tests
+        timeout-minutes: 40
+        run: scripts/agent-vm-test.sh
 
   smoke-kind:
     name: Kind smoke install

@@ -102,7 +102,7 @@ There is one Linux user per agent (`agent-<agent_id_lowercase>`, uid ≥ 20000),
 | `/home/agent-<id>` | `agent-<id>:agent-<id>` `0700` | Private home; nobody else can traverse it |
 | `/home/agent-<id>/.config/chromium` | inside the home | Per-agent browser profile (cookies, saved sessions) |
 | `/shared` | `root:shared` `2770` (setgid) | Every agent user on a shared VM is a member of the `shared` group. The default ACL `g::rwX` keeps new files group-writable |
-| `/run/magnet/agent-<id>/vnc.sock` | `agent-<id>` `0600` | The desktop's VNC socket. Only vm-daemon (running as root) reads it |
+| `/run/magnet/agent-<id>/vnc.sock` | `agent-<id>` owner-only (`0700`, from umask 077) | The desktop's VNC socket. Only vm-daemon (running as root) reads it |
 
 - Each agent gets its own display (`Xvfb :<n>`), a window manager, Chromium (driven over CDP by the agent's tools) and `x11vnc` bound to the unix socket above, never to TCP.
 - Desktops run in separate systemd slices with memory and CPU limits, `ProtectHome=tmpfs` except for their own home, `PrivateTmp=yes`, and `NoNewPrivileges=yes`. No agent user has sudo.

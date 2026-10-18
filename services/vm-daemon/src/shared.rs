@@ -5,7 +5,8 @@
 //!   ACL `g::rwX`, so group access survives restrictive umasks of the creating process.
 //! - Agent users are in group `shared` only on the shared VM, or on an isolated VM whose
 //!   `shared_enabled` is true. On an isolated VM with `shared_enabled` false, `/shared` is
-//!   removed (only if empty: user data is never deleted).
+//!   removed (only if empty: user data is never deleted, and a non-empty `/shared` is left in
+//!   place without failing the desktop).
 
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
@@ -47,7 +48,7 @@ pub(crate) async fn run_ok(host: &dyn Host, cmd: &Cmd) -> Result<(), DesktopErro
 }
 
 /// Makes `/shared` exist with the right owner, mode and ACL when `allowed`, and removes the
-/// empty mount point when not. Idempotent.
+/// empty mount point when not (a directory holding files is kept). Idempotent.
 pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopError> {
     if allowed {
         run_ok(host, &Cmd::new("groupadd", ["--force", SHARED_GROUP])).await?;
@@ -67,7 +68,11 @@ pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopErro
         // A lazy unmount hides a volume mounted here; rmdir then refuses a non-empty directory.
         host.run(&Cmd::new("umount", ["--lazy", SHARED_PATH]))
             .await?;
-        run_ok(host, &Cmd::new("rmdir", [SHARED_PATH])).await
+        // rmdir refuses a directory that still holds files: that is the data-preserving outcome,
+        // not an error. The leftover directory stays `root:shared 2770`, so an agent outside
+        // group `shared` cannot reach it.
+        host.run(&Cmd::new("rmdir", [SHARED_PATH])).await?;
+        Ok(())
     } else {
         Ok(())
     }
@@ -138,13 +143,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_shared_directory_holding_files_is_never_deleted() {
+    async fn a_shared_directory_holding_files_is_kept_and_is_not_an_error() {
         let host = FakeHost::new();
         host.add_path(SHARED_PATH);
         host.reply("rmdir", 1, "");
-        let err = provision(&host, false).await.unwrap_err();
-        assert!(matches!(err, DesktopError::CommandFailed { status: 1, .. }));
+        provision(&host, false).await.unwrap();
+        assert_eq!(host.lines(), ["umount --lazy /shared", "rmdir /shared"]);
+        // Provisioning again (the next EnsureDesktop) is just as quiet and still deletes nothing.
+        provision(&host, false).await.unwrap();
         assert!(host.lines().iter().all(|l| !l.contains("rm -")));
+    }
+
+    #[tokio::test]
+    async fn re_enabling_sharing_after_a_kept_directory_reprovisions_it() {
+        let host = FakeHost::new();
+        host.add_path(SHARED_PATH);
+        host.reply("rmdir", 1, "");
+        provision(&host, false).await.unwrap();
+        provision(&host, true).await.unwrap();
+        assert!(host.lines().contains(&"chmod 2770 /shared".to_string()));
     }
 
     #[tokio::test]

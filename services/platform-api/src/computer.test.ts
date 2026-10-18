@@ -142,6 +142,24 @@ describe('VM placement', () => {
     ]);
   });
 
+  it("binds the ticket to the agent's shared VM without ever asking for an isolated one", async () => {
+    reset();
+    fakes.getStatus = () => Promise.resolve({ ...running, vmId: 'shared-vm', kind: VmKind.SHARED });
+    fakes.ensureRunning = () => Promise.resolve({ vmId: 'shared-vm' });
+    const res = await call('POST', `/v1/agents/${AGENT}/computer/view-ticket`);
+    expect(res.status).toBe(HTTP_OK);
+    const ticket = ComputerViewTicket.parse(await res.json());
+    expect(verifyTicket(SECRET, ticket.ticket, NOW_S)).toMatchObject({
+      u: USER,
+      a: AGENT,
+      vm: 'shared-vm',
+    });
+    for (const r of requests) {
+      expect(r).toEqual({ userId: USER, agentId: AGENT });
+      expect(JSON.stringify(r)).not.toMatch(/kind|ISOLATED/i);
+    }
+  });
+
   it("takes an isolated VM's lock from its own status", async () => {
     reset();
     fakes.getStatus = () =>

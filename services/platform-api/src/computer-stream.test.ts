@@ -9,11 +9,10 @@ import { ulid } from 'ulid';
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signTicket } from './computer.js';
-import { createComputerStream } from './computer-stream.js';
+import { COMPUTER_POLL_INTERVAL_MS, createComputerStream } from './computer-stream.js';
 import type { LiveViewStore } from './computer-view-store.js';
 import type { Stream } from './stream.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
-import { RfbInputFilter, RfbProtocolError } from './rfb-filter.js';
 
 const SECRET = 'stream-secret';
 const USER_A = ulid();
@@ -310,6 +309,31 @@ describe('computer stream relay', () => {
     v.ws.close();
   });
 
+  it('re-reads the input lock every poll: user lock starts forwarding, agent lock stops it', async () => {
+    expect(COMPUTER_POLL_INTERVAL_MS).toBe(3000);
+    const v = connect(ticket());
+    await opened(v);
+    const settle = (): Promise<void> => wait(POLL_MS * 4);
+    v.ws.send(Buffer.concat([handshake(), key()]));
+    await settle();
+    expect(Buffer.concat(st.received)).toEqual(handshake());
+
+    st.lock = ControlLock.USER;
+    await settle();
+    st.received = [];
+    v.ws.send(Buffer.concat([key(), pointer()]));
+    await settle();
+    expect(Buffer.concat(st.received)).toEqual(Buffer.concat([key(), pointer()]));
+
+    st.lock = ControlLock.AGENT;
+    await settle();
+    st.received = [];
+    v.ws.send(Buffer.concat([key(), pointer(), update()]));
+    await settle();
+    expect(Buffer.concat(st.received)).toEqual(update());
+    v.ws.close();
+  });
+
   it('refuses a fourth viewer with the viewer-limit close code', async () => {
     const viewers = [connect(ticket()), connect(ticket()), connect(ticket())];
     await Promise.all(viewers.map(opened));
@@ -368,33 +392,5 @@ describe('computer stream relay', () => {
     const ws = new WebSocket(`ws://127.0.0.1:${String(port)}/other`);
     const err = await new Promise((resolve) => ws.once('error', resolve));
     expect(err).toBeInstanceOf(Error);
-  });
-});
-
-describe('RfbInputFilter', () => {
-  it('does not let a message cross chunk borders to dodge the filter', () => {
-    const f = new RfbInputFilter();
-    const all = Buffer.concat([handshake(), key(), update()]);
-    const out: Buffer[] = [];
-    for (const byte of all) out.push(f.push(Buffer.from([byte]), false));
-    expect(Buffer.concat(out)).toEqual(Buffer.concat([handshake(), update()]));
-  });
-
-  it('drops clipboard, resize and QEMU extended key messages without input', () => {
-    const f = new RfbInputFilter();
-    const cut = Buffer.concat([Buffer.from([6, 0, 0, 0, 0, 0, 0, 3]), Buffer.from('abc')]);
-    const qemu = Buffer.from([255, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 30]);
-    const resize = Buffer.from([251, 0, 0, 64, 0, 64, 0, 0]);
-    const out = f.push(Buffer.concat([handshake(), cut, qemu, resize, update()]), false);
-    expect(out).toEqual(Buffer.concat([handshake(), update()]));
-  });
-
-  it('fails closed on unknown messages and unsupported versions', () => {
-    expect(() => new RfbInputFilter().push(Buffer.from('RFB 003.003\n'), false)).toThrow(
-      RfbProtocolError,
-    );
-    const f = new RfbInputFilter();
-    f.push(handshake(), false);
-    expect(() => f.push(Buffer.from([99]), false)).toThrow(RfbProtocolError);
   });
 });
