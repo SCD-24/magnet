@@ -23,6 +23,15 @@ use crate::eval::{
 const STAGE_DEPENDENCY: &str = "dependency";
 /// Longest argument summary sent to the judge.
 const JUDGE_SUMMARY_MAX: usize = 2000;
+/// Longest task goal sent to the judge, in bytes.
+pub(crate) const JUDGE_GOAL_MAX: usize = 2000;
+
+/// Truncates `goal` to at most [`JUDGE_GOAL_MAX`] bytes at a character boundary; a missing goal
+/// is the empty string.
+pub(crate) fn judge_goal(goal: Option<&str>) -> String {
+    let goal = goal.unwrap_or_default();
+    goal[..goal.floor_char_boundary(JUDGE_GOAL_MAX)].to_string()
+}
 /// Agent status that may act.
 const STATUS_ACTIVE: &str = "active";
 
@@ -293,6 +302,8 @@ impl Call<'_> {
             destination: self.req.destination.clone(),
             justification: self.req.justification.clone(),
             taint: self.req.taint.clone(),
+            task_goal: judge_goal(self.tp.goal.as_deref()),
+            task_goal_trusted: self.tp.goal_trusted(),
         };
         match self.d.judge.judge(req).await {
             Ok(JudgeVerdict::Allow) => JudgeResult::Allow,
@@ -300,5 +311,30 @@ impl Call<'_> {
             Ok(JudgeVerdict::Block) => JudgeResult::Block,
             Ok(JudgeVerdict::Unspecified) | Err(_) => JudgeResult::Unavailable,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goal_is_empty_when_missing_and_untouched_when_short() {
+        assert_eq!(judge_goal(None), "");
+        assert_eq!(judge_goal(Some("")), "");
+        assert_eq!(judge_goal(Some("summarise")), "summarise");
+    }
+
+    #[test]
+    fn goal_is_cut_at_a_char_boundary_within_the_byte_limit() {
+        let exact = "a".repeat(JUDGE_GOAL_MAX);
+        assert_eq!(judge_goal(Some(&exact)), exact);
+        let straddle = format!("{}é", "a".repeat(JUDGE_GOAL_MAX - 1));
+        let cut = judge_goal(Some(&straddle));
+        assert_eq!(cut, "a".repeat(JUDGE_GOAL_MAX - 1));
+        let wide = "日".repeat(1000);
+        let cut = judge_goal(Some(&wide));
+        assert!(cut.len() <= JUDGE_GOAL_MAX);
+        assert_eq!(cut.len(), 1998);
     }
 }

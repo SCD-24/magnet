@@ -47,6 +47,15 @@ function compatAdapter(flavour: Flavour, logger: Logger, baseURL?: string) {
   return createOpenAICompatAdapter({ flavour, createClient, logger });
 }
 
+function buildAdapters(config: Config, logger: Logger) {
+  return {
+    anthropic: anthropicAdapter(config.ANTHROPIC_CACHE_TTL),
+    openai: compatAdapter('openai', logger),
+    openrouter: compatAdapter('openrouter', logger, config.OPENROUTER_BASE_URL),
+    chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
+  };
+}
+
 function buildDeps(
   config: Config,
   logger: Logger,
@@ -54,20 +63,15 @@ function buildDeps(
   vaultToken: string,
 ): GenerateDeps {
   const store = createCredentialStore({ addr: vaultAddr, token: vaultToken });
-  const adapters = {
-    anthropic: anthropicAdapter(config.ANTHROPIC_CACHE_TTL),
-    openai: compatAdapter('openai', logger),
-    openrouter: compatAdapter('openrouter', logger, config.OPENROUTER_BASE_URL),
-    chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
-  };
   return {
     store,
-    adapters,
+    adapters: buildAdapters(config, logger),
     oauth: createSubscriptionOAuth({ store, config }),
     subscriptionProviders: subscriptionProviders(config),
     defaults: { frontier: config.MODEL_FRONTIER, cheap: config.MODEL_CHEAP },
     allowlist: buildAllowlist(config),
     catalog: catalogOf(config, logger),
+    intentJudgeMaxConcurrency: config.INTENT_JUDGE_MAX_CONCURRENCY,
     sleep,
     logger,
   };

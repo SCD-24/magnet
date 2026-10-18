@@ -25,6 +25,8 @@ pub const UNATTENDED_APPROVAL_TTL_SECS: i64 = 86_400;
 pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
 /// Default maximum age of `auth_time` for a step-up, in seconds.
 pub const DEFAULT_STEP_UP_MAX_AGE_SECS: i64 = 300;
+/// Default per-request deadline for the intent judge, in milliseconds.
+pub const DEFAULT_INTENT_JUDGE_TIMEOUT_MS: u64 = 5_000;
 /// Interval between periodic key pushes.
 pub const KEY_PUSH_INTERVAL: Duration = Duration::from_secs(60);
 /// First retry delay after a failed key push.
@@ -59,6 +61,8 @@ pub struct Config {
     pub executor_url: String,
     /// Model gateway gRPC URL.
     pub intent_judge_url: String,
+    /// Deadline for one `IntentJudge.Judge` call; on expiry the stage is unavailable (ASK).
+    pub intent_judge_timeout: Duration,
     /// Egress proxy `KeyDistribution` gRPC URL.
     pub egress_keys_url: String,
     /// Directory holding signing key PEMs and sidecar json files.
@@ -95,6 +99,14 @@ impl Config {
                 .map_err(|_| ConfigError("STEP_UP_MAX_AGE_SECS".to_string()))?,
             None => DEFAULT_STEP_UP_MAX_AGE_SECS,
         };
+        let judge_ms = match get("INTENT_JUDGE_TIMEOUT_MS").filter(|v| !v.is_empty()) {
+            Some(v) => v
+                .parse::<u64>()
+                .ok()
+                .filter(|ms| *ms > 0)
+                .ok_or_else(|| ConfigError("INTENT_JUDGE_TIMEOUT_MS".to_string()))?,
+            None => DEFAULT_INTENT_JUDGE_TIMEOUT_MS,
+        };
         Ok(Self {
             database_url: req("DATABASE_URL")?,
             user_directory_url: req("USER_DIRECTORY_URL")?,
@@ -102,6 +114,7 @@ impl Config {
             tool_risk_url: req("TOOL_RISK_URL")?,
             executor_url: req("EXECUTOR_URL")?,
             intent_judge_url: req("INTENT_JUDGE_URL")?,
+            intent_judge_timeout: Duration::from_millis(judge_ms),
             egress_keys_url: req("EGRESS_KEYS_URL")?,
             signing_key_dir: PathBuf::from(req("GUARD_SIGNING_KEY_DIR")?),
             oidc_issuer: req("OIDC_ISSUER")?,
@@ -153,6 +166,19 @@ mod tests {
         assert_eq!(cfg.temporal_address, "temporal:7233");
         assert_eq!(cfg.step_up_acr, DEFAULT_STEP_UP_ACR);
         assert_eq!(cfg.step_up_max_age_secs, 300);
+        assert_eq!(cfg.intent_judge_timeout, Duration::from_millis(5000));
+    }
+
+    #[test]
+    fn judge_timeout_is_read_and_validated() {
+        let cfg = parse(&env(&[("INTENT_JUDGE_TIMEOUT_MS", "750")])).unwrap();
+        assert_eq!(cfg.intent_judge_timeout, Duration::from_millis(750));
+        let empty = parse(&env(&[("INTENT_JUDGE_TIMEOUT_MS", "")])).unwrap();
+        assert_eq!(empty.intent_judge_timeout, Duration::from_millis(5000));
+        for bad in ["0", "soon", "-1"] {
+            let vars = env(&[("INTENT_JUDGE_TIMEOUT_MS", bad)]);
+            assert_eq!(parse(&vars).unwrap_err().0, "INTENT_JUDGE_TIMEOUT_MS");
+        }
     }
 
     #[test]

@@ -8,4 +8,6 @@ export const MODEL_GATEWAY_CALLERS = {
   generate: [spiffeId('agent-worker')],
   listModels: PLATFORM,
   resolveModel: PLATFORM,
+  /** guard.v1.IntentJudge.Judge: policy-guard is the only caller. */
+  judge: [spiffeId('policy-guard')],
 } as const satisfies Record<string, readonly string[]>;

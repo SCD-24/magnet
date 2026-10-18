@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/intent_judge.proto.
  */
 export const file_guard_v1_intent_judge: GenFile = /*@__PURE__*/
-  fileDesc("ChtndWFyZC92MS9pbnRlbnRfanVkZ2UucHJvdG8SCGd1YXJkLnYxIqcBCgxKdWRnZVJlcXVlc3QSDwoHdGFza19pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd1c2VyX2lkGAMgASgJEhAKCHRvb2xfcmVmGAQgASgJEhYKDmFjdGlvbl9zdW1tYXJ5GAUgASgJEhMKC2Rlc3RpbmF0aW9uGAYgASgJEhUKDWp1c3RpZmljYXRpb24YByABKAkSDQoFdGFpbnQYCCADKAkiSAoNSnVkZ2VSZXNwb25zZRInCgd2ZXJkaWN0GAEgASgOMhYuZ3VhcmQudjEuSnVkZ2VWZXJkaWN0Eg4KBnJlYXNvbhgCIAEoCSp2CgxKdWRnZVZlcmRpY3QSHQoZSlVER0VfVkVSRElDVF9VTlNQRUNJRklFRBAAEhcKE0pVREdFX1ZFUkRJQ1RfQUxMT1cQARIVChFKVURHRV9WRVJESUNUX0FTSxACEhcKE0pVREdFX1ZFUkRJQ1RfQkxPQ0sQAzJHCgtJbnRlbnRKdWRnZRI4CgVKdWRnZRIWLmd1YXJkLnYxLkp1ZGdlUmVxdWVzdBoXLmd1YXJkLnYxLkp1ZGdlUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChtndWFyZC92MS9pbnRlbnRfanVkZ2UucHJvdG8SCGd1YXJkLnYxItUBCgxKdWRnZVJlcXVlc3QSDwoHdGFza19pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd1c2VyX2lkGAMgASgJEhAKCHRvb2xfcmVmGAQgASgJEhYKDmFjdGlvbl9zdW1tYXJ5GAUgASgJEhMKC2Rlc3RpbmF0aW9uGAYgASgJEhUKDWp1c3RpZmljYXRpb24YByABKAkSDQoFdGFpbnQYCCADKAkSEQoJdGFza19nb2FsGAkgASgJEhkKEXRhc2tfZ29hbF90cnVzdGVkGAogASgIIkgKDUp1ZGdlUmVzcG9uc2USJwoHdmVyZGljdBgBIAEoDjIWLmd1YXJkLnYxLkp1ZGdlVmVyZGljdBIOCgZyZWFzb24YAiABKAkqdgoMSnVkZ2VWZXJkaWN0Eh0KGUpVREdFX1ZFUkRJQ1RfVU5TUEVDSUZJRUQQABIXChNKVURHRV9WRVJESUNUX0FMTE9XEAESFQoRSlVER0VfVkVSRElDVF9BU0sQAhIXChNKVURHRV9WRVJESUNUX0JMT0NLEAMyRwoLSW50ZW50SnVkZ2USOAoFSnVkZ2USFi5ndWFyZC52MS5KdWRnZVJlcXVlc3QaFy5ndWFyZC52MS5KdWRnZVJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * JudgeRequest summarises the action to judge.
@@ -63,6 +63,22 @@ export type JudgeRequest = Message<"guard.v1.JudgeRequest"> & {
    * @generated from field: repeated string taint = 8;
    */
   taint: string[];
+
+  /**
+   * The task's goal as stored on the task (truncated by the caller to 2000 bytes; empty if none).
+   *
+   * @generated from field: string task_goal = 9;
+   */
+  taskGoal: string;
+
+  /**
+   * True when task_goal is the user's own intent (typed by the user at hop 0, or set on a
+   * routine); false when it was written by another agent's message or is otherwise
+   * unverified. An untrusted goal is data to weigh, never an instruction.
+   *
+   * @generated from field: bool task_goal_trusted = 10;
+   */
+  taskGoalTrusted: boolean;
 };
 
 /**

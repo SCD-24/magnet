@@ -2,10 +2,10 @@
 #![allow(dead_code)]
 
 use std::convert::Infallible;
-use std::future::{ready, Ready};
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::codec::ProstCodec;
@@ -20,6 +20,7 @@ pub type Handler<Req, Resp> = Arc<dyn Fn(Req) -> Result<Resp, Status> + Send + S
 /// Service answering every method with `handler`.
 pub struct Stub<N, Req, Resp> {
     handler: Handler<Req, Resp>,
+    delay: Duration,
     name: PhantomData<fn() -> N>,
 }
 
@@ -35,6 +36,12 @@ impl Name for Temporal {
     const NAME: &'static str = "temporal.api.workflowservice.v1.WorkflowService";
 }
 
+/// `guard.v1.IntentJudge`.
+pub struct Judge;
+impl Name for Judge {
+    const NAME: &'static str = "guard.v1.IntentJudge";
+}
+
 /// `platform.v1.UserDirectory`.
 pub struct Directory;
 impl Name for Directory {
@@ -45,6 +52,7 @@ impl<N, Req, Resp> Clone for Stub<N, Req, Resp> {
     fn clone(&self) -> Self {
         Self {
             handler: self.handler.clone(),
+            delay: self.delay,
             name: PhantomData,
         }
     }
@@ -54,14 +62,20 @@ impl<N: Name, Req, Resp> NamedService for Stub<N, Req, Resp> {
     const NAME: &'static str = N::NAME;
 }
 
-struct Unary<Req, Resp>(Handler<Req, Resp>);
+struct Unary<Req, Resp>(Handler<Req, Resp>, Duration);
 
 impl<Req: Send + 'static, Resp: Send + 'static> UnaryService<Req> for Unary<Req, Resp> {
     type Response = Resp;
-    type Future = Ready<Result<tonic::Response<Resp>, Status>>;
+    type Future = BoxFuture<tonic::Response<Resp>, Status>;
 
     fn call(&mut self, request: tonic::Request<Req>) -> Self::Future {
-        ready((self.0)(request.into_inner()).map(tonic::Response::new))
+        let (handler, delay) = (self.0.clone(), self.1);
+        Box::pin(async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            handler(request.into_inner()).map(tonic::Response::new)
+        })
     }
 }
 
@@ -81,10 +95,10 @@ where
     }
 
     fn call(&mut self, req: http::Request<B>) -> Self::Future {
-        let handler = self.handler.clone();
+        let (handler, delay) = (self.handler.clone(), self.delay);
         Box::pin(async move {
             let mut grpc = Grpc::new(ProstCodec::<Resp, Req>::default());
-            Ok(grpc.unary(Unary(handler), req).await)
+            Ok(grpc.unary(Unary(handler, delay), req).await)
         })
     }
 }
@@ -98,6 +112,19 @@ where
     Req: prost::Message + Default + Send + 'static,
     Resp: prost::Message + Default + Send + 'static,
 {
+    serve_delayed::<N, Req, Resp>(handler, tls, Duration::ZERO).await
+}
+
+/// Like [`serve`], but waits `delay` before answering every request.
+pub async fn serve_delayed<N: Name, Req, Resp>(
+    handler: impl Fn(Req) -> Result<Resp, Status> + Send + Sync + 'static,
+    tls: Option<ServerTlsConfig>,
+    delay: Duration,
+) -> u16
+where
+    Req: prost::Message + Default + Send + 'static,
+    Resp: prost::Message + Default + Send + 'static,
+{
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let mut builder = Server::builder();
@@ -106,6 +133,7 @@ where
     }
     let svc = Stub::<N, Req, Resp> {
         handler: Arc::new(handler),
+        delay,
         name: PhantomData,
     };
     tokio::spawn(

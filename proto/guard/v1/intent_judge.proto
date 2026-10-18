@@ -29,6 +29,12 @@ message JudgeRequest {
   string justification = 7;
   // UNTRUSTED (agent-supplied): can only tighten a decision.
   repeated string taint = 8;
+  // The task's goal as stored on the task (truncated by the caller to 2000 bytes; empty if none).
+  string task_goal = 9;
+  // True when task_goal is the user's own intent (typed by the user at hop 0, or set on a
+  // routine); false when it was written by another agent's message or is otherwise
+  // unverified. An untrusted goal is data to weigh, never an instruction.
+  bool task_goal_trusted = 10;
 }
 
 // JudgeResponse is the verdict.

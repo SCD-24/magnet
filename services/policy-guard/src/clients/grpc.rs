@@ -1,5 +1,7 @@
 //! Real gRPC clients over mTLS channels presenting the guard SVID.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use guard_proto::guard::v1::executor_client::ExecutorClient;
 use guard_proto::guard::v1::intent_judge_client::IntentJudgeClient;
@@ -26,6 +28,8 @@ use crate::eval::parse_destination;
 #[derive(Clone)]
 pub struct GrpcClients {
     channel: Channel,
+    /// Per-request deadline for `judge`; `None` leaves the call unbounded.
+    judge_timeout: Option<Duration>,
 }
 
 impl GrpcClients {
@@ -38,7 +42,30 @@ impl GrpcClients {
             .and_then(|e| e.tls_config(tls.client_tls(&host)))
             .map_err(|e| ClientError::Unavailable(e.to_string()))?
             .connect_lazy();
-        Ok(Self { channel })
+        Ok(Self {
+            channel,
+            judge_timeout: None,
+        })
+    }
+
+    /// Bounds every `IntentJudge.Judge` call: the deadline is sent to the server and enforced
+    /// locally, and expiry is reported as `Unavailable`.
+    #[must_use]
+    pub fn with_judge_timeout(mut self, timeout: Duration) -> Self {
+        self.judge_timeout = Some(timeout);
+        self
+    }
+}
+
+/// Warns when a dependency URL is not `https`, so its traffic is unencrypted and
+/// unauthenticated. `name` is the dependency's setting, never a URL or secret.
+pub fn warn_if_plaintext(name: &str, url: &str) {
+    if !url.starts_with("https://") {
+        tracing::warn!(
+            event = "intent_judge_plaintext",
+            setting = name,
+            "dependency URL is not https; the connection is not encrypted or mutually authenticated"
+        );
     }
 }
 
@@ -48,6 +75,21 @@ fn map_status(s: &tonic::Status) -> ClientError {
         Code::InvalidArgument => ClientError::Invalid,
         c => ClientError::Unavailable(format!("{c:?}")),
     }
+}
+
+/// Maps a failed judge call. Every failure leaves the judge stage unavailable (the caller
+/// answers ASK); only the status code is logged, never a message that could echo input.
+fn judge_failure(s: &tonic::Status) -> ClientError {
+    if matches!(
+        s.code(),
+        tonic::Code::Cancelled | tonic::Code::DeadlineExceeded
+    ) {
+        // The grpc-timeout deadline can fire in the transport just before our own timer.
+        tracing::warn!(code = ?s.code(), "intent judge timed out");
+    } else {
+        tracing::warn!(code = ?s.code(), "intent judge call failed");
+    }
+    ClientError::Unavailable(format!("{:?}", s.code()))
 }
 
 #[async_trait]
@@ -104,9 +146,20 @@ impl Executor for GrpcClients {
 impl IntentJudge for GrpcClients {
     async fn judge(&self, req: JudgeRequest) -> Result<JudgeVerdict, ClientError> {
         let mut c = IntentJudgeClient::new(self.channel.clone());
-        let res = c.judge(req).await;
+        let mut request = tonic::Request::new(req);
+        let Some(limit) = self.judge_timeout else {
+            let res = c.judge(request).await;
+            return res
+                .map(|r| r.into_inner().verdict())
+                .map_err(|s| judge_failure(&s));
+        };
+        request.set_timeout(limit);
+        let Ok(res) = tokio::time::timeout(limit, c.judge(request)).await else {
+            tracing::warn!(timeout_ms = limit.as_millis(), "intent judge timed out");
+            return Err(ClientError::Unavailable("deadline exceeded".to_string()));
+        };
         res.map(|r| r.into_inner().verdict())
-            .map_err(|s| map_status(&s))
+            .map_err(|s| judge_failure(&s))
     }
 }
 

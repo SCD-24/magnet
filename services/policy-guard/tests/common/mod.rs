@@ -179,11 +179,17 @@ impl Executor for FakeExec {
 #[derive(Default)]
 pub struct FakeJudge {
     pub down: AtomicBool,
+    /// Number of judge calls received.
+    pub calls: AtomicUsize,
+    /// Last request received.
+    pub last: Mutex<Option<JudgeRequest>>,
 }
 
 #[async_trait]
 impl IntentJudge for FakeJudge {
-    async fn judge(&self, _: JudgeRequest) -> Result<JudgeVerdict, ClientError> {
+    async fn judge(&self, req: JudgeRequest) -> Result<JudgeVerdict, ClientError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        *self.last.lock().unwrap() = Some(req);
         if self.down.load(Ordering::SeqCst) {
             return Err(ClientError::Unavailable("judge down".into()));
         }

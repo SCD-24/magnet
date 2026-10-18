@@ -46,6 +46,28 @@ pub struct TaskPrincipal {
     pub mode: String,
     /// Pinned definition version.
     pub definition_version: Option<i32>,
+    /// The task's goal text, if any.
+    pub goal: Option<String>,
+    /// Agent-message hops from the user's own request (0 when started by a user or routine).
+    pub hop: i32,
+    /// Origin recorded by the creator (`user`, `scheduler`, `agent:<id>`).
+    pub requested_by: Option<String>,
+    /// Routine that created the task, if any.
+    pub routine_id: Option<String>,
+}
+
+impl TaskPrincipal {
+    /// True when the goal is the user's own words: the task was typed by the user or started by
+    /// one of their routines. A goal written by another agent's message (`hop > 0`, or
+    /// `requested_by = agent:<id>`) is untrusted data.
+    #[must_use]
+    pub fn goal_trusted(&self) -> bool {
+        self.hop == 0
+            && !self
+                .requested_by
+                .as_deref()
+                .is_some_and(|r| r.starts_with("agent:"))
+    }
 }
 
 /// Handle to the guard's database.
@@ -87,7 +109,8 @@ impl Store {
     ) -> Result<Option<TaskPrincipal>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT user_id::text AS user_id, owner_agent_id::text AS owner, mode, \
-             definition_version FROM policy.task_principal(($1::text)::public.ulid)",
+             definition_version, goal, hop, requested_by, routine_id::text AS routine_id \
+             FROM policy.task_principal(($1::text)::public.ulid)",
         )
         .bind(task_id)
         .fetch_optional(&self.pool)
@@ -98,8 +121,45 @@ impl Store {
                 owner_agent_id: r.try_get("owner")?,
                 mode: r.try_get::<Option<String>, _>("mode")?.unwrap_or_default(),
                 definition_version: r.try_get("definition_version")?,
+                goal: r.try_get("goal")?,
+                hop: r.try_get::<Option<i32>, _>("hop")?.unwrap_or(0),
+                requested_by: r.try_get("requested_by")?,
+                routine_id: r.try_get("routine_id")?,
             })
         })
         .transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn principal(hop: i32, requested_by: Option<&str>, routine: Option<&str>) -> TaskPrincipal {
+        TaskPrincipal {
+            user_id: "U".into(),
+            owner_agent_id: None,
+            mode: "normal".into(),
+            definition_version: None,
+            goal: Some("g".into()),
+            hop,
+            requested_by: requested_by.map(str::to_string),
+            routine_id: routine.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn user_and_routine_goals_are_trusted() {
+        assert!(principal(0, Some("user"), None).goal_trusted());
+        assert!(principal(0, Some("scheduler"), Some("R")).goal_trusted());
+        assert!(principal(0, None, None).goal_trusted());
+    }
+
+    #[test]
+    fn agent_message_goals_are_untrusted() {
+        assert!(!principal(1, Some("agent:A"), None).goal_trusted());
+        assert!(!principal(0, Some("agent:A"), None).goal_trusted());
+        assert!(!principal(3, None, None).goal_trusted());
+        assert!(!principal(1, Some("user"), None).goal_trusted());
     }
 }

@@ -3,7 +3,7 @@
 mod grpc;
 mod temporal;
 
-pub use grpc::GrpcClients;
+pub use grpc::{warn_if_plaintext, GrpcClients};
 pub use temporal::{
     signal_request, workflow_id_for, Retry, TemporalSignals, DEFAULT_RETRY,
     SIGNAL_APPROVAL_RESOLVED,

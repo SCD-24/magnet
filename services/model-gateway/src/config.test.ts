@@ -54,6 +54,17 @@ describe('configSchema models', () => {
     expect(c.ANTHROPIC_CACHE_TTL).toBe('1h');
   });
 
+  it('defaults the intent judge pool to 8 and rejects a pool below 1', () => {
+    expect(configSchema.parse({}).INTENT_JUDGE_MAX_CONCURRENCY).toBe(8);
+    expect(
+      configSchema.parse({ INTENT_JUDGE_MAX_CONCURRENCY: '' }).INTENT_JUDGE_MAX_CONCURRENCY,
+    ).toBe(8);
+    expect(
+      configSchema.parse({ INTENT_JUDGE_MAX_CONCURRENCY: '3' }).INTENT_JUDGE_MAX_CONCURRENCY,
+    ).toBe(3);
+    expect(configSchema.safeParse({ INTENT_JUDGE_MAX_CONCURRENCY: '0' }).success).toBe(false);
+  });
+
   it('rejects invalid refs and ttl', () => {
     expect(configSchema.safeParse({ MODEL_CHEAP: 'bad:x' }).success).toBe(false);
     expect(configSchema.safeParse({ MODEL_FRONTIER: 'openai:' }).success).toBe(false);

@@ -353,6 +353,7 @@ services:
     env:
       ANTHROPIC_CACHE_TTL: '5m'
       ANTHROPIC_OAUTH_CLIENT_ID: ''
+      INTENT_JUDGE_MAX_CONCURRENCY: '8'
       LOG_LEVEL: 'info'
       MODEL_CHEAP: 'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5'
       MODEL_FRONTIER: 'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5'
@@ -402,6 +403,7 @@ services:
       GUARD_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      INTENT_JUDGE_TIMEOUT_MS: '5000'
       INTENT_JUDGE_URL: 'http://model-gateway:4102'
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: 'magnet-api'

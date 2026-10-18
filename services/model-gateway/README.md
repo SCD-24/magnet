@@ -61,6 +61,7 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `MODEL_FRONTIER` (`anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5`): ordered defaults for COORDINATOR.
 - `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5`): ordered defaults for TRIAGE.
 - `MODEL_ALLOWLIST` (empty): comma-separated `provider:model` pairs allowed for explicit selection; class defaults are always allowed.
+- `INTENT_JUDGE_MAX_CONCURRENCY` (`8`): in-flight `IntentJudge.Judge` calls; a separate pool from `Generate`, and a full pool fails immediately with `ResourceExhausted`.
 - `ANTHROPIC_CACHE_TTL` (`5m`): `5m` or `1h` prompt-cache lifetime.
 - `LOG_LEVEL` (`info`): pino level.
 
@@ -101,6 +102,16 @@ Without a peer identity (plaintext gRPC) the check is skipped outside production
 - Retries up to 2 times on 429/5xx with exponential backoff (500 ms base); 401 refreshes/refetches credentials and retries once. Exhausted 429 → `ResourceExhausted`; other provider failures → `Unavailable`.
 - Failover: with no explicit pair, when the first class-list candidate fails with `Unavailable` (after its retries) and the list has another connected, usable entry on a different provider, `Generate` tries that one (at most one failover, two candidates in total) and sets `fallback_from` to the failed `provider:model` (empty otherwise). A warn log `{provider, model, fallbackTo}` is written. No failover for rejected credentials (401/403), `ResourceExhausted`, `InvalidArgument`, `PermissionDenied`, or an explicit provider/model pair.
 - Logs carry ids, provider, model and token counts only, never system, context, messages or credentials.
+
+### guard.v1.IntentJudge
+
+`Judge(JudgeRequest) -> JudgeResponse`, callable only by `policy-guard` (`MODEL_GATEWAY_CALLERS.judge`, same first-statement mTLS check as above).
+
+- `user_id` must be a ULID (`InvalidArgument`). The judge runs on that user's own credentials, with the TRIAGE (cheap) list and the same failover as `Generate`. No usable provider → `FailedPrecondition` `no_model_connected`.
+- The system prompt is fixed. `task_goal` is placed as the trusted intent only when `task_goal_trusted` is true; otherwise it appears inside an untrusted-data block labelled as a claimed goal. Justification, action summary, destination, tool ref and taint are always untrusted data, with `<`, `>` and `&` escaped.
+- The verdict parser is strict: only a whole-output JSON object with `verdict` exactly `allow`, `ask` or `block` is accepted. Anything else yields `ASK` with reason `judge_unparseable`. `reason` is at most 200 characters.
+- Concurrency: `INTENT_JUDGE_MAX_CONCURRENCY` pool, separate from `Generate`; full → `ResourceExhausted` at once. Provider errors map as for `Generate`.
+- Logs carry ids, provider, model, verdict and token counts only, never prompt text, goal, justification or the model's reason.
 
 `ListModels(ListModelsRequest) -> ListModelsResponse`
 

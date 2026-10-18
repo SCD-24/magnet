@@ -4,8 +4,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use policy_guard::api::{Deps, Guard};
-use policy_guard::clients::GrpcClients;
 use policy_guard::clients::TemporalSignals;
+use policy_guard::clients::{warn_if_plaintext, GrpcClients};
 use policy_guard::config::{
     Config, APPROVAL_TTL_SECS, KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL,
     TLS_ENV_PREFIX,
@@ -32,6 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let cfg = Config::from_env()?;
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
+    warn_if_plaintext("INTENT_JUDGE_URL", &cfg.intent_judge_url);
     let keyring = SharedKeyring::new(Keyring::load_dir(&cfg.signing_key_dir)?);
 
     let deps = Arc::new(Deps {
@@ -39,7 +40,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         principals: Arc::new(GrpcClients::connect(&cfg.principals_url, &tls)?),
         tool_risk: Arc::new(GrpcClients::connect(&cfg.tool_risk_url, &tls)?),
         executor: Arc::new(GrpcClients::connect(&cfg.executor_url, &tls)?),
-        judge: Arc::new(GrpcClients::connect(&cfg.intent_judge_url, &tls)?),
+        judge: Arc::new(
+            GrpcClients::connect(&cfg.intent_judge_url, &tls)?
+                .with_judge_timeout(cfg.intent_judge_timeout),
+        ),
         keyring: keyring.clone(),
         approval_ttl_secs: APPROVAL_TTL_SECS,
         oidc: Arc::new(JwksVerifier::new(OidcConfig {

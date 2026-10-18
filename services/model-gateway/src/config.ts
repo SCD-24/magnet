@@ -48,6 +48,9 @@ export const DEFAULT_MODEL_CATALOG_TTL_MS = 3_600_000;
 /** Default ChatGPT backend base URL. */
 export const DEFAULT_CHATGPT_BASE_URL = 'https://chatgpt.com/backend-api';
 
+/** Default concurrent IntentJudge calls (a pool separate from Generate). */
+export const DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY = 8;
+
 /** Supported model providers. */
 export const PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
 
@@ -141,6 +144,10 @@ export const configSchema = z
     MODEL_CHEAP: modelList(DEFAULT_MODEL_CHEAP),
     MODEL_ALLOWLIST: allowlist,
     ANTHROPIC_CACHE_TTL: z.preprocess(emptyAsUnset, z.enum(['5m', '1h']).default('5m')),
+    INTENT_JUDGE_MAX_CONCURRENCY: z.preprocess(
+      emptyAsUnset,
+      z.coerce.number().int().min(1).default(DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY),
+    ),
     LOG_LEVEL: z.string().default('info'),
   })
   .refine(

@@ -34,6 +34,8 @@ export interface GenerateDeps {
   sleep: (ms: number) => Promise<void>;
   /** Override the allowed caller SPIFFE IDs per ModelGateway RPC (tests); default MODEL_GATEWAY_CALLERS. */
   callers?: Partial<Record<keyof typeof MODEL_GATEWAY_CALLERS, readonly string[]>>;
+  /** Concurrent IntentJudge calls allowed (own pool, default 8); a full pool is ResourceExhausted. */
+  intentJudgeMaxConcurrency?: number;
   /** Clock in epoch ms (default Date.now). */
   now?: () => number;
   logger: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void };

@@ -361,6 +361,8 @@ services:
       ANTHROPIC_OAUTH_CLIENT_ID: ''
       OPENAI_OAUTH_CLIENT_ID: ''
       ANTHROPIC_CACHE_TTL: 5m
+      # In-flight IntentJudge.Judge calls (policy-guard), a pool separate from Generate.
+      INTENT_JUDGE_MAX_CONCURRENCY: '8'
     secretEnv:
       VAULT_TOKEN:
         path: magnet/model-gateway/vault
@@ -422,7 +424,12 @@ services:
       PRINCIPALS_URL: http://agent-registry:4101
       TOOL_RISK_URL: http://tool-mcp-registry:4111
       EXECUTOR_URL: http://connector-runner:4121
+      # Hosted by model-gateway (guard.v1.IntentJudge). Plaintext is the non-production default
+      # (policy-guard warns at startup); set an https:// URL per environment (Helm) so
+      # model-gateway can authorize the caller by mTLS SPIFFE id.
       INTENT_JUDGE_URL: http://model-gateway:4102
+      # Per-request deadline for the judge; a miss answers ASK.
+      INTENT_JUDGE_TIMEOUT_MS: '5000'
       # https is required: tonic only uses TLS for https URLs and egress-proxy 4211 is TLS-only.
       # The egress-proxy cert must cover the host name `egress-proxy`.
       EGRESS_KEYS_URL: https://egress-proxy:4211

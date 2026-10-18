@@ -37,9 +37,10 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
       await c.query("SELECT set_config('app.user_id', $1, true)", [U]);
       await c.query('SET LOCAL ROLE runtime_owner');
       await c.query(
-        `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, definition_version)
-         VALUES ($1, $2, $2, 'normal', 0, 3)`,
-        [T, U],
+        `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, definition_version,
+           goal, hop, requested_by, routine_id)
+         VALUES ($1, $2, $2, 'normal', 0, 3, 'summarise my inbox', 2, $4, $3)`,
+        [T, U, R, `agent:${U}`],
       );
       await c.query('RESET ROLE');
       await c.query("SELECT set_config('app.user_id', '', true)");
@@ -52,6 +53,10 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
           mode: 'normal',
           definition_version: 3,
           delegation_depth: 0,
+          goal: 'summarise my inbox',
+          hop: 2,
+          requested_by: `agent:${U}`,
+          routine_id: R,
         },
       ]);
       await c.query('RESET ROLE');
@@ -69,6 +74,56 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
         code: '23505',
       });
       await c.query('ROLLBACK TO s');
+    } finally {
+      await c.query('ROLLBACK');
+      await c.end();
+    }
+  });
+
+  it('task_principal (0044) keeps its owner, grants and a goal-less task', async () => {
+    await migrate(url);
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.user_id', $1, true)", [U]);
+      await c.query('SET LOCAL ROLE runtime_owner');
+      await c.query(
+        `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth)
+         VALUES ($1, $2, $2, 'normal', 0)`,
+        [T, U],
+      );
+      await c.query('RESET ROLE');
+      await c.query("SELECT set_config('app.user_id', '', true)");
+      const meta = await c.query(
+        `SELECT pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS definer,
+                has_function_privilege('policy_owner', p.oid, 'EXECUTE') AS policy_owner_exec,
+                has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec,
+                has_schema_privilege('runtime_owner', 'policy', 'CREATE') AS can_create
+         FROM pg_proc p WHERE p.oid = 'policy.task_principal(public.ulid)'::regprocedure`,
+      );
+      expect(meta.rows).toEqual([
+        {
+          owner: 'runtime_owner',
+          definer: true,
+          policy_owner_exec: true,
+          public_exec: false,
+          can_create: false,
+        },
+      ]);
+      await c.query('SET LOCAL ROLE policy_owner');
+      const p = await c.query('SELECT * FROM policy.task_principal($1)', [T]);
+      expect(p.rows[0]).toMatchObject({
+        goal: null,
+        hop: 0,
+        requested_by: null,
+        routine_id: null,
+      });
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE runtime_owner');
+      await expect(c.query('CREATE TABLE policy.rogue (x int)')).rejects.toMatchObject({
+        code: '42501',
+      });
     } finally {
       await c.query('ROLLBACK');
       await c.end();

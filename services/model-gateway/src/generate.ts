@@ -1,18 +1,18 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
-import { MessageRole, ModelGateway, ProviderConnections } from '@magnet/guard-proto';
+import { IntentJudge, MessageRole, ModelGateway, ProviderConnections } from '@magnet/guard-proto';
 import type { ChatMessage, ContentBlock, GenerateRequest } from '@magnet/guard-proto';
 import { requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
-import { modelKey } from './config.js';
 import type { ModelRef } from './config.js';
-import { callProvider, isFailoverEligible } from './call-provider.js';
 import { loadConnections, resolveCandidates } from './connected.js';
-import type { Connected } from './connected.js';
 import { createProviderConnections } from './connections.js';
 import { costMicros } from './cost.js';
 import { isUlid } from './deps.js';
 import type { GenerateDeps } from './deps.js';
+import { callWithFailover } from './failover.js';
+import type { Attempt } from './failover.js';
+import { createIntentJudge } from './intent-judge.js';
 import { createListModels } from './list-models.js';
 import { createResolveModel } from './resolve-model.js';
 import { canonicalTools, prefixHash } from './providers/cache.js';
@@ -141,56 +141,6 @@ function logComplete(
   );
 }
 
-/** Cache-only price lookup (no provider call), taken with the pre-call credential. */
-function cachedPricing(deps: GenerateDeps, connected: Connected, ref: ModelRef) {
-  const cred = connected.get(ref.provider);
-  return cred === undefined ? undefined : deps.catalog?.priceOf(ref.provider, cred, ref.model);
-}
-
-interface Attempt {
-  ref: ModelRef;
-  reply: ProviderReply;
-  pricing: ReturnType<typeof cachedPricing>;
-  fallbackFrom: string;
-}
-
-/** The primary candidate plus at most one failover candidate on a different provider. */
-function failoverPair(candidates: ModelRef[]): ModelRef[] {
-  const [first, ...rest] = candidates;
-  if (first === undefined) return [];
-  const next = rest.find((r) => r.provider !== first.provider);
-  return next === undefined ? [first] : [first, next];
-}
-
-/**
- * Call the candidates in order, moving on only when a provider is unavailable (outage, not an
- * auth, rate-limit or request error). A single candidate (explicit pair) never fails over.
- */
-async function callWithFailover(
-  deps: GenerateDeps,
-  req: GenerateRequest,
-  connected: Connected,
-  candidates: ModelRef[],
-): Promise<Attempt> {
-  const [primary, fallback] = failoverPair(candidates);
-  if (primary === undefined)
-    throw new ConnectError('provider_not_connected', Code.FailedPrecondition);
-  const attempt = async (ref: ModelRef, fallbackFrom: string): Promise<Attempt> => {
-    const pricing = cachedPricing(deps, connected, ref);
-    const reply = await callProvider(deps, req.userId, ref, buildRequest(req, ref));
-    return { ref, reply, pricing, fallbackFrom };
-  };
-  if (fallback === undefined) return attempt(primary, '');
-  try {
-    return await attempt(primary, '');
-  } catch (err) {
-    if (!isFailoverEligible(err)) throw err;
-    const fallbackTo = modelKey(fallback);
-    deps.logger.warn({ ...primary, fallbackTo }, 'model provider unavailable, failing over');
-    return attempt(fallback, modelKey(primary));
-  }
-}
-
 function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
   const { ref, reply, pricing, fallbackFrom } = a;
   const blocks = toOutBlocks(reply.content);
@@ -220,7 +170,10 @@ export function createGenerate(deps: GenerateDeps) {
     if (!isUlid(req.userId)) throw invalid('user_id must be a ULID');
     const connected = await loadConnections(deps.store, deps.logger, req.userId);
     const candidates = await resolveCandidates(req, connected, deps);
-    return toResponse(deps, req, await callWithFailover(deps, req, connected, candidates));
+    const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
+      buildRequest(req, ref),
+    );
+    return toResponse(deps, req, attempt);
   };
 }
 
@@ -246,5 +199,6 @@ export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps):
     listModels: callerGuarded(allowed.listModels, createListModels(deps)),
     resolveModel: callerGuarded(allowed.resolveModel, createResolveModel(deps)),
   });
+  router.service(IntentJudge, { judge: callerGuarded(allowed.judge, createIntentJudge(deps)) });
   router.service(ProviderConnections, createProviderConnections(deps));
 }
