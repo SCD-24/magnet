@@ -51,6 +51,7 @@ describe('theme text contrast (WCAG AA)', () => {
       ['--color-text-2', '--color-accent-soft'],
       ['--color-text', '--color-approval-bg'],
       ['--color-text-2', '--color-approval-bg'],
+      ['--color-warning', '--color-surface'],
     ])('%s on %s is at least 4.5:1', (fg, bg) => {
       const fgHex = tokens[fg];
       const bgHex = tokens[bg];

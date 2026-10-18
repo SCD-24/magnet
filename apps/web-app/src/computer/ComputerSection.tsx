@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import type { ComputerViewState } from '@magnet/api-contract';
 import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import type { StreamFactory } from '../stream';
+import { ComputerPlacement } from './ComputerPlacement';
 import { ComputerStatusLine } from './ComputerStatusLine';
 import { ComputerViewer } from './ComputerViewer';
 import { ControlBanner, type BannerKind } from './ControlBanner';
@@ -217,13 +219,36 @@ function Expanded({ session, handle, banner }: MessagesProps & { banner: ReactNo
   );
 }
 
+function Placement({
+  body,
+  handle,
+  state,
+}: {
+  body: BodyProps;
+  handle: string;
+  state: ComputerViewState | undefined;
+}) {
+  return (
+    <ComputerPlacement
+      api={body.access.api}
+      agentId={body.agentId}
+      handle={handle}
+      active={body.active}
+      computerState={state}
+      onUnauthorized={body.onUnauthorized}
+    />
+  );
+}
+
+function canTakeOver({ control, live }: ComputerSession): boolean {
+  return live.phase === 'live' && control.status?.state === 'agent' && !control.requested;
+}
+
 function ComputerBody(props: BodyProps) {
   const session = useComputerSession(props);
-  const { control, live, expanded } = session;
+  const { live, expanded } = session;
   const handle = props.handle ? formatHandle(props.handle) : 'The agent';
   const banner = renderBanner(session, handle);
-  const canTakeOver =
-    live.phase === 'live' && control.status?.state === 'agent' && !control.requested;
   return (
     <>
       {!expanded && banner}
@@ -232,10 +257,11 @@ function ComputerBody(props: BodyProps) {
       <Frame session={session} handle={handle} />
       <ComputerActions
         session={session}
-        canTakeOver={canTakeOver}
+        canTakeOver={canTakeOver(session)}
         onOpenSharedFiles={props.onOpenSharedFiles}
       />
       <ControlMessages session={session} handle={handle} />
+      <Placement body={props} handle={handle} state={session.control.status?.state} />
       {expanded && live.phase === 'live' && (
         <Expanded session={session} handle={handle} banner={banner} />
       )}
@@ -245,9 +271,9 @@ function ComputerBody(props: BodyProps) {
 
 /**
  * Computer tab of the agent panel: the state of the agent's computer, a Wake and watch / Watch live
- * action, a live desktop that can expand into a dialog, and Take over / Hand back with the banner
- * that says who is in control. The status is read only while the tab is open and never wakes the
- * computer; watching does.
+ * action, a live desktop that can expand into a dialog, Take over / Hand back with the banner
+ * that says who is in control, and where the computer runs (shared or its own).
+ * The status is read only while the tab is open and never wakes the computer; watching does.
  * @param props - access, agent, tab activity, stream and callbacks.
  * @returns the section.
  */

@@ -22,7 +22,7 @@ function fakeApi(...results: (ComputerStatus | Error)[]) {
   });
   const createViewTicket = jest.fn();
   return {
-    api: { getComputerStatus, createViewTicket, setControl: jest.fn() } as ComputerApi,
+    api: { getComputerStatus, createViewTicket, setControl: jest.fn() } as unknown as ComputerApi,
     getComputerStatus,
     createViewTicket,
   };

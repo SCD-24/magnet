@@ -20,7 +20,8 @@
     "2e8c3eb0",
     "5f25144e",
     "7f6919ae",
-    "048b9e09"
+    "048b9e09",
+    "541a8097"
   ],
   "dismissals": [],
   "decisions": [
@@ -230,6 +231,17 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-17T23:40:33.146Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "541a8097",
+      "title": "Web App now calls Platform API computer settings endpoints that are not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T07:44:44.229Z",
         "verified": false
       }
     }

@@ -59,8 +59,20 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
   }));
   const createViewTicket = jest.fn(async () => ({ ticket: 'tk', expires_in: 60 as const }));
   const setControl = jest.fn<Promise<ComputerControlResponse>, [string, unknown]>();
+  const getComputerSettings = jest.fn(async () => ({
+    isolated: false,
+    shared_enabled: true,
+    version: 0,
+  }));
+  const putComputerSettings = jest.fn();
   const access: ComputerAccess = {
-    api: { getComputerStatus, createViewTicket, setControl },
+    api: {
+      getComputerStatus,
+      createViewTicket,
+      setControl,
+      getComputerSettings,
+      putComputerSettings,
+    },
     streamUrl: 'ws://h/v1/computer/stream',
     getToken: () => 'tok',
   };

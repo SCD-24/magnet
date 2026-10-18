@@ -95,6 +95,56 @@ describe('setControl', () => {
   });
 });
 
+describe('getComputerSettings', () => {
+  it('GETs the settings and parses them', async () => {
+    const settings = { isolated: true, shared_enabled: false, version: 2 };
+    reply(200, settings);
+    await expect(api.getComputerSettings('a/1')).resolves.toEqual(settings);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a%2F1/computer/settings');
+    expect(init.method).toBe('GET');
+  });
+
+  it('rejects a body that does not match the contract', async () => {
+    reply(200, { isolated: 'yes' });
+    await expect(api.getComputerSettings('a')).rejects.toThrow();
+  });
+
+  it('rejects with an ApiError on a failure status', async () => {
+    reply(404, { code: 'not_found' });
+    await expect(api.getComputerSettings('a')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('putComputerSettings', () => {
+  const request = { isolated: true, shared_enabled: true, expected_version: 1 };
+
+  it('PUTs the settings with the expected version and parses the saved settings', async () => {
+    const saved = { isolated: true, shared_enabled: true, version: 2, applies_on_next_wake: true };
+    reply(200, saved);
+    await expect(api.putComputerSettings('a', request)).resolves.toEqual(saved);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a/computer/settings');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual(request);
+  });
+
+  it('keeps the stored settings of a 409 in the error body', async () => {
+    const settings = { isolated: false, shared_enabled: true, version: 4 };
+    reply(409, { code: 'version_conflict', message: 'reload', settings });
+    const error = (await api
+      .putComputerSettings('a', request)
+      .catch((e: unknown) => e)) as ApiError;
+    expect(error).toMatchObject({ status: 409, reason: 'version_conflict' });
+    expect((error.body as { settings: unknown }).settings).toEqual(settings);
+  });
+
+  it('rejects a response that does not match the contract', async () => {
+    reply(200, { isolated: true, shared_enabled: true, version: 2 });
+    await expect(api.putComputerSettings('a', request)).rejects.toThrow();
+  });
+});
+
 describe('computerStreamTarget', () => {
   it('puts the ticket and agent in the query and the bearer in a subprotocol', () => {
     expect(computerStreamTarget('ws://h/v1/computer/stream', 'ag 1', 't+/', 'tok')).toEqual({

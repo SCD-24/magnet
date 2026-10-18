@@ -52,6 +52,21 @@ export async function signInWithStream(page: Page): Promise<PushEvent> {
 }
 
 /**
+ * Scans one region with axe and fails on any violation, whatever its impact.
+ * @param page - the Playwright page.
+ * @param include - CSS selector of the region to scan.
+ */
+export async function expectNoViolations(page: Page, include: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).include(include).analyze();
+  const found = results.violations.map((violation) => ({
+    rule: violation.id,
+    impact: violation.impact,
+    targets: violation.nodes.map((node) => node.target.join(' ')),
+  }));
+  expect(found, JSON.stringify(found, null, JSON_INDENT)).toEqual([]);
+}
+
+/**
  * Scans one region with axe and fails on serious or critical violations.
  * @param page - the Playwright page.
  * @param include - CSS selector of the region to scan.

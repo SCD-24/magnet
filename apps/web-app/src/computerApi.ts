@@ -1,9 +1,12 @@
 import {
   COMPUTER_STREAM_BEARER_PROTOCOL,
   ComputerControlResponse,
+  ComputerSettings,
+  ComputerSettingsSaved,
   ComputerStatus,
   ComputerViewTicket,
   type ComputerControlRequest,
+  type PutComputerSettings,
 } from '@magnet/api-contract';
 import { send, type ApiConfig } from './api';
 
@@ -21,6 +24,16 @@ export interface ComputerApi {
    * saw. A stale version rejects with a 409 ApiError whose `body.current` holds the lock now.
    */
   setControl(agentId: string, request: ComputerControlRequest): Promise<ComputerControlResponse>;
+  /** Where the agent's computer runs: the shared VM or one of its own, and the /shared mount. */
+  getComputerSettings(agentId: string): Promise<ComputerSettings>;
+  /**
+   * Saves the placement, guarded by the `version` the caller saw. A stale version rejects with a
+   * 409 ApiError whose `body.settings` holds the settings now stored.
+   */
+  putComputerSettings(
+    agentId: string,
+    request: PutComputerSettings,
+  ): Promise<ComputerSettingsSaved>;
 }
 
 /** Everything the Computer tab needs to read the status and open the live view. */
@@ -42,27 +55,18 @@ function computerUrl(base: string, agentId: string, suffix = ''): string {
  * @returns the computer client.
  */
 export function computerApi(config: ApiConfig): ComputerApi {
+  const call = (agentId: string, suffix: string, body?: unknown, method?: 'POST' | 'PUT') =>
+    send<unknown>(config, computerUrl(config.apiUrl, agentId, suffix), body, method);
   return {
-    getComputerStatus: async (agentId) =>
-      ComputerStatus.parse(await send<unknown>(config, computerUrl(config.apiUrl, agentId))),
+    getComputerStatus: async (agentId) => ComputerStatus.parse(await call(agentId, '')),
+    getComputerSettings: async (agentId) =>
+      ComputerSettings.parse(await call(agentId, '/settings')),
+    putComputerSettings: async (agentId, request) =>
+      ComputerSettingsSaved.parse(await call(agentId, '/settings', request, 'PUT')),
     setControl: async (agentId, request) =>
-      ComputerControlResponse.parse(
-        await send<unknown>(
-          config,
-          computerUrl(config.apiUrl, agentId, '/control'),
-          request,
-          'POST',
-        ),
-      ),
+      ComputerControlResponse.parse(await call(agentId, '/control', request, 'POST')),
     createViewTicket: async (agentId) =>
-      ComputerViewTicket.parse(
-        await send<unknown>(
-          config,
-          computerUrl(config.apiUrl, agentId, '/view-ticket'),
-          {},
-          'POST',
-        ),
-      ),
+      ComputerViewTicket.parse(await call(agentId, '/view-ticket', {}, 'POST')),
   };
 }
 

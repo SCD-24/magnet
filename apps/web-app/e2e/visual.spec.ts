@@ -137,6 +137,20 @@ async function showComputerAsleep(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Wake and watch' })).toBeVisible();
 }
 
+function computerSection(page: Page): Locator {
+  return page.getByTestId('computer-section');
+}
+
+/** The Computer tab with "Its own computer" chosen and unsaved, so Save and Cancel show. */
+async function showComputerPlacement(page: Page): Promise<void> {
+  await openComputerTab(page);
+  const section = computerSection(page);
+  await section.getByRole('radio', { name: 'Its own computer' }).check();
+  await expect(section.getByRole('checkbox', { name: 'Can use Shared files' })).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Save' })).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Cancel' })).toBeVisible();
+}
+
 async function stubComputerStream(page: Page): Promise<void> {
   await page.routeWebSocket(/\/v1\/computer\/stream/, () => undefined);
 }
@@ -331,6 +345,12 @@ const SCREENS: Screen[] = [
   { name: 'computer-control-requested', before: stubComputerStream, show: showControlRequested },
   { name: 'computer-control-elsewhere', before: stubComputerStream, show: showControlElsewhere },
   { name: 'computer-control-warning', before: stubComputerStream, show: showControlWarning },
+  {
+    name: 'computer-placement',
+    before: stubComputerStream,
+    region: computerSection,
+    show: showComputerPlacement,
+  },
   { name: 'model-picker', show: showModelPicker },
   { name: 'routines-list', region: routinesSection, show: showRoutines },
   { name: 'routines-empty', desktopOnly: true, region: routinesSection, show: showRoutinesEmpty },

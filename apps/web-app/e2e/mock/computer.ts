@@ -8,10 +8,12 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { AGENT_A_ID } from './ids.js';
 
 const STATUS_FIELD = /^\/v1\/agents\/([^/]+)\/computer$/;
 const TICKET_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/view-ticket$/;
 const CONTROL_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/control$/;
+const SETTINGS_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
 const IDLE_SECONDS = 300;
 const MS_PER_SECOND = 1000;
 const DEFAULT_WAKE_MS = 400;
@@ -42,6 +44,21 @@ interface Computer {
   nextControlConflict: boolean;
   /** Bodies the control route received, in order. */
   controlPosts: { action: string; lock_version: number }[];
+  /** Stored placement settings, per agent id; an agent without an entry has the defaults. */
+  settings: Record<string, StoredSettings>;
+  /** Status the next settings save fails with (then cleared), or 0 for none. */
+  settingsFailure: number;
+  /** When true the next save answers 409 with the stored settings and a bumped version. */
+  settingsConflict: boolean;
+  /** Bodies the settings route received, in order. */
+  settingsPuts: Record<string, unknown>[];
+}
+
+/** One agent's stored placement settings. */
+interface StoredSettings {
+  isolated: boolean;
+  shared_enabled: boolean;
+  version: number;
 }
 
 function initial(): Computer {
@@ -57,6 +74,10 @@ function initial(): Computer {
     controlFailure: 0,
     nextControlConflict: false,
     controlPosts: [],
+    settings: {},
+    settingsFailure: 0,
+    settingsConflict: false,
+    settingsPuts: [],
   };
 }
 
@@ -82,6 +103,47 @@ function status(res: ServerResponse): void {
     lock_version: computer.lockVersion,
     ...(computer.state === 'agent' ? { control_requested: computer.controlRequested } : {}),
   });
+}
+
+function storedSettings(agentId: string): StoredSettings {
+  return (computer.settings[agentId] ??= { isolated: false, shared_enabled: false, version: 0 });
+}
+
+type SettingsPut = {
+  isolated: boolean;
+  shared_enabled: boolean;
+  expected_version: number;
+};
+
+/** True when the save loses: a forced conflict, or a stale version. */
+function losesSave(stored: StoredSettings, body: SettingsPut): boolean {
+  if (computer.settingsConflict) {
+    computer.settingsConflict = false;
+    stored.version += 1;
+    return true;
+  }
+  return body.expected_version !== stored.version;
+}
+
+async function settings(req: IncomingMessage, res: ServerResponse, agentId: string) {
+  const stored = storedSettings(agentId);
+  if (req.method === 'GET') {
+    sendJson(res, STATUS_OK, stored);
+    return;
+  }
+  const body = JSON.parse((await readBody(req)) || '{}') as SettingsPut;
+  computer.settingsPuts.push(body);
+  const failure = computer.settingsFailure;
+  computer.settingsFailure = 0;
+  if (failure) sendJson(res, failure, { code: 'computer_unavailable' });
+  else if (losesSave(stored, body)) {
+    sendJson(res, STATUS_CONFLICT, { code: 'version_conflict', settings: stored });
+  } else {
+    stored.isolated = body.isolated;
+    stored.shared_enabled = body.shared_enabled;
+    stored.version += 1;
+    sendJson(res, STATUS_OK, { ...stored, applies_on_next_wake: true });
+  }
 }
 
 function lockBody(expiresAt = 0) {
@@ -159,9 +221,35 @@ export const handleComputer: Handler = (req, res, url) => {
   if (req.method === 'GET' && STATUS_FIELD.test(url.pathname)) status(res);
   else if (req.method === 'POST' && TICKET_FIELD.test(url.pathname)) ticket(res);
   else if (req.method === 'POST' && CONTROL_FIELD.test(url.pathname)) void control(req, res);
-  else return false;
+  else if (SETTINGS_FIELD.test(url.pathname) && (req.method === 'GET' || req.method === 'PUT')) {
+    const agentId = decodeURIComponent(SETTINGS_FIELD.exec(url.pathname)?.[1] ?? '');
+    void settings(req, res, agentId);
+  } else return false;
   return true;
 };
+
+const NUMBER_FIELDS = [
+  'wakeMs',
+  'statusFailure',
+  'lockVersion',
+  'controlFailure',
+  'settingsFailure',
+] as const;
+const FLAG_FIELDS = [
+  'ticketRefused',
+  'controlRequested',
+  'nextControlConflict',
+  'settingsConflict',
+] as const;
+
+/** Applies a control body's `settings` to the agent named by `agentId` (default: the fixture). */
+function storeSettings(data: Partial<Computer>): void {
+  const { settings: stored, agentId = AGENT_A_ID } = data as {
+    settings?: Partial<StoredSettings>;
+    agentId?: string;
+  };
+  if (stored) Object.assign(storedSettings(agentId), stored);
+}
 
 async function configure(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
@@ -171,16 +259,15 @@ async function configure(req: IncomingMessage, res: ServerResponse): Promise<voi
       clearTimeout(wakeTimer);
       computer.state = data.state;
     }
-    if (typeof data.wakeMs === 'number') computer.wakeMs = data.wakeMs;
-    if (typeof data.statusFailure === 'number') computer.statusFailure = data.statusFailure;
-    if (typeof data.ticketRefused === 'boolean') computer.ticketRefused = data.ticketRefused;
-    if (typeof data.lockVersion === 'number') computer.lockVersion = data.lockVersion;
-    if (typeof data.controlRequested === 'boolean')
-      computer.controlRequested = data.controlRequested;
-    if (typeof data.controlFailure === 'number') computer.controlFailure = data.controlFailure;
-    if (typeof data.nextControlConflict === 'boolean') {
-      computer.nextControlConflict = data.nextControlConflict;
+    for (const key of NUMBER_FIELDS) {
+      const value = data[key];
+      if (typeof value === 'number') computer[key] = value;
     }
+    for (const key of FLAG_FIELDS) {
+      const value = data[key];
+      if (typeof value === 'boolean') computer[key] = value;
+    }
+    storeSettings(data);
     res.writeHead(STATUS_NO_CONTENT).end();
   } catch {
     sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
@@ -189,8 +276,11 @@ async function configure(req: IncomingMessage, res: ServerResponse): Promise<voi
 
 /**
  * Test-only route: POST /__mock/computer with { state?, wakeMs?, statusFailure?, ticketRefused? }
- * sets the fixture computer (also lockVersion, controlRequested, controlFailure, nextControlConflict);
- * GET /__mock/computer returns { state, statusReads, tickets, lockVersion, controlPosts }.
+ * sets the fixture computer (also lockVersion, controlRequested, controlFailure, nextControlConflict,
+ * settingsFailure, settingsConflict, settings: { isolated?, shared_enabled?, version? } stored for
+ * agentId, default the fixture agent);
+ * GET /__mock/computer returns { state, statusReads, tickets, lockVersion, controlPosts,
+ * settingsPuts, settings } where settings is the stored settings per agent id.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -199,8 +289,16 @@ async function configure(req: IncomingMessage, res: ServerResponse): Promise<voi
 export const handleComputerControl: Handler = (req, res, url) => {
   if (url.pathname !== '/__mock/computer') return false;
   if (req.method === 'GET') {
-    const { state, statusReads, tickets, lockVersion, controlPosts } = computer;
-    sendJson(res, STATUS_OK, { state, statusReads, tickets, lockVersion, controlPosts });
+    const { state, statusReads, tickets, lockVersion, controlPosts, settingsPuts } = computer;
+    sendJson(res, STATUS_OK, {
+      state,
+      statusReads,
+      tickets,
+      lockVersion,
+      controlPosts,
+      settingsPuts,
+      settings: computer.settings,
+    });
   } else {
     void configure(req, res);
   }
