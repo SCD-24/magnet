@@ -53,6 +53,8 @@ async function withRuntime(
   try {
     runtime = await startRuntime(config, logger);
   } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logger.error({ event: 'runtime.failed', reason }, `agent-runtime failed to start: ${reason}`);
     await server.close();
     throw error;
   }

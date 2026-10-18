@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { createPool } from '@magnet/db';
 import { Agents, ChannelLinks, MemoryContext, PolicyGuard, ToolCatalog } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
@@ -22,6 +21,7 @@ import { createControlSubscriber } from './control-subscriber.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
 import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
 import { createSubscriber } from './subscriber.js';
+import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
 
 /** Handle to stop the running runtime. */
 export interface RuntimeHandle {
@@ -65,14 +65,6 @@ function tlsFiles(config: Config): { cert: string; key: string; ca: string } | u
   return { cert, key, ca };
 }
 
-/** Resolve the workflow bundle entry: compiled .js, or the .ts source under tsx. */
-export function workflowsPath(): string {
-  const js = fileURLToPath(new URL('./workflows/task-workflow.js', import.meta.url));
-  return existsSync(js)
-    ? js
-    : fileURLToPath(new URL('./workflows/task-workflow.ts', import.meta.url));
-}
-
 async function listenClient(url: string): Promise<pg.Client> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
@@ -84,11 +76,13 @@ async function startWorker(
   activities: RuntimeActivities & DeliveryActivities,
 ): Promise<{ connection: NativeConnection; worker: Worker }> {
   const connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
+  const entry = workflowsPath();
   const worker = await Worker.create({
     connection,
     namespace: config.TEMPORAL_NAMESPACE,
     taskQueue: AGENT_RUNTIME_QUEUE,
-    workflowsPath: workflowsPath(),
+    workflowsPath: entry,
+    bundlerOptions: workflowBundlerOptions(entry),
     activities,
   });
   return { connection, worker };
