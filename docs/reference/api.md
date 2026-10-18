@@ -46,7 +46,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/me` | Signed-in user's profile and default agent (used by the web app's getMe). On a new user's first call it also creates their Assistant (first-agent bootstrap) and reports `agentBootstrap` (`created`/`done`/`unavailable`/`failed`). |
 | **POST** | `/v1/agents:bootstrap` | Retry of the first-agent bootstrap behind the web app's welcome screen → `{status, agentId}`; no-op once the user has an agent. 503 `agent_admin_unavailable`, 502 `bootstrap_failed`. |
 | **GET** | `/v1/threads/:id/events` | Paginated thread events; the web app pages through it to catch up on events missed during a reconnect. |
-| **GET** | `/v1/agents` | Paginated list of the caller's agents |
+| **GET** | `/v1/agents` | Paginated list of the caller's agents; archived agents are left out unless `include_archived=true` (400 `invalid_query` for any other value) |
 | **GET** | `/v1/agents/:id/threads` | The caller's 1:1 threads with an agent, newest activity first (rooms excluded); the web app reopens the latest on load so a refresh keeps the chat |
 | **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |
 | **GET** | `/v1/stream` | WebSocket: auth frame (optional `after` event id to resume) then user-scoped live events; replays up to 500 missed events, sends `resync` when the gap cannot be replayed, closes 4408 for a slow consumer |
@@ -59,7 +59,8 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/agents/:id/notification-prefs` | Get an agent's quiet hours and batch window |
 | **PUT** | `/v1/agents/:id/notification-prefs` | Set an agent's quiet hours and batch window |
 | **GET** | `/v1/models` | List the model catalogue (listModels) |
-| **GET** | `/v1/agents/:id` | Read a single agent owned by the caller (Agents.getAgent) |
+| **GET** | `/v1/agents/:id` | Read a single agent owned by the caller (Agents.getAgent); an archived agent is still returned, with `status: "archived"` |
+| **DELETE** | `/v1/agents/:id?expected_version=N` | Archive (soft-delete) an agent so it stops receiving messages, routines and mentions; definitions, history and the handle claim are kept. 204 (also when already archived), 400 `invalid_id`/`invalid_query`, 404 `not_found` (unknown or another user's agent), 409 `version_conflict` (carries the current agent) or `default_agent` (the default agent cannot be archived), 503 `agent_admin_unavailable` |
 | **GET** | `/v1/model-providers` | Caller's provider connections |
 | **PUT** | `/v1/model-providers/:provider/api-key` | Connect via API key |
 | **POST** | `/v1/model-providers/:provider/subscription/start` | Begin subscription sign-in |

@@ -236,6 +236,16 @@ describe('sendAgentMessage blocked', () => {
     expect(s.events).toHaveLength(0);
   });
 
+  it('archived recipient (handle no longer resolves) => rejected, nothing written', async () => {
+    // The registry answers NotFound for an archived agent's handle, as for an unknown one.
+    const s = setup({ resolve: () => Promise.reject(new ConnectError('archived', Code.NotFound)) });
+    const res = await s.send(input());
+    expect(res).toEqual({ status: 'rejected', error: 'unknown recipient agent' });
+    expect(s.proposals).toHaveLength(0);
+    expect(s.messages).toHaveLength(0);
+    expect(s.events).toHaveLength(0);
+  });
+
   it('self-send (handle resolves to the sender) => rejected before the Guard, nothing written', async () => {
     const s = setup({ resolve: () => Promise.resolve({ id: SENDER }) });
     const res = await s.send(input());

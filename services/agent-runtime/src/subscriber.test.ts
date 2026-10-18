@@ -28,15 +28,26 @@ function fakePool(rows: unknown[]): { pool: pg.Pool; sql: string[] } {
   return { pool, sql };
 }
 
-function setup(payload: object, start = vi.fn().mockResolvedValue({})) {
+function setup(
+  payload: object,
+  start = vi.fn().mockResolvedValue({}),
+  archived: { agentId?: boolean; handles?: string[]; defaultAgent?: boolean } = {},
+) {
   const { pool, sql } = fakePool([{ id: EVENT, user_id: USER, payload }]);
   const notFound = (): Promise<never> => Promise.reject(new ConnectError('x', Code.NotFound));
   const agents = {
-    getAgent: vi.fn().mockResolvedValue({ id: 'byTarget' }),
-    resolveHandle: vi.fn((r: { handle: string }) =>
-      r.handle === 'ghost' ? notFound() : Promise.resolve({ id: `h-${r.handle}` }),
+    // The registry answers NotFound for an archived agent, exactly as for an unknown one.
+    getAgent: vi.fn(() =>
+      archived.agentId === true ? notFound() : Promise.resolve({ id: 'byTarget' }),
     ),
-    getDefaultAgent: vi.fn().mockResolvedValue({ id: 'default' }),
+    resolveHandle: vi.fn((r: { handle: string }) =>
+      r.handle === 'ghost' || archived.handles?.includes(r.handle) === true
+        ? notFound()
+        : Promise.resolve({ id: `h-${r.handle}` }),
+    ),
+    getDefaultAgent: vi.fn(() =>
+      archived.defaultAgent === true ? notFound() : Promise.resolve({ id: 'default' }),
+    ),
   };
   const sub = createSubscriber({
     pool,
@@ -122,6 +133,36 @@ describe('subscriber routing', () => {
     await t.sub.drain();
     const opts = t.start.mock.calls[0]?.[1] as { args: [object] };
     expect('channel' in opts.args[0]).toBe(false);
+  });
+
+  it('starts no task for a targetAgentId that is archived', async () => {
+    const t = setup({ threadId: THREAD, text: 'hi', targetAgentId: TARGET }, undefined, {
+      agentId: true,
+    });
+    await t.sub.drain();
+    expect(t.agents.getAgent).toHaveBeenCalledTimes(1);
+    expect(t.start).not.toHaveBeenCalled();
+    expect(t.createdEvents()).toBe(0);
+  });
+
+  it('starts no task for an @mention of an archived agent but still routes the others', async () => {
+    const only = setup({ threadId: THREAD, text: 'hi', mentions: ['gone'] }, undefined, {
+      handles: ['gone'],
+    });
+    await only.sub.drain();
+    expect(only.start).not.toHaveBeenCalled();
+    expect(only.agents.getDefaultAgent).not.toHaveBeenCalled();
+    const mixed = setup({ threadId: THREAD, text: 'hi', mentions: ['gone', 'a'] }, undefined, {
+      handles: ['gone'],
+    });
+    await mixed.sub.drain();
+    expect(mixed.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no task when the default agent is archived', async () => {
+    const t = setup({ threadId: THREAD, text: 'hi' }, undefined, { defaultAgent: true });
+    await t.sub.drain();
+    expect(t.start).not.toHaveBeenCalled();
   });
 
   it('skips invalid payloads without starting workflows', async () => {

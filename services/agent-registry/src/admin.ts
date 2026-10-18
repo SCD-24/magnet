@@ -11,7 +11,14 @@ import {
   rejectAgentRequestTx,
 } from './agent-requests.js';
 import { setAgentToolsTx } from './agent-tools.js';
-import { createAgentTx, getAgentTx, listAgentsTx, renameHandleTx, toAgent } from './agents.js';
+import {
+  archiveAgentTx,
+  createAgentTx,
+  getAgentTx,
+  listAgentsTx,
+  renameHandleTx,
+  toAgent,
+} from './agents.js';
 import { parseInput, ulidSchema } from './common.js';
 import {
   createDefinitionVersionTx,
@@ -34,6 +41,7 @@ export const ALLOWED_CALLERS = {
   getAgent: PLATFORM,
   listAgents: PLATFORM,
   renameHandle: PLATFORM,
+  archiveAgent: PLATFORM,
   resolveHandle: ids('channel-gateway', 'platform-api'),
   createDefinitionVersion: PLATFORM,
   getDefinition: ids('platform-api', 'agent-runtime', 'task-scheduler'),
@@ -94,6 +102,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     getAgent: scoped(a.getAgent, getAgentTx),
     listAgents: scoped(a.listAgents, listAgentsTx),
     renameHandle: scoped(a.renameHandle, renameHandleTx),
+    archiveAgent: scoped(a.archiveAgent, archiveAgentTx),
     resolveHandle: resolveHandleHandler(pool),
     createDefinitionVersion: scoped(a.createDefinitionVersion, createDefinitionVersionTx),
     getDefinition: scoped(a.getDefinition, getDefinitionTx),

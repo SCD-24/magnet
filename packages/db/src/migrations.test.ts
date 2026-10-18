@@ -295,3 +295,62 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
     });
   });
 });
+
+const ARCHIVE_FILE = '0050_agent_archive.sql';
+const PG_CHECK_VIOLATION = '23514';
+
+describe('0050_agent_archive (static)', () => {
+  const sql = readFileSync(resolve(migrationsDir, ARCHIVE_FILE), 'utf8');
+
+  it('adds archived_at and the status check additively and idempotently, without RLS changes', () => {
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS archived_at timestamptz');
+    expect(sql).toContain("CHECK (status IS NULL OR status IN ('active', 'paused', 'archived'))");
+    expect(sql).toContain('IF NOT EXISTS');
+    expect(sql).not.toMatch(/DROP\s+(TABLE|COLUMN)/i);
+    expect(sql).not.toMatch(/POLICY|ROW LEVEL SECURITY/i);
+  });
+});
+
+describe.skipIf(!dbUrl)('registry.agent archive columns (0050, integration)', () => {
+  const user = fixture('AR1');
+  const agent = fixture('AR2');
+
+  it('re-applies cleanly on top of an already migrated database', async () => {
+    await inTx(async (c) => {
+      const sql = readFileSync(resolve(migrationsDir, ARCHIVE_FILE), 'utf8');
+      await c.query(sql);
+      await c.query(sql);
+    });
+  });
+
+  it('accepts active, paused, archived and NULL status and rejects anything else', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, user);
+      await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        user,
+        `ar-${user}`,
+      ]);
+      await c.query("INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')", [
+        agent,
+        user,
+      ]);
+      await c.query(
+        "UPDATE registry.agent SET status = 'archived', archived_at = now() WHERE id = $1",
+        [agent],
+      );
+      const row = await c.query<{ status: string; archived: boolean }>(
+        'SELECT status, archived_at IS NOT NULL AS archived FROM registry.agent WHERE id = $1',
+        [agent],
+      );
+      expect(row.rows[0]).toEqual({ status: 'archived', archived: true });
+      await c.query("UPDATE registry.agent SET status = 'paused' WHERE id = $1", [agent]);
+      await c.query('UPDATE registry.agent SET status = NULL WHERE id = $1', [agent]);
+      await expectDenied(
+        c,
+        "UPDATE registry.agent SET status = 'deleted' WHERE id = $1",
+        [agent],
+        PG_CHECK_VIOLATION,
+      );
+    });
+  });
+});

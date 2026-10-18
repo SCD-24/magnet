@@ -148,6 +148,44 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect(p2.nextPageToken).toBe('');
   });
 
+  // Archive (#266): the runtime view must not route to an archived agent.
+  it('hides an archived agent from get, resolve, default and list unless include_archived', async () => {
+    const user = unique();
+    const keep = unique();
+    const gone = unique();
+    const keepHandle = `k${user.toLowerCase()}`;
+    const goneHandle = `g${user.toLowerCase()}`;
+    await withUserContext(pool, user, (c) =>
+      c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        user,
+        `u${user.toLowerCase()}`,
+      ]),
+    );
+    await insert(user, keep, keepHandle);
+    await insert(user, gone, goneHandle);
+    await withUserContext(pool, user, async (c) => {
+      await c.query('UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2', [gone, user]);
+      await c.query(
+        "UPDATE registry.agent SET status = 'archived', archived_at = now() WHERE id = $1",
+        [gone],
+      );
+    });
+    const code = async (p: Promise<unknown>): Promise<Code> =>
+      ConnectError.from(await p.then(() => undefined).catch((e: unknown) => e)).code;
+    expect(await code(client.getAgent({ userId: user, agentId: gone }))).toBe(Code.NotFound);
+    expect(await code(client.resolveHandle({ userId: user, handle: goneHandle }))).toBe(
+      Code.NotFound,
+    );
+    expect(await code(client.getDefaultAgent({ userId: user }))).toBe(Code.NotFound);
+    const listed = await client.listAgents({ userId: user, pageSize: 50 });
+    expect(listed.agents.map((a) => a.id)).toEqual([keep]);
+    const all = await client.listAgents({ userId: user, pageSize: 50, includeArchived: true });
+    expect(all.agents.map((a) => a.id)).toEqual([gone, keep]);
+    const shown = await client.getAgent({ userId: user, agentId: gone, includeArchived: true });
+    expect(shown.status).toBe('archived');
+    expect((await client.resolveHandle({ userId: user, handle: keepHandle })).id).toBe(keep);
+  });
+
   // The agent-runtime teammate roster (#263) reads this RPC: a user's roster must never carry
   // another tenant's agents, and must carry the title (spec.name) and description.
   it("never lists another user's agents and returns name and description", async () => {

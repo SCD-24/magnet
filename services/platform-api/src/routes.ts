@@ -1,5 +1,4 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
-import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import {
   AuthError,
@@ -22,14 +21,10 @@ import type {
 } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { BOOTSTRAP_PATH, handleBootstrap } from './agent-bootstrap.js';
+import { AGENT_ARCHIVE_PATH, archiveAgent } from './agent-archive.js';
 import { createAgent } from './agent-create.js';
-import {
-  AGENT_MODEL_PATH,
-  putAgentModel,
-  resolveEffectiveModel,
-  toAgentDetailJson,
-  toAgentJson,
-} from './agent-model.js';
+import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
+import { getAgentRoute, listAgents } from './agent-read.js';
 import { dispatchAgentMemory } from './agent-memory.js';
 import { dispatchAgentTools } from './agent-tools.js';
 import { patchAgentProfile } from './agent-profile.js';
@@ -58,7 +53,6 @@ import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
 import { AGENT_THREADS_PATH, listAgentThreads, parseThreadsLimit } from './threads.js';
-import { sendUpstreamError } from './upstream-errors.js';
 
 export { ME_PROVIDERS_TIMEOUT_MS } from './me.js';
 
@@ -113,8 +107,6 @@ const HTTP_NOT_FOUND = 404;
 export const DEFAULT_LIMIT = 50;
 /** Maximum page size for event lists. */
 export const MAX_LIMIT = 200;
-/** Maximum page size for agent lists (registry cap). */
-export const MAX_AGENT_LIMIT = 100;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const AGENTS_PATH = '/v1/agents';
 const AGENT_PATH = /^\/v1\/agents\/([^/]+)$/;
@@ -140,47 +132,6 @@ async function authenticate(deps: RoutesDeps, req: IncomingMessage): Promise<Cal
 
 function badRequest(res: ServerResponse, error: string): void {
   sendError(res, HTTP_BAD_REQUEST, error, error.replace(/_/g, ' '));
-}
-
-async function listAgents(
-  deps: RoutesDeps,
-  c: Caller,
-  q: URLSearchParams,
-  res: ServerResponse,
-): Promise<void> {
-  const limit = parseLimit(q.get('limit'), MAX_AGENT_LIMIT);
-  if (limit === undefined) {
-    return sendError(res, HTTP_BAD_REQUEST, 'invalid_limit', 'limit must be a positive integer');
-  }
-  const page = await deps.agents.listAgents({
-    userId: c.userId,
-    pageSize: limit,
-    pageToken: q.get('pageToken') ?? '',
-  });
-  const agents = page.agents.map(toAgentJson);
-  sendJson(res, HTTP_OK, { agents, nextPageToken: page.nextPageToken });
-}
-
-async function getAgentRoute(
-  deps: RoutesDeps,
-  c: Caller,
-  agentId: string,
-  res: ServerResponse,
-): Promise<void> {
-  if (!ULID.test(agentId)) {
-    return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
-  }
-  try {
-    const agent = await deps.agents.getAgent({ userId: c.userId, agentId });
-    // Only reached once the registry returned the caller's own agent (others are NotFound).
-    const effective = await resolveEffectiveModel(deps, c.userId, agent);
-    sendJson(res, HTTP_OK, toAgentDetailJson(agent, effective));
-  } catch (err) {
-    if (err instanceof ConnectError && err.code === Code.NotFound) {
-      return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
-    }
-    sendUpstreamError(res, err, 'registry_unavailable');
-  }
 }
 
 async function threadEvents(
@@ -225,6 +176,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'PATCH') return AGENT_PATH.test(path);
+  if (req.method === 'DELETE') return AGENT_ARCHIVE_PATH.test(path);
   if (req.method === 'POST') return DECISION_PATH.test(path) || isAgentCreatePath(path);
   const known =
     path === '/v1/me' ||
@@ -240,11 +192,13 @@ function isRoute(req: IncomingMessage, path: string): boolean {
 }
 
 /**
- * Handle the create-agent, PUT agent-model, PATCH agent and approval-decision routes.
+ * Handle the create-agent, PUT agent-model, PATCH agent, DELETE (archive) agent and
+ * approval-decision routes.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
  * @param req - request.
  * @param path - request path.
+ * @param q - query parameters.
  * @param res - response.
  * @returns the handler promise, or null when neither route matches.
  */
@@ -253,12 +207,15 @@ function dispatchMutation(
   c: Caller,
   req: IncomingMessage,
   path: string,
+  q: URLSearchParams,
   res: ServerResponse,
 ): Promise<void> | null {
   if (req.method === 'POST' && path === AGENTS_PATH) return createAgent(deps, c.userId, req, res);
   if (req.method === 'POST' && path === BOOTSTRAP_PATH) return handleBootstrap(deps, c, res);
   const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
   if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
+  const archive = req.method === 'DELETE' ? AGENT_ARCHIVE_PATH.exec(path) : null;
+  if (archive !== null) return archiveAgent(deps, c.userId, archive[1] ?? '', q, res);
   const profile = req.method === 'PATCH' ? AGENT_PATH.exec(path) : null;
   if (profile !== null) return patchAgentProfile(deps, c.userId, profile[1] ?? '', req, res);
   const decision = DECISION_PATH.exec(path);
@@ -285,7 +242,7 @@ function dispatchRead(
 ): Promise<void> | void {
   if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
   if (path === '/v1/me') return sendMe(deps, c, res);
-  if (path === '/v1/agents') return listAgents(deps, c, q, res);
+  if (path === '/v1/agents') return listAgents(deps, c.userId, q, res);
   if (path === MODELS_PATH) return listModels(deps, c.userId, res);
   const agentApprovals = AGENT_APPROVALS_PATH.exec(path);
   if (agentApprovals !== null) {
@@ -294,7 +251,7 @@ function dispatchRead(
   const threads = AGENT_THREADS_PATH.exec(path);
   if (threads !== null) return agentThreads(deps, c, threads[1] ?? '', q, res);
   const agent = AGENT_PATH.exec(path);
-  if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
+  if (agent !== null) return getAgentRoute(deps, c.userId, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);
   return threadEvents(deps, c, m?.[1] ?? '', q, res);
 }
@@ -368,7 +325,7 @@ async function dispatch(
   if (notifications !== null) {
     return handleAgentNotifications(deps, c.userId, notifications[1] ?? '', req, res);
   }
-  const mutation = dispatchMutation(deps, c, req, path, res);
+  const mutation = dispatchMutation(deps, c, req, path, q, res);
   if (mutation !== null) return mutation;
   return dispatchRead(deps, c, req, path, q, res);
 }

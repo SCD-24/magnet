@@ -16,7 +16,11 @@ export const setAgentModel = vi.fn();
 export const getAgent = vi.fn();
 /** Mock AgentAdmin.updateAgentProfile, wired into the harness server. */
 export const updateAgentProfile = vi.fn();
-const agentAdmin = { setAgentModel, updateAgentProfile } as unknown as Client<typeof AgentAdmin>;
+/** Mock AgentAdmin.archiveAgent, wired into the harness server. */
+export const archiveAgent = vi.fn();
+const agentAdmin = { setAgentModel, updateAgentProfile, archiveAgent } as unknown as Client<
+  typeof AgentAdmin
+>;
 export const listAgents = vi.fn();
 const agents = { getAgent, listAgents } as unknown as Client<typeof Agents>;
 /** Mock ModelGateway.listModels, wired into the harness server. */
@@ -124,6 +128,7 @@ export function installHarness(): void {
   beforeEach(() => {
     setAgentModel.mockReset();
     updateAgentProfile.mockReset();
+    archiveAgent.mockReset();
     getAgent.mockReset();
     listModels.mockReset();
     resolveModel.mockReset();

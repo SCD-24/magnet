@@ -222,9 +222,34 @@ describe('routes', () => {
       ],
       nextPageToken: 'next',
     });
-    expect(listAgents).toHaveBeenLastCalledWith({ userId: USER_A, pageSize: 7, pageToken: 'tok' });
+    expect(listAgents).toHaveBeenLastCalledWith({
+      userId: USER_A,
+      pageSize: 7,
+      pageToken: 'tok',
+      includeArchived: false,
+    });
     await get('/v1/agents?limit=9999');
-    expect(listAgents).toHaveBeenLastCalledWith({ userId: USER_A, pageSize: 100, pageToken: '' });
+    expect(listAgents).toHaveBeenLastCalledWith({
+      userId: USER_A,
+      pageSize: 100,
+      pageToken: '',
+      includeArchived: false,
+    });
+  });
+
+  it('passes include_archived=true to the registry and rejects other values', async () => {
+    await get('/v1/agents?include_archived=true');
+    expect(listAgents).toHaveBeenLastCalledWith({
+      userId: USER_A,
+      pageSize: 50,
+      pageToken: '',
+      includeArchived: true,
+    });
+    const bad = await get('/v1/agents?include_archived=yes');
+    expect([bad.status, await bad.json()]).toEqual([
+      400,
+      { code: 'invalid_query', message: 'include_archived must be true or false' },
+    ]);
   });
 
   it('answers invalid_limit with code and message', async () => {
@@ -266,7 +291,11 @@ describe('routes', () => {
         effective_model: null,
       },
     ]);
-    expect(getAgent).toHaveBeenLastCalledWith({ userId: USER_A, agentId: id });
+    expect(getAgent).toHaveBeenLastCalledWith({
+      userId: USER_A,
+      agentId: id,
+      includeArchived: true,
+    });
   });
 
   it('GET /v1/agents/:id validates and maps errors', async () => {

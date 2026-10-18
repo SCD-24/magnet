@@ -32,6 +32,11 @@ service AgentAdmin {
   // spec.description and spec.instructions replaced (model and tools carried over exactly);
   // caller is platform-api.
   rpc UpdateAgentProfile(UpdateAgentProfileRequest) returns (UpdateAgentProfileResponse);
+  // ArchiveAgent soft-deletes an agent: status becomes 'archived', so it stops receiving messages,
+  // routines and mentions. Definitions, history and the handle claim are kept. Archiving an
+  // archived agent is a no-op; the user's default agent cannot be archived (FailedPrecondition
+  // default_agent); a stale expected_version is Aborted (version_conflict). Caller is platform-api.
+  rpc ArchiveAgent(ArchiveAgentRequest) returns (Agent);
   rpc RecordEvalResult(RecordEvalResultRequest) returns (RecordEvalResultResponse);
   rpc CreateAgentRequest(CreateAgentRequestRequest) returns (AgentRequest);
   rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
@@ -71,6 +76,16 @@ message CreateAgentInput {
 message GetAgentRequest {
   string user_id = 1;
   string agent_id = 2;
+  // Return the agent even when archived (default: archived agents are NotFound).
+  bool include_archived = 3;
+}
+
+// ArchiveAgentRequest identifies the agent to archive.
+message ArchiveAgentRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 3;
 }
 
 message ListAgentsRequest {
@@ -78,6 +93,8 @@ message ListAgentsRequest {
   // Max 100, default 50.
   int32 page_size = 2;
   string page_token = 3;
+  // Include archived agents (default: only active ones).
+  bool include_archived = 4;
 }
 
 message ListAgentsResponse {

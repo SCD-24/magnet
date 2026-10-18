@@ -48,7 +48,7 @@ describe.skipIf(!hasDb)('listTriggerSources (requires DATABASE_URL)', () => {
   const users = [unique(), unique()];
   const after = newId();
   const active: string[] = [];
-  let suspended = '';
+  let archived = '';
   let undeployed = '';
   const mk = async (u: string): Promise<string> =>
     (
@@ -71,12 +71,12 @@ describe.skipIf(!hasDb)('listTriggerSources (requires DATABASE_URL)', () => {
       );
     }
     active.push(await mk(users[0]), await mk(users[1]));
-    suspended = await mk(users[0]);
+    archived = await mk(users[0]);
     undeployed = await mk(users[1]);
     await mutate(
       users[0],
-      "UPDATE registry.agent SET status = 'suspended' WHERE id = $1",
-      suspended,
+      "UPDATE registry.agent SET status = 'archived', archived_at = now() WHERE id = $1",
+      archived,
     );
     await mutate(
       users[1],
@@ -93,7 +93,7 @@ describe.skipIf(!hasDb)('listTriggerSources (requires DATABASE_URL)', () => {
     const res = await listTriggerSources(pool, { pageSize: 500, pageToken: after });
     const mine = res.sources.filter((s) => ours([s.agentId]).length > 0);
     expect(mine.map((s) => s.agentId)).toEqual(expect.arrayContaining(active));
-    expect(mine.map((s) => s.agentId)).not.toContain(suspended);
+    expect(mine.map((s) => s.agentId)).not.toContain(archived);
     expect(mine.map((s) => s.agentId)).not.toContain(undeployed);
     const first = mine.find((s) => s.agentId === active[0]);
     expect(first).toMatchObject({ userId: users[0], definitionVersion: 1 });

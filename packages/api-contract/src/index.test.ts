@@ -43,6 +43,7 @@ describe('main entry is browser-safe', () => {
       'AGENT_TOOLS_PUT_FIXTURE',
       'AGENT_THREADS_DEFAULT_LIMIT',
       'AGENT_THREADS_MAX_LIMIT',
+      'AGENT_ARCHIVE_MAX_VERSION',
       'AGENT_TITLE_MAX',
       'AGENT_INSTRUCTIONS_MAX',
     ]);

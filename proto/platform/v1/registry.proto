@@ -82,6 +82,8 @@ message ListAgentsRequest {
   string user_id = 1;
   int32 page_size = 2;
   string page_token = 3;
+  // Include archived agents (default: only active ones).
+  bool include_archived = 4;
 }
 
 // ListAgentsResponse is one page of agents.
@@ -94,6 +96,8 @@ message ListAgentsResponse {
 message GetAgentRequest {
   string user_id = 1;
   string agent_id = 2;
+  // Return the agent even when archived (default: archived agents are NotFound).
+  bool include_archived = 3;
 }
 
 // ResolveHandleRequest identifies the handle.

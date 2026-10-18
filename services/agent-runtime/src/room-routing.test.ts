@@ -184,6 +184,15 @@ describe('room wake rules', () => {
     expect(outsider.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
   });
 
+  it('wakes nobody for a mention of an archived agent (handle no longer resolves)', async () => {
+    // 'ghost' stands for an archived agent: the registry answers NotFound for its handle.
+    const r = await route({ mentions: ['ghost'] }, { members: members('A', 'B') });
+    expect(r.tasks).toEqual([]);
+    expect(r.start).not.toHaveBeenCalled();
+    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
+    expect(r.roomEvents[0]?.payload).toEqual({ roomId: ROOM, eventId: EVENT, handle: 'ghost' });
+  });
+
   it('keeps non-room threads on the existing rules with a null correlation id', async () => {
     const r = await route({ mentions: ['a', 'ghost'] }, { room: false, members: [] });
     expect(r.tasks).toEqual([{ agentId: 'A', correlationId: null }]);

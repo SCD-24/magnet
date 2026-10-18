@@ -94,14 +94,17 @@ export async function renameHandle(
   return next;
 }
 
-async function canonicalOf(pool: pg.Pool, row: HandleRow, handle: string): Promise<string> {
-  if (row.state === 'active') return handle;
+/** The agent's canonical handle, or null when the agent is archived (it no longer resolves). */
+async function canonicalOf(pool: pg.Pool, row: HandleRow, handle: string): Promise<string | null> {
   const res = await withUserContext(pool, row.owner_id, (c) =>
-    c.query<{ handle: string | null }>('SELECT handle FROM registry.agent WHERE id = $1', [
-      row.agent_id,
-    ]),
+    c.query<{ handle: string | null; status: string | null }>(
+      'SELECT handle, status FROM registry.agent WHERE id = $1',
+      [row.agent_id],
+    ),
   );
-  return res.rows[0]?.handle ?? handle;
+  const agent = res.rows[0];
+  if (agent?.status === 'archived') return null;
+  return row.state === 'active' ? handle : (agent?.handle ?? handle);
 }
 
 /**
@@ -109,7 +112,8 @@ async function canonicalOf(pool: pg.Pool, row: HandleRow, handle: string): Promi
  * @param pool - pg pool.
  * @param raw - handle to resolve.
  * @returns the agent it points at.
- * @throws ConnectError NotFound when unknown or the redirect has expired.
+ * @throws ConnectError NotFound when unknown, the redirect has expired or the agent is archived
+ *   (an archived agent keeps its handle claimed but is no longer addressable).
  */
 export async function resolveHandle(pool: pg.Pool, raw: string): Promise<ResolvedHandleRow> {
   const handle = normalizeHandle(raw);
@@ -122,9 +126,7 @@ export async function resolveHandle(pool: pg.Pool, raw: string): Promise<Resolve
   if (row === undefined || !row.live) {
     throw new ConnectError('handle not found', Code.NotFound);
   }
-  return {
-    agentId: row.agent_id,
-    canonicalHandle: await canonicalOf(pool, row, handle),
-    redirected: row.state === 'reserved',
-  };
+  const canonicalHandle = await canonicalOf(pool, row, handle);
+  if (canonicalHandle === null) throw new ConnectError('handle not found', Code.NotFound);
+  return { agentId: row.agent_id, canonicalHandle, redirected: row.state === 'reserved' };
 }
