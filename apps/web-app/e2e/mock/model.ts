@@ -213,7 +213,7 @@ async function setOutcome(req: IncomingMessage, res: ServerResponse): Promise<vo
 function invalidSeed(parsed: {
   models?: string;
   agents?: string;
-  thread?: boolean | 'full';
+  thread?: boolean | 'full' | 'long';
   agentMessages?: unknown;
 }): boolean {
   const messages = parsed.agentMessages;
@@ -222,7 +222,8 @@ function invalidSeed(parsed: {
     (parsed.agents !== undefined && !AGENT_SETS.includes(parsed.agents)) ||
     (parsed.thread !== undefined &&
       typeof parsed.thread !== 'boolean' &&
-      parsed.thread !== 'full') ||
+      parsed.thread !== 'full' &&
+      parsed.thread !== 'long') ||
     (messages !== undefined && !(Array.isArray(messages) && messages.every(isSeededAgentMessage)))
   );
 }
@@ -244,7 +245,7 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
     models?: string;
     pinned?: boolean;
     agents?: string;
-    thread?: boolean | 'full';
+    thread?: boolean | 'full' | 'long';
     agentMessages?: unknown;
     persistThreads?: boolean;
   };

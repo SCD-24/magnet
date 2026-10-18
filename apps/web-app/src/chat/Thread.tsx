@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './AgentMessageCard';
@@ -19,7 +19,9 @@ import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
 import { AgentText } from './AgentText';
 import { MessageText } from './MessageText';
 import { ReplyActions } from './ReplyActions';
+import { dayBreaks, type DayLabel } from './dayDivider';
 import { timeOf } from './turnTime';
+import { entryKey, ScrollChrome, useThreadScrolling } from './ThreadScrollChrome';
 import { InlineError } from '../states/InlineError';
 import { ThreadSkeleton } from './ThreadSkeleton';
 
@@ -253,12 +255,15 @@ function announcement(props: ThreadProps): string {
   return '';
 }
 
-/** One polite live region per thread: announces each pending/failed/stopped/copy transition once. */
-function LiveRegion(props: ThreadProps) {
+/**
+ * One polite live region per thread: announces each pending/failed/stopped/copy transition once,
+ * and the count of new messages that arrived while the view was scrolled up.
+ */
+function LiveRegion(props: ThreadProps & { newMessages: string }) {
   const copied = useCopyMessage();
   return (
     <div className="visually-hidden" aria-live="polite" aria-atomic="true">
-      {announcement(props) || copied}
+      {announcement(props) || copied || props.newMessages}
     </div>
   );
 }
@@ -278,10 +283,6 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
 }
 
-function entryKey(entry: ThreadEntry): string {
-  return entry.type === 'turn' ? entry.turn.id : entry.chain.root.id;
-}
-
 function EntryItem({ entry, ...props }: { entry: ThreadEntry } & ThreadProps) {
   if (entry.type === 'turn') return <TurnItem {...props} index={entry.index} />;
   return (
@@ -294,14 +295,22 @@ function EntryItem({ entry, ...props }: { entry: ThreadEntry } & ThreadProps) {
   );
 }
 
-function ThreadList(props: ThreadProps) {
-  const { turns, approvals, agents } = props;
+/** ISO time an entry happened, when it carries one (a chain is stamped by its first message). */
+function stampOf(entry: ThreadEntry): string | undefined {
+  return entry.type === 'turn' ? entry.turn.at : entry.chain.root.at;
+}
+
+function DayDivider({ day }: { day: DayLabel }) {
   return (
-    <ol className="thread-list" aria-label="Conversation">
-      {groupTurns(turns).map((entry) => (
-        <EntryItem key={entryKey(entry)} entry={entry} {...props} />
-      ))}
-      <PendingEntry {...props} />
+    <li className="thread-day">
+      <time dateTime={day.key}>{day.label}</time>
+    </li>
+  );
+}
+
+function ApprovalCards({ approvals, agents }: { approvals?: Approvals; agents: Agent[] }) {
+  return (
+    <>
       {approvals?.state.approvals.map((approval) => (
         <ApprovalCard
           key={approval.id}
@@ -312,6 +321,26 @@ function ThreadList(props: ThreadProps) {
           onVerify={() => approvals.verify(approval)}
         />
       ))}
+    </>
+  );
+}
+
+function ThreadList(props: ThreadProps) {
+  const entries = groupTurns(props.turns);
+  const days = dayBreaks(entries.map(stampOf));
+  return (
+    <ol className="thread-list" aria-label="Conversation">
+      {entries.map((entry, index) => {
+        const day = days[index];
+        return (
+          <Fragment key={entryKey(entry)}>
+            {day && <DayDivider day={day} />}
+            <EntryItem entry={entry} {...props} />
+          </Fragment>
+        );
+      })}
+      <PendingEntry {...props} />
+      <ApprovalCards approvals={props.approvals} agents={props.agents} />
     </ol>
   );
 }
@@ -330,19 +359,35 @@ function ThreadBody(props: ThreadProps) {
 
 /**
  * List of message bubbles; failures appear as alert bubbles after the turn they follow.
- * Can instead show a loading skeleton, an inline error or an empty state.
+ * Can instead show a loading skeleton, an inline error or an empty state. Opens at the latest
+ * message, follows new entries while the view is at the bottom and otherwise offers a
+ * new-messages pill or a Jump to latest button.
  * @param props - turns, the agents used to label them and optional state props.
  * @returns the thread.
  */
 export function Thread(props: ThreadProps) {
   useFocusApproval(props.focusId, props.approvals);
   useFocusMessage(props.focusMessageId, props.turns);
+  const ready = (props.status ?? 'ready') === 'ready';
+  const scroll = useThreadScrolling(props);
   return (
-    <div className="thread">
-      <CopyAnnouncerProvider>
-        {(props.status ?? 'ready') === 'ready' && <LiveRegion {...props} />}
-        <ThreadBody {...props} />
-      </CopyAnnouncerProvider>
+    <div className="thread-frame">
+      <div
+        className="thread"
+        role="region"
+        aria-label="Chat history"
+        // The scroll region is focusable so the keyboard can scroll it.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        ref={scroll.ref}
+        onScroll={scroll.onScroll}
+      >
+        <CopyAnnouncerProvider>
+          {ready && <LiveRegion {...props} newMessages={scroll.announcement} />}
+          <ThreadBody {...props} />
+        </CopyAnnouncerProvider>
+      </div>
+      {ready && <ScrollChrome scroll={scroll} />}
     </div>
   );
 }

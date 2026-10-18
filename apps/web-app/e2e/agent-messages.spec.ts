@@ -113,7 +113,7 @@ async function checkLive({ app, errors, page }: Opened): Promise<void> {
   app.deliver([pushed]);
   app.push(reply('reply-2', app.threadId, 'After the message.'));
   await expect(cards(page)).toHaveCount(ONE);
-  const rows = page.locator('.thread-list > li:not(.turn-streaming)');
+  const rows = page.locator('.thread-list > li:not(.turn-streaming):not(.thread-day)');
   await expect(rows).toHaveClass([/turn-user/, /turn-agent/, /turn-agent-message/, /turn-agent/]);
   app.deliver([pushed, pushed]);
   app.push(reply('reply-3', app.threadId, 'Barrier.'));

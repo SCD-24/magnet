@@ -14,7 +14,7 @@ export type SeededAgentMessage = {
 /** Id returned for every message posted to POST /v1/messages. */
 export const MESSAGE_EVENT_ID = '01J0000000000000000000EVNT';
 
-let seeded: boolean | 'full' = false;
+let seeded: boolean | 'full' | 'long' = false;
 let agentMessages: SeededAgentMessage[] = [];
 let postedMessages: unknown[] = [];
 let persistThreads = false;
@@ -75,6 +75,7 @@ export function setPersistThreads(on: boolean): void {
  * @returns the thread list.
  */
 export function getAgentThreads(agentId: string): { threads: unknown[] } {
+  if (seeded === 'long' && agentId === AGENT_A_ID) return longThreadList();
   const mine = persisted.filter((message) => message.agentId === agentId);
   const last = mine[mine.length - 1];
   if (last === undefined) return { threads: [] };
@@ -119,9 +120,10 @@ export function getMessages(): unknown[] {
 /**
  * Turns the opt-in fixture thread on or off (POST /__mock/seed { thread }).
  * @param on - true lists the fixture approval on GET /v1/approvals; 'full' also serves the full
- * fixture thread history on GET /v1/threads/:id/events.
+ * fixture thread history on GET /v1/threads/:id/events; 'long' makes a long three-day thread the
+ * agent's latest thread, without the approval.
  */
-export function setThreadSeeded(on: boolean | 'full'): void {
+export function setThreadSeeded(on: boolean | 'full' | 'long'): void {
   seeded = on;
 }
 
@@ -164,6 +166,59 @@ const FULL_DELEGATION =
 
 const FULL_REPLY = `Start with \`pnpm test\`, then run the rest:\n${FENCE}\npnpm lint\npnpm build\n${FENCE}\nI will report back.`;
 
+/** Id of the thread the 'long' seed serves as the agent's latest thread. */
+export const LONG_THREAD_ID = fixtureId('longthrd', 1);
+
+const LONG_PAIRS = 20;
+const MS_PER_HOUR = 3_600_000;
+const MS_PER_DAY = 86_400_000;
+const LONG_DAYS_BACK = 2;
+const PAIRS_PER_DAY = 7;
+const REPLY_DELAY_MS = 20_000;
+
+/** One question and its answer; the answer comes REPLY_DELAY_MS after the question. */
+function longPair(threadId: string, n: number, askedAt: number): unknown[] {
+  const payload = { threadId, agentId: AGENT_A_ID };
+  const label = String(n);
+  const asked = { ...payload, text: `Question ${label}: how is the rollout going?` };
+  const answer = `Answer ${label}: the rollout is on track.\n\nStage ${label} finished and the checks are green.`;
+  return [
+    {
+      id: fixtureId('lasked', n),
+      type: 'message.received',
+      occurred_at: new Date(askedAt).toISOString(),
+      payload: { ...asked, targetAgentId: AGENT_A_ID },
+    },
+    {
+      id: fixtureId('lreply', n),
+      type: 'agent.reply',
+      occurred_at: new Date(askedAt + REPLY_DELAY_MS).toISOString(),
+      payload: { ...payload, text: answer, taskId: `long-task-${label}` },
+    },
+  ];
+}
+
+/**
+ * About 40 events over three days ending at FIXED_TIME: the user asks, the agent answers, so the
+ * history is far taller than any viewport and carries Today, Yesterday and an older day divider.
+ * @param threadId - thread named in the path.
+ * @returns the events, oldest first.
+ */
+function longThreadEvents(threadId: string): unknown[] {
+  const first = Date.parse(FIXED_TIME) - LONG_DAYS_BACK * MS_PER_DAY;
+  return Array.from({ length: LONG_PAIRS }, (_, i) => {
+    const day = Math.floor(i / PAIRS_PER_DAY);
+    return longPair(threadId, i + 1, first + day * MS_PER_DAY + (i % PAIRS_PER_DAY) * MS_PER_HOUR);
+  }).flat();
+}
+
+function longThreadList(): { threads: unknown[] } {
+  const last = fixtureId('lreply', LONG_PAIRS);
+  return {
+    threads: [{ thread_id: LONG_THREAD_ID, last_event_id: last, last_activity_at: FIXED_TIME }],
+  };
+}
+
 /**
  * The history of the full fixture thread: an agent reply with inline code and a fenced code
  * block, a second reply by the same agent right after it, and an agent-to-agent message. The
@@ -204,7 +259,8 @@ function fullThreadEvents(threadId: string): unknown[] {
  */
 export function getThreadEvents(threadId: string): unknown[] {
   const full = seeded === 'full' ? fullThreadEvents(threadId) : [];
-  return [...full, ...persistedEvents(threadId), ...getThreadMessages(threadId)];
+  const long = seeded === 'long' && threadId === LONG_THREAD_ID ? longThreadEvents(threadId) : [];
+  return [...full, ...long, ...persistedEvents(threadId), ...getThreadMessages(threadId)];
 }
 
 /**
@@ -232,7 +288,7 @@ export function getThreadMessages(threadId: string): AgentMessageItem[] {
  * @returns the approvals.
  */
 export function getApprovals(agentId: string): unknown[] {
-  if (!seeded) return [];
+  if (!seeded || seeded === 'long') return [];
   return [
     {
       id: '01J0000000000000000000APPR',

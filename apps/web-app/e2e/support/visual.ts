@@ -30,7 +30,7 @@ export interface OpenOptions {
    * Seed the fixture thread before loading the app: true lists a pending approval, 'full' also
    * serves the whole fixture thread history (see deliverHistory).
    */
-  thread?: boolean | 'full';
+  thread?: boolean | 'full' | 'long';
   /** List a second agent (agent-2, @second-bot) next to the fixture agent. */
   agents?: 'two';
 }

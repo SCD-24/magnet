@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
+import { openLongThread, pushReply, scrollTo, threadRegion } from './support/long-thread';
 import { FORMATTED_REPLY, openReplyApp, sendAndReply } from './support/markdown';
 
 const PANEL_NAME = '@triage-bot details';
@@ -97,6 +98,19 @@ test.describe('axe: serious and critical violations', () => {
     await signIn(page);
     await openSettings(page);
     await expectNoSeriousViolations(page, DIALOG_ROOT);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('axe: long thread', () => {
+  test('long thread, scrolled up with pill', async ({ page, request }) => {
+    const errors = collectPageErrors(page);
+    const push = await openLongThread(page, request);
+    await scrollTo(threadRegion(page), 0);
+    await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+    pushReply(push, 1);
+    await expect(page.getByRole('button', { name: 'Jump to 1 new message' })).toBeVisible();
+    await expectNoSeriousViolations(page, '.thread-frame');
     expect(errors).toEqual([]);
   });
 });
