@@ -223,7 +223,7 @@ async function preflightRuntime(port: number, logs: LogCapture): Promise<void> {
 
 /**
  * agent-worker must answer /healthz 200 and have both keys that make it poll its task queue:
- * without DATABASE_URL and MODEL_GATEWAY_URL it logs "serving health only" and polls nothing
+ * without DATABASE_URL and MODEL_GATEWAY_URL it logs `worker.disabled`, answers 503 and polls nothing
  * (the Temporal test server has no DescribeTaskQueue, so the condition itself is checked).
  */
 async function preflightWorker(port: number, config: WorkerConfig): Promise<void> {
@@ -232,7 +232,7 @@ async function preflightWorker(port: number, config: WorkerConfig): Promise<void
   );
   if (missing.length > 0) {
     throw new Error(
-      `agent-worker preflight: ${missing.join(', ')} unset; serving health only, no poller on ${AGENT_WORKER_QUEUE}`,
+      `agent-worker preflight: ${missing.join(', ')} unset; health-only (503), no poller on ${AGENT_WORKER_QUEUE}`,
     );
   }
   const { status, body } = await healthz(port);

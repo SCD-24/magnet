@@ -4,7 +4,7 @@ import { SHARED_BUCKET, createPool, createS3Store } from '@magnet/db';
 import { ModelGateway } from '@magnet/guard-proto';
 import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
-import type { GrpcTlsOptions, HealthServer } from '@magnet/service-kit';
+import type { GrpcTlsOptions, HealthServer, Logger } from '@magnet/service-kit';
 import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { createComputerClient } from './computer/client.js';
@@ -148,24 +148,68 @@ function runWorker(
 }
 
 /**
- * Start agent-worker: the health server and, when configured, the Temporal worker.
+ * Names of the keys that make the worker poll its task queue and are unset (never their values).
+ * @param config - parsed service configuration.
+ * @returns the unset key names, in a stable order.
+ */
+export function missingWorkerKeys(config: Config): string[] {
+  return (['DATABASE_URL', 'MODEL_GATEWAY_URL'] as const).filter(
+    (key) => config[key] === undefined,
+  );
+}
+
+/**
+ * Reason the worker is idle, naming (never printing) the unset keys.
+ * @param missing - unset key names.
+ * @returns the human-readable reason.
+ */
+export function idleReason(missing: readonly string[]): string {
+  return `agent-worker is not polling the ${AGENT_WORKER_QUEUE} task queue: ${missing.join(', ')} unset`;
+}
+
+/**
+ * Start agent-worker: the health server and, when DATABASE_URL and MODEL_GATEWAY_URL are set, the
+ * Temporal worker. Without them it never runs silently idle: it logs `worker.disabled` (error)
+ * and /healthz answers 503 (#258).
  * @param config - parsed service configuration.
  * @param onFatal - invoked if the worker run fails after startup.
+ * @param logger - service logger; created from LOG_LEVEL when omitted.
  * @returns the running health server handle.
  */
 export async function start(
   config: Config,
   onFatal: FatalHandler = () => undefined,
+  logger: Logger = createLogger(SERVICE_NAME, config.LOG_LEVEL),
 ): Promise<HealthServer> {
-  const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  const missing = missingWorkerKeys(config);
+  const reason = missing.length === 0 ? undefined : idleReason(missing);
+  const health = await startHealthServer({
+    service: SERVICE_NAME,
+    port: config.PORT,
+    logger,
+    notReady: () => reason,
+  });
   if (config.DATABASE_URL === undefined || config.MODEL_GATEWAY_URL === undefined) {
-    logger.warn('DATABASE_URL or MODEL_GATEWAY_URL unset; serving health only');
+    logger.error(
+      { event: 'worker.disabled', missing },
+      `${String(reason)}; agent steps are never executed`,
+    );
     return health;
   }
+  return withWorker(health, config, config.DATABASE_URL, config.MODEL_GATEWAY_URL, onFatal);
+}
+
+/** Start the Temporal worker behind a running health server; close stops both. */
+async function withWorker(
+  health: HealthServer,
+  config: Config,
+  url: string,
+  gateway: string,
+  onFatal: FatalHandler,
+): Promise<HealthServer> {
   let stopWorker: () => Promise<void>;
   try {
-    stopWorker = await startWorker(config, config.DATABASE_URL, config.MODEL_GATEWAY_URL, onFatal);
+    stopWorker = await startWorker(config, url, gateway, onFatal);
   } catch (err) {
     await health.close();
     throw err;

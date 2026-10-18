@@ -11,7 +11,33 @@ import {
 import type { GrpcServer } from '@magnet/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from './config.js';
-import { createModelClient, resultStore, start } from './main.js';
+import { createModelClient, idleReason, resultStore, start } from './main.js';
+
+const temporal = vi.hoisted(() => ({ close: vi.fn(async () => undefined), shutdown: vi.fn() }));
+
+vi.mock('@temporalio/worker', () => ({
+  NativeConnection: { connect: vi.fn(async () => ({ close: temporal.close })) },
+  Worker: {
+    create: vi.fn(async () => {
+      let stop: () => void = () => undefined;
+      const stopped = new Promise<void>((resolve) => {
+        stop = resolve;
+      });
+      return {
+        run: () => stopped,
+        shutdown: () => {
+          temporal.shutdown();
+          stop();
+        },
+      };
+    }),
+  },
+}));
+
+vi.mock('@magnet/db', async (importActual) => {
+  const actual = await importActual<typeof import('@magnet/db')>();
+  return { ...actual, createPool: vi.fn(() => ({ end: vi.fn(async () => undefined) })) };
+});
 
 vi.mock('@magnet/service-kit', async (importActual) => {
   const actual = await importActual<typeof import('@magnet/service-kit')>();
@@ -37,23 +63,63 @@ const tlsEnv = (who: string) => ({
   MODEL_GATEWAY_TLS_CA: fxPath('test-ca.crt'),
 });
 
+function captureLogger(): { logger: ReturnType<typeof createLogger>; lines: string[] } {
+  const lines: string[] = [];
+  const sink = { write: (line: string) => void lines.push(line) };
+  return { logger: createLogger('agent-worker', 'info', sink), lines };
+}
+
+const base = { PORT: '0', LOG_LEVEL: 'silent' };
+const DB_URL = 'postgres://user:db-secret@db:5432/magnet';
+const GATEWAY_URL = 'http://model-gateway:4102';
+
 describe('agent-worker', () => {
-  it('serves /healthz and 404s unknown paths', async () => {
-    const handle = await start({
-      PORT: 0,
-      LOG_LEVEL: 'silent',
-      TEMPORAL_ADDRESS: 'localhost:7233',
-      TEMPORAL_NAMESPACE: 'default',
+  it.each([
+    ['both keys', {}, ['DATABASE_URL', 'MODEL_GATEWAY_URL']],
+    ['DATABASE_URL', { MODEL_GATEWAY_URL: GATEWAY_URL }, ['DATABASE_URL']],
+    ['MODEL_GATEWAY_URL', { DATABASE_URL: DB_URL }, ['MODEL_GATEWAY_URL']],
+  ])(
+    'never runs health-only silently when %s is unset: /healthz is 503 and an error names it',
+    async (_label, env, missing) => {
+      const { logger, lines } = captureLogger();
+      const handle = await start(configSchema.parse({ ...base, ...env }), undefined, logger);
+      try {
+        const res = await fetch(`http://127.0.0.1:${String(handle.port)}/healthz`);
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({
+          status: 'not_ready',
+          service: 'agent-worker',
+          reason: idleReason(missing),
+        });
+        const notFound = await fetch(`http://127.0.0.1:${String(handle.port)}/nope`);
+        expect(notFound.status).toBe(404);
+        const logged = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+        const disabled = logged.filter((l) => l['event'] === 'worker.disabled');
+        expect(disabled).toEqual([expect.objectContaining({ level: 50, missing })]);
+        expect(lines.join('\n')).not.toContain('db-secret');
+      } finally {
+        await handle.close();
+      }
+    },
+  );
+
+  it('starts the worker and serves /healthz 200 when DATABASE_URL and MODEL_GATEWAY_URL are set', async () => {
+    const { logger, lines } = captureLogger();
+    const config = configSchema.parse({
+      ...base,
+      DATABASE_URL: DB_URL,
+      MODEL_GATEWAY_URL: GATEWAY_URL,
     });
+    const handle = await start(config, undefined, logger);
     try {
-      const ok = await fetch(`http://127.0.0.1:${handle.port}/healthz`);
+      const ok = await fetch(`http://127.0.0.1:${String(handle.port)}/healthz`);
       expect(ok.status).toBe(200);
       expect(await ok.json()).toEqual({ status: 'ok', service: 'agent-worker' });
-      const missing = await fetch(`http://127.0.0.1:${handle.port}/nope`);
-      expect(missing.status).toBe(404);
+      expect(lines.join('\n')).not.toContain('worker.disabled');
     } finally {
       await handle.close();
     }
+    expect(temporal.shutdown).toHaveBeenCalled();
   });
 });
 
