@@ -49,6 +49,7 @@ type FullDeps = ClientDeps & {
   discoveryUrl?: string;
   sharedFiles?: SharedFilesSettings;
   computerTicketSecret?: string;
+  computerVmsAvailable?: boolean;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -68,6 +69,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
     webOrigin: deps.origin,
     sharedFiles,
     computerTicketSecret: deps.computerTicketSecret,
+    computerVmsAvailable: deps.computerVmsAvailable,
     ...clients,
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
@@ -161,6 +163,21 @@ function sharedFilesSettings(config: Config): SharedFilesSettings | undefined {
 }
 
 /**
+ * Computer Runtime settings from config. `computerVmsAvailable` is false unless
+ * COMPUTER_VMS_AVAILABLE is set, because computer-runtime has no real VM driver yet.
+ */
+function computerSettings(
+  config: Config,
+): Pick<FullDeps, 'computerUrl' | 'computerTicketSecret' | 'computerVmsAvailable'> {
+  const { COMPUTER_URL: computerUrl, COMPUTER_TICKET_SECRET: computerTicketSecret } = config;
+  return {
+    ...(computerUrl ? { computerUrl } : {}),
+    ...(computerTicketSecret ? { computerTicketSecret } : {}),
+    computerVmsAvailable: config.COMPUTER_VMS_AVAILABLE ?? false,
+  };
+}
+
+/**
  * Optional client settings (guard, workload TLS, registry mTLS, model gateway) from config, plus
  * the dev-only plaintext registry admin fallback (on whenever NODE_ENV is not production).
  */
@@ -170,7 +187,6 @@ function optionalDeps(
   const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert, key, ca } : undefined;
   const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
-  const { COMPUTER_URL: computerUrl, COMPUTER_TICKET_SECRET: computerTicketSecret } = config;
   const memoryEngineUrl = config.MEMORY_ENGINE_URL;
   const toolRegistryUrl = config.TOOL_REGISTRY_URL;
   const discoveryUrl = config.OIDC_DISCOVERY_URL;
@@ -181,10 +197,9 @@ function optionalDeps(
     ...(tls ? { tls } : {}),
     ...(registryMtls ? { registryMtls } : {}),
     ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
-    ...(computerUrl ? { computerUrl } : {}),
+    ...computerSettings(config),
     ...(memoryEngineUrl ? { memoryEngineUrl } : {}),
     ...(toolRegistryUrl ? { toolRegistryUrl } : {}),
-    ...(computerTicketSecret ? { computerTicketSecret } : {}),
     ...(discoveryUrl ? { discoveryUrl } : {}),
     ...(sharedFiles ? { sharedFiles } : {}),
   };

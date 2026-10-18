@@ -14,6 +14,18 @@ describe('configSchema', () => {
     expect(configSchema.parse({}).TOOL_REGISTRY_URL).toBeUndefined();
   });
 
+  it('treats computers as unavailable unless COMPUTER_VMS_AVAILABLE is true or 1', () => {
+    expect(configSchema.parse({}).COMPUTER_VMS_AVAILABLE).toBe(false);
+    expect(configSchema.parse({ COMPUTER_VMS_AVAILABLE: '' }).COMPUTER_VMS_AVAILABLE).toBe(false);
+    expect(configSchema.parse({ COMPUTER_VMS_AVAILABLE: 'false' }).COMPUTER_VMS_AVAILABLE).toBe(
+      false,
+    );
+    expect(configSchema.parse({ COMPUTER_VMS_AVAILABLE: 'true' }).COMPUTER_VMS_AVAILABLE).toBe(
+      true,
+    );
+    expect(configSchema.parse({ COMPUTER_VMS_AVAILABLE: '1' }).COMPUTER_VMS_AVAILABLE).toBe(true);
+  });
+
   it('accepts the full URL + TLS set', () => {
     expect(configSchema.parse(TLS).RUNTIME_TLS_CA).toBe('a');
   });

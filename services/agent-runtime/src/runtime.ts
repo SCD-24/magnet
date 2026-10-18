@@ -259,6 +259,11 @@ function handleOf(parts: Parts): RuntimeHandle {
   };
 }
 
+/** Computer tools are offered only with a Computer Runtime that drives real VMs. */
+function computerEnabled(config: RuntimeConfig): boolean {
+  return config.COMPUTER_URL !== undefined && config.COMPUTER_VMS_AVAILABLE;
+}
+
 /** Event-log subscribers the runtime runs: task routing, agent-message delivery, control lock. */
 const SUBSCRIBERS = [
   createSubscriber,
@@ -279,7 +284,7 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
   const { clientConn, temporal } = await connectClient(config);
   const limits = agentMessageLimits(config);
   const activities = {
-    ...runtimeActivities(clients, pool, logger, limits, config.COMPUTER_URL !== undefined),
+    ...runtimeActivities(clients, pool, logger, limits, computerEnabled(config)),
     ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
   };
   const { connection, worker } = await startWorker(config, activities);

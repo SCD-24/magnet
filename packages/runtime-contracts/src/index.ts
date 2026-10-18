@@ -318,6 +318,11 @@ export interface RunContext {
    * read. Optional so in-flight workflows replay.
    */
   teammates?: { handle: string; title: string; description: string }[];
+  /**
+   * True when this deployment cannot run agent computers (no real VM driver yet), so the agent must
+   * not claim or promise VM access. Unset otherwise; optional so in-flight workflows replay.
+   */
+  computerUnavailable?: boolean;
 }
 
 /** Input of the sendAgentMessage activity. */

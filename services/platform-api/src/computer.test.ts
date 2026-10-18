@@ -43,6 +43,7 @@ let requests: Record<string, unknown>[] = [];
 
 let fakes: Fakes;
 let configured = true;
+let vmsAvailable: boolean | undefined;
 let server: Server;
 let base: string;
 
@@ -60,6 +61,7 @@ beforeAll(async () => {
     const deps: ComputerDeps = {
       agents: { getAgent: () => fakes.getAgent() } as unknown as Client<typeof Agents>,
       now: () => NOW_MS,
+      computerVmsAvailable: vmsAvailable,
       ...(configured
         ? {
             computer: {
@@ -91,6 +93,7 @@ const notFound = () => Promise.reject(new ConnectError('nope', Code.NotFound));
 
 function reset(): void {
   configured = true;
+  vmsAvailable = undefined;
   requests = [];
   fakes = {
     getAgent: () => Promise.resolve({}),
@@ -251,6 +254,26 @@ describe('routes', () => {
     fakes.getAgent = () => Promise.reject(new ConnectError('x', Code.Internal));
     expect((await call('POST', path)).status).toBe(HTTP_BAD_GATEWAY);
     expect((await call('GET', '/v1/agents/not-an-id/computer')).status).toBe(HTTP_BAD_REQUEST);
+  });
+
+  it('reports no available computer, without asking the runtime, when no VM driver is deployed', async () => {
+    reset();
+    vmsAvailable = false;
+    const res = await call('GET', `/v1/agents/${AGENT}/computer`);
+    expect(res.status).toBe(HTTP_OK);
+    expect(ComputerStatus.parse(await res.json())).toEqual({
+      state: 'offline',
+      eta_seconds: 0,
+      lock_version: 0,
+      available: false,
+    });
+    const ticket = await call('POST', `/v1/agents/${AGENT}/computer/view-ticket`);
+    expect(ticket.status).toBe(HTTP_UNAVAILABLE);
+    expect(await ticket.json()).toMatchObject({ code: 'computer_unavailable' });
+    expect(requests).toEqual([]);
+    fakes.getAgent = notFound;
+    expect((await call('GET', `/v1/agents/${AGENT}/computer`)).status).toBe(HTTP_NOT_FOUND);
+    reset();
   });
 
   it('answers 503 when the runtime or secret is not configured', async () => {

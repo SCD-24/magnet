@@ -57,6 +57,11 @@ export const configSchema = z
     GUARD_URL: z.string().min(1).optional(),
     /** Computer Runtime URL (as set on agent-worker); computer tools are not offered when unset. */
     COMPUTER_URL: z.string().min(1).optional(),
+    /** True only where computer-runtime drives real VMs; otherwise computer tools are not offered. */
+    COMPUTER_VMS_AVAILABLE: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().default(false),
+    ),
     /** Channel gateway POST /internal/notify URL; delivery is disabled when unset. */
     CHANNEL_GATEWAY_NOTIFY_URL: z.string().min(1).optional(),
     /** Registry URL for mTLS ChannelLinks calls (notification routes). */

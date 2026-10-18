@@ -84,6 +84,8 @@ export interface RoutesDeps {
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
   /** HMAC key of computer view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */
   computerTicketSecret?: string | undefined;
+  /** False when no real VM driver is deployed: the computer status says so and tickets answer 503. */
+  computerVmsAvailable?: boolean | undefined;
   /** Clock in epoch milliseconds for ticket expiry (tests). */
   now?: (() => number) | undefined;
   /** Shared folder storage; absent without SHARED_FILES_S3_*, /v1/shared-files then answers 503. */

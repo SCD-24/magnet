@@ -244,9 +244,26 @@ function canTakeOver({ control, live }: ComputerSession): boolean {
   return live.phase === 'live' && control.status?.state === 'agent' && !control.requested;
 }
 
+/** Where the plan for agent computers is written down. */
+export const COMPUTER_DOCS_URL =
+  'https://github.com/SCD-24/magnet/blob/main/docs/architecture/agent-computer.md';
+
+/** Shown instead of the controls when the deployment has no real VM driver yet. */
+function ComputerUnavailable() {
+  return (
+    <p className="settings-help computer-unavailable" role="status">
+      Agent computers aren&apos;t available on this deployment yet.{' '}
+      <a href={COMPUTER_DOCS_URL} target="_blank" rel="noopener noreferrer">
+        Learn more in the docs
+      </a>
+    </p>
+  );
+}
+
 function ComputerBody(props: BodyProps) {
   const session = useComputerSession(props);
   const { live, expanded } = session;
+  if (session.control.status?.available === false) return <ComputerUnavailable />;
   const handle = props.handle ? formatHandle(props.handle) : 'The agent';
   const banner = renderBanner(session, handle);
   return (

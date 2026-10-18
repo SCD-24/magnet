@@ -44,6 +44,11 @@ export const ComputerStatus = z.object({
   lock_version: z.number().int().min(0),
   /** True while the agent has asked the user for control and waits (the agent still drives). */
   control_requested: z.boolean().optional(),
+  /**
+   * False when this deployment has no real VM driver yet, so agent computers cannot run at all
+   * (the state is then `offline`). Absent or true otherwise.
+   */
+  available: z.boolean().optional(),
 });
 /** Inferred type of {@link ComputerStatus}. */
 export type ComputerStatus = z.infer<typeof ComputerStatus>;

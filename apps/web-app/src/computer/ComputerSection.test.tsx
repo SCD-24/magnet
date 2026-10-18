@@ -6,7 +6,7 @@ import type {
 } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerAccess } from '../computerApi';
-import { ComputerSection } from './ComputerSection';
+import { COMPUTER_DOCS_URL, ComputerSection } from './ComputerSection';
 import { HIDDEN_DISCONNECT_MS } from './useLiveView';
 
 class FakeRfb extends EventTarget {
@@ -273,6 +273,28 @@ describe('ComputerSection', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(FakeRfb.last?.disconnect).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Expand' })).toBeInTheDocument();
+  });
+
+  it("says agent computers aren't available yet, with a docs link and no controls", async () => {
+    const { access, createViewTicket } = setup('asleep');
+    (access.api.getComputerStatus as jest.Mock).mockResolvedValue({
+      state: 'offline',
+      eta_seconds: 0,
+      lock_version: 0,
+      available: false,
+    });
+    renderSection(access);
+    await settle();
+    expect(
+      screen.getByText(/Agent computers aren't available on this deployment yet\./),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Learn more in the docs' })).toHaveAttribute(
+      'href',
+      COMPUTER_DOCS_URL,
+    );
+    expect(screen.queryByRole('button', { name: 'Wake and watch' })).not.toBeInTheDocument();
+    expect(statusLine()).toBeNull();
+    expect(createViewTicket).not.toHaveBeenCalled();
   });
 
   it('shows the Shared files button when given a callback', async () => {

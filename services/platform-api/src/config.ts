@@ -64,6 +64,11 @@ export const configSchema = z
     GUARD_TLS_KEY: z.string().min(1).optional(),
     GUARD_TLS_CA: z.string().min(1).optional(),
     COMPUTER_URL: optionalString,
+    // True only where computer-runtime drives real VMs (it ships with a fake driver until #182/#184).
+    COMPUTER_VMS_AVAILABLE: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().optional(),
+    ),
     COMPUTER_TICKET_SECRET: z.preprocess(
       (v) => (v === '' ? undefined : v),
       z.string().min(MIN_TICKET_SECRET_LENGTH).optional(),

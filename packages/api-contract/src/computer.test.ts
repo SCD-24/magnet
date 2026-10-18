@@ -61,4 +61,9 @@ describe('computer control contract', () => {
     const s = { state: 'agent', eta_seconds: 0, lock_version: 1, control_requested: true };
     expect(ComputerStatus.parse(s)).toEqual(s);
   });
+
+  it('lets a status say no agent computer can run on this deployment', () => {
+    const s = { state: 'offline', eta_seconds: 0, lock_version: 0, available: false };
+    expect(ComputerStatus.parse(s)).toEqual(s);
+  });
 });

@@ -66,6 +66,23 @@ test('shows the status of an asleep computer without waking it', async ({ page, 
   expect(errors).toEqual([]);
 });
 
+test("says agent computers aren't available yet when the deployment has no VM driver", async ({
+  page,
+  request,
+}) => {
+  const errors = collectPageErrors(page);
+  await configure(request, { vmsAvailable: false });
+  const computer = await openComputer(page);
+  await expect(computer).toContainText("Agent computers aren't available on this deployment yet.");
+  const link = computer.getByRole('link', { name: 'Learn more in the docs' });
+  await expect(link).toHaveAttribute('href', /docs\/architecture\/agent-computer\.md$/);
+  await expect(computer.getByRole('button', { name: 'Wake and watch' })).toHaveCount(0);
+  await expect(computer.locator('.computer-status')).toHaveCount(0);
+  expect((await counters(request)).tickets).toBe(0);
+  await expectNoSeriousViolations(page, '[data-testid="computer-section"]');
+  expect(errors).toEqual([]);
+});
+
 test('does not read the status until the Computer tab is open', async ({ page, request }) => {
   await signIn(page);
   await page.locator('.chat-header-toggle').click();

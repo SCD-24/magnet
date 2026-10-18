@@ -37,14 +37,32 @@ function teammatesBlock(context: RunContext): string {
 }
 
 /**
+ * What the agent must say about computers when the deployment cannot run them yet. Without it,
+ * a model asked about VMs tends to deny or invent access instead of explaining.
+ */
+export const COMPUTER_UNAVAILABLE_NOTICE = [
+  "Agent computers (virtual machines with a desktop and browser) aren't available on this deployment yet.",
+  'You have no computer or VM and no computer tools. Do not claim you have one or promise to use one.',
+  "If asked, say plainly that agent computers aren't available yet, that it is a platform limitation and not something the user did wrong, and that you can still help with your other tools.",
+].join(' ');
+
+function computerBlock(context: RunContext): string {
+  return context.computerUnavailable === true ? COMPUTER_UNAVAILABLE_NOTICE : '';
+}
+
+/**
  * The gateway `context` text: known facts, then the teammates block when the run context has
- * an identity or roster.
+ * an identity or roster, then the computer notice when this deployment has no agent computers.
  * @param context - the run context built by agent-runtime.
  * @returns the context string; empty when there is nothing to say.
  */
 export function promptContext(context: RunContext): string {
   const facts = context.memoryItems.map((m) => `- ${m.content}`).join('\n');
-  return [facts === '' ? '' : `Known facts:\n${facts}`, teammatesBlock(context)]
+  return [
+    facts === '' ? '' : `Known facts:\n${facts}`,
+    teammatesBlock(context),
+    computerBlock(context),
+  ]
     .filter((s) => s !== '')
     .join('\n\n');
 }

@@ -85,7 +85,8 @@ export interface RuntimeActivityDeps {
   /** Receives agent_message.capped and computer.disabled warnings. */
   logger?: CapLogger;
   /**
-   * True when the Computer Runtime is configured (COMPUTER_URL). Otherwise `computer@*` tools are
+   * True when the Computer Runtime is configured (COMPUTER_URL) and drives real VMs
+   * (COMPUTER_VMS_AVAILABLE). Otherwise `computer@*` tools are
    * not offered to the model, since the worker could not carry them out.
    */
   computerConfigured?: boolean;
@@ -188,7 +189,7 @@ function withoutDisabledComputer(
   if (kept.length < tools.length) {
     deps.logger?.warn(
       { event: 'computer.disabled', agentId, filtered: tools.length - kept.length },
-      'computer tools not offered: COMPUTER_URL is not configured',
+      'computer tools not offered: COMPUTER_URL or COMPUTER_VMS_AVAILABLE is not set',
     );
   }
   return kept;
@@ -277,7 +278,11 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
     const roster = await readRoster(deps, { userId, agentId }, agent);
     const model = pinnedModel(agent);
     return {
-      context: { ...thread, ...roster },
+      context: {
+        ...thread,
+        ...roster,
+        ...(deps.computerConfigured === true ? {} : { computerUnavailable: true }),
+      },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
       tools: await contextTools(deps, { userId, agentId }, agent.tools ?? [], messaging),
@@ -317,7 +322,7 @@ export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActiv
   if (deps.computerConfigured !== true) {
     deps.logger?.warn(
       { event: 'computer.disabled' },
-      'computer tools are not offered: COMPUTER_URL is not configured',
+      'computer tools are not offered: COMPUTER_URL or COMPUTER_VMS_AVAILABLE is not set',
     );
   }
   return {

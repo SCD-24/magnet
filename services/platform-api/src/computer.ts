@@ -23,6 +23,8 @@ export interface ComputerDeps {
   computer?: Client<typeof Computer> | undefined;
   /** HMAC key of view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */
   computerTicketSecret?: string | undefined;
+  /** False when no real VM driver is deployed; undefined counts as available (tests). */
+  computerVmsAvailable?: boolean | undefined;
   /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
   /** Shared live-view state, where a take_over records the viewer that holds input. */
@@ -186,6 +188,13 @@ export async function getDesktopStatus(
 
 /** Status of a desktop whose VM was never started: asleep, to be woken by the first view. */
 const NEVER_STARTED: ComputerStatus = { state: 'asleep', eta_seconds: 0, lock_version: 0 };
+/** Status of a deployment without a real VM driver: no agent computer can run. */
+export const NOT_AVAILABLE: ComputerStatus = {
+  state: 'offline',
+  eta_seconds: 0,
+  lock_version: 0,
+  available: false,
+};
 /** Status shown when the Computer Runtime cannot be reached. */
 const UNREACHABLE: ComputerStatus = { state: 'offline', eta_seconds: 0, lock_version: 0 };
 
@@ -290,6 +299,29 @@ async function refuseNonOwner(
 }
 
 /**
+ * Answer a computer route on a deployment without a real VM driver: non-owners get the usual
+ * 404, ticket requests a 503 `computer_unavailable`, and status reads `offline` + `available: false`.
+ * @param deps - registry client (for the owner check).
+ * @param userId - authenticated caller.
+ * @param agentId - agent from the path.
+ * @param method - HTTP method.
+ * @param res - response.
+ */
+async function answerNoVms(
+  deps: ComputerDeps,
+  userId: string,
+  agentId: string,
+  method: string | undefined,
+  res: ServerResponse,
+): Promise<void> {
+  if (await refuseNonOwner(deps, userId, agentId, res)) return;
+  if (method === 'POST') {
+    return sendError(res, HTTP_UNAVAILABLE, 'computer_unavailable', 'no VM driver deployed yet');
+  }
+  sendJson(res, HTTP_OK, NOT_AVAILABLE);
+}
+
+/**
  * Handle `GET /v1/agents/:id/computer` (status) and `POST /v1/agents/:id/computer/view-ticket`
  * (wake the computer if needed and issue a 60 s single-use stream ticket). Only the agent's
  * owner is served; anyone else gets the same 404 as for a missing agent.
@@ -312,6 +344,7 @@ export async function handleComputer(
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
   }
   const { computer, computerTicketSecret: secret } = deps;
+  if (deps.computerVmsAvailable === false) return answerNoVms(deps, userId, agentId, method, res);
   if (computer === undefined || secret === undefined) {
     return sendError(res, HTTP_UNAVAILABLE, 'computer_unavailable', 'computer not configured');
   }

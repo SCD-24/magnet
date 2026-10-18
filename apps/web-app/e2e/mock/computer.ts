@@ -32,6 +32,8 @@ interface Computer {
   tickets: number;
   /** Status the status route fails with, or 0 for none. */
   statusFailure: number;
+  /** False mimics a deployment without a real VM driver: the status says available: false. */
+  vmsAvailable: boolean;
   /** When true the ticket route answers 409 computer_not_ready. */
   ticketRefused: boolean;
   /** Version of the input lock; bumped on every change. */
@@ -68,6 +70,7 @@ function initial(): Computer {
     statusReads: 0,
     tickets: 0,
     statusFailure: 0,
+    vmsAvailable: true,
     ticketRefused: false,
     lockVersion: 1,
     controlRequested: false,
@@ -94,6 +97,15 @@ function status(res: ServerResponse): void {
   computer.statusReads += 1;
   if (computer.statusFailure) {
     sendJson(res, computer.statusFailure, { code: 'computer_unavailable' });
+    return;
+  }
+  if (!computer.vmsAvailable) {
+    sendJson(res, STATUS_OK, {
+      state: 'offline',
+      eta_seconds: 0,
+      lock_version: 0,
+      available: false,
+    });
     return;
   }
   const waking = computer.state === 'waking';
@@ -236,6 +248,7 @@ const NUMBER_FIELDS = [
   'settingsFailure',
 ] as const;
 const FLAG_FIELDS = [
+  'vmsAvailable',
   'ticketRefused',
   'controlRequested',
   'nextControlConflict',
@@ -276,7 +289,7 @@ async function configure(req: IncomingMessage, res: ServerResponse): Promise<voi
 
 /**
  * Test-only route: POST /__mock/computer with { state?, wakeMs?, statusFailure?, ticketRefused? }
- * sets the fixture computer (also lockVersion, controlRequested, controlFailure, nextControlConflict,
+ * sets the fixture computer (also vmsAvailable: false for a deployment without a VM driver, lockVersion, controlRequested, controlFailure, nextControlConflict,
  * settingsFailure, settingsConflict, settings: { isolated?, shared_enabled?, version? } stored for
  * agentId, default the fixture agent);
  * GET /__mock/computer returns { state, statusReads, tickets, lockVersion, controlPosts,

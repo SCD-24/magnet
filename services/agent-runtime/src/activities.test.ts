@@ -146,6 +146,12 @@ describe('buildContext computer tools', () => {
     const { out, warn } = await run({ computerConfigured: true });
     expect(out.tools.map((t) => t.toolRef)).toEqual(['T1@2#send', 'computer@1:click']);
     expect(warn).not.toHaveBeenCalled();
+    expect(out.context.computerUnavailable).toBeUndefined();
+  });
+
+  it('marks the run context so the prompt says computers are unavailable', async () => {
+    const { out } = await run({ computerConfigured: false });
+    expect(out.context.computerUnavailable).toBe(true);
   });
 });
 
