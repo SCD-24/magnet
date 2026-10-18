@@ -188,7 +188,7 @@ describe('runAgentStep events', () => {
     };
     const h = harness([res], []);
     await h.acts.runAgentStep(base);
-    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const ev = h.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
     const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
     expect(payload).toMatchObject({
       provider: 'anthropic',
@@ -208,7 +208,7 @@ describe('runAgentStep events', () => {
       [allow('ok')],
     );
     await h.acts.runAgentStep(base);
-    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const ev = h.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
     const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
     expect(payload).toMatchObject({ costUsdMicros: 1_500_000, pricingKnown: false });
   });
@@ -216,7 +216,7 @@ describe('runAgentStep events', () => {
   it('carries cost and pricing flag when the gateway reports them', async () => {
     const h = harness([{ ...textRes('hi'), costUsdMicros: 10_500_000n, pricingKnown: true }], []);
     await h.acts.runAgentStep(base);
-    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const ev = h.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
     const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
     expect(payload).toMatchObject({ costUsdMicros: 10_500_000, pricingKnown: true });
   });
@@ -224,12 +224,12 @@ describe('runAgentStep events', () => {
   it('carries fallbackFrom into step.model_call only when the gateway failed over', async () => {
     const failedOver = harness([{ ...textRes('hi'), fallbackFrom: 'anthropic:big' }], []);
     await failedOver.acts.runAgentStep(base);
-    const ev = failedOver.queries.find((q) => q.sql.includes('event_log.event'));
+    const ev = failedOver.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
     expect(JSON.parse(ev?.params[7] as string)).toMatchObject({ fallbackFrom: 'anthropic:big' });
     for (const res of [textRes('hi'), { ...textRes('hi'), fallbackFrom: '' }]) {
       const h = harness([res], []);
       await h.acts.runAgentStep(base);
-      const e = h.queries.find((q) => q.sql.includes('event_log.event'));
+      const e = h.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
       expect(JSON.parse(e?.params[7] as string)).not.toHaveProperty('fallbackFrom');
     }
   });
@@ -237,7 +237,7 @@ describe('runAgentStep events', () => {
   it('omits cost fields when the gateway reports none', async () => {
     const h = harness([textRes('hi')], []);
     await h.acts.runAgentStep(base);
-    const ev = h.queries.find((q) => q.sql.includes('event_log.event'));
+    const ev = h.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
     const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
     expect(payload).not.toHaveProperty('costUsdMicros');
     expect(payload).not.toHaveProperty('pricingKnown');

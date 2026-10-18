@@ -1,3 +1,4 @@
+import { isAgentBudgetRoute } from './agent-budget.js';
 import { isChannelRoute } from './channels.js';
 import { isComputerControlRoute } from './computer-control.js';
 import { isComputerRoute } from './computer.js';
@@ -16,6 +17,7 @@ import { isSharedFilesRoute } from './shared-files.js';
 export function isFeatureRoute(method: string | undefined, path: string): boolean {
   return (
     isSharedFilesRoute(method, path) ||
+    isAgentBudgetRoute(method, path) ||
     isChannelRoute(method, path) ||
     isModelProviderRoute(method, path) ||
     isRoutineRoute(method, path) ||

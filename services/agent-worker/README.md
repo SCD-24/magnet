@@ -6,6 +6,10 @@
 
 `runAgentStep(RunAgentStepInput) -> { replyEventId }` on task queue `agent-worker` (activities only, no workflows). It calls the Model Gateway (`Generate`), then in one user-scoped transaction appends the user and agent `history.interaction_turn` rows plus `step.model_call` (summary only, no text; `fallbackFrom` is set to the gateway's `fallback_from` when it failed over) and `agent.reply` events to `event_log.event`. No Policy Guard call: a plain model call is not an action. Model errors propagate unchanged so Temporal retries them.
 
+## Spend budget
+
+Before the first gateway call of a step, in one user-scoped query, the worker reads the agent's `runtime.agent_budget` row (daily and monthly limits in micro-dollars, plus the IANA timezone defining "today" and "this month") and sums its `step.model_call` `costUsdMicros` since the start of the day and month in that timezone. If either spend has reached its limit, the activity fails with the non-retryable `ApplicationFailure` type `AgentBudgetExceeded` and details `[{period: 'daily' | 'monthly', limit, spent}]` (micro-dollars) and makes no gateway call. No budget row or a `null` limit means unlimited; unpriced calls count as 0. A retry of a task that already has its reply returns the existing reply before the check. The worker role may SELECT `step.model_call` events (a restrictive policy hides every other type from it) and `runtime.agent_budget`. The limit is checked once per step, so a step that starts below the limit may overshoot it by its own calls. Limits are managed through `GET|PUT /v1/agents/:id/budget` on the Platform API.
+
 ## Idempotency
 
 `interaction_turn` is unique on `(task_id, role)`. A retry after a committed run inserts nothing and returns the existing agent turn id. The agent turn id equals the `agent.reply` event id (the worker role cannot SELECT from `event_log.event`).

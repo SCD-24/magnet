@@ -28,6 +28,9 @@ describe('main entry is browser-safe', () => {
       'ComputerStreamClose',
       'AGENT_USAGE_DEFAULT_DAYS',
       'AGENT_USAGE_MAX_DAYS',
+      'AGENT_BUDGET_DEFAULT_TIMEZONE',
+      'AGENT_BUDGET_MAX_TIMEZONE_LENGTH',
+      'AGENT_BUDGET_MAX_VERSION',
       'AGENT_TITLE_MAX',
       'AGENT_INSTRUCTIONS_MAX',
     ]);

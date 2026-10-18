@@ -15,6 +15,7 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
+import { enforceBudget } from './budget.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import { addUsage, fromStepUsage, toStepUsage } from './usage.js';
@@ -349,6 +350,7 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
         findAgentTurn(c, input.taskId),
       );
       if (existing !== undefined) return { kind: 'replied', replyEventId: existing };
+      await enforceBudget(deps.pool, input);
       const ctx = toolContext(deps, input);
       return guarded(ctx, async () => {
         const out = await loop(ctx, deps, input);

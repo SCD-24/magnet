@@ -79,4 +79,6 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/v1/agents/:id/routines` | Create a routine (CreateRoutine) → 201 Routine; 400 with field names; 409 routine_limit over 20 per agent. |
 | **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine; 409 on a stale version; 404 for another user's routine. |
 | **DELETE** | `/v1/routines/:rid` | Delete a routine → 204; 404 for another user's routine. |
+| **GET** | `/v1/agents/:id/budget` | Read an agent's daily/monthly spend limits (USD micros, null = unlimited), timezone, version and what it has spent today / this month (cost_complete false when any call was unpriced). 404 for another user's agent. |
+| **PUT** | `/v1/agents/:id/budget` | Set an agent's daily/monthly spend limits and timezone with optimistic concurrency. Body {daily_usd_micros, monthly_usd_micros, timezone, expected_version} → 200 budget; 400 invalid values or timezone; 409 version_conflict carries the current budget; 404 for another user's agent. |
 <!-- generated:end comp:platform-api -->

@@ -7,6 +7,13 @@ export * from './agent-create.js';
 export * from './agent-profile.js';
 export * from './agent-notifications.js';
 export * from './agent-usage.js';
+export {
+  AGENT_BUDGET_DEFAULT_TIMEZONE,
+  AGENT_BUDGET_MAX_TIMEZONE_LENGTH,
+  AGENT_BUDGET_MAX_VERSION,
+  AgentBudget,
+  PutAgentBudget,
+} from './agent-budget.js';
 export * from './agent-messages.js';
 export * from './computer.js';
 export * from './errors.js';

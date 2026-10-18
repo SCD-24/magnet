@@ -156,8 +156,17 @@ export async function queryAgentUsage(
   };
 }
 
-/** The agent is the caller's own iff the registry returns it (others' agents are NotFound). */
-async function isOwnAgent(deps: AgentUsageDeps, userId: string, agentId: string): Promise<boolean> {
+/**
+ * The agent is the caller's own iff the registry returns it (others' agents are NotFound).
+ * @param deps - registry agents client.
+ * @param userId - authenticated caller.
+ * @param agentId - agent ULID.
+ */
+export async function isOwnAgent(
+  deps: AgentUsageDeps,
+  userId: string,
+  agentId: string,
+): Promise<boolean> {
   try {
     await deps.agents.getAgent({ userId, agentId });
     return true;

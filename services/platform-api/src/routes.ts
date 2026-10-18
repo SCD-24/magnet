@@ -30,7 +30,8 @@ import {
 } from './agent-model.js';
 import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
-import { AGENT_USAGE_PATH, handleAgentUsage } from './agent-usage.js';
+import { dispatchAgentSpend } from './agent-budget.js';
+import { AGENT_USAGE_PATH } from './agent-usage.js';
 import {
   AGENT_APPROVALS_PATH,
   APPROVALS_PATH,
@@ -307,8 +308,6 @@ function dispatchRead(
   if (agentApprovals !== null) {
     return listAgentApprovals(deps, agentApprovals[1] ?? '', req, q, res);
   }
-  const usage = AGENT_USAGE_PATH.exec(path);
-  if (usage !== null) return handleAgentUsage(deps, c.userId, usage[1] ?? '', q, res);
   const agent = AGENT_PATH.exec(path);
   if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);
@@ -363,6 +362,8 @@ async function dispatch(
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
   const feature = dispatchFeature(deps, c, req, path, q, res);
   if (feature !== null) return feature;
+  const spend = dispatchAgentSpend(deps, c.userId, req, path, q, res);
+  if (spend !== null) return spend;
   const notifications = AGENT_NOTIFICATIONS_PATH.exec(path);
   if (notifications !== null) {
     return handleAgentNotifications(deps, c.userId, notifications[1] ?? '', req, res);
