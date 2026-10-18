@@ -65,6 +65,8 @@ export function main() {
     'pnpm',
     [
       '--workspace-concurrency=1',
+      // Run every package even after one fails, so one failing package can't hide the rest.
+      '--no-bail',
       '--filter',
       './packages/*',
       '--filter',
@@ -75,7 +77,11 @@ export function main() {
     ],
     env,
   );
-  const cargo = exec('cargo', ['test', '-p', 'policy-guard', '-p', 'computer-runtime'], env);
+  const cargo = exec(
+    'cargo',
+    ['test', '--no-fail-fast', '-p', 'policy-guard', '-p', 'computer-runtime'],
+    env,
+  );
   const skipped = assertNoSkipped([reportDir]);
   return vitest || cargo || skipped ? 1 : 0;
 }
