@@ -1,5 +1,5 @@
 import type { Room } from '@magnet/api-contract';
-import type { ComponentProps, ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import { AgentUsageSection } from '../agents/AgentUsageSection';
@@ -276,12 +276,14 @@ interface ChatMainProps {
   working?: WorkingStatus;
   /** Opens a message in the working agent's chat. */
   onOpenAgentChat: (link: AgentChatLink) => void;
+  /** Starts a fresh thread; given once the open thread has messages. */
+  onNewChat?: () => void;
   children: ReactNode;
 }
 
 /** The header of the selected agent above its conversation; on phones the header opens the drawer. */
 function ChatMain(props: ChatMainProps) {
-  const { agent, panel, drawer, mobile, working, onOpenAgentChat, children } = props;
+  const { agent, panel, drawer, mobile, working, onOpenAgentChat, onNewChat, children } = props;
   const onView = (status: WorkingStatus): void =>
     onOpenAgentChat({ agentId: agent.id, threadId: status.threadId, messageId: status.messageId });
   return (
@@ -292,6 +294,7 @@ function ChatMain(props: ChatMainProps) {
         onToggle={panel.toggle}
         onMenu={mobile ? drawer.show : undefined}
         menuOpen={drawer.open}
+        onNewChat={onNewChat}
       />
       <WorkingLine status={working} onView={onView} />
       {children}
@@ -318,13 +321,22 @@ interface MainSlotProps extends ChatViewProps {
 function AgentSlot(props: MainSlotProps) {
   const { layout, selection, working } = props;
   const { agent, selected, openAgentChat } = selection;
+  const [hasMessages, setHasMessages] = useState(false);
+  const key = `${agent.id}:${String(selected.reopen?.nonce ?? 0)}:${String(selection.freshNonce)}`;
   return (
-    <ChatMain {...layout} agent={agent} working={working} onOpenAgentChat={openAgentChat}>
+    <ChatMain
+      {...layout}
+      agent={agent}
+      working={working}
+      onOpenAgentChat={openAgentChat}
+      onNewChat={hasMessages ? selection.newChat : undefined}
+    >
       <Conversation
-        key={`${agent.id}:${String(selected.reopen?.nonce ?? 0)}`}
+        key={key}
         {...props}
         {...selected}
         onOpenAgentChat={openAgentChat}
+        onHasMessages={setHasMessages}
       />
     </ChatMain>
   );

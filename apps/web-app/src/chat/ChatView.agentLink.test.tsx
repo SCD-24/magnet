@@ -26,6 +26,7 @@ describe('ChatView reopen from an agent message card', () => {
     }));
     const api = {
       getThreadEvents,
+      listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
       postMessage: jest.fn(),
       listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     } as unknown as Api;

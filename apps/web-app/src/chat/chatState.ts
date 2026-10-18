@@ -14,6 +14,8 @@ import {
   type PendingView,
   type Turn,
 } from './chatTypes';
+import { TYPE_ROOM_MENTION_IGNORED, TYPE_ROOM_WAKE_CAPPED, applyRoomNote } from './roomNotes';
+import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
@@ -23,8 +25,6 @@ const TYPE_TASK_COMPLETED = 'task.completed';
 const TYPE_TASK_CANCELLED = 'task.cancelled';
 const TYPE_AGENT_MESSAGE = 'agent_message';
 const TYPE_DROPPED = 'agent.message.dropped';
-const TYPE_ROOM_WAKE_CAPPED = 'room.wake_capped';
-const TYPE_ROOM_MENTION_IGNORED = 'room.mention_ignored';
 const NOTE_PREFIX = 'dropped-note-';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
@@ -248,33 +248,6 @@ function applyDropped(state: ChatState, event: ApiEvent, threadId: string): Chat
   return { ...state, turns: [...state.turns, turn] };
 }
 
-function strings(payload: Record<string, unknown>, key: string): string[] {
-  const value = payload[key];
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === 'string');
-}
-
-/** A system note in a room: a mention that woke nobody, or members left asleep by the wake cap. */
-function applyRoomNote(state: ChatState, event: ApiEvent, roomId: string): ChatState {
-  const { payload } = event;
-  if (text(payload, 'roomId') !== roomId) return state;
-  const capped = event.type === TYPE_ROOM_WAKE_CAPPED;
-  const turn: Turn = {
-    id: `${NOTE_PREFIX}${event.id}`,
-    role: 'note',
-    text: capped ? 'Some members were not woken' : 'A mention was ignored',
-    roomEvent: capped ? TYPE_ROOM_WAKE_CAPPED : TYPE_ROOM_MENTION_IGNORED,
-  };
-  if (capped) {
-    turn.droppedAgentIds = strings(payload, 'droppedAgentIds');
-    turn.limit = typeof payload.limit === 'number' ? payload.limit : undefined;
-  } else {
-    turn.handle = text(payload, 'handle');
-  }
-  if (event.occurred_at) turn.at = event.occurred_at;
-  return { ...state, turns: [...state.turns, turn] };
-}
-
 function otherThread(event: ApiEvent, threadId: string): boolean {
   const own = text(event.payload, 'threadId');
   return own !== '' && own !== threadId;
@@ -289,6 +262,8 @@ function applyFailed(state: ChatState, event: ApiEvent, taskId: string): ChatSta
 function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatState {
   const taskId = text(event.payload, 'taskId');
   switch (event.type) {
+    case TYPE_MESSAGE_RECEIVED:
+      return applyUserMessage(state, event, threadId);
     case TYPE_AGENT_REPLY:
       return applyReply(state, event, threadId);
     case TYPE_TASK_CREATED:

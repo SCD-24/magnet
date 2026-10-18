@@ -47,6 +47,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/v1/agents:bootstrap` | Retry of the first-agent bootstrap behind the web app's welcome screen → `{status, agentId}`; no-op once the user has an agent. 503 `agent_admin_unavailable`, 502 `bootstrap_failed`. |
 | **GET** | `/v1/threads/:id/events` | Paginated thread events; the web app pages through it to catch up on events missed during a reconnect. |
 | **GET** | `/v1/agents` | Paginated list of the caller's agents |
+| **GET** | `/v1/agents/:id/threads` | The caller's 1:1 threads with an agent, newest activity first (rooms excluded); the web app reopens the latest on load so a refresh keeps the chat |
 | **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |
 | **GET** | `/v1/stream` | WebSocket: auth frame (optional `after` event id to resume) then user-scoped live events; replays up to 500 missed events, sends `resync` when the gap cannot be replayed, closes 4408 for a slow consumer |
 | **GET** | `/v1/approvals` | List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user |

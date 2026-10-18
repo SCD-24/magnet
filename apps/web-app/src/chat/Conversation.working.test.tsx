@@ -11,6 +11,7 @@ function setup() {
   const handlers: { current?: StreamHandlers } = {};
   const api = {
     getThreadEvents: jest.fn(),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),
   } as unknown as Api;

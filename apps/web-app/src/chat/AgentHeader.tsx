@@ -23,6 +23,8 @@ export interface AgentHeaderProps {
   onMenu?: (opener: HTMLElement) => void;
   /** Whether the agent drawer is open. */
   menuOpen?: boolean;
+  /** Starts a fresh thread with the agent. Given only when the open thread has messages. */
+  onNewChat?: () => void;
 }
 
 /** Attributes shared by the header buttons that toggle the agent panel. */
@@ -61,6 +63,39 @@ function MenuIcon() {
   );
 }
 
+function NewChatIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" fill="none" />
+    </svg>
+  );
+}
+
+function ModelButton({
+  agent,
+  open,
+  onToggle,
+}: Pick<AgentHeaderProps, 'agent' | 'open' | 'onToggle'>) {
+  return (
+    <button
+      {...triggerProps(open)}
+      className="chat-header-model"
+      aria-label={`Model: ${modelLabel(agent)}`}
+      onClick={(e) => onToggle(e.currentTarget, 'model')}
+    >
+      <ModelBadge agent={agent} />
+    </button>
+  );
+}
+
+function NewChatButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="chat-header-new" aria-label="New chat" onClick={onClick}>
+      <NewChatIcon />
+    </button>
+  );
+}
+
 /** Mobile only: the button that opens the agent drawer, then the agent's avatar. */
 interface MenuButtonProps {
   agent: Agent;
@@ -91,24 +126,20 @@ function MenuButton({ agent, open, onMenu }: MenuButtonProps) {
 /**
  * The chat header: the agent name, a model badge button that opens the agent panel on its Model
  * section, and a ghost icon button on the right that toggles the panel. In the mobile layout a
- * menu button and the agent's avatar lead the header.
- * @param props - the selected agent, panel state, toggle callback and the optional drawer controls.
+ * menu button and the agent's avatar lead the header. Once the thread has messages, a New chat
+ * button starts a fresh thread.
+ * @param props - the selected agent, panel state, toggle callback and the optional drawer and
+ * new-chat controls.
  * @returns the header.
  */
-export function AgentHeader({ agent, open, onToggle, onMenu, menuOpen = false }: AgentHeaderProps) {
-  const model = modelLabel(agent);
+export function AgentHeader(props: AgentHeaderProps) {
+  const { agent, open, onToggle, onMenu, menuOpen = false, onNewChat } = props;
   return (
     <header className="chat-header">
       {onMenu && <MenuButton agent={agent} open={menuOpen} onMenu={onMenu} />}
       <h2 className="chat-header-name">{formatHandle(agent.handle)}</h2>
-      <button
-        {...triggerProps(open)}
-        className="chat-header-model"
-        aria-label={`Model: ${model}`}
-        onClick={(e) => onToggle(e.currentTarget, 'model')}
-      >
-        <ModelBadge agent={agent} />
-      </button>
+      <ModelButton agent={agent} open={open} onToggle={onToggle} />
+      {onNewChat && <NewChatButton onClick={onNewChat} />}
       <button
         {...triggerProps(open)}
         className="chat-header-toggle"

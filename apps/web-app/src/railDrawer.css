@@ -91,6 +91,7 @@
     padding: 0 var(--space-3);
   }
 
+  .chat-header-new,
   .chat-header-toggle {
     width: var(--tap-target-size);
     height: var(--tap-target-size);

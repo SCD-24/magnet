@@ -53,6 +53,22 @@ describe('AgentHeader', () => {
     expect(buttons.map((b) => b.className)).toEqual(['chat-header-model', 'chat-header-toggle']);
   });
 
+  it('offers an accessible New chat button before the toggle only when given onNewChat', () => {
+    const onNewChat = jest.fn();
+    const { rerender } = render(<AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
+    rerender(<AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} onNewChat={onNewChat} />);
+    const button = screen.getByRole('button', { name: 'New chat' });
+    expect(button).not.toHaveAttribute('aria-expanded');
+    expect(screen.getAllByRole('button').map((b) => b.className)).toEqual([
+      'chat-header-model',
+      'chat-header-new',
+      'chat-header-toggle',
+    ]);
+    fireEvent.click(button);
+    expect(onNewChat).toHaveBeenCalledTimes(1);
+  });
+
   it('has no menu button without onMenu', () => {
     render(<AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} />);
     expect(screen.queryByRole('button', { name: 'Open agent list' })).toBeNull();

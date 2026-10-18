@@ -57,6 +57,7 @@ import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
+import { AGENT_THREADS_PATH, listAgentThreads, parseThreadsLimit } from './threads.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 export { ME_PROVIDERS_TIMEOUT_MS } from './me.js';
@@ -200,6 +201,20 @@ async function threadEvents(
   sendJson(res, HTTP_OK, { events, nextAfter });
 }
 
+async function agentThreads(
+  deps: RoutesDeps,
+  c: Caller,
+  agentId: string,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  if (!ULID.test(agentId)) return badRequest(res, 'invalid_id');
+  const limit = parseThreadsLimit(q.get('limit'));
+  if (limit === undefined) return badRequest(res, 'invalid_limit');
+  const threads = await listAgentThreads(deps.pool, c.userId, agentId, limit);
+  sendJson(res, HTTP_OK, { threads });
+}
+
 /** The POST paths that create an agent: the create route and the first-agent bootstrap retry. */
 function isAgentCreatePath(path: string): boolean {
   return path === AGENTS_PATH || path === BOOTSTRAP_PATH;
@@ -217,6 +232,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
     AGENT_PATH.test(path) ||
     AGENT_APPROVALS_PATH.test(path) ||
     AGENT_USAGE_PATH.test(path) ||
+    AGENT_THREADS_PATH.test(path) ||
     path === APPROVALS_PATH ||
     path === MODELS_PATH ||
     EVENTS_PATH.test(path);
@@ -275,6 +291,8 @@ function dispatchRead(
   if (agentApprovals !== null) {
     return listAgentApprovals(deps, agentApprovals[1] ?? '', req, q, res);
   }
+  const threads = AGENT_THREADS_PATH.exec(path);
+  if (threads !== null) return agentThreads(deps, c, threads[1] ?? '', q, res);
   const agent = AGENT_PATH.exec(path);
   if (agent !== null) return getAgentRoute(deps, c, agent[1] ?? '', res);
   const m = EVENTS_PATH.exec(path);

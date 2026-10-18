@@ -12,6 +12,7 @@ function makeApi() {
     listAgents: jest.fn().mockResolvedValue({ agents: [ATLAS], nextPageToken: null }),
     listModels: jest.fn().mockResolvedValue({ models: [] }),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),

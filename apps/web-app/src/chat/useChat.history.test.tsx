@@ -15,6 +15,7 @@ function setup(getThreadEvents: jest.Mock, resume?: ChatDeps['resume']) {
   const onUnauthorized = jest.fn();
   const api = {
     getThreadEvents,
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn(),
   } as unknown as Api;
@@ -38,8 +39,8 @@ describe('useChat history status', () => {
   it('is idle for a fresh thread', async () => {
     const get = jest.fn();
     const { view } = setup(get);
-    expect(view.result.current.history).toBe('idle');
     await act(async () => undefined);
+    expect(view.result.current.history).toBe('idle');
     act(() => view.result.current.retryHistory());
     expect(view.result.current.history).toBe('idle');
     expect(get).not.toHaveBeenCalled();

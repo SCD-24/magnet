@@ -24,7 +24,13 @@ import { resetRoutines } from './routines.js';
 import { resetComputer } from './computer.js';
 import { resetOverview } from './usage.js';
 import { resetSharedFiles } from './sharedFiles.js';
-import { isSeededAgentMessage, resetThread, setAgentMessages, setThreadSeeded } from './thread.js';
+import {
+  isSeededAgentMessage,
+  resetThread,
+  setAgentMessages,
+  setPersistThreads,
+  setThreadSeeded,
+} from './thread.js';
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty' | 'large';
@@ -240,6 +246,7 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
     agents?: string;
     thread?: boolean | 'full';
     agentMessages?: unknown;
+    persistThreads?: boolean;
   };
   const messages = parsed.agentMessages;
   if (invalidSeed(parsed)) {
@@ -248,6 +255,7 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   applyBasics(parsed);
   if (parsed.thread !== undefined) setThreadSeeded(parsed.thread);
+  if (parsed.persistThreads !== undefined) setPersistThreads(parsed.persistThreads);
   if (messages !== undefined) setAgentMessages(messages as Parameters<typeof setAgentMessages>[0]);
   res.writeHead(STATUS_NO_CONTENT).end();
 }
@@ -281,7 +289,8 @@ function resetAll(): void {
  * POST /v1/agents:bootstrap ('new-failing', see bootstrap.ts), and/or seeds the
  * fixture thread's pending approval ({ thread: true }) or that approval plus the full fixture
  * thread history ({ thread: 'full' }, see thread.ts), and/or the agent messages thread history
- * serves ({ agentMessages: [{ fixture?, ...fields }] }, see thread.ts),
+ * serves ({ agentMessages: [{ fixture?, ...fields }] }, see thread.ts), and/or makes sent
+ * messages and their replies persist as thread history ({ persistThreads: true }, see thread.ts),
  * POST /__mock/reset restores all state.
  * @param req - the request.
  * @param res - the response.

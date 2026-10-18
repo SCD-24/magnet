@@ -33,6 +33,7 @@ function setup() {
   }));
   const api = {
     getThreadEvents,
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
   } as unknown as Api;
@@ -79,6 +80,7 @@ describe('ChatView working-for status', () => {
     const { emit, getThreadEvents } = setup();
     await act(async () => undefined);
     fireEvent.click(screen.getByRole('button', { name: '@bolt' }));
+    await act(async () => undefined);
     emit(MESSAGE);
     emit(created);
     const status = screen.getByRole('status');

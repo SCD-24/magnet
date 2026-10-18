@@ -321,6 +321,21 @@ describe('routes', () => {
     expect((await get(`/v1/threads/${ulid()}/events?limit=0`)).status).toBe(400);
   });
 
+  it('validates agent thread list params', async () => {
+    expect((await get('/v1/agents/nope/threads')).status).toBe(400);
+    expect((await get(`/v1/agents/${ulid()}/threads?limit=0`)).status).toBe(400);
+    expect((await get(`/v1/agents/${ulid()}/threads?limit=x`)).status).toBe(400);
+    const bad = await get('/v1/agents/nope/threads');
+    expect(((await bad.json()) as { code: string }).code).toBe('invalid_id');
+    const anon = await fetch(`${base}/v1/agents/${ulid()}/threads`);
+    expect(anon.status).toBe(401);
+    const post = await fetch(`${base}/v1/agents/${ulid()}/threads`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer good-a' },
+    });
+    expect(post.status).toBe(404);
+  });
+
   it('answers 404 for unknown paths and CORS preflight', async () => {
     expect((await get('/v1/nope')).status).toBe(404);
     const pre = await fetch(`${base}/v1/me`, { method: 'OPTIONS', headers: { origin: ORIGIN } });

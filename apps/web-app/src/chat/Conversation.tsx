@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
@@ -30,6 +30,10 @@ export interface ConversationProps extends ConversationBaseProps {
   onOpenAgentChat: (link: AgentChatLink) => void;
   /** When set, this agent shows the first-agent greeting empty state. */
   greetAgentId?: string;
+  /** Start a new thread instead of reopening the agent's latest one. */
+  fresh?: boolean;
+  /** Told whether the thread has any messages, so the header can offer New chat. */
+  onHasMessages?: (has: boolean) => void;
 }
 
 function useDraft() {
@@ -93,8 +97,19 @@ function ConversationFooter({ working, composer }: FooterProps) {
 }
 
 function chatDeps(props: ConversationProps): ChatDeps {
-  const { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen } = props;
-  return { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen };
+  const { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen, fresh } = props;
+  return { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen, fresh };
+}
+
+function focusProps({ focusComposer }: ConversationProps) {
+  return { focusOnMount: focusComposer };
+}
+
+/** Tells the parent whether the thread has any messages. */
+function useReportMessages(report: ((has: boolean) => void) | undefined, has: boolean): void {
+  useEffect(() => {
+    report?.(has);
+  }, [report, has]);
 }
 
 /**
@@ -105,7 +120,7 @@ function chatDeps(props: ConversationProps): ChatDeps {
 export function Conversation(props: ConversationProps) {
   const { agent, agents, focus, reopen } = props;
   const chat = useChat(chatDeps(props));
-  const { state, posting, send } = chat;
+  useReportMessages(props.onHasMessages, chat.state.turns.length > 0);
   const { draft, pick } = useDraft();
   const handle = formatHandle(agent.handle);
   return (
@@ -121,8 +136,8 @@ export function Conversation(props: ConversationProps) {
         greeting={agent.id === props.greetAgentId}
       />
       <ConversationFooter
-        working={showsWorking(state)}
-        composer={{ busy: posting, onSend: send, draft, handle, focusOnMount: props.focusComposer }}
+        working={showsWorking(chat.state)}
+        composer={{ busy: chat.posting, onSend: chat.send, draft, handle, ...focusProps(props) }}
       />
     </section>
   );

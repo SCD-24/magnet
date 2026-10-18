@@ -19,6 +19,7 @@ function renderApp(
     bootstrapAgent: jest.fn().mockResolvedValue({ status: 'created', agentId: 'A1' }),
     listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listModels: jest.fn().mockResolvedValue({ models: [] }),
   };

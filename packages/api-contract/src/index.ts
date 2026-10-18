@@ -22,3 +22,4 @@ export * from './errors.js';
 export * from './rooms.js';
 export * from './routines.js';
 export * from './shared-files.js';
+export * from './threads.js';

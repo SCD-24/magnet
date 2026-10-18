@@ -29,6 +29,7 @@ function makeApi(approvals: unknown[]) {
     setAgentModel: jest.fn(),
     getAgent: jest.fn(),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals, nextAfter: null }),
     decideApproval: jest.fn(),

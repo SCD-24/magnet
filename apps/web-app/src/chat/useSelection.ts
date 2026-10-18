@@ -24,10 +24,17 @@ interface Selection {
   roomId?: string;
   target: Pick<SelectionProps, 'resume' | 'focus' | 'focusComposer'>;
   reopen?: ReopenTarget & { nonce: number };
+  /** Bumped by New chat: the conversation starts a fresh thread instead of the latest one. */
+  fresh?: number;
 }
 
 function selectionOf(agentId: string, focusComposer: boolean): Selection {
   return { agentId, target: { focusComposer } };
+}
+
+/** New chat: the same agent with a fresh thread and the composer focused. */
+function freshSelection(cur: Selection): Selection {
+  return { ...selectionOf(cur.agentId, true), fresh: (cur.fresh ?? 0) + 1 };
 }
 
 function initialSelection(props: SelectionProps): Selection {
@@ -57,6 +64,9 @@ export function useSelection(props: SelectionProps) {
     agent,
     roomId: sel.roomId,
     selectRoom: (roomId: string | undefined): void => setSel((cur) => ({ ...cur, roomId })),
-    selected: { agent, ...sel.target, reopen: sel.reopen },
+    newChat: (): void => setSel(freshSelection),
+    /** Changes with every New chat, so the conversation remounts. */
+    freshNonce: sel.fresh ?? 0,
+    selected: { agent, ...sel.target, reopen: sel.reopen, fresh: sel.fresh !== undefined },
   };
 }

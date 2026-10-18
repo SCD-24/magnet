@@ -3,6 +3,7 @@ import { ApiError, describeApiError, type Agent, type Api, type ThreadItem } fro
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals';
+import { gateByLookup, streamMode, useThreadChoice, type StreamMode } from './useThreadChoice';
 import {
   chatReducer,
   initialChatState,
@@ -35,6 +36,8 @@ export interface ChatDeps {
    * agent (the Platform routes them by mention and lead).
    */
   room?: { id: string };
+  /** Start a new thread instead of reopening the agent's latest one (the New chat action). */
+  fresh?: boolean;
 }
 
 /** Thread to reopen and the message to scroll to in it. */
@@ -77,8 +80,8 @@ interface StreamArgs {
   dispatch: Dispatch<ChatAction>;
   onUnauthorized: () => void;
   refreshApprovals: () => void;
-  /** True when reopening an existing thread whose history must be loaded. */
-  resumed: boolean;
+  /** Whether to wait for the thread lookup, start a new thread or load an existing one. */
+  mode: StreamMode;
   setHistory: Dispatch<HistoryStatus>;
 }
 
@@ -169,29 +172,37 @@ function makeFeed(args: StreamArgs): (event: ThreadItem) => void {
   };
 }
 
+/** The retry of a failed history load: a no-op for a fresh thread. */
+function historyRetry(resumed: boolean, setHistory: Dispatch<HistoryStatus>, load: () => void) {
+  return () => {
+    if (!resumed) return;
+    setHistory('loading');
+    load();
+  };
+}
+
 function useStreamEvents(args: StreamArgs): () => void {
   const { stream, api, threadId, dispatch, onUnauthorized, refreshApprovals } = args;
-  const { resumed, setHistory } = args;
+  const { mode, setHistory } = args;
   const retryRef = useRef<() => void>(() => undefined);
   useEffect(() => {
+    if (mode === 'wait') return undefined;
+    const resumed = mode === 'resumed';
     let active = true;
     const isActive = (): boolean => active;
     const feed = makeFeed(args);
     const loader = { api, threadId, feed, isActive, onUnauthorized, refreshApprovals, setHistory };
     const catchUp = makeCatchUp(loader);
     const load = makeHistoryLoader(loader);
-    retryRef.current = () => {
-      if (!resumed) return;
-      setHistory('loading');
-      load();
-    };
+    retryRef.current = historyRetry(resumed, setHistory, load);
+    setHistory(resumed ? 'loading' : 'idle');
     if (resumed) load();
     const close = stream({ onEvent: feed, onAuthError: onUnauthorized, onReconnect: catchUp });
     return () => {
       active = false;
       close();
     };
-  }, [stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, resumed, setHistory]);
+  }, [stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, mode, setHistory]);
   return useCallback(() => retryRef.current(), []);
 }
 
@@ -343,30 +354,32 @@ function useActions({ deps, threadId, state, approvals, dispatch }: ActionsArgs)
 }
 
 /**
- * Drives one conversation (one fresh thread, or the thread reopened after step-up) with one agent.
+ * Drives one conversation with one agent: the thread reopened after step-up, a room's thread, or
+ * (for a plain 1:1 chat) the agent's latest existing thread, else a fresh one. Sending waits for
+ * that lookup.
  * @param deps - agent, backend, stream, id generator and unauthorized handler.
  * @returns state plus a send function.
  */
 export function useChat(deps: ChatDeps): Chat {
   const { api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen } = deps;
-  const reopened = resume ?? focus ?? reopen;
-  const [threadId] = useState(() => deps.room?.id ?? reopened?.threadId ?? newId());
+  const choice = useThreadChoice({
+    api,
+    agentId: deps.agent.id,
+    newId,
+    onUnauthorized,
+    reopenedThreadId: (resume ?? focus ?? reopen)?.threadId,
+    roomId: deps.room?.id,
+    fresh: deps.fresh,
+  });
+  const { threadId } = choice;
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
   const refreshApprovals = approvals.refresh;
-  const resumed = reopened !== undefined || deps.room !== undefined;
-  const [history, setHistory] = useState<HistoryStatus>(resumed ? 'loading' : 'idle');
-  const retryHistory = useStreamEvents({
-    stream,
-    api,
-    threadId,
-    dispatch,
-    onUnauthorized,
-    refreshApprovals,
-    resumed,
-    setHistory,
-  });
+  const [history, setHistory] = useState<HistoryStatus>(choice.initialHistory);
+  const args = { stream, api, threadId, dispatch, onUnauthorized, refreshApprovals };
+  const retryHistory = useStreamEvents({ ...args, mode: streamMode(choice), setHistory });
   useMarkVerified(resume, approvals);
   const actions = useActions({ deps, threadId, state, approvals, dispatch });
-  return { state, ...actions, approvals, history, retryHistory };
+  const gated = gateByLookup(choice, { ...actions, history, retryHistory });
+  return { ...actions, state, approvals, ...gated };
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from './App';
 import { ApiError, type Agent, type ApiEvent } from './api';
 import type { StepUpState } from './auth';
@@ -17,6 +17,7 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 'sam', defaultAgentId }),
     listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
     getThreadEvents: jest.fn(),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     decideApproval: jest.fn(),
@@ -136,8 +137,11 @@ describe('App', () => {
   it('returns to the sign-in prompt when the stream reports auth failure', async () => {
     renderApp(makeApi([ATLAS]));
     await findComposer();
-    act(() => handlers.onAuthError());
-    expect(await screen.findByText(SIGN_IN_PROMPT)).toBeInTheDocument();
+    // The chat subscribes after its thread lookup settles (the rail stream registers first): retry.
+    await waitFor(() => {
+      act(() => handlers.onAuthError());
+      expect(screen.getByText(SIGN_IN_PROMPT)).toBeInTheDocument();
+    });
   });
 
   it('catches up missed events for the thread after a reconnect', async () => {

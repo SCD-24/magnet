@@ -8,6 +8,7 @@ function renderWith(listAgents: jest.Mock) {
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 's', defaultAgentId: null }),
     listAgents,
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),

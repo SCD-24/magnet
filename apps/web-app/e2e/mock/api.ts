@@ -20,9 +20,16 @@ import { handleRooms } from './rooms.js';
 import { handleRoutines } from './routines.js';
 import { handleSharedFiles } from './sharedFiles.js';
 import { agentOverview } from './usage.js';
-import { MESSAGE_EVENT_ID, getApprovals, getThreadEvents, recordMessage } from './thread.js';
+import {
+  MESSAGE_EVENT_ID,
+  getAgentThreads,
+  getApprovals,
+  getThreadEvents,
+  recordMessage,
+} from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
+const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
 
 function me(): unknown {
   const agentBootstrap = bootstrapOnMe();
@@ -48,6 +55,8 @@ function routes(pathname: string): unknown {
   if (pathname === '/v1/channel-identities') return { identities: [], nextPageToken: null };
   const overview = agentOverview(pathname);
   if (overview !== undefined) return overview;
+  const threads = AGENT_THREADS.exec(pathname);
+  if (threads) return getAgentThreads(decodeURIComponent(threads[1] as string));
   const thread = THREAD_EVENTS.exec(pathname);
   if (thread) {
     return { events: getThreadEvents(decodeURIComponent(thread[1] as string)), nextAfter: null };

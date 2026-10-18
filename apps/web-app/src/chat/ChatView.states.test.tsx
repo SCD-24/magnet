@@ -8,6 +8,7 @@ const RESUME = { approvalId: 'AP1', threadId: 'TH1', agentId: 'A1' };
 function makeApi() {
   return {
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
   };

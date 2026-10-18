@@ -1,4 +1,4 @@
-import type { AgentMessageItem } from '@magnet/api-contract';
+import type { AgentMessageItem, AgentThreadList } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import type {
   ChannelIdentitiesPage,
@@ -129,6 +129,11 @@ export interface EventsQuery {
   limit?: number;
 }
 
+/** Options of GET /v1/agents/:id/threads. */
+export interface AgentThreadsQuery {
+  limit?: number;
+}
+
 /** Lifecycle state of an approval. */
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'consumed';
 
@@ -198,6 +203,8 @@ export interface Api
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
+  /** The caller's 1:1 threads with an agent, most recent activity first (rooms excluded). */
+  listAgentThreads(agentId: string, opts?: AgentThreadsQuery): Promise<AgentThreadList>;
   postMessage(input: PostMessageInput): Promise<{ eventId: string }>;
   listApprovals(query?: ApprovalsQuery): Promise<ApprovalsPage>;
   decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
@@ -319,16 +326,16 @@ function coreApi(config: ApiConfig): Omit<Api, keyof Split> {
   const { apiUrl, ingestionUrl } = config;
   return {
     getMe: () => send<Me>(config, `${apiUrl}/v1/me`),
-    listAgents: (opts = {}) => {
-      return send<AgentsPage>(config, withQuery(`${apiUrl}/v1/agents`, opts));
-    },
+    listAgents: (opts = {}) => send<AgentsPage>(config, withQuery(`${apiUrl}/v1/agents`, opts)),
     getThreadEvents: (threadId, opts = {}) => {
       const path = `/v1/threads/${encodeURIComponent(threadId)}/events`;
       return send<EventsPage>(config, withQuery(`${apiUrl}${path}`, opts));
     },
-    postMessage: (input) => {
-      return send<{ eventId: string }>(config, `${ingestionUrl}/v1/messages`, input);
+    listAgentThreads: (agentId, opts = {}) => {
+      const path = `/v1/agents/${encodeURIComponent(agentId)}/threads`;
+      return send<AgentThreadList>(config, withQuery(`${apiUrl}${path}`, opts));
     },
+    postMessage: (input) => send<{ eventId: string }>(config, `${ingestionUrl}/v1/messages`, input),
     listApprovals: (query = {}) => {
       return send<ApprovalsPage>(config, withQuery(`${apiUrl}/v1/approvals`, query));
     },

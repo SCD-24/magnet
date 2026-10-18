@@ -37,6 +37,7 @@
 }
 
 .chat-header-model,
+.chat-header-new,
 .chat-header-toggle {
   display: inline-flex;
   align-items: center;
@@ -63,6 +64,7 @@
   color: inherit;
 }
 
+.chat-header-new,
 .chat-header-toggle {
   flex: none;
   justify-content: center;
@@ -73,7 +75,12 @@
   border-radius: var(--radius-control);
 }
 
+.chat-header-new + .chat-header-toggle {
+  margin-left: 0;
+}
+
 .chat-header-model:hover,
+.chat-header-new:hover,
 .chat-header-toggle:hover {
   border-color: var(--color-border-strong);
 }

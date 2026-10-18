@@ -8,6 +8,7 @@ const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 3 };
 async function renderChat(focusComposer?: boolean): Promise<void> {
   const api = {
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
   } as unknown as Api;

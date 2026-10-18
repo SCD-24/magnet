@@ -37,6 +37,43 @@ describe('chatReducer', () => {
     expect(apply(created, once)).toBe(once);
   });
 
+  describe('user messages', () => {
+    const received = (id: string, text: string, threadId = THREAD): ThreadItem => ({
+      id,
+      type: 'message.received',
+      payload: { threadId, text, targetAgentId: 'A1' },
+    });
+
+    it('shows a loaded message.received as a user turn, in event order', () => {
+      const reply = { id: 'R1', type: 'agent.reply', payload: { threadId: THREAD, text: 'yo' } };
+      const state = [received('M1', 'hi'), reply, received('M2', 'again')].reduce(
+        (s, event) => apply(event, s),
+        initialChatState,
+      );
+      expect(state.turns.map((t) => [t.role, t.text])).toEqual([
+        ['user', 'hi'],
+        ['agent', 'yo'],
+        ['user', 'again'],
+      ]);
+      expect(state.awaiting).toBe(0);
+      expect(state.working).toBe(false);
+    });
+
+    it('confirms the optimistic turn instead of adding a second bubble', () => {
+      const turn = { id: 'u1', role: 'user' as const, text: 'hi' };
+      const sent = chatReducer(initialChatState, { type: 'sent', turn });
+      const echoed = apply(received('M1', 'hi'), sent);
+      expect(echoed.turns).toEqual([{ ...turn, confirmed: true }]);
+      expect(echoed.awaiting).toBe(1);
+      expect(apply(received('M1', 'hi'), echoed)).toBe(echoed);
+    });
+
+    it('ignores other threads and empty text', () => {
+      expect(apply(received('M1', 'hi', 'other')).turns).toEqual([]);
+      expect(apply(received('M2', '')).turns).toEqual([]);
+    });
+  });
+
   it('ignores approval events entirely', () => {
     for (const type of ['approval.requested', 'approval.decided']) {
       const event = { id: type, type, payload: { threadId: THREAD, taskId: 'T1' } };

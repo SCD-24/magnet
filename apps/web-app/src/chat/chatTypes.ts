@@ -67,6 +67,8 @@ export interface Turn {
   kind?: MessageKind;
   /** ISO time the agent replied, taken from the reply event when it carries one. */
   at?: string;
+  /** 'user' turns: true once the turn's message.received event was applied (sent or loaded). */
+  confirmed?: boolean;
   /** Reason of a 'note' turn, as the agent.message.dropped event carries it. */
   reason?: string;
   /** Room 'note' turns: the event type, which selects the wording. */

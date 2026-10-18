@@ -10,6 +10,7 @@ function renderApp(agents: Agent[], created?: Agent) {
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 'sam', defaultAgentId: null }),
     listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listModels: jest.fn().mockResolvedValue({ models: [] }),
     createAgent: jest.fn().mockResolvedValue(created),

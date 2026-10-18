@@ -1,6 +1,6 @@
 import type { AgentMessageItem } from '@magnet/api-contract';
 import { loadAgentMessagesFixture } from '@magnet/api-contract/fixtures';
-import { AGENT_A_ID, AGENT_B_ID, FIXED_TIME } from './ids.js';
+import { AGENT_A_ID, AGENT_B_ID, FIXED_TIME, fixtureId } from './ids.js';
 
 const EXPIRES_IN_MINUTES = 45;
 const FIXTURES = ['history-item.json', 'history-item-hostile.json'];
@@ -17,13 +17,98 @@ export const MESSAGE_EVENT_ID = '01J0000000000000000000EVNT';
 let seeded: boolean | 'full' = false;
 let agentMessages: SeededAgentMessage[] = [];
 let postedMessages: unknown[] = [];
+let persistThreads = false;
+let persisted: PersistedMessage[] = [];
+
+interface PersistedMessage {
+  threadId: string;
+  agentId: string;
+  text: string;
+}
+
+/** Text of the reply the mock stores for a persisted message. */
+export function replyTextFor(text: string): string {
+  return `Echo: ${text}`;
+}
+
+/** Id of the persisted agent reply to the nth persisted message (1-based). */
+export function persistedReplyId(n: number): string {
+  return fixtureId('reply', n);
+}
+
+function isMessageBody(
+  body: unknown,
+): body is { threadId: string; text: string; targetAgentId?: string } {
+  if (typeof body !== 'object' || body === null) return false;
+  const { threadId, text } = body as Record<string, unknown>;
+  return typeof threadId === 'string' && typeof text === 'string';
+}
 
 /**
- * Records the body of one POST /v1/messages so a spec can count sends and Retry resends.
+ * Records the body of one POST /v1/messages so a spec can count sends and Retry resends. With
+ * persistThreads on, the message also becomes thread history together with a stored reply.
  * @param body - the parsed JSON body (undefined when it was not JSON).
  */
 export function recordMessage(body: unknown): void {
   postedMessages.push(body);
+  if (!persistThreads || !isMessageBody(body)) return;
+  persisted.push({
+    threadId: body.threadId,
+    agentId: body.targetAgentId ?? AGENT_A_ID,
+    text: body.text,
+  });
+}
+
+/**
+ * Makes sent messages survive page reloads (POST /__mock/seed { persistThreads }): they are served
+ * as thread history with a stored reply, and the agent's thread list names their thread. Off by
+ * default, so no thread exists before a spec opts in.
+ * @param on - true to persist sent messages.
+ */
+export function setPersistThreads(on: boolean): void {
+  persistThreads = on;
+}
+
+/**
+ * The body of GET /v1/agents/:id/threads: the latest persisted thread with that agent, if any.
+ * @param agentId - agent named in the path.
+ * @returns the thread list.
+ */
+export function getAgentThreads(agentId: string): { threads: unknown[] } {
+  const mine = persisted.filter((message) => message.agentId === agentId);
+  const last = mine[mine.length - 1];
+  if (last === undefined) return { threads: [] };
+  const index = persisted.lastIndexOf(last) + 1;
+  return {
+    threads: [
+      {
+        thread_id: last.threadId,
+        last_event_id: fixtureId('sent', index),
+        last_activity_at: FIXED_TIME,
+      },
+    ],
+  };
+}
+
+function persistedEvents(threadId: string): unknown[] {
+  return persisted.flatMap((message, i) => {
+    if (message.threadId !== threadId) return [];
+    const payload = { threadId, agentId: message.agentId };
+    return [
+      {
+        id: fixtureId('sent', i + 1),
+        type: 'message.received',
+        occurred_at: FIXED_TIME,
+        payload: { ...payload, text: message.text, targetAgentId: message.agentId },
+      },
+      {
+        id: persistedReplyId(i + 1),
+        type: 'agent.reply',
+        occurred_at: FIXED_TIME,
+        payload: { ...payload, text: replyTextFor(message.text) },
+      },
+    ];
+  });
 }
 
 /** Bodies of every POST /v1/messages since the last reset, oldest first. */
@@ -45,6 +130,8 @@ export function resetThread(): void {
   seeded = false;
   agentMessages = [];
   postedMessages = [];
+  persistThreads = false;
+  persisted = [];
 }
 
 /**
@@ -117,7 +204,7 @@ function fullThreadEvents(threadId: string): unknown[] {
  */
 export function getThreadEvents(threadId: string): unknown[] {
   const full = seeded === 'full' ? fullThreadEvents(threadId) : [];
-  return [...full, ...getThreadMessages(threadId)];
+  return [...full, ...persistedEvents(threadId), ...getThreadMessages(threadId)];
 }
 
 /**
