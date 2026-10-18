@@ -7,6 +7,8 @@ import type { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
+import { ulid } from 'ulid';
+import type { LiveViewStore } from './computer-view-store.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of an agent's computer status (GET); capture 1 is the agent id. */
@@ -23,6 +25,8 @@ export interface ComputerDeps {
   computerTicketSecret?: string | undefined;
   /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
+  /** Shared live-view state, where a take_over records the viewer that holds input. */
+  liveView?: LiveViewStore | undefined;
 }
 
 /** What a view ticket binds: the user, the agent and its VM, a nonce and an expiry. */
@@ -37,6 +41,8 @@ export interface TicketClaims {
   n: string;
   /** Expiry, epoch seconds. */
   exp: number;
+  /** Id of the viewer (tab) the ticket opens; becomes its `computer.view_session` id. */
+  s?: string;
 }
 
 const HTTP_OK = 200;
@@ -83,6 +89,7 @@ function isClaims(v: unknown): v is TicketClaims {
     typeof c.a === 'string' &&
     typeof c.vm === 'string' &&
     typeof c.n === 'string' &&
+    (c.s === undefined || typeof c.s === 'string') &&
     typeof c.exp === 'number'
   );
 }
@@ -258,9 +265,14 @@ async function issueTicket(
     const vm = await computer.ensureRunning(ids);
     const exp = Math.floor(now / MS_PER_SECOND) + COMPUTER_VIEW_TICKET_TTL_SECONDS;
     const n = randomBytes(NONCE_BYTES).toString('base64url');
-    const claims = { u: ids.userId, a: ids.agentId, vm: vm.vmId, n, exp };
+    const viewerId = ulid();
+    const claims = { u: ids.userId, a: ids.agentId, vm: vm.vmId, n, exp, s: viewerId };
     const ticket = signTicket(secret, claims);
-    const body: ComputerViewTicket = { ticket, expires_in: COMPUTER_VIEW_TICKET_TTL_SECONDS };
+    const body: ComputerViewTicket = {
+      ticket,
+      expires_in: COMPUTER_VIEW_TICKET_TTL_SECONDS,
+      viewer_id: viewerId,
+    };
     sendJson(res, HTTP_OK, body);
   } catch (err) {
     failTicket(err, res);

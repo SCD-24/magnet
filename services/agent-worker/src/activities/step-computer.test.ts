@@ -103,6 +103,40 @@ describe('computer tool execution after ALLOW', () => {
     expect(v.content).toContain('decision mismatch');
   });
 
+  it('waits for the hand-back when the runtime sees the user take the lock after ALLOW', async () => {
+    const held = fake(new ConnectError('control_held_by_user', Code.FailedPrecondition));
+    const h1 = harness([useRes('computer_click')], [decided('g')], held.client);
+    const res = await h1.acts.runAgentStep(input);
+    if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
+    expect(res.state.pending).toHaveLength(1);
+    expect(res.state.pending[0]).toMatchObject({ awaitControl: true, requestId: 'req0' });
+    // After the hand-back the action is re-proposed (a fresh request id) and executes.
+    const back = fake('clicked');
+    const h2 = harness([textRes('final')], [decided('g')], back.client);
+    const out = await h2.acts.runAgentStep({ ...input, resume: res.state });
+    expect(out.kind).toBe('replied');
+    expect(h2.proposed).toHaveLength(1);
+    expect(back.calls).toHaveLength(1);
+    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as { isError: boolean };
+    expect(v.isError).toBe(false);
+  });
+
+  it('turns a repeated runtime control refusal after the wait into an error result', async () => {
+    const held = fake(new ConnectError('control_held_by_user', Code.FailedPrecondition));
+    const h1 = harness([useRes('computer_click')], [decided('g')], held.client);
+    const res = await h1.acts.runAgentStep(input);
+    if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
+    const h2 = harness([textRes('final')], [decided('g')], held.client);
+    const out = await h2.acts.runAgentStep({ ...input, resume: res.state });
+    expect(out.kind).toBe('replied');
+    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as {
+      content: string;
+      isError: boolean;
+    };
+    expect(v.isError).toBe(true);
+    expect(v.content).toContain('control_held_by_user');
+  });
+
   it('propagates an unavailable runtime so the activity retries', async () => {
     const { client } = fake(new ConnectError('down', Code.Unavailable));
     const h = harness([useRes('computer_click')], [decided('g')], client);

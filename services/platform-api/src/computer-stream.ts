@@ -17,6 +17,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { ulid } from 'ulid';
 import { checkOwnership, getDesktopStatus, verifyTicket } from './computer.js';
 import type { TicketClaims } from './computer.js';
+import { createPgControlFeed } from './computer-control-feed.js';
+import type { ControlFeed } from './computer-control-feed.js';
 import { Session } from './computer-stream-session.js';
 import type { Admitted, SessionCtx } from './computer-stream-session.js';
 import { VIEW_HEARTBEAT_MS, createPgLiveViewStore } from './computer-view-store.js';
@@ -27,8 +29,13 @@ import { UPSTREAM_RETRY_AFTER_SECONDS, upstreamStatus } from './upstream-errors.
 
 /** Path that accepts the desktop stream WebSocket upgrade. */
 export const COMPUTER_STREAM_PATH = '/v1/computer/stream';
-/** Interval at which a viewer's desktop, agent and input lock are re-checked. */
+/**
+ * Interval at which a viewer's desktop, agent and input lock are re-checked when lock changes are
+ * not pushed (no database URL for the control feed).
+ */
 export const COMPUTER_POLL_INTERVAL_MS = 3000;
+/** Safety re-check interval while lock changes are pushed to the stream by the control feed. */
+export const COMPUTER_SAFETY_POLL_INTERVAL_MS = 15_000;
 
 /** Dependencies of {@link createComputerStream}. */
 export interface ComputerStreamDeps {
@@ -53,7 +60,17 @@ export interface ComputerStreamDeps {
   logger: ReturnType<typeof createLogger>;
   /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
-  /** Override of {@link COMPUTER_POLL_INTERVAL_MS} (tests). */
+  /**
+   * Source of pushed input-lock and input-holder changes; defaults to the Postgres LISTEN/NOTIFY
+   * feed over `pool` when `databaseUrl` or `listenClientFactory` is given. Without any, the
+   * periodic re-check at {@link COMPUTER_POLL_INTERVAL_MS} is the only gate.
+   */
+  controlFeed?: ControlFeed | undefined;
+  /** Connection string of the dedicated LISTEN client behind the default control feed. */
+  databaseUrl?: string | undefined;
+  /** Builds the dedicated LISTEN client of the default control feed (tests). */
+  listenClientFactory?: (() => pg.Client) | undefined;
+  /** Override of the periodic re-check interval (tests). */
   pollIntervalMs?: number | undefined;
   /** Override of the per-desktop viewer cap (tests). */
   maxViewers?: number | undefined;
@@ -123,11 +140,22 @@ class ComputerStreamHub implements Stream {
   /** Registrations and removals in flight, awaited on shutdown. */
   private readonly pending = new Set<Promise<unknown>>();
   private readonly store: LiveViewStore | undefined;
+  private readonly feed: ControlFeed | undefined;
   private closing = false;
 
   constructor(private readonly deps: ComputerStreamDeps) {
     this.store =
       deps.store ?? (deps.pool === undefined ? undefined : createPgLiveViewStore(deps.pool));
+    this.feed =
+      deps.controlFeed ??
+      (deps.pool === undefined
+        ? undefined
+        : createPgControlFeed({
+            pool: deps.pool,
+            logger: deps.logger,
+            databaseUrl: deps.databaseUrl,
+            listenClientFactory: deps.listenClientFactory,
+          }));
   }
 
   onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
@@ -242,7 +270,7 @@ class ComputerStreamHub implements Stream {
    */
   private async register(ws: WebSocket, adm: Admitted): Promise<void> {
     const { u: userId, a: agentId } = adm.claims;
-    const id = ulid();
+    const id = adm.claims.s ?? ulid();
     const verdict = await this.reserve(userId, agentId, id);
     if (verdict === 'full') return void ws.close(ComputerStreamClose.viewerLimit, 'viewer limit');
     if (verdict === 'failed') {
@@ -282,7 +310,10 @@ class ComputerStreamHub implements Stream {
       store,
       logger: this.deps.logger,
       now: () => this.now(),
-      pollMs: this.deps.pollIntervalMs ?? COMPUTER_POLL_INTERVAL_MS,
+      pollMs:
+        this.deps.pollIntervalMs ??
+        (this.feed === undefined ? COMPUTER_POLL_INTERVAL_MS : COMPUTER_SAFETY_POLL_INTERVAL_MS),
+      feed: this.feed,
       heartbeatMs: this.deps.heartbeatMs ?? VIEW_HEARTBEAT_MS,
       maxViewers: this.deps.maxViewers ?? COMPUTER_MAX_VIEWERS,
     };
@@ -327,6 +358,7 @@ class ComputerStreamHub implements Stream {
     for (const s of [...this.local]) s.close(CLOSE_GOING_AWAY, 'server shutting down');
     for (const ws of this.wss.clients) ws.terminate();
     await Promise.allSettled([...this.pending]);
+    await this.feed?.close();
     await new Promise<void>((done) => this.wss.close(() => done()));
   }
 }

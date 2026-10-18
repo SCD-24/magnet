@@ -226,6 +226,11 @@ impl DesktopManager {
         }
         let xdo_args = xdotool_args(kind, args)?;
         if self.held_by_user.lock().unwrap().contains(&id) {
+            tracing::warn!(
+                user = %user_name(&id),
+                kind,
+                "control_held_by_user: agent input refused while the user holds the lock"
+            );
             return Err(DesktopError::ControlHeldByUser);
         }
         let mut cmd_args: Vec<String> = vec![

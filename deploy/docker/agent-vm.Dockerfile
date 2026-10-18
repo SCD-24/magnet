@@ -30,7 +30,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       systemd systemd-sysv dbus acl passwd ca-certificates \
-      xvfb x11vnc chromium \
+      xvfb x11vnc xdotool chromium \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system shared \

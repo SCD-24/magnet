@@ -41,7 +41,7 @@ import {
   listApprovals,
 } from './approvals.js';
 import { handleChannel, isChannelRoute } from './channels.js';
-import { handleComputerControl, isComputerControlRoute } from './computer-control.js';
+import { handleComputerControl, isComputerControlRoute, withLiveView } from './computer-control.js';
 import { handleComputer, isComputerRoute } from './computer.js';
 import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
 import { listThreadEvents } from './events.js';
@@ -328,7 +328,7 @@ function dispatchFeature(
   }
   if (isRoutineRoute(req.method, path)) return handleRoutines(deps, c.userId, req, path, q, res);
   if (isComputerControlRoute(req.method, path)) {
-    return handleComputerControl(deps, c.userId, req, path, res);
+    return handleComputerControl(withLiveView(deps), c.userId, req, path, res);
   }
   if (isComputerSettingsRoute(req.method, path)) {
     return handleComputerSettings(deps, c.userId, path, req, res);

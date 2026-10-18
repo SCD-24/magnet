@@ -91,7 +91,10 @@ export interface ComputerSession {
 }
 
 /** The polled status and the input lock merged over it. */
-function usePolledControl({ access, agentId, active, stream, onUnauthorized }: SessionOptions) {
+function usePolledControl(
+  { access, agentId, active, stream, onUnauthorized }: SessionOptions,
+  viewer: { current: string | undefined },
+) {
   const polled = useComputerStatus({ api: access.api, agentId, enabled: active, onUnauthorized });
   const { status, refresh } = polled;
   const control = useControl({
@@ -100,6 +103,7 @@ function usePolledControl({ access, agentId, active, stream, onUnauthorized }: S
     status,
     stream,
     enabled: active,
+    viewerId: () => viewer.current,
     refresh,
     onUnauthorized,
   });
@@ -111,8 +115,8 @@ function useSessionLive(
   { access, agentId, active, onUnauthorized }: SessionOptions,
   { polled, control }: ReturnType<typeof usePolledControl>,
   setExpanded: (on: boolean) => void,
+  viewer: { current: string | undefined },
 ): LiveViewControl {
-  const { assume, refresh } = polled;
   return useLiveView({
     access,
     agentId,
@@ -122,12 +126,13 @@ function useSessionLive(
     beforeDisconnect: control.release,
     onInput: control.dismissWarning,
     onLeaveKeyboard: focusHandBack,
-    onWake: () => assume('waking'),
+    onViewer: (id) => void (viewer.current = id),
+    onWake: () => polled.assume('waking'),
     onEnded: (end) => {
       setExpanded(false);
       control.stopDriving();
       if (end === 'session') onUnauthorized();
-      refresh();
+      polled.refresh();
     },
   });
 }
@@ -164,9 +169,10 @@ function useActions(session: Pick<ComputerSession, 'control' | 'live' | 'setExpa
  */
 export function useComputerSession(options: SessionOptions): ComputerSession {
   const [expanded, setExpanded] = useState(false);
-  const merged = usePolledControl(options);
+  const viewer = useRef<string | undefined>(undefined);
+  const merged = usePolledControl(options, viewer);
   const { control, polled } = merged;
-  const live = useSessionLive(options, merged, setExpanded);
+  const live = useSessionLive(options, merged, setExpanded, viewer);
   useInputSync(live, control);
   const actions = useActions({ control, live, setExpanded });
   return {

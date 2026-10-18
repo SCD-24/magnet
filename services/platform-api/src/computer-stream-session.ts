@@ -9,6 +9,7 @@ import type { RawData } from 'ws';
 import { checkOwnership, getDesktopStatus } from './computer.js';
 import type { TicketClaims } from './computer.js';
 import { AsyncQueue } from './async-queue.js';
+import type { ControlFeed, ControlSignal } from './computer-control-feed.js';
 import type { LiveViewStore } from './computer-view-store.js';
 import { RfbInputFilter } from './rfb-filter.js';
 
@@ -51,6 +52,13 @@ export interface SessionCtx {
   pollMs: number;
   heartbeatMs: number;
   maxViewers: number;
+  /** Pushes lock and input-holder changes; without it only the periodic re-check sees them. */
+  feed?: ControlFeed | undefined;
+}
+
+/** Whether a lock state is a user hold (a hold in its viewer-gone grace still counts). */
+function userHolds(lock: ControlLock): boolean {
+  return lock === ControlLock.USER || lock === ControlLock.HANDOFF_PENDING;
 }
 
 /** One viewer: relays frames from the desktop and filtered input back, and watches its health. */
@@ -61,7 +69,14 @@ export class Session {
   private readonly timers: NodeJS.Timeout[] = [];
   private lock: ControlLock;
   private polling = false;
+  /** Whether this viewer is the one that took the input lock. */
+  private holder = false;
+  /** Bumped by every pushed drop, so a lock read begun earlier cannot undo it. */
+  private generation = 0;
+  private refreshing = false;
+  private stale = false;
   private ended = false;
+  private unsubscribe: (() => void) | undefined;
 
   constructor(
     private readonly ws: WebSocket,
@@ -84,6 +99,8 @@ export class Session {
     this.timers.push(setInterval(() => void this.poll(), this.ctx.pollMs));
     this.timers.push(setInterval(() => void this.beat(), this.ctx.heartbeatMs));
     this.armExpiry();
+    this.unsubscribe = this.ctx.feed?.subscribe(userId, agentId, (s) => this.onSignal(s));
+    void this.refreshControl(true);
   }
 
   close(code: number, reason: string): void {
@@ -95,6 +112,7 @@ export class Session {
     if (this.ended) return;
     this.ended = true;
     for (const t of this.timers) clearTimeout(t);
+    this.unsubscribe?.();
     this.queue.close();
     this.abort.abort();
     this.onEnd();
@@ -112,14 +130,73 @@ export class Session {
     if (!binary) return this.close(CLOSE_UNSUPPORTED, 'binary frames only');
     let out: Buffer;
     try {
-      out = this.filter.push(
-        toBuffer(data),
-        this.lock === ControlLock.USER || this.lock === ControlLock.HANDOFF_PENDING,
-      );
+      out = this.filter.push(toBuffer(data), this.mayType());
     } catch {
       return this.close(CLOSE_PROTOCOL, 'protocol error');
     }
     if (out.length > 0) this.queue.push({ data: out });
+  }
+
+  /** Input goes through only while the user holds the lock AND this viewer is the one that took it. */
+  private mayType(): boolean {
+    return this.holder && userHolds(this.lock);
+  }
+
+  /**
+   * A pushed change: a lock that left the user is applied before anything is read, so input
+   * stops at once; the rest is read back from the runtime and the shared holder record.
+   */
+  private onSignal(signal: ControlSignal): void {
+    if (this.ended) return;
+    if (signal.to !== undefined && signal.to !== 'user' && signal.to !== 'handoff_pending') {
+      this.generation += 1;
+      this.holder = false;
+      this.lock = signal.to === 'requested' ? ControlLock.REQUESTED : ControlLock.AGENT;
+    }
+    void this.refreshControl(false);
+  }
+
+  /** Re-read the lock and the holder; reads that overlap are folded into one more pass. */
+  private async refreshControl(adopt: boolean): Promise<void> {
+    if (this.refreshing) {
+      this.stale = true;
+      return;
+    }
+    this.refreshing = true;
+    try {
+      do {
+        this.stale = false;
+        await this.readControl(adopt);
+        adopt = false;
+      } while (this.stale && !this.ended);
+    } finally {
+      this.refreshing = false;
+    }
+  }
+
+  private async readControl(adopt: boolean): Promise<void> {
+    const { u: userId, a: agentId } = this.adm.claims;
+    const seen = this.generation;
+    try {
+      const { lock } = await this.ctx.computer.getControl({ userId, agentId });
+      const holder = userHolds(lock) && (await this.readHolder(adopt));
+      if (seen !== this.generation) return void (this.stale = true);
+      this.lock = lock;
+      this.holder = holder;
+    } catch (err) {
+      this.ctx.logger.warn(
+        { event: 'computer_stream.control_refresh_failed', err: String(err) },
+        'control refresh failed',
+      );
+    }
+  }
+
+  /** Whether this viewer holds input; a new viewer takes it when the previous holder is gone. */
+  private async readHolder(adopt: boolean): Promise<boolean> {
+    const { u: userId, a: agentId } = this.adm.claims;
+    const { store } = this.ctx;
+    if (adopt && (await store.adoptInput(userId, agentId, this.id))) return true;
+    return store.holdsInput(userId, this.id);
   }
 
   private async pump(): Promise<void> {
@@ -170,9 +247,14 @@ export class Session {
       return ComputerStreamClose.agentGone;
     }
     try {
+      const seen = this.generation;
       const st = await getDesktopStatus(this.ctx.computer, userId, agentId);
       if (st.vmId !== vm || st.state !== VmState.RUNNING) return ComputerStreamClose.vmSleeping;
-      this.lock = st.lock;
+      const holder = userHolds(st.lock) && (await this.readHolder(false));
+      if (seen === this.generation) {
+        this.lock = st.lock;
+        this.holder = holder;
+      }
     } catch (err) {
       if (err instanceof ConnectError && err.code === Code.NotFound) {
         return ComputerStreamClose.vmSleeping;

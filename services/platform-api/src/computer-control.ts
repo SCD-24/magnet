@@ -6,8 +6,10 @@ import type { ComputerControlResponse } from '@magnet/api-contract';
 import { ControlLock } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import type pg from 'pg';
 import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
+import { createPgLiveViewStore } from './computer-view-store.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of the input-lock endpoint (POST); capture 1 is the agent id. */
@@ -20,6 +22,7 @@ const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
+const noop = (): void => undefined;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 /**
@@ -120,7 +123,43 @@ async function ownsAgent(
   return answerOwnership(await checkOwnership(deps.agents, userId, agentId), res);
 }
 
+/**
+ * Record which viewer (tab) now holds input, so only its stream forwards it. Runs after the lock
+ * moved: a take_over whose record fails gives the lock straight back rather than leaving a user
+ * hold that no stream may use.
+ */
+async function recordHolder(
+  deps: ComputerDeps,
+  ids: { userId: string; agentId: string },
+  body: ComputerControlRequest,
+  next: RuntimeLock,
+): Promise<void> {
+  const { liveView, computer } = deps;
+  if (liveView === undefined) return;
+  if (body.action === 'hand_back') {
+    await liveView.releaseInput(ids.userId, ids.agentId).catch(noop);
+    return;
+  }
+  try {
+    await liveView.claimInput(ids.userId, ids.agentId, body.viewer_id);
+  } catch (err) {
+    const expectedVersion = next.lockVersion;
+    await computer?.releaseControl({ ...ids, expectedVersion }).catch(noop);
+    throw err;
+  }
+}
+
+/**
+ * The deps with the Postgres live-view store, where a take_over records the viewer that holds input.
+ * @param deps - route deps carrying the pool.
+ * @returns the deps the control handler runs with.
+ */
+export function withLiveView<T extends ComputerDeps & { pool: pg.Pool }>(deps: T): T {
+  return { ...deps, liveView: createPgLiveViewStore(deps.pool) };
+}
+
 async function applyControl(
+  deps: ComputerDeps,
   computer: Client<typeof Computer>,
   ids: { userId: string; agentId: string },
   body: ComputerControlRequest,
@@ -132,6 +171,7 @@ async function applyControl(
       body.action === 'take_over'
         ? await computer.acquireControl({ ...ids, expectedVersion })
         : await computer.releaseControl({ ...ids, expectedVersion });
+    await recordHolder(deps, ids, body, next);
     sendJson(res, HTTP_OK, toControlResponse(next));
   } catch (err) {
     await failControl(err, computer, ids, res);
@@ -165,5 +205,5 @@ export async function handleComputerControl(
   }
   const body = await parseRequest(req, res);
   if (body === undefined || !(await ownsAgent(deps, userId, agentId, res))) return;
-  await applyControl(computer, { userId, agentId }, body, res);
+  await applyControl(deps, computer, { userId, agentId }, body, res);
 }

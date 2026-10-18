@@ -39,7 +39,26 @@ export interface LiveViewStore {
   touchSession(userId: string, sessionId: string): Promise<boolean>;
   /** Remove a viewer's row. */
   closeSession(userId: string, sessionId: string): Promise<void>;
+  /**
+   * Record which viewer took the input lock and tell every replica ({@link INPUT_CHANNEL}).
+   * @param viewerId - the viewer (session) that took over; omitted marks every viewer of the
+   *   agent as holding it (clients that do not name their tab).
+   */
+  claimInput(userId: string, agentId: string, viewerId: string | undefined): Promise<void>;
+  /** Clear the input holder of an agent's viewers (the lock went back) and tell every replica. */
+  releaseInput(userId: string, agentId: string): Promise<void>;
+  /** Whether this viewer is the one that took the input lock. */
+  holdsInput(userId: string, sessionId: string): Promise<boolean>;
+  /**
+   * Make a newly opened viewer the input holder when no live viewer of the agent holds it (the
+   * holder's stream dropped and reconnected while the user still has the lock).
+   * @returns whether the viewer now holds input.
+   */
+  adoptInput(userId: string, agentId: string, sessionId: string): Promise<boolean>;
 }
+
+/** Postgres NOTIFY channel announcing that the input holder of a desktop changed. */
+export const INPUT_CHANNEL = 'computer_input';
 
 /** Options of {@link createPgLiveViewStore}. */
 export interface PgLiveViewStoreOptions {
@@ -79,6 +98,16 @@ const OPEN_SQL = `INSERT INTO computer.view_session (session_id, user_id, agent_
   ON CONFLICT (session_id) DO UPDATE SET last_seen_at = now()`;
 const TOUCH_SQL = `UPDATE computer.view_session SET last_seen_at = now() WHERE session_id = $1`;
 const CLOSE_SQL = 'DELETE FROM computer.view_session WHERE session_id = $1';
+const CLAIM_SQL = `UPDATE computer.view_session
+  SET holds_input = ($2::text IS NULL OR session_id::text = $2::text) WHERE agent_id = $1`;
+const RELEASE_SQL = 'UPDATE computer.view_session SET holds_input = false WHERE agent_id = $1';
+const HOLDS_SQL = 'SELECT holds_input FROM computer.view_session WHERE session_id = $1';
+const ADOPT_SQL = `UPDATE computer.view_session s SET holds_input = true
+  WHERE s.session_id = $1 AND NOT EXISTS (
+    SELECT 1 FROM computer.view_session o
+    WHERE o.agent_id = $2 AND o.holds_input AND o.session_id <> $1
+      AND o.last_seen_at > now() - make_interval(secs => $3::double precision))`;
+const NOTIFY_SQL = 'SELECT pg_notify($1, $2)';
 
 const MS_PER_SECOND = 1000;
 
@@ -100,6 +129,43 @@ const open = (pool: pg.Pool, liveSeconds: number, a: Opening): Promise<boolean> 
     await c.query(OPEN_SQL, [a.sessionId, a.userId, a.agentId]);
     return true;
   });
+
+/** Run an input-holder statement and announce the change in the same transaction. */
+const changeInput = (
+  pool: pg.Pool,
+  ids: { userId: string; agentId: string },
+  sql: string,
+  params: unknown[],
+): Promise<void> =>
+  withUserContext(pool, ids.userId, async (c) => {
+    await c.query(sql, params);
+    const note = JSON.stringify({ user_id: ids.userId, agent_id: ids.agentId });
+    await c.query(NOTIFY_SQL, [INPUT_CHANNEL, note]);
+  });
+
+type InputOps = Pick<LiveViewStore, 'claimInput' | 'releaseInput' | 'holdsInput' | 'adoptInput'>;
+
+/** The input-holder operations of the Postgres store. */
+function inputOps(pool: pg.Pool, liveSeconds: number): InputOps {
+  const run = (userId: string, sql: string, params: unknown[]): Promise<number | null> =>
+    withUserContext(pool, userId, async (c) => (await c.query(sql, params)).rowCount);
+  return {
+    claimInput: (userId, agentId, viewerId) =>
+      changeInput(pool, { userId, agentId }, CLAIM_SQL, [agentId, viewerId ?? null]),
+    releaseInput: (userId, agentId) =>
+      changeInput(pool, { userId, agentId }, RELEASE_SQL, [agentId]),
+    holdsInput: (userId, sessionId) =>
+      withUserContext(
+        pool,
+        userId,
+        async (c) =>
+          (await c.query<{ holds_input: boolean }>(HOLDS_SQL, [sessionId])).rows[0]?.holds_input ===
+          true,
+      ),
+    adoptInput: async (userId, agentId, sessionId) =>
+      (await run(userId, ADOPT_SQL, [sessionId, agentId, liveSeconds])) === 1,
+  };
+}
 
 /**
  * A {@link LiveViewStore} in Postgres, so replicas of Platform API share it. Every statement runs
@@ -123,5 +189,6 @@ export function createPgLiveViewStore(
     closeSession: async (userId, sessionId) => {
       await run(userId, CLOSE_SQL, [sessionId]);
     },
+    ...inputOps(pool, liveSeconds),
   };
 }

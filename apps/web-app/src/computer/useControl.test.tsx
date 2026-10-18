@@ -21,7 +21,10 @@ function lock(
   return { lock: holder, lock_version: version, control_requested: false, expires_at: 0, ...extra };
 }
 
-function setup(initial: ComputerStatus | null = status('agent', 1)) {
+function setup(
+  initial: ComputerStatus | null = status('agent', 1),
+  viewerId?: () => string | undefined,
+) {
   const setControl = jest.fn<Promise<ComputerControlResponse>, [string, unknown]>();
   const api = { setControl } as unknown as ComputerApi;
   const refresh = jest.fn();
@@ -39,6 +42,7 @@ function setup(initial: ComputerStatus | null = status('agent', 1)) {
         status: polled,
         stream,
         enabled: true,
+        viewerId,
         refresh,
         onUnauthorized,
       }),
@@ -73,6 +77,24 @@ describe('takeOver', () => {
     expect(result.current.driving).toBe(true);
     expect(result.current.status).toMatchObject({ state: 'user', lock_version: 2 });
     expect(result.current.error).toBeNull();
+  });
+
+  it('names the viewer of the open stream so only that tab gets input, and not on hand back', async () => {
+    const { result, setControl } = setup(status('agent', 1), () => 'V1');
+    setControl.mockResolvedValue(lock('user', 2, { expires_at: 900 }));
+    await act(async () => {
+      await result.current.takeOver();
+    });
+    expect(setControl).toHaveBeenLastCalledWith('a1', {
+      action: 'take_over',
+      lock_version: 1,
+      viewer_id: 'V1',
+    });
+    setControl.mockResolvedValue(lock('agent', 3));
+    await act(async () => {
+      await result.current.handBack();
+    });
+    expect(setControl).toHaveBeenLastCalledWith('a1', { action: 'hand_back', lock_version: 2 });
   });
 
   it('adopts the current lock of a 409 lock_conflict and says control changed', async () => {

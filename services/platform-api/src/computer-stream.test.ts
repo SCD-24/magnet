@@ -10,9 +10,9 @@ import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signTicket } from './computer.js';
 import { COMPUTER_POLL_INTERVAL_MS, createComputerStream } from './computer-stream.js';
-import type { LiveViewStore } from './computer-view-store.js';
 import type { Stream } from './stream.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
+import { memoryViewStore } from './view-store-harness.js';
 
 const SECRET = 'stream-secret';
 const USER_A = ulid();
@@ -45,37 +45,8 @@ interface State {
   statusReqs: { userId: string; agentId: string }[];
 }
 
-/** In-memory stand-in for the Postgres store; sharing one across hubs models several replicas. */
-function memoryStore(): LiveViewStore & { sessions: Map<string, string>; fail: boolean } {
-  const redeemed = new Set<string>();
-  const sessions = new Map<string, string>();
-  const self = {
-    sessions,
-    fail: false,
-    redeemTicket: (_u: string, nonce: string, exp: number, nowS: number) => {
-      if (self.fail) return Promise.reject(new Error('db down'));
-      if (exp <= nowS || redeemed.has(nonce)) return Promise.resolve(false);
-      redeemed.add(nonce);
-      return Promise.resolve(true);
-    },
-    openSession: (_u: string, agentId: string, id: string, max: number) => {
-      if (self.fail) return Promise.reject(new Error('db down'));
-      const live = [...sessions.entries()].filter(([k, a]) => a === agentId && k !== id).length;
-      if (live >= max) return Promise.resolve(false);
-      sessions.set(id, agentId);
-      return Promise.resolve(true);
-    },
-    touchSession: (_u: string, id: string) => Promise.resolve(sessions.has(id)),
-    closeSession: (_u: string, id: string) => {
-      sessions.delete(id);
-      return Promise.resolve();
-    },
-  };
-  return self;
-}
-
 let st: State;
-const store = memoryStore();
+const store = memoryViewStore();
 let now = Date.now();
 let hub: Stream;
 let server: HttpServer;
@@ -83,6 +54,7 @@ let port = 0;
 
 function reset(): void {
   store.sessions.clear();
+  store.holders.clear();
   store.fail = false;
   st = {
     lock: ControlLock.AGENT,
@@ -171,10 +143,11 @@ beforeEach(() => {
 });
 
 function ticket(
-  overrides: Partial<{ u: string; a: string; vm: string; exp: number }> = {},
+  overrides: Partial<{ u: string; a: string; vm: string; exp: number; s: string }> = {},
 ): string {
   const exp = Math.floor(now / 1000) + TTL_S;
-  return signTicket(SECRET, { u: USER_A, a: AGENT, vm: 'vm1', n: ulid(), exp, ...overrides });
+  const s = ulid();
+  return signTicket(SECRET, { u: USER_A, a: AGENT, vm: 'vm1', n: ulid(), exp, s, ...overrides });
 }
 
 interface Viewer {
@@ -311,7 +284,8 @@ describe('computer stream relay', () => {
 
   it('re-reads the input lock every poll: user lock starts forwarding, agent lock stops it', async () => {
     expect(COMPUTER_POLL_INTERVAL_MS).toBe(3000);
-    const v = connect(ticket());
+    const viewerId = ulid();
+    const v = connect(ticket({ s: viewerId }));
     await opened(v);
     const settle = (): Promise<void> => wait(POLL_MS * 4);
     v.ws.send(Buffer.concat([handshake(), key()]));
@@ -319,6 +293,7 @@ describe('computer stream relay', () => {
     expect(Buffer.concat(st.received)).toEqual(handshake());
 
     st.lock = ControlLock.USER;
+    await store.claimInput(USER_A, AGENT, viewerId);
     await settle();
     st.received = [];
     v.ws.send(Buffer.concat([key(), pointer()]));

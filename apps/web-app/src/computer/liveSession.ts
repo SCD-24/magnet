@@ -1,4 +1,8 @@
-import { ComputerStreamClose, type ComputerViewState } from '@magnet/api-contract';
+import {
+  ComputerStreamClose,
+  type ComputerViewState,
+  type ComputerViewTicket,
+} from '@magnet/api-contract';
 import { ApiError } from '../api';
 import { computerStreamTarget, type ComputerAccess } from '../computerApi';
 import { loadRfb, type RfbClient } from './rfbLoader';
@@ -41,6 +45,11 @@ export interface LiveViewOptions {
   state: ComputerViewState | undefined;
   /** False while the Computer tab is not showing: the live view then disconnects. */
   active: boolean;
+  /**
+   * Called with the id of the viewer the open connection's ticket names (`viewer_id`), and with
+   * undefined once the connection is gone: Take over sends it so only this tab's stream gets input.
+   */
+  onViewer?: (viewerId: string | undefined) => void;
   /** Called as a wake starts, so the status can show and poll `waking`. */
   onWake: () => void;
   /** Called when a live view ends by itself (not by {@link LiveViewControl.stop}). */
@@ -158,6 +167,7 @@ export class LiveSession {
     const current = this.session;
     this.session = null;
     if (current) {
+      this.options().onViewer?.(undefined);
       clearTimeout(current.timer);
       current.rfb?.disconnect();
       current.ws?.close();
@@ -206,22 +216,22 @@ export class LiveSession {
     // Asking for a ticket is what wakes the computer; show and poll `waking` while it does.
     onWake();
     try {
-      const { ticket } = await access.api.createViewTicket(agentId);
+      const issued = await access.api.createViewTicket(agentId);
       if (this.session !== s) return;
       clearTimeout(s.timer);
-      await this.connect(s, ticket);
+      await this.connect(s, issued);
     } catch (error) {
       this.finish(s, endOf(error));
     }
   }
 
-  private async connect(s: Session, issued?: string): Promise<void> {
+  private async connect(s: Session, issued?: ComputerViewTicket): Promise<void> {
     const { access, agentId } = this.options();
     this.show({ phase: 'connecting' });
     try {
       const [Rfb, ticket] = await Promise.all([
         loadRfb(),
-        issued === undefined ? access.api.createViewTicket(agentId) : { ticket: issued },
+        issued ?? access.api.createViewTicket(agentId),
       ]);
       if (this.session !== s) return;
       const token = access.getToken();
@@ -229,6 +239,7 @@ export class LiveSession {
       const target = computerStreamTarget(access.streamUrl, agentId, ticket.ticket, token);
       const ws = new WebSocket(target.url, target.protocols);
       s.ws = ws;
+      this.options().onViewer?.(ticket.viewer_id);
       ws.addEventListener('close', (event) =>
         this.finish(s, END_BY_CLOSE_CODE[event.code] ?? 'dropped'),
       );

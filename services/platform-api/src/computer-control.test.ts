@@ -14,6 +14,7 @@ import {
   toControlResponse,
 } from './computer-control.js';
 import { toViewStatus } from './computer.js';
+import type { LiveViewStore } from './computer-view-store.js';
 import type { ComputerDeps } from './computer.js';
 
 const USER = ulid();
@@ -37,6 +38,9 @@ let acquire: (r: unknown) => Promise<unknown>;
 let release: (r: unknown) => Promise<unknown>;
 let current: ControlLock;
 let configured = true;
+let liveView: Partial<LiveViewStore> | undefined;
+let claims: [string, string, string | undefined][];
+let releases: [string, string][];
 let server: Server;
 let base: string;
 
@@ -55,12 +59,25 @@ function reset(): void {
   };
   current = ControlLock.USER;
   configured = true;
+  claims = [];
+  releases = [];
+  liveView = {
+    claimInput: (u, a, v) => {
+      claims.push([u, a, v]);
+      return Promise.resolve();
+    },
+    releaseInput: (u, a) => {
+      releases.push([u, a]);
+      return Promise.resolve();
+    },
+  };
 }
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     const deps: ComputerDeps = {
       agents: { getAgent: () => getAgent() } as unknown as Client<typeof Agents>,
+      ...(liveView === undefined ? {} : { liveView: liveView as LiveViewStore }),
       ...(configured
         ? {
             computer: {
@@ -195,6 +212,68 @@ describe('POST /v1/agents/:id/computer/control', () => {
     configured = false;
     expect((await post({ action: 'take_over', lock_version: 0 })).status).toBe(HTTP_UNAVAILABLE);
     configured = true;
+  });
+});
+
+describe('control race between tabs of one user', () => {
+  const VIEWER = ulid();
+
+  it('records the tab that took over as the only input holder', async () => {
+    reset();
+    const res = await post({ action: 'take_over', lock_version: 3, viewer_id: VIEWER });
+    expect(res.status).toBe(HTTP_OK);
+    expect(claims).toEqual([[USER, AGENT, VIEWER]]);
+    expect(releases).toEqual([]);
+  });
+
+  it('marks every tab as holding input when an older client names none', async () => {
+    reset();
+    await post({ action: 'take_over', lock_version: 3 });
+    expect(claims).toEqual([[USER, AGENT, undefined]]);
+  });
+
+  it('clears the holder on hand back', async () => {
+    reset();
+    await post({ action: 'hand_back', lock_version: 4 });
+    expect(releases).toEqual([[USER, AGENT]]);
+    expect(claims).toEqual([]);
+  });
+
+  it('lets only one of two concurrent take overs claim input; the loser records nothing', async () => {
+    reset();
+    let won = false;
+    acquire = (r) => {
+      calls.acquire.push(r);
+      if (won) return Promise.reject(new ConnectError('lock_conflict', Code.Aborted));
+      won = true;
+      return Promise.resolve(held);
+    };
+    const other = ulid();
+    const [a, b] = await Promise.all([
+      post({ action: 'take_over', lock_version: 3, viewer_id: VIEWER }),
+      post({ action: 'take_over', lock_version: 3, viewer_id: other }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([HTTP_OK, HTTP_CONFLICT]);
+    expect(claims).toHaveLength(1);
+  });
+
+  it('gives the lock back when recording the holder fails', async () => {
+    reset();
+    liveView = {
+      claimInput: () => Promise.reject(new Error('db down')),
+      releaseInput: () => Promise.resolve(),
+    };
+    const res = await post({ action: 'take_over', lock_version: 3, viewer_id: VIEWER });
+    expect(res.status).toBeGreaterThanOrEqual(HTTP_BAD_GATEWAY);
+    expect(calls.release).toEqual([{ userId: USER, agentId: AGENT, expectedVersion: 4 }]);
+  });
+
+  it('rejects a malformed viewer_id', async () => {
+    reset();
+    expect((await post({ action: 'take_over', lock_version: 3, viewer_id: 'tab' })).status).toBe(
+      HTTP_BAD_REQUEST,
+    );
+    expect(calls.acquire).toEqual([]);
   });
 });
 

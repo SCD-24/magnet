@@ -9,12 +9,13 @@ import { createPool, migrate, withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPgLiveViewStore } from './computer-view-store.js';
+import { INPUT_CHANNEL, createPgLiveViewStore } from './computer-view-store.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const MAX = 3;
 const LIVE_MS = 400;
 const PAST_LIVE_MS = 600;
+const SETTLE_MS = 150;
 const TICKET_TTL_S = 60;
 const VIEWERS = 4;
 const REPLICAS = 2;
@@ -97,5 +98,75 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     await store.closeSession(user, extra);
     expect(await store.touchSession(user, extra)).toBe(false);
     await Promise.all(quiet.map((id) => store.closeSession(user, id)));
+  });
+
+  it('records the one tab that took input, shares it across replicas, and clears it on hand back', async () => {
+    const [a, b] = [replica(), replica()];
+    const tabs = [ulid(), ulid()];
+    for (const id of tabs) expect(await a.openSession(user, agent, id, MAX)).toBe(true);
+    const [first, second] = tabs as [string, string];
+    expect([await a.holdsInput(user, first), await a.holdsInput(user, second)]).toEqual([
+      false,
+      false,
+    ]);
+    await a.claimInput(user, agent, first);
+    expect([await b.holdsInput(user, first), await b.holdsInput(user, second)]).toEqual([
+      true,
+      false,
+    ]);
+    // A later take over by the other tab moves the hold; it is never held by both.
+    await b.claimInput(user, agent, second);
+    expect([await a.holdsInput(user, first), await a.holdsInput(user, second)]).toEqual([
+      false,
+      true,
+    ]);
+    // A client that names no tab marks every tab as holding input.
+    await a.claimInput(user, agent, undefined);
+    expect([await b.holdsInput(user, first), await b.holdsInput(user, second)]).toEqual([
+      true,
+      true,
+    ]);
+    await b.releaseInput(user, agent);
+    expect([await a.holdsInput(user, first), await a.holdsInput(user, second)]).toEqual([
+      false,
+      false,
+    ]);
+    await Promise.all(tabs.map((id) => a.closeSession(user, id)));
+  });
+
+  it('adopts a reconnected tab only when no live tab holds input', async () => {
+    const store = replica();
+    const holder = ulid();
+    const late = ulid();
+    await store.openSession(user, agent, holder, MAX);
+    await store.openSession(user, agent, late, MAX);
+    await store.claimInput(user, agent, holder);
+    expect(await store.adoptInput(user, agent, late)).toBe(false);
+    expect(await store.holdsInput(user, late)).toBe(false);
+    // The holder's stream drops: its row goes, the reconnecting tab takes over the hold.
+    await store.closeSession(user, holder);
+    expect(await store.adoptInput(user, agent, late)).toBe(true);
+    expect(await store.holdsInput(user, late)).toBe(true);
+    await store.releaseInput(user, agent);
+    await store.closeSession(user, late);
+    expect(await store.holdsInput(user, late)).toBe(false);
+  });
+
+  it('announces an input change on the computer_input channel', async () => {
+    const store = replica();
+    const listener = createPool(databaseUrl ?? '');
+    pools.push(listener);
+    const client = await listener.connect();
+    const got: string[] = [];
+    client.on('notification', (m) => got.push(m.payload ?? ''));
+    await client.query(`LISTEN ${INPUT_CHANNEL}`);
+    await store.claimInput(user, agent, ulid());
+    await store.releaseInput(user, agent);
+    await sleep(SETTLE_MS);
+    client.release();
+    expect(got.map((p) => JSON.parse(p))).toEqual([
+      { user_id: user, agent_id: agent },
+      { user_id: user, agent_id: agent },
+    ]);
   });
 });

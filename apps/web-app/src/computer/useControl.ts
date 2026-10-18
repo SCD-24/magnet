@@ -35,6 +35,11 @@ export interface ControlOptions {
   stream?: StreamFactory | undefined;
   /** Follow the stream only while true: the Computer tab is open. */
   enabled: boolean;
+  /**
+   * The viewer (tab) whose stream is open, from its ticket: Take over names it so that only this
+   * tab's stream forwards input. Undefined while no stream is open.
+   */
+  viewerId?: (() => string | undefined) | undefined;
   /** Re-reads the status (after a reconnect or a conflict nobody explained). */
   refresh: () => void;
   onUnauthorized?: (() => void) | undefined;
@@ -143,9 +148,11 @@ async function post(
   dispatch({ type: 'pending', on: true });
   dispatch({ type: 'error', error: null });
   try {
+    const viewerId = action === 'take_over' ? options.viewerId?.() : undefined;
     const response = await options.api.setControl(options.agentId, {
       action,
       lock_version: version,
+      ...(viewerId === undefined ? {} : { viewer_id: viewerId }),
     });
     dispatch(lockOfResponse(response));
     return response;

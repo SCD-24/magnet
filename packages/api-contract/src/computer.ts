@@ -52,6 +52,8 @@ export type ComputerStatus = z.infer<typeof ComputerStatus>;
 export const ComputerViewTicket = z.object({
   ticket: z.string().min(1),
   expires_in: z.literal(COMPUTER_VIEW_TICKET_TTL_SECONDS),
+  /** Id of the viewer (tab) this ticket opens; pass it as `viewer_id` when this tab takes over. */
+  viewer_id: z.string().min(1).optional(),
 });
 /** Inferred type of {@link ComputerViewTicket}. */
 export type ComputerViewTicket = z.infer<typeof ComputerViewTicket>;
@@ -66,6 +68,14 @@ export const ComputerControlRequest = z.object({
   action: ComputerControlAction,
   /** The `lock_version` the client saw; a stale one is refused with 409 `lock_conflict`. */
   lock_version: z.number().int().min(0),
+  /**
+   * The `viewer_id` of the ticket whose stream takes over: only that viewer's input is forwarded.
+   * Without it every stream of the user may send input (older clients).
+   */
+  viewer_id: z
+    .string()
+    .regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/)
+    .optional(),
 });
 /** Inferred type of {@link ComputerControlRequest}. */
 export type ComputerControlRequest = z.infer<typeof ComputerControlRequest>;

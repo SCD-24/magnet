@@ -84,6 +84,7 @@ function buildStream(a: {
     ...{ verifier, userDirectory, logger, agents, computer },
     ticketSecret: a.deps.computerTicketSecret,
     pool,
+    databaseUrl: a.deps.db,
   });
   return routeUpgrades(events, desktop);
 }

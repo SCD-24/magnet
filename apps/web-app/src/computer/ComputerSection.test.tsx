@@ -1,5 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ComputerControlResponse, ComputerStatus } from '@magnet/api-contract';
+import type {
+  ComputerControlResponse,
+  ComputerStatus,
+  ComputerViewTicket,
+} from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerAccess } from '../computerApi';
 import { ComputerSection } from './ComputerSection';
@@ -10,6 +14,8 @@ class FakeRfb extends EventTarget {
   viewOnly = false;
   scaleViewport = false;
   focusOnClick = true;
+  showDotCursor = false;
+  focus = jest.fn();
   disconnect = jest.fn();
   constructor(
     readonly target: HTMLElement,
@@ -57,7 +63,10 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
     eta_seconds: 5,
     lock_version: 1,
   }));
-  const createViewTicket = jest.fn(async () => ({ ticket: 'tk', expires_in: 60 as const }));
+  const createViewTicket = jest.fn(async (): Promise<ComputerViewTicket> => ({
+    ticket: 'tk',
+    expires_in: 60 as const,
+  }));
   const setControl = jest.fn<Promise<ComputerControlResponse>, [string, unknown]>();
   const getComputerSettings = jest.fn(async () => ({
     isolated: false,
@@ -139,6 +148,31 @@ describe('ComputerSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop watching' }));
     expect(FakeRfb.last?.disconnect).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Watch live' })).toBeInTheDocument();
+  });
+
+  it('names the viewer of its own stream when taking over, so a second tab stays view only', async () => {
+    const { access, createViewTicket, setControl } = setup('agent');
+    createViewTicket.mockResolvedValue({ ticket: 'tk', expires_in: 60 as const, viewer_id: 'V1' });
+    setControl.mockResolvedValue({
+      lock: 'user',
+      lock_version: 2,
+      control_requested: false,
+      expires_at: 900,
+    });
+    renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    await settle();
+    act(() => {
+      FakeRfb.last?.dispatchEvent(new Event('connect'));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await settle();
+    expect(setControl).toHaveBeenCalledWith('a1', {
+      action: 'take_over',
+      lock_version: 1,
+      viewer_id: 'V1',
+    });
   });
 
   it('wakes on request, shows waking and connects with the issued ticket', async () => {

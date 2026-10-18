@@ -188,6 +188,15 @@ const REFUSAL_CODES = new Set([
   Code.NotFound,
 ]);
 
+/** Whether the runtime refused because the user holds the input lock. */
+function isControlHeld(err: unknown): boolean {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.FailedPrecondition &&
+    err.rawMessage === CONTROL_HELD_REASON
+  );
+}
+
 interface ComputerAllow {
   call: Call;
   requestId: string;
@@ -219,6 +228,14 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
     const res = await ctx.computer.executeComputerAction(executeInput(ctx, a));
     return settle(a.call, a.requestId, a.out, a.resumed, res.result);
   } catch (err) {
+    // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so wait
+    // for the hand-back like a Guard BLOCK would (once; a repeat after the wait is an error).
+    if (isControlHeld(err) && !a.resumed) {
+      return {
+        pending: { ...a.call, requestId: a.requestId, awaitControl: true },
+        approvalId: '',
+      };
+    }
     if (err instanceof ConnectError && REFUSAL_CODES.has(err.code)) {
       return {
         result: errorResult(a.call.toolUseId, `computer action refused: ${err.rawMessage}`),
