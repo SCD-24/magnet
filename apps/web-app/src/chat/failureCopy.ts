@@ -1,0 +1,79 @@
+/** Reason codes a task.failed event may carry in payload.code. */
+export const FAILURE_CODES = ['no_worker', 'provider', 'auth', 'unknown'] as const;
+
+/** Why a task failed, as the Platform reports it. */
+export type FailureCode = (typeof FAILURE_CODES)[number];
+
+/** Outcomes shown in a failure card: a reported failure code, or the client-side stall. */
+export type OutcomeKind = FailureCode | 'stalled';
+
+/** What the card offers as its primary action. */
+export type FailureAction = 'retry' | 'settings';
+
+/** Copy of one failure card. */
+export interface FailureCopy {
+  /** The one sentence of the card. */
+  message: string;
+  /** 'settings' replaces Retry with a link to Settings (the fix is not a resend). */
+  action: FailureAction;
+}
+
+/** Muted note shown after the user cancels a pending turn. */
+export const CANCELLED_TEXT = 'Stopped.';
+
+/** Muted text while the agent has been working for a while. */
+export const STILL_WORKING_TEXT = 'Still working…';
+
+/** Muted text while the turn waits for the user's approval. */
+export const WAITING_TEXT = 'Waiting for your approval.';
+
+/** Line added to a failure card after the same message failed again three times in a row. */
+export const STILL_FAILING_TEXT = 'Still failing. Try again later or check service status.';
+
+/** Retries of one message after which the card adds STILL_FAILING_TEXT. */
+export const STILL_FAILING_AFTER = 3;
+
+/**
+ * Parses the code of a task.failed payload.
+ * @param value - payload.code, if any.
+ * @returns the code; a missing or unrecognised one is 'unknown'.
+ */
+export function parseFailureCode(value: unknown): FailureCode {
+  return FAILURE_CODES.find((code) => code === value) ?? 'unknown';
+}
+
+/**
+ * Accessible label of the typing indicator.
+ * @param handle - formatted handle, e.g. '@atlas'.
+ * @returns the label.
+ */
+export function thinkingLabel(handle: string): string {
+  return `${handle} is thinking…`;
+}
+
+const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
+  no_worker: (handle) => ({
+    message: `${handle} couldn't start. The agent service may be down.`,
+    action: 'retry',
+  }),
+  provider: () => ({ message: "The model provider didn't respond.", action: 'retry' }),
+  auth: () => ({
+    message: "Magnet couldn't reach the model. Check the API key in Settings.",
+    action: 'settings',
+  }),
+  stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),
+  unknown: (handle) => ({
+    message: `Something went wrong and ${handle} stopped.`,
+    action: 'retry',
+  }),
+};
+
+/**
+ * The words of a failure card. Never contains raw error text from the backend.
+ * @param kind - reported failure code or 'stalled'.
+ * @param handle - formatted handle, e.g. '@atlas'.
+ * @returns the message and action.
+ */
+export function failureCopy(kind: OutcomeKind, handle: string): FailureCopy {
+  return COPY[kind](handle);
+}

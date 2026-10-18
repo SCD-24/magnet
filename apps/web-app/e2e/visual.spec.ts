@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import type { PushEvent } from './support/a11y';
 import { AGENT_A_ID, FIXED_TIME } from './mock/ids';
 import { ROOT_TEXT, chainFixture, item } from './support/agent-messages';
+import { PENDING_SCREENS } from './support/pending-screens';
 import {
   AGENT_HANDLE,
   MOCK_URL,
@@ -283,7 +284,7 @@ async function showThreadError(page: Page, { push }: Ctx): Promise<void> {
     type: 'task.failed',
     payload: { threadId, taskId, error: 'The email tool could not reach the mail server.' },
   });
-  await expect(page.locator('.turn-error')).toBeVisible();
+  await expect(page.locator('.turn-failure')).toBeVisible();
 }
 
 function composer(page: Page): Locator {
@@ -362,6 +363,7 @@ const SCREENS: Screen[] = [
   { name: 'thread-full', open: { thread: 'full', agents: 'two' }, show: showFullThread },
   { name: 'thread-streaming', show: showStreaming },
   { name: 'thread-error', show: showThreadError },
+  ...PENDING_SCREENS,
   { name: 'composer-empty', region: composer, show: showComposerEmpty },
   { name: 'composer-focused-text', region: composer, show: showComposerText },
   { name: 'composer-max-lines', region: composer, show: showComposerMaxLines },

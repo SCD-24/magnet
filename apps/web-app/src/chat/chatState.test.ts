@@ -4,6 +4,8 @@ import {
   DROP_NOTE_TEXT,
   chatReducer,
   initialChatState,
+  retryText,
+  showsWorking,
   type DropReason,
 } from './chatState';
 import { DROPPED_FIXTURES, DROPPED_SENDER_TASK, droppedEvent } from './droppedFixtures';
@@ -54,16 +56,183 @@ describe('chatReducer', () => {
     expect(apply(foreign).awaiting).toBe(0);
   });
 
-  it('attaches a failure to its task as an error turn', () => {
+  it('attaches a failure to its task as a structured failure turn without raw text', () => {
     const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
-    const failed = { id: 'F1', type: 'task.failed', payload: { taskId: 'T1', error: 'bad' } };
-    const next = apply(failed, apply(created));
-    expect(next.turns).toEqual([{ id: 'task-error-T1', role: 'error', text: 'Error: bad' }]);
+    const at = '2026-01-02T03:04:05.000Z';
+    const payload = {
+      taskId: 'T1',
+      error: 'WorkflowExecutionAlreadyStarted: temporal',
+      code: 'auth',
+    };
+    const next = apply({ id: 'F1', type: 'task.failed', payload, occurred_at: at }, apply(created));
+    expect(next.turns).toEqual([
+      { id: 'task-error-T1', role: 'failure', text: '', code: 'auth', taskId: 'T1', at },
+    ]);
+    expect(JSON.stringify(next.turns)).not.toContain('temporal');
+    expect(next.working).toBe(false);
+  });
+
+  it('treats a missing or unrecognised failure code as unknown', () => {
+    const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
+    const missing = apply(
+      { id: 'F1', type: 'task.failed', payload: { taskId: 'T1' } },
+      apply(created),
+    );
+    expect(missing.turns[0]).toMatchObject({ role: 'failure', code: 'unknown' });
+    const created2 = {
+      id: 'C2',
+      type: 'task.created',
+      payload: { taskId: 'T2', threadId: THREAD },
+    };
+    const payload = { taskId: 'T2', code: 'nope' };
+    const odd = apply({ id: 'F2', type: 'task.failed', payload }, apply(created2));
+    expect(odd.turns[0]).toMatchObject({ role: 'failure', code: 'unknown' });
   });
 
   it('ignores a task.failed of another thread', () => {
     const payload = { taskId: 'T1', threadId: 'other', error: 'bad' };
     expect(apply({ id: 'F1', type: 'task.failed', payload }).closed).toEqual({});
+  });
+
+  describe('pending turn', () => {
+    const user = { id: 'u1', role: 'user' as const, text: 'do it' };
+    const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
+    const sentState = () => chatReducer(initialChatState, { type: 'sent', turn: user });
+    const running = () => apply(created, sentState());
+    const failed = (code?: string, id = 'F1') => ({
+      id,
+      type: 'task.failed',
+      payload: { taskId: 'T1', threadId: THREAD, code },
+    });
+
+    it('moves from thinking to still working to stalled as timers fire', () => {
+      const state = running();
+      expect(state.phase).toBe('thinking');
+      const still = chatReducer(state, { type: 'phase', phase: 'still' });
+      expect(still.phase).toBe('still');
+      expect(chatReducer(still, { type: 'phase', phase: 'stalled' }).phase).toBe('stalled');
+    });
+
+    it('showsWorking clears when the turn stalls, fails or is cancelled', () => {
+      expect(showsWorking(initialChatState)).toBe(false);
+      const state = running();
+      expect(showsWorking(state)).toBe(true);
+      expect(showsWorking(chatReducer(state, { type: 'phase', phase: 'still' }))).toBe(true);
+      const stalled = chatReducer(state, { type: 'phase', phase: 'stalled' });
+      expect(stalled.working).toBe(true);
+      expect(showsWorking(stalled)).toBe(false);
+      expect(showsWorking(apply(failed('provider'), stalled))).toBe(false);
+      expect(showsWorking(chatReducer(stalled, { type: 'cancel' }))).toBe(false);
+      const progress = { id: 'P1', type: 'task.progress', payload: { taskId: 'T1' } };
+      expect(showsWorking(apply(progress, stalled))).toBe(true);
+    });
+
+    it('ignores a phase change when nothing is pending', () => {
+      expect(chatReducer(initialChatState, { type: 'phase', phase: 'stalled' })).toBe(
+        initialChatState,
+      );
+    });
+
+    it('resets the clock on any event of the thread, even a stalled one', () => {
+      const stalled = chatReducer(running(), { type: 'phase', phase: 'stalled' });
+      const progress = { id: 'P1', type: 'task.progress', payload: { taskId: 'T1' } };
+      const next = apply(progress, stalled);
+      expect(next.phase).toBe('thinking');
+      expect(next.activity).toBe(stalled.activity + 1);
+    });
+
+    it('does not reset on events of another thread or ones already applied', () => {
+      const state = chatReducer(running(), { type: 'phase', phase: 'still' });
+      const foreign = { id: 'X1', type: 'agent.reply', payload: { threadId: 'other', text: 'x' } };
+      expect(apply(foreign, state).phase).toBe('still');
+      const approval = { id: 'A1', type: 'approval.requested', payload: { threadId: THREAD } };
+      const again = apply(approval, state);
+      expect(again.phase).toBe('thinking');
+    });
+
+    it('falls back to thinking once nothing is pending', () => {
+      const still = chatReducer(running(), { type: 'phase', phase: 'still' });
+      const done = apply({ id: 'D1', type: 'task.completed', payload: { taskId: 'T1' } }, still);
+      expect(done.working).toBe(false);
+      expect(done.phase).toBe('thinking');
+    });
+
+    it('cancel stops the pending turn, adds Stopped. and ignores its late events', () => {
+      const stopped = chatReducer(running(), { type: 'cancel' });
+      expect(stopped.working).toBe(false);
+      expect(stopped.turns.at(-1)).toMatchObject({
+        role: 'note',
+        text: 'Stopped.',
+        reason: 'cancelled',
+      });
+      const late = apply(failed('provider'), stopped);
+      expect(late.turns).toHaveLength(stopped.turns.length);
+      expect(chatReducer(stopped, { type: 'cancel' })).toBe(stopped);
+    });
+
+    it('cancel before task.created ignores that task when it arrives', () => {
+      const stopped = chatReducer(sentState(), { type: 'cancel' });
+      expect(stopped.working).toBe(false);
+      expect(apply(created, stopped).working).toBe(false);
+    });
+
+    it('shows Stopped. for a task.cancelled event of a pending task', () => {
+      const next = apply(
+        { id: 'K1', type: 'task.cancelled', payload: { taskId: 'T1' } },
+        running(),
+      );
+      expect(next.working).toBe(false);
+      expect(next.turns.at(-1)).toMatchObject({ role: 'note', text: 'Stopped.' });
+    });
+
+    it('retry removes the card, keeps the user bubble and counts the attempt', () => {
+      const failedState = apply(failed('provider'), running());
+      const card = failedState.turns.find((turn) => turn.role === 'failure');
+      expect(card).toMatchObject({ userTurnId: 'u1', retryCount: 0 });
+      expect(retryText(failedState, 'task-error-T1')).toBe('do it');
+      const retried = chatReducer(failedState, { type: 'retried', id: 'task-error-T1' });
+      expect(retried.turns.map((turn) => turn.role)).toEqual(['user']);
+      expect(retried.working).toBe(true);
+      expect(retried.retries).toEqual({ u1: 1 });
+      expect(retryText(retried, 'task-error-T1')).toBeUndefined();
+      expect(chatReducer(retried, { type: 'retried', id: 'task-error-T1' })).toBe(retried);
+    });
+
+    it('stamps the retry count of the message on its next failure', () => {
+      const state = { ...running(), retries: { u1: 3 } };
+      const next = apply(failed('provider'), state);
+      expect(next.turns.find((turn) => turn.role === 'failure')?.retryCount).toBe(3);
+    });
+
+    it('retry on a stalled turn abandons it silently and sends again', () => {
+      const stalled = chatReducer(running(), { type: 'phase', phase: 'stalled' });
+      expect(retryText(stalled, 'stalled')).toBe('do it');
+      const retried = chatReducer(stalled, { type: 'retried', id: 'stalled' });
+      expect(retried.turns).toEqual([user]);
+      expect(retried.pending).toEqual([]);
+      expect(retried.awaiting).toBe(1);
+      expect(retried.phase).toBe('thinking');
+    });
+
+    it('puts the card back when the retry could not be sent', () => {
+      const failedState = apply(failed('no_worker'), running());
+      const card = failedState.turns[1];
+      const retried = chatReducer(failedState, { type: 'retried', id: card.id });
+      const back = chatReducer(retried, { type: 'retryFailed', turn: card, message: 'x' });
+      expect(back.turns).toEqual(failedState.turns);
+      expect(back.retries).toEqual({ u1: 0 });
+      expect(back.working).toBe(false);
+    });
+
+    it('does not count a room send as awaiting a task on retry', () => {
+      const failedState = apply(failed(), running());
+      const retried = chatReducer(failedState, {
+        type: 'retried',
+        id: 'task-error-T1',
+        quiet: true,
+      });
+      expect(retried.working).toBe(false);
+    });
   });
 
   describe('agent messages', () => {

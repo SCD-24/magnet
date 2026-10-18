@@ -1,9 +1,11 @@
 import type { ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
+import type { AgentMessageItem } from '@magnet/api-contract';
 
 const TYPE_TASK_CREATED = 'task.created';
 const TYPE_TASK_COMPLETED = 'task.completed';
 const TYPE_TASK_FAILED = 'task.failed';
+const TYPE_TASK_CANCELLED = 'task.cancelled';
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_DROPPED = 'agent.message.dropped';
 /** Finished task ids remembered for a task.created that arrives after its own completion. */
@@ -93,23 +95,25 @@ function onDropped(state: WorkingForState, payload: Record<string, unknown>): Wo
   return { ...state, offers };
 }
 
+function onAgentMessage(state: WorkingForState, item: AgentMessageItem): WorkingForState {
+  return onMessage(state, {
+    recipient: item.recipient_agent_id,
+    senderAgentId: item.sender_agent_id,
+    messageId: item.id,
+    threadId: item.thread_id,
+  });
+}
+
 /**
  * Folds one stream item into the working-for tracker. An agent starts working for a sender on
  * the task.created of its own task that follows an agent_message from that sender in the same
- * thread, and stops on task.completed, task.failed or its reply.
+ * thread, and stops on task.completed, task.failed, task.cancelled or its reply.
  * @param state - current tracker state.
  * @param item - a stream event or agent message.
  * @returns the next state (the same object when nothing changed).
  */
 export function workingForReducer(state: WorkingForState, item: ThreadItem): WorkingForState {
-  if (isAgentMessageItem(item)) {
-    return onMessage(state, {
-      recipient: item.recipient_agent_id,
-      senderAgentId: item.sender_agent_id,
-      messageId: item.id,
-      threadId: item.thread_id,
-    });
-  }
+  if (isAgentMessageItem(item)) return onAgentMessage(state, item);
   if (item.type === 'agent_message') return state;
   const { payload } = item;
   switch (item.type) {
@@ -117,6 +121,7 @@ export function workingForReducer(state: WorkingForState, item: ThreadItem): Wor
       return onTaskCreated(state, payload);
     case TYPE_TASK_COMPLETED:
     case TYPE_TASK_FAILED:
+    case TYPE_TASK_CANCELLED:
       return close(state, str(payload, 'taskId') || (item.task_id ?? ''));
     case TYPE_AGENT_REPLY:
       return onReply(state, payload);

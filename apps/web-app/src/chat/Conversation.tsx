@@ -4,6 +4,7 @@ import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import type { AgentChatLink } from './AgentMessageCard';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
+import { showsWorking } from './chatState';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { Thread } from './Thread';
@@ -64,6 +65,10 @@ function ConversationThread(props: ConversationThreadProps) {
       onRetry={chat.retryHistory}
       errorMessage="Could not load this conversation."
       streaming={state.working ? agent : undefined}
+      pending={chat.pending}
+      replyAgent={agent}
+      onRetryTurn={chat.retry}
+      onCancel={chat.cancel}
       onResend={send}
       resendDisabled={posting}
       empty={<EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />}
@@ -116,7 +121,7 @@ export function Conversation(props: ConversationProps) {
         greeting={agent.id === props.greetAgentId}
       />
       <ConversationFooter
-        working={state.working}
+        working={showsWorking(state)}
         composer={{ busy: posting, onSend: send, draft, handle, focusOnMount: props.focusComposer }}
       />
     </section>

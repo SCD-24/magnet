@@ -1,0 +1,127 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { PendingView, Turn } from './chatState';
+import { Thread, type ThreadProps } from './Thread';
+
+const AGENT = { id: 'a1', handle: 'atlas' };
+const USER = { id: 'u1', role: 'user', text: 'hello there' } as Turn;
+
+function failure(code: Turn['code'], retryCount = 0): Turn {
+  return {
+    id: 'task-error-T1',
+    role: 'failure',
+    text: '',
+    code,
+    taskId: 'T1',
+    userTurnId: 'u1',
+    retryCount,
+    at: '2026-01-01T10:00:00.000Z',
+  };
+}
+
+function renderThread(props: Partial<ThreadProps> = {}) {
+  const onRetryTurn = jest.fn();
+  const onCancel = jest.fn();
+  const view = render(
+    <Thread
+      turns={[USER]}
+      agents={[]}
+      replyAgent={AGENT}
+      onRetryTurn={onRetryTurn}
+      onCancel={onCancel}
+      {...props}
+    />,
+  );
+  return { ...view, onRetryTurn, onCancel };
+}
+
+function pending(phase: PendingView['phase'], retryCount = 0): Partial<ThreadProps> {
+  return { streaming: AGENT, pending: { phase, retryCount } };
+}
+
+describe('Thread pending states', () => {
+  it('labels the typing indicator with the agent handle', () => {
+    renderThread(pending('thinking'));
+    expect(screen.getByRole('img', { name: '@atlas is thinking…' })).toBeInTheDocument();
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('@atlas is thinking…');
+  });
+
+  it('shows Still working with a Cancel button that stops the turn', () => {
+    const { onCancel } = renderThread(pending('still'));
+    expect(screen.getAllByText('Still working…').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the typing indicator above Still working', () => {
+    renderThread(pending('still'));
+    expect(screen.getByRole('img', { name: '@atlas is thinking…' })).toBeInTheDocument();
+  });
+
+  it('shows the approval wait without Cancel or dots', () => {
+    renderThread(pending('waiting'));
+    expect(screen.getAllByText('Waiting for your approval.').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('shows a stalled card whose Retry resends and Stop waiting cancels', () => {
+    const { onRetryTurn, onCancel } = renderThread(pending('stalled'));
+    expect(screen.getByRole('group', { name: 'No response from @atlas.' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryTurn).toHaveBeenCalledWith('stalled');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a provider failure card with Retry and never raw text', () => {
+    const { onRetryTurn } = renderThread({ turns: [USER, failure('provider')] });
+    const card = screen.getByRole('group');
+    expect(card).toHaveAccessibleName("The model provider didn't respond.");
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryTurn).toHaveBeenCalledWith('task-error-T1');
+    expect(screen.queryByText(/Error:/)).not.toBeInTheDocument();
+  });
+
+  it('offers Settings instead of Retry for auth failures', () => {
+    renderThread({ turns: [USER, failure('auth')] });
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/settings#model-providers',
+    );
+  });
+
+  it('expands Details with reason, time and id, and copies them', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderThread({ turns: [USER, failure('no_worker')] });
+    const toggle = screen.getByRole('button', { name: 'Details' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('no_worker')).toBeInTheDocument();
+    expect(screen.getByText('T1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('ID: T1'));
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('adds the still-failing line after three retries', () => {
+    renderThread({ turns: [USER, failure('unknown', 3)] });
+    expect(
+      screen.getByText('Still failing. Try again later or check service status.'),
+    ).toBeInTheDocument();
+  });
+
+  it('disables Retry while a send is in flight', () => {
+    renderThread({ turns: [USER, failure('unknown')], resendDisabled: true });
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+  });
+
+  it('announces a stopped turn once in the live region', () => {
+    const note = { id: 'n1', role: 'note', text: 'Stopped.' } as Turn;
+    renderThread({ turns: [USER, note] });
+    expect(screen.getAllByText('Stopped.')).toHaveLength(2);
+    expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
+  });
+});

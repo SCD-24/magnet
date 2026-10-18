@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  STATUS_ACCEPTED,
   STATUS_NOT_FOUND,
   STATUS_OK,
   STATUS_UNAUTHORIZED,
+  readBody,
   sendJson,
   type Handler,
 } from './http.js';
@@ -18,7 +20,7 @@ import { handleRooms } from './rooms.js';
 import { handleRoutines } from './routines.js';
 import { handleSharedFiles } from './sharedFiles.js';
 import { agentOverview } from './usage.js';
-import { MESSAGE_EVENT_ID, getApprovals, getThreadEvents } from './thread.js';
+import { MESSAGE_EVENT_ID, getApprovals, getThreadEvents, recordMessage } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 
@@ -66,9 +68,20 @@ function respond(res: ServerResponse, url: URL): void {
   else sendJson(res, STATUS_OK, body);
 }
 
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 function handleMessages(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   if (req.method !== 'POST' || pathname !== '/v1/messages') return false;
-  sendJson(res, STATUS_OK, { eventId: MESSAGE_EVENT_ID });
+  void readBody(req).then((raw) => {
+    recordMessage(parseJson(raw));
+    sendJson(res, STATUS_ACCEPTED, { eventId: MESSAGE_EVENT_ID });
+  });
   return true;
 }
 

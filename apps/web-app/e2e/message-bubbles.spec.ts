@@ -182,14 +182,16 @@ function errorTests(): void {
 }
 
 function taskErrorTests(): void {
-  test('a failed task shows its reason in an alert bubble', async ({ page }) => {
+  test('a failed task shows a failure card, never the raw reason', async ({ page }) => {
     const errors = collectPageErrors(page);
     const app = await open(page);
     await send(page, 'Break it');
     await expect(page.locator('.turn-user')).toHaveCount(1);
     app.push(taskEvent('task.created', app.threadId(), 't-2'));
     app.push(taskEvent('task.failed', app.threadId(), 't-2', 'tool crashed'));
-    await expect(page.locator('.turn-error')).toContainText('Error: tool crashed');
+    const card = page.locator('.turn-failure .failure-card');
+    await expect(card).toContainText(/Something went wrong and @\S+ stopped\./);
+    await expect(card).not.toContainText('tool crashed');
     await expect(page.locator('.turn-streaming')).toHaveCount(0);
     expect(errors).toEqual([]);
   });

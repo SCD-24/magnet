@@ -36,6 +36,10 @@ export function ConversationThread(props: ConversationThreadProps) {
       onRetry={chat.retryHistory}
       errorMessage="Could not load this conversation."
       streaming={state.working ? agent : undefined}
+      pending={chat.pending}
+      replyAgent={agent}
+      onRetryTurn={chat.retry}
+      onCancel={chat.cancel}
       onResend={send}
       resendDisabled={posting}
       empty={<EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />}

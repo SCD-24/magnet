@@ -6,6 +6,7 @@ import type { StreamHandlers } from './stream';
 import { findComposer } from './test/composer';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
+const FAILED = 'Something went wrong and @atlas stopped.';
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active' };
 
 let handlers: StreamHandlers;
@@ -168,7 +169,8 @@ describe('App', () => {
       nextAfter: null,
     });
     await act(async () => handlers.onReconnect());
-    expect(await screen.findByText('Error: lost')).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: FAILED })).toBeInTheDocument();
+    expect(screen.queryByText(/lost/)).not.toBeInTheDocument();
     expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
   });
 
@@ -192,9 +194,10 @@ describe('App', () => {
     const api = makeApi([ATLAS]);
     const threadId = await sendAndGetThread(api);
     emit({ id: 'F1', type: 'task.failed', payload: { taskId: 'T1', error: 'boom' } });
-    expect(screen.queryByText('Error: boom')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: FAILED })).not.toBeInTheDocument();
     emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
-    expect(screen.getByText('Error: boom')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: FAILED })).toBeInTheDocument();
+    expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
     expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
   });
 
@@ -207,7 +210,7 @@ describe('App', () => {
     emit({ id: 'C2', type: 'task.created', payload: { taskId: 'T2', threadId } });
     emit({ id: 'F1', type: 'task.failed', payload: { taskId: 'T1', error: 'old' } });
     expect(screen.getByText('@atlas is working…')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Error: old');
+    expect(screen.getByRole('group', { name: FAILED })).toBeInTheDocument();
     const reply = { taskId: 'T2', threadId, agentId: 'A1', text: 'done' };
     emit({ id: 'R2', type: 'agent.reply', payload: reply });
     expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
@@ -285,7 +288,7 @@ describe('App', () => {
     expect(screen.queryByText('stray')).not.toBeInTheDocument();
   });
 
-  it('shows the failure reason inline when the task fails', async () => {
+  it('shows a failure card, not the raw reason, when the task fails', async () => {
     const api = makeApi([ATLAS]);
     renderApp(api);
     await typeAndEnter('do it');
@@ -294,7 +297,8 @@ describe('App', () => {
     emit({ id: 'C1', type: 'task.created', payload: created });
     const failure = { taskId: 'T1', error: 'model unavailable' };
     emit({ id: 'F1', type: 'task.failed', payload: failure });
-    expect(screen.getByText('Error: model unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: FAILED })).toBeInTheDocument();
+    expect(screen.queryByText(/model unavailable/)).not.toBeInTheDocument();
     expect(screen.queryByText('@atlas is working…')).not.toBeInTheDocument();
   });
 

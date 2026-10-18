@@ -1,11 +1,19 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './AgentMessageCard';
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
-import type { Turn } from './chatState';
+import { STALLED_ID, type PendingView, type Turn } from './chatState';
+import {
+  CANCELLED_TEXT,
+  failureCopy,
+  thinkingLabel,
+  STILL_WORKING_TEXT,
+  WAITING_TEXT,
+} from './failureCopy';
+import { FailureCard, PendingRow } from './PendingTurns';
 import { formatHandle } from './handle';
 import { MessageText } from './MessageText';
 import { timeOf } from './turnTime';
@@ -37,6 +45,14 @@ export interface ThreadProps {
   onResend?: (text: string) => void;
   /** Disables Retry while a send is in flight. */
   resendDisabled?: boolean;
+  /** Phase of the pending turn; shows 'Still working…', the approval wait or the stalled card. */
+  pending?: PendingView;
+  /** Agent the conversation is with: author of failure cards (none in a room). */
+  replyAgent?: Pick<Agent, 'id' | 'handle'>;
+  /** Retries a failure card or the stalled card by turn id. */
+  onRetryTurn?: (turnId: string) => void;
+  /** Stops waiting for the pending turn. */
+  onCancel?: () => void;
 }
 
 const noop = (): void => undefined;
@@ -178,20 +194,67 @@ function ErrorTurn({ turn, resend, disabled }: ErrorTurnProps) {
   );
 }
 
-function StreamingTurn({ agent }: { agent: Pick<Agent, 'id' | 'handle'> }) {
+function FailureTurn({ turn, ...props }: { turn: Turn } & ThreadProps) {
+  const { agents, replyAgent, onRetryTurn, resendDisabled } = props;
+  const known = agents.find((candidate) => candidate.id === turn.agentId);
   return (
-    <li className="turn turn-agent turn-streaming">
-      <AgentAvatar agent={agent} />
-      <div className="turn-main">
-        <div className="turn-bubble">
-          <span className="turn-dots" aria-hidden="true">
-            <span className="turn-dot" />
-            <span className="turn-dot" />
-            <span className="turn-dot" />
-          </span>
-        </div>
-      </div>
-    </li>
+    <FailureCard
+      kind={turn.code ?? 'unknown'}
+      details={{ reason: turn.code ?? 'unknown', at: turn.at, taskId: turn.taskId }}
+      agent={known ?? replyAgent}
+      retryCount={turn.retryCount ?? 0}
+      retryDisabled={resendDisabled}
+      onRetry={onRetryTurn ? () => onRetryTurn(turn.id) : undefined}
+    />
+  );
+}
+
+function StalledCard(props: ThreadProps) {
+  const { replyAgent, onRetryTurn, onCancel, resendDisabled, pending } = props;
+  const [at] = useState(() => new Date().toISOString());
+  return (
+    <FailureCard
+      kind="stalled"
+      details={{ reason: 'stalled', at }}
+      agent={replyAgent}
+      retryCount={pending?.retryCount ?? 0}
+      retryDisabled={resendDisabled}
+      onRetry={onRetryTurn ? () => onRetryTurn(STALLED_ID) : undefined}
+      onStop={onCancel}
+    />
+  );
+}
+
+function PendingEntry(props: ThreadProps) {
+  const { streaming, pending, onCancel } = props;
+  if (!streaming) return null;
+  if (pending?.phase === 'stalled') return <StalledCard {...props} />;
+  return <PendingRow agent={streaming} pending={pending} onCancel={onCancel} />;
+}
+
+/** The sentence a screen reader hears for the thread's latest transition, or ''. */
+function announcement(props: ThreadProps): string {
+  const { streaming, pending, turns, replyAgent } = props;
+  const handle = (streaming ?? replyAgent)?.handle;
+  const name = handle ? formatHandle(handle) : 'The agent';
+  if (streaming && pending) {
+    if (pending.phase === 'waiting') return WAITING_TEXT;
+    if (pending.phase === 'still') return STILL_WORKING_TEXT;
+    if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
+    return thinkingLabel(name);
+  }
+  const last = turns[turns.length - 1];
+  if (last?.role === 'failure') return failureCopy(last.code ?? 'unknown', name).message;
+  if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
+  return '';
+}
+
+/** One polite live region per thread: announces each pending/failed/stopped transition once. */
+function LiveRegion(props: ThreadProps) {
+  return (
+    <div className="visually-hidden" aria-live="polite" aria-atomic="true">
+      {announcement(props)}
+    </div>
   );
 }
 
@@ -201,6 +264,7 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
   if (turn.role === 'user') return <UserTurn turn={turn} />;
   if (turn.role === 'agent') return <AgentTurn turn={turn} agents={agents} />;
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} />;
+  if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;
   const previous = previousUserText(turns, index);
   const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
@@ -223,13 +287,13 @@ function EntryItem({ entry, ...props }: { entry: ThreadEntry } & ThreadProps) {
 }
 
 function ThreadList(props: ThreadProps) {
-  const { turns, approvals, agents, streaming } = props;
+  const { turns, approvals, agents } = props;
   return (
     <ol className="thread-list" aria-label="Conversation">
       {groupTurns(turns).map((entry) => (
         <EntryItem key={entryKey(entry)} entry={entry} {...props} />
       ))}
-      {streaming && <StreamingTurn agent={streaming} />}
+      <PendingEntry {...props} />
       {approvals?.state.approvals.map((approval) => (
         <ApprovalCard
           key={approval.id}
@@ -267,6 +331,7 @@ export function Thread(props: ThreadProps) {
   useFocusMessage(props.focusMessageId, props.turns);
   return (
     <div className="thread">
+      {(props.status ?? 'ready') === 'ready' && <LiveRegion {...props} />}
       <ThreadBody {...props} />
     </div>
   );

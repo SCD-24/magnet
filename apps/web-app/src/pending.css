@@ -1,0 +1,140 @@
+/* Pending, still-working and failure states of a reply (issue #233). */
+.turn-streaming .pending-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 32px;
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.pending-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pending-cancel {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+.turn-failure .turn-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.failure-card {
+  max-width: 85%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 2px solid var(--color-destructive);
+  border-radius: var(--radius-card);
+  background: var(--color-bubble-agent);
+  color: var(--color-text);
+}
+
+.failure-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.failure-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-destructive);
+}
+
+.failure-body {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.failure-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.failure-retry:disabled {
+  color: var(--color-text-2);
+  cursor: not-allowed;
+}
+
+.failure-details {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.failure-details-list {
+  margin: 0;
+  min-width: 0;
+}
+
+.failure-details-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.failure-details-row dt {
+  font-weight: var(--weight-medium);
+}
+
+.failure-details-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .failure-card {
+    max-width: 100%;
+  }
+
+  .failure-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .failure-actions .failure-retry,
+  .failure-actions .pending-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+}

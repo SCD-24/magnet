@@ -5,6 +5,7 @@ import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { InlineError } from '../states/InlineError';
 import { Composer } from './Composer';
+import { showsWorking } from './chatState';
 import { RoomHeader } from './RoomHeader';
 import { Thread } from './Thread';
 import { ThreadSkeleton } from './ThreadSkeleton';
@@ -53,6 +54,7 @@ function RoomThread({
       onRetry={chat.retryHistory}
       errorMessage="Could not load this room."
       onResend={room.archived_at === null ? chat.send : undefined}
+      onRetryTurn={room.archived_at === null ? chat.retry : undefined}
       resendDisabled={chat.posting}
       empty={<p className="room-empty">No messages yet. @mention a member to start.</p>}
     />
@@ -69,7 +71,7 @@ function RoomConversation(props: ConversationProps) {
     <section className="conversation" aria-label={`Room ${room.title}`}>
       <RoomThread room={room} agents={agents} chat={chat} />
       <div className="status" aria-live="polite">
-        {chat.state.working && <p>Members are working…</p>}
+        {showsWorking(chat.state) && <p>Members are working…</p>}
       </div>
       <Composer
         busy={chat.posting}

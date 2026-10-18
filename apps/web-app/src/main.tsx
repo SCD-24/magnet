@@ -15,6 +15,7 @@ import './railDrawer.css';
 import './iconRail.css';
 import './newAgent.css';
 import './workingFor.css';
+import './pending.css';
 import './files.css';
 import './rooms.css';
 import './routines.css';

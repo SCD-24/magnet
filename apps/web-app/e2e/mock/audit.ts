@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { getCreateBodies } from './created.js';
+import { getMessages } from './thread.js';
 import {
   STATUS_BAD_REQUEST,
   STATUS_NO_CONTENT,
@@ -76,7 +77,8 @@ async function setDelay(res: ServerResponse, raw: string): Promise<void> {
 }
 
 /**
- * Test-only routes: GET /__mock/requests lists the PUTs received ({ requests }), and
+ * Test-only routes: GET /__mock/requests lists the PUTs received ({ requests }), GET
+ * /__mock/messages lists the POST /v1/messages bodies ({ messages }), and
  * POST /__mock/put-delay with { agentId, ms } delays only that agent's PUT responses.
  * @param req - the request.
  * @param res - the response.
@@ -86,6 +88,10 @@ async function setDelay(res: ServerResponse, raw: string): Promise<void> {
 export const handleAudit: Handler = (req, res, url) => {
   if (req.method === 'GET' && url.pathname === '/__mock/requests') {
     sendJson(res, STATUS_OK, { requests: log });
+    return true;
+  }
+  if (req.method === 'GET' && url.pathname === '/__mock/messages') {
+    sendJson(res, STATUS_OK, { messages: getMessages() });
     return true;
   }
   if (req.method === 'GET' && url.pathname === '/__mock/created') {

@@ -1,109 +1,36 @@
 import type { ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { AgentMessageItem } from '@magnet/api-contract';
-import { messageKind, type MessageKind } from './actionVerb';
+import { messageKind } from './actionVerb';
+import {
+  CANCELLED_REASON,
+  DROP_NOTE_FALLBACK,
+  DROP_NOTE_TEXT,
+  STALLED_ID,
+  type ChatAction,
+  type ChatState,
+  type DropReason,
+  type PendingPhase,
+  type PendingView,
+  type Turn,
+} from './chatTypes';
+import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_TASK_CREATED = 'task.created';
 const TYPE_TASK_FAILED = 'task.failed';
 const TYPE_TASK_COMPLETED = 'task.completed';
+const TYPE_TASK_CANCELLED = 'task.cancelled';
 const TYPE_AGENT_MESSAGE = 'agent_message';
 const TYPE_DROPPED = 'agent.message.dropped';
 const TYPE_ROOM_WAKE_CAPPED = 'room.wake_capped';
 const TYPE_ROOM_MENTION_IGNORED = 'room.mention_ignored';
 const NOTE_PREFIX = 'dropped-note-';
-const NO_REASON = 'no reason was given';
+const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
 
-/** Why the loop guard refused or dropped an agent message (mirrors AGENT_MESSAGE_DROP_REASONS). */
-export type DropReason = 'hop_limit' | 'wake_limit' | 'fanout_limit' | 'rate_limit';
-
-/** Copy of the note each drop reason shows in the sender's thread. */
-export const DROP_NOTE_TEXT: Record<DropReason, string> = {
-  hop_limit: 'Stopped: too many hand-offs in a row',
-  wake_limit: 'Stopped: too many agents woken in this conversation',
-  fanout_limit: 'Stopped: this task sent too many messages',
-  rate_limit: 'Stopped: hourly agent message limit reached',
-};
-
-/** Copy of the note for a drop reason this client does not know. */
-export const DROP_NOTE_FALLBACK = 'Stopped: a message to another agent was not delivered';
-
-/** One rendered turn of the thread. */
-export interface Turn {
-  id: string;
-  /**
-   * 'error' turns carry the reason a send or a task failed; 'agent-message' turns are
-   * agent-to-agent messages (their text is untrusted and must render as plain text); 'note'
-   * turns are muted loop-guard lines for a message that was refused or dropped.
-   */
-  role: 'user' | 'agent' | 'error' | 'agent-message' | 'note';
-  text: string;
-  agentId?: string;
-  /** Sender of an 'agent-message' turn. */
-  senderAgentId?: string;
-  /** Recipient of an 'agent-message' turn. */
-  recipientAgentId?: string;
-  /** Hop count of an 'agent-message' turn. */
-  hop?: number;
-  /** Correlation id shared by every message of one delegation chain ('agent-message' turns). */
-  correlationId?: string;
-  /** Thread the 'agent-message' turn belongs to. */
-  threadId?: string;
-  /** Delegation or handoff, derived from the hop of an 'agent-message' turn. */
-  kind?: MessageKind;
-  /** ISO time the agent replied, taken from the reply event when it carries one. */
-  at?: string;
-  /** Reason of a 'note' turn, as the agent.message.dropped event carries it. */
-  reason?: string;
-  /** Room 'note' turns: the event type, which selects the wording. */
-  roomEvent?: typeof TYPE_ROOM_WAKE_CAPPED | typeof TYPE_ROOM_MENTION_IGNORED;
-  /** room.wake_capped notes: members that were addressed but not woken. */
-  droppedAgentIds?: string[];
-  /** room.wake_capped notes: how many members one message may wake. */
-  limit?: number;
-  /** room.mention_ignored notes: the mentioned handle that is not a member. */
-  handle?: string;
-}
-
-/** State of one conversation. */
-export interface ChatState {
-  turns: Turn[];
-  /** Task ids of this thread that have been created and not yet finished. */
-  pending: string[];
-  /** Count of sends still awaiting their task.created. */
-  awaiting: number;
-  /** Derived: pending is non-empty or a send awaits its task. */
-  working: boolean;
-  /** Ids of every task created in this thread, finished or not. */
-  tasks: string[];
-  /** Ids of every event already applied. */
-  seen: string[];
-  /** Finished tasks (value: failure reason or null), kept for events arriving out of order. */
-  closed: Record<string, string | null>;
-}
-
-/** Actions accepted by chatReducer. */
-export type ChatAction =
-  | {
-      type: 'sent';
-      turn: Turn;
-      /** Rooms: no task is certain to start, so do not show 'working'. */ quiet?: boolean;
-    }
-  | { type: 'sendFailed'; message: string }
-  | { type: 'event'; event: ThreadItem; threadId: string };
-
-/** Empty conversation. */
-export const initialChatState: ChatState = {
-  turns: [],
-  pending: [],
-  awaiting: 0,
-  working: false,
-  tasks: [],
-  seen: [],
-  closed: {},
-};
+export * from './chatTypes';
 
 function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
@@ -111,23 +38,165 @@ function text(payload: Record<string, unknown>, key: string): string {
 }
 
 function settle(state: ChatState): ChatState {
-  return { ...state, working: state.pending.length > 0 || state.awaiting > 0 };
+  const working = state.pending.length > 0 || state.awaiting > 0;
+  return { ...state, working, phase: working ? state.phase : 'thinking' };
 }
 
-function withTaskError(turns: Turn[], taskId: string, reason: string): Turn[] {
+/** The "@handle is working…" status: clears on stall, though `working` stays true for Retry. */
+export function showsWorking(state: ChatState): boolean {
+  return state.working && state.phase !== 'stalled';
+}
+
+function lastUserTurnId(turns: Turn[]): string | undefined {
+  return [...turns].reverse().find((turn) => turn.role === 'user')?.id;
+}
+
+/** Where and by whom a failure was reported, when the event says. */
+interface FailureMeta {
+  at?: string;
+  agentId?: string;
+}
+
+function failureTurn(state: ChatState, taskId: string, code: FailureCode, meta: FailureMeta): Turn {
+  const userTurnId = lastUserTurnId(state.turns);
+  const turn: Turn = {
+    id: `${TASK_ERROR_PREFIX}${taskId}`,
+    role: 'failure',
+    text: '',
+    code,
+    taskId,
+    at: meta.at ?? new Date().toISOString(),
+  };
+  if (meta.agentId) turn.agentId = meta.agentId;
+  if (userTurnId !== undefined) {
+    turn.userTurnId = userTurnId;
+    turn.retryCount = state.retries[userTurnId] ?? 0;
+  }
+  return turn;
+}
+
+function withTaskFailure(
+  state: ChatState,
+  taskId: string,
+  code: FailureCode,
+  meta: FailureMeta,
+): Turn[] {
   const id = `${TASK_ERROR_PREFIX}${taskId}`;
-  if (turns.some((turn) => turn.id === id)) return turns;
-  return [...turns, { id, role: 'error', text: `Error: ${reason}` }];
+  if (state.turns.some((turn) => turn.id === id)) return state.turns;
+  return [...state.turns, failureTurn(state, taskId, code, meta)];
 }
 
-function closeTask(state: ChatState, taskId: string, failure: string | null): ChatState {
+function stoppedNote(turns: Turn[]): Turn {
+  const id = `${CANCELLED_PREFIX}${String(turns.length)}`;
+  return { id, role: 'note', text: CANCELLED_TEXT, reason: CANCELLED_REASON };
+}
+
+function closeTask(
+  state: ChatState,
+  taskId: string,
+  failure: FailureCode | null,
+  meta: FailureMeta = {},
+): ChatState {
   if (!taskId) return state;
   const known = state.pending.includes(taskId);
   const closed = { ...state.closed, [taskId]: failure ?? state.closed[taskId] ?? null };
   const pending = state.pending.filter((id) => id !== taskId);
   const turns =
-    known && failure !== null ? withTaskError(state.turns, taskId, failure) : state.turns;
+    known && failure !== null ? withTaskFailure(state, taskId, failure, meta) : state.turns;
   return settle({ ...state, closed, pending, turns });
+}
+
+/** A task the server cancelled: it ends quietly with the same 'Stopped.' note. */
+function closeCancelled(state: ChatState, taskId: string): ChatState {
+  if (!taskId) return state;
+  const known = state.pending.includes(taskId);
+  const next = closeTask(state, taskId, null);
+  return known ? { ...next, turns: [...next.turns, stoppedNote(next.turns)] } : next;
+}
+
+/** True when the event belongs to this thread's conversation (directly or through its tasks). */
+function concerns(state: ChatState, event: ThreadItem, threadId: string): boolean {
+  if (isAgentMessageItem(event)) return event.thread_id === threadId;
+  const own = text(event.payload, 'threadId');
+  if (own !== '') return own === threadId;
+  const taskId = text(event.payload, 'taskId') || (event.task_id ?? '');
+  return taskId !== '' && (state.pending.includes(taskId) || state.tasks.includes(taskId));
+}
+
+/** Any new event of the pending turn restarts its clock. */
+function touch(state: ChatState, event: ThreadItem, threadId: string): ChatState {
+  if (!state.working || state.seen.includes(event.id)) return state;
+  if (!concerns(state, event, threadId)) return state;
+  return { ...state, phase: 'thinking', activity: state.activity + 1 };
+}
+
+/** Forgets every pending task and send: late events of theirs no longer show as working. */
+function abandon(state: ChatState): ChatState {
+  const closed = { ...state.closed };
+  state.pending.forEach((id) => {
+    closed[id] = closed[id] ?? null;
+  });
+  const abandoned = state.abandoned + state.awaiting;
+  return settle({
+    ...state,
+    pending: [],
+    awaiting: 0,
+    abandoned,
+    closed,
+    activity: state.activity + 1,
+  });
+}
+
+function cancelTurn(state: ChatState): ChatState {
+  if (!state.working) return state;
+  const next = abandon(state);
+  return { ...next, turns: [...next.turns, stoppedNote(next.turns)] };
+}
+
+/**
+ * Text of the user message a failed or stalled turn belongs to.
+ * @param state - current state.
+ * @param id - id of the failure turn, or STALLED_ID.
+ * @returns the text, or undefined when the turn is gone (already retried).
+ */
+export function retryText(state: ChatState, id: string): string | undefined {
+  const failure = state.turns.find((turn) => turn.id === id && turn.role === 'failure');
+  if (id !== STALLED_ID && !failure) return undefined;
+  if (id === STALLED_ID && !(state.working && state.phase === 'stalled')) return undefined;
+  const userId = failure?.userTurnId ?? lastUserTurnId(state.turns);
+  return state.turns.find((turn) => turn.id === userId)?.text;
+}
+
+function retry(state: ChatState, id: string, quiet: boolean): ChatState {
+  if (retryText(state, id) === undefined) return state;
+  const failure = state.turns.find((turn) => turn.id === id);
+  const base = failure ? state : abandon(state);
+  const userId = failure?.userTurnId ?? lastUserTurnId(state.turns);
+  const retries = userId
+    ? { ...base.retries, [userId]: (base.retries[userId] ?? 0) + 1 }
+    : base.retries;
+  return settle({
+    ...base,
+    turns: base.turns.filter((turn) => turn.id !== id),
+    retries,
+    awaiting: quiet ? base.awaiting : base.awaiting + 1,
+    phase: 'thinking',
+    activity: base.activity + 1,
+  });
+}
+
+function retryFailed(
+  state: ChatState,
+  action: Extract<ChatAction, { type: 'retryFailed' }>,
+): ChatState {
+  const { turn, message } = action;
+  const base = failSend(state, message);
+  if (!turn) return base;
+  const userId = turn.userTurnId;
+  const count = userId ? Math.max(0, (state.retries[userId] ?? 0) - 1) : 0;
+  const retries = userId ? { ...state.retries, [userId]: count } : state.retries;
+  const awaiting = action.quiet ? state.awaiting : Math.max(0, state.awaiting - 1);
+  return settle({ ...state, retries, awaiting, turns: [...state.turns, turn] });
 }
 
 function applyReply(state: ChatState, event: ApiEvent, threadId: string): ChatState {
@@ -143,9 +212,17 @@ function applyReply(state: ChatState, event: ApiEvent, threadId: string): ChatSt
 function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): ChatState {
   const taskId = text(event.payload, 'taskId');
   if (text(event.payload, 'threadId') !== threadId || !taskId) return state;
+  if (state.abandoned > 0 && !state.tasks.includes(taskId)) {
+    const closed = { ...state.closed, [taskId]: state.closed[taskId] ?? null };
+    const tasks = [...state.tasks, taskId];
+    return { ...state, abandoned: state.abandoned - 1, closed, tasks };
+  }
   const early = state.closed[taskId];
   const pending = taskId in state.closed ? state.pending : [...state.pending, taskId];
-  const turns = typeof early === 'string' ? withTaskError(state.turns, taskId, early) : state.turns;
+  const turns =
+    typeof early === 'string'
+      ? withTaskFailure(state, taskId, early, { at: event.occurred_at })
+      : state.turns;
   const awaiting = Math.max(0, state.awaiting - 1);
   const tasks = state.tasks.includes(taskId) ? state.tasks : [...state.tasks, taskId];
   return settle({ ...state, awaiting, pending, turns, tasks });
@@ -203,6 +280,12 @@ function otherThread(event: ApiEvent, threadId: string): boolean {
   return own !== '' && own !== threadId;
 }
 
+function applyFailed(state: ChatState, event: ApiEvent, taskId: string): ChatState {
+  const agentId = text(event.payload, 'agentId') || text(event.payload, 'ownerAgentId');
+  const meta = { at: event.occurred_at, agentId };
+  return closeTask(state, taskId, parseFailureCode(event.payload.code), meta);
+}
+
 function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatState {
   const taskId = text(event.payload, 'taskId');
   switch (event.type) {
@@ -216,10 +299,11 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
     case TYPE_ROOM_MENTION_IGNORED:
       return applyRoomNote(state, event, threadId);
     case TYPE_TASK_FAILED:
-      if (otherThread(event, threadId)) return state;
-      return closeTask(state, taskId, text(event.payload, 'error') || NO_REASON);
+      return otherThread(event, threadId) ? state : applyFailed(state, event, taskId);
     case TYPE_TASK_COMPLETED:
       return otherThread(event, threadId) ? state : closeTask(state, taskId, null);
+    case TYPE_TASK_CANCELLED:
+      return otherThread(event, threadId) ? state : closeCancelled(state, taskId);
     default:
       return state;
   }
@@ -250,11 +334,13 @@ function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: s
 }
 
 function applyOnce(state: ChatState, event: ThreadItem, threadId: string): ChatState {
-  if (isAgentMessageItem(event)) return applyAgentMessage(state, event, threadId);
+  if (isAgentMessageItem(event))
+    return applyAgentMessage(touch(state, event, threadId), event, threadId);
   if (event.type === TYPE_AGENT_MESSAGE) return state;
-  if (event.type.startsWith('approval.')) return state;
+  if (event.type.startsWith('approval.')) return touch(state, event, threadId);
   if (state.seen.includes(event.id)) return state;
-  return applyEvent({ ...state, seen: [...state.seen, event.id] }, event, threadId);
+  const touched = touch(state, event, threadId);
+  return applyEvent({ ...touched, seen: [...state.seen, event.id] }, event, threadId);
 }
 
 function failSend(state: ChatState, message: string): ChatState {
@@ -262,6 +348,10 @@ function failSend(state: ChatState, message: string): ChatState {
   const turn: Turn = { id, role: 'error', text: `Error: ${message}` };
   const awaiting = Math.max(0, state.awaiting - 1);
   return settle({ ...state, awaiting, turns: [...state.turns, turn] });
+}
+
+function setPhase(state: ChatState, phase: PendingPhase): ChatState {
+  return state.working && state.phase !== phase ? { ...state, phase } : state;
 }
 
 /**
@@ -280,7 +370,30 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       });
     case 'sendFailed':
       return failSend(state, action.message);
+    case 'phase':
+      return setPhase(state, action.phase);
+    case 'touch':
+      return state.working ? { ...state, phase: 'thinking', activity: state.activity + 1 } : state;
+    case 'cancel':
+      return cancelTurn(state);
+    case 'retried':
+      return retry(state, action.id, action.quiet === true);
+    case 'retryFailed':
+      return retryFailed(state, action);
     case 'event':
       return applyOnce(state, action.event, action.threadId);
   }
+}
+
+/**
+ * The pending row's view of a conversation.
+ * @param state - current state.
+ * @param waiting - true while an approval of this thread is open.
+ * @returns the view, or undefined when no turn is pending.
+ */
+export function pendingView(state: ChatState, waiting: boolean): PendingView | undefined {
+  if (!state.working) return undefined;
+  const userId = lastUserTurnId(state.turns);
+  const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
+  return { phase: waiting ? 'waiting' : state.phase, retryCount };
 }

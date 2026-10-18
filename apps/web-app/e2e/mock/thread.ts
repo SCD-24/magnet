@@ -16,6 +16,20 @@ export const MESSAGE_EVENT_ID = '01J0000000000000000000EVNT';
 
 let seeded: boolean | 'full' = false;
 let agentMessages: SeededAgentMessage[] = [];
+let postedMessages: unknown[] = [];
+
+/**
+ * Records the body of one POST /v1/messages so a spec can count sends and Retry resends.
+ * @param body - the parsed JSON body (undefined when it was not JSON).
+ */
+export function recordMessage(body: unknown): void {
+  postedMessages.push(body);
+}
+
+/** Bodies of every POST /v1/messages since the last reset, oldest first. */
+export function getMessages(): unknown[] {
+  return postedMessages;
+}
 
 /**
  * Turns the opt-in fixture thread on or off (POST /__mock/seed { thread }).
@@ -30,6 +44,7 @@ export function setThreadSeeded(on: boolean | 'full'): void {
 export function resetThread(): void {
   seeded = false;
   agentMessages = [];
+  postedMessages = [];
 }
 
 /**

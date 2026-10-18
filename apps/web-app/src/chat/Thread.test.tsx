@@ -78,11 +78,12 @@ describe('Thread', () => {
       expect(container.querySelector('pre.turn-code')).toHaveTextContent('echo hi');
     });
 
-    it('shows a typing bubble for the streaming agent, hidden from assistive tech', () => {
+    it('shows a typing bubble for the streaming agent, labelled for assistive tech', () => {
       const streaming = AGENTS[0];
       const { container } = render(<Thread turns={[TURN]} agents={AGENTS} streaming={streaming} />);
       const dots = container.querySelector('.turn-streaming .turn-dots');
-      expect(dots).toHaveAttribute('aria-hidden', 'true');
+      expect(dots).toHaveAttribute('role', 'img');
+      expect(dots).toHaveAttribute('aria-label', expect.stringMatching(/is thinking/));
       expect(dots?.querySelectorAll('.turn-dot')).toHaveLength(3);
     });
 

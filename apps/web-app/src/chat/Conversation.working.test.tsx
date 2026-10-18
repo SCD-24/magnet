@@ -1,0 +1,93 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { Agent, Api } from '../api';
+import type { StreamHandlers } from '../stream';
+import { Conversation } from './Conversation';
+import { STALLED_AFTER_MS, STILL_WORKING_AFTER_MS } from './useChat';
+
+const AGENT: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
+const WORKING = '@atlas is working…';
+
+function setup() {
+  const handlers: { current?: StreamHandlers } = {};
+  const api = {
+    getThreadEvents: jest.fn(),
+    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+    postMessage: jest.fn().mockResolvedValue(undefined),
+  } as unknown as Api;
+  render(
+    <Conversation
+      agent={AGENT}
+      agents={[AGENT]}
+      api={api}
+      stream={(h: StreamHandlers) => {
+        handlers.current = h;
+        return () => undefined;
+      }}
+      newId={() => 'NEW'}
+      stepUp={jest.fn()}
+      onUnauthorized={jest.fn()}
+      onOpenAgentChat={jest.fn()}
+    />,
+  );
+  const emit = (event: { id: string; type: string; payload: Record<string, unknown> }): void =>
+    act(() => handlers.current?.onEvent(event));
+  return { emit };
+}
+
+async function send(text = 'hello') {
+  await act(async () => undefined);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await act(async () => undefined);
+}
+
+const advance = (ms: number): void => {
+  act(() => {
+    jest.advanceTimersByTime(ms);
+  });
+};
+
+describe('Conversation working status', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('shows while pending, through Still working, and clears when the turn stalls', async () => {
+    setup();
+    await send();
+    expect(screen.getByText(WORKING)).toBeInTheDocument();
+    advance(STILL_WORKING_AFTER_MS);
+    expect(screen.getAllByText('Still working…').length).toBeGreaterThan(0);
+    expect(screen.getByText(WORKING)).toBeInTheDocument();
+    advance(STALLED_AFTER_MS - STILL_WORKING_AFTER_MS);
+    expect(screen.getByRole('group', { name: 'No response from @atlas.' })).toBeInTheDocument();
+    expect(screen.queryByText(WORKING)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('clears after Cancel', async () => {
+    setup();
+    await send();
+    advance(STILL_WORKING_AFTER_MS);
+    expect(screen.getByText(WORKING)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(WORKING)).not.toBeInTheDocument();
+  });
+
+  it('clears after Stop waiting on a stalled turn', async () => {
+    setup();
+    await send();
+    advance(STILL_WORKING_AFTER_MS);
+    advance(STALLED_AFTER_MS - STILL_WORKING_AFTER_MS);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
+    expect(screen.queryByText(WORKING)).not.toBeInTheDocument();
+  });
+
+  it('clears after task.failed', async () => {
+    const { emit } = setup();
+    await send();
+    emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: 'NEW' } });
+    expect(screen.getByText(WORKING)).toBeInTheDocument();
+    emit({ id: 'F1', type: 'task.failed', payload: { taskId: 'T1', threadId: 'NEW', code: 'x' } });
+    expect(screen.queryByText(WORKING)).not.toBeInTheDocument();
+  });
+});

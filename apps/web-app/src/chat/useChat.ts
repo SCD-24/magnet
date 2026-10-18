@@ -3,7 +3,16 @@ import { ApiError, describeApiError, type Agent, type Api, type ThreadItem } fro
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals';
-import { chatReducer, initialChatState, type ChatAction, type ChatState } from './chatState';
+import {
+  chatReducer,
+  initialChatState,
+  pendingView,
+  retryText,
+  type ChatAction,
+  type ChatState,
+  type PendingView,
+  type Turn,
+} from './chatState';
 
 /** Dependencies of a conversation. */
 export interface ChatDeps {
@@ -34,11 +43,23 @@ export interface ReopenTarget {
   messageId: string;
 }
 
+/** A pending turn with no news for this long shows 'Still working…'. */
+export const STILL_WORKING_AFTER_MS = 15_000;
+
+/** A pending turn with no news for this long is stalled. */
+export const STALLED_AFTER_MS = 60_000;
+
 /** What useChat returns. */
 export interface Chat {
   state: ChatState;
   posting: boolean;
   send: (text: string) => void;
+  /** The pending row's phase while a turn is pending; undefined otherwise. */
+  pending?: PendingView;
+  /** Retries the message of a failure card (or the stalled row) as a new attempt, once. */
+  retry: (turnId: string) => void;
+  /** Stops waiting for the pending turn (client side only). */
+  cancel: () => void;
   approvals: Approvals;
   /** Status of loading a reopened thread's history ('idle' for a fresh thread). */
   history: HistoryStatus;
@@ -192,15 +213,21 @@ interface SendArgs {
   setPosting: (posting: boolean) => void;
 }
 
+function postBody(deps: ChatDeps, threadId: string, text: string) {
+  return deps.room === undefined
+    ? { threadId, text, targetAgentId: deps.agent.id }
+    : { threadId, text };
+}
+
 function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send'] {
-  const { agent, api, newId, onUnauthorized, room } = deps;
+  const { api, newId, onUnauthorized, room } = deps;
   return useCallback(
     (text: string) => {
       const quiet = room !== undefined;
       dispatch({ type: 'sent', turn: { id: `user-${newId()}`, role: 'user', text }, quiet });
       setPosting(true);
       api
-        .postMessage(quiet ? { threadId, text } : { threadId, text, targetAgentId: agent.id })
+        .postMessage(postBody(deps, threadId, text))
         .catch((error: unknown) =>
           isUnauthorized(error)
             ? onUnauthorized()
@@ -208,8 +235,111 @@ function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send
         )
         .finally(() => setPosting(false));
     },
-    [api, agent.id, room, newId, threadId, onUnauthorized, dispatch, setPosting],
+    [api, deps, room, newId, threadId, onUnauthorized, dispatch, setPosting],
   );
+}
+
+/**
+ * Stops waiting for the pending turn: the client forgets its tasks, shows 'Stopped.' and clears
+ * the working state.
+ * TODO: the Platform has no cancel API yet. Once it does, call it here so the task really stops;
+ * until then a cancelled task may still finish and its reply will still be shown.
+ */
+function cancelTurn(dispatch: Dispatch<ChatAction>): void {
+  dispatch({ type: 'cancel' });
+}
+
+function useCancel(dispatch: Dispatch<ChatAction>): Chat['cancel'] {
+  return useCallback(() => cancelTurn(dispatch), [dispatch]);
+}
+
+/** Posts the message again; a failed post brings the failure card back. */
+function resend(a: SendArgs, id: string, text: string, card: Turn | undefined): Promise<void> {
+  const { deps, threadId, dispatch } = a;
+  const quiet = deps.room !== undefined;
+  return deps.api
+    .postMessage(postBody(deps, threadId, text))
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      if (isUnauthorized(error)) deps.onUnauthorized();
+      else dispatch({ type: 'retryFailed', turn: card, quiet, message: describeApiError(error) });
+    });
+}
+
+/** Resends the message of a failed or stalled turn once, without a second user bubble. */
+function useRetry(args: SendArgs, state: ChatState) {
+  const { dispatch, setPosting } = args;
+  const latest = useRef(state);
+  const inFlight = useRef(new Set<string>());
+  useEffect(() => {
+    latest.current = state;
+  });
+  return useCallback(
+    (id: string) => {
+      const text = retryText(latest.current, id);
+      if (text === undefined || inFlight.current.has(id)) return;
+      inFlight.current.add(id);
+      const card = latest.current.turns.find((turn) => turn.id === id);
+      dispatch({ type: 'retried', id, quiet: args.deps.room !== undefined });
+      setPosting(true);
+      void resend(args, id, text, card).finally(() => {
+        inFlight.current.delete(id);
+        setPosting(false);
+      });
+    },
+    [args, dispatch, setPosting],
+  );
+}
+
+/** True while an approval of the thread is open: the turn waits on the user, not on the agent. */
+function isWaiting(approvals: Approvals, working: boolean): boolean {
+  const { approvals: list, ui } = approvals.state;
+  return working && list.some((approval) => (ui[approval.id]?.phase ?? 'idle') !== 'resolved');
+}
+
+/**
+ * Moves a pending turn from thinking to still working to stalled when nothing happens. The clock
+ * restarts on every event (the reducer bumps `activity`), when the send POST returns and when an
+ * approval stops waiting; it is paused while the send is in flight or an approval is open.
+ */
+function usePendingTimers(state: ChatState, paused: boolean, dispatch: Dispatch<ChatAction>): void {
+  const { working, phase, activity } = state;
+  useEffect(() => {
+    if (!working || paused || phase === 'stalled') return undefined;
+    const thinking = phase === 'thinking';
+    const delay = thinking ? STILL_WORKING_AFTER_MS : STALLED_AFTER_MS - STILL_WORKING_AFTER_MS;
+    const timer = setTimeout(
+      () => dispatch({ type: 'phase', phase: thinking ? 'still' : 'stalled' }),
+      delay,
+    );
+    return () => clearTimeout(timer);
+  }, [working, paused, phase, activity, dispatch]);
+  useEffect(() => {
+    if (!paused) dispatch({ type: 'touch' });
+  }, [paused, dispatch]);
+}
+
+interface ActionsArgs {
+  deps: ChatDeps;
+  threadId: string;
+  state: ChatState;
+  approvals: Approvals;
+  dispatch: Dispatch<ChatAction>;
+}
+
+/** Send, retry and cancel, plus the pending-row view with its timers running. */
+function useActions({ deps, threadId, state, approvals, dispatch }: ActionsArgs) {
+  const [posting, setPosting] = useState(false);
+  const args = { deps, threadId, dispatch, setPosting };
+  const waiting = isWaiting(approvals, state.working);
+  usePendingTimers(state, posting || waiting, dispatch);
+  return {
+    posting,
+    send: useSend(args),
+    retry: useRetry(args, state),
+    cancel: useCancel(dispatch),
+    pending: pendingView(state, waiting),
+  };
 }
 
 /**
@@ -222,7 +352,6 @@ export function useChat(deps: ChatDeps): Chat {
   const reopened = resume ?? focus ?? reopen;
   const [threadId] = useState(() => deps.room?.id ?? reopened?.threadId ?? newId());
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
-  const [posting, setPosting] = useState(false);
   const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
   const refreshApprovals = approvals.refresh;
   const resumed = reopened !== undefined || deps.room !== undefined;
@@ -238,6 +367,6 @@ export function useChat(deps: ChatDeps): Chat {
     setHistory,
   });
   useMarkVerified(resume, approvals);
-  const send = useSend({ deps, threadId, dispatch, setPosting });
-  return { state, posting, send, approvals, history, retryHistory };
+  const actions = useActions({ deps, threadId, state, approvals, dispatch });
+  return { state, ...actions, approvals, history, retryHistory };
 }

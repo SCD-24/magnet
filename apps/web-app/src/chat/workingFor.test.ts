@@ -69,7 +69,7 @@ describe('workingFor start', () => {
 });
 
 describe('workingFor clear', () => {
-  it.each(['task.completed', 'task.failed'])('clears on %s', (type) => {
+  it.each(['task.completed', 'task.failed', 'task.cancelled'])('clears on %s', (type) => {
     expect(run(message(), created(), event(type, { taskId: 'T1' })).active).toEqual({});
   });
 

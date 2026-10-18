@@ -1,0 +1,237 @@
+import { useId, useState } from 'react';
+import type { Agent } from '../api';
+import { SETTINGS_PATH } from '../settingsLink';
+import { AgentAvatar } from './AgentAvatar';
+import type { PendingView } from './chatState';
+import {
+  STILL_FAILING_AFTER,
+  STILL_FAILING_TEXT,
+  STILL_WORKING_TEXT,
+  WAITING_TEXT,
+  failureCopy,
+  thinkingLabel,
+  type OutcomeKind,
+} from './failureCopy';
+import { formatHandle } from './handle';
+import { timeOf } from './turnTime';
+
+type ReplyAgent = Pick<Agent, 'id' | 'handle'>;
+
+const PROVIDERS_HREF = `${SETTINGS_PATH}#model-providers`;
+
+/** What a failure card shows under Details. */
+export interface FailureDetails {
+  /** Reason code ('no_worker', 'provider', 'auth', 'unknown' or 'stalled'). */
+  reason: OutcomeKind;
+  /** ISO time of the failure. */
+  at?: string;
+  /** Task id of the failed turn, when known. */
+  taskId?: string;
+}
+
+/** Props of FailureCard. */
+export interface FailureCardProps {
+  kind: OutcomeKind;
+  details: FailureDetails;
+  agent?: ReplyAgent;
+  /** Retries of the same message so far. */
+  retryCount: number;
+  /** Disables Retry while a send is in flight. */
+  retryDisabled?: boolean;
+  /** Resends the message; without it the card offers no Retry. */
+  onRetry?: () => void;
+  /** Stops waiting (stalled card only). */
+  onStop?: () => void;
+}
+
+function detailLines(details: FailureDetails): { label: string; value: string }[] {
+  const time = timeOf(details.at);
+  const lines: { label: string; value: string }[] = [{ label: 'Reason', value: details.reason }];
+  if (time) lines.push({ label: 'Time', value: time.label });
+  if (details.taskId) lines.push({ label: 'ID', value: details.taskId });
+  return lines;
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = (): void => {
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+    if (!clipboard) return;
+    clipboard
+      .writeText(text)
+      .then(() => setCopied(true))
+      .catch(() => undefined);
+  };
+  return (
+    <button type="button" className="pending-link" onClick={copy}>
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  );
+}
+
+function DetailsPanel({ id, details }: { id: string; details: FailureDetails }) {
+  const lines = detailLines(details);
+  const text = lines.map((line) => `${line.label}: ${line.value}`).join('\n');
+  return (
+    <div id={id} className="failure-details">
+      <dl className="failure-details-list">
+        {lines.map((line) => (
+          <div key={line.label} className="failure-details-row">
+            <dt>{line.label}</dt>
+            <dd>{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <CopyButton text={text} />
+    </div>
+  );
+}
+
+function RetryAction(props: {
+  action: 'retry' | 'settings';
+  disabled?: boolean;
+  onRetry?: () => void;
+}) {
+  const { action, disabled, onRetry } = props;
+  if (action === 'settings') {
+    return (
+      <a className="failure-retry" href={PROVIDERS_HREF}>
+        Settings
+      </a>
+    );
+  }
+  if (!onRetry) return null;
+  return (
+    <button type="button" className="failure-retry" disabled={disabled} onClick={onRetry}>
+      Retry
+    </button>
+  );
+}
+
+function StopButton({ onStop }: { onStop: () => void }) {
+  return (
+    <button type="button" className="pending-link" onClick={onStop}>
+      Stop waiting
+    </button>
+  );
+}
+
+function CardActions(props: FailureCardProps & { action: 'retry' | 'settings'; panelId: string }) {
+  const { action, onRetry, onStop, retryDisabled, panelId } = props;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div className="failure-actions">
+        <RetryAction action={action} disabled={retryDisabled} onRetry={onRetry} />
+        <button
+          type="button"
+          className="pending-link"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen(!open)}
+        >
+          Details
+        </button>
+        {onStop && <StopButton onStop={onStop} />}
+      </div>
+      {open && <DetailsPanel id={panelId} details={props.details} />}
+    </>
+  );
+}
+
+function FailureIcon() {
+  return (
+    <svg className="failure-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M8 4.5v4.2M8 11v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * A task that ended without a reply, in the agent's reply slot: what happened, what to do next,
+ * and the reason code, time and id under Details. Never shows the backend's raw error text.
+ * @param props - outcome, details, agent and actions.
+ * @returns the card.
+ */
+export function FailureCard(props: FailureCardProps) {
+  const { kind, agent, retryCount } = props;
+  const titleId = useId();
+  const copy = failureCopy(kind, agent ? formatHandle(agent.handle) : 'The agent');
+  return (
+    <li className="turn turn-agent turn-failure">
+      {agent && <AgentAvatar agent={agent} />}
+      <div className="turn-main">
+        <div className="failure-card" role="group" aria-labelledby={titleId}>
+          <p id={titleId} className="failure-title">
+            <FailureIcon />
+            {copy.message}
+          </p>
+          {retryCount >= STILL_FAILING_AFTER && (
+            <p className="failure-body">{STILL_FAILING_TEXT}</p>
+          )}
+          <CardActions {...props} action={copy.action} panelId={`${titleId}-details`} />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function TypingDots({ label }: { label: string }) {
+  return (
+    <span className="turn-dots" role="img" aria-label={label}>
+      <span className="turn-dot" aria-hidden="true" />
+      <span className="turn-dot" aria-hidden="true" />
+      <span className="turn-dot" aria-hidden="true" />
+    </span>
+  );
+}
+
+/** Props of PendingRow. */
+export interface PendingRowProps {
+  agent: ReplyAgent;
+  /** The pending turn's phase; without it the plain typing indicator shows. */
+  pending?: PendingView;
+  onCancel?: () => void;
+}
+
+function StillWorking({ onCancel }: { onCancel?: () => void }) {
+  return (
+    <p className="pending-text">
+      <span>{STILL_WORKING_TEXT}</span>
+      {onCancel && (
+        <button type="button" className="pending-link pending-cancel" onClick={onCancel}>
+          Cancel
+        </button>
+      )}
+    </p>
+  );
+}
+
+/**
+ * The row shown while a turn is pending: typing indicator, plus 'Still working…' with Cancel under it after 15s, or
+ * 'Waiting for your approval.'. The stalled phase is a FailureCard instead.
+ * @param props - agent, phase and Cancel handler.
+ * @returns the row.
+ */
+export function PendingRow(props: PendingRowProps) {
+  const { agent, pending, onCancel } = props;
+  const phase = pending?.phase ?? 'thinking';
+  return (
+    <li className="turn turn-agent turn-streaming">
+      <AgentAvatar agent={agent} />
+      <div className="turn-main">
+        {phase === 'waiting' ? (
+          <p className="pending-text">{WAITING_TEXT}</p>
+        ) : (
+          <>
+            <div className="turn-bubble">
+              <TypingDots label={thinkingLabel(formatHandle(agent.handle))} />
+            </div>
+            {phase === 'still' && <StillWorking onCancel={onCancel} />}
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
