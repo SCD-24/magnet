@@ -62,6 +62,8 @@ export interface Targets {
   gateway: string;
   memory: string;
   temporal: string;
+  /** Object store (MinIO) agent-worker checkpoints large tool results to; defaults to loopback. */
+  objectStore?: string;
 }
 
 /** One service's environment: what the manifest yields and what the service is started with. */
@@ -125,12 +127,18 @@ export function deriveEnv(
   const spec = specs.find((s) => s.name === service);
   if (spec === undefined) throw new Error(`${MANIFEST_PATH}: no service ${service}`);
   const temporalPort = /localhost:(\d+)/.exec(spec.env['TEMPORAL_ADDRESS'] ?? '')?.[1];
+  // Only oversized checkpoints reach the object store, which the core flow never produces and
+  // the S3 client does not dial at startup: point it at loopback rather than start a MinIO.
+  const storePort = /localhost:(\d+)/.exec(spec.env['SHARED_FILES_S3_ENDPOINT'] ?? '')?.[1];
   const rewrites: Record<string, string | undefined> = {
     [grpcPortOf(manifest, 'agent-registry')]: targets.registry,
     [grpcPortOf(manifest, 'model-gateway')]: targets.gateway,
     [grpcPortOf(manifest, 'memory-engine')]: targets.memory,
     [db.port]: `${db.hostname}:${db.port}`,
     ...(temporalPort === undefined ? {} : { [temporalPort]: targets.temporal }),
+    ...(storePort === undefined
+      ? {}
+      : { [storePort]: targets.objectStore ?? `127.0.0.1:${storePort}` }),
   };
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(spec.env)) {

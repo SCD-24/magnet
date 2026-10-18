@@ -38,9 +38,11 @@ const read = (rel) => readFileSync(resolve(root, rel), 'utf8');
 const dump = (value) => stringify(value, YAML_OPTIONS);
 const byKey = ([a], [b]) => (a < b ? -1 : 1);
 const sorted = (obj) => Object.fromEntries(Object.entries(obj).sort(byKey));
-const INFRA = ['postgres', 'temporal', 'keycloak', 'vault'];
+const INFRA = ['postgres', 'temporal', 'keycloak', 'vault', 'minio'];
 // One-shot in docker-compose.yml that initialises and unseals the persistent dev Vault.
 const VAULT_INIT = 'vault-init';
+// One-shot in docker-compose.yml that creates the private magnet-shared bucket on the MinIO service.
+const MINIO_INIT = 'minio-init';
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
 
 /**
@@ -190,6 +192,11 @@ function composeDependsOn(svc, byName) {
       // Vault is persistent and sealed after every restart: wait for the one-shot that
       // initialises/unseals it (and creates the dev root token), not just for the container.
       deps[VAULT_INIT] = { condition: 'service_completed_successfully' };
+      continue;
+    }
+    if (dep === 'minio') {
+      // Wait for the bucket bootstrap one-shot (it itself waits for the minio container).
+      deps[MINIO_INIT] = { condition: 'service_completed_successfully' };
       continue;
     }
     const target = byName.get(dep);
