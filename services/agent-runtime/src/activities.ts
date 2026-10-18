@@ -223,8 +223,14 @@ async function readRosterPage(
   }
 }
 
+/** Registry handles are stored with their @; RunContext handles never carry one. */
+function bareHandle(handle: string): string {
+  return handle.replace(/^@+/, '');
+}
+
 function toTeammates(page: RosterRow[], agentId: string): NonNullable<RunContext['teammates']> {
   return page
+    .map((a) => ({ ...a, handle: bareHandle(a.handle) }))
     .filter((a) => a.id !== agentId && a.handle !== '')
     .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0))
     .slice(0, ROSTER_MAX)
@@ -246,7 +252,7 @@ async function readRoster(
 ): Promise<Pick<RunContext, 'self' | 'teammates'>> {
   const page = await readRosterPage(deps, req.userId);
   const me = page?.find((a) => a.id === req.agentId);
-  const handle = me?.handle ?? agent.handle ?? '';
+  const handle = bareHandle(me?.handle ?? agent.handle ?? '');
   const title = me?.name ?? agent.name ?? '';
   return {
     ...(handle === '' ? {} : { self: { handle, title: title.slice(0, TITLE_MAX) } }),

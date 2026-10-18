@@ -20,7 +20,7 @@ import type { ResultStore, StepCheckpoint } from './checkpoint.js';
 import { checkpointFor, checkpointRound, finish, restore, roundRecord } from './step-checkpoint.js';
 import type { RoundState } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
-import { promptContext } from './prompt-context.js';
+import { promptContext, selfIdentityLine } from './prompt-context.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -152,12 +152,13 @@ export function buildGenerateRequest(
   messages: ModelMessage[] = input.resume?.messages ?? initialMessages(input),
 ): GenerateRequest {
   const context = promptContext(input.context);
+  const identity = selfIdentityLine(input.context);
   return {
     userId: input.userId,
     agentId: input.agentId,
     taskId: input.taskId,
     taskClass: input.modelClass === 'triage' ? TaskClass.TRIAGE : TaskClass.COORDINATOR,
-    system: input.instructions,
+    system: identity === '' ? input.instructions : `${identity}\n\n${input.instructions}`,
     provider: input.model?.provider ?? '',
     model: input.model?.id ?? '',
     context,

@@ -222,6 +222,12 @@ describe('buildContext teammate roster', () => {
     ]);
   });
 
+  it('strips the leading @ the registry stores, for self and teammates', async () => {
+    const { out } = await run([row('@writer'), row('@coord'), row('@@research')], '@coord');
+    expect(out.context.self).toEqual({ handle: 'coord', title: 'title @coord' });
+    expect(out.context.teammates?.map((t) => t.handle)).toEqual(['research', 'writer']);
+  });
+
   it('caps the roster at 20 agents', async () => {
     const others = Array.from({ length: 25 }, (_, i) => row(`a${String(i).padStart(2, '0')}`));
     const { out } = await run([row('coord'), ...others]);

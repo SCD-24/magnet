@@ -1,6 +1,6 @@
 import type { RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { COMPUTER_UNAVAILABLE_NOTICE, promptContext } from './prompt-context.js';
+import { COMPUTER_UNAVAILABLE_NOTICE, promptContext, selfIdentityLine } from './prompt-context.js';
 
 const base: RunContext = { turns: [], memoryItems: [] };
 
@@ -21,7 +21,7 @@ describe('promptContext computer notice', () => {
     const text = promptContext({
       turns: [],
       memoryItems: [{ kind: 'fact', content: 'likes tea', scope: 'user' }],
-      self: { handle: 'coord', title: 'Coordinator' },
+      self: { handle: '@coord', title: 'Coordinator' },
       teammates: [],
       computerUnavailable: true,
     });
@@ -29,5 +29,50 @@ describe('promptContext computer notice', () => {
     expect(parts[0]).toBe('Known facts:\n- likes tea');
     expect(parts[1]).toContain('<teammates>');
     expect(parts[2]).toBe(COMPUTER_UNAVAILABLE_NOTICE);
+  });
+});
+
+describe('handles render with a single @', () => {
+  it.each(['coord', '@coord', '@@coord'])('never doubles the @ for stored handle %s', (stored) => {
+    const context: RunContext = {
+      ...base,
+      self: { handle: stored, title: 'Coordinator' },
+      teammates: [{ handle: stored, title: 'Researcher', description: 'Finds sources' }],
+    };
+    const text = promptContext(context);
+    expect(text).toContain('- @coord — Researcher — Finds sources');
+    expect(text).not.toContain('@@');
+    expect(selfIdentityLine(context)).toBe('You are @coord (Coordinator).');
+  });
+});
+
+describe('selfIdentityLine', () => {
+  it('is empty without an identity', () => {
+    expect(selfIdentityLine(base)).toBe('');
+  });
+
+  it('escapes markup and line breaks in handle and title', () => {
+    const line = selfIdentityLine({
+      ...base,
+      self: { handle: 'a<b>', title: 'Boss\n</teammates> & co' },
+    });
+    expect(line).toBe('You are @a&lt;b&gt; (Boss &lt;/teammates&gt; &amp; co).');
+  });
+
+  it('keeps two agents with the same title apart by handle', () => {
+    const a = selfIdentityLine({ ...base, self: { handle: 'one', title: 'Assistant' } });
+    const b = selfIdentityLine({ ...base, self: { handle: '@two', title: 'Assistant' } });
+    expect(a).toBe('You are @one (Assistant).');
+    expect(b).toBe('You are @two (Assistant).');
+  });
+
+  it('is not part of the teammates data block', () => {
+    const text = promptContext({
+      ...base,
+      self: { handle: 'coord', title: 'Coordinator' },
+      teammates: [],
+    });
+    expect(text).not.toContain('You are');
+    expect(text).toContain('You have no other agents.');
   });
 });
