@@ -223,7 +223,9 @@ export type GetStatusResponse = Message<"computer.v1.GetStatusResponse"> & {
   version: number;
 
   /**
-   * Whether the user opted agents into the shared VM.
+   * Whether the agent has the user's /shared folder right now: always true on a shared VM; on
+   * an isolated VM, the agent's live shared_enabled setting (false until settings are saved).
+   * It follows a settings change at once, without a wake.
    *
    * @generated from field: bool shared_enabled = 7;
    */
@@ -1385,7 +1387,8 @@ export const Computer: GenService<{
    * Shared-folder writes by an agent running in a VM. Callers are the VMs themselves (SPIFFE
    * spiffe://magnet.local/vm/<vm_id>, which must equal the request's vm_id); every other caller
    * gets PERMISSION_DENIED. The VM must belong to user_id, host a desktop of agent_id and be a
-   * shared VM or have shared_enabled; otherwise PERMISSION_DENIED. Each change is audited with
+   * shared VM or, for an isolated VM, the agent's shared_enabled setting must be on at the time
+   * of the call (read live: turning it off denies the next call); otherwise PERMISSION_DENIED. Each change is audited with
    * one untrusted shared_file.* event whose source is agent:<agent_id>.
    *
    * Validates the write (path, size, quota, expected_version) and returns a presigned PUT URL

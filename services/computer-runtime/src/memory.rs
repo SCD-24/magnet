@@ -170,13 +170,29 @@ impl VmStore for MemStore {
         Ok(Some(updated))
     }
 
-    async fn set_shared_enabled(&self, row: &VmRow, enabled: bool) -> Result<(), StoreError> {
-        for r in &mut self.0.lock().unwrap().rows {
-            if r.id == row.id && r.user_id == row.user_id {
-                r.shared_enabled = enabled;
-            }
-        }
-        Ok(())
+    async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
+        Ok(SettingsStore::get(self, user_id, agent_id)
+            .await?
+            .shared_enabled)
+    }
+
+    async fn set_shared_enabled(
+        &self,
+        row: &VmRow,
+        enabled: bool,
+        _now: i64,
+    ) -> Result<Option<VmRow>, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let Some(stored) = g
+            .rows
+            .iter_mut()
+            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)
+        else {
+            return Ok(None);
+        };
+        stored.shared_enabled = enabled;
+        stored.version += 1;
+        Ok(Some(stored.clone()))
     }
 
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {

@@ -132,7 +132,7 @@ async fn platform_api_and_agent_runtime_drive_the_lifecycle() {
     assert_eq!(st.vm_id, ensured.vm_id);
     assert_eq!(st.kind, VmKind::Shared as i32);
     assert_eq!(st.restore_path, RestorePath::None as i32);
-    assert!(!st.shared_enabled);
+    assert!(st.shared_enabled, "a shared VM always has /shared");
 
     let slept = rt.sleep(sleep(AGENT)).await.unwrap().into_inner();
     assert_eq!(slept.state, VmState::Paused as i32);
@@ -316,7 +316,7 @@ async fn isolated_settings_place_the_agent_in_a_vm_of_its_own() {
 }
 
 #[tokio::test]
-async fn an_isolated_vm_mounts_shared_only_when_the_settings_say_so_and_after_a_wake() {
+async fn an_isolated_vm_has_shared_only_while_the_settings_say_so() {
     let env = serve().await;
     let mut api = env.api();
     api.update_computer_settings(update(USER, AGENT, (true, true), 0))
@@ -330,7 +330,7 @@ async fn an_isolated_vm_mounts_shared_only_when_the_settings_say_so_and_after_a_
         .into_inner();
     assert!(st.shared_enabled);
 
-    // A change is saved at once but only applies the next time the computer wakes.
+    // Turning it off is honoured at once, without a wake.
     api.update_computer_settings(update(USER, AGENT, (true, false), 1))
         .await
         .unwrap();
@@ -339,7 +339,7 @@ async fn an_isolated_vm_mounts_shared_only_when_the_settings_say_so_and_after_a_
         .await
         .unwrap()
         .into_inner();
-    assert!(st.shared_enabled, "still the old value while running");
+    assert!(!st.shared_enabled, "live setting, no wake needed");
     api.sleep(sleep(AGENT)).await.unwrap();
     api.ensure_running(ensure(USER, AGENT)).await.unwrap();
     let st = api

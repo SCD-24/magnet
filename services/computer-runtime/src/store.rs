@@ -91,6 +91,20 @@ impl DesktopState {
     }
 }
 
+/// Whether `agent_id` may use /shared on `vm` right now: a shared VM always has the folder; an
+/// isolated VM has it only while the agent's stored `shared_enabled` setting is on. The setting
+/// is read live, so turning it off denies the very next call without any wake.
+pub async fn shared_access(
+    store: &dyn VmStore,
+    vm: &VmRow,
+    agent_id: &str,
+) -> Result<bool, StoreError> {
+    match vm.kind {
+        VmKind::Shared => Ok(true),
+        VmKind::Isolated => store.shared_setting(&vm.user_id, agent_id).await,
+    }
+}
+
 /// A stored `computer.desktop` row: one agent's desktop on one VM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopRow {
@@ -204,9 +218,19 @@ pub trait VmStore: Send + Sync {
         active: bool,
     ) -> Result<Option<VmRow>, StoreError>;
 
-    /// Sets whether the VM mounts the user's /shared folder (the agent's `shared_enabled`
-    /// setting, applied when an isolated VM is created or woken). Does not bump the version.
-    async fn set_shared_enabled(&self, row: &VmRow, enabled: bool) -> Result<(), StoreError>;
+    /// The agent's live `shared_enabled` setting (`computer.agent_settings`, the same reader as
+    /// [`crate::settings::SettingsStore::get`]); `false` when the agent never saved settings.
+    async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError>;
+
+    /// Records on the VM row whether it mounts the user's /shared folder, if its stored
+    /// `version` still equals `row.version`, bumping the version. `Ok(None)` when another writer
+    /// got there first. Appends no event: the VM's state does not change.
+    async fn set_shared_enabled(
+        &self,
+        row: &VmRow,
+        enabled: bool,
+        now: i64,
+    ) -> Result<Option<VmRow>, StoreError>;
 
     /// Records activity on a VM without changing its state.
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError>;

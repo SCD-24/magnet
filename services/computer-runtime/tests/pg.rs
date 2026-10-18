@@ -496,6 +496,49 @@ async fn settings_events(pool: &PgPool, agent: &str) -> Vec<serde_json::Value> {
 }
 
 #[tokio::test]
+async fn shared_access_follows_the_stored_setting_on_an_isolated_vm() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let key = isolated(&user, &agent);
+    let change = |shared_enabled, expected_version| Change {
+        isolated: true,
+        shared_enabled,
+        expected_version,
+    };
+
+    // No settings row: off.
+    let vm = e.lifecycle.ensure_running(&key).await.unwrap();
+    assert!(!e.lifecycle.shared_access(&vm, &agent).await.unwrap());
+
+    // On: read live from computer.agent_settings, before any wake.
+    e.lifecycle
+        .update_settings(&user, &agent, &change(true, 0))
+        .await
+        .unwrap();
+    assert!(e.lifecycle.shared_access(&vm, &agent).await.unwrap());
+    let (_, _) = e.lifecycle.ensure_desktop(&key, &agent).await.unwrap();
+    let synced = e.lifecycle.status(&key).await.unwrap();
+    assert!(synced.shared_enabled);
+    assert_eq!(synced.version, vm.version + 1);
+
+    // Off again: denied at once, and the column follows at the next ensure_desktop.
+    e.lifecycle
+        .update_settings(&user, &agent, &change(false, 1))
+        .await
+        .unwrap();
+    assert!(!e.lifecycle.shared_access(&synced, &agent).await.unwrap());
+    e.lifecycle.ensure_desktop(&key, &agent).await.unwrap();
+    let off = e.lifecycle.status(&key).await.unwrap();
+    assert!(!off.shared_enabled);
+    assert_eq!(off.version, synced.version + 1);
+
+    // A shared VM always has the folder.
+    let shared_vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    assert!(e.lifecycle.shared_access(&shared_vm, &agent).await.unwrap());
+}
+
+#[tokio::test]
 async fn settings_are_versioned_audited_and_decide_placement() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };

@@ -257,19 +257,37 @@ impl VmStore for PgStore {
         Ok(Some(new_row))
     }
 
-    async fn set_shared_enabled(&self, row: &VmRow, enabled: bool) -> Result<(), StoreError> {
+    async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
+        // The one settings reader (RLS-scoped); a missing row is the default, i.e. off.
+        Ok(SettingsStore::get(self, user_id, agent_id)
+            .await?
+            .shared_enabled)
+    }
+
+    async fn set_shared_enabled(
+        &self,
+        row: &VmRow,
+        enabled: bool,
+        _now: i64,
+    ) -> Result<Option<VmRow>, StoreError> {
         let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
-        sqlx::query(
-            "UPDATE computer.vm SET shared_enabled = $3 \
-             WHERE id = $1::text AND user_id = $2::text",
-        )
-        .bind(&row.id)
-        .bind(&row.user_id)
-        .bind(enabled)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| backend(&e))?;
-        tx.commit().await.map_err(|e| backend(&e))
+        let sql = format!(
+            "UPDATE computer.vm SET shared_enabled = $3, version = version + 1 \
+             WHERE id = $1::text AND user_id = $2::text AND version = $4 RETURNING {COLUMNS}"
+        );
+        let updated = sqlx::query(&sql)
+            .bind(&row.id)
+            .bind(&row.user_id)
+            .bind(enabled)
+            .bind(row.version)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        updated
+            .map(|r| row_of(&r))
+            .transpose()
+            .map_err(|e| backend(&e))
     }
 
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {

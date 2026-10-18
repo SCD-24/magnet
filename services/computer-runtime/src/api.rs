@@ -303,11 +303,12 @@ impl Computer for ComputerService {
         ids(&r.user_id, &r.agent_id)?;
         let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
         let row = self.lifecycle.status(&place.key).await?;
+        let shared_enabled = self.lifecycle.shared_access(&row, &r.agent_id).await?;
         let l = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
         Ok(Response::new(GetStatusResponse {
             eta_seconds: eta_seconds(&row),
             restore_path: RestorePath::of(Some(row.state)).to_proto() as i32,
-            shared_enabled: row.shared_enabled,
+            shared_enabled,
             lock: lock_of(l.state) as i32,
             lock_version: l.version,
             version: row.version,

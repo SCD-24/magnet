@@ -6,6 +6,7 @@ use std::sync::Arc;
 use common::{isolated, shared, Fixture, AGENT, USER};
 use computer_runtime::desktop::FakeDesktopDriver;
 use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::settings::Change;
 use computer_runtime::store::DesktopState;
 use tonic::Code;
 
@@ -23,9 +24,79 @@ fn with_desktops() -> (Fixture, Arc<FakeDesktopDriver>) {
             f.clock.clone(),
             common::IMAGE.into(),
         )
+        .with_settings(f.store.clone())
         .with_desktops(desktops.clone()),
     );
     (f, desktops)
+}
+
+async fn save_shared(f: &Fixture, shared_enabled: bool, expected_version: i32) {
+    f.lifecycle
+        .update_settings(
+            USER,
+            AGENT,
+            &Change {
+                isolated: true,
+                shared_enabled,
+                expected_version,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_isolated_desktop_mounts_shared_only_while_the_setting_is_on() {
+    let (f, desktops) = with_desktops();
+    let key = isolated(USER, AGENT);
+    let mounts = || {
+        desktops
+            .calls()
+            .iter()
+            .map(|c| c.shared_enabled)
+            .collect::<Vec<_>>()
+    };
+
+    // No settings row: off, and the VM row stays untouched.
+    f.lifecycle.ensure_running(&key).await.unwrap();
+    let v0 = f.store.rows()[0].version;
+    f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
+    assert_eq!(mounts(), vec![false]);
+    assert_eq!(f.store.rows()[0].version, v0);
+
+    // Turned on while running: the next ensure_desktop mounts it and bumps vm.version.
+    save_shared(&f, true, 0).await;
+    f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
+    assert_eq!(mounts(), vec![false, true]);
+    let row = f.store.rows()[0].clone();
+    assert!(row.shared_enabled);
+    assert_eq!(row.version, v0 + 1);
+
+    // Turned off again, without any EnsureRunning.
+    save_shared(&f, false, 1).await;
+    f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
+    assert_eq!(mounts(), vec![false, true, false]);
+    let row = f.store.rows()[0].clone();
+    assert!(!row.shared_enabled);
+    assert_eq!(row.version, v0 + 2);
+    assert!(!f.lifecycle.shared_access(&row, AGENT).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_shared_vm_desktop_always_has_shared() {
+    let (f, desktops) = with_desktops();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle
+        .ensure_desktop(&shared(USER), AGENT)
+        .await
+        .unwrap();
+    assert!(desktops.calls()[0].shared_enabled);
+    let row = f.store.rows()[0].clone();
+    assert!(
+        !row.shared_enabled,
+        "the column is only kept for isolated VMs"
+    );
+    assert!(f.lifecycle.shared_access(&row, AGENT).await.unwrap());
 }
 
 #[tokio::test]

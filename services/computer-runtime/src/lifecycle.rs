@@ -21,7 +21,7 @@ use crate::driver::{DriverError, VmDriver};
 use crate::execute::{ActionRequest, ActionStore, Input};
 use crate::machine::{next, Transition, VmKind, VmState};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
-use crate::store::{DesktopRow, DesktopState, NewVm, VmKey, VmRow, VmStore};
+use crate::store::{shared_access, DesktopRow, DesktopState, NewVm, VmKey, VmRow, VmStore};
 
 /// How many times a call re-reads after losing a race before giving up.
 const MAX_ATTEMPTS: usize = 5;
@@ -190,8 +190,9 @@ impl Lifecycle {
 
     /// Saves the settings of `agent_id` and appends one `computer.settings_changed` event.
     /// `ABORTED` (`version_conflict`) when `change.expected_version` is stale;
-    /// `PERMISSION_DENIED` when `user_id` does not own the agent. The change applies the next
-    /// time the computer wakes.
+    /// `PERMISSION_DENIED` when `user_id` does not own the agent. `shared_enabled` is honoured
+    /// at once by shared-folder calls and `GetStatus`; the VM row and the desktop mount follow
+    /// at the next wake or `ensure_desktop`.
     pub async fn update_settings(
         &self,
         user_id: &str,
@@ -223,6 +224,12 @@ impl Lifecycle {
         }
     }
 
+    /// Whether `agent_id` has /shared on `vm` right now: always on a shared VM, else per its
+    /// live `shared_enabled` setting.
+    pub async fn shared_access(&self, vm: &VmRow, agent_id: &str) -> Result<bool, Status> {
+        Ok(shared_access(self.store.as_ref(), vm, agent_id).await?)
+    }
+
     /// Brings up `agent_id`'s desktop on the VM for `key` and records it in `computer.desktop`
     /// as `active`. The VM must be RUNNING; an isolated VM only hosts its own agent. The
     /// display number is allocated once per agent and VM and stays stable across restarts.
@@ -231,12 +238,15 @@ impl Lifecycle {
         key: &VmKey,
         agent_id: &str,
     ) -> Result<(DesktopRow, DesktopHandle), Status> {
-        let vm = self.running_vm(key, agent_id).await?;
+        let mut vm = self.running_vm(key, agent_id).await?;
+        // The live setting decides the mount, not the value cached on the VM row at its last wake.
+        let shared = shared_access(self.store.as_ref(), &vm, agent_id).await?;
+        self.apply_shared(&mut vm, shared).await?;
         let desktop = self.store.open_desktop(&vm, agent_id).await?;
         let spec = DesktopSpec {
             agent_id: agent_id.to_string(),
             display: desktop.display,
-            shared_enabled: vm.shared_enabled,
+            shared_enabled: shared,
         };
         match self.desktops.ensure(&vm.spec(), &spec).await {
             Ok(handle) => {
@@ -414,12 +424,31 @@ impl Lifecycle {
     }
 
     /// Makes `row` mount /shared or not, as its agent's settings say.
+    /// Only isolated VMs carry the flag; a lost version race re-reads the row and retries.
     async fn apply_shared(&self, row: &mut VmRow, wants_shared: bool) -> Result<(), Status> {
-        if row.kind == VmKind::Isolated && row.shared_enabled != wants_shared {
-            self.store.set_shared_enabled(row, wants_shared).await?;
-            row.shared_enabled = wants_shared;
+        if row.kind != VmKind::Isolated {
+            return Ok(());
         }
-        Ok(())
+        for _ in 0..MAX_ATTEMPTS {
+            if row.shared_enabled == wants_shared {
+                return Ok(());
+            }
+            let now = self.clock.now_secs();
+            if let Some(updated) = self
+                .store
+                .set_shared_enabled(row, wants_shared, now)
+                .await?
+            {
+                *row = updated;
+                return Ok(());
+            }
+            *row = self
+                .store
+                .get_by_id(&row.user_id, &row.id)
+                .await?
+                .ok_or_else(|| Status::not_found("vm_not_found"))?;
+        }
+        Err(conflict())
     }
 
     /// The VM for `key`; `NOT_FOUND` when it was never started.

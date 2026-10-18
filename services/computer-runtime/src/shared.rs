@@ -13,10 +13,9 @@ use tonic::Status;
 
 use crate::clock::Clock;
 use crate::config::MAX_SHARED_FILE_BYTES;
-use crate::machine::VmKind;
 use crate::presign::{object_key, Presigner, S3Config, EXPIRES_SECS};
 use crate::shared_path::{self, PathError};
-use crate::store::{DesktopState, StoreError, VmStore};
+use crate::store::{shared_access, DesktopState, StoreError, VmStore};
 
 /// Content type when a write names none.
 pub const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";
@@ -437,14 +436,15 @@ impl SharedFiles {
     }
 
     /// The caller's VM must belong to the user, host an open desktop of the agent and be a
-    /// shared VM or have `shared_enabled`.
+    /// shared VM or, for an isolated VM, the agent's stored `shared_enabled` setting must be on
+    /// right now (read live, so turning it off denies the very next call).
     async fn authorize(&self, c: &Caller) -> Result<(), SharedError> {
         let vm = self
             .vms
             .get_by_id(&c.user_id, &c.vm_id)
             .await?
             .ok_or(SharedError::Denied)?;
-        if vm.kind != VmKind::Shared && !vm.shared_enabled {
+        if !shared_access(self.vms.as_ref(), &vm, &c.agent_id).await? {
             return Err(SharedError::Denied);
         }
         match self.vms.desktop(&vm, &c.agent_id).await? {
@@ -603,6 +603,7 @@ mod tests {
     use crate::clock::FakeClock;
     use crate::machine::VmKind;
     use crate::memory::MemStore;
+    use crate::settings::{Change, SettingsStore};
     use crate::store::{NewVm, VmKey};
 
     const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -710,6 +711,22 @@ mod tests {
         svc: SharedFiles,
         caller: Caller,
         store: Arc<Mem>,
+        vms: Arc<MemStore>,
+    }
+
+    impl Fixture {
+        /// Saves the agent's `shared_enabled` setting at `expected_version`.
+        async fn set_setting(&self, shared_enabled: bool, expected_version: i32) {
+            let change = Change {
+                isolated: true,
+                shared_enabled,
+                expected_version,
+            };
+            SettingsStore::save(self.vms.as_ref(), USER, AGENT, &change, 1)
+                .await
+                .unwrap()
+                .unwrap();
+        }
     }
 
     async fn fixture(kind: VmKind, objects: Option<i64>, quota: i64) -> Fixture {
@@ -735,7 +752,7 @@ mod tests {
         vms.open_desktop(&vm, AGENT).await.unwrap();
         let store = Arc::new(Mem::default());
         let svc = SharedFiles::new(
-            vms,
+            vms.clone(),
             store.clone(),
             Some(Arc::new(Objects(objects)) as Arc<dyn ObjectStore>),
             Arc::new(FakeClock::new(1_000)),
@@ -749,6 +766,7 @@ mod tests {
                 agent_id: AGENT.into(),
             },
             store,
+            vms,
         }
     }
 
@@ -891,6 +909,38 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err, SharedError::Denied);
+    }
+
+    #[tokio::test]
+    async fn an_isolated_vm_follows_the_live_shared_enabled_setting() {
+        let f = fixture(VmKind::Isolated, Some(1), 100).await;
+        let put = || f.svc.put(&f.caller, "a", SHA, 1, "", None);
+        let commit = || f.svc.commit(&f.caller, "a", SHA, 1, "", None);
+
+        // No settings row: off.
+        assert_eq!(put().await.unwrap_err(), SharedError::Denied);
+        assert_eq!(commit().await.unwrap_err(), SharedError::Denied);
+
+        // On: put and commit work although the VM row still says false.
+        f.set_setting(true, 0).await;
+        assert!(!f.vms.rows()[0].shared_enabled);
+        assert!(put().await.is_ok());
+        assert!(commit().await.is_ok());
+
+        // Off again: the very next call is denied, with no wake in between.
+        f.set_setting(false, 1).await;
+        assert_eq!(put().await.unwrap_err(), SharedError::Denied);
+        assert_eq!(commit().await.unwrap_err(), SharedError::Denied);
+        let again = f.svc.rename(&f.caller, "a", "b", None).await;
+        assert_eq!(again.unwrap_err(), SharedError::Denied);
+    }
+
+    #[tokio::test]
+    async fn a_shared_vm_is_always_allowed_whatever_the_setting_says() {
+        let f = fixture(VmKind::Shared, Some(1), 100).await;
+        assert!(f.svc.put(&f.caller, "a", SHA, 1, "", None).await.is_ok());
+        f.set_setting(false, 0).await;
+        assert!(f.svc.put(&f.caller, "a", SHA, 1, "", None).await.is_ok());
     }
 
     #[tokio::test]

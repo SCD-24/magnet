@@ -6,8 +6,12 @@ agent-facing shared-file RPCs.
 ## Shared-file RPCs (agent writes)
 
 A guest VM daemon calls these on behalf of an agent running inside the VM. The caller identity
-(SPIFFE `spiffe://…/vm/<vm_id>`) must match the request `vm_id`; the VM must be `kind=shared` or
-have `shared_enabled`, and the agent must have a desktop on that VM.
+(SPIFFE `spiffe://…/vm/<vm_id>`) must match the request `vm_id`; the VM must be `kind=shared`, or
+an isolated VM whose agent has `shared_enabled` in `computer.agent_settings` (no row means off),
+and the agent must have a desktop on that VM. The setting is read live on every call, so turning
+it off denies the very next call without any wake; `GetStatus.shared_enabled` and the desktop
+mount (`ensure_desktop`) follow the same rule, and the `computer.vm.shared_enabled` column is
+synced (version bumped) when the desktop is ensured or the VM wakes.
 
 | RPC                 | Effect                                                                                                                                                                                                             |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
