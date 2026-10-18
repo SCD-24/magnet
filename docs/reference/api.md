@@ -48,7 +48,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/threads/:id/events` | Paginated thread events; the web app pages through it to catch up on events missed during a reconnect. |
 | **GET** | `/v1/agents` | Paginated list of the caller's agents |
 | **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |
-| **GET** | `/v1/stream` | WebSocket: auth frame then user-scoped live events |
+| **GET** | `/v1/stream` | WebSocket: auth frame (optional `after` event id to resume) then user-scoped live events; replays up to 500 missed events, sends `resync` when the gap cannot be replayed, closes 4408 for a slow consumer |
 | **GET** | `/v1/approvals` | List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user |
 | **GET** | `/v1/channel-identities` | List the user's linked channel identities |
 | **POST** | `/v1/channel-links/preview` | Preview the identity behind a link code |

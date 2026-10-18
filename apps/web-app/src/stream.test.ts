@@ -22,6 +22,7 @@ const onEvent = jest.fn();
 const onAuthError = jest.fn();
 const onReconnect = jest.fn();
 const READY = JSON.stringify({ type: 'ready' });
+const event = (id: string): string => JSON.stringify({ type: 'event', event: { id } });
 
 function open(onTokenChange?: (cb: () => void) => () => void): () => void {
   return openStream({
@@ -93,6 +94,79 @@ describe('openStream', () => {
     expect(onReconnect).not.toHaveBeenCalled();
     FakeSocket.instances[0].onclose?.({ code: 1006 });
     jest.advanceTimersByTime(500);
+    FakeSocket.instances[1].onmessage?.({ data: READY });
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the last event id as after when reconnecting, and not before any event', () => {
+    open();
+    const first = FakeSocket.instances[0];
+    first.onopen?.();
+    expect(JSON.parse(first.sent[0])).toEqual({ type: 'auth', token: 'tok' });
+    first.onmessage?.({ data: READY });
+    first.onmessage?.({ data: event('E1') });
+    first.onmessage?.({ data: event('E3') });
+    first.onmessage?.({ data: event('E2') });
+    first.onclose?.({ code: 1006 });
+    jest.advanceTimersByTime(500);
+    const second = FakeSocket.instances[1];
+    second.onopen?.();
+    expect(JSON.parse(second.sent[0])).toEqual({ type: 'auth', token: 'tok', after: 'E3' });
+  });
+
+  it('does not reload after a reconnect that resumed from the last event id', () => {
+    open();
+    const first = FakeSocket.instances[0];
+    first.onopen?.();
+    first.onmessage?.({ data: READY });
+    first.onmessage?.({ data: event('E1') });
+    first.onclose?.({ code: 1006 });
+    jest.advanceTimersByTime(500);
+    const second = FakeSocket.instances[1];
+    second.onopen?.();
+    second.onmessage?.({ data: event('E2') });
+    second.onmessage?.({ data: JSON.stringify({ type: 'ready', replayed: 1 }) });
+    expect(onEvent).toHaveBeenLastCalledWith({ id: 'E2' });
+    expect(onReconnect).not.toHaveBeenCalled();
+  });
+
+  it('calls onReconnect on resync and resumes from nothing afterwards', () => {
+    open();
+    const first = FakeSocket.instances[0];
+    first.onopen?.();
+    first.onmessage?.({ data: READY });
+    first.onmessage?.({ data: event('E1') });
+    first.onclose?.({ code: 1006 });
+    jest.advanceTimersByTime(500);
+    const second = FakeSocket.instances[1];
+    second.onopen?.();
+    second.onmessage?.({ data: JSON.stringify({ type: 'ready', replayed: 0 }) });
+    expect(onReconnect).not.toHaveBeenCalled();
+    second.onmessage?.({ data: JSON.stringify({ type: 'resync' }) });
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    second.onclose?.({ code: 1006 });
+    jest.advanceTimersByTime(500);
+    const third = FakeSocket.instances[2];
+    third.onopen?.();
+    expect(JSON.parse(third.sent[0])).toEqual({ type: 'auth', token: 'tok' });
+  });
+
+  it('calls onReconnect on a live resync of the first connection too', () => {
+    open();
+    FakeSocket.instances[0].onmessage?.({ data: READY });
+    FakeSocket.instances[0].onmessage?.({ data: JSON.stringify({ type: 'resync' }) });
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reloads on a reconnect against a server that does not report replayed', () => {
+    open();
+    const first = FakeSocket.instances[0];
+    first.onopen?.();
+    first.onmessage?.({ data: READY });
+    first.onmessage?.({ data: event('E1') });
+    first.onclose?.({ code: 1006 });
+    jest.advanceTimersByTime(500);
+    FakeSocket.instances[1].onopen?.();
     FakeSocket.instances[1].onmessage?.({ data: READY });
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });

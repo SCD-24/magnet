@@ -96,6 +96,38 @@ export async function fetchEvent(
   return row === undefined ? undefined : toThreadItem(row);
 }
 
+/** Result of {@link listEventsAfter}. */
+export interface EventsAfter {
+  /** Visible items in event-id order (at most `limit` events' worth). */
+  items: ThreadItem[];
+  /** True when more than `limit` events follow the cursor; `items` is then empty. */
+  truncated: boolean;
+}
+
+/**
+ * List every event after an exclusive id cursor in event-id order, under the user's RLS context,
+ * as the items clients receive (see {@link fetchEvent}). Used to replay what a reconnecting stream
+ * client missed. When more than `limit` events follow the cursor nothing is returned but
+ * `truncated`, since the caller cannot replay the gap.
+ * @param pool - connection pool.
+ * @param userId - tenant ULID.
+ * @param after - exclusive event-id cursor.
+ * @param limit - maximum number of events to replay.
+ */
+export async function listEventsAfter(
+  pool: pg.Pool,
+  userId: string,
+  after: string,
+  limit: number,
+): Promise<EventsAfter> {
+  const sql = `${JOINED_SELECT} WHERE e.id > $1 ORDER BY e.id LIMIT $2`;
+  const res = await withUserContext(pool, userId, (c) =>
+    c.query<JoinedRow>(sql, [after, limit + 1]),
+  );
+  if (res.rows.length > limit) return { items: [], truncated: true };
+  return { items: res.rows.flatMap((r) => toThreadItem(r) ?? []), truncated: false };
+}
+
 /**
  * List a thread's message, task and agent-message items in event-id order, under the user's RLS
  * context. An agent.message event is returned as an AgentMessageItem (with its text) and only

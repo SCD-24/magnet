@@ -9,7 +9,11 @@ const BACKOFF_FACTOR = 2;
 export interface StreamHandlers {
   onEvent: (event: ThreadItem) => void;
   onAuthError: () => void;
-  /** Called when a connection after the first one is ready, so missed events can be fetched. */
+  /**
+   * Called when missed events cannot be replayed by the server: a connection after the first
+   * one is ready without having resumed from a last event id, or the server sent `resync`.
+   * Subscribers should reload what they show.
+   */
   onReconnect: () => void;
 }
 
@@ -30,10 +34,14 @@ interface StreamState {
   attempt: number;
   connects: number;
   closed: boolean;
+  /** Id of the newest event received; sent as `after` on the next connection. */
+  lastId: string | null;
+  /** Whether the current connection asked the server to replay after `lastId`. */
+  resuming: boolean;
 }
 
 function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): void {
-  let frame: { type?: string; event?: ThreadItem };
+  let frame: { type?: string; event?: ThreadItem; replayed?: unknown };
   try {
     frame = JSON.parse(String(data));
   } catch {
@@ -41,9 +49,20 @@ function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): 
   }
   if (frame.type === 'ready') {
     state.attempt = 0;
-    if (state.connects > 1) opts.onReconnect();
+    // A server that does not report `replayed` predates resume: nothing was replayed.
+    const replayed = state.resuming && typeof frame.replayed === 'number';
+    if (state.connects > 1 && !replayed) opts.onReconnect();
   }
-  if (frame.type === 'event' && frame.event) opts.onEvent(frame.event);
+  if (frame.type === 'resync') {
+    // The gap cannot be replayed: forget the cursor and let subscribers reload.
+    state.lastId = null;
+    opts.onReconnect();
+  }
+  if (frame.type === 'event' && frame.event) {
+    opts.onEvent(frame.event);
+    const { id } = frame.event;
+    if (typeof id === 'string' && (state.lastId === null || id > state.lastId)) state.lastId = id;
+  }
 }
 
 function handleClose(opts: StreamOptions, state: StreamState, code: number): void {
@@ -61,7 +80,11 @@ function connect(opts: StreamOptions, state: StreamState): void {
   const socket = new WebSocket(opts.url);
   state.socket = socket;
   state.connects += 1;
-  socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: opts.getToken() }));
+  socket.onopen = () => {
+    state.resuming = state.lastId !== null;
+    const after = state.lastId === null ? {} : { after: state.lastId };
+    socket.send(JSON.stringify({ type: 'auth', token: opts.getToken(), ...after }));
+  };
   socket.onmessage = (message) => handleMessage(opts, state, message.data);
   socket.onclose = (event) => handleClose(opts, state, event.code);
 }
@@ -76,7 +99,7 @@ function reconnectNow(opts: StreamOptions, state: StreamState): void {
 
 /**
  * Connects to the platform-api stream, authenticates on open and reconnects with capped
- * exponential backoff. Close code 4401 is reported via onAuthError and not retried. A token
+ * exponential backoff, resuming from the last event id it saw. Close code 4401 is reported via onAuthError and not retried. A token
  * renewal reopens the socket so it authenticates with the new token.
  * @param opts - url, token getter and handlers.
  * @returns a function that closes the stream for good.
@@ -88,6 +111,8 @@ export function openStream(opts: StreamOptions): () => void {
     attempt: 0,
     connects: 0,
     closed: false,
+    lastId: null,
+    resuming: false,
   };
   connect(opts, state);
   const off = opts.onTokenChange?.(() => reconnectNow(opts, state));

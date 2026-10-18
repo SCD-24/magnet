@@ -159,11 +159,22 @@ describe('useRailState working-for', () => {
     expect(result.current.unreadIds.has('a')).toBe(true);
   });
 
-  it('keeps a status across a reconnect, such as a silent token renewal', () => {
+  it('reloads the rail on reconnect: statuses may be stale, new events rebuild them', () => {
     const { result, emitItem, emit, reconnect } = setup('b');
     emitItem(message);
     emit(created);
-    reconnect();
     expect(Object.keys(result.current.workingFor)).toEqual(['a']);
+    reconnect();
+    expect(result.current.workingFor).toEqual({});
+    emitItem(message);
+    emit(created);
+    expect(Object.keys(result.current.workingFor)).toEqual(['a']);
+  });
+
+  it('keeps the unread flags across a reconnect', () => {
+    const { result, emit, reconnect } = setup('a');
+    emit({ payload: { agentId: 'b' } });
+    reconnect();
+    expect([...result.current.unreadIds]).toEqual(['b']);
   });
 });

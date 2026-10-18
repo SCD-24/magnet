@@ -4,9 +4,11 @@ import type { Client } from '@connectrpc/connect';
 import type { createLogger } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
 import pg from 'pg';
+import { decodeTime } from 'ulid';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
-import { fetchEvent } from './events.js';
+import { fetchEvent, listEventsAfter } from './events.js';
+import type { ThreadItem } from './events.js';
 import type { Verifier } from './routes.js';
 
 /** Dependencies of {@link createStream}. */
@@ -36,18 +38,67 @@ export const AUTH_TIMEOUT_MS = 5000;
 export const PING_INTERVAL_MS = 30_000;
 /** Close code for authentication failure. */
 export const CLOSE_UNAUTHORIZED = 4401;
+/** Close code for a consumer whose send buffer grew past {@link STREAM_MAX_BUFFERED_BYTES}. */
+export const CLOSE_SLOW_CONSUMER = 4408;
+/** Most events replayed to a client resuming with `after`; a bigger gap answers `resync`. */
+export const STREAM_REPLAY_MAX = 500;
+/** Oldest `after` cursor (by its ULID time) that is still replayed; older answers `resync`. */
+export const STREAM_REPLAY_WINDOW_MS = 86_400_000;
+/** Send-buffer size above which a socket is closed with {@link CLOSE_SLOW_CONSUMER}. */
+export const STREAM_MAX_BUFFERED_BYTES = 1_048_576;
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 30_000;
 const BACKOFF_FACTOR = 2;
 const CHANNEL = 'event_log';
 const noop = (): void => undefined;
 
-function parseAuthFrame(data: RawData): string | undefined {
+/** The part of a WebSocket that {@link sendFrame} needs. */
+export type FrameSink = Pick<WebSocket, 'bufferedAmount' | 'readyState' | 'send' | 'close'>;
+
+/**
+ * Send one JSON frame unless the socket is not open; a socket whose send buffer exceeds
+ * {@link STREAM_MAX_BUFFERED_BYTES} is closed with 4408 instead of being sent to.
+ * @param ws - the socket.
+ * @param frame - JSON-serialisable frame.
+ * @returns whether the frame was sent.
+ */
+export function sendFrame(ws: FrameSink, frame: unknown): boolean {
+  if (ws.readyState !== WebSocket.OPEN) return false;
+  if (ws.bufferedAmount > STREAM_MAX_BUFFERED_BYTES) {
+    ws.close(CLOSE_SLOW_CONSUMER, 'slow consumer');
+    return false;
+  }
+  ws.send(JSON.stringify(frame));
+  return true;
+}
+
+interface AuthFrame {
+  token: string;
+  /** Resume cursor; '' (never replayable) when the client sent something that is not a string. */
+  after: string | undefined;
+}
+
+function parseAfter(after: unknown): string | undefined {
+  if (after === undefined || after === null) return undefined;
+  return typeof after === 'string' ? after : '';
+}
+
+function parseAuthFrame(data: RawData): AuthFrame | undefined {
   try {
-    const f = JSON.parse(String(data)) as { type?: unknown; token?: unknown };
-    return f.type === 'auth' && typeof f.token === 'string' ? f.token : undefined;
+    const f = JSON.parse(String(data)) as { type?: unknown; token?: unknown; after?: unknown };
+    if (f.type !== 'auth' || typeof f.token !== 'string') return undefined;
+    return { token: f.token, after: parseAfter(f.after) };
   } catch {
     return undefined;
+  }
+}
+
+/** Whether events after this cursor can still be replayed (valid ULID, inside the window). */
+function replayable(after: string): boolean {
+  try {
+    return Date.now() - decodeTime(after) <= STREAM_REPLAY_WINDOW_MS;
+  } catch {
+    return false;
   }
 }
 
@@ -64,12 +115,20 @@ function parseNotice(raw: string | undefined): { id: string; user_id: string } |
 class StreamHub implements Stream {
   private readonly sockets = new Map<string, Set<WebSocket>>();
   private readonly alive = new WeakSet<WebSocket>();
+  /** Live items held back for sockets that are still replaying. */
+  private readonly buffers = new WeakMap<WebSocket, ThreadItem[]>();
+  /** Replaying sockets that saw a listener outage meanwhile, so must resync once live. */
+  private readonly outaged = new WeakSet<WebSocket>();
+  /** Ids replayed to each socket (bounded by {@link STREAM_REPLAY_MAX}); live duplicates are dropped. */
+  private readonly replayed = new WeakMap<WebSocket, Set<string>>();
   private readonly wss = new WebSocketServer({ noServer: true });
   private readonly pinger: NodeJS.Timeout;
   private listener: pg.Client | undefined;
   private retry: NodeJS.Timeout | undefined;
   private attempt = 0;
   private closed = false;
+  /** Set when the LISTEN connection was lost: events may have been missed until it is back. */
+  private outage = false;
 
   constructor(private readonly deps: StreamDeps) {
     this.pinger = setInterval(() => this.sweep(), PING_INTERVAL_MS);
@@ -97,22 +156,26 @@ class StreamHub implements Stream {
   }
 
   private async authenticate(ws: WebSocket, data: RawData): Promise<void> {
-    const token = parseAuthFrame(data);
+    const auth = parseAuthFrame(data);
     try {
-      if (token === undefined) throw new Error('bad auth frame');
-      const id = await this.deps.verifier.verify(token);
+      if (auth === undefined) throw new Error('bad auth frame');
+      const id = await this.deps.verifier.verify(auth.token);
       const user = await this.deps.userDirectory.ensureUser({
         issuer: id.issuer,
         subject: id.subject,
         preferredUsername: id.preferredUsername,
       });
-      this.register(ws, user.userId);
+      await this.register(ws, user.userId, auth.after);
     } catch {
       ws.close(CLOSE_UNAUTHORIZED, 'unauthorized');
     }
   }
 
-  private register(ws: WebSocket, userId: string): void {
+  /**
+   * Register the socket for live events first, then replay what it missed after `after`: live
+   * items arriving meanwhile are buffered and flushed afterwards, skipping ids already replayed.
+   */
+  private async register(ws: WebSocket, userId: string, after: string | undefined): Promise<void> {
     if (ws.readyState !== WebSocket.OPEN) return;
     const set = this.sockets.get(userId) ?? new Set<WebSocket>();
     set.add(ws);
@@ -121,9 +184,58 @@ class StreamHub implements Stream {
     ws.on('pong', () => this.alive.add(ws));
     ws.once('close', () => {
       set.delete(ws);
+      this.replayed.delete(ws);
       if (set.size === 0 && this.sockets.get(userId) === set) this.sockets.delete(userId);
     });
-    ws.send(JSON.stringify({ type: 'ready' }));
+    if (after === undefined) {
+      sendFrame(ws, { type: 'ready', replayed: 0 });
+      return;
+    }
+    this.buffers.set(ws, []);
+    await this.replay(ws, userId, after);
+  }
+
+  private async replay(ws: WebSocket, userId: string, after: string): Promise<void> {
+    const sent = new Set<string>();
+    this.replayed.set(ws, sent);
+    let resync = !replayable(after);
+    if (!resync) {
+      try {
+        const missed = await listEventsAfter(this.deps.pool, userId, after, STREAM_REPLAY_MAX);
+        resync = missed.truncated;
+        if (!this.sendAll(ws, missed.items, sent)) return;
+      } catch (err) {
+        const msg = (err as Error).message;
+        this.deps.logger.error({ event: 'stream.replay_failed', err: msg }, 'replay failed');
+        resync = true;
+      }
+    }
+    // No await below: nothing can be buffered between taking the buffer and going live.
+    const buffered = this.buffers.get(ws) ?? [];
+    this.buffers.delete(ws);
+    sendFrame(ws, { type: 'ready', replayed: sent.size });
+    if (resync || this.outaged.has(ws)) sendFrame(ws, { type: 'resync' });
+    for (const event of buffered) {
+      if (!sent.has(event.id)) sendFrame(ws, { type: 'event', event });
+    }
+  }
+
+  /** Sends each item as an event frame, recording its id; false when the socket stopped taking frames. */
+  private sendAll(ws: WebSocket, items: ThreadItem[], sent: Set<string>): boolean {
+    for (const event of items) {
+      if (!sendFrame(ws, { type: 'event', event })) return false;
+      sent.add(event.id);
+    }
+    return true;
+  }
+
+  private broadcastResync(): void {
+    for (const set of this.sockets.values()) {
+      for (const ws of set) {
+        if (this.buffers.has(ws)) this.outaged.add(ws);
+        else sendFrame(ws, { type: 'resync' });
+      }
+    }
   }
 
   private sweep(): void {
@@ -159,6 +271,10 @@ class StreamHub implements Stream {
     }
     this.attempt = 0;
     this.listener = client;
+    if (this.outage) {
+      this.outage = false;
+      this.broadcastResync();
+    }
   }
 
   private defaultFactory(): (() => pg.Client) | undefined {
@@ -168,6 +284,7 @@ class StreamHub implements Stream {
 
   private reconnect(client: pg.Client): void {
     if (this.listener === client) this.listener = undefined;
+    if (!this.closed) this.outage = true;
     client.removeAllListeners();
     client.on('error', noop);
     void client.end().catch(noop);
@@ -188,8 +305,12 @@ class StreamHub implements Stream {
     try {
       const event = await fetchEvent(this.deps.pool, notice.user_id, notice.id);
       if (event === undefined) return;
-      const frame = JSON.stringify({ type: 'event', event });
-      for (const ws of set) if (ws.readyState === WebSocket.OPEN) ws.send(frame);
+      for (const ws of set) {
+        if (this.replayed.get(ws)?.has(event.id)) continue;
+        const held = this.buffers.get(ws);
+        if (held) held.push(event);
+        else sendFrame(ws, { type: 'event', event });
+      }
     } catch (err) {
       const msg = (err as Error).message;
       this.deps.logger.error({ event: 'stream.fetch_failed', err: msg }, 'fetch failed');

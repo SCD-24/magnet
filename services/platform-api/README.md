@@ -107,10 +107,13 @@ The tests freeze MinIO through an injectable hook: `SHARED_FILES_S3_PAUSE_COMMAN
 
 ## WebSocket `/v1/stream`
 
-1. Client connects, then must send `{"type":"auth","token":"<access token>"}` within 5 s.
-2. Server replies `{"type":"ready"}`.
+1. Client connects, then must send `{"type":"auth","token":"<access token>","after":"<event ULID>"}` within 5 s. `after` is optional: the id of the last event the client saw.
+2. With `after`, the server first replays, in id order and under the user's RLS, every event with `id > after` as ordinary `event` frames (at most 500), then replies `{"type":"ready","replayed":n}`. Live events arriving during the replay are buffered and sent after it, each event exactly once. Without `after` it replies `{"type":"ready","replayed":0}` at once.
+   If more than 500 events were missed, or `after` is older than 24 h (by its ULID time) or not a ULID, nothing is replayed: `ready` (`replayed: 0`) is followed by `{"type":"resync"}`, and the client must reload its state from the REST endpoints.
 3. For each new `event_log.event` owned by the user the server sends `{"type":"event","event":{id,agent_id,task_id,type,payload,occurred_at,source,trust}}`.
    `shared_file.*` events (see above) arrive like any other event, owner only.
    An `agent.message` event is sent as the same `agent_message` item as in thread history (with `text`) instead of the raw event; if its message row is not visible, nothing is sent.
 
-Close code `4401` means authentication failed or timed out. The server pings every 30 s and terminates sockets that do not pong. Events are learned via one `LISTEN event_log` connection per process, reconnected with capped exponential backoff.
+Frames the server sends: `ready` (`replayed`), `event`, `resync`. A `{"type":"resync"}` is also sent to every connected socket when the `LISTEN event_log` connection was lost and is back, since events may have been missed meanwhile.
+
+Close codes: `4401` means authentication failed or timed out; `4408` (`slow consumer`) means the socket's send buffer exceeded 1 MiB when the server was about to send, so it is closed and the client reconnects and resumes with `after`. The server pings every 30 s and terminates sockets that do not pong. Events are learned via one `LISTEN event_log` connection per process, reconnected with capped exponential backoff.
