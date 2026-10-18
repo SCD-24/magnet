@@ -2,7 +2,14 @@ import { basename, join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 const COVERAGE_THRESHOLD = 80;
-const REQUIRED_SERVICE_VARS = ['DATABASE_URL', 'TEMPORAL_TEST_SERVER'];
+const REQUIRED_SERVICE_VARS = [
+  'DATABASE_URL',
+  'TEMPORAL_TEST_SERVER',
+  // Object store of the shared-folder end-to-end tests (platform-api).
+  'SHARED_FILES_S3_ENDPOINT',
+  'SHARED_FILES_S3_ACCESS_KEY',
+  'SHARED_FILES_S3_SECRET_KEY',
+];
 
 // Fail closed: when integration services are required, a missing one must not silently skip tests.
 if (process.env['REQUIRE_INTEGRATION_SERVICES'] === '1') {

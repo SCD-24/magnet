@@ -2,7 +2,8 @@
 /**
  * Root integration-test runner: migrates DATABASE_URL, runs every package's tests with
  * skip guards forced off, runs policy-guard's and computer-runtime's Rust DB tests, then asserts nothing was skipped.
- * Usage: DATABASE_URL=postgres://... pnpm test:integration
+ * Usage: DATABASE_URL=postgres://... SHARED_FILES_S3_ENDPOINT=... SHARED_FILES_S3_ACCESS_KEY=...
+ * SHARED_FILES_S3_SECRET_KEY=... pnpm test:integration
  */
 import console from 'node:console';
 import { spawnSync } from 'node:child_process';
@@ -15,6 +16,12 @@ import { preferRustup } from './rustup-path.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const reportDir = join(root, 'test-results');
+/** Object store of the shared-folder end-to-end tests. */
+const S3_VARS = [
+  'SHARED_FILES_S3_ENDPOINT',
+  'SHARED_FILES_S3_ACCESS_KEY',
+  'SHARED_FILES_S3_SECRET_KEY',
+];
 
 /**
  * Run a command, inheriting stdio.
@@ -35,6 +42,13 @@ function exec(cmd, args, env) {
 export function main() {
   if (!process.env.DATABASE_URL) {
     console.error('DATABASE_URL must be set (see README "Integration tests").');
+    return 1;
+  }
+  const missingS3 = S3_VARS.filter((name) => !process.env[name]);
+  if (missingS3.length > 0) {
+    console.error(
+      `${missingS3.join(', ')} must be set to a MinIO with the magnet-shared bucket (see README "Integration tests").`,
+    );
     return 1;
   }
   preferRustup();

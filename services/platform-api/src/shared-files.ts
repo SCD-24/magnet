@@ -42,6 +42,8 @@ export interface SharedFilesService {
   store: SharedFilesStore;
   /** Most bytes one user may store in total; exceeding it answers 507. */
   quotaBytes: number;
+  /** Told about objects that could not be removed (see `SharedFilesDeps.onOrphan`). */
+  onOrphan?: ((key: string, error: unknown) => void) | undefined;
 }
 
 const HTTP_OK = 200;
@@ -111,7 +113,10 @@ function writePrecondition(req: IncomingMessage): number | null | undefined {
   return req.headers['if-none-match'] === '*' ? 0 : parseIfMatch(req);
 }
 
-/** Store the upload unless it breaks the quota (answered 507; undefined then). */
+/**
+ * Store the upload unless it breaks the quota (answered 507; undefined then). The check here only
+ * spares an obviously doomed upload; the authoritative one runs inside the write transaction.
+ */
 async function store(
   svc: Svc,
   userId: string,
@@ -127,6 +132,7 @@ async function store(
   const expected = writePrecondition(req);
   return putSharedFile(svc, {
     ...{ userId, path, body, contentType: contentType(req), actor: USER },
+    quotaBytes: svc.quotaBytes,
     ...(typeof expected === 'number' ? { expectedVersion: expected } : {}),
   });
 }
@@ -155,6 +161,16 @@ async function upload(
   }
 }
 
+/** Open the object's bytes before any header is sent; a failure answers a JSON error. */
+async function openObject(svc: Svc, key: string, res: ServerResponse) {
+  try {
+    return await svc.store.get(key);
+  } catch (err) {
+    sendDbError(res, err);
+    return undefined;
+  }
+}
+
 async function download(
   svc: Svc,
   userId: string,
@@ -165,7 +181,8 @@ async function download(
   if (path === undefined) return;
   const file = await getSharedFile(svc.pool, userId, path);
   if (file === null) return notFound(res);
-  const stream = await svc.store.get(file.objectKey);
+  const stream = await openObject(svc, file.objectKey, res);
+  if (stream === undefined) return;
   res.writeHead(HTTP_OK, {
     'content-type': file.contentType,
     'content-length': file.sizeBytes,

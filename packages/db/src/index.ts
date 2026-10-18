@@ -17,6 +17,7 @@ export {
   SHARED_BUCKET,
   SharedFileConflictError,
   SharedFileNotFoundError,
+  SharedFileQuotaExceededError,
   SharedFileTooLargeError,
   deleteSharedFile,
   listSharedFiles,

@@ -83,6 +83,28 @@ Per-user file store (bytes in MinIO, metadata in `computer.shared_file` under RL
 
 Each mutation appends one `shared_file.created|updated|moved|deleted` event (trust `user`, source `platform-api`) that `/v1/stream` forwards to the owner. CORS allows `If-Match`/`If-None-Match` and exposes `ETag`/`Content-Disposition`.
 
+The quota is enforced inside the write transaction under a per-user advisory lock (`putSharedFile`'s `quotaBytes`), so concurrent writes, from users and agents alike, never add up to more than the quota; the check before the upload only spares a doomed transfer. Object-store requests time out (`requestTimeoutMs`, default 30 s) instead of hanging on a frozen endpoint; a store failure answers 503 `shared_files_unavailable` (404 `not_found` when the row's object is gone) and a failed object removal after a committed delete/replace is logged as `shared_files.orphaned_object`.
+
+### Shared folder end-to-end tests
+
+`src/shared-files-s3.db.test.ts` (round trip, bucket privacy, actors in the event log, tenancy, traversal, VM states) and `src/shared-files-s3-limits.db.test.ts` (quota and races under concurrency, store/database failures, size limits, a frozen object store) drive the real routes over real Postgres RLS and a real MinIO. They are skipped unless `DATABASE_URL` and `SHARED_FILES_S3_ENDPOINT`/`_ACCESS_KEY`/`_SECRET_KEY` are all set, and fails instead when `REQUIRE_INTEGRATION_SERVICES=1` (`pnpm test:integration`, CI `Integration`).
+
+Locally (any MinIO with a private `magnet-shared` bucket works; `infra/minio/bootstrap-buckets.sh` creates it):
+
+```sh
+createdb -h localhost -U postgres s190
+export DATABASE_URL=postgres://postgres:<pw>@localhost:5432/s190
+pnpm db:migrate
+# start MinIO on a spare port, e.g. with a helper that runs `minio server <dir> --address 127.0.0.1:19190`,
+# creates magnet-shared and writes the pid to /tmp/minio-190.pid
+export SHARED_FILES_S3_ENDPOINT=http://127.0.0.1:19190 SHARED_FILES_S3_ACCESS_KEY=minioadmin SHARED_FILES_S3_SECRET_KEY=minioadmin
+export SHARED_FILES_S3_PID_FILE=/tmp/minio-190.pid   # the frozen-store tests send it SIGSTOP/SIGCONT
+pnpm --filter @magnet/platform-api exec vitest run src/shared-files-s3   # files run one at a time while the endpoint is set
+kill "$(cat /tmp/minio-190.pid)"                      # stop MinIO afterwards
+```
+
+The tests freeze MinIO through an injectable hook: `SHARED_FILES_S3_PAUSE_COMMAND` + `SHARED_FILES_S3_RESUME_COMMAND` (CI: `docker pause minio` / `docker unpause minio`), else `SHARED_FILES_S3_PID_FILE`. Without either, those cases skip (and fail under `REQUIRE_INTEGRATION_SERVICES=1`).
+
 ## WebSocket `/v1/stream`
 
 1. Client connects, then must send `{"type":"auth","token":"<access token>"}` within 5 s.

@@ -52,6 +52,11 @@ export interface SharedFile {
 export interface SharedFilesDeps {
   pool: pg.Pool;
   store: SharedObjectStore;
+  /**
+   * Called when an object could not be removed after its row was changed or deleted, so the
+   * operator can reclaim the orphan. Never called for a successful removal.
+   */
+  onOrphan?: ((key: string, error: unknown) => void) | undefined;
 }
 
 /** The target path is missing. */
@@ -80,6 +85,14 @@ export class SharedFileTooLargeError extends Error {
   constructor(size: number) {
     super(`shared file is ${size} bytes; the limit is ${MAX_SHARED_FILE_BYTES}`);
     this.name = 'SharedFileTooLargeError';
+  }
+}
+
+/** The write would take the tenant past its storage quota. */
+export class SharedFileQuotaExceededError extends Error {
+  constructor(quotaBytes: number) {
+    super(`shared folder quota of ${quotaBytes} bytes exceeded`);
+    this.name = 'SharedFileQuotaExceededError';
   }
 }
 
@@ -226,9 +239,19 @@ export function rethrowUnique(error: unknown, path: string): never {
 }
 
 /**
- * Best-effort object removal; an orphaned object is harmless, a failed request is not.
- * @param store - object store.
+ * Best-effort object removal; an orphaned object is harmless, a failed request is not. A failure
+ * is reported to `onOrphan` instead of being thrown.
+ * @param deps - object store and orphan hook.
  * @param key - object key.
  */
-export const discard = (store: SharedObjectStore, key: string): Promise<void> =>
-  store.delete(key).catch(() => undefined);
+export const discard = (
+  deps: Pick<SharedFilesDeps, 'store' | 'onOrphan'>,
+  key: string,
+): Promise<void> =>
+  deps.store.delete(key).catch((error: unknown) => {
+    try {
+      deps.onOrphan?.(key, error);
+    } catch {
+      // a failing hook must not turn a committed change into an error
+    }
+  });

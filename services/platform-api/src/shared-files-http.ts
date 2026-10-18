@@ -4,18 +4,22 @@ import {
   MAX_SHARED_FILE_BYTES,
   SharedFileConflictError,
   SharedFileNotFoundError,
+  SharedFileQuotaExceededError,
   SharedFileTooLargeError,
   SharedPathError,
   normalizeSharedPath,
   type SharedFile,
 } from '@magnet/db';
 import { sendError } from '@magnet/service-kit';
+import { ObjectStoreError } from './s3-store.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_PRECONDITION_FAILED = 412;
 const HTTP_TOO_LARGE = 413;
+const HTTP_INSUFFICIENT_STORAGE = 507;
+const HTTP_UNAVAILABLE = 503;
 const CONTENT_TYPE_MAX = 255;
 const IF_MATCH_DIGITS_MAX = 9;
 const HEX_RADIX = 16;
@@ -169,6 +173,14 @@ export function sendDbError(res: ServerResponse, err: unknown, target?: string):
   if (err instanceof SharedFileNotFoundError) return notFound(res);
   if (err instanceof SharedFileTooLargeError) {
     return fail(res, HTTP_TOO_LARGE, 'too_large', err.message);
+  }
+  if (err instanceof SharedFileQuotaExceededError) {
+    return fail(res, HTTP_INSUFFICIENT_STORAGE, 'quota_exceeded', 'storage quota exceeded');
+  }
+  if (err instanceof ObjectStoreError) {
+    // The row exists but its bytes are gone: the file cannot be served, whatever the listing says.
+    if (err.status === HTTP_NOT_FOUND) return notFound(res);
+    return fail(res, HTTP_UNAVAILABLE, 'shared_files_unavailable', 'object store unavailable');
   }
   if (err instanceof SharedFileConflictError) {
     const exists = err.actualVersion === null && target !== undefined && err.path === target;

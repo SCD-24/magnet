@@ -7,6 +7,7 @@ import {
   MAX_SHARED_FILE_BYTES,
   MAX_SHARED_LIST_LIMIT,
   SharedFileNotFoundError,
+  SharedFileQuotaExceededError,
   SharedFileTooLargeError,
   audit,
   checkVersion,
@@ -35,6 +36,8 @@ const UPDATE_BODY_SQL = `UPDATE computer.shared_file
 const INSERT_SQL = `INSERT INTO computer.shared_file
   (id, user_id, path, object_key, size_bytes, content_type, sha256, updated_by)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLUMNS}`;
+const USAGE_EXCLUDING_SQL = `SELECT COALESCE(SUM(size_bytes), 0)::text AS used
+  FROM computer.shared_file WHERE user_id = $1 AND id IS DISTINCT FROM $2::text`;
 const MOVE_SQL = `UPDATE computer.shared_file
   SET path = $2, version = version + 1, updated_by = $3, updated_at = now()
   WHERE id = $1 RETURNING ${COLUMNS}`;
@@ -51,6 +54,12 @@ export interface PutSharedFileInput {
    * Omit to write unconditionally.
    */
   expectedVersion?: number;
+  /**
+   * Most bytes the tenant may store in total, this file included. Checked inside the write
+   * transaction under a per-tenant lock, so concurrent writes (users and agents alike) can never
+   * add up to more. Omit for no limit.
+   */
+  quotaBytes?: number;
 }
 
 interface PutPlan {
@@ -93,6 +102,26 @@ async function writeRow(
   }
 }
 
+/** Serialise the tenant's quota check + write, then refuse a write that would exceed it. */
+async function enforceQuota(
+  client: pg.PoolClient,
+  plan: PutPlan,
+  current: SharedFile | null,
+): Promise<void> {
+  const { quotaBytes, userId, body } = plan.input;
+  if (quotaBytes === undefined) return;
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `shared_file_quota:${userId}`,
+  ]);
+  const res = await client.query<{ used: string }>(USAGE_EXCLUDING_SQL, [
+    userId,
+    current?.id ?? null,
+  ]);
+  if (Number(res.rows[0]?.used ?? 0) + body.byteLength > quotaBytes) {
+    throw new SharedFileQuotaExceededError(quotaBytes);
+  }
+}
+
 async function putInTx(
   client: pg.PoolClient,
   store: SharedObjectStore,
@@ -104,6 +133,7 @@ async function putInTx(
   checkVersion(path, current, input.expectedVersion);
   await store.put(plan.objectKey, input.body, plan.contentType);
   state.uploaded = true;
+  await enforceQuota(client, plan, current);
   const saved = toFile(await writeRow(client, current, plan));
   if (current) state.superseded = current.objectKey;
   const type = saved.version === 1 ? 'shared_file.created' : 'shared_file.updated';
@@ -139,7 +169,8 @@ function buildPlan(input: PutSharedFileInput): PutPlan {
  * @param deps - pool and object store.
  * @param input - what to write and who writes it.
  * @returns the stored file.
- * @throws SharedPathError, SharedFileTooLargeError, SharedFileConflictError.
+ * @throws SharedPathError, SharedFileTooLargeError, SharedFileConflictError,
+ * SharedFileQuotaExceededError.
  */
 export async function putSharedFile(
   deps: SharedFilesDeps,
@@ -151,10 +182,10 @@ export async function putSharedFile(
     const file = await withUserContext(deps.pool, input.userId, (client) =>
       putInTx(client, deps.store, plan, state),
     );
-    if (state.superseded !== null) await discard(deps.store, state.superseded);
+    if (state.superseded !== null) await discard(deps, state.superseded);
     return file;
   } catch (error) {
-    if (state.uploaded) await discard(deps.store, plan.objectKey);
+    if (state.uploaded) await discard(deps, plan.objectKey);
     throw error;
   }
 }
@@ -255,7 +286,7 @@ export async function deleteSharedFile(
   const deleted = await withUserContext(deps.pool, input.userId, (client) =>
     deleteInTx(client, input, path),
   );
-  await discard(deps.store, deleted.objectKey);
+  await discard(deps, deleted.objectKey);
   return deleted;
 }
 

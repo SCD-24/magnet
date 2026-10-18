@@ -110,7 +110,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PATTERN: ^(db/|packages/|services/|crates/|proto/|infra/postgres/|scripts/|\.github/workflows/ci\.yml$|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.shared\.ts|tsconfig\.base\.json|Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$)
+          PATTERN: ^(db/|packages/|services/|crates/|proto/|infra/postgres/|infra/minio/|scripts/|\.github/workflows/ci\.yml$|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.shared\.ts|tsconfig\.base\.json|Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$)
         run: |
           if [ "$EVENT_NAME" != pull_request ]; then
             echo "integration=true" >> "$GITHUB_OUTPUT"
@@ -128,6 +128,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
+    # Capped at 10 min by infra/ci-integration.test.ts; the MinIO image build is layer-cached.
     timeout-minutes: 10
     services:
       postgres:
@@ -150,6 +151,15 @@ jobs:
       DATABASE_URL: postgres://magnet:ci-only-password@127.0.0.1:5432/magnet
       TEMPORAL_TEST_SERVER: '1'
       TEMPORAL_TEST_SERVER_DIR: ${{ github.workspace }}/.temporal-test-server
+      # Shared-folder end-to-end tests: real MinIO started below. The pause/resume commands let
+      # them freeze the object store to prove requests fail fast instead of hanging.
+      MINIO_ROOT_USER: ci-minio-user
+      MINIO_ROOT_PASSWORD: ci-only-password
+      SHARED_FILES_S3_ENDPOINT: http://127.0.0.1:9000
+      SHARED_FILES_S3_ACCESS_KEY: ci-minio-user
+      SHARED_FILES_S3_SECRET_KEY: ci-only-password
+      SHARED_FILES_S3_PAUSE_COMMAND: docker pause minio
+      SHARED_FILES_S3_RESUME_COMMAND: docker unpause minio
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -182,6 +192,28 @@ jobs:
           grep -q "applied ${count} migration(s)" migrate-first.out
           pnpm db:migrate | tee migrate-second.out
           grep -q "applied 0 migration(s)" migrate-second.out
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build MinIO
+        uses: docker/build-push-action@v6
+        with:
+          context: ./infra/minio
+          load: true
+          tags: magnet/minio-dev:ci
+          cache-from: type=gha,scope=minio
+          cache-to: type=gha,mode=max,scope=minio
+
+      - name: Start MinIO and create the magnet-shared bucket
+        run: |
+          docker run -d --name minio --network host \
+            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            magnet/minio-dev:ci server /data
+          docker run --rm --network host \
+            -e MINIO_ENDPOINT=http://127.0.0.1:9000 -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            -v "$PWD/infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro" \
+            --entrypoint /bin/sh magnet/minio-dev:ci /bootstrap-buckets.sh magnet-shared
 
       - name: Prepare Temporal test server cache dir
         run: mkdir -p "$TEMPORAL_TEST_SERVER_DIR"

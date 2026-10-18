@@ -52,7 +52,8 @@ function buildFull(logger: Logger, deps: FullDeps) {
     ...(deps.discoveryUrl ? { discoveryUrl: deps.discoveryUrl } : {}),
   });
   const clients = buildClients(deps);
-  const sharedFiles = deps.sharedFiles && buildSharedFilesService(deps.db, deps.sharedFiles);
+  const sharedFiles =
+    deps.sharedFiles && buildSharedFilesService(deps.db, deps.sharedFiles, logger);
   const handler = createRoutes({
     verifier,
     pool,
