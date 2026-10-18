@@ -37,6 +37,12 @@ service AgentAdmin {
   // archived agent is a no-op; the user's default agent cannot be archived (FailedPrecondition
   // default_agent); a stale expected_version is Aborted (version_conflict). Caller is platform-api.
   rpc ArchiveAgent(ArchiveAgentRequest) returns (Agent);
+  // PurgeAgent permanently deletes an already archived agent: its registry row, definitions,
+  // handle claim, deployments, evals, notification prefs and agent requests, and appends an
+  // agent.deleted event (which agent-runtime uses to cancel the agent's running tasks). An
+  // unknown agent, one owned by another user and one already purged are NotFound; an agent that
+  // is not archived is FailedPrecondition not_archived. Caller is platform-api.
+  rpc PurgeAgent(PurgeAgentRequest) returns (PurgeAgentResponse);
   rpc RecordEvalResult(RecordEvalResultRequest) returns (RecordEvalResultResponse);
   rpc CreateAgentRequest(CreateAgentRequestRequest) returns (AgentRequest);
   rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
@@ -87,6 +93,16 @@ message ArchiveAgentRequest {
   // The active_definition_version the caller last saw.
   int32 expected_version = 3;
 }
+
+// PurgeAgentRequest identifies the archived agent to delete permanently.
+message PurgeAgentRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // ULID of the agent.deleted audit event the purge appends.
+  string event_id = 3;
+}
+
+message PurgeAgentResponse {}
 
 message ListAgentsRequest {
   string user_id = 1;

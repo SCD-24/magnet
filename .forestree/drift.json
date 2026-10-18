@@ -28,7 +28,13 @@
     "c781dc3e",
     "c2f43557",
     "c967fa14",
-    "33f4e572"
+    "33f4e572",
+    "425a27c2",
+    "db434bcc",
+    "afa687c1",
+    "1ea77bac",
+    "888774ca",
+    "a49b24ff"
   ],
   "dismissals": [],
   "decisions": [
@@ -326,6 +332,72 @@
         "actor": "external-agent",
         "via": "elicitation",
         "at": "2026-10-18T16:43:04.586Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "425a27c2",
+      "title": "Agent Registry now appends audit events to the Event Log, which is not a declared connection",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T19:30:30.791Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "db434bcc",
+      "title": "Web App calls DELETE /v1/agents/:id/permanent, which Platform API does not declare",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T19:30:30.808Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "afa687c1",
+      "title": "Web App calls DELETE /v1/rooms/:id, which Platform API does not declare",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T19:30:30.822Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "1ea77bac",
+      "title": "Room purge deletes Interaction History turns on behalf of Platform API, which is not a declared connection",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T19:30:30.835Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "888774ca",
+      "title": "Permanent agent delete route not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T19:30:30.849Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "a49b24ff",
+      "title": "Room delete route not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "elicitation",
+        "at": "2026-10-18T19:30:30.860Z",
         "verified": false
       }
     }

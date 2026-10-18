@@ -184,4 +184,72 @@ describe.skipIf(!hasDb)('DELETE /v1/agents/:id on a real registry (requires DATA
     const events = ((await res.json()) as { events: { id: string }[] }).events;
     expect(events.map((e) => e.id)).toContain(eventId);
   });
+
+  describe('DELETE /v1/agents/:id/permanent', () => {
+    const purge = (id: string, user = 'a'): Promise<Response> =>
+      call('DELETE', `/v1/agents/${id}/permanent`, user);
+    const count = async (sql: string, id: string): Promise<number> =>
+      Number(
+        (await withUserContext(platformPool, USER_A, (c) => c.query<{ n: string }>(sql, [id])))
+          .rows[0]?.n,
+      );
+
+    it('refuses an agent that is not archived (409 not_archived) and keeps it', async () => {
+      const agent = await create();
+      const res = await purge(agent.id);
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { code: string }).code).toBe('not_archived');
+      expect((await call('GET', `/v1/agents/${agent.id}`)).status).toBe(200);
+    });
+
+    it('deletes an archived agent with its routines and room links, then 404s', async () => {
+      const agent = await create();
+      const mate = await create();
+      const room = (await (
+        await call('POST', '/v1/rooms', 'a', {
+          title: 'Doomed',
+          agent_ids: [agent.id, mate.id],
+          lead_agent_id: agent.id,
+        })
+      ).json()) as { id: string };
+      await withUserContext(platformPool, USER_A, (c) =>
+        c.query(
+          `INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, prompt)
+           VALUES ($1, $2, $3, 'r', 'schedule', '0 9 * * *', 'p')`,
+          [ulid(), USER_A, agent.id],
+        ),
+      );
+      expect((await del(agent.id, agent.version)).status).toBe(204);
+
+      expect((await purge(agent.id)).status).toBe(204);
+
+      expect((await call('GET', `/v1/agents/${agent.id}`)).status).toBe(404);
+      expect(await listIds('&include_archived=true')).not.toContain(agent.id);
+      expect(
+        await count('SELECT count(*) AS n FROM scheduling.routine WHERE agent_id = $1', agent.id),
+      ).toBe(0);
+      expect(
+        await count('SELECT count(*) AS n FROM runtime.room_member WHERE agent_id = $1', agent.id),
+      ).toBe(0);
+      const after = (await (await call('GET', `/v1/rooms/${room.id}`)).json()) as {
+        lead_agent_id: string | null;
+        members: { agent_id: string }[];
+      };
+      expect(after.lead_agent_id).toBeNull();
+      expect(after.members.map((m) => m.agent_id)).toEqual([mate.id]);
+      expect((await purge(agent.id)).status).toBe(404);
+    });
+
+    it('is 404 for another tenant and leaves the archived agent intact', async () => {
+      const agent = await create();
+      expect((await del(agent.id, agent.version)).status).toBe(204);
+      expect((await purge(agent.id, 'b')).status).toBe(404);
+      const read = await call('GET', `/v1/agents/${agent.id}`);
+      expect(((await read.json()) as AgentJson).status).toBe('archived');
+    });
+
+    it('is 400 for a malformed id', async () => {
+      expect((await purge('nope')).status).toBe(400);
+    });
+  });
 });

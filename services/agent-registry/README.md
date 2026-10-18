@@ -40,6 +40,10 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 
 An archived agent stops receiving work: the `Agents` runtime view (`GetAgent`, `ResolveHandle`, `GetDefaultAgent`, `ListAgents`) and `AgentAdmin.GetAgent`/`ListAgents`/`ResolveHandle` treat it as NotFound / leave it out, unless the request sets `include_archived` (`GetAgent`, `ListAgents`), and `ListTriggerSources` only returns `active` agents, so its routines stop firing.
 
+### Permanently deleting an archived agent
+
+`PurgeAgent(user_id, agent_id, event_id)` (issue #297, platform-api only) hard-deletes an agent that is already archived by calling `registry.purge_agent` (migration 0051, `SECURITY DEFINER`, owned by `registry_owner`, tenant-checked through `app.user_id`). One transaction removes the registry row, its definitions (the immutability trigger allows this delete only inside the purge), the handle claim (so the handle can be claimed again), deployments, evals, notification prefs and the agent's own agent requests (`created_agent_id` on other requests is set to NULL), then appends an `agent.deleted` system event whose id is `event_id`. An unknown agent, one owned by another user and one already purged are `NotFound`; an agent that is not archived is `FailedPrecondition not_archived`. The registry does not own routines, memories, room membership or tasks: platform-api removes the first three before calling it, and agent-runtime cancels the agent's running task workflows when it sees the `agent.deleted` event. Earlier events, history turns and agent messages about the agent are retained as the append-only audit trail.
+
 ## ChannelLinks RPCs and allowed callers
 
 Link codes are 8 Crockford base32 characters, stored as SHA-256, valid 10 minutes, single use, at most 5 open per (kind, external_user_id). Kinds: slack, teams, email, sms.

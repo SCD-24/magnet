@@ -101,6 +101,27 @@ test('an archived room is read-only and can be unarchived from the rail menu', a
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeEnabled();
 });
 
+test('an archived room is permanently deleted after typing its name', async ({ page }) => {
+  await signInWithStream(page);
+  await roomRow(page, 'Launch plan').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Delete room…' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await roomRow(page, 'Old retro').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete room…' }).click();
+  const confirm = page.getByRole('button', { name: 'Delete room', exact: true });
+  await expect(confirm).toBeDisabled();
+  await page.getByLabel(/Type/).fill('Old retro');
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(roomRow(page, 'Old retro')).toHaveCount(0);
+  await page.reload();
+  await expect(roomRow(page, 'Launch plan')).toBeVisible();
+  await expect(roomRow(page, 'Old retro')).toHaveCount(0);
+});
+
 test('rooms are keyboard reachable and pass axe', async ({ page }) => {
   await signInWithStream(page);
   await roomRow(page, 'Launch plan').focus();

@@ -39,3 +39,13 @@ export const ArchiveDefaultAgentBody = ErrorBody.extend({
 }).strict();
 /** Inferred type of {@link ArchiveDefaultAgentBody}. */
 export type ArchiveDefaultAgentBody = z.infer<typeof ArchiveDefaultAgentBody>;
+
+/**
+ * 409 body of a permanent delete (`DELETE /v1/agents/{id}/permanent` or `DELETE /v1/rooms/{id}`)
+ * of something that is not archived yet: archive first. Strict.
+ */
+export const NotArchivedBody = ErrorBody.extend({
+  code: z.literal('not_archived'),
+}).strict();
+/** Inferred type of {@link NotArchivedBody}. */
+export type NotArchivedBody = z.infer<typeof NotArchivedBody>;

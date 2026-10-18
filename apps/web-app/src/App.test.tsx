@@ -42,10 +42,8 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     deleteRoutine: jest.fn(),
     listRoutineRuns: jest.fn(),
     getNotificationPrefs: jest.fn().mockResolvedValue({
-      quietStartMin: null,
-      quietEndMin: null,
-      timezone: 'UTC',
-      batchWindowSecs: 300,
+      ...{ quietStartMin: null, quietEndMin: null },
+      ...{ timezone: 'UTC', batchWindowSecs: 300 },
     }),
     putNotificationPrefs: jest.fn(),
     createAgent: jest.fn(),
@@ -55,12 +53,11 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     updateRoom: jest.fn(),
     putRoomMember: jest.fn(),
     removeRoomMember: jest.fn(),
+    deleteRoom: jest.fn(),
+    deleteAgentPermanently: jest.fn(),
     bootstrapAgent: jest.fn(),
     getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
-    getAgentUsage: jest.fn().mockResolvedValue({
-      totals: { calls: 0 },
-      by_model: [],
-    }),
+    getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
   };
 }
 

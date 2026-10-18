@@ -101,4 +101,11 @@ describe('roomsApi', () => {
     await api.removeRoomMember('r1', 'a1');
     expect(lastCall().init.method).toBe('DELETE');
   });
+
+  it('deletes a room', async () => {
+    reply(204, undefined);
+    await api.deleteRoom('r1');
+    expect(lastCall().url).toBe('http://api/v1/rooms/r1');
+    expect(lastCall().init.method).toBe('DELETE');
+  });
 });

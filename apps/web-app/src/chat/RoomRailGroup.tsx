@@ -16,6 +16,8 @@ export interface RoomRailGroupProps {
   onNewRoom?: () => void;
   /** Archives or unarchives a room; adds a context menu to the rows. */
   onToggleArchive?: (room: Room) => void;
+  /** Asks to permanently delete an archived room; adds a Delete item to the row menu. */
+  onDelete?: (room: Room) => void;
 }
 
 /** Closes the menu; after Escape the row it came from gets focus back. */
@@ -41,15 +43,17 @@ interface MenuProps {
   x: number;
   y: number;
   onToggleArchive: (room: Room) => void;
+  onDelete?: (room: Room) => void;
   onClose: (reason: MenuCloseReason) => void;
 }
 
 /**
- * Context menu of a room row: archive or unarchive.
+ * Context menu of a room row: archive or unarchive, and a danger Delete that is enabled only
+ * while the room is archived.
  * @param props - the room, position and callbacks.
  * @returns the menu popover.
  */
-export function RoomContextMenu({ room, x, y, onToggleArchive, onClose }: MenuProps) {
+export function RoomContextMenu({ room, x, y, onToggleArchive, onDelete, onClose }: MenuProps) {
   const archived = room.archived_at !== null;
   return (
     <MenuShell x={x} y={y} label="Room actions" onClose={onClose}>
@@ -60,6 +64,17 @@ export function RoomContextMenu({ room, x, y, onToggleArchive, onClose }: MenuPr
           onClose('action');
         }}
       />
+      {onDelete && (
+        <MenuItem
+          label="Delete room…"
+          danger
+          disabled={!archived}
+          onChoose={() => {
+            onDelete(room);
+            onClose('action');
+          }}
+        />
+      )}
     </MenuShell>
   );
 }
@@ -131,7 +146,7 @@ function RoomList(props: RoomRailGroupProps & { rowProps?: (id: string) => RowMe
  * @returns the group.
  */
 export function RoomRailGroup(props: RoomRailGroupProps) {
-  const { rooms, onNewRoom, onToggleArchive } = props;
+  const { rooms, onNewRoom, onToggleArchive, onDelete } = props;
   const group = useRef<HTMLDivElement>(null);
   const { target, rowProps, close } = useRowContextMenu();
   const menuRoom = target && rooms.find((room) => room.id === target.agentId);
@@ -146,6 +161,7 @@ export function RoomRailGroup(props: RoomRailGroupProps) {
           x={target.x}
           y={target.y}
           onToggleArchive={onToggleArchive}
+          onDelete={onDelete}
           onClose={closeMenu(close, group, menuRoom.id)}
         />
       )}

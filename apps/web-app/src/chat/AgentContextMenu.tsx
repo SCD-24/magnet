@@ -74,6 +74,8 @@ function menuKeyHandler(root: RefObject<HTMLDivElement>, close: CloseMenu) {
 interface ItemProps {
   label: string;
   disabled?: boolean;
+  /** Styles the entry as a destructive action. */
+  danger?: boolean;
   onChoose: () => void;
 }
 
@@ -82,13 +84,14 @@ interface ItemProps {
  * @param props - label, disabled flag and the chosen callback.
  * @returns the menu item.
  */
-export function MenuItem({ label, disabled = false, onChoose }: ItemProps) {
+export function MenuItem({ label, disabled = false, danger = false, onChoose }: ItemProps) {
   return (
     <button
       type="button"
       role="menuitem"
       tabIndex={-1}
       aria-disabled={disabled || undefined}
+      data-danger={danger || undefined}
       onClick={() => {
         if (!disabled) onChoose();
       }}

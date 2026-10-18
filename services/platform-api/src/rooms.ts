@@ -11,6 +11,7 @@ import {
   HTTP_BAD_REQUEST,
   HTTP_CONFLICT,
   HTTP_CREATED,
+  HTTP_NO_CONTENT,
   HTTP_OK,
   ULID,
   agentNotFound,
@@ -26,7 +27,7 @@ import type { Outcome } from './rooms-http.js';
 
 /** Path of the rooms collection (GET list, POST create). */
 export const ROOMS_PATH = '/v1/rooms';
-/** Path of one room; capture 1 is the room id (GET, PATCH). */
+/** Path of one room; capture 1 is the room id (GET, PATCH, DELETE). */
 export const ROOM_PATH = /^\/v1\/rooms\/([^/]+)$/;
 
 const DEFAULT_LIMIT = 50;
@@ -66,6 +67,7 @@ const MEMBERS_SQL = `SELECT ${MEMBER_COLUMNS} FROM runtime.room_member
   WHERE room_id = $1 ORDER BY joined_at, agent_id`;
 const IS_MEMBER_SQL = 'SELECT 1 FROM runtime.room_member WHERE room_id = $1 AND agent_id = $2';
 const AGENT_OWNED_SQL = 'SELECT 1 FROM registry.agent WHERE id = $1 AND owner_id = $2';
+const PURGE_SQL = 'SELECT runtime.purge_room($1, $2) AS outcome';
 const UPDATE_SQL = `UPDATE runtime.room
   SET title = $2, lead_agent_id = $3, archived_at = $4, version = version + 1
   WHERE id = $1 RETURNING ${COLUMNS}`;
@@ -80,7 +82,7 @@ const expectedVersion = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
  */
 export function isRoomRoute(method: string | undefined, path: string): boolean {
   if (path === ROOMS_PATH) return method === 'GET' || method === 'POST';
-  if (ROOM_PATH.test(path)) return method === 'GET' || method === 'PATCH';
+  if (ROOM_PATH.test(path)) return method === 'GET' || method === 'PATCH' || method === 'DELETE';
   return ROOM_MEMBER_PATH.test(path) && (method === 'PUT' || method === 'DELETE');
 }
 
@@ -220,6 +222,19 @@ async function update(
   return withUserContext(deps.pool, userId, (c) => applyPatch(c, userId, target, patch));
 }
 
+/** Permanently delete an archived room; the SQL function re-checks tenant and archived state. */
+async function remove(deps: RoomsDeps, userId: string, roomId: string): Promise<Outcome> {
+  if (!ULID.test(roomId)) return invalidId('room');
+  return withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
+    const r = await c.query<{ outcome: string }>(PURGE_SQL, [roomId, ulid()]);
+    const outcome = r.rows[0]?.outcome;
+    if (outcome === 'not_archived') {
+      return fail(HTTP_CONFLICT, 'not_archived', 'archive the room before deleting it');
+    }
+    return outcome === 'deleted' ? { status: HTTP_NO_CONTENT } : roomNotFound();
+  });
+}
+
 function route(
   deps: RoomsDeps,
   userId: string,
@@ -231,11 +246,13 @@ function route(
     return req.method === 'POST' ? create(deps, userId, req) : list(deps, userId, q);
   const roomId = ROOM_PATH.exec(path)?.[1];
   if (roomId === undefined) return handleRoomMember(deps, userId, req, path);
+  if (req.method === 'DELETE') return remove(deps, userId, roomId);
   return req.method === 'PATCH' ? update(deps, userId, roomId, req) : getRoom(deps, userId, roomId);
 }
 
 /**
- * Handle the room routes: GET and POST /v1/rooms, GET and PATCH /v1/rooms/:id, PUT and DELETE
+ * Handle the room routes: GET and POST /v1/rooms, GET, PATCH and DELETE (permanent, archived
+ * rooms only) /v1/rooms/:id, PUT and DELETE
  * /v1/rooms/:id/members/:agentId. Every query runs under the caller's tenant context, so
  * another user's room or agent is indistinguishable from a missing one (404).
  * @param deps - database pool.

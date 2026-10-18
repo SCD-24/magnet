@@ -4,6 +4,7 @@ import {
   ArchiveAgentQuery,
   ArchiveDefaultAgentBody,
   IncludeArchivedQuery,
+  NotArchivedBody,
 } from './index.js';
 
 const AGENT = {
@@ -61,5 +62,12 @@ describe('error bodies', () => {
     const body = { code: 'default_agent', message: 'default agent cannot be archived' };
     expect(ArchiveDefaultAgentBody.safeParse(body).success).toBe(true);
     expect(ArchiveDefaultAgentBody.safeParse({ ...body, extra: 1 }).success).toBe(false);
+  });
+
+  it('the not-archived body is strict', () => {
+    const body = { code: 'not_archived', message: 'archive it first' };
+    expect(NotArchivedBody.safeParse(body).success).toBe(true);
+    expect(NotArchivedBody.safeParse({ ...body, extra: 1 }).success).toBe(false);
+    expect(NotArchivedBody.safeParse({ ...body, code: 'other' }).success).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Room } from '@magnet/api-contract';
 import { ApiError, type Api } from '../api';
 import type { RoomDetail } from '../roomsApi';
@@ -10,6 +10,8 @@ export interface RoomList {
   add: (room: Room) => void;
   /** Replaces a room (after an archive or lead change). */
   replace: (room: Room) => void;
+  /** Drops a room that was deleted. */
+  remove: (roomId: string) => void;
 }
 
 function isUnauthorized(error: unknown): boolean {
@@ -51,12 +53,20 @@ export function useRooms(api: Api, onUnauthorized: () => void): RoomList {
       active = false;
     };
   }, [api, onUnauthorized]);
-  const add = useCallback((room: Room) => setRooms((current) => merge(current, [room])), []);
+  return { rooms, ...useUpdaters(setRooms) };
+}
+
+function useUpdaters(setRooms: Dispatch<SetStateAction<Room[]>>) {
+  const add = useCallback((room: Room) => setRooms((cur) => merge(cur, [room])), [setRooms]);
   const replace = useCallback(
-    (room: Room) => setRooms((current) => current.map((r) => (r.id === room.id ? room : r))),
-    [],
+    (room: Room) => setRooms((cur) => cur.map((r) => (r.id === room.id ? room : r))),
+    [setRooms],
   );
-  return { rooms, add, replace };
+  const remove = useCallback(
+    (roomId: string) => setRooms((cur) => cur.filter((r) => r.id !== roomId)),
+    [setRooms],
+  );
+  return { add, replace, remove };
 }
 
 /** Rooms in `extra` that are not in `base` first, then `base`. */

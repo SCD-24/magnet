@@ -46,3 +46,7 @@
   border-radius: var(--radius-pill);
   background: var(--color-accent);
 }
+
+.rail-menu [role='menuitem'][data-danger] {
+  color: var(--color-destructive);
+}

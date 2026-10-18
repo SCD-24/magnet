@@ -29,6 +29,8 @@ export interface AgentsApi {
   getAgentDetail(agentId: string): Promise<AgentDetail>;
   /** Tokens and cost by model over the last 30 days (the server's default window). */
   getAgentUsage(agentId: string): Promise<AgentUsage>;
+  /** Permanently deletes an archived agent and its data; 409 `not_archived` otherwise. */
+  deleteAgentPermanently(agentId: string): Promise<void>;
 }
 
 function agentUrl(base: string, agentId: string, suffix = ''): string {
@@ -49,5 +51,8 @@ export function agentsApi(config: ApiConfig): AgentsApi {
       AgentDetail.parse(await send<unknown>(config, agentUrl(base, agentId))),
     getAgentUsage: async (agentId) =>
       AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
+    deleteAgentPermanently: async (agentId) => {
+      await send<unknown>(config, agentUrl(base, agentId, '/permanent'), undefined, 'DELETE');
+    },
   };
 }

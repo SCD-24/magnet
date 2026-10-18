@@ -46,7 +46,10 @@ export interface WorkflowStarter {
       },
     ): Promise<unknown>;
     /** Handle of a running workflow; present on the real Temporal client. */
-    getHandle?(workflowId: string): { signal(name: string, arg: unknown): Promise<void> };
+    getHandle?(workflowId: string): {
+      signal(name: string, arg: unknown): Promise<void>;
+      cancel?(): Promise<unknown>;
+    };
   };
 }
 

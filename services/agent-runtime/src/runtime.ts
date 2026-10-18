@@ -16,6 +16,7 @@ import type { DeliveryDeps } from './delivery-activities.js';
 import { DIGEST_SIGNAL, digestWorkflowId } from './delivery-types.js';
 import type { DeliveryActivities } from './delivery-types.js';
 import { createNotifyClient } from './notify-client.js';
+import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
 import { createControlSubscriber } from './control-subscriber.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
@@ -264,11 +265,12 @@ function computerEnabled(config: RuntimeConfig): boolean {
   return config.COMPUTER_URL !== undefined && config.COMPUTER_VMS_AVAILABLE;
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, control lock. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, control lock, agent deletion. */
 const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
   createControlSubscriber,
+  createAgentDeletedSubscriber,
 ] as const;
 
 /**

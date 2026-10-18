@@ -67,7 +67,7 @@ describe('room endpoints (validation)', () => {
   it('does not route unsupported methods', async () => {
     for (const [method, path] of [
       ['DELETE', '/v1/rooms'],
-      ['DELETE', `/v1/rooms/${ROOM}`],
+      ['PUT', `/v1/rooms/${ROOM}`],
       ['PATCH', `/v1/rooms/${ROOM}/members/${AGENT}`],
       ['GET', `/v1/rooms/${ROOM}/members/${AGENT}`],
     ]) {
@@ -79,6 +79,7 @@ describe('room endpoints (validation)', () => {
     const bad: [string, string, unknown][] = [
       ['GET', '/v1/rooms/nope', undefined],
       ['PATCH', '/v1/rooms/nope', { title: 'x', expected_version: 1 }],
+      ['DELETE', '/v1/rooms/nope', undefined],
       ['PUT', `/v1/rooms/nope/members/${AGENT}`, { wake: 'all' }],
       ['PUT', `/v1/rooms/${ROOM}/members/nope`, { wake: 'all' }],
       ['DELETE', `/v1/rooms/nope/members/${AGENT}`, undefined],

@@ -30,6 +30,7 @@ import {
   updateAgentProfileTx,
 } from './definitions.js';
 import { resolveHandle } from './handles.js';
+import { purgeAgentTx } from './purge.js';
 import { listTriggerSources } from './trigger-sources.js';
 
 const ids = (...services: string[]): readonly string[] => services.map(spiffeId);
@@ -42,6 +43,7 @@ export const ALLOWED_CALLERS = {
   listAgents: PLATFORM,
   renameHandle: PLATFORM,
   archiveAgent: PLATFORM,
+  purgeAgent: PLATFORM,
   resolveHandle: ids('channel-gateway', 'platform-api'),
   createDefinitionVersion: PLATFORM,
   getDefinition: ids('platform-api', 'agent-runtime', 'task-scheduler'),
@@ -89,6 +91,14 @@ function resolveHandleHandler(pool: pg.Pool) {
   };
 }
 
+/** Handlers without an acting user: ResolveHandle and ListTriggerSources. */
+function unscopedHandlers(pool: pg.Pool) {
+  return {
+    resolveHandle: resolveHandleHandler(pool),
+    listTriggerSources: triggerSourcesHandler(pool),
+  };
+}
+
 /**
  * Build the AgentAdmin handlers backed by Postgres (RLS-scoped per acting user).
  * @param pool - pg pool.
@@ -103,7 +113,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     listAgents: scoped(a.listAgents, listAgentsTx),
     renameHandle: scoped(a.renameHandle, renameHandleTx),
     archiveAgent: scoped(a.archiveAgent, archiveAgentTx),
-    resolveHandle: resolveHandleHandler(pool),
+    purgeAgent: scoped(a.purgeAgent, purgeAgentTx),
     createDefinitionVersion: scoped(a.createDefinitionVersion, createDefinitionVersionTx),
     getDefinition: scoped(a.getDefinition, getDefinitionTx),
     deployDefinition: scoped(a.deployDefinition, deployDefinitionTx),
@@ -116,7 +126,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     listAgentRequests: scoped(a.listAgentRequests, listAgentRequestsTx),
     approveAgentRequest: scoped(a.approveAgentRequest, approveAgentRequestTx),
     rejectAgentRequest: scoped(a.rejectAgentRequest, rejectAgentRequestTx),
-    listTriggerSources: triggerSourcesHandler(pool),
+    ...unscopedHandlers(pool),
   };
 }
 

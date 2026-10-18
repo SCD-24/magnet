@@ -162,3 +162,8 @@
     white-space: nowrap;
   }
 }
+
+.button-danger {
+  color: var(--color-destructive);
+  border-color: var(--color-destructive);
+}

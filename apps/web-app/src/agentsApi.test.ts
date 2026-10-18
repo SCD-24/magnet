@@ -91,3 +91,18 @@ describe('getAgentUsage', () => {
     await expect(api.getAgentUsage('A1')).rejects.toMatchObject({ status: 500 });
   });
 });
+
+describe('deleteAgentPermanently', () => {
+  it('DELETEs /permanent', async () => {
+    reply(204, undefined);
+    await api.deleteAgentPermanently('A1');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/A1/permanent');
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('rejects with an ApiError when the agent is not archived', async () => {
+    reply(409, { code: 'not_archived' });
+    await expect(api.deleteAgentPermanently('A1')).rejects.toMatchObject({ status: 409 });
+  });
+});

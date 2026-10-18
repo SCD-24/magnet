@@ -5,6 +5,7 @@
  * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
  * the DB CI job.
  */
+import { withUserContext } from '@magnet/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRoomsHarness } from './rooms-harness.js';
 import type { RoomsHarness } from './rooms-harness.js';
@@ -225,5 +226,60 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
     expect(event).toMatchObject({ type: 'agent_message', text: 'hello room' });
     const other = await h.call('GET', `/v1/threads/${room.id}/events`, 'b');
     expect(((await other.json()) as { events: unknown[] }).events).toEqual([]);
+  });
+
+  describe('DELETE /v1/rooms/:id (permanent)', () => {
+    const archive = async (room: RoomJson): Promise<void> => {
+      const res = await h.call('PATCH', `/v1/rooms/${room.id}`, 'a', {
+        archived: true,
+        expected_version: room.version,
+      });
+      expect(res.status).toBe(HTTP_OK);
+    };
+
+    it('refuses a room that is not archived and keeps it', async () => {
+      const room = await create();
+      const res = await h.call('DELETE', `/v1/rooms/${room.id}`, 'a');
+      expect(res.status).toBe(HTTP_CONFLICT);
+      expect(await codeOf(res)).toBe('not_archived');
+      expect((await h.call('GET', `/v1/rooms/${room.id}`, 'a')).status).toBe(HTTP_OK);
+    });
+
+    it('deletes an archived room with its members and messages, then 404s', async () => {
+      const room = await create();
+      await insertAgentMessage(h.admin, {
+        userId: h.userA,
+        threadId: room.id,
+        senderAgentId: h.agentA,
+        recipientAgentId: h.agentA2,
+        text: 'bye',
+      });
+      await archive(room);
+      expect((await h.call('DELETE', `/v1/rooms/${room.id}`, 'a')).status).toBe(HTTP_NO_CONTENT);
+      expect((await h.call('GET', `/v1/rooms/${room.id}`, 'a')).status).toBe(HTTP_NOT_FOUND);
+      const left = await h.admin.query(
+        'SELECT (SELECT count(*) FROM runtime.room_member WHERE room_id = $1) AS members, ' +
+          '(SELECT count(*) FROM runtime.agent_message WHERE room_id = $1) AS messages',
+        [room.id],
+      );
+      expect(left.rows[0]).toEqual({ members: '0', messages: '0' });
+      const event = await withUserContext(h.admin, h.userA, (c) =>
+        c.query('SELECT type FROM event_log.event WHERE type = $1 AND payload->>$2 = $3', [
+          'room.deleted',
+          'room_id',
+          room.id,
+        ]),
+      );
+      expect(event.rows).toHaveLength(1);
+      expect((await h.call('DELETE', `/v1/rooms/${room.id}`, 'a')).status).toBe(HTTP_NOT_FOUND);
+    });
+
+    it('is 404 for another user’s room and 400 for a malformed id', async () => {
+      const room = await create();
+      await archive(room);
+      expect((await h.call('DELETE', `/v1/rooms/${room.id}`, 'b')).status).toBe(HTTP_NOT_FOUND);
+      expect((await h.call('GET', `/v1/rooms/${room.id}`, 'a')).status).toBe(HTTP_OK);
+      expect((await h.call('DELETE', '/v1/rooms/nope', 'a')).status).toBe(HTTP_BAD_REQUEST);
+    });
   });
 });

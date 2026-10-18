@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Room } from '@magnet/api-contract';
 import type { Agent, Api } from '../api';
+import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
 import type { RailDrawer as RailDrawerState } from './useRailDrawer';
 import { useRooms, type RoomList } from './useRooms';
@@ -18,9 +19,22 @@ export interface RoomsControl {
   selectRoom: (id: string | undefined) => void;
   onNewRoom: () => void;
   onToggleArchive: (room: Room) => void;
+  /** Room awaiting delete confirmation, if any. */
+  deleting?: Room;
+  onAskDelete: (room: Room) => void;
+  closeDelete: () => void;
 }
 
-/** Rooms list, the create dialog flag and the archive toggle. */
+function toggleArchive(api: Api, replace: (room: Room) => void): (room: Room) => void {
+  return (room) => {
+    const archived = room.archived_at !== null;
+    Promise.resolve()
+      .then(() => api.updateRoom(room.id, room.version, { archived: !archived }))
+      .then(replace, () => undefined);
+  };
+}
+
+/** Rooms list, the create and delete dialog state and the archive toggle. */
 export function useRoomsControl(
   props: RoomsProps,
   roomId: string | undefined,
@@ -29,19 +43,17 @@ export function useRoomsControl(
   const { api, onUnauthorized } = props;
   const list = useRooms(api, onUnauthorized);
   const [creating, setCreating] = useState(false);
-  const { replace } = list;
-  const onToggleArchive = (room: Room): void => {
-    const archived = room.archived_at !== null;
-    Promise.resolve()
-      .then(() => api.updateRoom(room.id, room.version, { archived: !archived }))
-      .then(replace, () => undefined);
-  };
+  const [deleting, setDeleting] = useState<Room | undefined>(undefined);
+  const onToggleArchive = toggleArchive(api, list.replace);
   const control: RoomsControl = {
     list,
     roomId,
     selectRoom,
     onNewRoom: () => setCreating(true),
     onToggleArchive,
+    deleting,
+    onAskDelete: setDeleting,
+    closeDelete: () => setDeleting(undefined),
   };
   const room = list.rooms.find((candidate) => candidate.id === roomId);
   return { control, room, creating, close: () => setCreating(false) };
@@ -49,7 +61,7 @@ export function useRoomsControl(
 
 /** The rooms prop of the agent rail; picking a room or opening the dialog closes the phone drawer. */
 export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
-  const { list, roomId, selectRoom, onNewRoom, onToggleArchive } = control;
+  const { list, roomId, selectRoom, onNewRoom, onToggleArchive, onAskDelete } = control;
   return {
     rooms: list.rooms,
     selectedRoomId: roomId,
@@ -62,6 +74,7 @@ export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
       onNewRoom();
     },
     onToggleArchive,
+    onDelete: onAskDelete,
   };
 }
 
@@ -88,5 +101,39 @@ export function CreateRoomSlot(props: CreateSlotProps) {
       onClose={close}
       onCreated={onCreated}
     />
+  );
+}
+
+/** The delete-room confirmation while a room awaits it; on success the room leaves the list. */
+export function DeleteRoomSlot(props: RoomsProps & { control: RoomsControl }) {
+  const { control, api, onUnauthorized } = props;
+  const room = control.deleting;
+  if (!room) return null;
+  const onDeleted = (): void => {
+    if (control.roomId === room.id) control.selectRoom(undefined);
+    control.list.remove(room.id);
+    control.closeDelete();
+  };
+  return (
+    <ConfirmDeleteDialog
+      title="Delete room"
+      name={room.title}
+      description="This permanently deletes the room, its messages and members. This cannot be undone."
+      confirmLabel="Delete room"
+      remove={() => api.deleteRoom(room.id)}
+      onUnauthorized={onUnauthorized}
+      onClose={control.closeDelete}
+      onDeleted={onDeleted}
+    />
+  );
+}
+
+/** The create and delete dialogs of the rooms list. */
+export function RoomDialogs(props: CreateSlotProps) {
+  return (
+    <>
+      <CreateRoomSlot {...props} />
+      <DeleteRoomSlot {...props} />
+    </>
   );
 }

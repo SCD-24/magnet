@@ -4,6 +4,7 @@ import {
   STATUS_BAD_REQUEST,
   STATUS_CONFLICT,
   STATUS_CREATED,
+  STATUS_NO_CONTENT,
   STATUS_NOT_FOUND,
   STATUS_OK,
   readBody,
@@ -128,6 +129,15 @@ function handleRead(res: ServerResponse, url: URL, id?: string): void {
   sendJson(res, STATUS_OK, { rooms: listed, nextPageToken: '' });
 }
 
+function handleDelete(res: ServerResponse, id: string): void {
+  const index = rooms.findIndex((candidate) => candidate.id === id);
+  const room = rooms[index];
+  if (!room) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  if (room.archived_at === null) return sendJson(res, STATUS_CONFLICT, { code: 'not_archived' });
+  rooms.splice(index, 1);
+  res.writeHead(STATUS_NO_CONTENT).end();
+}
+
 /**
  * Serves the rooms routes: GET/POST /v1/rooms and GET/PATCH /v1/rooms/:id (the PATCH honours
  * `expected_version` and answers 409 `version_conflict` with the fresh room).
@@ -141,6 +151,7 @@ export function handleRooms(req: IncomingMessage, res: ServerResponse, url: URL)
   const id = one ? decodeURIComponent(one[1] as string) : undefined;
   if (url.pathname !== '/v1/rooms' && !one) return false;
   if (req.method === 'GET') handleRead(res, url, id);
+  else if (req.method === 'DELETE' && id) handleDelete(res, id);
   else if ((req.method === 'POST' && !id) || (req.method === 'PATCH' && id)) {
     void handleWrite(req, res, id);
   } else sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });

@@ -36,6 +36,8 @@ export interface RoomsApi {
   updateRoom(roomId: string, expectedVersion: number, patch: UpdateRoom): Promise<Room>;
   putRoomMember(roomId: string, agentId: string, wake: RoomWake): Promise<RoomMember>;
   removeRoomMember(roomId: string, agentId: string): Promise<void>;
+  /** Permanently deletes an archived room with its messages; 409 `not_archived` otherwise. */
+  deleteRoom(roomId: string): Promise<void>;
 }
 
 function roomUrl(config: ApiConfig, roomId: string): string {
@@ -53,6 +55,10 @@ function listUrl(config: ApiConfig, query: ListRoomsQuery): string {
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   const text = params.toString();
   return `${config.apiUrl}/v1/rooms${text ? `?${text}` : ''}`;
+}
+
+async function del(config: ApiConfig, url: string): Promise<void> {
+  await send<unknown>(config, url, undefined, 'DELETE');
 }
 
 /**
@@ -78,8 +84,7 @@ export function roomsApi(config: ApiConfig): RoomsApi {
       const url = memberUrl(config, roomId, agentId);
       return RoomMember.parse(await send<unknown>(config, url, { wake }, 'PUT'));
     },
-    removeRoomMember: async (roomId, agentId) => {
-      await send<unknown>(config, memberUrl(config, roomId, agentId), undefined, 'DELETE');
-    },
+    removeRoomMember: (roomId, agentId) => del(config, memberUrl(config, roomId, agentId)),
+    deleteRoom: (roomId) => del(config, roomUrl(config, roomId)),
   };
 }

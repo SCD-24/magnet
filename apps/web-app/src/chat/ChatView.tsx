@@ -18,7 +18,7 @@ import { useAgentPanel } from './useAgentPanel';
 import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { useRailState } from './useRailState';
-import { CreateRoomSlot, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
+import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
 import { useSelection } from './useSelection';
 import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatus';
 
@@ -317,7 +317,7 @@ export function ChatView(props: ChatViewProps) {
       {panelOpen && (
         <ChatPanel {...props} panel={layout.panel} agent={selection.agent} selection={selection} />
       )}
-      <CreateRoomSlot {...props} {...rooms} />
+      <RoomDialogs {...props} {...rooms} />
       {switcher}
     </div>
   );

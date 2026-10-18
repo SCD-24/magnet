@@ -23,6 +23,7 @@ import type pg from 'pg';
 import { BOOTSTRAP_PATH, handleBootstrap } from './agent-bootstrap.js';
 import { AGENT_ARCHIVE_PATH, archiveAgent } from './agent-archive.js';
 import { createAgent } from './agent-create.js';
+import { AGENT_PERMANENT_PATH, deleteAgentPermanently } from './agent-delete.js';
 import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
 import { getAgentRoute, listAgents } from './agent-read.js';
 import { dispatchAgentMemory } from './agent-memory.js';
@@ -178,7 +179,9 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
   if (req.method === 'PATCH') return AGENT_PATH.test(path);
-  if (req.method === 'DELETE') return AGENT_ARCHIVE_PATH.test(path);
+  if (req.method === 'DELETE') {
+    return AGENT_ARCHIVE_PATH.test(path) || AGENT_PERMANENT_PATH.test(path);
+  }
   if (req.method === 'POST') return DECISION_PATH.test(path) || isAgentCreatePath(path);
   const known =
     path === '/v1/me' ||
@@ -194,8 +197,8 @@ function isRoute(req: IncomingMessage, path: string): boolean {
 }
 
 /**
- * Handle the create-agent, PUT agent-model, PATCH agent, DELETE (archive) agent and
- * approval-decision routes.
+ * Handle the create-agent, PUT agent-model, PATCH agent, DELETE (archive) agent,
+ * DELETE permanent agent and approval-decision routes.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
  * @param req - request.
@@ -218,6 +221,8 @@ function dispatchMutation(
   if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
   const archive = req.method === 'DELETE' ? AGENT_ARCHIVE_PATH.exec(path) : null;
   if (archive !== null) return archiveAgent(deps, c.userId, archive[1] ?? '', q, res);
+  const purge = req.method === 'DELETE' ? AGENT_PERMANENT_PATH.exec(path) : null;
+  if (purge !== null) return deleteAgentPermanently(deps, c.userId, purge[1] ?? '', res);
   const profile = req.method === 'PATCH' ? AGENT_PATH.exec(path) : null;
   if (profile !== null) return patchAgentProfile(deps, c.userId, profile[1] ?? '', req, res);
   const decision = DECISION_PATH.exec(path);

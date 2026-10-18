@@ -39,4 +39,26 @@ describe('RoomRailGroup', () => {
     expect(onSelect).toHaveBeenCalledWith('r1');
     expect(onNewRoom).toHaveBeenCalled();
   });
+
+  it('offers a danger Delete that is enabled only for archived rooms', () => {
+    const onDelete = jest.fn();
+    const rooms = [room('r1', 'Launch'), room('r2', 'Old', true)];
+    render(
+      <RoomRailGroup
+        rooms={rooms}
+        onSelect={jest.fn()}
+        onToggleArchive={jest.fn()}
+        onDelete={onDelete}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Launch/ }));
+    const active = screen.getByRole('menuitem', { name: 'Delete room…' });
+    expect(active.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(active);
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Old/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete room…' }));
+    expect(onDelete).toHaveBeenCalledWith(rooms[1]);
+  });
 });
