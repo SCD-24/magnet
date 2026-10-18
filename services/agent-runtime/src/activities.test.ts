@@ -120,6 +120,90 @@ describe('buildContext model', () => {
   });
 });
 
+describe('buildContext teammate roster', () => {
+  const row = (handle: string, extra: object = {}) => ({
+    id: `ID-${handle}`,
+    handle,
+    name: `title ${handle}`,
+    description: `does ${handle}`,
+    ...extra,
+  });
+  const run = async (
+    page: ReturnType<typeof row>[] | Error,
+    self = 'coord',
+    logger?: { warn: ReturnType<typeof vi.fn> },
+  ) => {
+    const { pool } = fakePool();
+    const a = {
+      getAgent: vi.fn().mockResolvedValue({
+        instructions: 'i',
+        modelClass: 'triage',
+        handle: self,
+        name: `title ${self}`,
+      }),
+      listAgents: vi.fn(() =>
+        page instanceof Error ? Promise.reject(page) : Promise.resolve({ agents: page }),
+      ),
+    };
+    const acts = createRuntimeActivities({
+      pool,
+      memory,
+      agents: a,
+      tools,
+      ...(logger === undefined ? {} : { logger }),
+    });
+    const out = await acts.buildContext({ userId: USER, agentId: `ID-${self}`, threadId: TASK });
+    return { out, a };
+  };
+
+  it('lists the other agents sorted by handle, excluding self', async () => {
+    const { out, a } = await run([row('writer'), row('coord'), row('research')]);
+    expect(a.listAgents).toHaveBeenCalledWith({ userId: USER, pageSize: 50 });
+    expect(out.context.self).toEqual({ handle: 'coord', title: 'title coord' });
+    expect(out.context.teammates).toEqual([
+      { handle: 'research', title: 'title research', description: 'does research' },
+      { handle: 'writer', title: 'title writer', description: 'does writer' },
+    ]);
+  });
+
+  it('caps the roster at 20 agents', async () => {
+    const others = Array.from({ length: 25 }, (_, i) => row(`a${String(i).padStart(2, '0')}`));
+    const { out } = await run([row('coord'), ...others]);
+    expect(out.context.teammates).toHaveLength(20);
+    expect(out.context.teammates?.[0]?.handle).toBe('a00');
+  });
+
+  it('cuts descriptions to 200 and titles to 80 characters', async () => {
+    const long = row('research', { description: 'd'.repeat(500), name: 't'.repeat(200) });
+    const { out } = await run([row('coord'), long]);
+    expect(out.context.teammates?.[0]?.description).toHaveLength(200);
+    expect(out.context.teammates?.[0]?.title).toHaveLength(80);
+  });
+
+  it('leaves teammates unset and warns once when listAgents throws', async () => {
+    const logger = { warn: vi.fn() };
+    const { out } = await run(new Error('down'), 'coord', logger);
+    expect(out.context.teammates).toBeUndefined();
+    expect(out.context.self).toEqual({ handle: 'coord', title: 'title coord' });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn.mock.calls[0]?.[1]).toBe('buildContext: teammate roster unavailable');
+  });
+
+  it('gives a lone agent its identity and no teammates', async () => {
+    const { out } = await run([row('coord')]);
+    expect(out.context.self).toEqual({ handle: 'coord', title: 'title coord' });
+    expect(out.context.teammates).toEqual([]);
+  });
+
+  it('keeps the context unchanged when the registry has no roster', async () => {
+    const { pool } = fakePool();
+    const acts = createRuntimeActivities({ pool, memory, agents, tools });
+    const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+    expect(out.context.self).toBeUndefined();
+    expect(out.context.teammates).toBeUndefined();
+  });
+});
+
 describe('buildContext transcript', () => {
   const turns = [
     { role: 'user', text: 'hi all', createdAt: 't1' },

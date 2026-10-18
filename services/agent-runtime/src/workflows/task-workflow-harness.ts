@@ -3,7 +3,11 @@
  * activities. Test-only (excluded from the build).
  */
 import { fileURLToPath } from 'node:url';
-import type { RuntimeActivities, SendAgentMessageInput } from '@magnet/runtime-contracts';
+import type {
+  RunContext,
+  RuntimeActivities,
+  SendAgentMessageInput,
+} from '@magnet/runtime-contracts';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 
 /*
@@ -26,7 +30,7 @@ const input = {
 
 interface StepControl {
   impl: (i: { resume?: unknown }) => Promise<unknown>;
-  inputs: { resume?: unknown; model?: unknown; unattended?: unknown }[];
+  inputs: { resume?: unknown; model?: unknown; unattended?: unknown; context?: unknown }[];
 }
 
 interface SendControl {
@@ -41,6 +45,8 @@ interface Handle {
 
 export interface Harness {
   step: StepControl;
+  /** Extra RunContext fields buildContext returns (self/teammates); empty = an old context. */
+  roster: Pick<RunContext, 'self' | 'teammates'>;
   send: SendControl;
   start(unattended?: boolean): Promise<Handle>;
   calls: string[];
@@ -53,6 +59,7 @@ function recordingActivities(
   calls: string[],
   events: { type: string; payload: unknown }[],
   send: SendControl,
+  roster: Harness['roster'],
 ): RuntimeActivities {
   return {
     sendAgentMessage: (i) => {
@@ -67,7 +74,7 @@ function recordingActivities(
     buildContext: () => {
       calls.push('buildContext');
       return Promise.resolve({
-        context: { turns: [], memoryItems: [] },
+        context: { turns: [], memoryItems: [], ...roster },
         instructions: 'i',
         modelClass: 'triage',
         tools: [],
@@ -99,8 +106,14 @@ export async function startHarness(): Promise<Harness> {
     impl: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
     inputs: [],
   };
+  const roster: Harness['roster'] = {};
   const workerActs = {
-    runAgentStep: (i: { resume?: unknown; model?: unknown; unattended?: unknown }) => {
+    runAgentStep: (i: {
+      resume?: unknown;
+      model?: unknown;
+      unattended?: unknown;
+      context?: unknown;
+    }) => {
       calls.push('runAgentStep');
       step.inputs.push(i);
       return failStep ? Promise.reject(new Error('boom')) : step.impl(i);
@@ -115,12 +128,13 @@ export async function startHarness(): Promise<Harness> {
       activities,
     });
   const [w1, w2] = (await Promise.all([
-    mk('agent-runtime', recordingActivities(calls, events, send)),
+    mk('agent-runtime', recordingActivities(calls, events, send, roster)),
     mk('agent-worker', workerActs),
   ])) as { run(): Promise<void>; shutdown(): void }[];
   const running = Promise.all([w1?.run(), w2?.run()]);
   return {
     step,
+    roster,
     send,
     start: async (unattended = false) => {
       failStep = false;

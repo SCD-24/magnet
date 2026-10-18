@@ -1,5 +1,10 @@
 import { withUserContext } from '@magnet/db';
-import type { AgentMessageLimits, AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
+import type {
+  AgentMessageLimits,
+  AgentTool,
+  RunContext,
+  RuntimeActivities,
+} from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
@@ -55,6 +60,12 @@ export interface RuntimeActivityDeps {
       tools?: ToolRef[];
       modelProvider?: string;
       modelId?: string;
+      handle?: string;
+      name?: string;
+    }>;
+    /** One page of the user's agents (by handle); unset disables the teammate roster. */
+    listAgents?(req: { userId: string; pageSize: number }): Promise<{
+      agents: { id: string; handle: string; name?: string; description?: string }[];
     }>;
     /** Owner-scoped handle lookup; with `guard`, enables the send_agent_message tool. */
     resolveHandle?: AgentMessageDeps['agents']['resolveHandle'];
@@ -148,6 +159,65 @@ async function readThread(
   return { turns, memoryItems: ctx.memoryItems };
 }
 
+const ROSTER_PAGE_SIZE = 50;
+const ROSTER_MAX = 20;
+const TITLE_MAX = 80;
+const DESCRIPTION_MAX = 200;
+
+interface RosterRow {
+  id: string;
+  handle: string;
+  name?: string;
+  description?: string;
+}
+
+/** One page of the user's agents; undefined (one warning) when it cannot be read. */
+async function readRosterPage(
+  deps: RuntimeActivityDeps,
+  userId: string,
+): Promise<RosterRow[] | undefined> {
+  if (deps.agents.listAgents === undefined) return undefined;
+  try {
+    return (await deps.agents.listAgents({ userId, pageSize: ROSTER_PAGE_SIZE })).agents;
+  } catch {
+    const message = 'buildContext: teammate roster unavailable';
+    if (deps.logger === undefined) console.warn(message);
+    else deps.logger.warn({ event: 'buildContext.roster_unavailable' }, message);
+    return undefined;
+  }
+}
+
+function toTeammates(page: RosterRow[], agentId: string): NonNullable<RunContext['teammates']> {
+  return page
+    .filter((a) => a.id !== agentId && a.handle !== '')
+    .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0))
+    .slice(0, ROSTER_MAX)
+    .map((a) => ({
+      handle: a.handle,
+      title: (a.name ?? '').slice(0, TITLE_MAX),
+      description: (a.description ?? '').slice(0, DESCRIPTION_MAX),
+    }));
+}
+
+/**
+ * The agent's identity and its teammates. A roster that cannot be read leaves teammates unset;
+ * it never fails the turn.
+ */
+async function readRoster(
+  deps: RuntimeActivityDeps,
+  req: { userId: string; agentId: string },
+  agent: { handle?: string; name?: string },
+): Promise<Pick<RunContext, 'self' | 'teammates'>> {
+  const page = await readRosterPage(deps, req.userId);
+  const me = page?.find((a) => a.id === req.agentId);
+  const handle = me?.handle ?? agent.handle ?? '';
+  const title = me?.name ?? agent.name ?? '';
+  return {
+    ...(handle === '' ? {} : { self: { handle, title: title.slice(0, TITLE_MAX) } }),
+    ...(page === undefined ? {} : { teammates: toTeammates(page, req.agentId) }),
+  };
+}
+
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messaging = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
   return async ({ userId, agentId, threadId }) => {
@@ -155,9 +225,10 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       readThread(deps, { userId, agentId, threadId }),
       deps.agents.getAgent({ userId, agentId }),
     ]);
+    const roster = await readRoster(deps, { userId, agentId }, agent);
     const model = pinnedModel(agent);
     return {
-      context: thread,
+      context: { ...thread, ...roster },
       instructions: agent.instructions,
       modelClass: agent.modelClass,
       tools: [

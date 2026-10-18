@@ -308,6 +308,13 @@ export interface TaskWorkflowInput {
 export interface RunContext {
   turns: { role: string; text: string; createdAt: string }[];
   memoryItems: { kind: string; content: string; scope: string }[];
+  /** The agent running this turn; optional so in-flight workflows replay. */
+  self?: { handle: string; title: string };
+  /**
+   * The user's other agents (sorted by handle, at most 20); unset when the roster could not be
+   * read. Optional so in-flight workflows replay.
+   */
+  teammates?: { handle: string; title: string; description: string }[];
 }
 
 /** Input of the sendAgentMessage activity. */

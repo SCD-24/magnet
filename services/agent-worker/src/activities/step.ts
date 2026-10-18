@@ -16,6 +16,7 @@ import { ulid } from 'ulid';
 import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { enforceBudget } from './budget.js';
+import { promptContext } from './prompt-context.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import { addUsage, fromStepUsage, toStepUsage } from './usage.js';
@@ -126,8 +127,7 @@ export function buildGenerateRequest(
   input: RunAgentStepInput,
   messages: ModelMessage[] = input.resume?.messages ?? initialMessages(input),
 ): GenerateRequest {
-  const facts = input.context.memoryItems.map((m) => `- ${m.content}`).join('\n');
-  const context = facts === '' ? '' : `Known facts:\n${facts}`;
+  const context = promptContext(input.context);
   return {
     userId: input.userId,
     agentId: input.agentId,

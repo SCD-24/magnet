@@ -293,6 +293,34 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
   );
 
   it(
+    'runs with a context that has no self or teammates (in-flight replay shape)',
+    async () => {
+      expect(await h.run(false)).toEqual({ replyEventId: 'R' });
+      expect(h.step.inputs[0]?.context).toEqual({ turns: [], memoryItems: [] });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'passes self and teammates through to runAgentStep',
+    async () => {
+      h.roster.self = { handle: 'coord', title: 'Coordinator' };
+      h.roster.teammates = [{ handle: 'writer', title: 'Writer', description: 'Drafts' }];
+      try {
+        await h.run(false);
+        expect(h.step.inputs[0]?.context).toMatchObject({
+          self: { handle: 'coord', title: 'Coordinator' },
+          teammates: [{ handle: 'writer', title: 'Writer', description: 'Drafts' }],
+        });
+      } finally {
+        delete h.roster.self;
+        delete h.roster.teammates;
+      }
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
     'emits task.failed when the step fails',
     async () => {
       await expect(h.run(true)).rejects.toThrow();

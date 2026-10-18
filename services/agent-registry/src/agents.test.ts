@@ -66,6 +66,7 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     id: string,
     handle: string,
     model?: { provider: string; id: string },
+    profile: { name?: string; description?: string } = {},
   ): Promise<void> {
     await withUserContext(pool, user, async (c) => {
       await c.query(
@@ -79,6 +80,7 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
           JSON.stringify({
             instructions: 'be nice',
             model_class: 'coordinator',
+            ...profile,
             ...(model === undefined ? {} : { model }),
             tools: [{ tool_id: 'tool-x', version: 2, actions: ['read', 'write'] }],
           }),
@@ -144,5 +146,31 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     const p2 = await client.listAgents({ userId: userA, pageSize: 2, pageToken: p1.nextPageToken });
     expect(p2.agents.map((a) => a.handle)).toEqual(handles.slice(2));
     expect(p2.nextPageToken).toBe('');
+  });
+
+  // The agent-runtime teammate roster (#263) reads this RPC: a user's roster must never carry
+  // another tenant's agents, and must carry the title (spec.name) and description.
+  it("never lists another user's agents and returns name and description", async () => {
+    const userC = unique();
+    const richAgent = unique();
+    await withUserContext(pool, userC, (c) =>
+      c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        userC,
+        `u${userC.toLowerCase()}`,
+      ]),
+    );
+    await insert(userC, richAgent, `h${userC.toLowerCase()}`, undefined, {
+      name: 'Researcher',
+      description: 'Finds sources',
+    });
+    const forA = await client.listAgents({ userId: userA, pageSize: 50 });
+    const ids = forA.agents.map((a) => a.id);
+    expect(ids).toEqual(agents);
+    expect(ids).not.toContain(otherAgent);
+    expect(ids).not.toContain(richAgent);
+    const forC = await client.listAgents({ userId: userC, pageSize: 50 });
+    expect(forC.agents.map((a) => a.id)).toEqual([richAgent]);
+    expect(forC.agents[0]?.name).toBe('Researcher');
+    expect(forC.agents[0]?.description).toBe('Finds sources');
   });
 });
