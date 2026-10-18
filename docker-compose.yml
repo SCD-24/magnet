@@ -60,6 +60,38 @@ services:
       timeout: 5s
       retries: 10
 
+  # One-shot: re-runs the idempotent role/database bootstrap (infra/postgres/init/01-databases.sh)
+  # as the superuser on every `up`. The postgres image only runs its initdb scripts on an EMPTY
+  # volume, so without this an existing `postgres-data` volume never picks up later changes
+  # (e.g. CREATEDB on the magnet role, #299). `migrate` and the services wait for it to complete.
+  db-bootstrap:
+    image: pgvector/pgvector:pg16
+    entrypoint:
+      - /bin/bash
+      - -c
+      - until pg_isready -h postgres -U "$${POSTGRES_USER}" -d postgres; do sleep 1; done; exec /bin/bash /bootstrap/01-databases.sh
+    environment:
+      PGHOST: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?set in .env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
+      MAGNET_DB_PASSWORD: ${MAGNET_DB_PASSWORD:?set in .env}
+      EVENT_INGESTION_DB_PASSWORD: ${EVENT_INGESTION_DB_PASSWORD:?set in .env}
+      PLATFORM_API_DB_PASSWORD: ${PLATFORM_API_DB_PASSWORD:?set in .env}
+      RUNTIME_DB_PASSWORD: ${RUNTIME_DB_PASSWORD:?set in .env}
+      AGENT_WORKER_DB_PASSWORD: ${AGENT_WORKER_DB_PASSWORD:?set in .env}
+      MEMORY_ENGINE_DB_PASSWORD: ${MEMORY_ENGINE_DB_PASSWORD:?set in .env}
+      AGENT_REGISTRY_DB_PASSWORD: ${AGENT_REGISTRY_DB_PASSWORD:?set in .env}
+      TASK_SCHEDULER_DB_PASSWORD: ${TASK_SCHEDULER_DB_PASSWORD:?set in .env}
+      COMPUTER_RUNTIME_DB_PASSWORD: ${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}
+    volumes:
+      - ./infra/postgres/init/01-databases.sh:/bootstrap/01-databases.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
   temporal:
     image: temporalio/auto-setup:1.25.2
     depends_on:

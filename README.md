@@ -100,7 +100,7 @@ Copy `services/platform-api` to `services/<name>`, rename the package in `packag
 ### A. Docker Compose
 
 1. `cp .env.example .env` and fill in every value.
-2. `docker compose up -d --build` starts the infrastructure, applies `db/migrations` via the one-shot `migrate` service, then starts the default application services.
+2. `docker compose up -d --build` starts the infrastructure, re-applies the idempotent role/database bootstrap (`infra/postgres/init/01-databases.sh`) via the one-shot `db-bootstrap` service (so an existing `postgres-data` volume picks up role changes such as `CREATEDB` on `magnet`, which initdb scripts would otherwise only apply to an empty volume), applies `db/migrations` via the one-shot `migrate` service, then starts the default application services.
 3. Optional: `docker compose --profile apps up -d --build` adds the opt-in services (policy-guard and egress-proxy also need `MAGNET_TLS_DIR`). Agent-to-agent messaging (`send_agent_message`) is only offered when agent-runtime has `GUARD_URL` plus `RUNTIME_TLS_*` pointing at a reachable policy-guard; the default compose stack leaves them unset, so agents there are told messaging is unavailable.
 
 ### B. Kubernetes (providers/none)

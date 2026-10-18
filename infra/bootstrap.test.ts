@@ -47,7 +47,7 @@ describe('db bootstrap script', () => {
 
   it.each(roles)('handles role %s idempotently', (role) => {
     expect(script).toContain(`WHERE rolname = '${role}'`);
-    const attrs = role === 'magnet' ? 'LOGIN CREATEROLE' : 'LOGIN';
+    const attrs = role === 'magnet' ? 'LOGIN CREATEROLE CREATEDB' : 'LOGIN';
     expect(script).toMatch(new RegExp(`ALTER ROLE ${role} ${attrs} PASSWORD`));
   });
 

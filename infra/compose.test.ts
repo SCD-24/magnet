@@ -190,6 +190,33 @@ describe('docker-compose.yml', () => {
     });
   });
 
+  it('re-applies the role bootstrap on every up with a one-shot db-bootstrap that gates migrate (#299)', () => {
+    const boot = services['db-bootstrap'] as
+      | (Service & {
+          entrypoint?: string[];
+          depends_on?: Record<string, { condition: string }>;
+          restart?: string;
+        })
+      | undefined;
+    expect(boot?.restart).toBe('no');
+    expect(boot?.depends_on?.postgres).toEqual({ condition: 'service_healthy' });
+    expect(boot?.volumes).toContain(
+      './infra/postgres/init/01-databases.sh:/bootstrap/01-databases.sh:ro',
+    );
+    expect(boot?.entrypoint?.join(' ')).toContain('/bootstrap/01-databases.sh');
+    // Runs as the superuser over TCP, with every variable the script requires.
+    const env = Object.fromEntries(envEntries(boot as Service));
+    expect(env.PGHOST).toBe('postgres');
+    expect(env.PGPASSWORD).toContain('${POSTGRES_PASSWORD');
+    expect(env.POSTGRES_USER).toContain('${POSTGRES_USER');
+    const required = read('./postgres/init/01-databases.sh').match(/[A-Z_]+_DB_PASSWORD(?=:\?)/g);
+    for (const name of new Set(required)) expect(env, name).toHaveProperty(name);
+    const migrate = generated.migrate as { depends_on?: Record<string, { condition: string }> };
+    expect(migrate.depends_on?.['db-bootstrap']).toEqual({
+      condition: 'service_completed_successfully',
+    });
+  });
+
   it('mounts the spire-server volume at its data_dir, a path the image owns', () => {
     const conf = read('../infra/spire/server.conf');
     const dataDir = /data_dir\s*=\s*"([^"]+)"/.exec(conf)?.[1] ?? '';

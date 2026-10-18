@@ -38,9 +38,11 @@ SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'keycloak', :'keycloak_pw')
 ALTER ROLE keycloak LOGIN PASSWORD :'keycloak_pw';
 -- magnet runs db/migrations: CREATEROLE for the NOLOGIN schema-owner roles, and
 -- createrole_self_grant (PG16) so it can SET to them for ALTER ... OWNER TO.
+-- CREATEDB is re-applied by the ALTER (not only CREATE ROLE) so volumes created
+-- before it was granted pick it up; `pnpm test` creates per-package databases.
 SELECT format('CREATE ROLE %I LOGIN CREATEROLE CREATEDB PASSWORD %L', 'magnet', :'magnet_pw')
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet') \gexec
-ALTER ROLE magnet LOGIN CREATEROLE PASSWORD :'magnet_pw';
+ALTER ROLE magnet LOGIN CREATEROLE CREATEDB PASSWORD :'magnet_pw';
 ALTER ROLE magnet SET createrole_self_grant = 'set, inherit';
 -- Per-service dev roles; 0012 grants each the matching NOLOGIN privilege role.
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_event_ingestion', :'event_ingestion_pw')

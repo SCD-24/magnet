@@ -43,6 +43,9 @@ const INFRA = ['postgres', 'temporal', 'keycloak', 'vault', 'minio'];
 const VAULT_INIT = 'vault-init';
 // One-shot in docker-compose.yml that creates the private magnet-shared bucket on the MinIO service.
 const MINIO_INIT = 'minio-init';
+// One-shot in docker-compose.yml that re-applies the superuser role/database bootstrap on every
+// `up` (the postgres initdb scripts only run on an empty volume); `migrate` waits for it (#299).
+const DB_BOOTSTRAP = 'db-bootstrap';
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
 
 /**
@@ -246,7 +249,10 @@ function renderCompose(services) {
     migrate: {
       image: `${image}:\${MAGNET_IMAGE_TAG:-dev}`,
       build: { context: '../..', dockerfile: 'deploy/docker/migrator.Dockerfile' },
-      depends_on: { postgres: { condition: 'service_healthy' } },
+      depends_on: {
+        [DB_BOOTSTRAP]: { condition: 'service_completed_successfully' },
+        postgres: { condition: 'service_healthy' },
+      },
       environment: {
         DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet',
       },
