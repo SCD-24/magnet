@@ -4,7 +4,7 @@
 
 ## Activity contract
 
-`runAgentStep(RunAgentStepInput) -> { replyEventId }` on task queue `agent-worker` (activities only, no workflows). It calls the Model Gateway (`Generate`), then in one user-scoped transaction appends the user and agent `history.interaction_turn` rows plus `step.model_call` (summary only, no text; `fallbackFrom` is set to the gateway's `fallback_from` when it failed over) and `agent.reply` events to `event_log.event`. No Policy Guard call: a plain model call is not an action. Model errors propagate unchanged so Temporal retries them.
+`runAgentStep(RunAgentStepInput) -> { replyEventId }` on task queue `agent-worker` (activities only, no workflows). It calls the Model Gateway (`Generate`), then in one user-scoped transaction appends the user and agent `history.interaction_turn` rows plus `step.model_call` (summary only, no text; `fallbackFrom` is set to the gateway's `fallback_from` when it failed over) and `agent.reply` events to `event_log.event`. No Policy Guard call: a plain model call is not an action. Model gateway errors: a `FailedPrecondition` (no usable provider connection) fails non-retryably as `ApplicationFailure` type `ModelProviderNotConnected`; any other gateway `ConnectError` stays retryable (Temporal retries it as before) as type `ModelGatewayError` with details `[{modelGatewayCode: <Connect code name, e.g. 'Unavailable'>}]`, so agent-runtime can set the `task.failed` reason code from structured fields. Other errors propagate unchanged. A failure re-thrown non-retryably after a tool ran (`ToolStepFailedAfterExecution`) keeps those details.
 
 ## Prompt layout
 

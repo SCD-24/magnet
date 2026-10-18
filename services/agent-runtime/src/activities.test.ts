@@ -80,6 +80,25 @@ describe('buildContext tools', () => {
     expect(out.tools).toEqual([]);
   });
 
+  it('gives the model an empty tool list when the tool catalog is off (local dev)', async () => {
+    // Architect condition on #237: with the catalog disabled the agent must not believe it has
+    // tools, so the tool list handed to the model step is empty on every call, never stale.
+    const { pool } = fakePool();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const a = withAgent({ tools: REFS, definitionVersion: 'v3' });
+      const acts = createRuntimeActivities({ pool, memory, agents: a });
+      const first = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+      const second = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+      expect(first.tools).toStrictEqual([]);
+      expect(second.tools).toStrictEqual([]);
+      expect(first.definitionVersion).toBe('v3');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('tool catalog not configured'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('drops tools with an unparsable schema', async () => {
     const { pool } = fakePool();
     const bad = { ...described, inputSchemaJson: '{nope' };

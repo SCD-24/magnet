@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Payload of task.created. */
 export interface TaskCreatedPayload {
   taskId: string;
@@ -12,12 +14,58 @@ export interface TaskCompletedPayload {
   replyEventId: string;
 }
 
-/** Payload of task.failed. */
+/**
+ * Machine-readable reason a task failed, so a client can pick its copy without reading `error`:
+ * - `no_worker`: no agent-worker picked up the step in time (schedule-to-start timeout).
+ * - `provider`: the model gateway reported the provider (or the gateway itself) unavailable,
+ *   rate limited or past its deadline.
+ * - `auth`: the user has no usable model connection (none connected, or it needs a new sign-in).
+ * - `unknown`: anything else.
+ */
+export const TASK_FAILURE_CODES = ['no_worker', 'provider', 'auth', 'unknown'] as const;
+
+/** Zod schema of a task.failed reason code. */
+export const taskFailureCodeSchema = z.enum(TASK_FAILURE_CODES);
+
+/** Machine-readable reason a task failed. */
+export type TaskFailureCode = (typeof TASK_FAILURE_CODES)[number];
+
+/**
+ * Temporal ApplicationFailure types agent-worker throws that the task workflow classifies.
+ * `modelGateway` carries a details entry `{ [MODEL_GATEWAY_CODE_DETAIL]: <Connect code name> }`.
+ */
+export const WORKER_FAILURE_TYPES = {
+  /** The model gateway answered FailedPrecondition: no usable provider connection. */
+  modelProviderNotConnected: 'ModelProviderNotConnected',
+  /** Any other model gateway error; the Connect code name rides in the failure details. */
+  modelGateway: 'ModelGatewayError',
+} as const;
+
+/** Details key holding the model gateway's Connect code name (e.g. `Unavailable`). */
+export const MODEL_GATEWAY_CODE_DETAIL = 'modelGatewayCode';
+
+/** Payload of task.failed as producers write it: `code` is always set. */
 export interface TaskFailedPayload {
   taskId: string;
   threadId: string;
+  /** Human-readable reason (unchanged; shown when no copy exists for the code). */
   error: string;
+  code: TaskFailureCode;
 }
+
+/**
+ * Zod schema of a task.failed payload. `code` is optional so events written before it existed
+ * still parse; treat a missing code as `unknown`.
+ */
+export const taskFailedPayloadSchema = z.object({
+  taskId: z.string(),
+  threadId: z.string(),
+  error: z.string(),
+  code: taskFailureCodeSchema.optional(),
+});
+
+/** A parsed task.failed payload (code may be absent on older events). */
+export type ParsedTaskFailedPayload = z.infer<typeof taskFailedPayloadSchema>;
 
 /** Payload of step.model_call (summary only). */
 export interface StepModelCallPayload {

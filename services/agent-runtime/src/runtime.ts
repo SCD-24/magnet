@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPool } from '@magnet/db';
 import { Agents, ChannelLinks, MemoryContext, PolicyGuard, ToolCatalog } from '@magnet/guard-proto';
-import { AGENT_RUNTIME_QUEUE } from '@magnet/runtime-contracts';
+import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
 import { createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
@@ -19,6 +19,8 @@ import type { DeliveryActivities } from './delivery-types.js';
 import { createNotifyClient } from './notify-client.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
 import { createControlSubscriber } from './control-subscriber.js';
+import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
+import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
 import { createSubscriber } from './subscriber.js';
 
 /** Handle to stop the running runtime. */
@@ -31,26 +33,36 @@ export type RuntimeConfig = Config & {
   DATABASE_URL: string;
   REGISTRY_URL: string;
   MEMORY_ENGINE_URL: string;
-  TOOL_REGISTRY_URL: string;
-  RUNTIME_TLS_CERT: string;
-  RUNTIME_TLS_KEY: string;
-  RUNTIME_TLS_CA: string;
 };
 
 /**
- * Whether every runtime dependency is configured.
+ * Keys without which the runtime cannot route messages or run tasks. The tool catalog, Policy
+ * Guard and channel delivery (TOOL_REGISTRY_URL, GUARD_URL, RUNTIME_TLS_*) are optional outside
+ * production and each turns its own feature off when unset; config.ts requires them in production.
+ */
+export const CORE_RUNTIME_KEYS = ['DATABASE_URL', 'REGISTRY_URL', 'MEMORY_ENGINE_URL'] as const;
+
+/**
+ * Names (never values) of the unset core keys; empty when the runtime can start.
+ * @param config - parsed configuration.
+ */
+export function missingRuntimeKeys(config: Config): string[] {
+  return CORE_RUNTIME_KEYS.filter((key) => config[key] === undefined);
+}
+
+/**
+ * Whether every core runtime dependency is configured.
  * @param config - parsed configuration.
  */
 export function isRuntimeConfigured(config: Config): config is RuntimeConfig {
-  return (
-    config.DATABASE_URL !== undefined &&
-    config.REGISTRY_URL !== undefined &&
-    config.MEMORY_ENGINE_URL !== undefined &&
-    config.TOOL_REGISTRY_URL !== undefined &&
-    config.RUNTIME_TLS_CERT !== undefined &&
-    config.RUNTIME_TLS_KEY !== undefined &&
-    config.RUNTIME_TLS_CA !== undefined
-  );
+  return missingRuntimeKeys(config).length === 0;
+}
+
+/** The RUNTIME_TLS_* files, when all three are set (config.ts enforces all or none for tools). */
+function tlsFiles(config: Config): { cert: string; key: string; ca: string } | undefined {
+  const { RUNTIME_TLS_CERT: cert, RUNTIME_TLS_KEY: key, RUNTIME_TLS_CA: ca } = config;
+  if (cert === undefined || key === undefined || ca === undefined) return undefined;
+  return { cert, key, ca };
 }
 
 /** Resolve the workflow bundle entry: compiled .js, or the .ts source under tsx. */
@@ -90,20 +102,32 @@ async function connectClient(
   return { clientConn, temporal };
 }
 
-function tlsMaterial(config: RuntimeConfig) {
+function tlsMaterial(config: Config) {
+  const files = tlsFiles(config);
+  if (files === undefined) {
+    throw new Error('RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA must be set');
+  }
   return {
-    cert: readFileSync(config.RUNTIME_TLS_CERT),
-    key: readFileSync(config.RUNTIME_TLS_KEY),
-    ca: readFileSync(config.RUNTIME_TLS_CA),
+    cert: readFileSync(files.cert),
+    key: readFileSync(files.key),
+    ca: readFileSync(files.ca),
   };
 }
 
 /**
  * Tool catalog client over mTLS as the agent-runtime workload.
- * @param config - configuration with the tool registry URL and TLS files set.
- * @returns the ToolCatalog client.
+ * @param config - runtime configuration.
+ * @param logger - service logger.
+ * @returns the ToolCatalog client, or undefined (agents get no catalog tools) when not configured.
  */
-function toolCatalogClient(config: RuntimeConfig) {
+function toolCatalogClient(config: RuntimeConfig, logger: Logger) {
+  if (config.TOOL_REGISTRY_URL === undefined || tlsFiles(config) === undefined) {
+    logger.warn(
+      { event: 'tools.disabled', missing: ['TOOL_REGISTRY_URL', 'RUNTIME_TLS_*'] },
+      'tool catalog disabled: TOOL_REGISTRY_URL or RUNTIME_TLS_* unset; agents run without catalog tools',
+    );
+    return undefined;
+  }
   return createGrpcClient(ToolCatalog, {
     baseUrl: config.TOOL_REGISTRY_URL,
     tls: tlsMaterial(config),
@@ -157,16 +181,52 @@ function guardClient(config: RuntimeConfig) {
   return createGrpcClient(PolicyGuard, { baseUrl: config.GUARD_URL, tls: tlsMaterial(config) });
 }
 
-function grpcClients(config: RuntimeConfig) {
+function grpcClients(config: RuntimeConfig, logger: Logger) {
   return {
     agents: createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL }),
     memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
-    tools: toolCatalogClient(config),
+    tools: toolCatalogClient(config, logger),
     guard: guardClient(config),
   };
 }
 
+/** Counts agent-worker pollers through Temporal's DescribeTaskQueue. */
+function pollerProbe(temporal: Client, namespace: string): PollerProbe {
+  return async (queue) => {
+    const res = await temporal.workflowService.describeTaskQueue({
+      namespace,
+      taskQueue: { name: queue },
+      taskQueueType: TASK_QUEUE_TYPE_ACTIVITY,
+    });
+    return res.pollers?.length ?? 0;
+  };
+}
+
+/** Runtime activities; the tool catalog and guard are passed only when configured. */
+function runtimeActivities(
+  clients: ReturnType<typeof grpcClients>,
+  pool: pg.Pool,
+  logger: Logger,
+  limits: ReturnType<typeof agentMessageLimits>,
+) {
+  const { agents, memory, tools, guard } = clients;
+  return createRuntimeActivities({
+    ...{ pool, memory, agents, logger, agentMessageLimits: limits },
+    ...(tools ? { tools } : {}),
+    ...(guard ? { guard } : {}),
+  });
+}
+
+/** Watch agent-worker's queue for pollers (logs only). */
+function startPollerMonitor(temporal: Client, config: RuntimeConfig, logger: Logger) {
+  const probe = pollerProbe(temporal, config.TEMPORAL_NAMESPACE);
+  const monitor = createPollerMonitor({ probe, queues: [AGENT_WORKER_QUEUE], logger });
+  monitor.start();
+  return monitor;
+}
+
 interface Parts {
+  monitor: PollerMonitor;
   subscribers: { stop(): Promise<void> }[];
   worker: Worker;
   running: Promise<void>;
@@ -176,9 +236,10 @@ interface Parts {
 }
 
 function handleOf(parts: Parts): RuntimeHandle {
-  const { subscribers, worker, running, clientConn, connection, pool } = parts;
+  const { monitor, subscribers, worker, running, clientConn, connection, pool } = parts;
   return {
     async close() {
+      monitor.stop();
       await Promise.all(subscribers.map((s) => s.stop()));
       worker.shutdown();
       await running;
@@ -204,14 +265,12 @@ const SUBSCRIBERS = [
  */
 export async function startRuntime(config: RuntimeConfig, logger: Logger): Promise<RuntimeHandle> {
   const pool = createPool(config.DATABASE_URL);
-  const { agents, memory, tools, guard } = grpcClients(config);
+  const clients = grpcClients(config, logger);
+  const { agents } = clients;
   const { clientConn, temporal } = await connectClient(config);
   const limits = agentMessageLimits(config);
   const activities = {
-    ...createRuntimeActivities({
-      ...{ pool, memory, agents, tools, logger, agentMessageLimits: limits },
-      ...(guard ? { guard } : {}),
-    }),
+    ...runtimeActivities(clients, pool, logger, limits),
     ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
   };
   const { connection, worker } = await startWorker(config, activities);
@@ -223,5 +282,7 @@ export async function startRuntime(config: RuntimeConfig, logger: Logger): Promi
   const subscribers = SUBSCRIBERS.map((create) => create(deps));
   const running = worker.run();
   await Promise.all(subscribers.map((s) => s.start()));
-  return handleOf({ subscribers, worker, running, clientConn, connection, pool });
+  const monitor = startPollerMonitor(temporal, config, logger);
+  logger.info({ event: 'runtime.started' }, 'routing messages and running tasks');
+  return handleOf({ monitor, subscribers, worker, running, clientConn, connection, pool });
 }

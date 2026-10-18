@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ApplicationFailure } from '@temporalio/workflow';
+import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js';
 import { type Harness, startHarness } from './task-workflow-harness.js';
 
@@ -224,7 +226,10 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       expect(h.calls).toContain('status:awaiting_approval');
       expect(h.calls).toContain('status:failed');
       expect(h.events.at(-1)?.type).toBe('task.failed');
-      expect(h.events.at(-1)?.payload).toMatchObject({ error: 'approval_expired' });
+      expect(h.events.at(-1)?.payload).toMatchObject({
+        error: 'approval_expired',
+        code: 'unknown',
+      });
     },
     SERVER_TIMEOUT_MS,
   );
@@ -293,6 +298,15 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
   );
 
   it(
+    'hands the model step exactly the tools buildContext returned (empty with the catalog off)',
+    async () => {
+      await h.run(false);
+      expect(h.step.inputs[0]?.tools).toStrictEqual([]);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
     'runs with a context that has no self or teammates (in-flight replay shape)',
     async () => {
       expect(await h.run(false)).toEqual({ replyEventId: 'R' });
@@ -326,7 +340,49 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       await expect(h.run(true)).rejects.toThrow();
       expect(h.calls).toContain('status:failed');
       expect(h.events.at(-1)?.type).toBe('task.failed');
-      expect(h.events.at(-1)?.payload).toMatchObject({ taskId: 'T', threadId: 'TH' });
+      expect(h.events.at(-1)?.payload).toMatchObject({
+        taskId: 'T',
+        threadId: 'TH',
+        code: 'unknown',
+      });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'carries the provider reason code of a model gateway failure through Temporal',
+    async () => {
+      h.step.impl = () =>
+        Promise.reject(
+          ApplicationFailure.create({
+            message: '[unavailable] model provider unavailable',
+            type: WORKER_FAILURE_TYPES.modelGateway,
+            nonRetryable: true,
+            details: [{ [MODEL_GATEWAY_CODE_DETAIL]: 'Unavailable' }],
+          }),
+        );
+      await expect(h.run(false)).rejects.toThrow();
+      expect(h.events.at(-1)?.type).toBe('task.failed');
+      expect(h.events.at(-1)?.payload).toMatchObject({ code: 'provider' });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'carries the auth reason code when no model provider is connected',
+    async () => {
+      h.step.impl = () =>
+        Promise.reject(
+          ApplicationFailure.nonRetryable(
+            'provider_not_connected',
+            WORKER_FAILURE_TYPES.modelProviderNotConnected,
+          ),
+        );
+      await expect(h.run(false)).rejects.toThrow();
+      expect(h.events.at(-1)?.payload).toMatchObject({
+        code: 'auth',
+        error: 'Activity task failed',
+      });
     },
     SERVER_TIMEOUT_MS,
   );

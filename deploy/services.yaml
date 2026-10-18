@@ -162,6 +162,8 @@ services:
       MEMORY_ENGINE_URL: http://memory-engine:4103
       # Production-required keys, empty here (empty = unset; dropped from compose).
       # config.ts requires TOOL_REGISTRY_URL in production, together with RUNTIME_TLS_CERT/KEY/CA.
+      # Outside production they are optional: unset only disables the tool catalog (agents run
+      # without catalog tools); the router and Temporal worker still start (#234).
       TOOL_REGISTRY_URL: ''
       # Optional: Policy Guard URL (needs the RUNTIME_TLS_* trio); enables send_agent_message.
       GUARD_URL: ''

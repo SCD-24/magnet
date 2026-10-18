@@ -72,7 +72,11 @@ export interface RuntimeActivityDeps {
   };
   /** Policy Guard client; unset disables the send_agent_message tool. */
   guard?: AgentMessageDeps['guard'];
-  tools: {
+  /**
+   * Tool catalog (tool-mcp-registry). Unset when TOOL_REGISTRY_URL is not configured (local dev):
+   * agents then run without catalog tools.
+   */
+  tools?: {
     describeTools(req: { userId: string; refs: ToolRef[] }): Promise<{ tools: DescribedTool[] }>;
   };
   newId?: () => string;
@@ -107,6 +111,12 @@ async function resolveTools(
   refs: ToolRef[],
 ): Promise<AgentTool[]> {
   if (refs.length === 0) return [];
+  if (deps.tools === undefined) {
+    console.warn(
+      `buildContext: tool catalog not configured; skipped ${String(refs.length)} tool(s)`,
+    );
+    return [];
+  }
   const { tools } = await deps.tools.describeTools({ userId, refs });
   const mapped = tools.map(toAgentTool).filter((t): t is AgentTool => t !== undefined);
   const dropped = tools.length - mapped.length;

@@ -17,6 +17,19 @@ const RUNTIME_KEYS = [
   'RUNTIME_TLS_CA',
 ] as const;
 
+/** The agent-runtime workload's mTLS files: all three or none, in every environment. */
+export const RUNTIME_TLS_KEYS = ['RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY', 'RUNTIME_TLS_CA'] as const;
+
+/**
+ * Names of the unset RUNTIME_TLS_* keys when the trio is only partly set; empty when all three
+ * or none are set.
+ * @param env - parsed environment.
+ */
+export function partialRuntimeTls(env: Partial<Record<string, unknown>>): string[] {
+  const unset = RUNTIME_TLS_KEYS.filter((key) => env[key] === undefined);
+  return unset.length === RUNTIME_TLS_KEYS.length ? [] : unset;
+}
+
 /** Keys for the tool-registry connection (URL plus mTLS material, SAN spiffe://magnet.local/agent-runtime). */
 const TOOL_REGISTRY_KEYS = [
   'TOOL_REGISTRY_URL',
@@ -78,6 +91,17 @@ export const configSchema = z
       .int()
       .min(1)
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxPerUserPerHour),
+  })
+  .superRefine((value, ctx) => {
+    // A half-configured TLS trio is a mistake, not a choice: refuse to start in every environment.
+    for (const key of partialRuntimeTls(value)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message:
+          'RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA must be set together (all three or none)',
+      });
+    }
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== 'production') return;

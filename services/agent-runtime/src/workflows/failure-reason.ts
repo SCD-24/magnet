@@ -1,0 +1,80 @@
+import { ActivityFailure, ApplicationFailure, TimeoutFailure } from '@temporalio/workflow';
+import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
+import type { TaskFailureCode } from '@magnet/runtime-contracts';
+
+/**
+ * How long a worker activity (one agent step) may wait for an agent-worker to pick it up.
+ * Past this the step fails, the task is marked failed and the chat shows the reason, so the UI
+ * clears its working state within a minute (#234) instead of waiting for a worker forever.
+ */
+export const WORKER_SCHEDULE_TO_START_SECONDS = 45;
+
+/** Reason recorded when no agent-worker picked up a step in time. */
+export const NO_WORKER_ERROR = `No agent worker picked up this message within ${String(
+  WORKER_SCHEDULE_TO_START_SECONDS,
+)} seconds. The agent-worker service may be down or not connected to Temporal.`;
+
+/** What a task records in task.failed: a reason code for clients and a message for people. */
+export interface TaskFailure {
+  code: TaskFailureCode;
+  message: string;
+}
+
+/** Model gateway Connect codes that mean the provider (or gateway) did not serve the call. */
+const PROVIDER_GATEWAY_CODES: ReadonlySet<string> = new Set([
+  'Unavailable',
+  'ResourceExhausted',
+  'DeadlineExceeded',
+]);
+/** Model gateway Connect codes that mean the credential was rejected. */
+const AUTH_GATEWAY_CODES: ReadonlySet<string> = new Set(['Unauthenticated']);
+
+/** Whether `error` is an activity that timed out waiting in its task queue. */
+function isScheduleToStartTimeout(error: unknown): boolean {
+  if (!(error instanceof ActivityFailure)) return false;
+  const { cause } = error;
+  return cause instanceof TimeoutFailure && cause.timeoutType === 'SCHEDULE_TO_START';
+}
+
+/** The ApplicationFailure behind `error`: itself, or the cause of a failed activity. */
+function applicationFailure(error: unknown): ApplicationFailure | undefined {
+  if (error instanceof ApplicationFailure) return error;
+  if (error instanceof ActivityFailure && error.cause instanceof ApplicationFailure) {
+    return error.cause;
+  }
+  return undefined;
+}
+
+/** The model gateway Connect code name agent-worker put in the failure details, if any. */
+function gatewayCode(failure: ApplicationFailure): string | undefined {
+  for (const detail of failure.details ?? []) {
+    if (typeof detail !== 'object' || detail === null) continue;
+    const code = (detail as Record<string, unknown>)[MODEL_GATEWAY_CODE_DETAIL];
+    if (typeof code === 'string') return code;
+  }
+  return undefined;
+}
+
+/** Classify from structured fields only (failure type, timeout type, gateway code). */
+function failureCode(error: unknown): TaskFailureCode {
+  if (isScheduleToStartTimeout(error)) return 'no_worker';
+  const failure = applicationFailure(error);
+  if (failure === undefined) return 'unknown';
+  if (failure.type === WORKER_FAILURE_TYPES.modelProviderNotConnected) return 'auth';
+  const code = gatewayCode(failure);
+  if (code === undefined) return 'unknown';
+  if (AUTH_GATEWAY_CODES.has(code)) return 'auth';
+  return PROVIDER_GATEWAY_CODES.has(code) ? 'provider' : 'unknown';
+}
+
+/**
+ * The failure a task records (task.failed `code` and `error`) for what ended its workflow.
+ * A step nobody picked up gets a plain-words message; anything else keeps its own message.
+ * @param error - what the workflow caught.
+ * @returns the reason code and the message shown to the user.
+ */
+export function failureReason(error: unknown): TaskFailure {
+  const code = failureCode(error);
+  if (code === 'no_worker') return { code, message: NO_WORKER_ERROR };
+  return { code, message: error instanceof Error ? error.message : String(error) };
+}

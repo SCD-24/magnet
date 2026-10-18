@@ -6,6 +6,7 @@ import { sendError, sendJson } from './http.js';
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
+const HTTP_UNAVAILABLE = 503;
 const HEALTH_PATH = '/healthz';
 const DEFAULT_HOST = '0.0.0.0';
 
@@ -15,6 +16,12 @@ export interface HealthServerOptions {
   port: number;
   host?: string;
   logger: Logger;
+  /**
+   * Why the service cannot do its job, or undefined when it can. While it returns a reason,
+   * GET /healthz answers 503 `{status: 'not_ready', service, reason}` so orchestrators and
+   * `docker compose ps` show the service unhealthy instead of silently healthy.
+   */
+  notReady?: () => string | undefined;
 }
 
 /** Handle to a running health server. */
@@ -29,8 +36,8 @@ export interface HealthServer {
  * @returns the bound port and a close function.
  */
 export function startHealthServer(options: HealthServerOptions): Promise<HealthServer> {
-  const { service, port, host = DEFAULT_HOST, logger } = options;
-  const server = createServer(handler(service));
+  const { service, port, host = DEFAULT_HOST, logger, notReady } = options;
+  const server = createServer(handler(service, notReady));
   const close = (): Promise<void> =>
     new Promise((done, fail) => server.close((err) => (err ? fail(err) : done())));
   return new Promise((resolve, reject) => {
@@ -43,11 +50,13 @@ export function startHealthServer(options: HealthServerOptions): Promise<HealthS
   });
 }
 
-function handler(service: string): RequestListener {
+function handler(service: string, notReady?: () => string | undefined): RequestListener {
   return (req, res) => {
     const path = (req.url ?? '').split('?')[0];
     if (req.method === 'GET' && path === HEALTH_PATH) {
-      sendJson(res, HTTP_OK, { status: 'ok', service });
+      const reason = notReady?.();
+      if (reason === undefined) sendJson(res, HTTP_OK, { status: 'ok', service });
+      else sendJson(res, HTTP_UNAVAILABLE, { status: 'not_ready', service, reason });
       return;
     }
     sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');

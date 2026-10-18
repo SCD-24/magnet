@@ -30,7 +30,13 @@ const input = {
 
 interface StepControl {
   impl: (i: { resume?: unknown }) => Promise<unknown>;
-  inputs: { resume?: unknown; model?: unknown; unattended?: unknown; context?: unknown }[];
+  inputs: {
+    resume?: unknown;
+    model?: unknown;
+    unattended?: unknown;
+    tools?: unknown;
+    context?: unknown;
+  }[];
 }
 
 interface SendControl {
@@ -90,7 +96,13 @@ function recordingActivities(
   };
 }
 
-export async function startHarness(): Promise<Harness> {
+/** Harness options. */
+export interface HarnessOptions {
+  /** Run a worker on the agent-worker queue; false simulates agent-worker being down. */
+  withWorker?: boolean;
+}
+
+export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const testing: any = await import(TESTING_MODULE);
   const workerMod: any = await import(WORKER_MODULE);
@@ -112,6 +124,7 @@ export async function startHarness(): Promise<Harness> {
       resume?: unknown;
       model?: unknown;
       unattended?: unknown;
+      tools?: unknown;
       context?: unknown;
     }) => {
       calls.push('runAgentStep');
@@ -129,7 +142,7 @@ export async function startHarness(): Promise<Harness> {
     });
   const [w1, w2] = (await Promise.all([
     mk('agent-runtime', recordingActivities(calls, events, send, roster)),
-    mk('agent-worker', workerActs),
+    ...(options.withWorker === false ? [] : [mk('agent-worker', workerActs)]),
   ])) as { run(): Promise<void>; shutdown(): void }[];
   const running = Promise.all([w1?.run(), w2?.run()]);
   return {

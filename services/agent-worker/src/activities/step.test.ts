@@ -264,12 +264,22 @@ describe('runAgentStep provider errors', () => {
     });
   });
 
-  it('propagates Unavailable unchanged', async () => {
-    const e = new ConnectError('down', Code.Unavailable);
+  it.each([
+    [Code.Unavailable, 'Unavailable'],
+    [Code.ResourceExhausted, 'ResourceExhausted'],
+    [Code.PermissionDenied, 'PermissionDenied'],
+  ])('keeps a gateway %s retryable with its code name in the details', async (code, name) => {
+    const e = new ConnectError('down', code);
     const err: unknown = await rejecting(e)
       .runAgentStep(base)
       .catch((x: unknown) => x);
-    expect(err).toBe(e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect(err).toMatchObject({
+      message: e.message,
+      type: 'ModelGatewayError',
+      nonRetryable: false,
+      details: [{ modelGatewayCode: name }],
+    });
   });
 });
 

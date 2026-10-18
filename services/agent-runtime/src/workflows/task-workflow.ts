@@ -13,6 +13,7 @@ import type {
   SendAgentMessageResult,
   StepResult,
   StepState,
+  TaskFailedPayload,
   TaskWorkflowInput,
   ToolResultModelBlock,
   WorkerActivities,
@@ -22,6 +23,8 @@ import type { ApprovalWaiter } from './approval-wait.js';
 import { installControlHandler } from './control-wait.js';
 import type { ControlWaiter } from './control-wait.js';
 import type { ChannelTaskInput } from '../delivery-types.js';
+import { failureReason, WORKER_SCHEDULE_TO_START_SECONDS } from './failure-reason.js';
+import type { TaskFailure } from './failure-reason.js';
 import { deliverApprovals, deliverBlocker, deliverReply } from './task-delivery.js';
 
 export type { ChannelTaskInput } from '../delivery-types.js';
@@ -33,14 +36,21 @@ const WORKER_MAX_ATTEMPTS = 3;
 const MAX_STEP_ROUNDS = 32;
 const APPROVAL_NOT_GRANTED_TEXT = 'approval not granted in time';
 
+// No scheduleToStartTimeout here: this workflow runs on the same agent-runtime worker that polls
+// AGENT_RUNTIME_QUEUE, so if nobody polls it the workflow is stalled too and a timeout could not
+// record anything. Waiting lets the task resume once agent-runtime is back.
 const runtime = proxyActivities<RuntimeActivities>({
   taskQueue: AGENT_RUNTIME_QUEUE,
   startToCloseTimeout: '30s',
   retry: { maximumAttempts: RUNTIME_MAX_ATTEMPTS },
 });
 
+// agent-worker is a separate service: if none polls AGENT_WORKER_QUEUE, the step would wait
+// forever and the chat would show 'working' forever (#234). A schedule-to-start timeout (never
+// retried by Temporal) fails the step instead, and taskWorkflow records task.failed.
 const worker = proxyActivities<WorkerActivities>({
   taskQueue: AGENT_WORKER_QUEUE,
+  scheduleToStartTimeout: `${String(WORKER_SCHEDULE_TO_START_SECONDS)}s`,
   startToCloseTimeout: '2m',
   retry: { maximumAttempts: WORKER_MAX_ATTEMPTS },
 });
@@ -215,15 +225,12 @@ async function runStep(
   return { replyEventId };
 }
 
-async function recordFailure(input: TaskWorkflowInput, error: string): Promise<void> {
+async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Promise<void> {
   const { taskId, userId, threadId } = input;
+  const error = failure.message;
   await runtime.setTaskStatus({ userId, taskId, status: 'failed', error });
-  await runtime.appendTaskEvent({
-    taskId,
-    userId,
-    type: EVENT_TYPES.taskFailed,
-    payload: { taskId, threadId, error },
-  });
+  const payload: TaskFailedPayload = { taskId, threadId, error, code: failure.code };
+  await runtime.appendTaskEvent({ taskId, userId, type: EVENT_TYPES.taskFailed, payload });
 }
 
 /**
@@ -237,8 +244,9 @@ export async function taskWorkflow(input: ChannelTaskInput): Promise<{ replyEven
   try {
     return await runStep(input, approvals, control);
   } catch (error) {
-    await recordFailure(input, error instanceof Error ? error.message : String(error));
-    await deliverBlocker(input, error instanceof Error ? error.message : undefined);
+    const failure = failureReason(error);
+    await recordFailure(input, failure);
+    await deliverBlocker(input, error instanceof Error ? failure.message : undefined);
     throw error;
   }
 }

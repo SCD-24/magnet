@@ -1,6 +1,6 @@
 import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { agentMessageLimits, configSchema } from './config.js';
+import { agentMessageLimits, configSchema, partialRuntimeTls } from './config.js';
 
 const TLS = {
   TOOL_REGISTRY_URL: 'https://tools',
@@ -21,6 +21,29 @@ describe('configSchema', () => {
   it('rejects a partial set', () => {
     expect(configSchema.safeParse({ RUNTIME_TLS_CERT: 'c' }).success).toBe(false);
     expect(configSchema.safeParse({ TOOL_REGISTRY_URL: 'https://t' }).success).toBe(false);
+  });
+
+  it('refuses a partly set RUNTIME_TLS_* trio outside production too, naming the unset keys', () => {
+    for (const NODE_ENV of [undefined, 'development', 'test']) {
+      const res = configSchema.safeParse({ NODE_ENV, RUNTIME_TLS_CERT: 'c', RUNTIME_TLS_KEY: 'k' });
+      expect(res.success).toBe(false);
+      const issues = res.success ? [] : res.error.issues;
+      expect(issues).toContainEqual(
+        expect.objectContaining({
+          path: ['RUNTIME_TLS_CA'],
+          message: expect.stringContaining('must be set together') as unknown,
+        }),
+      );
+    }
+  });
+
+  it('reports which RUNTIME_TLS_* keys are missing only for a partial trio', () => {
+    expect(partialRuntimeTls({})).toEqual([]);
+    expect(partialRuntimeTls(TLS)).toEqual([]);
+    expect(partialRuntimeTls({ RUNTIME_TLS_KEY: 'k' })).toEqual([
+      'RUNTIME_TLS_CERT',
+      'RUNTIME_TLS_CA',
+    ]);
   });
 
   it('requires the tool-registry settings in production', () => {
