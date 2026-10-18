@@ -8,7 +8,7 @@ const usageReply = {
 };
 
 const catalogWith = (priceOf: ReturnType<typeof vi.fn>) =>
-  ({ list: vi.fn(), has: vi.fn(async () => true), priceOf }) as unknown as GenerateDeps['catalog'];
+  ({ list: vi.fn(), has: vi.fn(async () => 'yes'), priceOf }) as unknown as GenerateDeps['catalog'];
 
 describe('Generate cost', () => {
   it('returns cost and pricing_known for a priced OpenRouter model, logging cost only', async () => {

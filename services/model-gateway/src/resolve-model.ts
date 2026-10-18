@@ -49,7 +49,8 @@ function statusOf(
  * @param deps - store, defaults, allowlist, catalogue and logger.
  * @returns an async handler from request to response.
  * @throws ConnectError InvalidArgument for a bad user_id, task_class or half-set pair; Unavailable
- *   when Vault fails (fail closed, like Generate).
+ *   when Vault fails (fail closed, like Generate) or when the user's model catalogue could not be
+ *   read to vouch for an override.
  */
 export function createResolveModel(deps: GenerateDeps) {
   return async (req: ResolveModelRequest): Promise<ResolveModelOut> => {

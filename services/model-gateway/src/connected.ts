@@ -79,13 +79,13 @@ async function explicitModel(
   );
   if (isDefault || deps.allowlist.has(key)) return ref;
   const cred = connected.get(ref.provider);
-  if (
-    cred !== undefined &&
-    isUsable(connected, ref.provider) &&
-    deps.catalog !== undefined &&
-    (await deps.catalog.has(ref.provider, cred, model))
-  ) {
-    return ref;
+  if (cred !== undefined && isUsable(connected, ref.provider) && deps.catalog !== undefined) {
+    const presence = await deps.catalog.has(ref.provider, cred, model);
+    if (presence === 'yes') return ref;
+    // The catalogue could not be read: say so rather than call the model disallowed.
+    if (presence === 'unknown') {
+      throw new ConnectError('model catalogue unavailable', Code.Unavailable);
+    }
   }
   throw new ConnectError('model not allowed', Code.PermissionDenied);
 }

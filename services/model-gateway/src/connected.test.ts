@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
-import { describe, expect, it } from 'vitest';
-import { classCandidates } from './connected.js';
+import { describe, expect, it, vi } from 'vitest';
+import { classCandidates, resolveCandidates } from './connected.js';
 import type { Connected } from './connected.js';
 import type { GenerateDeps } from './deps.js';
 import { apiKey, sub } from './generate.test.helpers.js';
@@ -51,5 +51,34 @@ describe('classCandidates', () => {
     } catch (err) {
       expect(ConnectError.from(err).code).toBe(Code.InvalidArgument);
     }
+  });
+});
+
+describe('resolveCandidates with an explicit pair outside defaults and allowlist', () => {
+  const connected: Connected = new Map([['openai', apiKey()]]);
+  const req = { provider: 'openai', model: 'o3', taskClass: TaskClass.COORDINATOR };
+  const run = (presence: 'yes' | 'no' | 'unknown') => {
+    const has = vi.fn(async () => presence);
+    const catalog = { list: vi.fn(), priceOf: vi.fn(), has };
+    const deps = { defaults, allowlist: new Set<string>(), catalog } as unknown as Pick<
+      GenerateDeps,
+      'defaults' | 'allowlist' | 'catalog'
+    >;
+    return resolveCandidates(req as never, connected, deps);
+  };
+
+  it('accepts a listed model', async () => {
+    expect(await run('yes')).toEqual([{ provider: 'openai', model: 'o3' }]);
+  });
+
+  it('keeps PermissionDenied for a model a healthy catalogue lacks', async () => {
+    const err = await run('no').catch((e: unknown) => e);
+    expect(ConnectError.from(err).code).toBe(Code.PermissionDenied);
+  });
+
+  it('throws Unavailable when the catalogue is unknown', async () => {
+    const err = await run('unknown').catch((e: unknown) => e);
+    expect(ConnectError.from(err).code).toBe(Code.Unavailable);
+    expect(ConnectError.from(err).rawMessage).toBe('model catalogue unavailable');
   });
 });

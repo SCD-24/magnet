@@ -52,13 +52,20 @@ export interface ProviderCatalogOptions {
 /** Per-provider model catalogue fetched with the user's own credential. */
 export interface ProviderCatalog {
   list(provider: Provider, credential: Credential): Promise<CatalogResult>;
-  has(provider: Provider, credential: Credential, model: string): Promise<boolean>;
+  /**
+   * Whether the user's catalogue lists the model: 'yes', 'no' (a healthy catalogue without it),
+   * or 'unknown' (the lookup was degraded and nothing could vouch for the model).
+   */
+  has(provider: Provider, credential: Credential, model: string): Promise<ModelPresence>;
   /**
    * Pricing of a model from the already-cached catalogue (stale entries included). Never
    * calls the provider; undefined on a cache miss or when the model has no known price.
    */
   priceOf(provider: Provider, credential: Credential, model: string): CatalogPricing | undefined;
 }
+
+/** Whether a model is in the user's catalogue; 'unknown' when the catalogue could not be read. */
+export type ModelPresence = 'yes' | 'no' | 'unknown';
 
 /** A non-2xx or malformed provider reply; carries only the HTTP status. */
 class CatalogFetchError extends Error {
@@ -217,9 +224,10 @@ async function hasModel(
   provider: Provider,
   cred: Credential,
   model: string,
-): Promise<boolean> {
-  const { models } = await list(provider, cred);
-  return models.some((m) => m.model === model);
+): Promise<ModelPresence> {
+  const { models, degraded } = await list(provider, cred);
+  if (models.some((m) => m.model === model)) return 'yes';
+  return degraded ? 'unknown' : 'no';
 }
 
 /** Price from the cache only (stale entries included); the subscription path is never cached. */

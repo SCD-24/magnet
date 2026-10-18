@@ -109,6 +109,31 @@ describe('PUT /v1/agents/:id/model catalogue validation', () => {
     expect(setAgentModel).not.toHaveBeenCalled();
   });
 
+  it('answers 503 (not 400) when the catalogue is degraded and the model is not listed', async () => {
+    listModels.mockResolvedValueOnce({ models: [], degraded: true });
+    expect(await result(await putJson(good))).toEqual([
+      503,
+      { code: 'unavailable', message: 'model gateway unavailable' },
+    ]);
+    expect(setAgentModel).not.toHaveBeenCalled();
+  });
+
+  it('still saves a listed model when the catalogue is degraded', async () => {
+    setAgentModel.mockResolvedValue({ changed: true });
+    listModels.mockResolvedValueOnce({
+      models: [{ provider: 'anthropic', model: 'claude-x' }],
+      degraded: true,
+    });
+    expect((await putJson(good)).status).toBe(200);
+  });
+
+  it('keeps 400 model_not_available for a healthy catalogue without the model', async () => {
+    listModels.mockResolvedValueOnce({ models: [], degraded: false });
+    const res = await putJson(good);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'model_not_available' });
+  });
+
   it('answers 502 on any other gateway error', async () => {
     listModels.mockImplementationOnce(() => reject(Code.Internal, 'boom'));
     expect(await result(await putJson(good))).toEqual([

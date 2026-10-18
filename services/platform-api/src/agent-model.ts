@@ -294,7 +294,12 @@ export async function modelAvailable(
   try {
     const r = await deps.models.listModels({ userId });
     if (r.models.some((m) => m.provider === provider && m.model === model)) return true;
-    sendError(res, HTTP_BAD_REQUEST, 'model_not_available', MODEL_NOT_AVAILABLE);
+    if (r.degraded) {
+      // The catalogue could not be read: the model is not known to be unavailable, so retry later.
+      sendGatewayError(res, new ConnectError('catalogue degraded', Code.Unavailable));
+    } else {
+      sendError(res, HTTP_BAD_REQUEST, 'model_not_available', MODEL_NOT_AVAILABLE);
+    }
   } catch (err) {
     sendGatewayError(res, err);
   }

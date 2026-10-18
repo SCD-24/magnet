@@ -33,7 +33,7 @@ Signing in with a subscription (Claude Pro/Max, ChatGPT Plus/Pro) uses the vendo
 Providers: `anthropic`, `openai`, `openrouter`. Models are written `provider:model`, split on the first `:` (OpenRouter ids may contain `/` and `:`).
 
 - Task-class defaults: `MODEL_FRONTIER` (COORDINATOR) and `MODEL_CHEAP` (TRIAGE) are ordered comma lists of `provider:model`; the first entry whose provider the user has connected is used.
-- Per-agent selection: a request may set `provider` and `model` together. The pair must be in a class default list, in `MODEL_ALLOWLIST`, or in the provider catalogue fetched with the user's own credential (see below), else `PermissionDenied` (`model not allowed`). Setting only one, or an unknown provider, is `InvalidArgument`.
+- Per-agent selection: a request may set `provider` and `model` together. The pair must be in a class default list, in `MODEL_ALLOWLIST`, or in the provider catalogue fetched with the user's own credential (see below), else `PermissionDenied` (`model not allowed`). When the catalogue cannot be read (cold cache and the provider list call failed) the pair is neither accepted nor refused: the call fails `Unavailable` (`model catalogue unavailable`); a stale cached catalogue is still used. Setting only one, or an unknown provider, is `InvalidArgument`.
 
 ### Provider catalogue
 
@@ -124,7 +124,7 @@ Without a peer identity (plaintext gRPC) the check is skipped outside production
 - Reports the model `Generate` would use for `user_id`, `task_class`, and the optional `provider`/`model` pair (set together), without calling any provider.
 - `source` is `MODEL_SOURCE_AGENT_OVERRIDE` for an explicit pair, `MODEL_SOURCE_CLASS_DEFAULT` otherwise (first connected `MODEL_FRONTIER` entry, `MODEL_CHEAP` for `TRIAGE`).
 - `status` is `OK`, `PROVIDER_NOT_CONNECTED`, `PROVIDER_NEEDS_REAUTH` or `MODEL_NOT_ALLOWED`. Resolution failures are statuses, not errors, and an override is never swapped for a default: the requested `provider`/`model` are echoed back (empty for a class default that could not resolve).
-- Bad `user_id`, unspecified `task_class` or a half-set pair → `InvalidArgument`; Vault errors fail the call with `Unavailable` (fail closed, like `Generate`).
+- Bad `user_id`, unspecified `task_class` or a half-set pair → `InvalidArgument`; Vault errors fail the call with `Unavailable` (fail closed, like `Generate`); so does an override outside the defaults and allowlist whose provider catalogue could not be read (`model catalogue unavailable`), never reported as `MODEL_NOT_ALLOWED`.
 
 ### platform.v1.ProviderConnections
 
@@ -142,4 +142,5 @@ Callable by platform-api only (SPIFFE peer check); other peers are rejected.
 - `FailedPrecondition` `provider_needs_reauth`: the stored subscription can no longer be refreshed; the user must sign in again.
 - `FailedPrecondition` `subscription_unavailable`: subscription sign-in is disabled (no OAuth client id) or unsupported for the provider.
 - `InvalidArgument`: bad `user_id` or request fields; `invalid_api_key` from `PutApiKey`.
-- `PermissionDenied` `model not allowed`: explicit model not allowlisted.
+- `PermissionDenied` `model not allowed`: explicit model not allowlisted and not in the user's healthy catalogue.
+- `Unavailable` `model catalogue unavailable`: explicit model outside defaults and allowlist, and the provider catalogue could not be read.

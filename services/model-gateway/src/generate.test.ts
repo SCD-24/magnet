@@ -113,7 +113,9 @@ describe('Generate', () => {
   });
 
   it('accepts a catalogue model that is neither default nor allowlisted', async () => {
-    const has = vi.fn(async (_p: string, _c: unknown, m: string) => m === 'claude-new');
+    const has = vi.fn(async (_p: string, _c: unknown, m: string) =>
+      m === 'claude-new' ? 'yes' : 'no',
+    );
     const priceOf = vi.fn(() => undefined);
     const catalog = { list: vi.fn(), has, priceOf } as unknown as GenerateDeps['catalog'];
     const { handler, adapters } = setup(
@@ -129,8 +131,8 @@ describe('Generate', () => {
     expect(await codeOf(denied)).toBe(Code.PermissionDenied);
   });
 
-  it('denies a catalogue-only model when the catalogue is unavailable', async () => {
-    const has = vi.fn(async () => false);
+  it('denies a catalogue-only model when a healthy catalogue lacks it', async () => {
+    const has = vi.fn(async () => 'no');
     const priceOf = vi.fn(() => undefined);
     const catalog = { list: vi.fn(), has, priceOf } as unknown as GenerateDeps['catalog'];
     const { handler } = setup(
@@ -140,6 +142,20 @@ describe('Generate', () => {
     );
     const err = await errOf(handler(req({ provider: 'openai', model: 'o3' })));
     expect([err.code, err.rawMessage]).toEqual([Code.PermissionDenied, 'model not allowed']);
+  });
+
+  it('fails Unavailable, calling no provider, when the catalogue cannot be read', async () => {
+    const has = vi.fn(async () => 'unknown');
+    const priceOf = vi.fn(() => undefined);
+    const catalog = { list: vi.fn(), has, priceOf } as unknown as GenerateDeps['catalog'];
+    const { handler, adapters } = setup(
+      vi.fn(async () => okReply),
+      allKeys(),
+      catalog,
+    );
+    const err = await errOf(handler(req({ provider: 'openai', model: 'o3' })));
+    expect([err.code, err.rawMessage]).toEqual([Code.Unavailable, 'model catalogue unavailable']);
+    expect(adapters.openai.generate).not.toHaveBeenCalled();
   });
 
   it("never uses user A's credential for user B", async () => {

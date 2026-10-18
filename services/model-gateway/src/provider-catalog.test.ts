@@ -179,7 +179,7 @@ describe('ProviderCatalog', () => {
       catalog.has('openai', key(), 'gpt-5'),
     ]);
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(results[2]).toBe(true);
+    expect(results[2]).toBe('yes');
   });
 
   it('serves the stale list when a refresh fails', async () => {
@@ -205,7 +205,31 @@ describe('ProviderCatalog', () => {
   ])('degraded with an empty list when there is no prior list (%s)', async (_n, responder) => {
     const { catalog } = setup(responder);
     expect(await catalog.list('openrouter', key())).toEqual({ models: [], degraded: true });
-    expect(await catalog.has('openrouter', key(), 'x')).toBe(false);
+    expect(await catalog.has('openrouter', key(), 'x')).toBe('unknown');
+  });
+
+  it('has: no for a healthy catalogue without the model, yes when listed', async () => {
+    const { catalog } = setup(() => json({ data: [{ id: 'gpt-5' }] }));
+    expect(await catalog.has('openai', key(), 'gpt-5')).toBe('yes');
+    expect(await catalog.has('openai', key(), 'nope')).toBe('no');
+  });
+
+  it('has: a stale cache still answers yes/no rather than unknown', async () => {
+    let fail = false;
+    const { catalog, advance } = setup(() =>
+      fail ? json({}, 503) : json({ data: [{ id: 'gpt-5' }] }),
+    );
+    await catalog.list('openai', key());
+    fail = true;
+    advance(500);
+    expect(await catalog.has('openai', key(), 'gpt-5')).toBe('yes');
+    expect(await catalog.has('openai', key(), 'nope')).toBe('no');
+  });
+
+  it('has: a subscription (no model list) is no, never unknown', async () => {
+    const { catalog, fetchFn } = setup(() => json({}, 503));
+    expect(await catalog.has('openai', sub(), 'gpt-5')).toBe('no');
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 
   it('never logs the credential', async () => {

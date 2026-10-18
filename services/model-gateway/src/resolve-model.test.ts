@@ -140,12 +140,41 @@ describe('ResolveModel', () => {
   });
 
   it('accepts a catalogue model on a usable provider', async () => {
-    const catalog = { list: vi.fn(), has: vi.fn(async () => true) };
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'yes') };
     const { handler } = setup(all(), { catalog } as unknown as Partial<GenerateDeps>);
     expect(await handler(reqOf({ provider: 'openai', model: 'o3' }))).toMatchObject({
       model: 'o3',
       status: ModelResolveStatus.OK,
     });
+  });
+
+  it('reports model_not_allowed when a healthy catalogue lacks the model', async () => {
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'no') };
+    const { handler } = setup(all(), { catalog } as unknown as Partial<GenerateDeps>);
+    const res = await handler(reqOf({ provider: 'openai', model: 'o3' }));
+    expect(res.status).toBe(ModelResolveStatus.MODEL_NOT_ALLOWED);
+  });
+
+  it('fails Unavailable (not model_not_allowed) when the catalogue is unknown', async () => {
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'unknown') };
+    const { handler } = setup(all(), { catalog } as unknown as Partial<GenerateDeps>);
+    const err = await handler(reqOf({ provider: 'openai', model: 'o3' })).catch((e: unknown) => e);
+    expect(ConnectError.from(err).code).toBe(Code.Unavailable);
+    expect(ConnectError.from(err).rawMessage).toBe('model catalogue unavailable');
+  });
+
+  it('never consults the catalogue for defaults, allowlisted pairs or class defaults', async () => {
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'unknown') };
+    const { handler } = setup(all(), { catalog } as unknown as Partial<GenerateDeps>);
+    for (const r of [
+      reqOf({ provider: 'anthropic', model: 'big' }),
+      reqOf({ provider: 'openai', model: 'gpt-5' }),
+      reqOf({ provider: 'openrouter', model: 'meta/llama:free' }),
+      reqOf(),
+    ]) {
+      expect((await handler(r)).status).toBe(ModelResolveStatus.OK);
+    }
+    expect(catalog.has).not.toHaveBeenCalled();
   });
 
   it('reports model_not_allowed for an unknown provider', async () => {
