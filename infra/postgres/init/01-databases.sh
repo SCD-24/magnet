@@ -17,6 +17,7 @@ set -euo pipefail
 : "${AGENT_REGISTRY_DB_PASSWORD:?AGENT_REGISTRY_DB_PASSWORD is required}"
 : "${TASK_SCHEDULER_DB_PASSWORD:?TASK_SCHEDULER_DB_PASSWORD is required}"
 : "${COMPUTER_RUNTIME_DB_PASSWORD:?COMPUTER_RUNTIME_DB_PASSWORD is required}"
+: "${TOOL_REGISTRY_DB_PASSWORD:?TOOL_REGISTRY_DB_PASSWORD is required}"
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   -v temporal_pw="$TEMPORAL_DB_PASSWORD" \
@@ -29,7 +30,8 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   -v memory_engine_pw="$MEMORY_ENGINE_DB_PASSWORD" \
   -v agent_registry_pw="$AGENT_REGISTRY_DB_PASSWORD" \
   -v task_scheduler_pw="$TASK_SCHEDULER_DB_PASSWORD" \
-  -v computer_runtime_pw="$COMPUTER_RUNTIME_DB_PASSWORD" <<'EOSQL'
+  -v computer_runtime_pw="$COMPUTER_RUNTIME_DB_PASSWORD" \
+  -v tool_registry_pw="$TOOL_REGISTRY_DB_PASSWORD" <<'EOSQL'
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'temporal', :'temporal_pw')
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'temporal') \gexec
 ALTER ROLE temporal LOGIN PASSWORD :'temporal_pw';
@@ -69,6 +71,9 @@ ALTER ROLE magnet_task_scheduler LOGIN PASSWORD :'task_scheduler_pw';
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_computer_runtime', :'computer_runtime_pw')
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_computer_runtime') \gexec
 ALTER ROLE magnet_computer_runtime LOGIN PASSWORD :'computer_runtime_pw';
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_tool_registry', :'tool_registry_pw')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_tool_registry') \gexec
+ALTER ROLE magnet_tool_registry LOGIN PASSWORD :'tool_registry_pw';
 SELECT 'CREATE DATABASE temporal OWNER temporal'
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'temporal') \gexec
 SELECT 'CREATE DATABASE temporal_visibility OWNER temporal'

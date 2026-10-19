@@ -65,6 +65,9 @@ export const GUARD_WIRING_KEYS: readonly string[] = [
   'RUNTIME_TLS_CERT',
   'RUNTIME_TLS_KEY',
   'RUNTIME_TLS_CA',
+  // The tool catalogue (tool-mcp-registry over the same mTLS, #335) is not run in-process either:
+  // the runtime starts with the catalogue disabled, as without the key.
+  'TOOL_REGISTRY_URL',
 ];
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));

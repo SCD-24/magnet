@@ -46,8 +46,13 @@ services:
         condition: 'service_healthy'
       postgres:
         condition: 'service_healthy'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
       DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
@@ -56,9 +61,12 @@ services:
       OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
       PORT: '4000'
       REGISTRY_URL: 'http://agent-registry:4101'
+      TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
       WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
     ports:
       - '4000:4000'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/platform-api:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -174,6 +182,7 @@ services:
       RUNTIME_TLS_KEY: '/var/run/magnet/tls/tls.key'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
     ports:
       - '4030:4030'
     volumes:
@@ -300,16 +309,27 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'tool-mcp-registry'
-    profiles:
-      - 'apps'
+    depends_on:
+      migrate:
+        condition: 'service_completed_successfully'
+      postgres:
+        condition: 'service_healthy'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
       CONNECTOR_RUNNER_GRPC_URL: 'http://connector-runner:4121'
+      DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}@postgres:5432/magnet'
       GRPC_PORT: '4111'
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       PORT: '4070'
     ports:
       - '4070:4070'
       - '4111:4111'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/tool-mcp-registry:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -449,7 +469,7 @@ services:
       PRINCIPALS_URL: 'http://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
-      TOOL_RISK_URL: 'http://tool-mcp-registry:4111'
+      TOOL_RISK_URL: 'https://tool-mcp-registry:4111'
       USER_DIRECTORY_URL: 'http://agent-registry:4101'
     ports:
       - '4200:4200'

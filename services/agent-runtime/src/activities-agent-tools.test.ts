@@ -107,6 +107,32 @@ describe('buildContext after a SetAgentTools change', () => {
   });
 });
 
+describe('buildContext with the tool catalog unavailable', () => {
+  it('runs the turn without catalog tools and asks the catalog again next turn', async () => {
+    const agent = mutableAgent([{ toolId: 'MAIL', version: 1, actions: ['send'] }]);
+    const catalog = fakeCatalog();
+    vi.mocked(catalog.describeTools).mockRejectedValueOnce(
+      new Error('[unavailable] connect ECONNREFUSED'),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const acts = createRuntimeActivities({
+      pool,
+      memory,
+      agents: agent.client,
+      tools: catalog,
+      guard,
+    });
+    const down = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: THREAD });
+    expect(down.tools.map((t) => t.action)).toEqual(['send_agent_message']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('tool catalog unavailable'));
+    warn.mockRestore();
+
+    const up = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: THREAD });
+    expect(catalog.describeTools).toHaveBeenCalledTimes(2);
+    expect(up.tools.map((t) => t.action)).toEqual(['send', 'send_agent_message']);
+  });
+});
+
 describe('buildContext messaging flag', () => {
   const run = async (extra: Partial<RuntimeActivityDeps>) => {
     const agent = mutableAgent([]);

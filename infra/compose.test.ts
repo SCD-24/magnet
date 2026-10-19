@@ -54,7 +54,6 @@ describe('docker-compose.yml', () => {
     expect(composeText).toContain('deploy/compose/services.generated.yml');
     const optIn = [
       'channel-gateway',
-      'tool-mcp-registry',
       'connector-runner',
       'egress-proxy',
       'oauth-broker',
@@ -67,6 +66,7 @@ describe('docker-compose.yml', () => {
       'event-ingestion',
       'model-gateway',
       'memory-engine',
+      'tool-mcp-registry',
       'agent-runtime',
       'agent-worker',
       'task-scheduler',
@@ -89,8 +89,8 @@ describe('docker-compose.yml', () => {
     for (const key of ['RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY', 'RUNTIME_TLS_CA']) {
       expect(env[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
     }
-    // tool-mcp-registry stays opt-in (no DB role yet); messaging TLS must not force TOOL_REGISTRY_URL.
-    expect(env).not.toHaveProperty('TOOL_REGISTRY_URL');
+    // tool-mcp-registry is in the default stack (own DB role, #335), so the tool catalogue is on.
+    expect(env.TOOL_REGISTRY_URL).toBe('https://tool-mcp-registry:4111');
     const runtime = generated['agent-runtime'] as Service & {
       depends_on?: Record<string, { condition: string }>;
     };
@@ -98,11 +98,64 @@ describe('docker-compose.yml', () => {
       runtime.volumes?.some((v) => /\/agent-runtime:\/var\/run\/magnet\/tls:ro$/.test(v)),
     ).toBe(true);
     expect(runtime.depends_on?.['policy-guard']).toBeDefined();
+    // Chat must start while the registry is down, so agent-runtime does not wait for it.
+    expect(runtime.depends_on).not.toHaveProperty('tool-mcp-registry');
     expect(runtime.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
     const guard = generated['policy-guard'] as Service & {
       depends_on?: Record<string, { condition: string }>;
     };
     expect(guard.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
+  });
+
+  it('runs tool-mcp-registry in the default stack with its own DB role and mTLS server (#335)', () => {
+    const registry = generated['tool-mcp-registry'] as Service & {
+      depends_on?: Record<string, { condition: string }>;
+    };
+    const env = Object.fromEntries(envEntries(registry));
+    expect(env.DATABASE_URL).toMatch(
+      /^postgres:\/\/magnet_tool_registry:.+@postgres:5432\/magnet$/,
+    );
+    for (const key of ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA']) {
+      expect(env[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
+    }
+    expect(registry.depends_on?.migrate?.condition).toBe('service_completed_successfully');
+    expect(registry.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
+    // policy-guard reaches ToolRisk over mTLS now that the server requires it.
+    const guard = Object.fromEntries(envEntries(generated['policy-guard'] as Service));
+    expect(guard.TOOL_RISK_URL).toBe('https://tool-mcp-registry:4111');
+  });
+
+  it('sets TOOL_REGISTRY_URL for every service that reads it, with client mTLS material (#335)', () => {
+    const readers = ['platform-api', 'agent-runtime'];
+    for (const name of readers) {
+      const svc = generated[name] as Service & {
+        depends_on?: Record<string, { condition: string }>;
+      };
+      const env = Object.fromEntries(envEntries(svc));
+      expect(env.TOOL_REGISTRY_URL, name).toBe('https://tool-mcp-registry:4111');
+      // Both must start while the registry is down or unhealthy, so neither waits for it.
+      expect(svc.depends_on, name).not.toHaveProperty('tool-mcp-registry');
+      expect(svc.depends_on?.['tls-init']?.condition, name).toBe('service_completed_successfully');
+      expect(
+        svc.volumes?.some((v) => new RegExp(`/${name}:/var/run/magnet/tls:ro$`).test(v)),
+        name,
+      ).toBe(true);
+    }
+    // platform-api presents its GUARD_TLS_* client certificate (SPIFFE id platform-api, the
+    // caller tool-mcp-registry's ToolAdmin allows).
+    const api = Object.fromEntries(envEntries(generated['platform-api'] as Service));
+    for (const key of ['GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA']) {
+      expect(api[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
+    }
+    // Without GUARD_URL the trio only enables mTLS for the https:// upstreams.
+    expect(api).not.toHaveProperty('GUARD_URL');
+  });
+
+  it('gives tool-mcp-registry a dev default DB password so an existing .env keeps working (#335)', () => {
+    const registry = generated['tool-mcp-registry'] as Service;
+    const env = Object.fromEntries(envEntries(registry));
+    expect(env.DATABASE_URL).toContain('${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}');
+    expect(env.DATABASE_URL).not.toContain('TOOL_REGISTRY_DB_PASSWORD:?');
   });
 
   it('pins every image to a non-latest tag', () => {

@@ -14,30 +14,14 @@ import { DESCRIPTION_MAX, TITLE_MAX, bareHandle, roomView } from './room-context
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
 import { ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import { describeOrSkip } from './tool-describe.js';
+import type { DescribedTool, ToolRef } from './tool-describe.js';
+
+export type { DescribedTool, ToolRef } from './tool-describe.js';
 
 const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
 const TASK_EVENT_PREFIX = 'task.';
-
-/** A tool reference pinned on an agent. */
-export interface ToolRef {
-  toolId: string;
-  version: number;
-  actions: string[];
-}
-
-/** One tool description returned by the tool catalog. */
-export interface DescribedTool {
-  modelName: string;
-  toolId: string;
-  version: number;
-  action: string;
-  toolRef: string;
-  description: string;
-  inputSchemaJson: string;
-  destination: string;
-  credentialHandle: string;
-}
 
 /** Dependencies of the runtime activities. */
 export interface RuntimeActivityDeps {
@@ -136,7 +120,8 @@ async function resolveTools(
     );
     return [];
   }
-  const { tools } = await deps.tools.describeTools({ userId, refs });
+  const tools = await describeOrSkip(deps.tools, userId, refs);
+  if (tools === undefined) return [];
   const mapped = tools.map(toAgentTool).filter((t): t is AgentTool => t !== undefined);
   const dropped = tools.length - mapped.length;
   if (dropped > 0) {

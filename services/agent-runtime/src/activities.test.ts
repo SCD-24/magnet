@@ -109,14 +109,16 @@ describe('buildContext tools', () => {
     expect(out.tools).toHaveLength(1);
   });
 
-  it('propagates describeTools errors', async () => {
+  it('runs without catalog tools when describeTools fails (registry down, #335)', async () => {
     const { pool } = fakePool();
     const t = { describeTools: vi.fn().mockRejectedValue(new Error('down')) };
     const a = withAgent({ tools: REFS });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const acts = createRuntimeActivities({ pool, memory, agents: a, tools: t });
-    await expect(
-      acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK }),
-    ).rejects.toThrow('down');
+    const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+    expect(out.tools).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('tool catalog unavailable'));
+    warn.mockRestore();
   });
 });
 

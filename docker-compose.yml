@@ -17,10 +17,11 @@
 # Plain `docker compose up -d --build` starts infra, runs the one-shot `db-bootstrap`, `migrate` and `tls-init`
 # services (tls-init creates the dev CA and mTLS material under MAGNET_TLS_DIR when missing),
 # then starts the default application stack (agent-registry, platform-api, event-ingestion,
-# model-gateway, memory-engine, agent-runtime, policy-guard, agent-worker, task-scheduler, web-app).
+# model-gateway, memory-engine, tool-mcp-registry, agent-runtime, policy-guard, agent-worker,
+# task-scheduler, web-app).
 # Application services are generated from deploy/services.yaml into
-# deploy/compose/services.generated.yml. Opt-in services (channel-gateway, tool-mcp-registry,
-# connector-runner, egress-proxy, oauth-broker) need the `apps` profile:
+# deploy/compose/services.generated.yml. Opt-in services (channel-gateway, connector-runner,
+# egress-proxy, oauth-broker, computer-runtime) need the `apps` profile:
 #   docker compose --profile apps up -d --build
 # agent-runtime reaches policy-guard over mTLS (GUARD_URL and RUNTIME_TLS_* are set for it), so
 # agents can use send_agent_message in the default stack.
@@ -49,6 +50,8 @@ services:
       AGENT_REGISTRY_DB_PASSWORD: ${AGENT_REGISTRY_DB_PASSWORD:?set in .env}
       TASK_SCHEDULER_DB_PASSWORD: ${TASK_SCHEDULER_DB_PASSWORD:?set in .env}
       COMPUTER_RUNTIME_DB_PASSWORD: ${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}
+      # Dev-only default: an existing .env without this variable still works (#335). Set it in .env to override.
+      TOOL_REGISTRY_DB_PASSWORD: ${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}
     ports:
       - '${POSTGRES_PORT:-5432}:5432'
     volumes:
@@ -85,6 +88,8 @@ services:
       AGENT_REGISTRY_DB_PASSWORD: ${AGENT_REGISTRY_DB_PASSWORD:?set in .env}
       TASK_SCHEDULER_DB_PASSWORD: ${TASK_SCHEDULER_DB_PASSWORD:?set in .env}
       COMPUTER_RUNTIME_DB_PASSWORD: ${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}
+      # Dev-only default: an existing .env without this variable still works (#335). Set it in .env to override.
+      TOOL_REGISTRY_DB_PASSWORD: ${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}
     volumes:
       - ./infra/postgres/init/01-databases.sh:/bootstrap/01-databases.sh:ro
     depends_on:

@@ -20,6 +20,7 @@ const roles = [
   'magnet_agent_registry',
   'magnet_task_scheduler',
   'magnet_computer_runtime',
+  'magnet_tool_registry',
 ];
 
 describe('db bootstrap script', () => {
@@ -49,6 +50,28 @@ describe('db bootstrap script', () => {
     expect(script).toContain(`WHERE rolname = '${role}'`);
     const attrs = role === 'magnet' ? 'LOGIN CREATEROLE CREATEDB' : 'LOGIN';
     expect(script).toMatch(new RegExp(`ALTER ROLE ${role} ${attrs} PASSWORD`));
+  });
+
+  it('gives TOOL_REGISTRY_DB_PASSWORD a documented dev default in Compose only (#335)', () => {
+    // An existing dev .env that predates the variable must still `docker compose up`.
+    const dev = 'magnet-dev-tool-registry';
+    const compose = read('../docker-compose.yml');
+    const withDefault = `TOOL_REGISTRY_DB_PASSWORD: \${TOOL_REGISTRY_DB_PASSWORD:-${dev}}`;
+    // Both postgres (initdb on an empty volume) and db-bootstrap (existing volumes) get it.
+    expect(compose.split(withDefault)).toHaveLength(3);
+    expect(compose).not.toContain('TOOL_REGISTRY_DB_PASSWORD:?');
+    const manifest = read('../deploy/services.yaml');
+    expect(manifest).toContain(`\${TOOL_REGISTRY_DB_PASSWORD:-${dev}}`);
+    expect(manifest).not.toContain('TOOL_REGISTRY_DB_PASSWORD:?');
+    expect(read('../README.md')).toContain(dev);
+    expect(envExample).toContain(dev);
+    // The script itself stays strict (Helm's db-bootstrap Job and CI run it directly), and Helm
+    // still requires the password from Vault: no plaintext secret or default in chart values.
+    expect(script).toContain('TOOL_REGISTRY_DB_PASSWORD:?');
+    expect(read('../deploy/helm/magnet/templates/_helpers.tpl')).toMatch(
+      /magnet\.dbPasswordEnvs[\s\S]*\bTOOL_REGISTRY_DB_PASSWORD\b/,
+    );
+    expect(read('../deploy/helm/magnet/values.yaml')).not.toContain(dev);
   });
 
   it('requires every *_DB_PASSWORD variable and documents it in .env.example', () => {

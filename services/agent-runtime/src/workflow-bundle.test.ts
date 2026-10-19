@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -7,7 +7,9 @@ import { withoutDevelopmentCondition, workflowBundlerOptions } from './workflow-
 
 const run = promisify(execFile);
 const pkgDir = fileURLToPath(new URL('..', import.meta.url));
-const contractsDir = fileURLToPath(new URL('../../../packages/runtime-contracts', import.meta.url));
+// Webpack resolves @magnet/runtime-contracts through this package's node_modules, which may
+// point outside the checkout (a shared install): build the copy it actually resolves to.
+const contractsDir = realpathSync(`${pkgDir}node_modules/@magnet/runtime-contracts`);
 const tsc = fileURLToPath(new URL('../../../node_modules/typescript/bin/tsc', import.meta.url));
 
 /** The production bundling path, run by plain `node` exactly as `node dist/main.js` would. */

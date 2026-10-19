@@ -224,9 +224,13 @@ describe('buildServiceList over the real manifest', () => {
     for (const spec of specs) expect(Object.values(spec.env)).not.toContain('database_url-value');
   });
 
-  it('gives tool-mcp-registry no DATABASE_URL and sets PORT and GRPC_PORT', () => {
+  it('gives tool-mcp-registry its own DATABASE_URL, mTLS files and PORT/GRPC_PORT (#335)', () => {
     const { env } = forService('tool-mcp-registry');
-    expect(env.DATABASE_URL).toBeUndefined();
+    expect(env.DATABASE_URL).toBe(
+      'postgres://magnet_tool_registry:tool_registry_db_password-value@localhost:5432/magnet',
+    );
+    expect(env.GRPC_TLS_CERT).toBe(join(defaultTlsBase, 'tool-mcp-registry', 'tls.crt'));
+    expect(env.GRPC_TLS_CA).toBe(join(defaultTlsBase, 'tool-mcp-registry', 'bundle.pem'));
     expect(env.PORT).toBe('4070');
     expect(env.GRPC_PORT).toBe('4111');
   });
@@ -264,10 +268,13 @@ describe('buildServiceList over the real manifest', () => {
 
   it('drops manifest values that are empty', () => {
     const api = forService('platform-api').env;
-    for (const key of ['GUARD_URL', 'GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA']) {
-      expect(api).not.toHaveProperty(key);
-    }
-    expect(forService('agent-runtime').env).not.toHaveProperty('TOOL_REGISTRY_URL');
+    expect(api).not.toHaveProperty('GUARD_URL');
+    // Set (not empty) for the default stack, localized for the host process (#335): the
+    // platform-api client cert (GUARD_TLS_*) is mapped to the dev:all TLS directory.
+    expect(api.GUARD_TLS_CERT).toBe(join(defaultTlsBase, 'platform-api', 'tls.crt'));
+    expect(api.GUARD_TLS_CA).toBe(join(defaultTlsBase, 'platform-api', 'bundle.pem'));
+    expect(api.TOOL_REGISTRY_URL).toBe('https://localhost:4111');
+    expect(forService('agent-runtime').env.TOOL_REGISTRY_URL).toBe('https://localhost:4111');
   });
 
   it('gives web-app exactly the non-empty VITE_* build args and no PORT', () => {

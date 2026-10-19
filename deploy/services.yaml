@@ -54,6 +54,10 @@ services:
       GUARD_TLS_CERT: ''
       GUARD_TLS_KEY: ''
       GUARD_TLS_CA: ''
+      # Optional: tool-mcp-registry ToolAdmin URL (https:// only in production; needs the GUARD_TLS_*
+      # trio). Compose sets it (tool-mcp-registry is in the default stack, #335); unset => the
+      # /v1/agents/:id/tools routes answer 503.
+      TOOL_REGISTRY_URL: ''
     secretEnv:
       DATABASE_URL:
         path: magnet/platform-api/db
@@ -69,6 +73,19 @@ services:
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
         MODEL_GATEWAY_URL: http://model-gateway:4102
         MEMORY_ENGINE_URL: http://memory-engine:4103
+        # Tool catalogue admin (tool-mcp-registry ToolAdmin over mTLS; caller SPIFFE id platform-api).
+        # The GUARD_TLS_* trio is the client certificate platform-api presents to every https://
+        # gRPC upstream; tls-init generates it. The clients connect lazily, so platform-api still
+        # starts (and the tools routes answer an upstream error) when the registry is down.
+        TOOL_REGISTRY_URL: https://tool-mcp-registry:4111
+        GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
+        GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
+        GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
+      tls:
+        prefix: GUARD
+        mountPath: /var/run/magnet/tls
+      # Deliberately no tool-mcp-registry here: platform-api must start (and serve everything but
+      # the tools routes) while the registry is down or unhealthy.
       dependsOn: [postgres, keycloak, agent-registry, model-gateway, memory-engine]
     dependsOnMigrations: true
     deploy:
@@ -169,11 +186,12 @@ services:
       MEMORY_ENGINE_URL: http://memory-engine:4103
       # Production-required keys, empty here (empty = unset; dropped from compose).
       # TOOL_REGISTRY_URL needs RUNTIME_TLS_* when set; the trio may also be set for GUARD_URL
-      # alone (compose does that; tool-mcp-registry stays opt-in). Unset TOOL_REGISTRY only
-      # disables the tool catalog; the router and Temporal worker still start (#234, #309).
+      # alone. Compose sets both (tool-mcp-registry is in the default stack, #335). Unset
+      # TOOL_REGISTRY only disables the tool catalog; the router and Temporal worker still start
+      # (#234, #309).
       TOOL_REGISTRY_URL: ''
       # Optional: Policy Guard URL (needs the RUNTIME_TLS_* trio); enables send_agent_message.
-      # Compose sets it (and the trio) in compose.env without TOOL_REGISTRY_URL; Helm leaves unset.
+      # Compose sets it (and the trio) in compose.env; Helm leaves unset.
       GUARD_URL: ''
       # Optional: same value as agent-worker's COMPUTER_URL; computer tools are not offered when empty.
       COMPUTER_URL: ''
@@ -190,12 +208,16 @@ services:
         # Agent messaging: policy-guard over mTLS as the agent-runtime workload (dev CA from
         # `tls-init`; its leaf cert carries SPIFFE id spiffe://magnet.local/agent-runtime).
         GUARD_URL: https://policy-guard:4201
+        # Tool catalogue (tool-mcp-registry ToolCatalog over mTLS; caller SPIFFE id agent-runtime).
+        TOOL_REGISTRY_URL: https://tool-mcp-registry:4111
         RUNTIME_TLS_CERT: /var/run/magnet/tls/tls.crt
         RUNTIME_TLS_KEY: /var/run/magnet/tls/tls.key
         RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
       tls:
         prefix: RUNTIME
         mountPath: /var/run/magnet/tls
+      # Deliberately no tool-mcp-registry here: chat must start and work (without catalog tools)
+      # while the registry is down or unhealthy; buildContext treats catalog errors as no tools.
       dependsOn: [postgres, temporal, agent-registry, memory-engine, policy-guard]
     dependsOnMigrations: true
     deploy:
@@ -340,9 +362,23 @@ services:
     env:
       LOG_LEVEL: info
       CONNECTOR_RUNNER_GRPC_URL: http://connector-runner:4121
+      GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+      GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
+    secretEnv:
+      DATABASE_URL:
+        path: magnet/tool-mcp-registry/db
+        key: database_url
+    mtls:
+      prefix: GRPC
+      mountPath: /var/run/magnet/tls
     compose:
-      optIn: true
-    dependsOnMigrations: false
+      env:
+        # Dev-only default so an existing .env without the variable still brings the stack up (#335);
+        # `db-bootstrap` creates/updates the role with the same value. Helm and seed-vault.sh require it.
+        DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}@postgres:5432/magnet'
+      dependsOn: [postgres]
+    dependsOnMigrations: true
     deploy:
       kubernetes: true
       compose: true
@@ -463,7 +499,7 @@ services:
       LOG_LEVEL: info
       USER_DIRECTORY_URL: http://agent-registry:4101
       PRINCIPALS_URL: http://agent-registry:4101
-      TOOL_RISK_URL: http://tool-mcp-registry:4111
+      TOOL_RISK_URL: https://tool-mcp-registry:4111
       EXECUTOR_URL: http://connector-runner:4121
       # Hosted by model-gateway (guard.v1.IntentJudge). Plaintext is the non-production default
       # (policy-guard warns at startup); set an https:// URL per environment (Helm) so

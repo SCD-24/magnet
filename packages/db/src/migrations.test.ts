@@ -294,4 +294,38 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       }
     });
   });
+
+  it('grants tool_registry_service the tools tables the registry uses, with no DELETE (0053)', async () => {
+    const needed: [string, string[], string[]][] = [
+      ['tools.tool', ['SELECT', 'INSERT', 'UPDATE'], ['DELETE']],
+      ['tools.tool_version', ['SELECT', 'INSERT', 'UPDATE'], ['DELETE']],
+      ['tools.mcp_server', ['SELECT', 'INSERT', 'UPDATE'], ['DELETE']],
+      ['tools.oauth_connection', ['SELECT'], ['INSERT', 'UPDATE', 'DELETE']],
+    ];
+    await inTx(async (c) => {
+      const check = async (table: string, privilege: string): Promise<boolean | undefined> => {
+        const res = await c.query<{ ok: boolean }>(
+          "SELECT has_table_privilege('tool_registry_service', $1, $2) AS ok",
+          [table, privilege],
+        );
+        return res.rows[0]?.ok;
+      };
+      for (const [table, granted, denied] of needed) {
+        for (const privilege of granted) {
+          expect({ table, privilege, ok: await check(table, privilege) }).toEqual({
+            table,
+            privilege,
+            ok: true,
+          });
+        }
+        for (const privilege of denied) {
+          expect({ table, privilege, ok: await check(table, privilege) }).toEqual({
+            table,
+            privilege,
+            ok: false,
+          });
+        }
+      }
+    });
+  });
 });
