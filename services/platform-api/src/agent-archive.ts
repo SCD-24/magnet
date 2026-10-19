@@ -18,7 +18,7 @@ const DEFAULT_AGENT = 'default_agent';
 export const AGENT_ARCHIVE_PATH = /^\/v1\/agents\/([^/]+)$/;
 
 /** The validated `expected_version` query, or undefined after answering 400. */
-function parseQuery(q: URLSearchParams, res: ServerResponse): number | undefined {
+export function parseQuery(q: URLSearchParams, res: ServerResponse): number | undefined {
   const raw = q.get('expected_version');
   const parsed = ArchiveAgentQuery.safeParse(raw === null ? {} : { expected_version: raw });
   if (parsed.success) return parsed.data.expected_version;
@@ -26,8 +26,8 @@ function parseQuery(q: URLSearchParams, res: ServerResponse): number | undefined
   return undefined;
 }
 
-/** Answer a stale `expected_version` with 409 carrying the current (still active) agent. */
-async function conflict(
+/** Answer a stale `expected_version` with 409 carrying the current agent. */
+export async function conflict(
   deps: AgentModelDeps,
   ids: { userId: string; agentId: string },
   err: ConnectError,

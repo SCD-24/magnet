@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { ApiError, describeApiError } from '../api';
 import { SettingsModal } from '../account/SettingsModal';
 
@@ -14,28 +14,34 @@ export interface ConfirmDeleteDialogProps {
   confirmLabel: string;
   /** Performs the permanent delete. */
   remove: () => Promise<void>;
+  /** Text for a failure the caller knows; undefined falls back to the generic text. */
+  describeError?: (error: unknown) => string | undefined;
   onUnauthorized: () => void;
   onClose: () => void;
   onDeleted: () => void;
 }
 
 function useConfirm(props: ConfirmDeleteDialogProps) {
-  const { name, remove, onUnauthorized, onDeleted } = props;
+  const { name, remove, onUnauthorized, onDeleted, describeError } = props;
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const matches = typed.trim() === name;
+  // Set synchronously so a second submit in the same tick never sends a second request.
+  const sending = useRef(false);
+  const matches = typed === name;
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
-    if (!matches || busy) return;
+    if (!matches || busy || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError('');
     Promise.resolve()
       .then(remove)
       .then(onDeleted, (e: unknown) => {
+        sending.current = false;
         setBusy(false);
         if (e instanceof ApiError && e.code === 'unauthorized') onUnauthorized();
-        else setError(describeApiError(e));
+        else setError(describeError?.(e) ?? describeApiError(e));
       });
   };
   return { typed, setTyped, busy, error, matches, onSubmit };

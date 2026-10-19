@@ -19,6 +19,7 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 | ListAgents              | platform-api                                |
 | RenameHandle            | platform-api                                |
 | ArchiveAgent            | platform-api                                |
+| UnarchiveAgent          | platform-api                                |
 | ResolveHandle           | channel-gateway, platform-api               |
 | CreateDefinitionVersion | platform-api                                |
 | GetDefinition           | platform-api, agent-runtime, task-scheduler |
@@ -39,6 +40,8 @@ Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are uniq
 `ArchiveAgent(user_id, agent_id, expected_version)` soft-deletes an agent (issue #266) in one transaction: the row is locked, `expected_version` must equal the active definition version (`Aborted version_conflict`), the user's default agent is refused (`FailedPrecondition default_agent`), then `status` becomes `archived` and `archived_at` is stamped. Archiving an already archived agent is a no-op that returns it. Definitions, history and the handle claim are kept, so the handle can never be reclaimed.
 
 An archived agent stops receiving work: the `Agents` runtime view (`GetAgent`, `ResolveHandle`, `GetDefaultAgent`, `ListAgents`) and `AgentAdmin.GetAgent`/`ListAgents`/`ResolveHandle` treat it as NotFound / leave it out, unless the request sets `include_archived` (`GetAgent`, `ListAgents`), and `ListTriggerSources` only returns `active` agents, so its routines stop firing.
+
+`UnarchiveAgent(user_id, agent_id, expected_version)` (issue #344, platform-api only) reverses it: the row is locked, an agent that is not archived is returned unchanged (idempotent), otherwise `expected_version` must equal the active definition version (`Aborted version_conflict`), then `status` becomes `active` and `archived_at` is cleared. An unknown agent or one owned by another user is `NotFound` (tenant isolation). The agent is routable and listed again, and its routines fire again.
 
 ### Permanently deleting an archived agent
 

@@ -32,6 +32,7 @@ import {
 import { resolveHandle } from './handles.js';
 import { purgeAgentTx } from './purge.js';
 import { listTriggerSources } from './trigger-sources.js';
+import { unarchiveAgentTx } from './unarchive.js';
 
 const ids = (...services: string[]): readonly string[] => services.map(spiffeId);
 const PLATFORM = ids('platform-api');
@@ -43,6 +44,7 @@ export const ALLOWED_CALLERS = {
   listAgents: PLATFORM,
   renameHandle: PLATFORM,
   archiveAgent: PLATFORM,
+  unarchiveAgent: PLATFORM,
   purgeAgent: PLATFORM,
   resolveHandle: ids('channel-gateway', 'platform-api'),
   createDefinitionVersion: PLATFORM,
@@ -99,6 +101,16 @@ function unscopedHandlers(pool: pg.Pool) {
   };
 }
 
+/** Archive, unarchive and permanent-delete handlers. */
+function retirementHandlers(scoped: ReturnType<typeof scopedFor>) {
+  const a = ALLOWED_CALLERS;
+  return {
+    archiveAgent: scoped(a.archiveAgent, archiveAgentTx),
+    unarchiveAgent: scoped(a.unarchiveAgent, unarchiveAgentTx),
+    purgeAgent: scoped(a.purgeAgent, purgeAgentTx),
+  };
+}
+
 /**
  * Build the AgentAdmin handlers backed by Postgres (RLS-scoped per acting user).
  * @param pool - pg pool.
@@ -112,8 +124,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     getAgent: scoped(a.getAgent, getAgentTx),
     listAgents: scoped(a.listAgents, listAgentsTx),
     renameHandle: scoped(a.renameHandle, renameHandleTx),
-    archiveAgent: scoped(a.archiveAgent, archiveAgentTx),
-    purgeAgent: scoped(a.purgeAgent, purgeAgentTx),
+    ...retirementHandlers(scoped),
     createDefinitionVersion: scoped(a.createDefinitionVersion, createDefinitionVersionTx),
     getDefinition: scoped(a.getDefinition, getDefinitionTx),
     deployDefinition: scoped(a.deployDefinition, deployDefinitionTx),

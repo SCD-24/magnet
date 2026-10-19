@@ -37,6 +37,11 @@ service AgentAdmin {
   // archived agent is a no-op; the user's default agent cannot be archived (FailedPrecondition
   // default_agent); a stale expected_version is Aborted (version_conflict). Caller is platform-api.
   rpc ArchiveAgent(ArchiveAgentRequest) returns (Agent);
+  // UnarchiveAgent restores an archived agent: status becomes 'active' and archived_at is cleared,
+  // so it receives messages, routines and mentions again. Unarchiving an active agent is a no-op;
+  // a stale expected_version is Aborted (version_conflict); an unknown agent or one owned by another
+  // user is NotFound. Caller is platform-api.
+  rpc UnarchiveAgent(UnarchiveAgentRequest) returns (Agent);
   // PurgeAgent permanently deletes an already archived agent: its registry row, definitions,
   // handle claim, deployments, evals, notification prefs and agent requests, and appends an
   // agent.deleted event (which agent-runtime uses to cancel the agent's running tasks). An
@@ -88,6 +93,14 @@ message GetAgentRequest {
 
 // ArchiveAgentRequest identifies the agent to archive.
 message ArchiveAgentRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 3;
+}
+
+// UnarchiveAgentRequest identifies the archived agent to restore.
+message UnarchiveAgentRequest {
   string user_id = 1;
   string agent_id = 2;
   // The active_definition_version the caller last saw.

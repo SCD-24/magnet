@@ -1,5 +1,6 @@
 import { AgentUsageSection } from '../agents/AgentUsageSection';
 import { EffectiveModelSection } from '../agents/EffectiveModelSection';
+import { DangerZoneSection } from '../agents/DangerZoneSection';
 import { ProfileSection } from '../agents/ProfileSection';
 import { ComputerSection } from '../computer/ComputerSection';
 import { RoutinesSection } from '../routines/RoutinesSection';
@@ -7,6 +8,7 @@ import { ModelSection } from '../settings/ModelSection';
 import { NotificationsSection } from '../settings/NotificationsSection';
 import type { Agent } from '../api';
 import { AgentPanel } from './AgentPanel';
+import type { AgentLifecycle } from './agentLifecycle';
 import type { ChatViewProps } from './ChatView';
 import type { useAgentPanel } from './useAgentPanel';
 import type { useSelection } from './useSelection';
@@ -16,6 +18,8 @@ export interface ChatPanelProps extends ChatViewProps {
   agent: Agent;
   selection: Pick<ReturnType<typeof useSelection>, 'agent' | 'openAgentChat'>;
   panel: ReturnType<typeof useAgentPanel>;
+  /** Archive, unarchive and delete; without it the Overview has no Danger zone. */
+  lifecycle?: AgentLifecycle;
 }
 
 /**
@@ -63,7 +67,22 @@ function AgentProfile({ agent, api, onAgentSaved, onUnauthorized }: ChatPanelPro
   );
 }
 
-/** Overview tab: Profile, effective model, Model, 30-day usage and Notifications of the agent. */
+/** Archive, Unarchive and Delete of the agent, when the session can change agents. */
+function AgentDangerZone({ agent, lifecycle }: ChatPanelProps) {
+  if (!lifecycle) return null;
+  return (
+    <DangerZoneSection
+      agent={agent}
+      isDefault={agent.id === lifecycle.defaultAgentId}
+      error={lifecycle.errorFor(agent.id)}
+      onArchive={() => lifecycle.archive(agent.id)}
+      onUnarchive={() => lifecycle.unarchive(agent.id)}
+      onDelete={() => lifecycle.askDelete(agent.id)}
+    />
+  );
+}
+
+/** Overview tab: Profile, effective model, Model, 30-day usage, Notifications and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged, onOpenSettings } = props;
   return (
@@ -84,6 +103,7 @@ function OverviewTab(props: ChatPanelProps) {
       />
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
+      <AgentDangerZone {...props} />
     </>
   );
 }

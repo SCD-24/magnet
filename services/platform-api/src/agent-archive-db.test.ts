@@ -185,6 +185,56 @@ describe.skipIf(!hasDb)('DELETE /v1/agents/:id on a real registry (requires DATA
     expect(events.map((e) => e.id)).toContain(eventId);
   });
 
+  describe('POST /v1/agents/:id:unarchive', () => {
+    const unarchive = (id: string, version: number | null, user = 'a'): Promise<Response> =>
+      call('POST', `/v1/agents/${id}:unarchive?expected_version=${String(version)}`, user);
+
+    it('restores an archived agent: 200 active, listed again, repeat is a no-op', async () => {
+      const agent = await create();
+      expect((await del(agent.id, agent.version)).status).toBe(204);
+      expect(await listIds()).not.toContain(agent.id);
+
+      const res = await unarchive(agent.id, agent.version);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as AgentJson;
+      expect(body).toMatchObject({ id: agent.id, status: 'active' });
+      expect(await listIds()).toContain(agent.id);
+      expect((await unarchive(agent.id, agent.version)).status).toBe(200);
+    });
+
+    it('another tenant gets 404 and the agent stays archived', async () => {
+      const agent = await create();
+      expect((await del(agent.id, agent.version)).status).toBe(204);
+      const res = await unarchive(agent.id, agent.version, 'b');
+      expect(res.status).toBe(404);
+      expect(((await res.json()) as { code: string }).code).toBe('not_found');
+      const read = await call('GET', `/v1/agents/${agent.id}`);
+      expect(((await read.json()) as AgentJson).status).toBe('archived');
+    });
+
+    it('a stale expected_version is 409 version_conflict with the archived agent', async () => {
+      const agent = await create();
+      expect((await del(agent.id, agent.version)).status).toBe(204);
+      const res = await unarchive(agent.id, (agent.version ?? 1) + 1);
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as { code: string; agent: AgentJson };
+      expect(body.code).toBe('version_conflict');
+      expect(body.agent).toMatchObject({ id: agent.id, status: 'archived' });
+    });
+
+    it('the default agent can be neither archived nor permanently deleted', async () => {
+      const read = await call('GET', `/v1/agents/${defaultAgentId}`);
+      const version = ((await read.json()) as AgentJson).version;
+      const archive = await del(defaultAgentId, version);
+      expect(archive.status).toBe(409);
+      expect(((await archive.json()) as { code: string }).code).toBe('default_agent');
+      const purge = await call('DELETE', `/v1/agents/${defaultAgentId}/permanent`);
+      expect(purge.status).toBe(409);
+      expect(((await purge.json()) as { code: string }).code).toBe('not_archived');
+      expect(await listIds()).toContain(defaultAgentId);
+    });
+  });
+
   describe('DELETE /v1/agents/:id/permanent', () => {
     const purge = (id: string, user = 'a'): Promise<Response> =>
       call('DELETE', `/v1/agents/${id}/permanent`, user);

@@ -105,6 +105,27 @@ function focusProps({ focusComposer }: ConversationProps) {
   return { focusOnMount: focusComposer };
 }
 
+/** An archived agent receives no messages: the composer is off and says why. */
+function archivedProps(agent: Agent, handle: string) {
+  if (agent.status !== 'archived') return {};
+  return {
+    disabled: true,
+    disabledReason: `${handle} is archived. Unarchive to send messages.`,
+  };
+}
+
+function composerProps(props: ConversationProps, chat: Chat, draft: ComposerDraft | undefined) {
+  const handle = formatHandle(props.agent.handle);
+  return {
+    busy: chat.posting,
+    onSend: chat.send,
+    draft,
+    handle,
+    ...focusProps(props),
+    ...archivedProps(props.agent, handle),
+  };
+}
+
 /** Tells the parent whether the thread has any messages. */
 function useReportMessages(report: ((has: boolean) => void) | undefined, has: boolean): void {
   useEffect(() => {
@@ -137,7 +158,7 @@ export function Conversation(props: ConversationProps) {
       />
       <ConversationFooter
         working={showsWorking(chat.state)}
-        composer={{ busy: chat.posting, onSend: chat.send, draft, handle, ...focusProps(props) }}
+        composer={composerProps(props, chat, draft)}
       />
     </section>
   );

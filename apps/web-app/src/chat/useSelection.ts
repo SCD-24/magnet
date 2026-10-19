@@ -7,6 +7,8 @@ import type { ReopenTarget } from './useChat';
 /** The slice of ChatViewProps that decides the initial and requested selection. */
 export interface SelectionProps {
   agents: Agent[];
+  /** Archived agents: they stay selectable (to unarchive or delete them) but are not listed. */
+  archivedAgents?: Agent[];
   resume?: StepUpState;
   focus?: StepUpState;
   focusComposer?: boolean;
@@ -42,6 +44,11 @@ function initialSelection(props: SelectionProps): Selection {
   return { agentId: initialAgentId(props), target: { resume, focus, focusComposer } };
 }
 
+function findSelected(props: SelectionProps, id: string): Agent {
+  const match = (candidate: Agent): boolean => candidate.id === id;
+  return props.agents.find(match) ?? props.archivedAgents?.find(match) ?? props.agents[0];
+}
+
 /** Selected agent or room, with the reopen target of a card link. */
 export function useSelection(props: SelectionProps) {
   const [sel, setSel] = useState<Selection>(() => initialSelection(props));
@@ -57,7 +64,7 @@ export function useSelection(props: SelectionProps) {
       ...selectionOf(id, false),
       reopen: link && { ...link, nonce: (cur.reopen?.nonce ?? 0) + 1 },
     }));
-  const agent = props.agents.find((candidate) => candidate.id === sel.agentId) ?? props.agents[0];
+  const agent = findSelected(props, sel.agentId);
   return {
     select,
     openAgentChat: (link: AgentChatLink): void => select(link.agentId, link),

@@ -11,6 +11,11 @@ export interface RailMenuHandlers {
   onMarkRead?: (id: string) => void;
   onHide?: (id: string) => void;
   canHide?: (id: string) => boolean;
+  /** Archives an active agent; with onUnarchive it adds the lifecycle entries to the menu. */
+  onArchive?: (id: string) => void;
+  onUnarchive?: (id: string) => void;
+  /** Asks to permanently delete an archived agent (opens a confirmation). */
+  onDelete?: (id: string) => void;
 }
 
 const ROW_SELECTOR = '[data-agent-id]';
@@ -48,6 +53,10 @@ export interface RailMenuHostProps {
   target: RowMenuTarget;
   unread: boolean;
   handlers: RailMenuHandlers;
+  /** Whether the row's agent is archived. */
+  archived?: boolean;
+  /** Whether the row's agent is the user's first agent. */
+  isDefault?: boolean;
   nav: RefObject<HTMLElement>;
   close: () => void;
   restoreFocus: (id: string | null) => void;
@@ -70,6 +79,8 @@ export function RailMenuHost(props: RailMenuHostProps) {
       y={target.y}
       unread={unread}
       canHide={handlers.canHide?.(agentId) ?? true}
+      archived={props.archived}
+      isDefault={props.isDefault}
       {...actions}
       onClose={(reason: MenuCloseReason) => {
         close();
@@ -79,7 +90,8 @@ export function RailMenuHost(props: RailMenuHostProps) {
   );
 }
 
-function menuActions({ target, handlers, nav, restoreFocus }: RailMenuHostProps) {
+function menuActions(props: RailMenuHostProps) {
+  const { target, handlers, nav, restoreFocus } = props;
   const { agentId } = target;
   return {
     onOpenDetails: (): void => {
@@ -100,5 +112,21 @@ function menuActions({ target, handlers, nav, restoreFocus }: RailMenuHostProps)
       handlers.onHide?.(agentId);
       restoreFocus(null);
     },
+    ...lifecycleActions(props),
+  };
+}
+
+/** Archive or Unarchive (the row follows the agent into its group) and Delete. */
+function lifecycleActions({ target, handlers, archived, restoreFocus }: RailMenuHostProps) {
+  const { agentId } = target;
+  const { onArchive, onUnarchive, onDelete } = handlers;
+  if (!onArchive || !onUnarchive) return {};
+  return {
+    onToggleArchive: (): void => {
+      restoreFocus(agentId);
+      if (archived) onUnarchive(agentId);
+      else onArchive(agentId);
+    },
+    onDelete: onDelete && ((): void => onDelete(agentId)),
   };
 }

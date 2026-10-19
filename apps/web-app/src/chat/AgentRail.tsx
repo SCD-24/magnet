@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
@@ -18,10 +18,16 @@ import { WorkingDot, type WorkingStatus } from './WorkingStatus';
 
 /** Section label above the agent rows. */
 export const RAIL_LABEL = 'TEAMMATES';
+/** Section label above the archived agent rows. */
+export const ARCHIVED_LABEL = 'ARCHIVED';
 
 /** Props of AgentRail. */
 export interface AgentRailProps extends RailMenuHandlers {
   agents: Agent[];
+  /** Archived agents, listed under an ARCHIVED label below the rooms; none, no group. */
+  archivedAgents?: Agent[];
+  /** The user's first agent: it cannot be archived or deleted. */
+  defaultAgentId?: string;
   selectedId: string;
   onSelect: (id: string) => void;
   /** Ids of agents with unread replies; their rows show a dot. */
@@ -46,6 +52,11 @@ interface ListProps extends AgentRailProps {
   /** Present when the rows have a context menu. */
   rowProps?: (agentId: string) => RowMenuProps;
   tooltip: RailTooltipControl;
+  /** Rows to draw; defaults to the active agents. */
+  rows?: Agent[];
+  /** Class and accessible name of the list; defaults to the active agents' list. */
+  listClass?: string;
+  listLabel?: string;
 }
 
 interface ItemProps {
@@ -60,6 +71,7 @@ interface ItemProps {
 
 /** Second line of a row: the model badge, or the working-for status while the agent works. */
 function RailSecondLine({ agent, working }: { agent: Agent; working?: WorkingStatus }) {
+  if (agent.status === 'archived') return <span className="rail-item-archived">Archived</span>;
   if (working) {
     return (
       <span className="rail-item-working">
@@ -75,6 +87,11 @@ function RailSecondLine({ agent, working }: { agent: Agent; working?: WorkingSta
   );
 }
 
+/** The model badge describes an active, idle row; archived and working rows have none. */
+function describedBy(agent: Agent, working?: WorkingStatus): string | undefined {
+  return working || agent.status === 'archived' ? undefined : `rail-model-${agent.id}`;
+}
+
 function RailItem({ agent, selected, unread, working, onSelect, menuProps, tipProps }: ItemProps) {
   return (
     <button
@@ -83,9 +100,10 @@ function RailItem({ agent, selected, unread, working, onSelect, menuProps, tipPr
       data-agent-id={agent.id}
       data-unread={unread ? '' : undefined}
       data-working={working ? '' : undefined}
+      data-archived={agent.status === 'archived' ? '' : undefined}
       aria-haspopup={menuProps ? 'menu' : undefined}
       aria-current={selected ? 'true' : undefined}
-      aria-describedby={working ? undefined : `rail-model-${agent.id}`}
+      aria-describedby={describedBy(agent, working)}
       onClick={() => onSelect(agent.id)}
       {...tipProps}
       {...menuProps}
@@ -100,10 +118,11 @@ function RailItem({ agent, selected, unread, working, onSelect, menuProps, tipPr
 }
 
 function RailList(props: ListProps) {
-  const { agents, selectedId, onSelect, unreadIds, working, rowProps, tooltip } = props;
+  const { selectedId, onSelect, unreadIds, working, rowProps, tooltip } = props;
+  const rows = props.rows ?? props.agents;
   return (
-    <ul className="rail-list">
-      {agents.map((agent) => (
+    <ul className={props.listClass ?? 'rail-list'} aria-label={props.listLabel}>
+      {rows.map((agent) => (
         <li key={agent.id}>
           <RailItem
             agent={agent}
@@ -230,11 +249,50 @@ function unreadOf(props: AgentRailProps, agentId: string): boolean {
   return props.unreadIds?.has(agentId) ?? false;
 }
 
+/** The archived rows, under their own label; nothing when no agent is archived. */
+function ArchivedGroup(props: ListProps) {
+  const archived = props.archivedAgents;
+  if (!archived || archived.length === 0) return null;
+  return (
+    <div className="rail-archived">
+      <p className="rail-label">{ARCHIVED_LABEL}</p>
+      <RailList
+        {...props}
+        rows={archived}
+        listClass="rail-archived-list"
+        listLabel="Archived agents"
+      />
+    </div>
+  );
+}
+
 function useRailMenuState(props: AgentRailProps) {
   const nav = useRef<HTMLElement>(null);
   const { target, rowProps, close } = useRowContextMenu();
   const restoreFocus = useRailFocus(nav);
   return { nav, target, rowProps, close, restoreFocus, enabled: hasMenu(props) };
+}
+
+function RailMenu(args: {
+  rail: AgentRailProps;
+  target: ComponentProps<typeof RailMenuHost>['target'];
+  nav: ComponentProps<typeof RailMenuHost>['nav'];
+  close: () => void;
+  restoreFocus: (id: string | null) => void;
+}) {
+  const { rail, target, nav, close, restoreFocus } = args;
+  return (
+    <RailMenuHost
+      target={target}
+      unread={unreadOf(rail, target.agentId)}
+      archived={rail.archivedAgents?.some((a) => a.id === target.agentId) ?? false}
+      isDefault={target.agentId === rail.defaultAgentId}
+      handlers={rail}
+      nav={nav}
+      close={close}
+      restoreFocus={restoreFocus}
+    />
+  );
 }
 
 /**
@@ -252,17 +310,9 @@ export function AgentRail(props: AgentRailProps) {
       <RailHeading {...props} tooltip={tooltip} />
       <RailList {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
       {props.rooms && <RoomRailGroup {...props.rooms} />}
+      <ArchivedGroup {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
       <RailTooltip tip={tooltip.tip} />
-      {enabled && target && (
-        <RailMenuHost
-          target={target}
-          unread={unreadOf(props, target.agentId)}
-          handlers={props}
-          nav={nav}
-          close={close}
-          restoreFocus={restoreFocus}
-        />
-      )}
+      {enabled && target && <RailMenu {...{ rail: props, target, nav, close, restoreFocus }} />}
       <RailBottom onSharedFiles={props.onSharedFiles} footer={props.footer} />
     </nav>
   );

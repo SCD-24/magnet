@@ -9,6 +9,7 @@ import {
   type Handler,
 } from './http.js';
 import { handleComputer } from './computer.js';
+import { handleLifecycle, isArchived } from './archive.js';
 import { recordWrite } from './audit.js';
 import { handleCreateAgent } from './created.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
@@ -44,11 +45,17 @@ function me(): unknown {
   };
 }
 
-function routes(pathname: string): unknown {
+function listed(url: URL): unknown[] {
+  const all = url.searchParams.get('include_archived') === 'true';
+  return getAgents().filter((agent) => all || !isArchived(agent as { id: string }));
+}
+
+function routes(url: URL): unknown {
+  const { pathname } = url;
   const agent = getAgent();
   if (pathname === '/v1/me') return me();
   if (pathname === '/v1/agents') {
-    return { agents: getAgents(), nextPageToken: null };
+    return { agents: listed(url), nextPageToken: null };
   }
   if (pathname === '/v1/models') return getCatalog();
   if (pathname === '/v1/approvals') return { approvals: getApprovals(agent.id), nextAfter: null };
@@ -73,8 +80,13 @@ function handleAgentWrite(req: IncomingMessage, res: ServerResponse, pathname: s
   return Boolean(model ?? profile);
 }
 
+const LIFECYCLE = {
+  agents: getAgents,
+  defaultAgentId: () => (getAgents()[0] as { id: string } | undefined)?.id,
+};
+
 function respond(res: ServerResponse, url: URL): void {
-  const body = routes(url.pathname);
+  const body = routes(url);
   if (body === undefined) sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
   else sendJson(res, STATUS_OK, body);
 }
@@ -113,6 +125,18 @@ function handleAgentCreate(req: IncomingMessage, res: ServerResponse, pathname: 
   return true;
 }
 
+function handleRead(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+  if (req.method !== 'GET') {
+    sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+    return true;
+  }
+  const fault = consumeFault(url.pathname);
+  if (fault && 'status' in fault) sendJson(res, fault.status, fault.body);
+  else if (fault) setTimeout(() => respond(res, url), fault.delayMs);
+  else respond(res, url);
+  return true;
+}
+
 /**
  * Serves the platform API fixtures; every route requires the stub bearer token.
  * @param req - the request.
@@ -132,16 +156,9 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleComputer(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRooms(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname)) return true;
+  if (handleLifecycle(req, res, url, LIFECYCLE)) return true;
   if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {
     return true;
   }
-  if (req.method !== 'GET') {
-    sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
-    return true;
-  }
-  const fault = consumeFault(url.pathname);
-  if (fault && 'status' in fault) sendJson(res, fault.status, fault.body);
-  else if (fault) setTimeout(() => respond(res, url), fault.delayMs);
-  else respond(res, url);
-  return true;
+  return handleRead(req, res, url);
 };

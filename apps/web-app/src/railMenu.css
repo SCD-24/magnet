@@ -50,3 +50,30 @@
 .rail-menu [role='menuitem'][data-danger] {
   color: var(--color-destructive);
 }
+
+.rail-menu .rail-menu-reason {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--font-size-xs);
+  white-space: normal;
+}
+
+.rail-archived {
+  margin-top: var(--space-3);
+}
+
+.rail-item-archived {
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}
+
+/* Own class (not .rail-list) so selectors for the active agent rows stay unique. */
+.rail-archived-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail-item[data-archived] .rail-item-name {
+  color: var(--color-text-2);
+}

@@ -61,6 +61,17 @@ export function resetRooms(): void {
   rooms = seedRooms();
 }
 
+/**
+ * Removes a permanently deleted agent from every room's members; a room it led loses its lead.
+ * @param agentId - the deleted agent.
+ */
+export function dropAgentFromRooms(agentId: string): void {
+  for (const room of rooms) {
+    room.members = room.members.filter((m) => m.agent_id !== agentId);
+    if (room.lead_agent_id === agentId) room.lead_agent_id = null;
+  }
+}
+
 function parse(raw: string): Record<string, unknown> {
   try {
     return JSON.parse(raw || '{}') as Record<string, unknown>;

@@ -42,6 +42,8 @@ type BodyProps = AppProps & {
   onProvidersChanged: (ready?: boolean) => void;
   onAgentChanged: SessionControl['applyAgent'];
   onAgentSaved: SessionControl['replaceAgent'];
+  onAgentPlaced: SessionControl['placeAgent'];
+  onAgentRemoved: SessionControl['removeAgent'];
   settingsOpen: boolean;
   onSettingsOpen: (open: boolean) => void;
   refreshing: boolean;
@@ -151,13 +153,20 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
 function sessionChatProps(session: BodyProps['session']) {
   return {
     agents: session.agents,
+    archivedAgents: session.archivedAgents,
+    defaultAgentId: session.defaultAgentId ?? undefined,
     greetAgentId: session.firstAgentId ?? undefined,
     storageScope: session.username,
   };
 }
 
+function agentCallbacks(props: BodyProps) {
+  const { onAgentChanged, onAgentSaved, onAgentPlaced, onAgentRemoved } = props;
+  return { onAgentChanged, onAgentSaved, onAgentPlaced, onAgentRemoved };
+}
+
 function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }) {
-  const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
+  const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink } = props;
   return (
     <ChatView
       {...sessionChatProps(session)}
@@ -168,12 +177,11 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       onUnauthorized={onUnauthorized}
       resume={resume?.returnTo === undefined ? resume : undefined}
       focus={deepLink.target}
-      railFooter={menu}
+      railFooter={props.menu}
       onOpenSettings={props.onOpenSettings}
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
       computer={props.computer}
-      onAgentChanged={props.onAgentChanged}
-      onAgentSaved={props.onAgentSaved}
+      {...agentCallbacks(props)}
       focusComposer={props.focusComposer}
       onNewAgent={props.newAgent.show}
       openAgent={props.newAgent.openAgent}
@@ -267,7 +275,12 @@ function Body(props: BodyProps) {
 
 /** The handlers that put an edited agent (model, profile) back into the session. */
 function agentEditProps(control: SessionControl) {
-  return { onAgentChanged: control.applyAgent, onAgentSaved: control.replaceAgent };
+  return {
+    onAgentChanged: control.applyAgent,
+    onAgentSaved: control.replaceAgent,
+    onAgentPlaced: control.placeAgent,
+    onAgentRemoved: control.removeAgent,
+  };
 }
 
 /**

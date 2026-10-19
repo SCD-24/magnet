@@ -16,7 +16,12 @@ export type Phase = 'loading' | 'signedOut' | 'ready' | 'error';
 /** What the app knows about the session. */
 export interface Session {
   phase: Phase;
+  /** Active agents, the default agent first. */
   agents: Agent[];
+  /** Archived agents, listed in the rail's Archived group. */
+  archivedAgents: Agent[];
+  /** Id of the user's default agent (it cannot be archived); null when unknown. */
+  defaultAgentId: string | null;
   error: string | null;
   /** False when no model provider is connected; null when unknown. */
   modelProvidersReady: boolean | null;
@@ -38,6 +43,8 @@ export type SignedOutReason = 'noSession' | 'ended';
 const LOADING: Session = {
   phase: 'loading',
   agents: [],
+  archivedAgents: [],
+  defaultAgentId: null,
   error: null,
   modelProvidersReady: null,
   username: '',
@@ -54,11 +61,15 @@ async function fetchAllAgents(api: Api): Promise<Agent[]> {
   const agents: Agent[] = [];
   let pageToken: string | undefined;
   do {
-    const page = await api.listAgents({ pageToken });
+    const page = await api.listAgents({ pageToken, includeArchived: true });
     agents.push(...page.agents);
     pageToken = page.nextPageToken ?? undefined;
   } while (pageToken);
   return agents;
+}
+
+function isArchived(agent: Agent): boolean {
+  return agent.status === 'archived';
 }
 
 /**
@@ -70,11 +81,13 @@ export async function loadSession(api: Api): Promise<Session> {
   const me = await api.getMe();
   const agents = await fetchAllAgents(api);
   const rank = (agent: Agent): number => Number(agent.id !== me.defaultAgentId);
-  const sorted = [...agents].sort((a, b) => rank(a) - rank(b));
+  const sorted = agents.filter((a) => !isArchived(a)).sort((a, b) => rank(a) - rank(b));
   const modelProvidersReady = me.modelProvidersReady ?? null;
   return {
     phase: 'ready',
     agents: sorted,
+    archivedAgents: agents.filter(isArchived),
+    defaultAgentId: me.defaultAgentId,
     error: null,
     modelProvidersReady,
     username: me.username,
@@ -134,6 +147,10 @@ export interface SessionControl extends Session {
   refresh: () => Promise<void>;
   /** Adds a freshly created agent to the ready session (replacing one with the same id). */
   addAgent: (agent: Agent) => void;
+  /** Files an agent the server returned under Active or Archived by its status. */
+  placeAgent: (agent: Agent) => void;
+  /** Drops a permanently deleted agent from the ready session. */
+  removeAgent: (id: string) => void;
   /** Reloads after a failed load: shows loading, then ready or error. No-op outside the error phase. */
   retry: () => void;
   /**
@@ -249,7 +266,46 @@ function useRefreshProviders(
   );
 }
 
-type AgentEdits = Pick<SessionControl, 'applyAgent' | 'replaceAgent' | 'addAgent'>;
+type AgentEdits = Pick<
+  SessionControl,
+  'applyAgent' | 'replaceAgent' | 'addAgent' | 'placeAgent' | 'removeAgent'
+>;
+
+/** `session` with the agent moved to the list its status names (an archived agent last). */
+function placed(session: Session, agent: Agent): Session {
+  const others = (list: Agent[]): Agent[] => list.filter((a) => a.id !== agent.id);
+  if (isArchived(agent)) {
+    return {
+      ...session,
+      agents: others(session.agents),
+      archivedAgents: [...others(session.archivedAgents), agent],
+    };
+  }
+  const active = session.agents.some((a) => a.id === agent.id)
+    ? session.agents.map((a) => (a.id === agent.id ? agent : a))
+    : [...session.agents, agent];
+  return { ...session, agents: active, archivedAgents: others(session.archivedAgents) };
+}
+
+function useAgentPlacement(setSession: Dispatch<SetStateAction<Session>>) {
+  const placeAgent = useCallback(
+    (agent: Agent) => setSession((s) => (s.phase === 'ready' ? placed(s, agent) : s)),
+    [setSession],
+  );
+  const removeAgent = useCallback(
+    (id: string) => setSession((s) => (s.phase === 'ready' ? withoutAgent(s, id) : s)),
+    [setSession],
+  );
+  return { placeAgent, removeAgent };
+}
+
+function withoutAgent(session: Session, id: string): Session {
+  return {
+    ...session,
+    agents: session.agents.filter((a) => a.id !== id),
+    archivedAgents: session.archivedAgents.filter((a) => a.id !== id),
+  };
+}
 
 function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): AgentEdits {
   /** Updates the agent list of a ready session; other phases are left alone. */
@@ -273,7 +329,7 @@ function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): AgentEdit
     (agent: Agent) => editAgents((agents) => [...agents.filter((a) => a.id !== agent.id), agent]),
     [editAgents],
   );
-  return { applyAgent, replaceAgent, addAgent };
+  return { applyAgent, replaceAgent, addAgent, ...useAgentPlacement(setSession) };
 }
 
 /**
@@ -289,7 +345,7 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
     signed.current = false;
     setSession(SIGNED_OUT);
   }, []);
-  const { applyAgent, replaceAgent, addAgent } = useAgentEdits(setSession);
+  const edits = useAgentEdits(setSession);
   const refresh = useRefresh(api, expire, setSession);
   const refreshProviders = useRefreshProviders(api, setSession);
   const retry = useRetry(api, signed, session.phase, setSession);
@@ -299,9 +355,7 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
     ...session,
     expire,
     refreshProviders,
-    applyAgent,
-    replaceAgent,
-    addAgent,
+    ...edits,
     refresh,
     retry,
     bootstrap,

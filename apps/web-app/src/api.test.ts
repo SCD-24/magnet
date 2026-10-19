@@ -40,6 +40,14 @@ describe('api', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('http://api/v1/threads/T1/events?after=E1');
   });
 
+  it('lists archived agents with include_archived', async () => {
+    reply(200, { agents: [], nextPageToken: null });
+    await api.listAgents({ includeArchived: true, pageToken: 'p' });
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api/v1/agents?pageToken=p&include_archived=true',
+    );
+  });
+
   it('posts messages to event-ingestion as JSON', async () => {
     reply(202, { eventId: 'E' });
     await api.postMessage({ threadId: 'T', text: 'hi', targetAgentId: 'A' });

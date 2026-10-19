@@ -73,7 +73,7 @@ export function agentOverview(pathname: string): unknown {
       by_model: BY_MODEL,
     };
   }
-  return { ...agent, effective_model: effectiveModel() };
+  return { modelClass: 'general', ...agent, effective_model: effectiveModel() };
 }
 
 async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<void> {

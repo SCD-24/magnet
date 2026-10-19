@@ -107,6 +107,70 @@ describe('deleteAgentPermanently', () => {
   });
 });
 
+const ARCHIVED = {
+  id: 'A1',
+  handle: 'atlas',
+  status: 'archived',
+  title: 'atlas',
+  description: '',
+  instructions: 'Ship it.',
+  modelClass: 'coordinator',
+  version: 4,
+  model_provider: null,
+  model_id: null,
+};
+
+describe('archiveAgent', () => {
+  it('DELETEs with expected_version, then reads the archived agent', async () => {
+    reply(204, undefined);
+    reply(200, ARCHIVED);
+    await expect(api.archiveAgent('a/1', 3)).resolves.toEqual(ARCHIVED);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a%2F1?expected_version=3');
+    expect(init.method).toBe('DELETE');
+    const [read, readInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(read).toBe('http://api/v1/agents/a%2F1');
+    expect(readInit.method).toBe('GET');
+  });
+
+  it('maps 409 version_conflict to a ProfileConflictError with the current agent', async () => {
+    reply(409, { code: 'version_conflict', message: 'stale', agent: ARCHIVED });
+    const err: unknown = await api.archiveAgent('A1', 2).catch((e) => e);
+    expect(err).toBeInstanceOf(ProfileConflictError);
+    expect((err as ProfileConflictError).agent).toMatchObject({ id: 'A1', version: 4 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps default_agent as an ApiError reason', async () => {
+    reply(409, { code: 'default_agent' });
+    await expect(api.archiveAgent('A1', 2)).rejects.toMatchObject({
+      status: 409,
+      reason: 'default_agent',
+    });
+  });
+});
+
+describe('unarchiveAgent', () => {
+  it('POSTs :unarchive with expected_version and returns the restored agent', async () => {
+    const restored = { ...ARCHIVED, status: 'active', version: 5 };
+    reply(200, restored);
+    await expect(api.unarchiveAgent('a/1', 4)).resolves.toEqual(restored);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a%2F1:unarchive?expected_version=4');
+    expect(init.method).toBe('POST');
+  });
+
+  it('maps 409 version_conflict to a ProfileConflictError', async () => {
+    reply(409, { code: 'version_conflict', message: 'stale', agent: ARCHIVED });
+    await expect(api.unarchiveAgent('A1', 1)).rejects.toBeInstanceOf(ProfileConflictError);
+  });
+
+  it('rejects with an ApiError on 404', async () => {
+    reply(404, { code: 'not_found' });
+    await expect(api.unarchiveAgent('A1', 1)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe('updateAgentProfile', () => {
   const SAVED = {
     id: 'A1',

@@ -11,7 +11,12 @@ const OPEN_DETAILS = 'Open details';
 const EDIT_PROFILE = 'Edit profile';
 const MARK_READ = 'Mark read';
 const HIDE = 'Hide from sidebar';
-const ITEMS = [OPEN_DETAILS, EDIT_PROFILE, MARK_READ, HIDE];
+const ARCHIVE = 'Archive agent';
+const DELETE = 'Delete permanently…';
+// Archive and Delete are off for the only (first) agent, so their rows also carry the reason.
+const ITEMS = [OPEN_DETAILS, EDIT_PROFILE, MARK_READ, HIDE, ARCHIVE, DELETE].map(
+  (name) => new RegExp(`^${name}`),
+);
 const ELSEWHERE = { x: 900, y: 500 };
 
 /** Records uncaught page errors so the test can assert there were none. */
@@ -42,7 +47,7 @@ async function openByRightClick(page: Page): Promise<Locator> {
 }
 
 function openTests(): void {
-  test('right-click shows four menu items with the first focused', async ({ page }) => {
+  test('right-click shows six menu items with the first focused', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     const menu = await openByRightClick(page);
@@ -87,11 +92,11 @@ function navigationTests(): void {
     await page.keyboard.press('ArrowUp');
     await expect(item(OPEN_DETAILS)).toBeFocused();
     await page.keyboard.press('ArrowUp');
-    await expect(item(HIDE)).toBeFocused();
+    await expect(item(DELETE)).toBeFocused();
     await page.keyboard.press('Home');
     await expect(item(OPEN_DETAILS)).toBeFocused();
     await page.keyboard.press('End');
-    await expect(item(HIDE)).toBeFocused();
+    await expect(item(DELETE)).toBeFocused();
     expect(errors).toEqual([]);
   });
 }

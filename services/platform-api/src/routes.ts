@@ -22,6 +22,7 @@ import type {
 import type pg from 'pg';
 import { BOOTSTRAP_PATH, handleBootstrap } from './agent-bootstrap.js';
 import { AGENT_ARCHIVE_PATH, archiveAgent } from './agent-archive.js';
+import { AGENT_UNARCHIVE_PATH, unarchiveAgent } from './agent-unarchive.js';
 import { createAgent } from './agent-create.js';
 import { AGENT_PERMANENT_PATH, deleteAgentPermanently } from './agent-delete.js';
 import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
@@ -182,7 +183,9 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   if (req.method === 'DELETE') {
     return AGENT_ARCHIVE_PATH.test(path) || AGENT_PERMANENT_PATH.test(path);
   }
-  if (req.method === 'POST') return DECISION_PATH.test(path) || isAgentCreatePath(path);
+  if (req.method === 'POST') {
+    return DECISION_PATH.test(path) || isAgentCreatePath(path) || AGENT_UNARCHIVE_PATH.test(path);
+  }
   const known =
     path === '/v1/me' ||
     path === '/v1/agents' ||
@@ -197,8 +200,8 @@ function isRoute(req: IncomingMessage, path: string): boolean {
 }
 
 /**
- * Handle the create-agent, PUT agent-model, PATCH agent, DELETE (archive) agent,
- * DELETE permanent agent and approval-decision routes.
+ * Handle the create-agent, PUT agent-model, PATCH agent, DELETE (archive) agent, POST unarchive
+ * agent, DELETE permanent agent and approval-decision routes.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
  * @param req - request.
@@ -221,6 +224,8 @@ function dispatchMutation(
   if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
   const archive = req.method === 'DELETE' ? AGENT_ARCHIVE_PATH.exec(path) : null;
   if (archive !== null) return archiveAgent(deps, c.userId, archive[1] ?? '', q, res);
+  const unarchive = req.method === 'POST' ? AGENT_UNARCHIVE_PATH.exec(path) : null;
+  if (unarchive !== null) return unarchiveAgent(deps, c.userId, unarchive[1] ?? '', q, res);
   const purge = req.method === 'DELETE' ? AGENT_PERMANENT_PATH.exec(path) : null;
   if (purge !== null) return deleteAgentPermanently(deps, c.userId, purge[1] ?? '', res);
   const profile = req.method === 'PATCH' ? AGENT_PATH.exec(path) : null;

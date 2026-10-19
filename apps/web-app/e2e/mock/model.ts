@@ -13,6 +13,7 @@ import {
   type Handler,
 } from './http.js';
 import { resetBootstrap, setBootstrapMode, type BootstrapMode } from './bootstrap.js';
+import { resetArchive, serve } from './archive.js';
 import { getCreated, resetCreated } from './created.js';
 import { resetFaults } from './faults.js';
 import { handleProfilePatch } from './profile.js';
@@ -127,7 +128,7 @@ export function hasAgents(): boolean {
 
 /** The agents served by GET /v1/agents: none, the mock agent, or it plus a second one. */
 export function getAgents(): unknown[] {
-  return [...seededAgents(), ...getCreated()];
+  return [...seededAgents(), ...getCreated()].flatMap((agent) => serve(agent as MockAgent) ?? []);
 }
 
 function seededAgents(): unknown[] {
@@ -305,6 +306,7 @@ function resetAll(): void {
   for (const reset of [
     resetFaults,
     resetCreated,
+    resetArchive,
     resetBootstrap,
     resetPrefs,
     resetRooms,

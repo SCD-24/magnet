@@ -520,3 +520,15 @@
     min-height: var(--control-height-touch);
   }
 }
+
+.danger-zone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.danger-zone-actions [aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

@@ -124,3 +124,48 @@ describe('useSession.replaceAgent', () => {
     expect(result.current.agents[1]).toEqual(agents[1]);
   });
 });
+
+describe('useSession archived agents', () => {
+  async function ready() {
+    const agents = [
+      { id: 'A1', handle: 'atlas', status: 'active', version: 2 },
+      { id: 'A2', handle: 'bolt', status: 'active', version: 1 },
+      { id: 'A3', handle: 'crux', status: 'archived', version: 4 },
+    ];
+    const getMe = jest.fn().mockResolvedValue({ defaultAgentId: 'A1' });
+    const listAgents = jest.fn().mockResolvedValue({ agents, nextPageToken: null });
+    const auth = {
+      load: jest.fn().mockResolvedValue('tok'),
+      onChange: jest.fn(() => () => undefined),
+    };
+    const hook = renderHook(() => useSession(auth as never, { getMe, listAgents } as never));
+    await waitFor(() => expect(hook.result.current.phase).toBe('ready'));
+    return { hook, listAgents, agents };
+  }
+
+  it('requests archived agents and keeps them apart from the active ones', async () => {
+    const { hook, listAgents } = await ready();
+    expect(listAgents).toHaveBeenCalledWith(expect.objectContaining({ includeArchived: true }));
+    expect(hook.result.current.agents.map((a) => a.id)).toEqual(['A1', 'A2']);
+    expect(hook.result.current.archivedAgents.map((a) => a.id)).toEqual(['A3']);
+    expect(hook.result.current.defaultAgentId).toBe('A1');
+  });
+
+  it('placeAgent moves an agent to the list its status names', async () => {
+    const { hook, agents } = await ready();
+    act(() => hook.result.current.placeAgent({ ...agents[1], status: 'archived', version: 2 }));
+    expect(hook.result.current.agents.map((a) => a.id)).toEqual(['A1']);
+    expect(hook.result.current.archivedAgents.map((a) => a.id)).toEqual(['A3', 'A2']);
+    act(() => hook.result.current.placeAgent({ ...agents[2], status: 'active', version: 5 }));
+    expect(hook.result.current.agents.map((a) => a.id)).toEqual(['A1', 'A3']);
+    expect(hook.result.current.archivedAgents.map((a) => a.id)).toEqual(['A2']);
+  });
+
+  it('removeAgent drops a deleted agent from both lists', async () => {
+    const { hook } = await ready();
+    act(() => hook.result.current.removeAgent('A3'));
+    act(() => hook.result.current.removeAgent('A2'));
+    expect(hook.result.current.archivedAgents).toEqual([]);
+    expect(hook.result.current.agents.map((a) => a.id)).toEqual(['A1']);
+  });
+});

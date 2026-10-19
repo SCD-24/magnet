@@ -8,6 +8,7 @@ import { ALLOWED_CALLERS, createAdminHandlers } from './admin.js';
 import { archiveAgentTx, createAgentTx, getAgentTx, listAgentsTx } from './agents.js';
 import { claimHandle, resolveHandle } from './handles.js';
 import { listTriggerSources } from './trigger-sources.js';
+import { unarchiveAgentTx } from './unarchive.js';
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const TAIL_LEN = 25;
@@ -29,6 +30,28 @@ const codeOf = async (p: Promise<unknown>): Promise<Code> =>
   ConnectError.from(await p.then(() => undefined).catch((e: unknown) => e)).code;
 const ctxFor = (service: string): HandlerContext =>
   ({ values: createContextValues().set(peerSpiffeId, spiffeId(service)) }) as HandlerContext;
+
+describe('UnarchiveAgent caller check', () => {
+  it('is platform-api only', async () => {
+    expect(ALLOWED_CALLERS.unarchiveAgent).toEqual([spiffeId('platform-api')]);
+    const handlers = createAdminHandlers(pool);
+    for (const peer of ['agent-runtime', 'channel-gateway', 'task-scheduler']) {
+      const call = Promise.resolve().then(() => handlers.unarchiveAgent({} as never, ctxFor(peer)));
+      expect(await codeOf(call)).toBe(Code.PermissionDenied);
+    }
+  });
+
+  it('rejects a malformed user id for platform-api', async () => {
+    const handlers = createAdminHandlers(pool);
+    const call = Promise.resolve().then(() =>
+      handlers.unarchiveAgent(
+        { userId: 'bad', agentId: unique(), expectedVersion: 1 } as never,
+        ctxFor('platform-api'),
+      ),
+    );
+    expect(await codeOf(call)).toBe(Code.InvalidArgument);
+  });
+});
 
 describe('ArchiveAgent caller check', () => {
   it('is platform-api only', async () => {
@@ -169,6 +192,59 @@ describe.skipIf(!hasDb)('archiveAgentTx (requires DATABASE_URL)', () => {
       c.query<{ state: string }>('SELECT state FROM registry.handle WHERE handle = $1', [handle]),
     );
     expect(owner.rows[0]?.state).toBe('active');
+  });
+
+  it('unarchives: active again, archived_at cleared, listed, readable and resolvable', async () => {
+    const { id, handle } = await mk();
+    await archive(id);
+    const restored = await run(user, (c) =>
+      unarchiveAgentTx(c, { userId: user, agentId: id, expectedVersion: 1 }),
+    );
+    expect(restored.status).toBe('active');
+    const stamp = await run(user, (c) =>
+      c.query<{ cleared: boolean }>(
+        'SELECT archived_at IS NULL AS cleared FROM registry.agent WHERE id = $1',
+        [id],
+      ),
+    );
+    expect(stamp.rows[0]?.cleared).toBe(true);
+    expect(await listIds(false)).toContain(id);
+    const shown = await run(user, (c) => getAgentTx(c, { userId: user, agentId: id }));
+    expect(shown.status).toBe('active');
+    expect((await resolveHandle(pool, handle)).agentId).toBe(id);
+  });
+
+  it('unarchive is idempotent on an active agent, even with a stale expected version', async () => {
+    const { id } = await mk();
+    const again = await run(user, (c) =>
+      unarchiveAgentTx(c, { userId: user, agentId: id, expectedVersion: 99 }),
+    );
+    expect(again.status).toBe('active');
+  });
+
+  it('unarchive refuses a stale expected version and leaves the agent archived', async () => {
+    const { id } = await mk();
+    await archive(id);
+    const stale = run(user, (c) =>
+      unarchiveAgentTx(c, { userId: user, agentId: id, expectedVersion: 2 }),
+    );
+    expect(await codeOf(stale)).toBe(Code.Aborted);
+    expect(await listIds(false)).not.toContain(id);
+  });
+
+  it('unarchive is NotFound for another tenant and for an unknown agent', async () => {
+    const { id } = await mk();
+    await archive(id);
+    const foreign = run(other, (c) =>
+      unarchiveAgentTx(c, { userId: other, agentId: id, expectedVersion: 1 }),
+    );
+    expect(await codeOf(foreign)).toBe(Code.NotFound);
+    const unknown = run(user, (c) =>
+      unarchiveAgentTx(c, { userId: user, agentId: unique(), expectedVersion: 1 }),
+    );
+    expect(await codeOf(unknown)).toBe(Code.NotFound);
+    expect(await listIds(true)).toContain(id);
+    expect(await listIds(false)).not.toContain(id);
   });
 
   it('drops the agent from ListTriggerSources', async () => {

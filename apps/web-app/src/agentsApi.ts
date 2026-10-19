@@ -51,6 +51,14 @@ export interface AgentsApi {
   getAgentDetail(agentId: string): Promise<AgentDetail>;
   /** Tokens and cost by model over the last 30 days (the server's default window). */
   getAgentUsage(agentId: string): Promise<AgentUsage>;
+  /**
+   * Archives the agent so it stops receiving messages, routines and mentions, and returns it as the
+   * server now has it. Rejects with a {@link ProfileConflictError} on 409 `version_conflict` and
+   * with an ApiError whose reason is `default_agent` (409) for the user's default agent.
+   */
+  archiveAgent(agentId: string, expectedVersion: number): Promise<Agent>;
+  /** Restores an archived agent and returns it; {@link ProfileConflictError} on a stale version. */
+  unarchiveAgent(agentId: string, expectedVersion: number): Promise<Agent>;
   /** Permanently deletes an archived agent and its data; 409 `not_archived` otherwise. */
   deleteAgentPermanently(agentId: string): Promise<void>;
   /**
@@ -62,6 +70,15 @@ export interface AgentsApi {
   updateAgentProfile(agentId: string, expectedVersion: number, patch: ProfilePatch): Promise<Agent>;
 }
 
+/** Maps a 409 `version_conflict` (it carries the current agent) to a ProfileConflictError. */
+function asConflict(err: unknown): unknown {
+  if (err instanceof ApiError && err.status === HTTP_CONFLICT) {
+    const stale = StaleModelSelectionBody.safeParse(err.body);
+    if (stale.success) return new ProfileConflictError(stale.data.agent);
+  }
+  return err;
+}
+
 async function patchProfile(
   config: ApiConfig,
   agentId: string,
@@ -71,12 +88,36 @@ async function patchProfile(
     const url = agentUrl(config.apiUrl, agentId);
     return ContractAgent.parse(await send<unknown>(config, url, request, 'PATCH'));
   } catch (err) {
-    if (err instanceof ApiError && err.status === HTTP_CONFLICT) {
-      const stale = StaleModelSelectionBody.safeParse(err.body);
-      if (stale.success) throw new ProfileConflictError(stale.data.agent);
-    }
-    throw err;
+    throw asConflict(err);
   }
+}
+
+function versionQuery(expectedVersion: number): string {
+  return `?expected_version=${String(expectedVersion)}`;
+}
+
+async function archive(config: ApiConfig, agentId: string, version: number): Promise<Agent> {
+  const url = agentUrl(config.apiUrl, agentId);
+  try {
+    await send<unknown>(config, `${url}${versionQuery(version)}`, undefined, 'DELETE');
+  } catch (err) {
+    throw asConflict(err);
+  }
+  return ContractAgent.parse(await send<unknown>(config, url));
+}
+
+async function unarchive(config: ApiConfig, agentId: string, version: number): Promise<Agent> {
+  const url = agentUrl(config.apiUrl, agentId, `:unarchive${versionQuery(version)}`);
+  try {
+    return ContractAgent.parse(await send<unknown>(config, url, {}, 'POST'));
+  } catch (err) {
+    throw asConflict(err);
+  }
+}
+
+async function deletePermanently(config: ApiConfig, agentId: string): Promise<void> {
+  const url = agentUrl(config.apiUrl, agentId, '/permanent');
+  await send<unknown>(config, url, undefined, 'DELETE');
 }
 
 function agentUrl(base: string, agentId: string, suffix = ''): string {
@@ -97,9 +138,9 @@ export function agentsApi(config: ApiConfig): AgentsApi {
       AgentDetail.parse(await send<unknown>(config, agentUrl(base, agentId))),
     getAgentUsage: async (agentId) =>
       AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
-    deleteAgentPermanently: async (agentId) => {
-      await send<unknown>(config, agentUrl(base, agentId, '/permanent'), undefined, 'DELETE');
-    },
+    archiveAgent: (agentId, expectedVersion) => archive(config, agentId, expectedVersion),
+    unarchiveAgent: (agentId, expectedVersion) => unarchive(config, agentId, expectedVersion),
+    deleteAgentPermanently: (agentId) => deletePermanently(config, agentId),
     updateAgentProfile: async (agentId, expectedVersion, patch) => {
       const { title, description, instructions } = patch;
       const request = UpdateAgentProfile.parse({

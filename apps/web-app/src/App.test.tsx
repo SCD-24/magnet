@@ -59,6 +59,8 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
     getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
     updateAgentProfile: jest.fn(),
+    archiveAgent: jest.fn(),
+    unarchiveAgent: jest.fn(),
   };
 }
 

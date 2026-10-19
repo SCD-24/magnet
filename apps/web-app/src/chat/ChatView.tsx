@@ -7,6 +7,7 @@ import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
+import { AgentDeleteSlot, useAgentLifecycle, type AgentLifecycle } from './agentLifecycle';
 import { MOBILE_QUERY } from './breakpoints';
 import { ChatPanel, thenClose } from './ChatPanelSlot';
 import { Conversation } from './Conversation';
@@ -27,6 +28,14 @@ const DEFAULT_SCOPE = 'default';
 /** Props of ChatView. */
 export interface ChatViewProps {
   agents: Agent[];
+  /** Archived agents: listed under ARCHIVED in the rail; they can be unarchived or deleted. */
+  archivedAgents?: Agent[];
+  /** The user's first agent, which can be neither archived nor deleted. */
+  defaultAgentId?: string;
+  /** Files an agent the server returned (after archive or unarchive); enables the lifecycle UI. */
+  onAgentPlaced?: (agent: Agent) => void;
+  /** Drops a permanently deleted agent; enables the lifecycle UI. */
+  onAgentRemoved?: (id: string) => void;
   api: Api;
   stream: StreamFactory;
   newId: () => string;
@@ -81,14 +90,30 @@ interface RailMenuArgs {
   select: (id: string) => void;
   visible: Agent[];
   rail: ReturnType<typeof useRailState>;
+  /** Present when the session can archive and delete agents. */
+  lifecycle?: AgentLifecycle;
+}
+
+/** Archive, Unarchive and Delete of the rail menu; Delete first closes the phone drawer. */
+function lifecycleHandlers(lifecycle: AgentLifecycle | undefined, drawer: RailDrawerState) {
+  if (!lifecycle) return {};
+  return {
+    onArchive: lifecycle.archive,
+    onUnarchive: lifecycle.unarchive,
+    onDelete: (id: string): void => {
+      if (drawer.open) drawer.release();
+      lifecycle.askDelete(id);
+    },
+  };
 }
 
 /** Context-menu callbacks of the rail rows. */
 function railActions(
-  { agent, select, visible, rail }: RailMenuArgs,
+  { agent, select, visible, rail, lifecycle }: RailMenuArgs,
   { panel, drawer }: RailControls,
 ) {
   return {
+    ...lifecycleHandlers(lifecycle, drawer),
     onMarkRead: rail.markRead,
     onOpenDetails: (id: string, opener: HTMLElement): void => {
       select(id);
@@ -110,7 +135,12 @@ function railActions(
 }
 
 /** Visible rail agents plus the context-menu props for the rail. */
-function useRailMenu(props: ChatViewProps, selection: SelectionControl, controls: RailControls) {
+function useRailMenu(
+  props: ChatViewProps,
+  selection: SelectionControl,
+  controls: RailControls,
+  lifecycle?: AgentLifecycle,
+) {
   const { agent, select } = selection;
   const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
   const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
@@ -122,7 +152,7 @@ function useRailMenu(props: ChatViewProps, selection: SelectionControl, controls
     unreadIds: rail.unreadIds,
     working: workingStatuses(rail.workingFor, agents),
     canHide: (id: string): boolean => visible.some((a) => a.id !== id),
-    ...railActions({ agent, select, visible, rail }, controls),
+    ...railActions({ agent, select, visible, rail, lifecycle }, controls),
   };
 }
 
@@ -161,6 +191,8 @@ function railNode({ props, selection, rooms, drawer, menu, jump }: RailNodeArgs)
     <AgentRail
       {...menu}
       {...drawerHandlers(props, selection.select, drawer)}
+      archivedAgents={props.archivedAgents}
+      defaultAgentId={props.defaultAgentId}
       selectedId={rooms.roomId === undefined ? selection.agent.id : ''}
       footer={props.railFooter}
       onJumpTo={jump.onJumpTo}
@@ -176,9 +208,10 @@ function useRailLayout(
   selection: SelectionControl,
   controls: RailControls,
   rooms: RoomsControl,
+  lifecycle?: AgentLifecycle,
 ) {
   const { drawer } = controls;
-  const { railState, ...menu } = useRailMenu(props, selection, controls);
+  const { railState, ...menu } = useRailMenu(props, selection, controls, lifecycle);
   const { working } = menu;
   const jump = useQuickSwitcherControl({
     props,
@@ -308,8 +341,21 @@ function useChatParts(props: ChatViewProps) {
   const selection = useSelection(props);
   const layout = useChatLayout(selection.agent.id);
   const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
-  const railLayout = useRailLayout(props, selection, layout, rooms.control);
-  return { selection, layout, rooms, ...railLayout };
+  const all = useAgentLifecycle(props, selection);
+  const lifecycle = props.onAgentPlaced && props.onAgentRemoved ? all : undefined;
+  const railLayout = useRailLayout(props, selection, layout, rooms.control, lifecycle);
+  return { selection, layout, rooms, lifecycle, ...railLayout };
+}
+
+type PanelSlotArgs = {
+  props: ChatViewProps;
+  selection: ReturnType<typeof useSelection>;
+  lifecycle?: AgentLifecycle;
+  panel: ComponentProps<typeof ChatPanel>['panel'];
+};
+
+function PanelSlot({ props, selection, lifecycle, panel }: PanelSlotArgs) {
+  return <ChatPanel {...props} {...{ selection, lifecycle, panel }} agent={selection.agent} />;
 }
 
 /**
@@ -321,7 +367,7 @@ function useChatParts(props: ChatViewProps) {
  */
 export function ChatView(props: ChatViewProps) {
   const parts = useChatParts(props);
-  const { selection, layout, rooms, rail, working, switcher, unreadIds } = parts;
+  const { selection, layout, rooms, rail, working, switcher, unreadIds, lifecycle } = parts;
   const panelOpen = layout.panel.open && !rooms.room;
   return (
     <div className={panelOpen ? 'chat chat-panel-open' : 'chat'}>
@@ -334,10 +380,9 @@ export function ChatView(props: ChatViewProps) {
         onRoomChange={rooms.control.list.replace}
       />
       <DrawerSlot drawer={layout.drawer}>{rail}</DrawerSlot>
-      {panelOpen && (
-        <ChatPanel {...props} panel={layout.panel} agent={selection.agent} selection={selection} />
-      )}
+      {panelOpen && <PanelSlot {...{ props, selection, lifecycle, panel: layout.panel }} />}
       <RoomDialogs {...props} {...rooms} />
+      {lifecycle && <AgentDeleteSlot lifecycle={lifecycle} {...props} />}
       {switcher}
     </div>
   );

@@ -127,6 +127,8 @@ export type { CreateAgentInput, NewAgentRole } from './agentsApi';
 export interface AgentsQuery {
   pageToken?: string;
   limit?: number;
+  /** Also lists archived agents (`status: "archived"`). */
+  includeArchived?: boolean;
 }
 
 /** Paging options of GET /v1/threads/:id/events. */
@@ -328,11 +330,17 @@ function channelsApi(config: ApiConfig): ChannelsApi {
 
 type Split = AgentsApi & ChannelsApi & ModelsApi & ModelProvidersApi & RoomsApi & RoutinesApi;
 
+function listAgentsPage(config: ApiConfig, opts: AgentsQuery = {}): Promise<AgentsPage> {
+  const { includeArchived, ...rest } = opts;
+  const query = { ...rest, include_archived: includeArchived === true ? true : undefined };
+  return send<AgentsPage>(config, withQuery(`${config.apiUrl}/v1/agents`, query));
+}
+
 function coreApi(config: ApiConfig): Omit<Api, keyof Split> {
   const { apiUrl, ingestionUrl } = config;
   return {
     getMe: () => send<Me>(config, `${apiUrl}/v1/me`),
-    listAgents: (opts = {}) => send<AgentsPage>(config, withQuery(`${apiUrl}/v1/agents`, opts)),
+    listAgents: (opts) => listAgentsPage(config, opts),
     getThreadEvents: (threadId, opts = {}) => {
       const path = `/v1/threads/${encodeURIComponent(threadId)}/events`;
       return send<EventsPage>(config, withQuery(`${apiUrl}${path}`, opts));
