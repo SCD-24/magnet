@@ -184,6 +184,24 @@ describe('ResolveModel', () => {
     expect(store.get).not.toHaveBeenCalled();
   });
 
+  it('reads only the pinned provider for an override, all providers for a class default', async () => {
+    const { handler, store } = setup();
+    expect((await handler(reqOf({ provider: 'openai', model: 'gpt-5' }))).status).toBe(
+      ModelResolveStatus.OK,
+    );
+    expect(store.get.mock.calls.map((c) => c[1])).toEqual(['openai']);
+    store.get.mockClear();
+    await handler(reqOf());
+    expect(store.get).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports provider_not_connected for an override whose provider is not stored', async () => {
+    const { handler, store } = setup({ [`${ID}/anthropic`]: key });
+    const res = await handler(reqOf({ provider: 'openai', model: 'gpt-5' }));
+    expect(res.status).toBe(ModelResolveStatus.PROVIDER_NOT_CONNECTED);
+    expect(store.get).toHaveBeenCalledTimes(1);
+  });
+
   it('only consults the requesting user’s credentials', async () => {
     const { handler, store } = setup({ [`${OTHER}/anthropic`]: key });
     expect((await handler(reqOf())).status).toBe(ModelResolveStatus.PROVIDER_NOT_CONNECTED);

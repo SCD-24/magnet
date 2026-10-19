@@ -3,6 +3,7 @@ import { createLogger } from '@magnet/service-kit';
 import {
   CACHE_MAX_ENTRIES,
   CACHE_TTL_MS,
+  NEGATIVE_CACHE_TTL_MS,
   VAULT_TIMEOUT_MS,
   createCredentialStore,
 } from './vault.js';
@@ -84,12 +85,79 @@ describe('credential store', () => {
     expect(urls[2]).toBe(`http://vault:8200/v1/secret/metadata/users/${UID}/llm-pending/anthropic`);
   });
 
-  it('returns undefined for a 404 with empty errors, without caching', async () => {
+  it('returns undefined for a 404 with empty errors and caches the miss', async () => {
     const { store, fetchMock } = setup();
     fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
     expect(await store.get(UID, 'anthropic')).toBeUndefined();
     expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refetches a cached miss once NEGATIVE_CACHE_TTL_MS has passed', async () => {
+    const { store, fetchMock, advance } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    advance(NEGATIVE_CACHE_TTL_MS - 1);
+    expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockImplementation(async () => reply({ data: { data: CRED } }));
+    advance(2);
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache route 404s or Vault errors as misses', async () => {
+    const { store, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: ['no handler for route "x"'] }, 404));
+    await expect(store.get(UID, 'anthropic')).rejects.toThrow('HTTP 404');
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 503));
+    await expect(store.get(UID, 'anthropic')).rejects.toThrow('HTTP 503');
+    fetchMock.mockImplementation(async () => reply({ data: { data: CRED } }));
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('put, delete and invalidate drop a cached miss', async () => {
+    const { store, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    await store.get(UID, 'anthropic');
+    await store.get(UID, 'openai');
+    await store.get(UID, 'openrouter');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    await store.put(UID, 'anthropic', CRED);
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await store.delete(UID, 'openai');
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    expect(await store.get(UID, 'openai')).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    store.invalidate(UID, 'openrouter');
+    await store.get(UID, 'openrouter');
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it('does not let a miss read before put repopulate the cache over it', async () => {
+    const { store, fetchMock } = setup();
+    let release: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((res) => (release = res)));
+    const pending = store.get(UID, 'anthropic');
+    fetchMock.mockImplementationOnce(async () => new Response(null, { status: 204 }));
+    await store.put(UID, 'anthropic', CRED);
+    release(reply({ errors: [] }, 404));
+    expect(await pending).toBeUndefined();
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds cached misses and credentials together', async () => {
+    const { store, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    for (let i = 0; i <= CACHE_MAX_ENTRIES; i++) {
+      await store.get(`01HZX3K8M2N4P5Q6R7S8${String(i).padStart(6, '0')}`, 'openai');
+    }
+    await store.get('01HZX3K8M2N4P5Q6R7S8000000', 'openai');
+    expect(fetchMock).toHaveBeenCalledTimes(CACHE_MAX_ENTRIES + 2);
   });
 
   it('returns undefined for a 404 without an errors key or a malformed secret', async () => {

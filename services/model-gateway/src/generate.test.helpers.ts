@@ -87,12 +87,14 @@ export function fakeStore(creds: Record<string, Credential>) {
  * @param generate - the adapters' generate implementation.
  * @param creds - stored credentials.
  * @param catalog - optional model catalogue.
+ * @param realStore - a store to use instead of the fake (the returned `store` is still the fake).
  * @returns the handler and its fakes.
  */
 export function setup(
   generate: ReturnType<typeof vi.fn>,
   creds = allKeys(),
   catalog?: GenerateDeps['catalog'],
+  realStore?: CredentialStore,
 ) {
   const lines: string[] = [];
   const log = (o: object, m: string): void => void lines.push(JSON.stringify({ o, m }));
@@ -111,7 +113,7 @@ export function setup(
   };
   const sleep = vi.fn(async () => undefined);
   const handler = createGenerate({
-    store: store as unknown as CredentialStore,
+    store: realStore ?? (store as unknown as CredentialStore),
     adapters,
     oauth,
     subscriptionProviders: [],

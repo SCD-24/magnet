@@ -3,7 +3,9 @@ import type { Provider } from './config.js';
 
 /** How long a fetched credential is cached. */
 export const CACHE_TTL_MS = 300_000;
-/** Max cached (user, provider) credentials; the oldest entry is evicted beyond this. */
+/** How long a "not connected" lookup is cached; a connect made on another replica is visible within this. */
+export const NEGATIVE_CACHE_TTL_MS = 30_000;
+/** Max cached (user, provider) entries, hits and misses together; the oldest entry is evicted beyond this. */
 export const CACHE_MAX_ENTRIES = 1_000;
 
 const HTTP_OK_MIN = 200;
@@ -144,25 +146,31 @@ function toPending(data: Record<string, unknown> | undefined): PendingFlow | und
   return { verifier: data.verifier, state: data.state, expiresAt: data.expiresAt };
 }
 
+/** A cached lookup: the credential, or `cred: undefined` for a cached "not connected". */
+interface CacheEntry {
+  cred: Credential | undefined;
+}
+
 interface Cache {
-  read(key: string): Credential | undefined;
-  write(key: string, cred: Credential): void;
+  read(key: string): CacheEntry | undefined;
+  write(key: string, cred: Credential | undefined): void;
   drop(key: string): void;
 }
 
-/** Bounded TTL cache; evicts the oldest entry beyond CACHE_MAX_ENTRIES. */
+/** Bounded TTL cache of credentials and misses; evicts the oldest entry beyond CACHE_MAX_ENTRIES. */
 function createCache(now: () => number): Cache {
-  const map = new Map<string, { cred: Credential; expires: number }>();
+  const map = new Map<string, { cred: Credential | undefined; expires: number }>();
   return {
     read(key) {
       const hit = map.get(key);
-      return hit !== undefined && hit.expires > now() ? hit.cred : undefined;
+      return hit !== undefined && hit.expires > now() ? { cred: hit.cred } : undefined;
     },
     write(key, cred) {
       map.delete(key);
       const oldest = map.keys().next();
       if (map.size >= CACHE_MAX_ENTRIES && oldest.done !== true) map.delete(oldest.value);
-      map.set(key, { cred, expires: now() + CACHE_TTL_MS });
+      const ttl = cred === undefined ? NEGATIVE_CACHE_TTL_MS : CACHE_TTL_MS;
+      map.set(key, { cred, expires: now() + ttl });
     },
     drop(key) {
       map.delete(key);
@@ -204,10 +212,11 @@ function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['get
     const path = llmPath(userId, provider);
     const key = cacheKey(userId, provider);
     const hit = cache.read(key);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) return hit.cred;
     const before = gen();
+    // readSecret throws on route-404s and Vault errors, so only genuine misses reach the cache.
     const cred = toCredential(await readSecret(call, path));
-    if (cred !== undefined && gen() === before) cache.write(key, cred);
+    if (gen() === before) cache.write(key, cred);
     return cred;
   };
 }

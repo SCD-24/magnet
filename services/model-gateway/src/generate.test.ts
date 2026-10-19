@@ -170,6 +170,25 @@ describe('Generate', () => {
     expect(new Set(users)).toEqual(new Set([OTHER]));
   });
 
+  it('reads only the pinned provider for an explicit pair, all providers for a class default', async () => {
+    const { handler, store } = setup(vi.fn(async () => okReply));
+    await handler(req({ provider: 'openai', model: 'gpt-5' }));
+    // The extra read is call-provider's cached re-read of the chosen credential.
+    expect(new Set(store.get.mock.calls.map((c) => c[1]))).toEqual(new Set(['openai']));
+    store.get.mockClear();
+    await handler(req());
+    expect(new Set(store.get.mock.calls.map((c) => c[1]))).toEqual(
+      new Set(['anthropic', 'openai', 'openrouter']),
+    );
+  });
+
+  it('makes no Vault read for a half-specified or unknown-provider pair', async () => {
+    const { handler, store } = setup(vi.fn());
+    expect(await codeOf(handler(req({ provider: 'openai' })))).toBe(Code.InvalidArgument);
+    expect(await codeOf(handler(req({ provider: 'acme', model: 'x' })))).toBe(Code.InvalidArgument);
+    expect(store.get).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-ULID user_id before any Vault access', async () => {
     const { handler, store } = setup(vi.fn());
     expect(await codeOf(handler(req({ userId: 'nope' })))).toBe(Code.InvalidArgument);

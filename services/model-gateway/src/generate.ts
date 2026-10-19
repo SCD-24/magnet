@@ -5,7 +5,7 @@ import type { ChatMessage, ContentBlock, GenerateRequest } from '@magnet/guard-p
 import { requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef } from './config.js';
-import { loadConnections, resolveCandidates } from './connected.js';
+import { loadConnections, providersFor, resolveCandidates } from './connected.js';
 import { createProviderConnections } from './connections.js';
 import { costMicros } from './cost.js';
 import { isUlid } from './deps.js';
@@ -168,7 +168,7 @@ function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
 export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest) => {
     if (!isUlid(req.userId)) throw invalid('user_id must be a ULID');
-    const connected = await loadConnections(deps.store, deps.logger, req.userId);
+    const connected = await loadConnections(deps.store, deps.logger, req.userId, providersFor(req));
     const candidates = await resolveCandidates(req, connected, deps);
     const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
       buildRequest(req, ref),

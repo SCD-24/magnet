@@ -15,6 +15,8 @@ Vault KV v2 layout (provider is `anthropic`, `openai` or `openrouter`):
 
 Users create connections through platform-api, which calls `ProviderConnections`. Nothing is seeded by hand.
 
+Credential lookups are cached per replica: a stored credential for 5 minutes, and a "not connected" miss for 30 seconds (`NEGATIVE_CACHE_TTL_MS`), so a user with no key for a provider does not cost a Vault read on every call. Both kinds share one bounded cache. Vault errors and route 404s are never cached. Connecting or removing a key through this replica is visible immediately; a connect made on another replica becomes visible here within `NEGATIVE_CACHE_TTL_MS`. A request that pins a provider and model reads only that provider's credential; class-default requests and `ListModels` still read every provider.
+
 ### Required Vault policy
 
 The `VAULT_TOKEN` used by model-gateway needs create, read, update and delete on:

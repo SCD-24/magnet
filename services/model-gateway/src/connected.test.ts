@@ -1,7 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
-import { classCandidates, resolveCandidates } from './connected.js';
+import { classCandidates, loadConnections, providersFor, resolveCandidates } from './connected.js';
+import { PROVIDERS } from './config.js';
 import type { Connected } from './connected.js';
 import type { GenerateDeps } from './deps.js';
 import { apiKey, sub } from './generate.test.helpers.js';
@@ -80,5 +81,37 @@ describe('resolveCandidates with an explicit pair outside defaults and allowlist
     const err = await run('unknown').catch((e: unknown) => e);
     expect(ConnectError.from(err).code).toBe(Code.Unavailable);
     expect(ConnectError.from(err).rawMessage).toBe('model catalogue unavailable');
+  });
+});
+
+describe('providersFor', () => {
+  it('names only the pinned provider for an explicit pair', () => {
+    expect(providersFor({ provider: 'openai', model: 'o3' })).toEqual(['openai']);
+  });
+
+  it('names every provider when no pair is set', () => {
+    expect(providersFor({ provider: '', model: '' })).toEqual(PROVIDERS);
+    expect(providersFor({})).toEqual(PROVIDERS);
+  });
+
+  it('names none for a half-set pair or an unknown provider', () => {
+    expect(providersFor({ provider: 'openai', model: '' })).toEqual([]);
+    expect(providersFor({ provider: '', model: 'x' })).toEqual([]);
+    expect(providersFor({ provider: 'acme', model: 'x' })).toEqual([]);
+  });
+});
+
+describe('loadConnections', () => {
+  const store = () => ({ get: vi.fn(async () => apiKey()) });
+  const logger = { info: vi.fn(), warn: vi.fn() };
+
+  it('reads each requested provider once, defaulting to all', async () => {
+    const s = store();
+    const one = await loadConnections(s as never, logger, 'u', ['anthropic']);
+    expect([...one.keys()]).toEqual(['anthropic']);
+    expect(s.get).toHaveBeenCalledTimes(1);
+    s.get.mockClear();
+    await loadConnections(s as never, logger, 'u');
+    expect(s.get).toHaveBeenCalledTimes(PROVIDERS.length);
   });
 });

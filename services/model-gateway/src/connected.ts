@@ -27,10 +27,26 @@ async function fetchOne(
 }
 
 /**
- * Load every credential the user has stored. `userId` must already be validated as a ULID.
+ * The providers whose credentials a request needs: only the pinned provider for an explicit
+ * pair, none for an unusable pair (it is rejected without Vault), else every provider.
+ * @param req - the request's provider and model.
+ * @returns the providers to load.
+ */
+export function providersFor(req: { provider?: string; model?: string }): readonly Provider[] {
+  const provider = req.provider ?? '';
+  const model = req.model ?? '';
+  if (provider === '' && model === '') return PROVIDERS;
+  if (provider === '' || model === '') return [];
+  return (PROVIDERS as readonly string[]).includes(provider) ? [provider as Provider] : [];
+}
+
+/**
+ * Load the credentials the user has stored for the given providers (default: every provider).
+ * `userId` must already be validated as a ULID.
  * @param store - credential store.
  * @param logger - logger (provider names only).
  * @param userId - owner.
+ * @param providers - providers to load; each costs one store read.
  * @returns the credentials by provider.
  * @throws ConnectError Unavailable when Vault fails.
  */
@@ -38,9 +54,10 @@ export async function loadConnections(
   store: CredentialStore,
   logger: GenerateDeps['logger'],
   userId: string,
+  providers: readonly Provider[] = PROVIDERS,
 ): Promise<Connected> {
   const entries = await Promise.all(
-    PROVIDERS.map(async (p) => [p, await fetchOne(store, logger, userId, p)] as const),
+    providers.map(async (p) => [p, await fetchOne(store, logger, userId, p)] as const),
   );
   const out: Connected = new Map();
   for (const [p, cred] of entries) if (cred !== undefined) out.set(p, cred);

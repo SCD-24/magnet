@@ -3,7 +3,7 @@ import { ModelResolveStatus, ModelSource } from '@magnet/guard-proto';
 import type { GenerateRequest, ResolveModelRequest } from '@magnet/guard-proto';
 import { PROVIDERS } from './config.js';
 import type { Provider } from './config.js';
-import { loadConnections, resolveModel } from './connected.js';
+import { loadConnections, providersFor, resolveModel } from './connected.js';
 import type { Connected } from './connected.js';
 import { isUlid } from './deps.js';
 import type { GenerateDeps } from './deps.js';
@@ -66,7 +66,7 @@ export function createResolveModel(deps: GenerateDeps) {
     if (override && !(PROVIDERS as readonly string[]).includes(provider)) {
       return { provider, model, source, status: ModelResolveStatus.MODEL_NOT_ALLOWED };
     }
-    const connected = await loadConnections(deps.store, deps.logger, req.userId);
+    const connected = await loadConnections(deps.store, deps.logger, req.userId, providersFor(req));
     return resolveOutcome(req, source, connected, deps);
   };
 }
