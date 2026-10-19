@@ -23,6 +23,8 @@ The `VAULT_TOKEN` used by model-gateway needs create, read, update and delete on
 
 - `secret/data/users/*/llm*`
 - `secret/metadata/users/*/llm*`
+- `secret/data/users/*/creds/web-search`: create, read, update and delete (the data read is only needed for the key hint).
+- `secret/metadata/users/*/creds/web-search`: read, delete and list.
 
 This policy is operator-provisioned; it is not managed in `infra/tofu`.
 

@@ -15,6 +15,7 @@ pub use ::action_hash::{
     action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments,
 };
 pub use dest::{parse_agent_destination, parse_destination};
+pub(crate) use hard::has_wildcard;
 
 /// Stage name: always-ask rules.
 pub const STAGE_ALWAYS_ASK: &str = "always_ask";
@@ -234,6 +235,10 @@ pub struct EvalCtx<'a> {
     pub risk: RiskClass,
     /// Domains the tool may reach.
     pub allowed_domains: &'a [String],
+    /// Credential handle of the action (empty when none).
+    pub credential_handle: &'a str,
+    /// Name of the argument that must carry the destination URL (empty when none).
+    pub destination_arg: &'a str,
     /// Grant for the tool, if any.
     pub grant: Option<&'a Grant>,
     /// The user's rules.

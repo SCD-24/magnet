@@ -17,6 +17,7 @@ import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { computerRequestId } from './request-id.js';
+import { destinationOf, normaliseInput } from './taint.js';
 import { isControlHeld, isDecisionExpired, REFUSAL_CODES, refusalText } from './runtime-refusal.js';
 
 /** Max characters of a tool result passed back to the model. */
@@ -54,6 +55,8 @@ export interface ToolContext {
   round?: number;
   /** True for routine runs; forwarded to the Guard. */
   unattended?: boolean;
+  /** Taint labels sent on every proposal of the current round; see {@link taintOf}. */
+  taint?: string[];
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
 }
@@ -166,31 +169,39 @@ function proposeToGuard(
   tool: AgentTool,
   requestId: string,
 ): Promise<ActionOutcome> {
+  const destination = destinationOf(tool, call.input as { [key: string]: unknown }) ?? '';
   return ctx.guardFor(ctx.agentId).proposeAction({
     ...proposalBase(ctx),
     requestId,
     toolRef: tool.toolRef,
     arguments: call.input,
-    destination: tool.destination,
+    destination,
     credentialHandle: tool.credentialHandle,
+    taint: ctx.taint ?? [],
   });
+}
+
+function unknownToolText(call: Call): string {
+  return call.modelName === AGENT_MESSAGE_TOOL_NAME
+    ? 'send_agent_message is not available'
+    : 'unknown tool';
+}
+
+/** One normalised string reaches the arguments, destination, token and executed input. */
+function normalisedCall(tool: AgentTool, call: Call): Call {
+  return isJsonObject(call.input) ? { ...call, input: normaliseInput(tool, call.input) } : call;
 }
 
 async function propose(
   ctx: ToolContext,
-  call: Call,
+  raw: Call,
   requestId: string,
   resumed: boolean,
 ): Promise<Settled> {
-  const tool = ctx.tools.find((t) => t.modelName === call.modelName);
-  if (tool === undefined) {
-    const text =
-      call.modelName === AGENT_MESSAGE_TOOL_NAME
-        ? 'send_agent_message is not available'
-        : 'unknown tool';
-    return { result: errorResult(call.toolUseId, text) };
-  }
-  if (typeof call.input !== 'object' || call.input === null || Array.isArray(call.input)) {
+  const tool = ctx.tools.find((t) => t.modelName === raw.modelName);
+  if (tool === undefined) return { result: errorResult(raw.toolUseId, unknownToolText(raw)) };
+  const call = normalisedCall(tool, raw);
+  if (!isJsonObject(call.input) || destinationOf(tool, call.input) === undefined) {
     return { result: errorResult(call.toolUseId, 'invalid tool input') };
   }
   const out = await proposeToGuard(ctx, call, tool, requestId);

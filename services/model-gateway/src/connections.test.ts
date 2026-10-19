@@ -22,6 +22,7 @@ function setup(creds: Record<string, Credential> = {}) {
     put: vi.fn(async (u: string, p: string, c: Credential) => void map.set(`${u}/${p}`, c)),
     delete: vi.fn(async () => undefined),
     invalidate: vi.fn(),
+    getHandleInfo: vi.fn(async () => undefined),
   };
   const adapter = () => ({ generate: vi.fn(), verify: vi.fn(async () => undefined) });
   const adapters = {

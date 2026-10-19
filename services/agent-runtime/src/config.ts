@@ -2,6 +2,9 @@ import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
 import type { AgentMessageLimits } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 
+/** Supported WEB_SEARCH_PROVIDER values (unset or empty disables web_search). */
+export const SEARCH_PROVIDERS = ['brave'] as const;
+
 /** Default HTTP port for agent-runtime. */
 export const DEFAULT_PORT = 4030;
 /** Default max room members woken by one room message. */
@@ -45,6 +48,13 @@ export const configSchema = z
     RUNTIME_TLS_CERT: z.string().min(1).optional(),
     RUNTIME_TLS_KEY: z.string().min(1).optional(),
     RUNTIME_TLS_CA: z.string().min(1).optional(),
+    /** Model gateway URL for ProviderConnections.HasCredentials (web-search key check); optional everywhere, web_search is not offered when unset. */
+    MODEL_GATEWAY_URL: z.string().min(1).optional(),
+    /** Search provider the connector-runner serves (same values as there); web_search is not offered when unset or empty. */
+    WEB_SEARCH_PROVIDER: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.enum(SEARCH_PROVIDERS).optional(),
+    ),
     /** Policy Guard URL (mTLS as agent-runtime); the send_agent_message tool is off (and agents are told so) when unset. */
     GUARD_URL: z.string().min(1).optional(),
     /** Computer Runtime URL (as set on agent-worker); computer tools are not offered when unset. */

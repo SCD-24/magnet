@@ -32,6 +32,8 @@ pub(crate) fn judge_goal(goal: Option<&str>) -> String {
     let goal = goal.unwrap_or_default();
     goal[..goal.floor_char_boundary(JUDGE_GOAL_MAX)].to_string()
 }
+/// Most redirects a token may allow for a credential-less wildcard tool.
+const MAX_WILDCARD_REDIRECTS: u32 = 3;
 /// Agent status that may act.
 const STATUS_ACTIVE: &str = "active";
 
@@ -39,6 +41,8 @@ const STATUS_ACTIVE: &str = "active";
 pub(super) struct Evaluated {
     pub decision: Decision,
     pub risk: Option<RiskClass>,
+    /// Redirect budget for the token (`rd` claim); set only for credential-less wildcard tools.
+    pub redirects: Option<u8>,
 }
 
 enum Early {
@@ -59,6 +63,8 @@ pub(super) struct Prefetched {
 struct Facts {
     risk: RiskClass,
     domains: Vec<String>,
+    destination_arg: String,
+    max_redirects: u32,
     grant: Option<Grant>,
 }
 
@@ -110,6 +116,7 @@ impl Call<'_> {
             return Ok(Evaluated {
                 decision,
                 risk: None,
+                redirects: None,
             });
         }
         match self.facts().await {
@@ -117,6 +124,7 @@ impl Call<'_> {
             Err(Early::Done(decision)) => Ok(Evaluated {
                 decision,
                 risk: None,
+                redirects: None,
             }),
             Err(Early::Fail(status)) => Err(status),
         }
@@ -129,6 +137,7 @@ impl Call<'_> {
             Err(Early::Done(decision)) => Ok(Evaluated {
                 decision,
                 risk: None,
+                redirects: None,
             }),
             Err(Early::Fail(status)) => Err(status),
         }
@@ -169,6 +178,8 @@ impl Call<'_> {
             },
             risk: RiskClass::WriteReversible,
             allowed_domains: &[],
+            credential_handle: "",
+            destination_arg: "",
             grant: None,
             rules: &rules,
             approved,
@@ -178,6 +189,7 @@ impl Call<'_> {
         Ok(Evaluated {
             decision: eval::evaluate_message(&ctx, &owned),
             risk: Some(RiskClass::WriteReversible),
+            redirects: None,
         })
     }
 
@@ -240,6 +252,8 @@ impl Call<'_> {
         Ok(Facts {
             risk,
             domains: info.allowed_domains,
+            destination_arg: info.destination_arg,
+            max_redirects: info.max_redirects,
             grant: pick_grant(&grants, &self.req.tool_ref),
         })
     }
@@ -273,6 +287,8 @@ impl Call<'_> {
             },
             risk: facts.risk,
             allowed_domains: &facts.domains,
+            credential_handle: &self.req.credential_handle,
+            destination_arg: &facts.destination_arg,
             grant: facts.grant.as_ref(),
             rules: &rules,
             approved,
@@ -283,9 +299,13 @@ impl Call<'_> {
             Stage::Done(d) => d,
             Stage::NeedsJudge(base) => eval::finish(&ctx, base, self.judge().await),
         };
+        let wildcard = eval::has_wildcard(&facts.domains);
+        let redirects = (wildcard && self.req.credential_handle.is_empty())
+            .then(|| u8::try_from(facts.max_redirects.min(MAX_WILDCARD_REDIRECTS)).unwrap_or(0));
         Ok(Evaluated {
             decision,
             risk: Some(facts.risk),
+            redirects,
         })
     }
 

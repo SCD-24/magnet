@@ -63,4 +63,8 @@ message ToolRiskInfo {
   RiskClass risk_class = 4;
   // Domains the tool may reach.
   repeated string allowed_domains = 5;
+  // Name of the input argument carrying the destination URL (empty if none).
+  string destination_arg = 6;
+  // Maximum redirects the executor may follow.
+  uint32 max_redirects = 7;
 }

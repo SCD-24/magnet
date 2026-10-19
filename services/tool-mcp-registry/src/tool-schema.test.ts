@@ -51,6 +51,45 @@ describe('validateRiskClasses', () => {
   });
 });
 
+describe('destination_arg and max_redirects', () => {
+  const input = {
+    type: 'object',
+    properties: { url: { type: 'string' }, n: { type: 'integer' } },
+    required: ['url'],
+  };
+  const check = (over: Record<string, unknown>, schema: unknown = input): string[] =>
+    validateRiskClasses({ actions: { a: { input_schema: schema, ...over } } }, { a: 'read' });
+
+  it('accepts a required string property and 0-3 redirects', () => {
+    expect(check({ destination_arg: 'url', max_redirects: 0 })).toEqual([]);
+    expect(check({ destination_arg: 'url', max_redirects: 3 })).toEqual([]);
+    expect(check({})).toEqual([]);
+  });
+
+  it.each([
+    [{ destination_arg: 'missing' }, input],
+    [{ destination_arg: 'n' }, input],
+    [{ destination_arg: 'url' }, { ...input, required: [] }],
+    [{ destination_arg: 'url' }, { type: 'object' }],
+    [{ destination_arg: 'constructor' }, input],
+    [{ destination_arg: 5 }, input],
+    [{ destination_arg: '' }, input],
+  ])('rejects destination_arg %j', (over, schema) => {
+    expect(check(over, schema)).toHaveLength(1);
+  });
+
+  it('rejects destination_arg when the action has no input_schema', () => {
+    const p = validateRiskClasses({ actions: { a: { destination_arg: 'url' } } }, { a: 'read' });
+    expect(p).toHaveLength(1);
+  });
+
+  it.each([-1, 4, 1.5, '2', null])('rejects max_redirects %j', (v) => {
+    expect(check({ max_redirects: v })).toEqual([
+      'max_redirects for a must be an integer between 0 and 3',
+    ]);
+  });
+});
+
 describe('parseAndValidate', () => {
   it('throws InvalidArgument on problems', () => {
     try {

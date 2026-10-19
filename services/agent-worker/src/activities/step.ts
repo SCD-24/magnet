@@ -21,6 +21,7 @@ import { checkpointFor, checkpointRound, finish, restore, roundRecord } from './
 import type { RoundState } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
+import { taintOf } from './taint.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -200,6 +201,7 @@ async function startMessages(ctx: ToolContext, input: RunAgentStepInput): Promis
   if (input.resume === undefined) return initialMessages(input);
   const messages = [...input.resume.messages];
   ctx.round = messages.length;
+  ctx.taint = taintOf(messages, ctx.tools);
   const results = [
     ...(await resumePending(ctx, input.resume.pending)),
     ...(input.resume.completed ?? []),
@@ -357,6 +359,7 @@ async function rounds(
     }
     const before = messages.length;
     ctx.round = before;
+    ctx.taint = taintOf(messages, ctx.tools);
     const waiting = await toolRound(ctx, messages, blocks, uses);
     if (waiting !== undefined) {
       return { ...waiting, state: { ...waiting.state, usage: toStepUsage(total) } };

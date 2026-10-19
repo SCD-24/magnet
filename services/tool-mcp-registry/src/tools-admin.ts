@@ -61,6 +61,8 @@ function prepare(
   riskClasses: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
   const schema = parseAndValidate(schemaJson, riskClasses);
+  const domains = schema.allowed_domains;
+  if (Array.isArray(domains) && domains.includes('*')) throw invalid('wildcard_reserved');
   const findings = [description, ...actionDescriptions(schema)].flatMap(lintDescription);
   if (findings.length > 0) {
     const text = formatFindings(findings).join('; ');

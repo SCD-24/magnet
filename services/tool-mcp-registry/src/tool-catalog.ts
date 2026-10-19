@@ -147,6 +147,7 @@ function describeAction(row: CatalogRow, action: string, def: Obj, used: Set<str
     description: str(def.description),
     inputSchemaJson: JSON.stringify(input),
     destination: str(def.destination),
+    destinationArg: str(def.destination_arg),
     credentialHandle: str(def.credential_handle),
   };
   return out;

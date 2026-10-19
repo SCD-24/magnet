@@ -4,6 +4,7 @@ import type { ProviderConnections } from '@magnet/guard-proto';
 import type { ServerResponse } from 'node:http';
 import { ensureFirstAgent } from './agent-bootstrap.js';
 import type { BootstrapDeps } from './agent-bootstrap.js';
+import { MODEL_PROVIDER_NAMES } from './model-providers.js';
 
 /** Dependencies of GET /v1/me. */
 export interface MeDeps extends BootstrapDeps {
@@ -32,7 +33,13 @@ async function providersReady(deps: MeDeps, userId: string): Promise<boolean | n
   try {
     const call = deps.providerConnections.listConnections({ userId }, { timeoutMs });
     const r = await Promise.race([call, deadline]);
-    return r === null ? null : r.connections.some((x) => x.status === 'active');
+    return r === null
+      ? null
+      : r.connections.some(
+          (x) =>
+            x.status === 'active' &&
+            (MODEL_PROVIDER_NAMES as readonly string[]).includes(x.provider),
+        );
   } catch {
     return null;
   } finally {

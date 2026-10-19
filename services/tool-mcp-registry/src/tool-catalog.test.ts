@@ -108,6 +108,16 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
         destination: 'https://example.com',
         credential_handle: 'cred-1',
       },
+      lookup: {
+        description: 'Look up a url',
+        input_schema: {
+          type: 'object',
+          properties: { url: { type: 'string' } },
+          required: ['url'],
+        },
+        destination_arg: 'url',
+        max_redirects: 2,
+      },
       send: { description: 'Send it' },
     },
   };
@@ -120,13 +130,21 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
         name,
         description: 'A tool',
         schemaJson: enc(schema),
-        riskClasses: { fetch: 'read', send: 'spend' },
+        riskClasses: { fetch: 'read', send: 'spend', lookup: 'read' },
         oauthConnectionId: '',
       },
       noPeer,
     );
     return tv.toolId as string;
   }
+
+  it('returns destination_arg per action', async () => {
+    const toolId = await register('Dest tool');
+    const refs = [{ toolId, version: 1, actions: ['fetch', 'lookup'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools.find((t) => t.action === 'lookup')?.destinationArg).toBe('url');
+    expect(tools.find((t) => t.action === 'fetch')?.destinationArg).toBe('');
+  });
 
   it('maps actions to descriptions and skips unknowns', async () => {
     const toolId = await register('My tool');

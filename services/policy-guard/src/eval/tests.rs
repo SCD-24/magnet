@@ -11,6 +11,8 @@ struct Case {
     mode: AgentMode,
     risk: RiskClass,
     domains: Vec<String>,
+    credential: String,
+    destination_arg: String,
     grant: Option<Grant>,
     rules: Vec<Rule>,
     approved: bool,
@@ -26,6 +28,8 @@ impl Case {
             mode: AgentMode::Normal,
             risk: RiskClass::WriteReversible,
             domains: vec!["example.com".into()],
+            credential: String::new(),
+            destination_arg: String::new(),
             grant: Some(grant(GrantMode::Allow)),
             rules: vec![],
             approved: false,
@@ -45,6 +49,8 @@ impl Case {
             mode: self.mode,
             risk: self.risk,
             allowed_domains: &self.domains,
+            credential_handle: &self.credential,
+            destination_arg: &self.destination_arg,
             grant: self.grant.as_ref(),
             rules: &self.rules,
             approved: self.approved,
@@ -162,6 +168,38 @@ fn domain_allowlist() {
     assert_eq!(c.eval(JudgeResult::Allow).reason, "domain_not_allowed");
     c.domains = vec!["le.com".into()];
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Block);
+}
+
+#[test]
+fn wildcard_matches_any_host_only_without_credential() {
+    let mut c = Case::new();
+    c.domains = vec!["*".into()];
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+    c.credential = "h1".into();
+    let d = c.eval(JudgeResult::Allow);
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "wildcard_with_credential");
+    // Exact and suffix matching are unchanged with a credential.
+    c.domains = vec!["example.com".into()];
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+}
+
+#[test]
+fn destination_must_equal_bound_argument() {
+    let mut c = Case::new();
+    c.destination_arg = "url".into();
+    for args in [
+        json!({"url": "https://api.example.com/other"}),
+        json!({}),
+        json!({"url": 5}),
+    ] {
+        c.args = args;
+        let d = c.eval(JudgeResult::Allow);
+        assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+        assert_eq!(d.reason, "destination_mismatch");
+    }
+    c.args = json!({"url": "https://api.example.com/x"});
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
 }
 
 #[test]
@@ -292,6 +330,8 @@ fn eval_msg(
         mode,
         risk: RiskClass::WriteReversible,
         allowed_domains: &[],
+        credential_handle: "",
+        destination_arg: "",
         grant: None,
         rules: &c.rules,
         approved,
@@ -372,6 +412,8 @@ fn computer_eval(tool_ref: &str, held: bool) -> Decision {
         mode: AgentMode::Normal,
         risk: RiskClass::WriteReversible,
         allowed_domains: &c.domains,
+        credential_handle: "",
+        destination_arg: "",
         grant: c.grant.as_ref(),
         rules: &[],
         approved: false,
@@ -394,6 +436,8 @@ fn internal_eval(tool_ref: &str, dest: &str, domains: &[String], taint: &[String
         mode: AgentMode::Normal,
         risk: RiskClass::WriteReversible,
         allowed_domains: domains,
+        credential_handle: "",
+        destination_arg: "",
         grant: c.grant.as_ref(),
         rules: &[],
         approved: false,

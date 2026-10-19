@@ -1,0 +1,29 @@
+import type { Config } from './config.js';
+import type { Connector, ConnectorRegistry } from './executor.js';
+import { createHttpConnector } from './connectors/http.js';
+import { createWebFetchConnector } from './connectors/web-fetch.js';
+import { createWebSearchConnector } from './connectors/web-search.js';
+import { createBraveProvider } from './connectors/search/brave.js';
+
+/** Tool id served by the web_fetch connector. */
+export const WEB_FETCH_TOOL_ID = 'web_fetch';
+/** Tool id served by the web_search connector. */
+export const WEB_SEARCH_TOOL_ID = 'web_search';
+
+/**
+ * Build the connector registry keyed by tool id: the HTTP connector for each HTTP_TOOL_IDS entry,
+ * `web_fetch` always, and `web_search` only when WEB_SEARCH_PROVIDER is set.
+ * @param config - parsed service configuration.
+ * @returns the registry.
+ */
+export function defaultRegistry(
+  config: Pick<Config, 'HTTP_TOOL_IDS' | 'WEB_SEARCH_PROVIDER'>,
+): ConnectorRegistry {
+  const http: Connector = createHttpConnector();
+  const registry = new Map<string, Connector>(config.HTTP_TOOL_IDS.map((id) => [id, http]));
+  registry.set(WEB_FETCH_TOOL_ID, createWebFetchConnector());
+  if (config.WEB_SEARCH_PROVIDER === 'brave') {
+    registry.set(WEB_SEARCH_TOOL_ID, createWebSearchConnector(createBraveProvider()));
+  }
+  return registry;
+}

@@ -179,7 +179,7 @@ impl Call<'_> {
         store::insert_event(tx, (&ids.0, ids.1, ids.2, ids.3), EVENT_APPROVAL, &payload).await
     }
 
-    fn claims(&self, jti: &str, now: u64, method: &str) -> Result<Claims, Status> {
+    fn claims(&self, jti: &str, now: u64, method: &str, rd: Option<u8>) -> Result<Claims, Status> {
         let read = method == "GET";
         let dst = parse_destination(&self.req.destination, method)
             .ok_or_else(|| Status::internal("destination_invalid"))?;
@@ -197,12 +197,12 @@ impl Call<'_> {
             iat: now,
             exp: now + MAX_TOKEN_TTL_SECS,
             n: 1,
-            rd: None,
+            rd,
         })
     }
 
-    fn mint(&self, jti: &str, now: u64, method: &str) -> Result<Minted, Status> {
-        let claims = self.claims(jti, now, method)?;
+    fn mint(&self, jti: &str, now: u64, method: &str, rd: Option<u8>) -> Result<Minted, Status> {
+        let claims = self.claims(jti, now, method, rd)?;
         token::mint(&self.d.keyring.current(), &claims, now).map_err(|e| {
             tracing::error!(error = ?e, "token mint failed");
             Status::unavailable("signing_unavailable")
@@ -226,7 +226,7 @@ impl Call<'_> {
         } else {
             "POST"
         };
-        let minted = self.mint(&jti, now, method)?;
+        let minted = self.mint(&jti, now, method, ev.redirects)?;
         let mut tx = self
             .d
             .store

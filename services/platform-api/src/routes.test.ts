@@ -109,9 +109,13 @@ describe('routes', () => {
       return ((await res.json()) as { modelProvidersReady: unknown }).modelProvidersReady;
     };
     try {
-      listConnections.mockResolvedValueOnce({ connections: [{ status: 'active' }] });
+      const ws = { provider: 'web-search', status: 'active' };
+      const an = { provider: 'anthropic', status: 'active' };
+      listConnections.mockResolvedValueOnce({ connections: [ws] });
+      expect(await ready()).toBe(false);
+      listConnections.mockResolvedValueOnce({ connections: [ws, an] });
       expect(await ready()).toBe(true);
-      listConnections.mockResolvedValueOnce({ connections: [{ status: 'needs_reauth' }] });
+      listConnections.mockResolvedValueOnce({ connections: [{ ...an, status: 'x' }] });
       expect(await ready()).toBe(false);
       listConnections.mockResolvedValueOnce({ connections: [] });
       expect(await ready()).toBe(false);

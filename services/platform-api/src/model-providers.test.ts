@@ -142,6 +142,50 @@ describe('mutations', () => {
   });
 });
 
+describe('web-search connection', () => {
+  const wsConn = { ...conn, provider: 'web-search', keyHint: 'wxyz' };
+
+  it('PUT api-key answers 200 with a key hint', async () => {
+    rpc.putApiKey.mockResolvedValueOnce({ connection: wsConn });
+    rpc.listConnections.mockResolvedValueOnce({ connections: [wsConn], subscriptionProviders: [] });
+    const res = await call('PUT', '/web-search/api-key', { apiKey: 'brave-key-wxyz' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ...row,
+      provider: 'web-search',
+      keyHint: 'wxyz',
+      subscriptionAvailable: false,
+    });
+    expect(rpc.putApiKey).toHaveBeenLastCalledWith({
+      userId: 'user-a',
+      provider: 'web-search',
+      apiKey: 'brave-key-wxyz',
+    });
+  });
+
+  it('subscription start and complete answer 400 without calling the gateway', async () => {
+    rpc.startSubscriptionLink.mockClear();
+    rpc.completeSubscriptionLink.mockClear();
+    expect((await call('POST', '/web-search/subscription/start')).status).toBe(400);
+    const done = await call('POST', '/web-search/subscription/complete', { code: 'c#s' });
+    expect(done.status).toBe(400);
+    expect(rpc.startSubscriptionLink).not.toHaveBeenCalled();
+    expect(rpc.completeSubscriptionLink).not.toHaveBeenCalled();
+  });
+
+  it('DELETE answers 204 and the list never contains web-search', async () => {
+    rpc.deleteConnection.mockResolvedValueOnce({});
+    expect((await call('DELETE', '/web-search')).status).toBe(204);
+    expect(rpc.deleteConnection).toHaveBeenLastCalledWith({
+      userId: 'user-a',
+      provider: 'web-search',
+    });
+    rpc.listConnections.mockResolvedValueOnce({ connections: [wsConn], subscriptionProviders: [] });
+    const list = (await (await call('GET', '')).json()) as { providers: { provider: string }[] };
+    expect(list.providers.map((p) => p.provider)).toEqual(['anthropic', 'openai', 'openrouter']);
+  });
+});
+
 describe('validation', () => {
   it('rejects an unknown provider with 400', async () => {
     const res = await call('PUT', '/nope/api-key', { apiKey: 'k' });

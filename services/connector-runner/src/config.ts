@@ -10,6 +10,9 @@ export const DEFAULT_EGRESS_PROXY_URL = 'http://127.0.0.1:4212';
 /** Default tool_id mapped to the HTTP connector. */
 export const DEFAULT_HTTP_TOOL_IDS = 'http';
 
+/** Supported WEB_SEARCH_PROVIDER values (unset or empty disables web_search). */
+export const SEARCH_PROVIDERS = ['brave'] as const;
+
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
 /** Environment schema for connector-runner. */
@@ -33,6 +36,10 @@ export const configSchema = z
           .map((s) => s.trim())
           .filter((s) => s.length > 0),
       ),
+    WEB_SEARCH_PROVIDER: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.enum(SEARCH_PROVIDERS).optional(),
+    ),
     GRPC_TLS_CERT: z.string().min(1).optional(),
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),

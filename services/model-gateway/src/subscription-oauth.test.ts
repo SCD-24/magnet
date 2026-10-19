@@ -27,6 +27,10 @@ function memoryStore() {
     getPending: async (u, p) => pending.get(`${u}/${p}`),
     putPending: async (u, p, f) => void pending.set(`${u}/${p}`, f),
     deletePending: async (u, p) => void pending.delete(`${u}/${p}`),
+    putHandle: async () => undefined,
+    getHandleInfo: async () => undefined,
+    deleteHandle: async () => undefined,
+    hasHandle: async () => false,
   };
   return { store, creds, pending };
 }

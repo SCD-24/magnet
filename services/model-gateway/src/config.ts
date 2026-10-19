@@ -54,6 +54,19 @@ export const DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY = 8;
 /** Supported model providers. */
 export const PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
 
+/**
+ * Credential handles: API-key-only connections that are never model providers. Each is stored
+ * for the egress proxy at `users/<uid>/creds/<handle>` and is deliberately absent from PROVIDERS.
+ */
+export const CREDENTIAL_HANDLES = ['web-search'] as const;
+
+/** A supported credential handle. */
+export type CredentialHandle = (typeof CREDENTIAL_HANDLES)[number];
+
+/** True when the name is a credential handle (not a model provider). */
+export const isCredentialHandle = (name: string): name is CredentialHandle =>
+  (CREDENTIAL_HANDLES as readonly string[]).includes(name);
+
 /** A supported provider name. */
 export type Provider = (typeof PROVIDERS)[number];
 

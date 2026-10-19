@@ -15,6 +15,9 @@ service ProviderConnections {
   rpc CompleteSubscriptionLink(CompleteSubscriptionLinkRequest) returns (CompleteSubscriptionLinkResponse);
   // DeleteConnection removes the user's credential for a provider.
   rpc DeleteConnection(DeleteConnectionRequest) returns (DeleteConnectionResponse);
+  // HasCredentials reports which of the given credential handles the user has stored.
+  // Caller: agent-runtime only. Reads metadata only; returns no secret material.
+  rpc HasCredentials(HasCredentialsRequest) returns (HasCredentialsResponse);
 }
 
 // ProviderConnection is the non-secret state of one connected provider.
@@ -78,6 +81,16 @@ message DeleteConnectionRequest {
 }
 
 message DeleteConnectionResponse {}
+
+message HasCredentialsRequest {
+  string user_id = 1;
+  repeated string handles = 2;
+}
+
+message HasCredentialsResponse {
+  // Subset of the requested handles that have a stored credential.
+  repeated string present = 1;
+}
 
 // ModelGateway is the only path to model providers.
 service ModelGateway {

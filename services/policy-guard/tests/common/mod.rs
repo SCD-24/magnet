@@ -99,6 +99,8 @@ pub struct FakeRisk {
     /// Refs answered with `NOT_FOUND`.
     pub unknown: Mutex<HashSet<String>>,
     pub outage: AtomicBool,
+    /// Allowed domains reported for `web_fetch` (which binds its destination to `url`).
+    pub fetch_domains: Mutex<Vec<String>>,
     pub single_calls: AtomicUsize,
     pub batch_calls: AtomicUsize,
 }
@@ -113,6 +115,17 @@ impl FakeRisk {
         } else {
             RiskClass::WriteReversible
         };
+        if tool_id == "web_fetch" {
+            return ToolRiskInfo {
+                tool_id: tool_id.into(),
+                version: "1".into(),
+                action: "fetch".into(),
+                risk_class: class as i32,
+                allowed_domains: self.fetch_domains.lock().unwrap().clone(),
+                destination_arg: "url".into(),
+                max_redirects: 5,
+            };
+        }
         ToolRiskInfo {
             tool_id: tool_id.into(),
             version: "1".into(),
@@ -123,6 +136,8 @@ impl FakeRisk {
             } else {
                 "api.example.com".into()
             }],
+            destination_arg: String::new(),
+            max_redirects: 0,
         }
     }
 }

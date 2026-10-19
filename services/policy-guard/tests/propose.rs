@@ -128,6 +128,135 @@ async fn tainted_http_write_still_asks() {
     seed.cleanup().await;
 }
 
+const FETCH_URL: &str = "https://docs.example.org/page";
+
+/// A `web_fetch@1:fetch` request bound to `url`, proposed to `destination`.
+fn fetch_request(
+    seed: &Seed,
+    destination: &str,
+    url: &str,
+    cred: &str,
+) -> guard_proto::guard::v1::ActionRequest {
+    let mut req = seed.request();
+    req.tool_ref = "web_fetch@1:fetch".into();
+    req.destination = destination.into();
+    req.arguments = format!(r#"{{"url":"{url}"}}"#).into_bytes();
+    req.credential_handle = cred.into();
+    req
+}
+
+/// Harness whose `web_fetch` is a wildcard tool with an allow grant.
+fn fetch_harness(pool: sqlx::PgPool, domains: &[&str]) -> Harness {
+    let h = Harness::new(Store::from_pool(pool));
+    h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("web_fetch".into(), guard_proto::guard::v1::GrantMode::Allow));
+    *h.risk.fetch_domains.lock().unwrap() = domains.iter().map(|d| (*d).to_string()).collect();
+    h.risk.read.store(true, std::sync::atomic::Ordering::SeqCst);
+    h
+}
+
+fn verified_claims(token: &str) -> exec_token::Claims {
+    let key = exec_token::SigningKey::from_secret_bytes("test", &[5u8; 32]).unwrap();
+    let mut keys = exec_token::KeySet::new();
+    assert!(keys.insert("test", &key.public_key_bytes(), 0, 4_000_000_000));
+    exec_token::verify(token, &keys, policy_guard::token::unix_now()).unwrap()
+}
+
+#[tokio::test]
+async fn wildcard_fetch_allows_with_url_host_and_capped_redirects() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = fetch_harness(pool, &["*"]);
+    let req = fetch_request(&seed, FETCH_URL, FETCH_URL, "");
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow);
+    assert_eq!(h.dispatches(), 1);
+    let sent = h.exec.last.lock().unwrap().clone().unwrap();
+    let claims = verified_claims(&sent.execution_token);
+    assert_eq!(claims.dst.host, "docs.example.org");
+    assert_eq!(claims.rd, Some(3));
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn fetch_destination_must_equal_url_argument() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = fetch_harness(pool, &["*"]);
+    let req = fetch_request(&seed, "https://evil.example.net/x", FETCH_URL, "");
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "destination_mismatch");
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn fetch_ftp_destination_is_invalid() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = fetch_harness(pool, &["*"]);
+    let ftp = "ftp://docs.example.org/page";
+    let req = fetch_request(&seed, ftp, ftp, "");
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "destination_invalid");
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn wildcard_with_credential_is_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = fetch_harness(pool, &["*"]);
+    let req = fetch_request(&seed, FETCH_URL, FETCH_URL, "h1");
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "wildcard_with_credential");
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn exact_domain_fetch_with_credential_still_works_without_redirect_budget() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = fetch_harness(pool, &["example.org"]);
+    let req = fetch_request(&seed, FETCH_URL, FETCH_URL, "h1");
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow);
+    let sent = h.exec.last.lock().unwrap().clone().unwrap();
+    assert_eq!(verified_claims(&sent.execution_token).rd, None);
+    let other = fetch_request(&seed, "https://other.net/p", "https://other.net/p", "h1");
+    let out = propose_action(&h.deps, &seed.agent, other).await.unwrap();
+    assert_eq!(out.reason, "domain_not_allowed");
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn taint_asks_for_write_and_allows_read_end_to_end() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let mut req = seed.request();
+    req.taint = vec!["web".into()];
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
+    assert_eq!(out.reason, "tainted_input");
+    assert_eq!(h.dispatches(), 0);
+    h.risk.read.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut read = seed.request();
+    read.taint = vec!["web".into()];
+    let out = propose_action(&h.deps, &seed.agent, read).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow);
+    assert_eq!(h.dispatches(), 1);
+    seed.cleanup().await;
+}
+
 /// Proposes the default request and returns the request the executor received.
 async fn dispatched(read: bool) -> Option<(guard_proto::guard::v1::ExecuteRequest, Vec<u8>)> {
     let pool = connect().await?;

@@ -31,6 +31,44 @@ function actionDefProblems(action: string, def: unknown): string[] {
   if (input !== undefined && !(isObj(input) && input.type === 'object')) {
     out.push(`input_schema for ${action} must be a JSON object with type 'object'`);
   }
+  out.push(...destinationProblems(action, def, input));
+  return out;
+}
+
+const MAX_REDIRECTS = 3;
+
+/** Problem with a defined `destination_arg`, if any. */
+function destinationArgProblem(action: string, arg: unknown, input: unknown): string | undefined {
+  const props = isObj(input) && isObj(input.properties) ? input.properties : {};
+  const required = isObj(input) && Array.isArray(input.required) ? input.required : [];
+  if (typeof arg !== 'string' || arg === '') {
+    return `destination_arg for ${action} must be a non-empty string`;
+  }
+  const prop = Object.hasOwn(props, arg) ? props[arg] : undefined;
+  if (!isObj(prop)) return `destination_arg for ${action} must name a property of input_schema`;
+  if (prop.type !== 'string') return `destination_arg for ${action} must name a string property`;
+  if (!required.includes(arg)) return `destination_arg for ${action} must name a required property`;
+  return undefined;
+}
+
+/** Problems with `destination_arg` and `max_redirects` of one action definition. */
+function destinationProblems(
+  action: string,
+  def: Record<string, unknown>,
+  input: unknown,
+): string[] {
+  const out: string[] = [];
+  if (def.destination_arg !== undefined) {
+    const p = destinationArgProblem(action, def.destination_arg, input);
+    if (p !== undefined) out.push(p);
+  }
+  const redirects = def.max_redirects;
+  if (redirects !== undefined) {
+    const ok = Number.isInteger(redirects) && (redirects as number) >= 0;
+    if (!ok || (redirects as number) > MAX_REDIRECTS) {
+      out.push(`max_redirects for ${action} must be an integer between 0 and ${MAX_REDIRECTS}`);
+    }
+  }
   return out;
 }
 

@@ -14,6 +14,8 @@ import { DESCRIPTION_MAX, TITLE_MAX, bareHandle, roomView } from './room-context
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
 import { ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import { withoutDisabledWebSearch } from './web-search-gate.js';
+import type { WebSearchDeps } from './web-search-gate.js';
 import { describeOrSkip } from './tool-describe.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
@@ -24,7 +26,7 @@ const EVENT_TRUST = 'system';
 const TASK_EVENT_PREFIX = 'task.';
 
 /** Dependencies of the runtime activities. */
-export interface RuntimeActivityDeps {
+export interface RuntimeActivityDeps extends WebSearchDeps {
   pool: pg.Pool;
   memory: {
     buildContext(req: {
@@ -102,6 +104,9 @@ function toAgentTool(t: DescribedTool): AgentTool | undefined {
       inputSchema,
       destination: t.destination,
       credentialHandle: t.credentialHandle,
+      ...(t.destinationArg === undefined || t.destinationArg === ''
+        ? {}
+        : { destinationArg: t.destinationArg }),
     };
   } catch {
     return undefined;
@@ -271,9 +276,13 @@ async function contextTools(
   refs: ToolRef[],
   messaging: boolean,
 ): Promise<AgentTool[]> {
-  const catalog = await resolveTools(deps, req.userId, refs);
+  const catalog = withoutDisabledComputer(
+    deps,
+    await resolveTools(deps, req.userId, refs),
+    req.agentId,
+  );
   return [
-    ...withoutDisabledComputer(deps, catalog, req.agentId),
+    ...(await withoutDisabledWebSearch(deps, catalog, req)),
     ...(messaging ? [agentMessageTool()] : []),
   ];
 }

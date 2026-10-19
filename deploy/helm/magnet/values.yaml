@@ -218,6 +218,7 @@ services:
       GUARD_URL: ''
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
+      MODEL_GATEWAY_URL: ''
       REGISTRY_URL: 'http://agent-registry:4101'
       RUNTIME_TLS_CA: ''
       RUNTIME_TLS_CERT: ''
@@ -225,6 +226,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_REGISTRY_URL: ''
+      WEB_SEARCH_PROVIDER: ''
     secretEnv:
       DATABASE_URL:
         path: 'magnet/agent-runtime/db'
@@ -399,6 +401,7 @@ services:
     env:
       EGRESS_PROXY_URL: 'http://egress-proxy:4212'
       LOG_LEVEL: 'info'
+      WEB_SEARCH_PROVIDER: ''
     secretEnv: {}
     dependsOnMigrations: false
     replicas: 1
@@ -462,6 +465,7 @@ services:
     healthPath: '/healthz'
     env:
       EGRESS_CONNECT_TIMEOUT_MS: '5000'
+      EGRESS_CRED_HOST_PINS: 'web-search=api.search.brave.com'
       EGRESS_MAX_RESPONSE_BYTES: '5242880'
       EGRESS_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       EGRESS_TLS_CERT: '/var/run/magnet/tls/tls.crt'

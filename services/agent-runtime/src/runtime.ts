@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { createPool } from '@magnet/db';
-import { Agents, ChannelLinks, MemoryContext, PolicyGuard, ToolCatalog } from '@magnet/guard-proto';
+import {
+  Agents,
+  ChannelLinks,
+  MemoryContext,
+  PolicyGuard,
+  ProviderConnections,
+  ToolCatalog,
+} from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
 import { createGrpcClient } from '@magnet/service-kit';
@@ -188,6 +195,19 @@ function guardClient(config: RuntimeConfig, logger: Logger) {
   return createGrpcClient(PolicyGuard, { baseUrl: config.GUARD_URL, tls: tlsMaterial(config) });
 }
 
+/**
+ * Model gateway ProviderConnections client (HasCredentials for the web-search key); mTLS when the
+ * RUNTIME_TLS_* trio is set. Absent when MODEL_GATEWAY_URL is unset (web_search is then not offered).
+ */
+function providerConnectionsClient(config: RuntimeConfig) {
+  if (config.MODEL_GATEWAY_URL === undefined) return undefined;
+  const tls = tlsFiles(config) === undefined ? undefined : tlsMaterial(config);
+  return createGrpcClient(ProviderConnections, {
+    baseUrl: config.MODEL_GATEWAY_URL,
+    ...(tls === undefined ? {} : { tls }),
+  });
+}
+
 const withAt = (handle: string): string =>
   handle === '' || handle.startsWith('@') ? handle : `@${handle}`;
 
@@ -214,6 +234,7 @@ function grpcClients(config: RuntimeConfig, logger: Logger, overrides: RuntimeOv
     agents: agentsClient(config),
     memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
     tools: toolCatalogClient(config, logger),
+    providerConnections: providerConnectionsClient(config),
     guard,
   };
 }
@@ -237,10 +258,15 @@ function runtimeActivities(
   logger: Logger,
   limits: ReturnType<typeof agentMessageLimits>,
   computer: { computerConfigured: boolean; filesConfigured: boolean },
+  config: RuntimeConfig,
 ) {
-  const { agents, memory, tools, guard } = clients;
+  const { agents, memory, tools, guard, providerConnections } = clients;
   return createRuntimeActivities({
     ...{ pool, memory, agents, logger, agentMessageLimits: limits, ...computer },
+    ...(config.WEB_SEARCH_PROVIDER === undefined
+      ? {}
+      : { webSearchProvider: config.WEB_SEARCH_PROVIDER }),
+    ...(providerConnections ? { providerConnections } : {}),
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
   });
@@ -316,7 +342,7 @@ function allActivities(p: {
 }) {
   const { config, clients, pool, logger, limits, temporal } = p;
   return {
-    ...runtimeActivities(clients, pool, logger, limits, toolFamilies(config)),
+    ...runtimeActivities(clients, pool, logger, limits, toolFamilies(config), config),
     ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
   };
 }

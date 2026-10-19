@@ -1,10 +1,17 @@
-import { PROVIDERS } from './config.js';
-import type { Provider } from './config.js';
+import { CREDENTIAL_HANDLES, PROVIDERS } from './config.js';
+import type { CredentialHandle, Provider } from './config.js';
+import { createPresenceCache, isLive } from './vault-presence.js';
+import type { KvMeta } from './vault-presence.js';
 
 /** How long a fetched credential is cached. */
 export const CACHE_TTL_MS = 300_000;
 /** How long a "not connected" lookup is cached; a connect made on another replica is visible within this. */
 export const NEGATIVE_CACHE_TTL_MS = 30_000;
+export { PRESENCE_CACHE_TTL_MS } from './vault-presence.js';
+/** Characters of a handle key kept as the non-secret hint. */
+const HANDLE_HINT_LENGTH = 4;
+/** Header the egress proxy sets per handle (services/egress-proxy credentials). */
+const HANDLE_HEADERS: Record<CredentialHandle, string> = { 'web-search': 'X-Subscription-Token' };
 /** Max cached (user, provider) entries, hits and misses together; the oldest entry is evicted beyond this. */
 export const CACHE_MAX_ENTRIES = 1_000;
 
@@ -62,6 +69,12 @@ export interface GetOptions {
   allowCachedMiss?: boolean;
 }
 
+/** Non-secret facts about a stored handle credential. */
+export interface HandleInfo {
+  keyHint: string;
+  connectedAt: number;
+}
+
 /** Per-user credential store backed by Vault KV v2. */
 export interface CredentialStore {
   /**
@@ -77,6 +90,14 @@ export interface CredentialStore {
   getPending(userId: string, provider: string): Promise<PendingFlow | undefined>;
   putPending(userId: string, provider: string, flow: PendingFlow): Promise<void>;
   deletePending(userId: string, provider: string): Promise<void>;
+  /** Write `users/<uid>/creds/<handle>` as `{header, value}` (egress-proxy format); never under llm/. */
+  putHandle(userId: string, handle: string, apiKey: string): Promise<void>;
+  /** Non-secret info (key hint, connect time) for a stored handle credential. */
+  getHandleInfo(userId: string, handle: string): Promise<HandleInfo | undefined>;
+  /** Remove every version and the metadata of a handle credential and drop its presence cache. */
+  deleteHandle(userId: string, handle: string): Promise<void>;
+  /** Whether a live current version exists; reads KV metadata only, cached PRESENCE_CACHE_TTL_MS. */
+  hasHandle(userId: string, handle: string): Promise<boolean>;
 }
 
 /** Validate ids before any path is built. */
@@ -84,6 +105,13 @@ function checkIds(userId: string, provider: string): Provider {
   if (!ULID_RE.test(userId)) throw new Error('invalid user id');
   if (!(PROVIDERS as readonly string[]).includes(provider)) throw new Error('invalid provider');
   return provider as Provider;
+}
+
+function checkHandle(userId: string, handle: string): CredentialHandle {
+  if (!ULID_RE.test(userId)) throw new Error('invalid user id');
+  if (!(CREDENTIAL_HANDLES as readonly string[]).includes(handle))
+    throw new Error('invalid handle');
+  return handle as CredentialHandle;
 }
 
 const secretPath = (userId: string, provider: string, dir: string): string =>
@@ -266,6 +294,62 @@ function credApi(call: Call, cache: Cache): CredApi {
   };
 }
 
+async function readHandleInfo(call: Call, path: string): Promise<HandleInfo | undefined> {
+  const res = await call('data', path, 'GET');
+  if (res.status === HTTP_NOT_FOUND && (await isSecretNotFound(res))) return undefined;
+  if (!isOk(res)) throw new Error(`vault read failed: HTTP ${res.status}`);
+  const body = (await res.json()) as {
+    data?: { data?: { value?: unknown }; metadata?: { created_time?: unknown } };
+  } | null;
+  const value = body?.data?.data?.value;
+  if (typeof value !== 'string' || value === '') return undefined;
+  const created = Date.parse(String(body?.data?.metadata?.created_time ?? ''));
+  const connectedAt = Number.isFinite(created) ? created : 0;
+  return { keyHint: value.slice(-HANDLE_HINT_LENGTH), connectedAt };
+}
+
+/** Presence from KV metadata only: the secret data is never read for a presence check. */
+async function readPresence(call: Call, path: string, nowMs: number): Promise<boolean> {
+  const res = await call('metadata', path, 'GET');
+  if (res.status === HTTP_NOT_FOUND && (await isSecretNotFound(res))) return false;
+  if (!isOk(res)) throw new Error(`vault metadata read failed: HTTP ${res.status}`);
+  return isLive((await res.json().catch(() => undefined)) as KvMeta | undefined, nowMs);
+}
+
+/** Validated [secret path, cache key, handle] for a user's handle credential. */
+function handleRef(u: string, handle: string): [string, string, CredentialHandle] {
+  const h = checkHandle(u, handle);
+  return [secretPath(u, h, 'creds'), cacheKey(u, h), h];
+}
+
+function handleApi(call: Call, now: () => number): HandleApi {
+  const gens = createGenerations();
+  const presence = createPresenceCache(now, CACHE_MAX_ENTRIES);
+  return {
+    async putHandle(userId, handle, apiKey) {
+      const [path, key, h] = handleRef(userId, handle);
+      const data = { header: HANDLE_HEADERS[h], value: apiKey };
+      await mutate(gens.bump, () => writeSecret(call, path, data));
+      presence.drop(key);
+    },
+    getHandleInfo: (userId, handle) => readHandleInfo(call, handleRef(userId, handle)[0]),
+    async deleteHandle(userId, handle) {
+      const [path, key] = handleRef(userId, handle);
+      await mutate(gens.bump, () => removeSecret(call, path));
+      presence.drop(key);
+    },
+    async hasHandle(userId, handle) {
+      const [path, key] = handleRef(userId, handle);
+      return presence.load(key, gens.gen, () => readPresence(call, path, now()));
+    },
+  };
+}
+
+type HandleApi = Pick<
+  CredentialStore,
+  'putHandle' | 'getHandleInfo' | 'deleteHandle' | 'hasHandle'
+>;
+
 /**
  * Create a per-user Vault KV v2 credential store with a bounded read cache.
  * @param opts - Vault address, token and optional fetch/clock.
@@ -273,6 +357,7 @@ function credApi(call: Call, cache: Cache): CredApi {
  */
 export function createCredentialStore(opts: CredentialStoreOptions): CredentialStore {
   const call = makeCall(opts);
-  const cache = createCache(opts.now ?? Date.now);
-  return { ...credApi(call, cache), ...pendingApi(call) };
+  const now = opts.now ?? Date.now;
+  const cache = createCache(now);
+  return { ...credApi(call, cache), ...pendingApi(call), ...handleApi(call, now) };
 }

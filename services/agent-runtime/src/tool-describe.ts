@@ -18,6 +18,7 @@ export interface DescribedTool {
   inputSchemaJson: string;
   destination: string;
   credentialHandle: string;
+  destinationArg?: string; // input property carrying the destination; empty when unused
 }
 
 /** The tool catalog client (tool-mcp-registry DescribeTools). */

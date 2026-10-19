@@ -81,6 +81,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     version: number,
     redteam: string,
     riskClasses: Record<string, string> = classes,
+    toolSchema: unknown = schema,
   ): Promise<void> {
     await withUserContext(pool, owner, async (c) => {
       await c.query(
@@ -89,7 +90,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       );
       await c.query(
         'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-        [id, version, user, schema, riskClasses, 'passed', redteam],
+        [id, version, user, toolSchema, riskClasses, 'passed', redteam],
       );
     });
   }
@@ -165,7 +166,33 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       action: 'send',
       riskClass: RiskClass.SPEND,
       allowedDomains: ['example.com'],
+      destinationArg: '',
+      maxRedirects: 0,
     });
+  });
+
+  it('returns destination_arg and max_redirects of the action', async () => {
+    const tool = `t-dest-${run}`;
+    const destSchema = {
+      allowed_domains: ['*'],
+      actions: {
+        fetch: {
+          destination_arg: 'url',
+          max_redirects: 2,
+          input_schema: {
+            type: 'object',
+            properties: { url: { type: 'string' } },
+            required: ['url'],
+          },
+        },
+        send: {},
+      },
+    };
+    await seed(tool, null, 1, 'passed', classes, destSchema);
+    const fetched = await handler({ userId: other, toolRef: `${tool}@1:fetch` });
+    expect(fetched).toMatchObject({ destinationArg: 'url', maxRedirects: 2 });
+    const sent = await handler({ userId: other, toolRef: `${tool}@1:send` });
+    expect(sent).toMatchObject({ destinationArg: '', maxRedirects: 0 });
   });
 
   it('shows a user-owned tool only to its owner', async () => {

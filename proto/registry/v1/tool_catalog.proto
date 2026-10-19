@@ -44,4 +44,6 @@ message ToolDescription {
   string destination = 8;
   // Opaque handle of the credential the executor resolves.
   string credential_handle = 9;
+  // Name of the input argument carrying the destination URL (empty if none).
+  string destination_arg = 10;
 }

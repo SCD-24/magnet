@@ -277,6 +277,7 @@ export interface AgentTool {
   inputSchema: unknown;
   destination: string;
   credentialHandle: string;
+  destinationArg?: string;
 }
 
 /** A send_agent_message call the worker hands to the task workflow (never proposed by the worker). */

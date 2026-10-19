@@ -5,8 +5,8 @@ import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@m
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createExecuteHandler } from './executor.js';
-import type { Connector, ConnectorRegistry } from './executor.js';
-import { createHttpConnector } from './connectors/http.js';
+import type { ConnectorRegistry } from './executor.js';
+import { defaultRegistry } from './registry.js';
 
 const SERVICE_NAME = 'connector-runner';
 
@@ -25,15 +25,10 @@ function tlsOf(config: Config): Tls | undefined {
   return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
 }
 
-function defaultRegistry(config: Config): ConnectorRegistry {
-  const http: Connector = createHttpConnector();
-  return new Map(config.HTTP_TOOL_IDS.map((id) => [id, http]));
-}
-
 /**
  * Start connector-runner (health + gRPC Executor).
  * @param config - parsed service configuration.
- * @param connectors - connector registry (defaults to the HTTP connector for each HTTP_TOOL_IDS entry).
+ * @param connectors - connector registry (defaults per {@link defaultRegistry}).
  * @returns the running server handle.
  */
 export async function start(config: Config, connectors?: ConnectorRegistry): Promise<Running> {

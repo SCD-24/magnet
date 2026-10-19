@@ -7,9 +7,29 @@ use super::{is_computer_tool, Decision, EvalCtx, GrantMode, Recipient, RiskClass
 /// Default JSON pointer of the spend amount in the arguments.
 const DEFAULT_AMOUNT_PATH: &str = "/amount";
 
+/// Allowed-domain entry matching any host (credential-less tools only).
+const WILDCARD: &str = "*";
+
+/// The destination must equal the argument named by `destination_arg` (when set).
+fn destination_bound(ctx: &EvalCtx<'_>) -> bool {
+    ctx.destination_arg.is_empty()
+        || ctx
+            .arguments
+            .get(ctx.destination_arg)
+            .and_then(Value::as_str)
+            .is_some_and(|u| u == ctx.destination)
+}
+
+/// Whether `allowed` holds the any-host wildcard.
+pub(crate) fn has_wildcard(allowed: &[String]) -> bool {
+    allowed.iter().any(|d| d == WILDCARD)
+}
+
+/// `*` matches any host; callers must reject it for credentialed actions first.
 fn domain_ok(host: &str, allowed: &[String]) -> bool {
     allowed.iter().any(|d| {
-        host == d.as_str()
+        d == WILDCARD
+            || host == d.as_str()
             || host
                 .strip_suffix(d.as_str())
                 .is_some_and(|p| p.ends_with('.'))
@@ -68,6 +88,12 @@ pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
         return Some(Decision::block(STAGE_HARD, "grant_denied"));
     }
     match ctx.host {
+        Some(_) if has_wildcard(ctx.allowed_domains) && !ctx.credential_handle.is_empty() => {
+            return Some(Decision::block(STAGE_HARD, "wildcard_with_credential"));
+        }
+        Some(_) if !destination_bound(ctx) => {
+            return Some(Decision::block(STAGE_HARD, "destination_mismatch"));
+        }
         Some(h) if domain_ok(h, ctx.allowed_domains) => {}
         Some(_) => return Some(Decision::block(STAGE_HARD, "domain_not_allowed")),
         None if super::is_internal_files(ctx) => {}

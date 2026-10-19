@@ -120,7 +120,35 @@ function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
     throw new ConnectError('tool version has not passed red-team', Code.FailedPrecondition);
   }
   const riskClass = riskOf(row, ref.action);
-  return { ...ref, riskClass, allowedDomains: allowedDomains(row.schema) };
+  const { destinationArg, maxRedirects } = destinationOf(row.schema, ref.action);
+  return {
+    ...ref,
+    riskClass,
+    allowedDomains: allowedDomains(row.schema),
+    destinationArg,
+    maxRedirects,
+  };
+}
+
+function destinationOf(
+  schema: unknown,
+  action: string,
+): { destinationArg: string; maxRedirects: number } {
+  const parsed = z.object({ actions: z.record(z.unknown()) }).safeParse(schema);
+  const def =
+    parsed.success && Object.hasOwn(parsed.data.actions, action)
+      ? parsed.data.actions[action]
+      : undefined;
+  const p = z
+    .object({
+      destination_arg: z.string().optional(),
+      max_redirects: z.number().int().min(0).optional(),
+    })
+    .safeParse(def);
+  return {
+    destinationArg: p.success ? (p.data.destination_arg ?? '') : '',
+    maxRedirects: p.success ? (p.data.max_redirects ?? 0) : 0,
+  };
 }
 
 /**

@@ -47,7 +47,10 @@ const ROOT = /^\/v1\/model-providers$/;
 const ROUTE =
   /^\/v1\/model-providers\/(?<name>[^/]+?)(?<action>\/api-key|\/subscription\/start|\/subscription\/complete)?$/;
 
-const providerSchema = z.enum(MODEL_PROVIDER_NAMES);
+/** Non-provider connection accepted on these routes: API key only, never a model provider. */
+export const WEB_SEARCH_CONNECTION = 'web-search';
+
+const providerSchema = z.enum([...MODEL_PROVIDER_NAMES, WEB_SEARCH_CONNECTION]);
 const apiKeyBody = z.object({ apiKey: z.string().min(1).max(MAX_SECRET_LEN) });
 const codeBody = z.object({ code: z.string().min(1).max(MAX_SECRET_LEN) });
 
@@ -124,7 +127,9 @@ async function fullRow(
 ): Promise<Record<string, unknown>> {
   const r = await ctx.client.listConnections({ userId: ctx.userId });
   const available =
-    ctx.provider !== NO_SUBSCRIPTION && r.subscriptionProviders.includes(ctx.provider);
+    ctx.provider !== NO_SUBSCRIPTION &&
+    ctx.provider !== WEB_SEARCH_CONNECTION &&
+    r.subscriptionProviders.includes(ctx.provider);
   return toRow(ctx.provider, conn, available);
 }
 
@@ -149,12 +154,14 @@ async function putKey(ctx: Ctx): Promise<void> {
 }
 
 async function startLink(ctx: Ctx): Promise<void> {
+  if (ctx.provider === WEB_SEARCH_CONNECTION) return bad(ctx.res, 'subscription_not_supported');
   const { userId, provider } = ctx;
   const r = await ctx.client.startSubscriptionLink({ userId, provider });
   sendJson(ctx.res, HTTP_OK, { authorizeUrl: r.authorizeUrl });
 }
 
 async function completeLink(ctx: Ctx): Promise<void> {
+  if (ctx.provider === WEB_SEARCH_CONNECTION) return bad(ctx.res, 'subscription_not_supported');
   const parsed = codeBody.safeParse(await body(ctx.req));
   if (!parsed.success) return bad(ctx.res, 'invalid_body');
   const { userId, provider } = ctx;

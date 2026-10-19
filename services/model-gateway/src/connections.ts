@@ -2,8 +2,8 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext, ServiceImpl } from '@connectrpc/connect';
 import { ProviderConnections } from '@magnet/guard-proto';
 import { requireCaller } from '@magnet/service-kit';
-import { PLATFORM } from './callers.js';
-import { PROVIDERS } from './config.js';
+import { MODEL_GATEWAY_CALLERS, PLATFORM } from './callers.js';
+import { CREDENTIAL_HANDLES, PROVIDERS, isCredentialHandle } from './config.js';
 import type { Provider } from './config.js';
 import { loadConnections } from './connected.js';
 import { isUlid } from './deps.js';
@@ -37,6 +37,14 @@ function checkProvider(provider: string): Provider {
   return provider as Provider;
 }
 
+/** Which names a handler accepts: model providers only, or also credential handles. */
+type Names = 'none' | 'provider' | 'connection';
+
+function checkName(name: string, names: Names): void {
+  if (names === 'connection' && isCredentialHandle(name)) return;
+  checkProvider(name);
+}
+
 /** Map a stored credential to its non-secret wire form. */
 function toConnection(provider: string, cred: Credential): ConnectionOut {
   const base = {
@@ -49,14 +57,11 @@ function toConnection(provider: string, cred: Credential): ConnectionOut {
 }
 
 /** Guard a handler: platform-api only, then validate ids. */
-function guarded<R extends { userId: string }, T>(
-  withProvider: boolean,
-  run: (r: R) => Promise<T>,
-) {
+function guarded<R extends { userId: string }, T>(names: Names, run: (r: R) => Promise<T>) {
   return async (req: R, ctx: HandlerContext): Promise<T> => {
     requireCaller(ctx, PLATFORM);
     checkUser(req.userId);
-    if (withProvider) checkProvider((req as unknown as { provider: string }).provider);
+    if (names !== 'none') checkName((req as unknown as { provider: string }).provider, names);
     return run(req);
   };
 }
@@ -73,10 +78,30 @@ function verifyFailure(err: unknown): ConnectError {
   return new ConnectError('provider unavailable', Code.Unavailable);
 }
 
+async function putHandleKey(
+  deps: GenerateDeps,
+  req: { userId: string; provider: string; apiKey: string },
+) {
+  const apiKey = req.apiKey.trim();
+  if (apiKey === '') throw invalid('invalid_api_key');
+  // No provider verification: the key is only ever used by the egress proxy.
+  await deps.store.putHandle(req.userId, req.provider, apiKey);
+  deps.logger.info({ userId: req.userId, provider: req.provider }, 'api key connected');
+  const connection = {
+    provider: req.provider,
+    authKind: 'api_key',
+    keyHint: apiKey.slice(-KEY_HINT_LENGTH),
+    connectedAt: new Date((deps.now ?? Date.now)()).toISOString(),
+    status: 'active',
+  };
+  return { connection };
+}
+
 async function putApiKey(
   deps: GenerateDeps,
   req: { userId: string; provider: string; apiKey: string },
 ) {
+  if (isCredentialHandle(req.provider)) return putHandleKey(deps, req);
   const provider = checkProvider(req.provider);
   const apiKey = req.apiKey.trim();
   if (apiKey === '') throw invalid('invalid_api_key');
@@ -101,7 +126,26 @@ async function listConnections(deps: GenerateDeps, userId: string) {
   const connected = await loadConnections(deps.store, deps.logger, userId, PROVIDERS, {
     allowCachedMiss: true,
   });
-  const connections = [...connected].map(([p, cred]) => toConnection(p, cred));
+  const connections: ConnectionOut[] = [...connected].map(([p, cred]) => toConnection(p, cred));
+  for (const handle of CREDENTIAL_HANDLES) {
+    let info: Awaited<ReturnType<typeof deps.store.getHandleInfo>>;
+    try {
+      info = await deps.store.getHandleInfo(userId, handle);
+    } catch (err) {
+      // A creds-path failure must not fail the whole listing; omit the row (no secret material).
+      const reason = err instanceof Error ? err.name : 'error';
+      deps.logger.warn({ userId, handle, reason }, 'credential handle lookup failed');
+      continue;
+    }
+    if (info === undefined) continue;
+    connections.push({
+      provider: handle,
+      authKind: 'api_key',
+      keyHint: info.keyHint,
+      connectedAt: new Date(info.connectedAt).toISOString(),
+      status: 'active',
+    });
+  }
   return { connections, subscriptionProviders: [...deps.subscriptionProviders] };
 }
 
@@ -116,26 +160,46 @@ async function completeLink(
 }
 
 async function deleteConnection(deps: GenerateDeps, userId: string, provider: string) {
+  if (isCredentialHandle(provider)) {
+    await deps.store.deleteHandle(userId, provider);
+    deps.logger.info({ userId, provider }, 'connection deleted');
+    return {};
+  }
   await deps.store.delete(userId, provider);
   deps.store.invalidate(userId, provider);
   deps.logger.info({ userId, provider }, 'connection deleted');
   return {};
 }
 
+/** Which of the requested handles the user has stored; metadata-only, never any secret. */
+async function hasCredentials(deps: GenerateDeps, req: { userId: string; handles: string[] }) {
+  for (const h of req.handles) if (!isCredentialHandle(h)) throw invalid('unknown handle');
+  const handles = [...new Set(req.handles)];
+  const flags = await Promise.all(handles.map((h) => deps.store.hasHandle(req.userId, h)));
+  return { present: handles.filter((_, i) => flags[i] === true) };
+}
+
 /**
- * Build the ProviderConnections handlers. Every RPC is limited to the platform-api caller.
- * No response ever carries secret material.
+ * Build the ProviderConnections handlers. Every RPC except HasCredentials is limited to the
+ * platform-api caller; HasCredentials is limited to agent-runtime. No response ever carries
+ * secret material.
  * @param deps - gateway dependencies.
  * @returns the service implementation.
  */
 export function createProviderConnections(deps: GenerateDeps): Impl {
+  const hasAllowed = { ...MODEL_GATEWAY_CALLERS, ...deps.callers }.hasCredentials;
   return {
-    listConnections: guarded(false, (r) => listConnections(deps, r.userId)),
-    putApiKey: guarded(true, (r) => putApiKey(deps, r)),
-    startSubscriptionLink: guarded(true, async (r) => ({
+    listConnections: guarded('none', (r) => listConnections(deps, r.userId)),
+    putApiKey: guarded('connection', (r) => putApiKey(deps, r)),
+    startSubscriptionLink: guarded('provider', async (r) => ({
       authorizeUrl: await deps.oauth.start(r.userId, r.provider),
     })),
-    completeSubscriptionLink: guarded(true, (r) => completeLink(deps, r)),
-    deleteConnection: guarded(true, (r) => deleteConnection(deps, r.userId, r.provider)),
+    completeSubscriptionLink: guarded('provider', (r) => completeLink(deps, r)),
+    deleteConnection: guarded('connection', (r) => deleteConnection(deps, r.userId, r.provider)),
+    hasCredentials: async (req, ctx) => {
+      requireCaller(ctx, hasAllowed);
+      checkUser(req.userId);
+      return hasCredentials(deps, req);
+    },
   };
 }

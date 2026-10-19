@@ -3,7 +3,12 @@ import type { IncomingHttpHeaders, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { egressFetch } from '../egress-client.js';
+import {
+  egressFetch,
+  EgressAbortedError,
+  EgressTimeoutError,
+  ResponseTooLargeError,
+} from '../egress-client.js';
 import type { ConnectorInput } from '../executor.js';
 import { createHttpConnector } from './http.js';
 
@@ -101,6 +106,34 @@ describe('http connector', () => {
     const port = await stub(500, 'boom');
     const out = await createHttpConnector().execute(inputFor(port, 'GET'));
     expect(out).toEqual({ status: 500, body: 'boom' });
+  });
+
+  it('still returns a 3 MiB body (no 2 MiB default cap)', async () => {
+    const big = 'a'.repeat(3 * 1024 * 1024);
+    const port = await stub(STATUS_OK, big);
+    const out = (await createHttpConnector().execute(inputFor(port, 'GET'))) as {
+      status: number;
+      body: string;
+    };
+    expect(out.status).toBe(STATUS_OK);
+    expect(out.body.length).toBe(big.length);
+  });
+
+  it('maps typed egress errors explicitly, not to egress_unavailable', async () => {
+    const failing = (e: Error): ConnectorInput => ({
+      ...inputFor(CLOSED_PORT, 'GET'),
+      egressFetch: () => Promise.reject(e),
+    });
+    const big = await rejection(
+      createHttpConnector().execute(failing(new ResponseTooLargeError(1))),
+    );
+    expect(big.code).toBe(Code.ResourceExhausted);
+    expect(big.rawMessage).toBe('egress_response_too_large');
+    const slow = await rejection(createHttpConnector().execute(failing(new EgressTimeoutError())));
+    expect(slow.code).toBe(Code.DeadlineExceeded);
+    expect(slow.rawMessage).toBe('egress_timeout');
+    const cut = await rejection(createHttpConnector().execute(failing(new EgressAbortedError())));
+    expect(cut.rawMessage).toBe('egress_timeout');
   });
 
   it('maps a refused proxy connection to Unavailable', async () => {

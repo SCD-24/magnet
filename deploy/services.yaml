@@ -195,6 +195,11 @@ services:
       GUARD_URL: ''
       # Optional: same value as agent-worker's COMPUTER_URL; computer tools are not offered when empty.
       COMPUTER_URL: ''
+      # Optional: model-gateway URL for the web-search key check (HasCredentials; mTLS with the
+      # RUNTIME_TLS_* trio when https). web_search is not offered when empty.
+      MODEL_GATEWAY_URL: ''
+      # Optional: same value as connector-runner's; 'brave' or empty. web_search is not offered when empty.
+      WEB_SEARCH_PROVIDER: ''
       RUNTIME_TLS_CERT: ''
       RUNTIME_TLS_KEY: ''
       RUNTIME_TLS_CA: ''
@@ -469,6 +474,8 @@ services:
     env:
       LOG_LEVEL: info
       EGRESS_PROXY_URL: http://egress-proxy:4212
+      # 'brave' enables web_search@*; empty = off (Execute -> FailedPrecondition no_connector).
+      WEB_SEARCH_PROVIDER: ''
     compose:
       optIn: true
     dependsOnMigrations: false
@@ -567,6 +574,8 @@ services:
       EGRESS_CONNECT_TIMEOUT_MS: '5000'
       EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
       EGRESS_MAX_RESPONSE_BYTES: '5242880'
+      # credential handle -> the only host that may receive it (comma-separated handle=host pins).
+      EGRESS_CRED_HOST_PINS: 'web-search=api.search.brave.com'
     mtls:
       prefix: EGRESS
       mountPath: /var/run/magnet/tls
