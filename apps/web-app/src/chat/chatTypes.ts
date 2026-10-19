@@ -129,6 +129,8 @@ export interface ChatState {
   retries: Record<string, number>;
   /** Sends cancelled before their task.created arrived; those tasks are ignored. */
   abandoned: number;
+  /** Owner agent of each task created in this thread, by task id (task.created ownerAgentId). */
+  owners: Record<string, string>;
 }
 
 /** Actions accepted by chatReducer. */
@@ -164,4 +166,5 @@ export const initialChatState: ChatState = {
   activity: 0,
   retries: {},
   abandoned: 0,
+  owners: {},
 };

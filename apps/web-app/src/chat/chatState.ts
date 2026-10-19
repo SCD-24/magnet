@@ -58,6 +58,13 @@ export function showsWorking(state: ChatState): boolean {
   return state.working && state.phase !== 'stalled';
 }
 
+/** Agents that own a pending task right now; none while the turn is stalled. */
+export function workingAgentIds(state: ChatState): string[] {
+  if (state.phase === 'stalled') return [];
+  const ids = state.pending.map((id) => state.owners[id]).filter((id): id is string => !!id);
+  return [...new Set(ids)];
+}
+
 function lastUserTurnId(turns: Turn[]): string | undefined {
   return [...turns].reverse().find((turn) => turn.role === 'user')?.id;
 }
@@ -236,7 +243,9 @@ function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): 
       : state.turns;
   const awaiting = Math.max(0, state.awaiting - 1);
   const tasks = state.tasks.includes(taskId) ? state.tasks : [...state.tasks, taskId];
-  return settle({ ...state, awaiting, pending, turns, tasks });
+  const ownerId = text(event.payload, 'ownerAgentId');
+  const owners = ownerId ? { ...state.owners, [taskId]: ownerId } : state.owners;
+  return settle({ ...state, awaiting, pending, turns, tasks, owners });
 }
 
 /**

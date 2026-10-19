@@ -30,6 +30,11 @@ async function openRoom(page: Page, title: string): Promise<PushEvent> {
   return push;
 }
 
+async function openMembers(page: Page, count: number) {
+  await page.getByRole('button', { name: new RegExp(`^Members, ${String(count)}`) }).click();
+  return page.getByRole('dialog', { name: 'Room members' }).getByRole('list', { name: 'Members' });
+}
+
 test('lists rooms in the rail and opens one with its header', async ({ page }) => {
   await signInWithStream(page);
   await expect(page.getByText('ROOMS', { exact: true })).toBeVisible();
@@ -38,9 +43,12 @@ test('lists rooms in the rail and opens one with its header', async ({ page }) =
   await roomRow(page, 'Launch plan').click();
   await expect(roomRow(page, 'Launch plan')).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('heading', { name: 'Launch plan' })).toBeVisible();
-  const members = page.getByRole('list', { name: 'Members' }).getByRole('listitem');
-  await expect(members).toHaveCount(MEMBER_COUNT);
-  await expect(page.locator('.room-lead')).toContainText('@triage-bot');
+  await expect(
+    page.getByRole('button', { name: `Members, ${String(MEMBER_COUNT)}` }),
+  ).toBeVisible();
+  const members = await openMembers(page, MEMBER_COUNT);
+  await expect(members.getByRole('listitem')).toHaveCount(MEMBER_COUNT);
+  await expect(members.getByRole('button', { name: /@triage-bot.*Lead/ })).toBeVisible();
 });
 
 test('autocompletes member mentions with the keyboard', async ({ page }) => {
@@ -88,7 +96,8 @@ test('creates a room from the dialog and opens it', async ({ page }) => {
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Sprint sync' })).toBeVisible();
   await expect(roomRow(page, 'Sprint sync')).toHaveAttribute('aria-current', 'true');
-  await expect(page.locator('.room-lead')).toContainText('@second-bot');
+  const members = await openMembers(page, 2);
+  await expect(members.getByRole('button', { name: /@second-bot.*Lead/ })).toBeVisible();
 });
 
 test('an archived room is read-only and can be unarchived from the rail menu', async ({ page }) => {

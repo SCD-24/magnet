@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
+import { consumeTarget } from './faults.js';
+import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './ids.js';
 import {
   STATUS_BAD_REQUEST,
   STATUS_CONFLICT,
@@ -23,6 +24,10 @@ interface MockRoom {
 
 const CREATED_AT = '2026-03-01T09:00:00.000Z';
 const ROOM_PATH = /^\/v1\/rooms\/([^/]+)$/;
+const MEMBER_PATH = /^\/v1\/rooms\/([^/]+)\/members\/([^/]+)$/;
+/** The Platform's cap on agent members of one room. */
+const MAX_MEMBERS = 8;
+const KNOWN_AGENTS: readonly string[] = [AGENT_A_ID, AGENT_B_ID, AGENT_C_ID];
 
 function member(roomId: string, agentId: string) {
   return { room_id: roomId, agent_id: agentId, wake: 'mention', joined_at: CREATED_AT };
@@ -138,15 +143,70 @@ function handleDelete(res: ServerResponse, id: string): void {
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
+function putMember(res: ServerResponse, room: MockRoom, agentId: string, raw: string): void {
+  const wake = parse(raw).wake;
+  if (wake !== 'mention' && wake !== 'all') {
+    return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_request' });
+  }
+  if (!KNOWN_AGENTS.includes(agentId))
+    return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  const existing = room.members.find((m) => m.agent_id === agentId);
+  if (existing) {
+    existing.wake = wake;
+    return sendJson(res, STATUS_OK, existing);
+  }
+  if (room.members.length >= MAX_MEMBERS) return memberLimit(res);
+  const added = { ...member(room.id, agentId), wake };
+  room.members.push(added);
+  sendJson(res, STATUS_CREATED, added);
+}
+
+function memberLimit(res: ServerResponse): void {
+  const message = `a room has at most ${String(MAX_MEMBERS)} agent members`;
+  sendJson(res, STATUS_CONFLICT, { code: 'member_limit', message });
+}
+
+function dropMember(res: ServerResponse, room: MockRoom, agentId: string): void {
+  if (room.lead_agent_id === agentId) {
+    return sendJson(res, STATUS_CONFLICT, { code: 'lead_cannot_leave' });
+  }
+  const index = room.members.findIndex((m) => m.agent_id === agentId);
+  if (index < 0) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  room.members.splice(index, 1);
+  res.writeHead(STATUS_NO_CONTENT).end();
+}
+
+/** PUT (add or change wake) and DELETE of /v1/rooms/:id/members/:agentId, with the real 409s. */
+async function handleMember(req: IncomingMessage, res: ServerResponse, ids: string[]) {
+  const [roomId = '', agentId = ''] = ids;
+  const raw = await readBody(req);
+  const fault = consumeTarget('room-member');
+  if (fault === 'conflict') return memberLimit(res);
+  if (fault && 'status' in fault) return sendJson(res, fault.status, fault.body);
+  const room = rooms.find((candidate) => candidate.id === roomId);
+  if (!room) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  if (req.method === 'PUT') putMember(res, room, agentId, raw);
+  else dropMember(res, room, agentId);
+}
+
 /**
  * Serves the rooms routes: GET/POST /v1/rooms and GET/PATCH /v1/rooms/:id (the PATCH honours
- * `expected_version` and answers 409 `version_conflict` with the fresh room).
+ * `expected_version` and answers 409 `version_conflict` with the fresh room), and PUT/DELETE
+ * /v1/rooms/:id/members/:agentId (409 `member_limit` at 8, 409 `lead_cannot_leave`; the
+ * `room-member` fault makes them fail, or with mode 'conflict' answer one `member_limit`).
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
  * @returns true when the route belongs to rooms.
  */
 export function handleRooms(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+  const [, roomPart, agentPart] = MEMBER_PATH.exec(url.pathname) ?? [];
+  const memberIds =
+    roomPart && agentPart ? [roomPart, agentPart].map(decodeURIComponent) : undefined;
+  if (memberIds && (req.method === 'PUT' || req.method === 'DELETE')) {
+    void handleMember(req, res, memberIds);
+    return true;
+  }
   const one = ROOM_PATH.exec(url.pathname);
   const id = one ? decodeURIComponent(one[1] as string) : undefined;
   if (url.pathname !== '/v1/rooms' && !one) return false;

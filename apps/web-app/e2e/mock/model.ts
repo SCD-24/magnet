@@ -15,7 +15,7 @@ import {
 import { resetBootstrap, setBootstrapMode, type BootstrapMode } from './bootstrap.js';
 import { getCreated, resetCreated } from './created.js';
 import { resetFaults } from './faults.js';
-import { AGENT_A_ID, AGENT_B_ID } from './ids.js';
+import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './ids.js';
 import { resetAudit, sendAfterDelay } from './audit.js';
 import { resetOidc } from './oidc.js';
 import { resetPrefs } from './prefs.js';
@@ -34,14 +34,14 @@ import {
 
 type Outcome = 'ok' | 'conflict' | 'eval';
 type Catalog = 'ok' | 'empty' | 'large';
-type Agents = 'none' | 'one' | 'two';
+type Agents = 'none' | 'one' | 'two' | 'three';
 
 /** Seed values for a brand-new account (no agent yet); see bootstrap.ts. */
 const NEW_ACCOUNT: Record<string, BootstrapMode> = { new: 'auto', 'new-failing': 'failing' };
 
 const OUTCOMES: readonly string[] = ['ok', 'conflict', 'eval'];
 const CATALOGS: readonly string[] = ['ok', 'empty', 'large'];
-const AGENT_SETS: readonly string[] = ['none', 'one', 'two', ...Object.keys(NEW_ACCOUNT)];
+const AGENT_SETS: readonly string[] = ['none', 'one', 'two', 'three', ...Object.keys(NEW_ACCOUNT)];
 const LARGE_SIZE = 500;
 const LLAMA_SLUGS = [
   'meta-llama/llama-3.1-70b-instruct',
@@ -68,10 +68,19 @@ const initialSecond = (): MockAgent => ({
   model_id: null,
 });
 
+/** Agent C: unpinned, version 1; listed only after POST /__mock/seed { agents: 'three' }. */
+const initialThird = (): MockAgent => ({
+  ...initialSecond(),
+  id: AGENT_C_ID,
+  handle: 'qa-bot',
+  title: 'QA Engineer',
+});
+
 const initialPins = (): Map<string, MockAgent> =>
   new Map([
     [AGENT_A_ID, initialAgent()],
     [AGENT_B_ID, initialSecond()],
+    [AGENT_C_ID, initialThird()],
   ]);
 
 /** Model pin state per agent id: a save on one agent never touches another. */
@@ -123,6 +132,7 @@ export function getAgents(): unknown[] {
 function seededAgents(): unknown[] {
   if (agents === 'none') return [];
   const first = getAgent();
+  if (agents === 'three') return [first, pins.get(AGENT_B_ID), pins.get(AGENT_C_ID)];
   return agents === 'two' ? [first, pins.get(AGENT_B_ID)] : [first];
 }
 
@@ -192,7 +202,12 @@ export async function handlePutModel(
 ): Promise<void> {
   const raw = await readBody(req);
   const current = pins.get(agentId);
-  if (!current || (agentId === AGENT_B_ID && agents !== 'two')) {
+  const secondListed = agents === 'two' || agents === 'three';
+  if (
+    !current ||
+    (agentId === AGENT_B_ID && !secondListed) ||
+    (agentId === AGENT_C_ID && agents !== 'three')
+  ) {
     sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
     return;
   }
@@ -285,7 +300,7 @@ function resetAll(): void {
 /**
  * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
  * model catalog ({ models: 'ok' | 'empty' | 'large' }), unpins the agent ({ pinned: false })
- * and/or lists no agents or a second one ({ agents: 'none' | 'one' | 'two' }) or a brand-new
+ * and/or lists no agents or a second or third one ({ agents: 'none' | 'one' | 'two' | 'three' }) or a brand-new
  * account whose first agent is created on GET /v1/me ('new') or only by a retry of
  * POST /v1/agents:bootstrap ('new-failing', see bootstrap.ts), and/or seeds the
  * fixture thread's pending approval ({ thread: true }) or that approval plus the full fixture

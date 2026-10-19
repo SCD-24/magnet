@@ -1,14 +1,12 @@
+import type { ReactNode } from 'react';
 import type { Room } from '@magnet/api-contract';
-import type { Agent } from '../api';
-import { AgentAvatar } from './AgentAvatar';
-import { formatHandle } from './handle';
 import { RAIL_DRAWER_ID } from './useRailDrawer';
 
 /** Props of RoomHeader. */
 export interface RoomHeaderProps {
   room: Room;
-  /** The room's member agents, in member order. */
-  members: Agent[];
+  /** The Members button with its popover, or a skeleton while the room loads. */
+  control?: ReactNode;
   /** Opens the agent drawer; given only in the mobile layout. */
   onMenu?: (opener: HTMLElement) => void;
   menuOpen?: boolean;
@@ -39,38 +37,19 @@ function MenuButton({ onMenu, open }: { onMenu: (opener: HTMLElement) => void; o
   );
 }
 
-function MemberList({ members }: { members: Agent[] }) {
-  return (
-    <ul className="room-members" aria-label="Members">
-      {members.map((member) => (
-        <li key={member.id} className="room-member">
-          <AgentAvatar agent={member} />
-          <span className="visually-hidden">{formatHandle(member.handle)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
- * The room header: title, member avatars, the lead and an Archived badge. In the mobile layout a
+ * The room header: title, the Archived badge and the members control. In the mobile layout a
  * menu button that opens the drawer leads it.
- * @param props - the room, its members and the optional drawer controls.
+ * @param props - the room, the members control and the optional drawer controls.
  * @returns the header.
  */
-export function RoomHeader({ room, members, onMenu, menuOpen = false }: RoomHeaderProps) {
-  const lead = members.find((member) => member.id === room.lead_agent_id);
+export function RoomHeader({ room, control, onMenu, menuOpen = false }: RoomHeaderProps) {
   return (
     <header className="chat-header room-header">
       {onMenu && <MenuButton onMenu={onMenu} open={menuOpen} />}
       <h2 className="chat-header-name">{room.title}</h2>
       {room.archived_at && <span className="room-badge">Archived</span>}
-      <MemberList members={members} />
-      {lead && (
-        <p className="room-lead">
-          <span className="room-lead-label">Lead</span> {formatHandle(lead.handle)}
-        </p>
-      )}
+      {control}
     </header>
   );
 }

@@ -80,6 +80,10 @@ export interface RoomMembers {
   status: 'loading' | 'ready' | 'error';
   detail: RoomDetail | null;
   retry: () => void;
+  /** Replaces the loaded room (an optimistic membership change); a no-op until it has loaded. */
+  setDetail: (next: RoomDetail | ((current: RoomDetail) => RoomDetail)) => void;
+  /** Refetches the room in place, keeping the current detail on screen and ignoring a failure. */
+  refresh: () => void;
 }
 
 type MembersState = Pick<RoomMembers, 'status' | 'detail'>;
@@ -124,5 +128,27 @@ export function useRoomMembers(api: Api, roomId: string, onUnauthorized: () => v
     setState({ status: 'loading', detail: null });
     setAttempt((n) => n + 1);
   }, []);
-  return { ...state, retry };
+  return { ...state, retry, ...useDetailUpdates(api, roomId, setState) };
+}
+
+function useDetailUpdates(
+  api: Api,
+  roomId: string,
+  setState: Dispatch<SetStateAction<MembersState>>,
+) {
+  const setDetail = useCallback(
+    (next: RoomDetail | ((current: RoomDetail) => RoomDetail)) =>
+      setState((cur) => {
+        if (!cur.detail) return cur;
+        return { ...cur, detail: typeof next === 'function' ? next(cur.detail) : next };
+      }),
+    [setState],
+  );
+  const refresh = useCallback(() => {
+    Promise.resolve()
+      .then(() => api.getRoom(roomId))
+      .then((detail) => setState((cur) => (cur.status === 'ready' ? { ...cur, detail } : cur)))
+      .catch(() => undefined);
+  }, [api, roomId, setState]);
+  return { setDetail, refresh };
 }

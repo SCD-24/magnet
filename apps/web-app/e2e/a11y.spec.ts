@@ -59,6 +59,30 @@ function routinesTests(): void {
 
 test.describe('axe: Routines section', routinesTests);
 
+test.describe('axe: room members', () => {
+  test.beforeEach(async ({ request }) => {
+    const mock = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+    await request.post(`${mock}/__mock/reset`);
+    await request.post(`${mock}/__mock/seed`, { data: { agents: 'three' } });
+  });
+
+  test('room members popover and add view', async ({ page }) => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    await page
+      .getByRole('list', { name: 'Rooms' })
+      .getByRole('button', { name: /Launch plan/ })
+      .click();
+    await page.getByRole('button', { name: /^Members, \d/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Room members' });
+    await expectNoSeriousViolations(page, '.chat');
+    await dialog.getByRole('button', { name: '+ Add agents' }).click();
+    await expect(dialog.getByRole('checkbox', { name: /@qa-bot/ })).toBeVisible();
+    await expectNoSeriousViolations(page, '.chat');
+    expect(errors).toEqual([]);
+  });
+});
+
 const PANEL_TABS = ['Overview', 'Routines', 'Computer'];
 
 /** Test body that opens the agent panel on a tab and scans it with axe. */

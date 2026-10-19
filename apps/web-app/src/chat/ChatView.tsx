@@ -183,6 +183,7 @@ function useRailLayout(
   });
   return {
     working,
+    unreadIds: menu.unreadIds,
     switcher: jump.node,
     rail: railNode({ props, selection, rooms, drawer, menu, jump }),
   };
@@ -246,6 +247,10 @@ interface MainSlotProps extends ChatViewProps {
   layout: ReturnType<typeof useChatLayout>;
   selection: ReturnType<typeof useSelection>;
   working?: WorkingStatus;
+  /** Agents with unread replies; their member rows in a room show a dot. */
+  unreadIds?: ReadonlySet<string>;
+  /** A room the Platform returned after a lead change. */
+  onRoomChange?: (room: Room) => void;
 }
 
 /** The selected agent's header and conversation. */
@@ -285,9 +290,19 @@ function MainSlot(props: MainSlotProps) {
       agent={selection.agent}
       mobile={layout.mobile}
       drawer={layout.drawer}
+      onOpenAgent={selection.select}
       focusComposer
     />
   );
+}
+
+/** The selection, the layout, the rooms and the rail that ChatView puts together. */
+function useChatParts(props: ChatViewProps) {
+  const selection = useSelection(props);
+  const layout = useChatLayout(selection.agent.id);
+  const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
+  const railLayout = useRailLayout(props, selection, layout, rooms.control);
+  return { selection, layout, rooms, ...railLayout };
 }
 
 /**
@@ -298,10 +313,8 @@ function MainSlot(props: MainSlotProps) {
  * @returns the chat layout.
  */
 export function ChatView(props: ChatViewProps) {
-  const selection = useSelection(props);
-  const layout = useChatLayout(selection.agent.id);
-  const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
-  const { rail, working, switcher } = useRailLayout(props, selection, layout, rooms.control);
+  const parts = useChatParts(props);
+  const { selection, layout, rooms, rail, working, switcher, unreadIds } = parts;
   const panelOpen = layout.panel.open && !rooms.room;
   return (
     <div className={panelOpen ? 'chat chat-panel-open' : 'chat'}>
@@ -309,9 +322,9 @@ export function ChatView(props: ChatViewProps) {
       <MainSlot
         {...props}
         room={rooms.room}
-        layout={layout}
-        selection={selection}
+        {...{ layout, selection, unreadIds }}
         working={working[selection.agent.id]}
+        onRoomChange={rooms.control.list.replace}
       />
       <DrawerSlot drawer={layout.drawer}>{rail}</DrawerSlot>
       {panelOpen && (
