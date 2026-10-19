@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { chainFixture, openAgentMessageApp } from './support/agent-messages';
-import { expectScreen, useFixedClock } from './support/visual';
+import { expectScreen, threadScrollSettled, useFixedClock } from './support/visual';
 
 const CHAIN_CARDS = 2;
 
@@ -12,6 +12,7 @@ test.describe('agent message card snapshots', () => {
     const app = await openAgentMessageApp(page, request);
     app.deliver(chainFixture());
     await expect(page.locator('.agent-message-card')).toHaveCount(CHAIN_CARDS);
+    await threadScrollSettled(page);
     await expectScreen(page, 'agent-message-cards');
   });
 
@@ -21,6 +22,7 @@ test.describe('agent message card snapshots', () => {
     const chain = page.locator('.agent-message-card').first();
     await chain.getByRole('button', { name: 'Show more' }).click();
     await chain.getByRole('button', { name: 'Show 1 more reply' }).click();
+    await threadScrollSettled(page);
     await expectScreen(page, 'agent-message-cards-expanded');
   });
 });

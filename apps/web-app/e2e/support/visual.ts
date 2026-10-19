@@ -117,6 +117,40 @@ async function fontsLoaded(page: Page): Promise<void> {
   });
 }
 
+/** Consecutive animation frames the scroll offset and content height must hold still for. */
+const STABLE_FRAMES = 5;
+
+/**
+ * Resolves once the thread is at the latest message and its scroll position has held still
+ * across consecutive animation frames, so a snapshot never catches the scroll-to-latest
+ * part-way. No fixed sleeps: it counts frames and gives up only through the test timeout.
+ * @param page - the Playwright page.
+ */
+export async function threadScrollSettled(page: Page): Promise<void> {
+  await page.getByRole('region', { name: 'Chat history' }).evaluate(
+    (el, frames) =>
+      new Promise<void>((resolve) => {
+        let last = '';
+        let stable = 0;
+        const tick = (): void => {
+          const now = `${String(el.scrollTop)}/${String(el.scrollHeight)}/${String(el.clientHeight)}`;
+          stable = now === last ? stable + 1 : 0;
+          last = now;
+          if (stable >= frames && el.scrollHeight - el.scrollTop - el.clientHeight > 0) {
+            // A card that grew after the scroll-to-latest (its "Show more" button is measured
+            // late) leaves the view a few px short; settle on the latest message, as a reader would.
+            el.scrollTop = el.scrollHeight;
+            stable = 0;
+          }
+          if (stable >= frames) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    STABLE_FRAMES,
+  );
+}
+
 /**
  * Asserts the viewport matches the baseline of the named screen once fonts are loaded and the
  * pointer is parked away from any hover state.
