@@ -1,0 +1,15 @@
+import type { Runner } from './gate.mjs';
+
+export interface VerifyDeps {
+  runner?: Runner;
+  root?: string;
+}
+export function verifyBody(
+  body: string | null | undefined,
+  head: string,
+): { ok: boolean; message: string };
+export function verifyPr(
+  pr: string,
+  deps?: VerifyDeps,
+): Promise<{ exitCode: number; message: string }>;
+export function main(argv: string[], deps?: VerifyDeps): Promise<number>;

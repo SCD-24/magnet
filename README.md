@@ -138,6 +138,8 @@ SQL migrations live in `db/migrations` and are applied in lexical order by `@mag
 
 The CI job `Integration` (path-filtered) starts a `pgvector/pgvector:pg16` Postgres service, creates roles and databases with `infra/postgres/init/01-databases.sh`, migrates from empty, then runs every DB test (including the RLS and migration-ledger tests), the Temporal workflow tests against the cached time-skipping test server, and policy-guard's Rust DB tests. It fails if a service is missing or any test is skipped. Mark `Integration` as a required check next to TypeScript and Rust in branch protection.
 
+Before merging, run the whole local gate with `pnpm gate --pr <n>` and verify it with `pnpm gate:verify <n>`; see [merge gate](docs/conventions/merge-gate.md).
+
 Run it locally:
 
 1. Copy `.env.example` to `.env` and fill it in.

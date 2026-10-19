@@ -81,6 +81,18 @@ describe('core-flow harness environment', () => {
     expect(env).toHaveProperty('REGISTRY_URL');
   });
 
+  it('points every service DB login at the database named by DATABASE_URL', () => {
+    const isolated =
+      'postgres://magnet:ci-only-password@127.0.0.1:55541/magnet_t_run1_agent_runtime';
+    for (const service of REAL_SERVICES) {
+      const url = new URL(deriveEnv(service, isolated, TARGETS).env['DATABASE_URL'] ?? '');
+      expect(url.host).toBe('127.0.0.1:55541');
+      expect(url.pathname).toBe('/magnet_t_run1_agent_runtime');
+    }
+    const shared = new URL(deriveEnv('agent-runtime', DB_URL, TARGETS).env['DATABASE_URL'] ?? '');
+    expect(shared.pathname).toBe('/magnet');
+  });
+
   it('drops a key from the env only when asked, adding nothing else', () => {
     const full = deriveEnv('agent-runtime', DB_URL, TARGETS).env;
     const dropped = deriveEnv('agent-runtime', DB_URL, TARGETS, ['REGISTRY_URL']).env;

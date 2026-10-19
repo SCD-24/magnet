@@ -33,6 +33,7 @@ import type { E2EUser, ServiceRole } from '../../platform-api/src/model-e2e-harn
 import { createLogCapture } from '../../platform-api/src/model-e2e-guard-harness.js';
 import type { LogCapture } from '../../platform-api/src/model-e2e-guard-harness.js';
 import { timeSkippingOptions } from './__fixtures__/temporal.js';
+import { rewriteValue } from './core-flow-e2e-db-harness.js';
 import { startEdge } from './core-flow-e2e-edge-harness.js';
 import type { Closer } from './core-flow-e2e-edge-harness.js';
 import { openStreamCapture } from './agent-message-e2e-platform-harness.js';
@@ -65,7 +66,6 @@ export const GUARD_WIRING_KEYS: readonly string[] = [
 ];
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const LOCALHOST_PORT = /localhost:(\d+)/g;
 const REQUIRED_VAR = /\$\{([A-Z0-9_]+):\?/g;
 const IN_PROCESS_PORT = '0';
 const CURSORS = [
@@ -166,10 +166,7 @@ export function deriveEnv(
     if (omit.includes(key) || (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key))) {
       continue;
     }
-    env[key] =
-      key === 'PORT'
-        ? IN_PROCESS_PORT
-        : value.replace(LOCALHOST_PORT, (match, port: string) => rewrites[port] ?? match);
+    env[key] = key === 'PORT' ? IN_PROCESS_PORT : rewriteValue(value, rewrites, db);
   }
   const leftover = Object.entries(env).filter(([, value]) => value.includes('localhost'));
   if ((REAL_SERVICES as readonly string[]).includes(service) && leftover.length > 0) {

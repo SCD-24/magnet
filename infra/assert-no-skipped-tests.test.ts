@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { findNotPassed, run } from '../scripts/assert-no-skipped-tests.mjs';
+import {
+  countStatuses,
+  findNotPassed,
+  parseCargoCounts,
+  run,
+  summarizeDir,
+} from '../scripts/assert-no-skipped-tests.mjs';
 
 const report = (...statuses: string[]): unknown => ({
   testResults: [
@@ -49,5 +55,36 @@ describe('run', () => {
   it('passes when every test passed', () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     expect(run([dirWith(report('passed'), report('passed', 'passed'))])).toBe(0);
+  });
+});
+
+describe('countStatuses', () => {
+  it('counts passed, failed and every other status as skipped', () => {
+    const counts = countStatuses(report('passed', 'failed', 'skipped', 'todo', 'pending'));
+    expect(counts).toMatchObject({ passed: 1, failed: 1, skipped: 3 });
+    expect(counts.notPassed).toHaveLength(4);
+  });
+});
+
+describe('summarizeDir', () => {
+  it('sums every report in the directory', () => {
+    const sum = summarizeDir(dirWith(report('passed', 'skipped'), report('passed', 'failed')));
+    expect(sum).toMatchObject({ reports: 2, total: 4, passed: 2, skipped: 1, failed: 1 });
+    expect(sum.offenders).toHaveLength(2);
+  });
+});
+
+describe('parseCargoCounts', () => {
+  it('sums test result lines and counts ignored tests', () => {
+    const out = [
+      'running 3 tests',
+      'test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.1s',
+      'test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.2s',
+    ].join('\n');
+    expect(parseCargoCounts(out)).toEqual({ passed: 6, ignored: 1, failed: 1 });
+  });
+
+  it('returns zeros for output without results', () => {
+    expect(parseCargoCounts('nothing')).toEqual({ passed: 0, ignored: 0, failed: 0 });
   });
 });

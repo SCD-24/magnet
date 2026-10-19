@@ -11,6 +11,8 @@
     "lint:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
     "test": "node scripts/run-tests.mjs",
     "test:integration": "node scripts/test-integration.mjs",
+    "gate": "node scripts/gate.mjs",
+    "gate:verify": "node scripts/gate-verify.mjs",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
     "format": "prettier --write .",
