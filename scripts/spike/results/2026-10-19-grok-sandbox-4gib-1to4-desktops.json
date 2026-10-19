@@ -1,0 +1,1226 @@
+{
+  "1": {
+    "host": {
+      "kernel": "6.12.111+deb13-amd64",
+      "nproc": 2,
+      "mem_available_mib_start": 5962,
+      "nested_kvm": "1"
+    },
+    "started": "2026-10-19T10:58:37+0200",
+    "results": [
+      {
+        "vmm": "qemu",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 1 desktop(s) of Xvfb + Chromium",
+        "boot_s": [10.67476461199999],
+        "reset_markers": [false],
+        "resume_first_frame_s": [[0.006220530999826224], [0.03456489700010934]],
+        "restore_first_frame_s": [[0.46848360099988895]],
+        "guest_mem_used_kib": {
+          "0": 153804,
+          "1": 435628
+        },
+        "host_rss_at_mem_mib": {
+          "0": 258,
+          "1": 800
+        },
+        "pause_api_s": [0.007187647999899127, 0.0005520480001450778],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.0008859749998464395, 0.002174036000042179],
+        "resume_first_hb_s": [0.0061489759998494264, 0.012763896000024033],
+        "snapshot_s": [0.8393902390000676],
+        "restore_first_hb_s": [0.4579810440000074],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 716032632,
+          "allocated": 716038144,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 830,
+        "rss_after_restore_mib": 737,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 214225515,
+          "compress_s": 2.481,
+          "decompress_s": 3.457,
+          "wake_to_hb_s": 4.65,
+          "wake_to_first_frame_s": [4.891765974000009],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 10.675,
+            "min": 10.675,
+            "max": 10.675
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.004,
+            "min": 0.001,
+            "max": 0.007
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.002,
+            "min": 0.001,
+            "max": 0.002
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.009,
+            "min": 0.006,
+            "max": 0.013
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 0.839,
+            "min": 0.839,
+            "max": 0.839
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 0.458,
+            "min": 0.458,
+            "max": 0.458
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.02,
+            "min": 0.006,
+            "max": 0.035
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 0.468,
+            "min": 0.468,
+            "max": 0.468
+          },
+          "guest_mib_first_desktop": 275
+        }
+      },
+      {
+        "vmm": "firecracker",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 1 desktop(s) of Xvfb + Chromium",
+        "boot_s": [12.555663284000047],
+        "reset_markers": [true],
+        "resume_first_frame_s": [[0.029804592000118646], [0.031502721999913774]],
+        "restore_first_frame_s": [[0.22676752400002442]],
+        "guest_mem_used_kib": {
+          "0": 147920,
+          "1": 419040
+        },
+        "host_rss_at_mem_mib": {
+          "0": 196,
+          "1": 718
+        },
+        "pause_api_s": [0.00040343800014852604, 0.004481211999973311],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.0020132140000441723, 0.009479275000103371],
+        "resume_first_hb_s": [0.008554276000040772, 0.021227012000053946],
+        "snapshot_s": [4.456448369999862],
+        "restore_first_hb_s": [0.22673160600015763],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4294993718,
+          "allocated": 4295000064,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 738,
+        "rss_after_restore_mib": 161,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 209507512,
+          "compress_s": 5.061,
+          "decompress_s": 5.119,
+          "wake_to_hb_s": 5.378,
+          "wake_to_first_frame_s": [6.169215479999821],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 12.556,
+            "min": 12.556,
+            "max": 12.556
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.002,
+            "min": 0.0,
+            "max": 0.004
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.006,
+            "min": 0.002,
+            "max": 0.009
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.015,
+            "min": 0.009,
+            "max": 0.021
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 4.456,
+            "min": 4.456,
+            "max": 4.456
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 0.227,
+            "min": 0.227,
+            "max": 0.227
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.031,
+            "min": 0.03,
+            "max": 0.032
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 0.227,
+            "min": 0.227,
+            "max": 0.227
+          },
+          "guest_mib_first_desktop": 265
+        }
+      },
+      {
+        "vmm": "cloud-hypervisor",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 1 desktop(s) of Xvfb + Chromium",
+        "boot_s": [9.825368368],
+        "reset_markers": [true],
+        "resume_first_frame_s": [[0.0300050570001531], [0.16373175399985485]],
+        "restore_first_frame_s": [[4.309563265999941]],
+        "guest_mem_used_kib": {
+          "0": 148796,
+          "1": 415512
+        },
+        "host_rss_at_mem_mib": {
+          "0": 209,
+          "1": 715
+        },
+        "pause_api_s": [0.025390966000031767, 0.009072248000165928],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.009202233999985765, 0.01542400599987559],
+        "resume_first_hb_s": [0.009299477000013212, 0.025973370999963663],
+        "snapshot_s": [4.2806327280000005],
+        "restore_first_hb_s": [4.309531124999921],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4295021728,
+          "allocated": 4295028736,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 741,
+        "rss_after_restore_mib": 4103,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 209379079,
+          "compress_s": 4.734,
+          "decompress_s": 4.467,
+          "wake_to_hb_s": 6.905,
+          "wake_to_first_frame_s": [7.816037300000062],
+          "markers_ok": true
+        },
+        "extra_args": [],
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 9.825,
+            "min": 9.825,
+            "max": 9.825
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.017,
+            "min": 0.009,
+            "max": 0.025
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.012,
+            "min": 0.009,
+            "max": 0.015
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.018,
+            "min": 0.009,
+            "max": 0.026
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 4.281,
+            "min": 4.281,
+            "max": 4.281
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 4.31,
+            "min": 4.31,
+            "max": 4.31
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.097,
+            "min": 0.03,
+            "max": 0.164
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 4.31,
+            "min": 4.31,
+            "max": 4.31
+          },
+          "guest_mib_first_desktop": 260
+        }
+      }
+    ],
+    "finished": "2026-10-19T11:00:43+0200"
+  },
+  "2": {
+    "host": {
+      "kernel": "6.12.111+deb13-amd64",
+      "nproc": 2,
+      "mem_available_mib_start": 6477,
+      "nested_kvm": "1"
+    },
+    "started": "2026-10-19T11:00:43+0200",
+    "results": [
+      {
+        "vmm": "qemu",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 2 desktop(s) of Xvfb + Chromium",
+        "boot_s": [16.931506907000085],
+        "reset_markers": [false],
+        "resume_first_frame_s": [
+          [0.10036377799997354, 0.10036670399995273],
+          [0.10109807900016676, 0.1011000519999925]
+        ],
+        "restore_first_frame_s": [[0.6624324000001707, 0.46854458600000726]],
+        "guest_mem_used_kib": {
+          "0": 154568,
+          "1": 421232,
+          "2": 618676
+        },
+        "host_rss_at_mem_mib": {
+          "0": 261,
+          "1": 777,
+          "2": 973
+        },
+        "pause_api_s": [0.0009683599998879799, 0.001068388000021514],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.0035693779998382524, 0.0030246940000324685],
+        "resume_first_hb_s": [0.10027514199987309, 0.100996226999996],
+        "snapshot_s": [0.7984139949999189],
+        "restore_first_hb_s": [0.46851437899999837],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 903549446,
+          "allocated": 903557120,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 1013,
+        "rss_after_restore_mib": 921,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 244157857,
+          "compress_s": 1.9,
+          "decompress_s": 1.171,
+          "wake_to_hb_s": 1.574,
+          "wake_to_first_frame_s": [1.573999699000069, 1.57400209299999],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 16.932,
+            "min": 16.932,
+            "max": 16.932
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.001,
+            "min": 0.001,
+            "max": 0.001
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.003,
+            "min": 0.003,
+            "max": 0.004
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.101,
+            "min": 0.1,
+            "max": 0.101
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 0.798,
+            "min": 0.798,
+            "max": 0.798
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 0.469,
+            "min": 0.469,
+            "max": 0.469
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.101,
+            "min": 0.1,
+            "max": 0.101
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 0.662,
+            "min": 0.662,
+            "max": 0.662
+          },
+          "guest_mib_first_desktop": 260,
+          "guest_mib_per_extra_desktop": 193
+        }
+      },
+      {
+        "vmm": "firecracker",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 2 desktop(s) of Xvfb + Chromium",
+        "boot_s": [15.954762061999872],
+        "reset_markers": [true],
+        "resume_first_frame_s": [
+          [0.026322637000021132, 0.047748741999839694],
+          [0.07494053200002782, 0.03250707899996996]
+        ],
+        "restore_first_frame_s": [[0.7557742839999264, 1.5070774149999124]],
+        "guest_mem_used_kib": {
+          "0": 149744,
+          "1": 416672,
+          "2": 602268
+        },
+        "host_rss_at_mem_mib": {
+          "0": 198,
+          "1": 718,
+          "2": 904
+        },
+        "pause_api_s": [0.001677683000025354, 0.0004295369999454124],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.00571875699984048, 0.006066630999839617],
+        "resume_first_hb_s": [0.0057989679999082, 0.011456349999889426],
+        "snapshot_s": [4.2181440049998855],
+        "restore_first_hb_s": [0.36596921899990775],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4294993718,
+          "allocated": 4295000064,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 924,
+        "rss_after_restore_mib": 280,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 238991717,
+          "compress_s": 4.484,
+          "decompress_s": 4.957,
+          "wake_to_hb_s": 5.239,
+          "wake_to_first_frame_s": [6.685550155000101, 6.794657476000111],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 15.955,
+            "min": 15.955,
+            "max": 15.955
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.001,
+            "min": 0.0,
+            "max": 0.002
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.006,
+            "min": 0.006,
+            "max": 0.006
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.009,
+            "min": 0.006,
+            "max": 0.011
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 4.218,
+            "min": 4.218,
+            "max": 4.218
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 0.366,
+            "min": 0.366,
+            "max": 0.366
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.061,
+            "min": 0.048,
+            "max": 0.075
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 1.507,
+            "min": 1.507,
+            "max": 1.507
+          },
+          "guest_mib_first_desktop": 261,
+          "guest_mib_per_extra_desktop": 181
+        }
+      },
+      {
+        "vmm": "cloud-hypervisor",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 2 desktop(s) of Xvfb + Chromium",
+        "boot_s": [15.996514587000092],
+        "reset_markers": [true],
+        "resume_first_frame_s": [
+          [0.03754635900008907, 0.05862345900004584],
+          [0.053956238000182566, 0.06421571800001402]
+        ],
+        "restore_first_frame_s": [[4.166948666000053, 4.207704106000165]],
+        "guest_mem_used_kib": {
+          "0": 148984,
+          "1": 415360,
+          "2": 601396
+        },
+        "host_rss_at_mem_mib": {
+          "0": 203,
+          "1": 717,
+          "2": 909
+        },
+        "pause_api_s": [0.00903953800002455, 0.005395569000029354],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.006627876000038668, 0.007408483000062915],
+        "resume_first_hb_s": [0.006715700000086144, 0.012737216999994416],
+        "snapshot_s": [2.875371350999785],
+        "restore_first_hb_s": [3.7589371590001974],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4295021659,
+          "allocated": 4295028736,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 927,
+        "rss_after_restore_mib": 4103,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 239339782,
+          "compress_s": 4.643,
+          "decompress_s": 4.56,
+          "wake_to_hb_s": 7.122,
+          "wake_to_first_frame_s": [8.150000601000102, 8.614970329000016],
+          "markers_ok": true
+        },
+        "extra_args": [],
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 15.997,
+            "min": 15.997,
+            "max": 15.997
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.007,
+            "min": 0.005,
+            "max": 0.009
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.007,
+            "min": 0.007,
+            "max": 0.007
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.01,
+            "min": 0.007,
+            "max": 0.013
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 2.875,
+            "min": 2.875,
+            "max": 2.875
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 3.759,
+            "min": 3.759,
+            "max": 3.759
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.061,
+            "min": 0.059,
+            "max": 0.064
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 4.208,
+            "min": 4.208,
+            "max": 4.208
+          },
+          "guest_mib_first_desktop": 260,
+          "guest_mib_per_extra_desktop": 182
+        }
+      }
+    ],
+    "finished": "2026-10-19T11:02:56+0200"
+  },
+  "3": {
+    "host": {
+      "kernel": "6.12.111+deb13-amd64",
+      "nproc": 2,
+      "mem_available_mib_start": 6468,
+      "nested_kvm": "1"
+    },
+    "started": "2026-10-19T11:02:56+0200",
+    "results": [
+      {
+        "vmm": "qemu",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 3 desktop(s) of Xvfb + Chromium",
+        "boot_s": [22.41026039899998],
+        "reset_markers": [false],
+        "resume_first_frame_s": [
+          [0.09912843899996915, 0.028267251999977816, 0.04881214100009856],
+          [0.048391410000022006, 0.09244517799993446, 0.11300537600004645]
+        ],
+        "restore_first_frame_s": [[0.5901007999998455, 0.6212937499999498, 0.6419758569998066]],
+        "guest_mem_used_kib": {
+          "0": 154620,
+          "1": 421652,
+          "2": 610688,
+          "3": 802088
+        },
+        "host_rss_at_mem_mib": {
+          "0": 260,
+          "1": 778,
+          "2": 966,
+          "3": 1156
+        },
+        "pause_api_s": [0.0031207840002025478, 0.0028907220000746747],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.0008894019999843294, 0.0032396280000739353],
+        "resume_first_hb_s": [0.0066394880000189005, 0.02709878500013474],
+        "snapshot_s": [1.3938099669999247],
+        "restore_first_hb_s": [0.5689049269999487],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 1087277286,
+          "allocated": 1087283200,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 1202,
+        "rss_after_restore_mib": 1105,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 274020266,
+          "compress_s": 2.519,
+          "decompress_s": 1.472,
+          "wake_to_hb_s": 1.952,
+          "wake_to_first_frame_s": [2.045961948000013, 2.0839094310001656, 1.9522432270000536],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 22.41,
+            "min": 22.41,
+            "max": 22.41
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.003,
+            "min": 0.003,
+            "max": 0.003
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.002,
+            "min": 0.001,
+            "max": 0.003
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.017,
+            "min": 0.007,
+            "max": 0.027
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 1.394,
+            "min": 1.394,
+            "max": 1.394
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 0.569,
+            "min": 0.569,
+            "max": 0.569
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.106,
+            "min": 0.099,
+            "max": 0.113
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 0.642,
+            "min": 0.642,
+            "max": 0.642
+          },
+          "guest_mib_first_desktop": 261,
+          "guest_mib_per_extra_desktop": 186
+        }
+      },
+      {
+        "vmm": "firecracker",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 3 desktop(s) of Xvfb + Chromium",
+        "boot_s": [22.905445321999878],
+        "reset_markers": [true],
+        "resume_first_frame_s": [
+          [0.0189254870001605, 0.029167617999974027, 0.06418096300012621],
+          [0.060281122000105825, 0.0929465250001158, 0.007738077999874804]
+        ],
+        "restore_first_frame_s": [[2.3811565019996124, 0.5557304310000291, 2.209209598999678]],
+        "guest_mem_used_kib": {
+          "0": 148596,
+          "1": 415212,
+          "2": 602880,
+          "3": 784480
+        },
+        "host_rss_at_mem_mib": {
+          "0": 200,
+          "1": 718,
+          "2": 902,
+          "3": 1082
+        },
+        "pause_api_s": [0.0029696300002797216, 0.00054263699985313],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.002556570000251668, 0.007558918000086123],
+        "resume_first_hb_s": [0.01887272000021767, 0.007680182000058267],
+        "snapshot_s": [4.338081977999991],
+        "restore_first_hb_s": [0.5556889859999501],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4294993718,
+          "allocated": 4295000064,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 1106,
+        "rss_after_restore_mib": 352,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 268292753,
+          "compress_s": 4.785,
+          "decompress_s": 4.783,
+          "wake_to_hb_s": 5.241,
+          "wake_to_first_frame_s": [7.519142356999964, 7.724063147999914, 8.151072268999997],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 22.905,
+            "min": 22.905,
+            "max": 22.905
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.002,
+            "min": 0.001,
+            "max": 0.003
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.005,
+            "min": 0.003,
+            "max": 0.008
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.013,
+            "min": 0.008,
+            "max": 0.019
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 4.338,
+            "min": 4.338,
+            "max": 4.338
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 0.556,
+            "min": 0.556,
+            "max": 0.556
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.079,
+            "min": 0.064,
+            "max": 0.093
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 2.381,
+            "min": 2.381,
+            "max": 2.381
+          },
+          "guest_mib_first_desktop": 260,
+          "guest_mib_per_extra_desktop": 180
+        }
+      },
+      {
+        "vmm": "cloud-hypervisor",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 3 desktop(s) of Xvfb + Chromium",
+        "boot_s": [21.863199052000255],
+        "reset_markers": [true],
+        "resume_first_frame_s": [
+          [0.11144915400018363, 0.04602801400005774, 0.06800498600023275],
+          [0.07199926599969331, 0.08225604499966721, 0.1082410849999178]
+        ],
+        "restore_first_frame_s": [[4.271556015000442, 4.312494932000391, 3.9639718470002663]],
+        "guest_mem_used_kib": {
+          "0": 148976,
+          "1": 416220,
+          "2": 604372,
+          "3": 785352
+        },
+        "host_rss_at_mem_mib": {
+          "0": 201,
+          "1": 719,
+          "2": 909,
+          "3": 1091
+        },
+        "pause_api_s": [0.008456771000055596, 0.00486799999998766],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.007320207000248047, 0.004388797000046907],
+        "resume_first_hb_s": [0.025071051999930205, 0.009963478999907238],
+        "snapshot_s": [2.9485212239997054],
+        "restore_first_hb_s": [3.216918545000226],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4295021623,
+          "allocated": 4295028736,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 1107,
+        "rss_after_restore_mib": 4103,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 268006736,
+          "compress_s": 4.839,
+          "decompress_s": 5.156,
+          "wake_to_hb_s": 8.242,
+          "wake_to_first_frame_s": [9.799672042000111, 9.12626303199977, 9.628124904999822],
+          "markers_ok": true
+        },
+        "extra_args": [],
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 21.863,
+            "min": 21.863,
+            "max": 21.863
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.007,
+            "min": 0.005,
+            "max": 0.008
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.006,
+            "min": 0.004,
+            "max": 0.007
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.018,
+            "min": 0.01,
+            "max": 0.025
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 2.949,
+            "min": 2.949,
+            "max": 2.949
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 3.217,
+            "min": 3.217,
+            "max": 3.217
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.11,
+            "min": 0.108,
+            "max": 0.111
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 4.312,
+            "min": 4.312,
+            "max": 4.312
+          },
+          "guest_mib_first_desktop": 261,
+          "guest_mib_per_extra_desktop": 180
+        }
+      }
+    ],
+    "finished": "2026-10-19T11:05:35+0200"
+  },
+  "4": {
+    "host": {
+      "kernel": "6.12.111+deb13-amd64",
+      "nproc": 2,
+      "mem_available_mib_start": 6582,
+      "nested_kvm": "1"
+    },
+    "started": "2026-10-19T11:05:36+0200",
+    "results": [
+      {
+        "vmm": "qemu",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 4 desktop(s) of Xvfb + Chromium",
+        "boot_s": [29.84616890899997],
+        "reset_markers": [false],
+        "resume_first_frame_s": [
+          [0.10622114500029056, 0.10622345000001587, 0.10622418100001596, 0.13903852200019173],
+          [0.09363775700012411, 0.13317157700021198, 0.0721220970003742, 0.07212341900003594]
+        ],
+        "restore_first_frame_s": [
+          [1.0876007779997963, 0.9063582409999071, 1.0013940899998488, 1.0363797420000083]
+        ],
+        "guest_mem_used_kib": {
+          "0": 154548,
+          "1": 422320,
+          "2": 612736,
+          "3": 796476,
+          "4": 991184
+        },
+        "host_rss_at_mem_mib": {
+          "0": 261,
+          "1": 777,
+          "2": 967,
+          "3": 1149,
+          "4": 1345
+        },
+        "pause_api_s": [0.01013296899964189, 0.003765062000184116],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.0007316900000660098, 0.0020179260000077193],
+        "resume_first_hb_s": [0.10616093400039972, 0.07205549400032396],
+        "snapshot_s": [1.604272065999794],
+        "restore_first_hb_s": [0.8551307049997376],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 1260897150,
+          "allocated": 1260904448,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 1373,
+        "rss_after_restore_mib": 1276,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 302895528,
+          "compress_s": 2.956,
+          "decompress_s": 2.227,
+          "wake_to_hb_s": 2.842,
+          "wake_to_first_frame_s": [
+            2.8725320050002665, 2.927719874000104, 2.9489056500001425, 2.9698822410000503
+          ],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 29.846,
+            "min": 29.846,
+            "max": 29.846
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.007,
+            "min": 0.004,
+            "max": 0.01
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.001,
+            "min": 0.001,
+            "max": 0.002
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.089,
+            "min": 0.072,
+            "max": 0.106
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 1.604,
+            "min": 1.604,
+            "max": 1.604
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 0.855,
+            "min": 0.855,
+            "max": 0.855
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.136,
+            "min": 0.133,
+            "max": 0.139
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 1.088,
+            "min": 1.088,
+            "max": 1.088
+          },
+          "guest_mib_first_desktop": 261,
+          "guest_mib_per_extra_desktop": 185
+        }
+      },
+      {
+        "vmm": "firecracker",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 4 desktop(s) of Xvfb + Chromium",
+        "boot_s": [28.18186780499991],
+        "reset_markers": [true],
+        "resume_first_frame_s": [
+          [0.19779271200013682, 0.06082546100014952, 0.09735674900002778, 0.14263035400017543],
+          [0.11281326600010289, 0.14362620200017773, 0.01612472800024989, 0.05994287200019244]
+        ],
+        "restore_first_frame_s": [
+          [2.6909090330000254, 2.9391640469998492, 3.434189266999965, 2.219301132000055]
+        ],
+        "guest_mem_used_kib": {
+          "0": 150216,
+          "1": 416468,
+          "2": 601284,
+          "3": 786780,
+          "4": 967288
+        },
+        "host_rss_at_mem_mib": {
+          "0": 200,
+          "1": 720,
+          "2": 904,
+          "3": 1086,
+          "4": 1268
+        },
+        "pause_api_s": [0.000670178999826021, 0.0006785649998164445],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.01297174699993775, 0.00304132400015078],
+        "resume_first_hb_s": [0.03665886499993576, 0.016068373000052816],
+        "snapshot_s": [3.952085141000225],
+        "restore_first_hb_s": [1.24082551399988],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4294993717,
+          "allocated": 4295000064,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 1314,
+        "rss_after_restore_mib": 480,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 298842678,
+          "compress_s": 5.219,
+          "decompress_s": 4.63,
+          "wake_to_hb_s": 5.38,
+          "wake_to_first_frame_s": [
+            8.015081585000189, 8.808975074000045, 9.156903198000236, 9.366844500000298
+          ],
+          "markers_ok": true
+        },
+        "extra_args": null,
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 28.182,
+            "min": 28.182,
+            "max": 28.182
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.001,
+            "min": 0.001,
+            "max": 0.001
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.008,
+            "min": 0.003,
+            "max": 0.013
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.026,
+            "min": 0.016,
+            "max": 0.037
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 3.952,
+            "min": 3.952,
+            "max": 3.952
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 1.241,
+            "min": 1.241,
+            "max": 1.241
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.171,
+            "min": 0.144,
+            "max": 0.198
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 3.434,
+            "min": 3.434,
+            "max": 3.434
+          },
+          "guest_mib_first_desktop": 260,
+          "guest_mib_per_extra_desktop": 179
+        }
+      },
+      {
+        "vmm": "cloud-hypervisor",
+        "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 4 desktop(s) of Xvfb + Chromium",
+        "boot_s": [28.193786094999723],
+        "reset_markers": [true],
+        "resume_first_frame_s": [
+          [0.11147822700013421, 0.1325173039999754, 0.023240846000135207, 0.053911693999907584],
+          [0.11216536899974017, 0.14400389200000063, 0.1557260539998424, 0.04917567599977701]
+        ],
+        "restore_first_frame_s": [
+          [3.63679167600003, 3.9124433030001455, 4.198231688000305, 4.281620319000012]
+        ],
+        "guest_mem_used_kib": {
+          "0": 150228,
+          "1": 417396,
+          "2": 604440,
+          "3": 791440,
+          "4": 973432
+        },
+        "host_rss_at_mem_mib": {
+          "0": 205,
+          "1": 721,
+          "2": 909,
+          "3": 1093,
+          "4": 1273
+        },
+        "pause_api_s": [0.0032091729999592644, 0.0027738980002141034],
+        "paused_ok": [true, true],
+        "resume_api_s": [0.005242258999714977, 0.003994597999735561],
+        "resume_first_hb_s": [0.012610496999968746, 0.015424428999722295],
+        "snapshot_s": [3.2428812540001672],
+        "restore_first_hb_s": [2.8988138520003304],
+        "restore_markers": [true],
+        "snapshot_bytes": {
+          "apparent": 4295021775,
+          "allocated": 4295028736,
+          "mem_gzip1": null
+        },
+        "rss_running_mib": 1341,
+        "rss_after_restore_mib": 4105,
+        "cold": {
+          "compressor": "zstd -1",
+          "compressed_bytes": 297711976,
+          "compress_s": 4.924,
+          "decompress_s": 5.962,
+          "wake_to_hb_s": 8.712,
+          "wake_to_first_frame_s": [
+            10.038586373999806, 10.156093196999791, 10.325402322999707, 9.120565200999863
+          ],
+          "markers_ok": true
+        },
+        "extra_args": [],
+        "summary": {
+          "boot_s": {
+            "n": 1,
+            "median": 28.194,
+            "min": 28.194,
+            "max": 28.194
+          },
+          "pause_api_s": {
+            "n": 2,
+            "median": 0.003,
+            "min": 0.003,
+            "max": 0.003
+          },
+          "resume_api_s": {
+            "n": 2,
+            "median": 0.005,
+            "min": 0.004,
+            "max": 0.005
+          },
+          "resume_first_hb_s": {
+            "n": 2,
+            "median": 0.014,
+            "min": 0.013,
+            "max": 0.015
+          },
+          "snapshot_s": {
+            "n": 1,
+            "median": 3.243,
+            "min": 3.243,
+            "max": 3.243
+          },
+          "restore_first_hb_s": {
+            "n": 1,
+            "median": 2.899,
+            "min": 2.899,
+            "max": 2.899
+          },
+          "resume_first_frame_s": {
+            "n": 2,
+            "median": 0.144,
+            "min": 0.133,
+            "max": 0.156
+          },
+          "restore_first_frame_s": {
+            "n": 1,
+            "median": 4.282,
+            "min": 4.282,
+            "max": 4.282
+          },
+          "guest_mib_first_desktop": 261,
+          "guest_mib_per_extra_desktop": 181
+        }
+      }
+    ],
+    "finished": "2026-10-19T11:08:39+0200"
+  }
+}

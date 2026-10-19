@@ -89,7 +89,7 @@ IN
   log "== builder VM (installs xvfb + chromium through QEMU user networking)"
   timeout 1500 qemu-system-x86_64 -M q35,accel=kvm -cpu host -smp 2 -m 768 -nodefaults -no-reboot \
     -display none -serial file:logs/build.log \
-    -kernel img/vmlinux -append "console=ttyS0 root=/dev/vda rw init=/magnet-build.sh ip=10.0.2.15::10.0.2.2:255.255.255.0::eth0:off" \
+    -kernel img/vmlinux -append "console=ttyS0 panic=1 root=/dev/vda rw init=/magnet-build.sh ip=10.0.2.15::10.0.2.2:255.255.255.0::eth0:off" \
     -drive file=img/rootfs.base.ext4,if=virtio,format=raw \
     -netdev user,id=n0 -device virtio-net-pci,netdev=n0 || true
   tail -n 15 logs/build.log

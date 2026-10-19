@@ -1,6 +1,6 @@
 # VM driver spike (#182)
 
-Status: findings, 2026-10-19. **The Firecracker-for-v1 / Cloud Hypervisor-fallback decision is provisional** until the 4 GiB multi-desktop re-measure, which includes a cold restore, is done. This file sits in `docs/spikes/`, not `docs/architecture/`. The Architect can move it into the architecture docs through Forestree later.
+Status: findings, 2026-10-19. **The Firecracker-for-v1 / Cloud Hypervisor-fallback decision is still provisional.** The 4 GiB multi-desktop re-measure with a cold restore is done (see below). The decision now waits only on a fix for Firecracker's cold-wake path, measured on the production host type. This file sits in `docs/spikes/`, not `docs/architecture/`. The Architect can move it into the architecture docs through Forestree later.
 
 ## Question
 
@@ -54,6 +54,62 @@ A real wake from hibernation first downloads the compressed snapshot from object
 
 At 100 MB/s the download dominates, and Firecracker and QEMU come out about equal. A measured cold path (compress, evict from the page cache, decompress, restore, first frame) is part of the re-measure.
 
+## 4 GiB guest with 1–4 agent desktops (measured)
+
+Second run, same host and kernel. Script: `scripts/spike/vm-bench-multi.sh`; raw results: `scripts/spike/results/2026-10-19-grok-sandbox-4gib-1to4-desktops.json`.
+
+- **Host:** grok-sandbox resized to 7.9 GB, about 6 GB free.
+- **Guest:** 4 GiB RAM and 2 vCPU, booted with 1, 2, 3 or 4 agent desktops. Each desktop has its own Xvfb display (1024×640), its own Chromium and profile under `/home/agent<n>`, and runs an animated page. All Chromium rendering is in software.
+- **First drawn frame:** a probe in the guest hashes an `xwd` screenshot of each display, about every 20 ms plus capture time. "First frame" is the time from the resume or restore call until a desktop's probe reports a frame it hadn't seen before the pause. The table gives the slowest desktop. Probe resolution gets coarser with more desktops, roughly 0.1–0.2 s at 4.
+- **Cold wake (simulated hibernate):**
+  - snapshot the paused VM, stop it, and compress the snapshot with `zstd -1`;
+  - evict the compressed files from the page cache with `fsync` + `posix_fadvise(POSIX_FADV_DONTNEED)` from Python. Without root we can't drop caches globally, but this evicts those files' clean pages;
+  - then time decompress → restore → first heartbeat and first frame.
+  - The decompressed files have just been written, so they're in the page cache, as they would be after a real download. **No object-store download is included.**
+- **Per count:** 1 boot, 2 pause/resume rounds, 1 warm restore and 1 cold wake. Every run kept the guest frozen while paused, and the `/home` and Chromium-profile markers survived both the warm and the cold restore.
+
+Memory per desktop (Firecracker; QEMU and Cloud Hypervisor were within about 5 MiB in the guest and about 80 MiB on the host):
+
+| Desktops | Guest memory used (MiB) | Added by desktop *n* (MiB) | Firecracker host RSS (MiB) |
+|---|---|---|---|
+| 0 | 147 | – | 200 |
+| 1 | 407 | 260 | 720 |
+| 2 | 587 | 180 | 904 |
+| 3 | 768 | 181 | 1086 |
+| 4 | 945 | 176 | 1268 |
+
+**The first desktop costs about 260 MiB in the guest, and each extra one about 180 MiB.** Host RSS grows by about 180 MiB per extra desktop, on top of about 720 MiB with one desktop. A 4-desktop user therefore uses about 1.3 GiB of host RAM while running.
+
+| Hypervisor | Desktops | Resume → first frame (slowest desktop) | Snapshot raw / zstd -1 | Warm restore → first frame | Cold wake → first heartbeat | Cold wake → first frame |
+|---|---|---|---|---|---|---|
+| QEMU | 1 | 35 ms | 0.67 GiB / 214 MB | 0.47 s | 4.65 s | **4.89 s** |
+| QEMU | 2 | 101 ms | 0.84 GiB / 244 MB | 0.66 s | 1.57 s | **1.57 s** |
+| QEMU | 3 | 113 ms | 1.01 GiB / 274 MB | 0.64 s | 1.95 s | **2.08 s** |
+| QEMU | 4 | 139 ms | 1.17 GiB / 303 MB | 1.09 s | 2.84 s | **2.97 s** |
+| Firecracker | 1 | 32 ms | 4.00 GiB / 210 MB | 0.23 s | 5.38 s | **6.17 s** |
+| Firecracker | 2 | 75 ms | 4.00 GiB / 239 MB | 1.51 s | 5.24 s | **6.79 s** |
+| Firecracker | 3 | 93 ms | 4.00 GiB / 268 MB | 2.38 s | 5.24 s | **8.15 s** |
+| Firecracker | 4 | 198 ms | 4.00 GiB / 299 MB | 3.43 s | 5.38 s | **9.37 s** |
+| Cloud Hypervisor | 1 | 164 ms | 4.00 GiB / 209 MB | 4.31 s | 6.91 s | **7.82 s** |
+| Cloud Hypervisor | 2 | 64 ms | 4.00 GiB / 239 MB | 4.21 s | 7.12 s | **8.61 s** |
+| Cloud Hypervisor | 3 | 111 ms | 4.00 GiB / 268 MB | 4.31 s | 8.24 s | **9.80 s** |
+| Cloud Hypervisor | 4 | 156 ms | 4.00 GiB / 298 MB | 4.28 s | 8.71 s | **10.33 s** |
+
+Against Design's first-frame thresholds (under 2 s / 2–10 s / over 10 s):
+- **Resume from pause:** every hypervisor at every count is under 2 s; the slowest was 0.2 s.
+- **Warm local restore:** QEMU is under 2 s at all counts. Firecracker is under 2 s up to 2 desktops, and 2–3.4 s at 3–4 desktops. Cloud Hypervisor is about 4.3 s at all counts.
+- **Cold wake:** QEMU is 1.6–4.9 s and Firecracker 6.2–9.4 s, so both are in the 2–10 s band. Cloud Hypervisor is 7.8–10.3 s, and goes over 10 s at 4 desktops.
+
+**Why QEMU wins the cold wake:** its migration stream skips zero pages, so its raw snapshot is 0.67–1.17 GiB. Firecracker and Cloud Hypervisor write the full 4 GiB of guest memory, and decompressing that takes about 4.5–6 s before restore can start. Firecracker's restore itself is still lazy: the heartbeat returns 0.3–0.8 s after decompression. But its desktops then page in their memory before drawing, which adds up to about 4 s at 4 desktops. The gap comes from the snapshot format and memory loading, not from the hypervisor's restore path.
+
+**Estimate** (measured cold wake + compressed size ÷ assumed download bandwidth; assumes download and decompression don't overlap):
+
+| Estimate at 4 desktops | QEMU | Firecracker | Cloud Hypervisor |
+|---|---|---|---|
+| Measured cold wake + download at 100 MB/s | 6.0 s | 12.4 s | 13.3 s |
+| Measured cold wake + download at 1 GB/s | 3.3 s | 9.7 s | 10.6 s |
+
+
 ## All candidates, all criteria
 
 "Measured" means the table above. "Cited" means taken from the linked source, not measured here.
@@ -71,11 +127,12 @@ At 100 MB/s the download dominates, and Firecracker and QEMU come out about equa
 
 ## Recommendation (provisional)
 
-**Firecracker for v1**, with **Cloud Hypervisor as the fallback** behind the same `VmDriver` seam. This stays provisional until the 4 GiB multi-desktop re-measure is done.
+**Firecracker for v1**, with **Cloud Hypervisor as the fallback** behind the same `VmDriver` seam. **After the 4 GiB re-measure this stays the pick, but still provisional.** Firecracker's cold wake has to come down before #184a commits to it (see the follow-ups).
 
-- **What the measurements support:** pause/resume. All three resume in milliseconds, which is far under the 3 s target.
-- **What they don't yet support:** restore after a hibernate. Firecracker's lead there (0.12 s, 61 MiB RSS) is unproven for hibernate, because it comes from a warm local file. The estimate above shows that the download dominates a real wake.
-- **Why Firecracker anyway:** the smallest attack surface, a supported jailer, a production multi-tenant record, and a clean self-host story. If the 4 GiB cold-restore numbers come out about equal, security and operations still favour Firecracker.
+- **What the measurements support:** pause/resume. All three resume in milliseconds, and the first new frame appears within 0.2 s even with 4 desktops. Memory sizing: about 260 MiB for the first desktop plus about 180 MiB for each extra one (guest), or about 1.3 GiB of host RSS for a running 4-desktop user.
+- **Hibernate wake (now measured, without a download):** Firecracker's warm-restore lead does not carry over to a cold wake. With 4 desktops, the cold wake to first frame was 9.4 s for Firecracker, 3.0 s for QEMU and 10.3 s for Cloud Hypervisor. Adding an estimated download at 100 MB/s gives about 12.4, 6.0 and 13.3 s. All are under the 20 s target, but Firecracker and Cloud Hypervisor are near the top of Design's 2–10 s band.
+- **Why Firecracker anyway:** the smallest attack surface, a supported jailer, a production multi-tenant record, and a clean self-host story. The cold-wake gap to QEMU comes from the full-size memory file, not the restore path, so it can be fixed inside a Firecracker driver: skip or punch out zero pages before upload, and stream the download into a UFFD page server instead of decompressing all 4 GiB first. Cloud Hypervisor was no better cold (10.3 s at 4 desktops), so it remains the fallback only for memory hotplug, virtio-fs or PCI passthrough.
+- **What would change the pick:** if a zero-page-aware or UFFD Firecracker wake can't get under about 5 s at 4 desktops on the production host. Then QEMU's cold wake would justify reconsidering it, despite its larger device model, or using Cloud Hypervisor with hotplug.
 - **What Firecracker gives up:** memory hotplug, virtio-fs and a GPU, and it has strict snapshot compatibility. `/shared` sync stays in vm-daemon, as designed, so virtio-fs isn't needed.
 - **When Cloud Hypervisor becomes the pick:** if we need memory hotplug to add desktops without rebooting the VM, or virtio-fs or PCI passthrough. Its restore was slower and more variable here because it loads memory eagerly.
 - **Out:** QEMU/libvirt is kept out of the multi-tenant path because of its larger device model, even though it was fast here. Kata is out entirely. A managed service conflicts with SPIRE identities for `vm/<id>` and the Egress Proxy route.
@@ -113,12 +170,13 @@ At 100 MB/s the download dominates, and Firecracker and QEMU come out about equa
 - #184c `infra/tofu` KVM node pool and a host-agent DaemonSet in `deploy/helm`, with `infra/tofu-contract.test.ts` updated. **M**
 - #185 host tap plus nftables default-deny to the Egress Proxy, and the in-VM rules. **M**
 - SPIRE node attestation for `spiffe://…/vm/<vm_id>`. **M**
-- Re-measure with a 4 GiB guest running 1 to 4 desktops, including a cold restore. This gates #184a. Then repeat it on a C8i or bare-metal host with a real object-store download, and with x11vnc running in the guest. **S**
+- Firecracker cold wake: strip zero pages from the memory file before upload (or use diff snapshots), and prototype a UFFD page server fed by the download stream. The target is a cold wake to first frame under 5 s with 4 desktops. This gates #184a. **M**
+- Re-run `vm-bench-multi.sh` on a C8i or bare-metal host with a real object-store download, and with x11vnc in the guest. **S**
 
 ## Unknowns (timebox kept: about half a day)
 
-- 2–4 GB guest numbers.
-- Restore time including the object-store download.
+- Restore time including a real object-store download (only estimated).
+- Behaviour with more than 2 vCPU, and CPU use of 4 software-rendered desktops under load.
 - Tap networking timings, which need root.
 - Kata and the managed options were not run.
 - Cost per active user-hour was not measured.

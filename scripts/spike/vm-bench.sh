@@ -3,7 +3,9 @@
 # Firecracker and Cloud Hypervisor on one KVM host, one 1 GiB guest at a time.
 # Prerequisite: scripts/spike/setup.sh (same $MAGNET_VM_DIR). Rootless; writes only under it.
 # Env: ITER (pause/resume rounds, default 5), SNAP_ITER (snapshot/restore rounds, default 3),
-#      BOOT_ITER (cold boots incl. resets, default 3), VMMS (default "qemu firecracker cloud-hypervisor").
+#      BOOT_ITER (cold boots incl. resets, default 3), VMMS (default "qemu firecracker cloud-hypervisor"),
+#      GUEST_MIB (guest RAM, default 1024), DESKTOPS (agent desktops in the guest, default 1; >1 needs
+#      the rootfs from vm-bench-multi.sh), ROOTFS_BASE (default img/rootfs.base.ext4).
 set -euo pipefail
 D=${MAGNET_VM_DIR:-$HOME/magnet-vm}
 exec python3 - "$D" "${ITER:-5}" "${SNAP_ITER:-3}" "${BOOT_ITER:-3}" "${VMMS:-qemu firecracker cloud-hypervisor}" <<'PY'
@@ -11,7 +13,15 @@ import http.client, json, os, re, shutil, socket, statistics, subprocess, sys, t
 
 D, ITER, SNAP_ITER, BOOT_ITER, VMMS = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5].split()
 BIN, IMG, RUN = f"{D}/bin", f"{D}/img", f"{D}/runs/bench"
-CMD = "console=ttyS0 reboot=k panic=1 root=/dev/vda rw init=/sbin/magnet-init"
+MEM = int(os.environ.get("GUEST_MIB", "1024"))
+DESKTOPS = int(os.environ.get("DESKTOPS", "1"))
+BASE = os.environ.get("ROOTFS_BASE", f"{IMG}/rootfs.base.ext4")
+MULTI = DESKTOPS > 1 or os.environ.get("USE_INIT2") == "1"
+INIT = "/sbin/magnet-init2" if MULTI else "/sbin/magnet-init"
+COLD = os.environ.get("COLD") == "1"
+CMD = f"console=ttyS0 reboot=k panic=1 root=/dev/vda rw init={INIT} magnet.desktops={DESKTOPS}"
+FR = re.compile(rb"FR (\d+) \w+ s=(\d+)")
+MEMLINE = re.compile(rb"MEM(\d+) (\d+)")
 HB = re.compile(rb"HB (\d+) m=(\w+)")
 ROOTFS, HOME = f"{IMG}/rootfs.ext4", f"{IMG}/home.ext4"
 os.makedirs(RUN, exist_ok=True)
@@ -39,7 +49,7 @@ def rss_mib(pid):
             if l.startswith("VmRSS"): return int(l.split()[1]) // 1024
     except FileNotFoundError: return None
 def fresh_rootfs():
-    subprocess.run(["cp", "--sparse=always", f"{IMG}/rootfs.base.ext4", ROOTFS], check=True)
+    subprocess.run(["cp", "--sparse=always", BASE, ROOTFS], check=True)
 def tail(p, n=12): return b"\n".join(read(p).splitlines()[-n:]).decode(errors="replace")
 def gz1_size(p):
     c, n = zlib.compressobj(1), 0
@@ -86,7 +96,7 @@ class Firecracker(VMM):
         s.api("PUT", "/boot-source", {"kernel_image_path": f"{IMG}/vmlinux", "boot_args": CMD + " pci=off"})
         s.api("PUT", "/drives/rootfs", {"drive_id": "rootfs", "path_on_host": ROOTFS, "is_root_device": True, "is_read_only": False})
         s.api("PUT", "/drives/home", {"drive_id": "home", "path_on_host": HOME, "is_root_device": False, "is_read_only": False})
-        s.api("PUT", "/machine-config", {"vcpu_count": 2, "mem_size_mib": 1024})
+        s.api("PUT", "/machine-config", {"vcpu_count": 2, "mem_size_mib": MEM})
         s.api("PUT", "/actions", {"action_type": "InstanceStart"})
     def pause(s): s.api("PATCH", "/vm", {"state": "Paused"})
     def resume(s): s.api("PATCH", "/vm", {"state": "Resumed"})
@@ -114,7 +124,7 @@ class CloudHypervisor(VMM):
             a, b = f"path={ROOTFS},image_type=raw", f"path={HOME},image_type=raw"
             dargs = ["--disk", a, b] if disks == "multi" else ["--disk", a, "--disk", b]
             s.popen([f"{BIN}/cloud-hypervisor", "--api-socket", f"path={s.sock}", "--kernel", f"{IMG}/vmlinux", "--cmdline", CMD,
-                     *dargs, "--cpus", "boot=2", "--memory", "size=1024M",
+                     *dargs, "--cpus", "boot=2", "--memory", f"size={MEM}M",
                      "--serial", f"file={s.serial}", "--console", "off", *v], None)
             time.sleep(2)
             if s.proc.poll() is None: s.extra = v; s.chosen = (disks, v); return
@@ -148,7 +158,7 @@ class Qemu(VMM):
     name = "qemu"
     sock = f"{RUN}/qmp.sock"
     def args(s):
-        return ["qemu-system-x86_64", "-M", "q35,accel=kvm", "-cpu", "host", "-smp", "2", "-m", "1024", "-nodefaults",
+        return ["qemu-system-x86_64", "-M", "q35,accel=kvm", "-cpu", "host", "-smp", "2", "-m", str(MEM), "-nodefaults",
                 "-display", "none", "-serial", f"file:{s.serial}", "-kernel", f"{IMG}/vmlinux", "-append", CMD,
                 "-drive", f"file={ROOTFS},if=virtio,format=raw", "-drive", f"file={HOME},if=virtio,format=raw",
                 "-qmp", f"unix:{s.sock},server=on,wait=off"]
@@ -179,19 +189,42 @@ class Qemu(VMM):
         if getattr(s, "q", None): s.q.close(); s.q = None
         super().kill()
 
+def frame_seq(path):
+    return max((int(m.group(2)) for m in FR.finditer(read(path))), default=0)
+def first_frames(path, seq0, t0, timeout=30, proc=None):
+    """Seconds from t0 until each desktop's in-guest frame probe reports a changed frame
+    (a probe line with a sequence number above seq0, taken while the VM was paused)."""
+    if not MULTI: return None
+    got = {}
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and len(got) < DESKTOPS:
+        for m in FR.finditer(read(path)):
+            if int(m.group(2)) > seq0: got.setdefault(int(m.group(1)), time.monotonic() - t0)
+        if proc is not None and proc.poll() is not None: break
+        time.sleep(0.01)
+    return [got.get(i) for i in range(1, DESKTOPS + 1)]
+
 def stats(xs):
     xs = [x for x in xs if x is not None]
     return {"n": len(xs), "median": round(statistics.median(xs), 3), "min": round(min(xs), 3), "max": round(max(xs), 3)} if xs else None
 
 def bench(v):
-    r = {"vmm": v.name, "guest": "1 GiB, 2 vCPU, Alpine 3.24 + Xvfb + Chromium (headful on :99)", "boot_s": [], "reset_markers": [],
+    r = {"vmm": v.name, "guest": f"{MEM} MiB, 2 vCPU, Alpine 3.24, {DESKTOPS} desktop(s) of Xvfb + Chromium", "boot_s": [], "reset_markers": [],
+         "resume_first_frame_s": [], "restore_first_frame_s": [], "guest_mem_used_kib": {}, "host_rss_at_mem_mib": {},
          "pause_api_s": [], "paused_ok": [], "resume_api_s": [], "resume_first_hb_s": [], "snapshot_s": [], "restore_first_hb_s": [],
          "restore_markers": [], "snapshot_bytes": None}
-    if avail_mib() < 1200: raise RuntimeError(f"MemAvailable {avail_mib()} MiB < 1200; skipped")
+    if avail_mib() < MEM + 400: raise RuntimeError(f"MemAvailable {avail_mib()} MiB < {MEM + 400}; skipped")
     for i in range(BOOT_ITER):
         v.kill(); fresh_rootfs()  # every boot after the first is a reset: fresh rootfs, same home disk
         t0 = time.monotonic(); v.boot()
-        poll(lambda: b"MAGNET_READY" in read(v.serial), 240, v.proc, 0.02)
+        def ready():
+            body = read(v.serial)
+            for m in MEMLINE.finditer(body):
+                k = int(m.group(1))
+                if k not in r["guest_mem_used_kib"]:
+                    r["guest_mem_used_kib"][k] = int(m.group(2)); r["host_rss_at_mem_mib"][k] = rss_mib(v.proc.pid)
+            return b"MAGNET_READY" in body
+        poll(ready, 420, v.proc, 0.02)
         r["boot_s"].append(time.monotonic() - t0)
         body = read(v.serial)
         if b"MAGNET_READY_FAIL" in body: raise RuntimeError("chromium did not come up: " + tail(v.serial))
@@ -203,27 +236,83 @@ def bench(v):
         t = time.monotonic(); v.pause(); r["pause_api_s"].append(time.monotonic() - t)
         n0 = last_hb(v.serial)[0]; time.sleep(1.0); n1 = last_hb(v.serial)[0]
         r["paused_ok"].append(n1 <= n0 + 1)
+        off = frame_seq(v.serial)
         t = time.monotonic(); v.resume(); r["resume_api_s"].append(time.monotonic() - t)
         poll(lambda: last_hb(v.serial)[0] > n1, 30, v.proc)
         r["resume_first_hb_s"].append(time.monotonic() - t)
+        ff = first_frames(v.serial, off, t, 30, v.proc)
+        if ff is not None: r["resume_first_frame_s"].append(ff); log(v.name, f"resume first frames: {ff}")
         log(v.name, f"pause/resume {i+1}: pause_api={r['pause_api_s'][-1]*1000:.0f}ms resume_to_hb={r['resume_first_hb_s'][-1]*1000:.0f}ms paused_ok={r['paused_ok'][-1]}")
         time.sleep(0.5)
     for i in range(SNAP_ITER):
         d = f"{RUN}/snap-{v.name}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
-        time.sleep(1); v.pause(); n0 = last_hb(v.serial)[0]
+        time.sleep(1); v.pause(); n0 = last_hb(v.serial)[0]; seq0 = frame_seq(v.serial)
         t = time.monotonic(); mem = v.snapshot(d); r["snapshot_s"].append(time.monotonic() - t)
         if i == 0:
             files = [os.path.join(d, f) for f in os.listdir(d)]
             r["snapshot_bytes"] = {"apparent": sum(os.path.getsize(f) for f in files), "allocated": sum(os.stat(f).st_blocks * 512 for f in files),
-                                   "mem_gzip1": gz1_size(mem)}
+                                   "mem_gzip1": None if COLD else gz1_size(mem)}
         v.kill(); t = time.monotonic(); v.restore(d)
         log_now = v.serial
-        poll(lambda: last_hb(log_now)[0] > n0, 120, v.proc)
+        poll(lambda: last_hb(log_now)[0] > n0, 180, v.proc)
         r["restore_first_hb_s"].append(time.monotonic() - t)
+        ff = first_frames(log_now, seq0, t, 60, v.proc)
+        if ff is not None: r["restore_first_frame_s"].append(ff); log(v.name, f"restore first frames: {ff}")
         time.sleep(0.5); r["restore_markers"].append(last_hb(v.serial)[1] == "ok")
         log(v.name, f"snapshot/restore {i+1}: save={r['snapshot_s'][-1]:.2f}s restore_to_hb={r['restore_first_hb_s'][-1]:.2f}s markers_ok={r['restore_markers'][-1]}")
     r["rss_after_restore_mib"] = rss_mib(v.proc.pid)
+    if COLD: r["cold"] = cold_restore(v)
     return r
+
+ZSTD = shutil.which("zstd")
+def evict(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    finally: os.close(fd)
+def compress_dir(d):
+    out = []
+    for f in sorted(os.listdir(d)):
+        src = os.path.join(d, f)
+        if ZSTD:
+            subprocess.run([ZSTD, "-q", "-1", "-T0", "--rm", src, "-o", src + ".zst"], check=True); out.append(src + ".zst")
+        else:
+            c = zlib.compressobj(1)
+            with open(src, "rb") as fi, open(src + ".z", "wb") as fo:
+                while b := fi.read(8 << 20): fo.write(c.compress(b))
+                fo.write(c.flush())
+            os.remove(src); out.append(src + ".z")
+    return out
+def decompress(files):
+    for z in files:
+        dst = z.rsplit(".", 1)[0]
+        if z.endswith(".zst"): subprocess.run([ZSTD, "-q", "-d", "--rm", z, "-o", dst], check=True)
+        else:
+            dz = zlib.decompressobj()
+            with open(z, "rb") as fi, open(dst, "wb") as fo:
+                while b := fi.read(8 << 20): fo.write(dz.decompress(b))
+                fo.write(dz.flush())
+            os.remove(z)
+def cold_restore(v):
+    """Simulated hibernate wake: snapshot, stop, compress, evict the compressed files from the
+    page cache (fsync + POSIX_FADV_DONTNEED, no root needed), then time decompress + restore
+    to first heartbeat and first drawn frame."""
+    d = f"{RUN}/snap-{v.name}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    time.sleep(1); v.pause(); n0 = last_hb(v.serial)[0]; seq0 = frame_seq(v.serial)
+    v.snapshot(d); v.kill()
+    t = time.monotonic(); files = compress_dir(d); comp_s = time.monotonic() - t
+    cbytes = sum(os.path.getsize(f) for f in files)
+    for f in files: evict(f)
+    t = time.monotonic(); decompress(files); dec_s = time.monotonic() - t
+    v.restore(d); log_now = v.serial
+    poll(lambda: last_hb(log_now)[0] > n0, 240, v.proc)
+    hb_s = time.monotonic() - t
+    ff = first_frames(log_now, seq0, t, 90, v.proc)
+    c = {"compressor": "zstd -1" if ZSTD else "zlib -1", "compressed_bytes": cbytes, "compress_s": round(comp_s, 3),
+         "decompress_s": round(dec_s, 3), "wake_to_hb_s": round(hb_s, 3), "wake_to_first_frame_s": ff,
+         "markers_ok": last_hb(log_now)[1] == "ok"}
+    log(v.name, "cold wake:", c)
+    return c
 
 classes = {"qemu": Qemu, "firecracker": Firecracker, "cloud-hypervisor": CloudHypervisor}
 out = {"host": {"kernel": os.uname().release, "nproc": os.cpu_count(), "mem_available_mib_start": avail_mib(),
@@ -243,6 +332,12 @@ for name in VMMS:
     if "error" not in r:
         r["extra_args"] = getattr(v, "extra", None)
         r["summary"] = {k: stats(r[k]) for k in ("boot_s", "pause_api_s", "resume_api_s", "resume_first_hb_s", "snapshot_s", "restore_first_hb_s")}
+        for k in ("resume_first_frame_s", "restore_first_frame_s"):
+            if r[k]: r["summary"][k] = stats([max(x for x in ff if x is not None) if any(x is not None for x in ff) else None for ff in r[k]])
+        mem = r["guest_mem_used_kib"]
+        if MULTI and all(i in mem for i in range(DESKTOPS + 1)):
+            r["summary"]["guest_mib_first_desktop"] = round((mem[1] - mem[0]) / 1024)
+            if DESKTOPS > 1: r["summary"]["guest_mib_per_extra_desktop"] = round((mem[DESKTOPS] - mem[1]) / 1024 / (DESKTOPS - 1))
     out["results"].append(r)
 out["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 p = f"{D}/runs/bench-{time.strftime('%Y%m%d-%H%M%S')}.json"
