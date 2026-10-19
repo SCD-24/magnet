@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { ulid } from './ulid.js';
+import type { RunContext } from './run-context.js';
 
 export * from './agent-message.js';
 export * from './control.js';
 export * from './room-events.js';
+export * from './run-context.js';
 export * from './task-events.js';
 
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
@@ -27,6 +29,7 @@ export const EVENT_TYPES = {
   agentMessageDropped: 'agent.message.dropped',
   roomWakeCapped: 'room.wake_capped',
   roomMentionIgnored: 'room.mention_ignored',
+  roomNoTarget: 'room.no_target',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */
@@ -305,23 +308,6 @@ export interface TaskWorkflowInput {
   userText: string;
   /** Routine run, no human attending; optional for in-flight replay. */
   unattended?: boolean;
-}
-
-/** Conversation context returned by buildContext. */
-export interface RunContext {
-  turns: { role: string; text: string; createdAt: string }[];
-  memoryItems: { kind: string; content: string; scope: string }[];
-  /** The agent running this turn; optional so in-flight workflows replay. */
-  self?: { handle: string; title: string };
-  /** The user's other agents (by handle, max 20); unset if unreadable. Optional for replay. */
-  teammates?: { handle: string; title: string; description: string }[];
-  /**
-   * True when this deployment cannot run agent computers (no real VM driver yet), so the agent must
-   * not claim or promise VM access. Unset otherwise; optional so in-flight workflows replay.
-   */
-  computerUnavailable?: boolean;
-  /** True when this turn offers send_agent_message; else the agent must not claim it. Optional for replay. */
-  messaging?: boolean;
 }
 
 /** Input of the sendAgentMessage activity. */

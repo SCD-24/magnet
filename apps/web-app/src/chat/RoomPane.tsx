@@ -14,6 +14,8 @@ import type { RailDrawer } from './useRailDrawer';
 import { useRoomMembers } from './useRooms';
 
 /** Hint shown while a draft would wake nobody. */
+const EVERYONE_HANDLE = 'everyone';
+const MIN_FOR_EVERYONE = 2;
 export const NO_WAKE_HINT = 'No one will be woken. @mention an agent or set a lead';
 const ARCHIVED_REASON = 'This room is archived and read-only';
 
@@ -37,7 +39,6 @@ type Chat = ReturnType<typeof useChat>;
 
 interface ConversationProps extends RoomPaneProps {
   members: Agent[];
-  wakesAll: boolean;
 }
 
 function RoomThread({
@@ -61,12 +62,18 @@ function RoomThread({
   );
 }
 
+/** The handles the composer offers: every member, plus @everyone once two or more can be woken. */
+export function mentionHandles(members: Agent[]): string[] {
+  const handles = members.map((member) => member.handle.replace(/^@/, ''));
+  return handles.length >= MIN_FOR_EVERYONE ? [...handles, EVERYONE_HANDLE] : handles;
+}
+
 function RoomConversation(props: ConversationProps) {
-  const { room, agents, members, wakesAll, focusComposer } = props;
+  const { room, agents, members, focusComposer } = props;
   const { agent, api, stream, newId, stepUp, onUnauthorized } = props;
   const target = useMemo(() => ({ id: room.id }), [room.id]);
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, room: target });
-  const noWake = room.lead_agent_id === null && !wakesAll;
+  const noWake = room.lead_agent_id === null && members.length === 0;
   return (
     <section className="conversation" aria-label={`Room ${room.title}`}>
       <RoomThread room={room} agents={agents} chat={chat} />
@@ -77,7 +84,7 @@ function RoomConversation(props: ConversationProps) {
         busy={chat.posting}
         onSend={chat.send}
         handle={room.title}
-        mentionHandles={members.map((member) => member.handle.replace(/^@/, ''))}
+        mentionHandles={mentionHandles(members)}
         noMentionHint={noWake ? NO_WAKE_HINT : undefined}
         disabled={room.archived_at !== null}
         disabledReason={ARCHIVED_REASON}
@@ -87,15 +94,14 @@ function RoomConversation(props: ConversationProps) {
   );
 }
 
-/** The agents of a room's members and whether any member wakes on every message. */
+/** The agents that are members of the room. */
 function useMembers(props: RoomPaneProps) {
   const { room, agents, api, onUnauthorized } = props;
   const loaded = useRoomMembers(api, room.id, onUnauthorized);
-  const details = loaded.detail?.members ?? [];
-  const members = details
+  const members = (loaded.detail?.members ?? [])
     .map((member) => agents.find((agent) => agent.id === member.agent_id))
     .filter((agent): agent is Agent => agent !== undefined);
-  return { loaded, members, wakesAll: details.some((member) => member.wake === 'all') };
+  return { loaded, members };
 }
 
 /**
@@ -107,7 +113,7 @@ function useMembers(props: RoomPaneProps) {
  */
 export function RoomPane(props: RoomPaneProps) {
   const { room, mobile, drawer } = props;
-  const { loaded, members, wakesAll } = useMembers(props);
+  const { loaded, members } = useMembers(props);
   return (
     <div className="chat-main">
       <RoomHeader
@@ -124,9 +130,7 @@ export function RoomPane(props: RoomPaneProps) {
       {loaded.status === 'error' && (
         <InlineError message="Could not load this room." onRetry={loaded.retry} />
       )}
-      {loaded.status === 'ready' && (
-        <RoomConversation {...props} members={members} wakesAll={wakesAll} />
-      )}
+      {loaded.status === 'ready' && <RoomConversation {...props} members={members} />}
     </div>
   );
 }

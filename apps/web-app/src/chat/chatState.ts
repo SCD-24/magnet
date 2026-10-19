@@ -14,7 +14,12 @@ import {
   type PendingView,
   type Turn,
 } from './chatTypes';
-import { TYPE_ROOM_MENTION_IGNORED, TYPE_ROOM_WAKE_CAPPED, applyRoomNote } from './roomNotes';
+import {
+  TYPE_ROOM_MENTION_IGNORED,
+  TYPE_ROOM_NO_TARGET,
+  TYPE_ROOM_WAKE_CAPPED,
+  applyRoomNote,
+} from './roomNotes';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 
@@ -272,6 +277,7 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
       return applyDropped(state, event, threadId);
     case TYPE_ROOM_WAKE_CAPPED:
     case TYPE_ROOM_MENTION_IGNORED:
+    case TYPE_ROOM_NO_TARGET:
       return applyRoomNote(state, event, threadId);
     case TYPE_TASK_FAILED:
       return otherThread(event, threadId) ? state : applyFailed(state, event, taskId);

@@ -19,3 +19,10 @@ export interface RoomMentionIgnoredPayload {
   /** The mentioned agent, when it resolved to one (not a member). */
   agentId?: string;
 }
+
+/** Payload of room.no_target: a room message that woke nobody (no mention, no lead, no members). */
+export interface RoomNoTargetPayload {
+  roomId: string;
+  /** The message.received event that woke nobody. */
+  eventId: string;
+}

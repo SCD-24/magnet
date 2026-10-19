@@ -123,9 +123,14 @@ function UserTurn({ turn }: { turn: Turn }) {
   );
 }
 
+const NO_TARGET_TEXT = 'No one was woken. @mention a member, @everyone, or set a lead.';
+
 function roomNoteText(turn: Turn, agents: Agent[]): string {
   if (turn.roomEvent === 'room.mention_ignored') {
     return `${formatHandle(turn.handle ?? 'agent')} is not in this room, so it was not woken.`;
+  }
+  if (turn.roomEvent === 'room.no_target') {
+    return NO_TARGET_TEXT;
   }
   const names = (turn.droppedAgentIds ?? []).map((id) => {
     const agent = agents.find((candidate) => candidate.id === id);
@@ -252,6 +257,7 @@ function announcement(props: ThreadProps): string {
   const last = turns[turns.length - 1];
   if (last?.role === 'failure') return failureCopy(last.code ?? 'unknown', name).message;
   if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
+  if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
   return '';
 }
 

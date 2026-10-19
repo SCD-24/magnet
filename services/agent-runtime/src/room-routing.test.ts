@@ -116,19 +116,43 @@ describe('room wake rules', () => {
     expect(r.tasks).toEqual([{ agentId: 'C', correlationId: EVENT }]);
   });
 
-  it('wakes wake=all members when nobody is mentioned and there is no lead', async () => {
-    const r = await route(
-      {},
-      { members: [{ agentId: 'A' }, { agentId: 'B', wake: 'all' }, { agentId: 'C' }] },
-    );
-    expect(r.tasks).toEqual([{ agentId: 'B', correlationId: EVENT }]);
+  it('wakes every member (up to the cap) when nobody is mentioned and there is no lead', async () => {
+    const r = await route({}, { members: members('A', 'B') });
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['A', 'B']);
+    expect(r.roomEvents).toEqual([]);
   });
 
-  it('creates no task with no mention, no lead and no wake=all member', async () => {
-    const r = await route({}, { members: members('A', 'B') });
+  it('wakes only wake=all members when the mentions named no member and there is no lead', async () => {
+    const r = await route(
+      { mentions: ['ghost'] },
+      { members: [{ agentId: 'A' }, { agentId: 'B', wake: 'all' }] },
+    );
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['B']);
+  });
+
+  it('records room.no_target once when a message wakes nobody', async () => {
+    const r = await route({}, { members: [] });
     expect(r.tasks).toEqual([]);
     expect(r.start).not.toHaveBeenCalled();
-    expect(r.agents.getDefaultAgent).not.toHaveBeenCalled();
+    expect(r.roomEvents).toEqual([
+      { type: 'room.no_target', payload: { roomId: ROOM, eventId: EVENT } },
+    ]);
+  });
+
+  it('wakes every member for @everyone or @all, capped at 8, ignoring other mentions', async () => {
+    const ids = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+    const r = await route({ mentions: ['everyone', 'a'] }, { lead: 'C', members: members(...ids) });
+    expect(r.tasks.map((t) => t.agentId)).toEqual(ids.slice(0, 8));
+    expect(r.roomEvents).toEqual([
+      {
+        type: 'room.wake_capped',
+        payload: { roomId: ROOM, eventId: EVENT, limit: 8, droppedAgentIds: ['I'] },
+      },
+    ]);
+    const all = await route({ mentions: ['ALL'] }, { members: members('A', 'B', 'C', 'D') });
+    expect(all.tasks.map((t) => t.agentId)).toEqual(['A', 'B', 'C', 'D']);
+    expect(all.roomEvents).toEqual([]);
+    expect(all.agents.resolveHandle).not.toHaveBeenCalled();
   });
 
   it('prefers mentions over the lead and ignores non-members, recording each', async () => {
@@ -189,7 +213,7 @@ describe('room wake rules', () => {
     const r = await route({ mentions: ['ghost'] }, { members: members('A', 'B') });
     expect(r.tasks).toEqual([]);
     expect(r.start).not.toHaveBeenCalled();
-    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
+    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored', 'room.no_target']);
     expect(r.roomEvents[0]?.payload).toEqual({ roomId: ROOM, eventId: EVENT, handle: 'ghost' });
   });
 

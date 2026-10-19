@@ -93,3 +93,27 @@ describe('selfIdentityLine', () => {
     expect(text).toContain('You have no other agents.');
   });
 });
+
+describe('promptContext room members', () => {
+  const roomMembers = [
+    { handle: 'coord', title: 'Coordinator', description: 'Leads', self: true, lead: true },
+    { handle: '@writer', title: 'Writer', description: 'Drafts <b>text</b>' },
+  ];
+
+  it('lists the room members in order with self and lead marked, apart from teammates', () => {
+    const teammates = [{ handle: 'research', title: 'Researcher', description: 'Finds sources' }];
+    const text = promptContext({ ...base, roomMembers, teammates });
+    const block = text.split('</room_members>')[0] ?? '';
+    expect(block).toContain('<room_members>');
+    expect(block.indexOf('@coord (you, lead)')).toBeLessThan(block.indexOf('@writer'));
+    expect(block).toContain('- @writer — Writer — Drafts &lt;b&gt;text&lt;/b&gt;');
+    expect(block).not.toContain('@research');
+    expect(text).toContain('<teammates>');
+    expect(text).toContain('- @research — Researcher — Finds sources');
+  });
+
+  it('adds no block outside rooms', () => {
+    expect(promptContext(base)).not.toContain('room_members');
+    expect(promptContext({ ...base, roomMembers: [] })).not.toContain('room_members');
+  });
+});

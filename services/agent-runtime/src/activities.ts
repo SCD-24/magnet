@@ -10,8 +10,10 @@ import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
 import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
+import { DESCRIPTION_MAX, TITLE_MAX, bareHandle, roomView } from './room-context.js';
+import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
-import { markUntrusted, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import { ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
 
 const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
@@ -62,6 +64,7 @@ export interface RuntimeActivityDeps {
       modelId?: string;
       handle?: string;
       name?: string;
+      description?: string;
     }>;
     /** One page of the user's agents (by handle); unset disables the teammate roster. */
     listAgents?(req: { userId: string; pageSize: number }): Promise<{
@@ -163,7 +166,7 @@ function messagingDeps(
 
 /**
  * Recent turns and memory for a thread. A room is a thread: its woken tasks read the longer
- * transcript, with agents' text marked untrusted.
+ * transcript (see roomView for how its turns are marked).
  */
 async function readThread(
   deps: RuntimeActivityDeps,
@@ -174,8 +177,7 @@ async function readThread(
     ...req,
     ...(room === undefined ? {} : { maxTurns: ROOM_TRANSCRIPT_TURNS }),
   });
-  const turns = room === undefined ? ctx.turns : ctx.turns.map(markUntrusted);
-  return { turns, memoryItems: ctx.memoryItems };
+  return { room, turns: ctx.turns, memoryItems: ctx.memoryItems };
 }
 
 /** Drops computer tools unless the Computer Runtime is configured; warns once per task. */
@@ -197,16 +199,6 @@ function withoutDisabledComputer(
 
 const ROSTER_PAGE_SIZE = 50;
 const ROSTER_MAX = 20;
-const TITLE_MAX = 80;
-const DESCRIPTION_MAX = 200;
-
-interface RosterRow {
-  id: string;
-  handle: string;
-  name?: string;
-  description?: string;
-}
-
 /** One page of the user's agents; undefined (one warning) when it cannot be read. */
 async function readRosterPage(
   deps: RuntimeActivityDeps,
@@ -221,11 +213,6 @@ async function readRosterPage(
     else deps.logger.warn({ event: 'buildContext.roster_unavailable' }, message);
     return undefined;
   }
-}
-
-/** Registry handles are stored with their @; RunContext handles never carry one. */
-function bareHandle(handle: string): string {
-  return handle.replace(/^@+/, '');
 }
 
 function toTeammates(page: RosterRow[], agentId: string): NonNullable<RunContext['teammates']> {
@@ -245,18 +232,17 @@ function toTeammates(page: RosterRow[], agentId: string): NonNullable<RunContext
  * The agent's identity and its teammates. A roster that cannot be read leaves teammates unset;
  * it never fails the turn.
  */
-async function readRoster(
-  deps: RuntimeActivityDeps,
-  req: { userId: string; agentId: string },
+function rosterOf(
+  page: RosterRow[] | undefined,
+  agentId: string,
   agent: { handle?: string; name?: string },
-): Promise<Pick<RunContext, 'self' | 'teammates'>> {
-  const page = await readRosterPage(deps, req.userId);
-  const me = page?.find((a) => a.id === req.agentId);
+): Pick<RunContext, 'self' | 'teammates'> {
+  const me = page?.find((a) => a.id === agentId);
   const handle = bareHandle(me?.handle ?? agent.handle ?? '');
   const title = me?.name ?? agent.name ?? '';
   return {
     ...(handle === '' ? {} : { self: { handle, title: title.slice(0, TITLE_MAX) } }),
-    ...(page === undefined ? {} : { teammates: toTeammates(page, req.agentId) }),
+    ...(page === undefined ? {} : { teammates: toTeammates(page, agentId) }),
   };
 }
 
@@ -274,24 +260,36 @@ async function contextTools(
   ];
 }
 
+/** The turns of the context: a room's attributed transcript and members, or the plain turns. */
+async function turnsView(
+  deps: RuntimeActivityDeps,
+  req: { userId: string; agentId: string; threadId: string },
+  thread: Awaited<ReturnType<typeof readThread>>,
+  ctx: { page: RosterRow[] | undefined; agent: { handle?: string } },
+) {
+  if (thread.room === undefined) return { turns: thread.turns };
+  return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
+}
+
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messaging = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
   return async ({ userId, agentId, threadId }) => {
-    const [thread, agent] = await Promise.all([
-      readThread(deps, { userId, agentId, threadId }),
+    const req = { userId, agentId, threadId };
+    const [thread, agent, page] = await Promise.all([
+      readThread(deps, req),
       deps.agents.getAgent({ userId, agentId }),
+      readRosterPage(deps, userId),
     ]);
-    const roster = await readRoster(deps, { userId, agentId }, agent);
     const model = pinnedModel(agent);
     return {
       context: {
-        ...thread,
-        ...roster,
+        memoryItems: thread.memoryItems,
+        ...(await turnsView(deps, req, thread, { page, agent })),
+        ...rosterOf(page, agentId, agent),
         ...(deps.computerConfigured === true ? {} : { computerUnavailable: true }),
         messaging,
       },
-      instructions: agent.instructions,
-      modelClass: agent.modelClass,
+      ...{ instructions: agent.instructions, modelClass: agent.modelClass },
       tools: await contextTools(deps, { userId, agentId }, agent.tools ?? [], messaging),
       definitionVersion: agent.definitionVersion ?? '',
       ...(model === undefined ? {} : { model }),

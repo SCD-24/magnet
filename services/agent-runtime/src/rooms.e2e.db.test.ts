@@ -75,7 +75,7 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   );
 
   it(
-    'wakes the lead when nobody is mentioned, and wake=all members when there is no lead',
+    'wakes the lead when nobody is mentioned, and every member when there is no lead',
     async () => {
       const led = await e2e.createRoom({ agents: [a(), b(), c()], lead: b() });
       const open = await e2e.createRoom({ agents: [a(), b(), c()], wake: 'all' });
@@ -83,12 +83,12 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
       const scope = e2e.scope();
       await scope.post('u', led, 'hello team');
       await scope.post('u', open, 'hello everyone');
-      await scope.post('u', quiet, 'hello nobody');
+      await scope.post('u', quiet, 'hello team without a lead');
       await scope.drain();
       const by = (room: string) => owners(scope.starts.filter((s) => s.threadId === room));
       expect(by(led)).toEqual(ids(b()));
       expect(by(open)).toEqual(ids(a(), b(), c()));
-      expect(by(quiet)).toEqual([]);
+      expect(by(quiet)).toEqual(ids(a(), b()));
     },
     TIMEOUT_MS,
   );

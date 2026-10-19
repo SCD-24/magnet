@@ -279,3 +279,14 @@ describe('Thread', () => {
     expect(screen.queryByText('Say hi')).not.toBeInTheDocument();
   });
 });
+
+describe('Thread room.no_target note', () => {
+  it('shows a muted system row and announces it in the live region', () => {
+    const note = { id: 'n1', role: 'note', text: 'x', roomEvent: 'room.no_target' } as Turn;
+    render(<Thread turns={[note]} agents={[]} />);
+    const line = screen.getByRole('listitem');
+    expect(line).toHaveClass('turn-note');
+    expect(line).not.toHaveAttribute('aria-live');
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(/No one was woken/);
+  });
+});

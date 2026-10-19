@@ -21,6 +21,7 @@ import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
 import { createControlSubscriber } from './control-subscriber.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
 import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
+import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 import { createSubscriber } from './subscriber.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
 
@@ -275,10 +276,11 @@ function computerEnabled(config: RuntimeConfig): boolean {
   return config.COMPUTER_URL !== undefined && config.COMPUTER_VMS_AVAILABLE;
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, control lock, agent deletion. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, room reply mentions, control lock, agent deletion. */
 const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
+  createRoomReplySubscriber,
   createControlSubscriber,
   createAgentDeletedSubscriber,
 ] as const;

@@ -72,7 +72,7 @@ export interface Turn {
   /** Reason of a 'note' turn, as the agent.message.dropped event carries it. */
   reason?: string;
   /** Room 'note' turns: the event type, which selects the wording. */
-  roomEvent?: 'room.wake_capped' | 'room.mention_ignored';
+  roomEvent?: 'room.wake_capped' | 'room.mention_ignored' | 'room.no_target';
   /** room.wake_capped notes: members that were addressed but not woken. */
   droppedAgentIds?: string[];
   /** room.wake_capped notes: how many members one message may wake. */

@@ -39,6 +39,7 @@ import { openStreamCapture } from './agent-message-e2e-platform-harness.js';
 import type { StreamCapture } from './agent-message-e2e-platform-harness.js';
 import { loadRuntimeConfig, start as startRuntime } from './main.js';
 import { AGENT_MESSAGE_CURSOR_NAME } from './agent-message-subscriber.js';
+import { ROOM_REPLY_CURSOR_NAME } from './room-reply-subscriber.js';
 import { AGENT_DELETED_CURSOR_NAME } from './agent-deleted-subscriber.js';
 import { CONTROL_CURSOR_NAME } from './control-subscriber.js';
 import { CURSOR_NAME } from './subscriber.js';
@@ -72,6 +73,7 @@ const CURSORS = [
   AGENT_MESSAGE_CURSOR_NAME,
   CONTROL_CURSOR_NAME,
   AGENT_DELETED_CURSOR_NAME,
+  ROOM_REPLY_CURSOR_NAME,
 ];
 
 /** `host:port` of the in-process listeners the manifest's localhost endpoints are rewritten to. */
