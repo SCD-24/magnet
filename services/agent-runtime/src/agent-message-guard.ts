@@ -78,7 +78,7 @@ export async function propose(
     arguments: args,
     destination: `agent:${recipientId}`,
     credentialHandle: '',
-    taint: [],
+    taint: input.taint ?? [],
     justification: '',
   });
 }

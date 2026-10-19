@@ -7,9 +7,10 @@ import {
   DROP_NOTE_FALLBACK,
   STALLED_ID,
   dropNoteText,
+  isDropReason,
+  isGuardReason,
   type ChatAction,
   type ChatState,
-  type DropReason,
   type PendingPhase,
   type PendingView,
   type Turn,
@@ -41,8 +42,6 @@ function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
   return typeof value === 'string' ? value : '';
 }
-
-const DROP_REASONS = ['hop_limit', 'wake_limit', 'fanout_limit', 'rate_limit'] as const;
 
 function numeric(value: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined;
@@ -260,10 +259,16 @@ function applyDropped(state: ChatState, event: ApiEvent, threadId: string): Chat
     return state;
   }
   const reason = text(payload, 'reason');
-  const body = (DROP_REASONS as readonly string[]).includes(reason)
-    ? dropNoteText(reason as DropReason, numeric(payload['limit']))
+  const body = isDropReason(reason)
+    ? dropNoteText(reason, numeric(payload['limit']))
     : DROP_NOTE_FALLBACK;
   const turn: Turn = { id: `${NOTE_PREFIX}${event.id}`, role: 'note', text: body, reason };
+  if (isGuardReason(reason)) {
+    const sender = text(payload, 'senderAgentId');
+    const recipient = text(payload, 'recipientAgentId');
+    if (sender !== '') turn.senderAgentId = sender;
+    if (recipient !== '') turn.recipientAgentId = recipient;
+  }
   if (event.occurred_at) turn.at = event.occurred_at;
   return { ...state, turns: [...state.turns, turn] };
 }

@@ -355,6 +355,9 @@ describe('chatReducer', () => {
           role: 'note',
           text,
           reason,
+          ...(reason === 'taint_held' || reason === 'guard_denied'
+            ? { senderAgentId: 'agent-sender', recipientAgentId: 'agent-recipient' }
+            : {}),
           at: '2026-01-02T03:04:05.000Z',
         },
       ]);

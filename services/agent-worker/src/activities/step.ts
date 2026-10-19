@@ -21,7 +21,7 @@ import { checkpointFor, checkpointRound, finish, restore, roundRecord } from './
 import type { RoundState } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
-import { taintOf } from './taint.js';
+import { mergedTaint } from './taint.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -178,7 +178,7 @@ type Suspended = Extract<
   StepResult,
   { kind: 'awaiting_approval' | 'awaiting_control' | 'agent_messages' }
 >;
-export type Loop = { kind: 'final'; result: StepOutcome } | Suspended;
+export type Loop = { kind: 'final'; result: StepOutcome; taint: string[] } | Suspended;
 
 function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext {
   const unavailable = (): GuardClient => {
@@ -201,7 +201,7 @@ async function startMessages(ctx: ToolContext, input: RunAgentStepInput): Promis
   if (input.resume === undefined) return initialMessages(input);
   const messages = [...input.resume.messages];
   ctx.round = messages.length;
-  ctx.taint = taintOf(messages, ctx.tools);
+  ctx.taint = mergedTaint(messages, ctx.tools, input.taint);
   const results = [
     ...(await resumePending(ctx, input.resume.pending)),
     ...(input.resume.completed ?? []),
@@ -343,6 +343,12 @@ async function budgetedCall(
   return reply;
 }
 
+/** The final loop result with the taint the replying round ran under. */
+function finalLoop(ctx: ToolContext, s: RoundState, input: RunAgentStepInput, text: string): Loop {
+  const taint = mergedTaint(s.messages, ctx.tools, input.taint);
+  return { kind: 'final', result: { ...s.total, text }, taint };
+}
+
 async function rounds(
   ctx: ToolContext,
   deps: ActivityDeps,
@@ -355,18 +361,18 @@ async function rounds(
     const blocks = toModelBlocks(res.blocks, res.text);
     const uses = blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');
     if (res.stopReason !== 'tool_use' || uses.length === 0) {
-      return { kind: 'final', result: { ...total, text: res.text } };
+      return finalLoop(ctx, state, input, res.text);
     }
     const before = messages.length;
     ctx.round = before;
-    ctx.taint = taintOf(messages, ctx.tools);
+    ctx.taint = mergedTaint(messages, ctx.tools, input.taint);
     const waiting = await toolRound(ctx, messages, blocks, uses);
     if (waiting !== undefined) {
       return { ...waiting, state: { ...waiting.state, usage: toStepUsage(total) } };
     }
     await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
   }
-  return { kind: 'final', result: { ...total, text: TOO_MANY_ROUNDS_TEXT } };
+  return finalLoop(ctx, state, input, TOO_MANY_ROUNDS_TEXT);
 }
 
 /**

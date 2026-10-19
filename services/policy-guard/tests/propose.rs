@@ -522,6 +522,71 @@ async fn message_ask_rule_then_approval_allows_once() {
 }
 
 #[tokio::test]
+async fn tainted_message_asks_at_the_taint_stage_while_untainted_is_allowed() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let recipient = new_id();
+    let clean = seed.message_request(&recipient);
+    let out = propose_action(&h.deps, &seed.agent, clean).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow);
+    let mut tainted = seed.message_request(&recipient);
+    tainted.taint = vec!["web".into()];
+    let out = propose_action(&h.deps, &seed.agent, tainted).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
+    assert_eq!(out.stage, "taint");
+    assert_eq!(out.reason, "tainted_input");
+    assert_ne!(out.approval_id, "");
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+/// A task the runtime routed carries the owner agent's active definition version (#350): an
+/// untainted MESSAGE proposal for it is ALLOW and the same with web taint is ASK `tainted_input`.
+#[tokio::test]
+async fn message_of_a_routed_task_with_a_pinned_version_allows_untainted_and_asks_tainted() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    seed.exec(
+        "UPDATE runtime.task SET definition_version = 7 WHERE id = $1::text",
+        &seed.task,
+    )
+    .await;
+    let recipient = new_id();
+    let mut clean = seed.message_request(&recipient);
+    clean.definition_version = "7".into();
+    let out = propose_action(&h.deps, &seed.agent, clean).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow);
+    let mut tainted = seed.message_request(&recipient);
+    tainted.definition_version = "7".into();
+    tainted.taint = vec!["web".into()];
+    let out = propose_action(&h.deps, &seed.agent, tainted).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
+    assert_eq!(out.stage, "taint");
+    assert_eq!(out.reason, "tainted_input");
+    seed.cleanup().await;
+}
+
+/// The failure mode the runtime pinning prevents: a task without a version blocks every proposal.
+#[tokio::test]
+async fn message_of_a_task_without_a_pinned_version_is_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    seed.exec(
+        "UPDATE runtime.task SET definition_version = NULL WHERE id = $1::text",
+        &seed.task,
+    )
+    .await;
+    let req = seed.message_request(&new_id());
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "definition_version_unset");
+    seed.cleanup().await;
+}
+
+#[tokio::test]
 async fn message_arguments_hold_only_the_text_hash() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;

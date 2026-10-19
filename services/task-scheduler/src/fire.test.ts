@@ -116,6 +116,23 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
   );
 
   it(
+    "pins the fired task to the trigger's definition version",
+    async () => {
+      const trigger = await seed('schedule', past());
+      const deps = { pool, logger, temporal: { workflow: { start: okStart() } } };
+      expect(await fireTrigger(deps, trigger)).toBe('fired');
+      const pinned = await withUserContext(pool, trigger.user_id, (c) =>
+        c.query<{ definition_version: number | null }>(
+          'SELECT definition_version FROM runtime.task WHERE user_id = $1',
+          [trigger.user_id],
+        ),
+      );
+      expect(pinned.rows).toEqual([{ definition_version: trigger.definition_version }]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'two concurrent claims yield one task',
     async () => {
       const trigger = await seed('schedule', past());

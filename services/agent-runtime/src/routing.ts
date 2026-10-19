@@ -15,6 +15,7 @@ import type {
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
+import type { GuardClient } from './agent-message-guard.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import { resolveRoomTargets } from './room-routing.js';
 import type { RoomWakeContext } from './room-routing.js';
@@ -28,7 +29,11 @@ export interface EventRow {
 
 /** Registry client surface used for routing. */
 export interface AgentsClient {
-  getAgent(req: { userId: string; agentId: string }): Promise<{ id: string }>;
+  /** `definitionVersion` is the agent's active definition version (the registry's Agent view). */
+  getAgent(req: {
+    userId: string;
+    agentId: string;
+  }): Promise<{ id: string; definitionVersion?: string }>;
   resolveHandle(req: { userId: string; handle: string }): Promise<{ id: string }>;
   getDefaultAgent(req: { userId: string }): Promise<{ id: string }>;
 }
@@ -64,6 +69,8 @@ export interface RoutingDeps {
   agentMessageLimits?: AgentMessageLimits;
   /** Max room members woken by one room message; the config default applies when unset. */
   roomMaxWakes?: number;
+  /** Policy Guard for agent-to-agent wakes (room @mentions); see agent-wake.ts. */
+  guard?: GuardClient;
 }
 
 /** What a routed task is created from; the source event and recipient make it idempotent. */
@@ -90,8 +97,8 @@ export interface TaskSeed {
 }
 
 const INSERT_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
 const INSERT_CREATED_EVENT = `INSERT INTO event_log.event
@@ -167,6 +174,22 @@ async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
   return (count.rows[0]?.n ?? 0) >= wakeCap.limit;
 }
 
+/**
+ * The owner agent's active definition version, to pin on the task: the Guard blocks every
+ * proposal of a task whose version is unset (definition_version_unset), and compares the
+ * version the worker sends against it. Null when the registry reports none (or no agent).
+ */
+async function activeVersionOf(deps: RoutingDeps, seed: TaskSeed): Promise<number | null> {
+  try {
+    const agent = await deps.agents.getAgent({ userId: seed.row.user_id, agentId: seed.agentId });
+    const version = Number.parseInt(agent.definitionVersion ?? '', 10);
+    return Number.isSafeInteger(version) ? version : null;
+  } catch (error) {
+    if (ConnectError.from(error).code === Code.NotFound) return null;
+    throw error;
+  }
+}
+
 /** Insert the task and its task.created event in one transaction so they commit together. */
 async function insertOrFind(
   deps: RoutingDeps,
@@ -174,14 +197,14 @@ async function insertOrFind(
 ): Promise<{ taskId: string; inserted: boolean } | undefined> {
   const { row, agentId } = seed;
   const newTaskId = deps.newId();
+  const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
+  params.push(workflowIdFor(newTaskId), row.user_id, row.id);
+  params.push(seed.requestedBy, seed.hop, seed.correlationId, await activeVersionOf(deps, seed));
   return withUserContext(deps.pool, row.user_id, async (c) => {
     if (await wakeCapped(c, seed)) {
       if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);
       return undefined;
     }
-    const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
-    params.push(workflowIdFor(newTaskId), row.user_id, row.id);
-    params.push(seed.requestedBy, seed.hop, seed.correlationId);
     const res = await c.query<{ id: string }>(INSERT_TASK, params);
     if (res.rows[0] !== undefined) {
       const body = { taskId: newTaskId, ownerAgentId: agentId, threadId: seed.input.threadId };

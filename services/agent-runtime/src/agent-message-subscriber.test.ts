@@ -30,7 +30,7 @@ interface Msg {
   payload: Record<string, unknown>;
 }
 
-function message(hop = 0): Msg {
+function message(hop = 0, taint?: string[]): Msg {
   const messageId = ulid();
   return {
     eventId: ulid(),
@@ -46,6 +46,7 @@ function message(hop = 0): Msg {
       hop,
       senderTaskId: SENDER_TASK,
       priority: 'normal',
+      ...(taint === undefined ? {} : { taint }),
     },
   };
 }
@@ -137,7 +138,9 @@ function fakeTemporal() {
 function subscriber(
   db: ReturnType<typeof fakeDb>,
   t: ReturnType<typeof fakeTemporal>,
-  getAgent = vi.fn((r: { agentId: string }) => Promise.resolve({ id: r.agentId })),
+  getAgent = vi.fn((r: { agentId: string }) =>
+    Promise.resolve({ id: r.agentId, definitionVersion: '4' }),
+  ),
   agentMessageLimits?: AgentMessageLimits,
 ) {
   const agents = {
@@ -167,7 +170,7 @@ describe('agent-message subscriber', () => {
     expect(db.createdEvents()).toBe(1);
     expect(t.started.size).toBe(1);
     const task = [...db.tasks.values()][0];
-    // [id, owner, goal, workflowId, user, sourceEvent, requestedBy, hop, correlationId]
+    // [id, owner, goal, workflowId, user, sourceEvent, requestedBy, hop, correlationId, version]
     expect(task?.params.slice(1)).toEqual([
       RECIPIENT,
       `Respond to a message from agent ${SENDER}`,
@@ -177,6 +180,7 @@ describe('agent-message subscriber', () => {
       `agent:${SENDER}`,
       2,
       CORRELATION,
+      4,
     ]);
     expect(t.calls[0]?.input).toMatchObject({
       taskId: task?.id,
@@ -349,6 +353,33 @@ describe('agent-message subscriber', () => {
     expect(db.tasks.size).toBe(2);
     expect(db.dropped).toHaveLength(2);
     expect(t.started.size).toBe(2);
+  });
+
+  it('D2 a tainted message creates the recipient task with taint on the workflow input', async () => {
+    const db = fakeDb([message(1, ['web'])]);
+    const t = fakeTemporal();
+    await subscriber(db, t).sub.drain();
+    expect(db.tasks.size).toBe(1);
+    expect(t.calls[0]?.input).toMatchObject({ ownerAgentId: RECIPIENT, taint: ['web'] });
+    expect(JSON.stringify([...db.tasks.values()].map((x) => x.params))).not.toContain('web');
+  });
+
+  it('D3 an untainted message has no taint key on the woken task input', async () => {
+    const t = fakeTemporal();
+    await subscriber(fakeDb([message(1), message(1, [])]), t).sub.drain();
+    expect(t.calls).toHaveLength(2);
+    for (const c of t.calls) expect(c.input).not.toHaveProperty('taint');
+  });
+
+  it('D4 a chain A->B->C keeps the taint and hop_limit still drops at maxHops', async () => {
+    const { maxHops } = DEFAULT_AGENT_MESSAGE_LIMITS;
+    const chain = [message(1, ['web']), message(2, ['web']), message(maxHops + 1, ['web'])];
+    const db = fakeDb(chain);
+    const t = fakeTemporal();
+    await subscriber(db, t).sub.drain();
+    expect(t.calls.map((c) => c.input.taint)).toEqual([['web'], ['web']]);
+    expect(db.tasks.size).toBe(2);
+    expect(db.dropped.map((d) => d.reason)).toEqual(['hop_limit']);
   });
 
   it('does not touch the message.received cursor', async () => {

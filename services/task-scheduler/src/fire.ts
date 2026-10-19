@@ -98,8 +98,8 @@ const FIND_SKIPPED = `SELECT 1 FROM event_log.event
   WHERE user_id = $1 AND type = '${EVENT_TYPES.routineRunSkipped}'
     AND payload->>'routineId' = $2 AND payload->>'matchedEventId' = $3`;
 const INSERT_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id, definition_version)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7, $8)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 const SELECT_UNSTARTED = `SELECT t.id, t.user_id, t.owner_agent_id, t.goal, t.source_event_id,
     e.payload->>'triggerId' AS trigger_id
@@ -204,6 +204,8 @@ async function insertRows(
     t.user_id,
     p.firedId,
     t.routine_id ?? null,
+    // Pin the definition the trigger fired from, so the run uses that version's tools and rules.
+    t.definition_version,
   ];
   const res = await c.query(INSERT_TASK, taskParams);
   if ((res.rowCount ?? 0) === 0) return false;

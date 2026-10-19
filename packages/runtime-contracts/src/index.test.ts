@@ -300,6 +300,11 @@ describe('agent message contracts', () => {
     expect(agentMessageDroppedPayloadSchema.safeParse(dropped).success).toBe(true);
     const withThread = agentMessageDroppedPayloadSchema.parse({ ...dropped, threadId: ULID });
     expect(withThread.threadId).toBe(ULID);
+    const held = { ...dropped, reason: 'taint_held', approvalId: ULID };
+    expect(agentMessageDroppedPayloadSchema.parse(held).approvalId).toBe(ULID);
+    expect(agentMessageDroppedPayloadSchema.safeParse({ ...held, approvalId: 'ap' }).success).toBe(
+      false,
+    );
     expect(AGENT_MESSAGE_DROP_REASONS).toContain(dropped.reason);
     expect(agentMessageDroppedPayloadSchema.safeParse({ ...dropped, reason: 'x' }).success).toBe(
       false,

@@ -106,6 +106,7 @@ function sendOne(
     definitionVersion: base.definitionVersion,
     requestId: call.requestId,
     input: call.input,
+    ...(call.taint === undefined ? {} : { taint: call.taint }),
   });
 }
 
@@ -207,6 +208,8 @@ function toStepInput(
     ...{ instructions, modelClass, context, tools, definitionVersion },
     ...(model === undefined ? {} : { model }),
     ...(input.unattended === true ? { unattended: true } : {}),
+    // Taint inherited from the agent turn that woke this task: kept for the whole run.
+    ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
   };
 }
 

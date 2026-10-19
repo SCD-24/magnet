@@ -3,7 +3,8 @@ import type { MessageKind } from './actionVerb';
 import type { FailureCode } from './failureCopy';
 
 /** Why the loop guard refused or dropped an agent message (mirrors AGENT_MESSAGE_DROP_REASONS). */
-export type DropReason = 'hop_limit' | 'wake_limit' | 'fanout_limit' | 'rate_limit';
+export type DropReason =
+  'hop_limit' | 'wake_limit' | 'fanout_limit' | 'rate_limit' | 'taint_held' | 'guard_denied';
 
 /** Limits the platform enforces by default; the copy names them when the event carries no limit. */
 export const DEFAULT_HOP_LIMIT = 3;
@@ -15,7 +16,37 @@ export const DROP_NOTE_TEXT: Record<DropReason, string> = {
   wake_limit: `Agents paused after ${String(DEFAULT_WAKE_LIMIT)} agent turns. Reply to continue.`,
   fanout_limit: 'Stopped: this task sent too many messages',
   rate_limit: 'Stopped: hourly agent message limit reached',
+  taint_held: 'A message to another agent was held because it was based on web content.',
+  guard_denied: 'A message to another agent was blocked by policy.',
 };
+
+/** True when the string is a reason the platform records (mirrors AGENT_MESSAGE_DROP_REASONS). */
+export function isDropReason(reason: string): reason is DropReason {
+  return Object.hasOwn(DROP_NOTE_TEXT, reason);
+}
+
+/** The two reasons where the Policy Guard stopped a wake; their note names both agents. */
+export function isGuardReason(reason: string | undefined): reason is 'taint_held' | 'guard_denied' {
+  return reason === 'taint_held' || reason === 'guard_denied';
+}
+
+/**
+ * Copy of a guard note naming the agents, e.g. "@a's message to @b was held because it was based
+ * on web content." The wake that was stopped needs no reply, so it is a plain note.
+ * @param reason - taint_held or guard_denied.
+ * @param sender - handle of the agent whose message was stopped.
+ * @param recipient - handle of the agent that was not woken.
+ */
+export function guardNoteText(
+  reason: 'taint_held' | 'guard_denied',
+  sender: string,
+  recipient: string,
+): string {
+  const what = `${sender}'s message to ${recipient}`;
+  return reason === 'taint_held'
+    ? `${what} was held because it was based on web content.`
+    : `${what} was blocked by policy.`;
+}
 
 /** The two reasons that pause a conversation until the user replies; their note is announced. */
 export function isPauseReason(reason: string | undefined): boolean {

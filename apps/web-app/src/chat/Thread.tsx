@@ -15,6 +15,7 @@ import {
 } from './failureCopy';
 import { FailureCard, PendingRow } from './PendingTurns';
 import { formatHandle } from './handle';
+import { NO_TARGET_TEXT, noteBody } from './noteBody';
 import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
 import { AgentText } from './AgentText';
 import { MessageText } from './MessageText';
@@ -123,25 +124,8 @@ function UserTurn({ turn }: { turn: Turn }) {
   );
 }
 
-const NO_TARGET_TEXT = 'No one was woken. @mention a member, @everyone, or set a lead.';
-
-function roomNoteText(turn: Turn, agents: Agent[]): string {
-  if (turn.roomEvent === 'room.mention_ignored') {
-    return `${formatHandle(turn.handle ?? 'agent')} is not in this room, so it was not woken.`;
-  }
-  if (turn.roomEvent === 'room.no_target') {
-    return NO_TARGET_TEXT;
-  }
-  const names = (turn.droppedAgentIds ?? []).map((id) => {
-    const agent = agents.find((candidate) => candidate.id === id);
-    return agent ? formatHandle(agent.handle) : 'another agent';
-  });
-  const limit = turn.limit === undefined ? 'a few' : String(turn.limit);
-  return `Only ${limit} agents are woken per message. Not woken: ${names.join(', ')}.`;
-}
-
 function NoteTurn({ turn, agents }: { turn: Turn; agents: Agent[] }) {
-  const body = turn.roomEvent ? roomNoteText(turn, agents) : turn.text;
+  const body = noteBody(turn, agents);
   return (
     <li className="turn-note" data-reason={turn.reason || turn.roomEvent || undefined}>
       {body}

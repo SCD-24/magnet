@@ -1,14 +1,14 @@
 import { withUserContext } from '@magnet/db';
 import { DEFAULT_AGENT_MESSAGE_LIMITS, EVENT_TYPES } from '@magnet/runtime-contracts';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
-import { ulid } from 'ulid';
 import { z } from 'zod';
-import { logCapped, recordDropped } from './agent-message-dropped.js';
-import { frameAgentMessage } from './agent-message-frame.js';
+import { deriveRequestId } from './agent-message-recipients.js';
+import { alreadyWoken, guardAgentWakeClosed, recordWakeHeld, wakeAgent } from './agent-wake.js';
+import type { AgentWake, WakeVerdict } from './agent-wake.js';
 import { loadRoom, resolveReplyTargets } from './room-routing.js';
-import { createTaskFromSeed, orSkip } from './routing.js';
-import type { EventRow, RoutingDeps, TaskSeed } from './routing.js';
-import { createEventSubscriber, selectEventsSql } from './subscriber.js';
+import { orSkip } from './routing.js';
+import type { EventRow, RoutingDeps } from './routing.js';
+import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 
 /** Default cursor name of the room-reply router. */
@@ -21,28 +21,41 @@ const replySchema = z.object({
   threadId: z.string().min(1),
   agentId: z.string().min(1),
   text: z.string(),
+  // The replying round's taint labels; absent on events from before the field existed.
+  taint: z.array(z.string()).optional(),
 });
 type Reply = z.infer<typeof replySchema>;
 
-const SEED_CURSOR = `INSERT INTO runtime.subscription_cursor (name, last_event_id, updated_at)
-  VALUES ($1, $2, now()) ON CONFLICT (name) DO NOTHING`;
-
-const SELECT_PARENT = `SELECT hop, correlation_id FROM runtime.task
+const SELECT_PARENT = `SELECT hop, correlation_id, definition_version FROM runtime.task
   WHERE id = $1 AND owner_agent_id = $2`;
+
+/** The replying task's place in its conversation and the definition version it runs under. */
+interface Parent {
+  hop: number;
+  correlationId: string;
+  definitionVersion: string;
+}
 
 /** The replying task's place in its conversation; undefined when the task is unknown. */
 async function parentOf(
   deps: RoutingDeps,
   row: EventRow,
   reply: Reply,
-): Promise<{ hop: number; correlationId: string } | undefined> {
+): Promise<Parent | undefined> {
   return withUserContext(deps.pool, row.user_id, async (c) => {
-    const res = await c.query<{ hop: number; correlation_id: string | null }>(SELECT_PARENT, [
-      ...[reply.taskId, reply.agentId],
-    ]);
+    const res = await c.query<{
+      hop: number;
+      correlation_id: string | null;
+      definition_version: number | null;
+    }>(SELECT_PARENT, [...[reply.taskId, reply.agentId]]);
     const parent = res.rows[0];
     if (parent === undefined) return undefined;
-    return { hop: parent.hop, correlationId: parent.correlation_id ?? row.id };
+    return {
+      hop: parent.hop,
+      correlationId: parent.correlation_id ?? row.id,
+      definitionVersion:
+        parent.definition_version === null ? '' : String(parent.definition_version),
+    };
   });
 }
 
@@ -50,7 +63,7 @@ function droppedPayload(
   row: EventRow,
   reply: Reply,
   target: Target,
-  why: { reason: AgentMessageDroppedPayload['reason']; limit: number },
+  why: { reason: AgentMessageDroppedPayload['reason']; limit: number; approvalId?: string },
 ): AgentMessageDroppedPayload {
   return {
     ...{ reason: why.reason, stage: 'delivery', userId: row.user_id, messageId: row.id },
@@ -58,6 +71,7 @@ function droppedPayload(
     ...{ senderTaskId: reply.taskId, correlationId: target.correlationId },
     threadId: reply.threadId,
     ...{ hop: target.hop, limit: why.limit },
+    ...(why.approvalId === undefined ? {} : { approvalId: why.approvalId }),
   };
 }
 
@@ -67,42 +81,99 @@ interface Target {
   correlationId: string;
 }
 
-/** The task a mention creates for one member. */
-function seedFor(row: EventRow, reply: Reply, target: Target, maxWakes: number): TaskSeed {
+/** The wake a mention makes for one member. */
+function wakeOf(row: EventRow, reply: Reply, target: Target, maxWakes: number): AgentWake {
   const { agentId, hop, correlationId } = target;
   const wakeLimit = { reason: 'wake_limit' as const, limit: maxWakes };
   return {
-    ...{ row, agentId, hop, correlationId },
+    ...{ via: 'mention', row, hop, correlationId, recipientAgentId: agentId },
+    ...{ senderAgentId: reply.agentId, threadId: reply.threadId, text: reply.text },
+    taint: reply.taint ?? [],
     wakeCap: { limit: maxWakes, dropped: droppedPayload(row, reply, target, wakeLimit) },
-    // Never the reply text: task rows are readable by roles that must not see it.
-    goal: `Respond to a mention from agent ${reply.agentId}`,
-    requestedBy: `agent:${reply.agentId}`,
-    input: {
-      threadId: reply.threadId,
-      mode: 'normal',
-      userText: frameAgentMessage({ senderAgentId: reply.agentId, hop, text: reply.text }),
-    },
   };
 }
 
-/** Wake one mentioned member, or record (never retry) that its hop is over the limit. */
+type HeldVerdict = Extract<WakeVerdict, { allowed: false }>;
+
+/**
+ * Record a mention the Guard did not clear: nobody is woken, the reply stays posted. A taint hold
+ * names the Guard approval it waits on, so approving it can wake the member (held-wake-approval-subscriber).
+ */
+async function holdMention(
+  deps: RoutingDeps,
+  row: EventRow,
+  reply: Reply,
+  target: Target,
+  verdict: HeldVerdict,
+): Promise<void> {
+  const { reason } = verdict;
+  const approvalId = reason === 'taint_held' ? verdict.outcome?.approvalId : undefined;
+  const why = { reason, limit: 0, ...(approvalId ? { approvalId } : {}) };
+  await recordWakeHeld(deps, droppedPayload(row, reply, target, why));
+}
+
+/**
+ * Propose a mention wake to the Policy Guard. The request id is stable per reply and member, so
+ * re-proposing a wake whose approval was granted is answered ALLOW from that approval.
+ */
+function proposeWake(
+  deps: RoutingDeps,
+  row: EventRow,
+  reply: Reply,
+  target: Target,
+  definitionVersion: string,
+): Promise<WakeVerdict> {
+  return guardAgentWakeClosed(
+    deps.guard,
+    {
+      ...{ userId: row.user_id, senderAgentId: reply.agentId, senderTaskId: reply.taskId },
+      ...{ requestId: deriveRequestId(row.id, target.agentId), recipientId: target.agentId },
+      ...{ definitionVersion, taint: reply.taint ?? [], text: reply.text },
+    },
+    deps.logger,
+  );
+}
+
+/**
+ * Ask the Policy Guard to clear a mention wake; a held wake is recorded. A replayed reply (each
+ * drain re-reads a lookback window) whose wake already ran was cleared then: it is not proposed
+ * again. An unreachable Guard throws, so the drain retries the reply.
+ * @returns whether the member may be woken.
+ */
+async function clearedByGuard(
+  deps: RoutingDeps,
+  row: EventRow,
+  reply: Reply,
+  target: Target,
+  definitionVersion: string,
+): Promise<boolean> {
+  if (await alreadyWoken(deps, row, target.agentId)) return true;
+  const verdict = await proposeWake(deps, row, reply, target, definitionVersion);
+  if (!verdict.allowed) await holdMention(deps, row, reply, target, verdict);
+  return verdict.allowed;
+}
+
+/**
+ * Wake one mentioned member, or record (never retry) why not: its hop is over the limit, or the
+ * Policy Guard did not clear the wake (a tainted reply is held, ASK). There is no workflow to
+ * resume for a room wake; approving a held wake's approval wakes the member through
+ * {@link wakeApprovedMention}, still tainted.
+ */
 async function wakeMember(
   deps: RoutingDeps,
   row: EventRow,
   reply: Reply,
   target: Target,
+  definitionVersion: string,
 ): Promise<void> {
   const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
   if (target.hop > limits.maxHops) {
-    const dropped = droppedPayload(row, reply, target, {
-      reason: 'hop_limit',
-      limit: limits.maxHops,
-    });
-    await withUserContext(deps.pool, row.user_id, (c) => recordDropped(c, deps.newId, dropped));
-    logCapped(deps.logger, dropped);
+    const hop = { reason: 'hop_limit' as const, limit: limits.maxHops };
+    await recordWakeHeld(deps, droppedPayload(row, reply, target, hop));
     return;
   }
-  await createTaskFromSeed(deps, seedFor(row, reply, target, limits.maxWakesPerCorrelation));
+  if (!(await clearedByGuard(deps, row, reply, target, definitionVersion))) return;
+  await wakeAgent(deps, wakeOf(row, reply, target, limits.maxWakesPerCorrelation));
 }
 
 async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
@@ -118,9 +189,100 @@ async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const ctx = { room, eventId: row.id };
   const targets = await resolveReplyTargets(deps, row.user_id, text, ctx, lookup);
   for (const agentId of targets) {
-    const { hop, correlationId } = parent;
-    await wakeMember(deps, row, reply, { agentId, hop: hop + 1, correlationId });
+    const { hop, correlationId, definitionVersion } = parent;
+    const target = { agentId, hop: hop + 1, correlationId };
+    await wakeMember(deps, row, reply, target, definitionVersion);
   }
+}
+
+/**
+ * Whether an approved held wake may go ahead: a wake that already ran needs no new proposal;
+ * otherwise re-propose it (the Guard answers ALLOW from the approval) and log if it does not clear.
+ */
+async function approvedWakeCleared(
+  deps: RoutingDeps,
+  row: EventRow,
+  reply: Reply,
+  target: Target,
+  definitionVersion: string,
+): Promise<boolean> {
+  if (await alreadyWoken(deps, row, target.agentId)) return true;
+  const verdict = await proposeWake(deps, row, reply, target, definitionVersion);
+  if (verdict.allowed) return true;
+  const why = { event: 'room.held_wake_not_cleared', eventId: row.id, reason: verdict.reason };
+  deps.logger.warn({ ...why, recipientAgentId: target.agentId }, 'approved wake not cleared');
+  return false;
+}
+
+/** Why an approved held wake no longer applies; undefined while it still does. */
+type StaleCheck = 'room_gone' | 'room_archived' | 'not_member' | 'agent_gone';
+
+/**
+ * Whether the room and the recipient a held wake was for still stand: approvals can wait a day,
+ * and the room may since have been deleted or archived, or the member removed or deleted. The
+ * checks match a live reply's routing (loadRoom, then membership as resolveReplyTargets reads it)
+ * and an agent message's delivery (the registry's getAgent, NotFound meaning gone).
+ */
+async function staleCheckOf(
+  deps: RoutingDeps,
+  row: EventRow,
+  reply: Reply,
+  recipientAgentId: string,
+): Promise<StaleCheck | undefined> {
+  const room = await loadRoom(deps, row.user_id, reply.threadId);
+  if (room === undefined) return 'room_gone';
+  if (room.archived) return 'room_archived';
+  if (!room.members.some((m) => m.agentId === recipientAgentId)) return 'not_member';
+  const agent = { userId: row.user_id, agentId: recipientAgentId };
+  if ((await orSkip(deps.agents.getAgent(agent))) === undefined) return 'agent_gone';
+  return undefined;
+}
+
+/** Whether a held wake is stale (logged): then nobody is woken and the Guard is not asked. */
+async function heldWakeStale(
+  deps: RoutingDeps,
+  row: EventRow,
+  reply: Reply,
+  recipientAgentId: string,
+): Promise<boolean> {
+  const check = await staleCheckOf(deps, row, reply, recipientAgentId);
+  if (check === undefined) return false;
+  const what = { event: 'room.held_wake_stale', eventId: row.id, recipientAgentId, check };
+  deps.logger.warn(what, 'approved wake no longer applies');
+  return true;
+}
+
+/**
+ * Deliver a mention wake the Guard held for approval, after the user approved it: if the room
+ * and the member still stand, re-propose it under the same request id (the Guard answers ALLOW
+ * from the approval) and wake the member with the reply's taint, so the woken task keeps it for
+ * its whole run. Idempotent: a wake that already ran is only re-ensured, never proposed or
+ * created twice. A permanent Guard failure skips the wake; a transient one throws, so the
+ * approval is retried.
+ * @param deps - routing dependencies.
+ * @param row - the agent.reply event that carried the mention.
+ * @param held - the taint_held agent.message.dropped payload recorded for the member.
+ * @returns whether the member was (or already had been) woken.
+ */
+export async function wakeApprovedMention(
+  deps: RoutingDeps,
+  row: EventRow,
+  held: AgentMessageDroppedPayload,
+): Promise<boolean> {
+  const parsed = replySchema.safeParse(row.payload);
+  if (!parsed.success || held.correlationId === undefined) return false;
+  const reply = parsed.data;
+  const { recipientAgentId: agentId, hop, correlationId } = held;
+  if (await heldWakeStale(deps, row, reply, agentId)) return false;
+  const parent = await parentOf(deps, row, reply);
+  if (parent === undefined) return false;
+  const target = { agentId, hop, correlationId };
+  if (!(await approvedWakeCleared(deps, row, reply, target, parent.definitionVersion))) {
+    return false;
+  }
+  const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
+  await wakeAgent(deps, wakeOf(row, reply, target, limits.maxWakesPerCorrelation));
+  return true;
 }
 
 /**
@@ -130,26 +292,10 @@ async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
  * @returns start/stop/drain controls.
  */
 export function createRoomReplySubscriber(deps: SubscriberDeps): Subscriber {
-  const inner = createEventSubscriber(deps, {
+  // A brand-new cursor starts at "now": replies from before this router existed are not replayed.
+  return createEventSubscriberFromNow(deps, {
     cursorName: ROOM_REPLY_CURSOR_NAME,
     selectSql: SELECT_REPLIES,
     handle: handleReply,
   });
-  // A brand-new cursor starts at "now": replies from before this router existed are not replayed.
-  let seeded: Promise<unknown> | undefined;
-  const seed = (): Promise<unknown> => {
-    seeded ??= deps.pool.query(SEED_CURSOR, [ROOM_REPLY_CURSOR_NAME, ulid()]);
-    return seeded;
-  };
-  return {
-    start: async () => {
-      await seed();
-      await inner.start();
-    },
-    stop: () => inner.stop(),
-    drain: async () => {
-      await seed();
-      await inner.drain();
-    },
-  };
 }

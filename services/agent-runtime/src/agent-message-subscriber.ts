@@ -9,9 +9,10 @@ import type {
   AgentMessageEventPayload,
 } from '@magnet/runtime-contracts';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
-import { frameAgentMessage } from './agent-message-frame.js';
-import { createTaskFromSeed, orSkip } from './routing.js';
-import type { EventRow, RoutingDeps, TaskSeed } from './routing.js';
+import { wakeAgent } from './agent-wake.js';
+import type { AgentWake } from './agent-wake.js';
+import { orSkip } from './routing.js';
+import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriber, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 
@@ -52,29 +53,26 @@ function droppedPayload(
   };
 }
 
-function toSeed(
+function toWake(
   row: EventRow,
   payload: AgentMessageEventPayload,
   agentId: string,
   text: string,
   maxWakes: number,
-): TaskSeed {
-  const { senderAgentId } = payload;
+): AgentWake {
   return {
-    wakeCap: { limit: maxWakes, dropped: droppedPayload(payload, 'wake_limit', maxWakes) },
+    via: 'message',
     row,
-    agentId,
-    // Never the message text: task rows are readable by roles that must not see it.
-    goal: `Respond to a message from agent ${senderAgentId}`,
-    requestedBy: `agent:${senderAgentId}`,
+    text,
+    recipientAgentId: agentId,
+    senderAgentId: payload.senderAgentId,
     // The recipient task keeps the message's hop unchanged; the correlation id carries through.
     hop: payload.hop,
     correlationId: payload.correlationId,
-    input: {
-      threadId: payload.threadId,
-      mode: 'normal',
-      userText: frameAgentMessage({ senderAgentId, hop: payload.hop, text }),
-    },
+    threadId: payload.threadId,
+    // The sender's send was cleared by the Guard (guardAgentWake) with this taint; it travels on.
+    taint: payload.taint ?? [],
+    wakeCap: { limit: maxWakes, dropped: droppedPayload(payload, 'wake_limit', maxWakes) },
   };
 }
 
@@ -90,13 +88,13 @@ async function dropOverHop(
   logCapped(deps.logger, dropped);
 }
 
-/** The recipient task to create; undefined (and logged) when the text or recipient is gone. */
-async function seedFor(
+/** The wake to run; undefined (and logged) when the text or recipient is gone. */
+async function wakeFor(
   deps: RoutingDeps,
   row: EventRow,
   payload: AgentMessageEventPayload,
   maxWakes: number,
-): Promise<TaskSeed | undefined> {
+): Promise<AgentWake | undefined> {
   const text = await loadText(deps, row, payload.messageId);
   if (text === undefined) {
     skip(deps, 'agent_message.missing_text', row);
@@ -108,7 +106,7 @@ async function seedFor(
     skip(deps, 'agent_message.no_recipient', row);
     return undefined;
   }
-  return toSeed(row, payload, recipient, text, maxWakes);
+  return toWake(row, payload, recipient, text, maxWakes);
 }
 
 async function deliver(
@@ -121,8 +119,8 @@ async function deliver(
     await dropOverHop(deps, row, payload, limits.maxHops);
     return;
   }
-  const seed = await seedFor(deps, row, payload, limits.maxWakesPerCorrelation);
-  if (seed !== undefined) await createTaskFromSeed(deps, seed);
+  const wake = await wakeFor(deps, row, payload, limits.maxWakesPerCorrelation);
+  if (wake !== undefined) await wakeAgent(deps, wake);
 }
 
 async function handleAgentMessage(deps: RoutingDeps, row: EventRow): Promise<void> {

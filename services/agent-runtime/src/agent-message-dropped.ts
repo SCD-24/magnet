@@ -10,7 +10,8 @@ const INSERT_DROPPED = `INSERT INTO event_log.event
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
 
 const SELECT_DROPPED = `SELECT 1 FROM event_log.event
-  WHERE type = $1 AND payload->>'messageId' = $2 LIMIT 1`;
+  WHERE type = $1 AND payload->>'messageId' = $2
+    AND ($3::text IS NULL OR payload->>'recipientAgentId' = $3) LIMIT 1`;
 
 /** The part of the service logger the cap paths use. */
 export interface CapLogger {
@@ -19,7 +20,7 @@ export interface CapLogger {
 
 /**
  * Append an agent.message.dropped event (system trust, source agent-runtime) on the caller's
- * RLS-scoped transaction. A delivery drop is recorded once per message: reprocessing the same
+ * RLS-scoped transaction. A delivery drop is recorded once per message (a held wake: once per message and recipient): reprocessing the same
  * agent.message event writes nothing more. The payload never carries the message text.
  * @param client - client inside withUserContext for payload.userId.
  * @param newId - event id generator.
@@ -33,7 +34,10 @@ export async function recordDropped(
   const body = agentMessageDroppedPayloadSchema.parse(payload);
   const type = EVENT_TYPES.agentMessageDropped;
   if (body.messageId !== undefined) {
-    const seen = await client.query(SELECT_DROPPED, [type, body.messageId]);
+    // A held wake is per recipient: one reply can mention several agents, each shown its own note.
+    const held = body.reason === 'taint_held' || body.reason === 'guard_denied';
+    const recipient = held ? (body.recipientAgentId ?? null) : null;
+    const seen = await client.query(SELECT_DROPPED, [type, body.messageId, recipient]);
     if (seen.rows.length > 0) return;
   }
   await client.query(INSERT_DROPPED, [

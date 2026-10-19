@@ -31,7 +31,7 @@ describe('runAgentStep send_agent_message', () => {
   it('returns agent_messages without proposing to the guard', async () => {
     const h = harness([msgRes(msgUse('m1', 'send_agent_message', JSON.stringify(msgInput)))], []);
     const res = messages(await h.acts.runAgentStep(withMsg));
-    expect(res.calls).toEqual([{ toolUseId: 'm1', requestId: 'req0', input: msgInput }]);
+    expect(res.calls).toEqual([{ toolUseId: 'm1', requestId: 'req0', input: msgInput, taint: [] }]);
     expect(res.approvalIds).toEqual([]);
     expect(res.state.pending).toEqual([]);
     expect(res.state.messages.map((m) => m.role)).toEqual(['user', 'assistant']);

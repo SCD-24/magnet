@@ -18,9 +18,10 @@ import type {
 import type pg from 'pg';
 import { capRefusal, droppedPayload, exceededCap, nextHop } from './agent-message-caps.js';
 import type { Cap } from './agent-message-caps.js';
+import { guardAgentWake } from './agent-wake.js';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import type { CapLogger } from './agent-message-dropped.js';
-import { guardArguments, propose, refusal, rejected } from './agent-message-guard.js';
+import { refusal, rejected } from './agent-message-guard.js';
 import type { GuardClient } from './agent-message-guard.js';
 import { NOT_A_MEMBER, planDirect, planRoom } from './agent-message-recipients.js';
 import type { HandleResolver, SendPlan } from './agent-message-recipients.js';
@@ -158,6 +159,8 @@ async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Pro
     hop,
     senderTaskId: taskId,
     priority,
+    // The woken task starts with the sender turn's taint; an untainted event stays unchanged.
+    ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
   });
   await client.query(INSERT_EVENT, [
     ...[ids.eventId, senderAgentId, taskId, EVENT_TYPES.agentMessage, JSON.stringify(payload)],
@@ -267,15 +270,17 @@ async function askGuard(
 ): Promise<SendAgentMessageResult | undefined> {
   const priority = msg.priority ?? DEFAULT_PRIORITY;
   for (const target of plan.targets) {
-    const args = guardArguments(target.id, msg, priority);
-    const out = await propose(
-      deps.guard,
-      { ...input, requestId: target.requestId },
-      target.id,
-      args,
-    );
-    const refused = refusal(out);
-    if (refused !== undefined) return refused;
+    // The shared wake guard: the same MESSAGE proposal a room @mention wake makes.
+    const verdict = await guardAgentWake(deps.guard, {
+      ...{ requestId: target.requestId, userId: input.userId, recipientId: target.id },
+      ...{ senderAgentId: input.senderAgentId, senderTaskId: input.taskId },
+      ...{ definitionVersion: input.definitionVersion, taint: input.taint ?? [] },
+      ...{ text: msg.text, inReplyTo: msg.in_reply_to ?? null, priority },
+    });
+    if (verdict.allowed) continue;
+    return verdict.outcome === undefined
+      ? rejected('message not permitted')
+      : refusal(verdict.outcome);
   }
   return undefined;
 }

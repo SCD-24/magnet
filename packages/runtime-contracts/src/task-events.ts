@@ -133,6 +133,8 @@ export interface AgentReplyPayload {
   threadId: string;
   agentId: string;
   text: string;
+  /** Guard taint labels of the replying round (e.g. ["web"]); absent on old events = []. */
+  taint?: string[];
 }
 
 /** Payload of trigger.fired. */

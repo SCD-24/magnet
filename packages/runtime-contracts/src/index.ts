@@ -287,6 +287,8 @@ export interface AgentMessageCall {
   requestId: string;
   /** The model-written tool input; validated by the sendAgentMessage activity. */
   input: { [key: string]: JsonValue };
+  /** Guard taint labels of the sender's round (e.g. ["web"]); absent on old payloads = []. */
+  taint?: string[];
 }
 
 /** Result of a runAgentStep activity. */
@@ -316,6 +318,8 @@ export interface TaskWorkflowInput {
   userText: string;
   /** Routine run, no human attending; optional for in-flight replay. */
   unattended?: boolean;
+  /** Guard taint labels inherited from the waking agent turn, kept for the whole run; absent = []. */
+  taint?: string[];
 }
 
 /** Input of the sendAgentMessage activity. */
@@ -329,6 +333,8 @@ export interface SendAgentMessageInput {
   requestId: string;
   /** Model-written tool input (untrusted); validated by the activity. */
   input: unknown;
+  /** Guard taint labels of the sender's round (e.g. ["web"]); absent on old payloads = []. */
+  taint?: string[];
 }
 
 /** Result of the sendAgentMessage activity. */
@@ -378,6 +384,7 @@ export interface RunAgentStepInput {
   /** Pinned provider/model; optional so in-flight workflows replay under Temporal. */
   model?: { provider: string; id: string };
   unattended?: boolean;
+  taint?: string[]; // inherited from the waking agent turn; merged into every proposal's taint
   /** Present when resuming a step suspended on approvals. */
   resume?: StepState;
 }

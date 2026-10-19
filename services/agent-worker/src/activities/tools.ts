@@ -330,6 +330,15 @@ function isAgentMessage(ctx: ToolContext, use: ToolUseBlock): boolean {
   );
 }
 
+/** A message call carrying the round's taint, which the runtime puts on its Guard proposal. */
+function messageCall(
+  ctx: ToolContext,
+  toolUseId: string,
+  input: { [key: string]: JsonValue },
+): AgentMessageCall {
+  return { toolUseId, requestId: ctx.newRequestId(), input, taint: ctx.taint ?? [] };
+}
+
 /**
  * Propose each tool use to the Guard in order. send_agent_message uses are collected instead:
  * agent-runtime proposes and writes them (it owns the message tables), so the worker never
@@ -343,7 +352,7 @@ export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promi
   for (const [ordinal, u] of uses.entries()) {
     if (isAgentMessage(ctx, u)) {
       if (isJsonObject(u.input)) {
-        batch.messageCalls.push({ toolUseId: u.id, requestId: ctx.newRequestId(), input: u.input });
+        batch.messageCalls.push(messageCall(ctx, u.id, u.input));
       } else {
         batch.results.push(errorResult(u.id, 'invalid tool input'));
       }

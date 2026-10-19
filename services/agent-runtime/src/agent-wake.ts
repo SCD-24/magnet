@@ -1,0 +1,199 @@
+import { ConnectError } from '@connectrpc/connect';
+import { withUserContext } from '@magnet/db';
+import { Outcome } from '@magnet/guard-proto';
+import type { ActionOutcome } from '@magnet/guard-proto';
+import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
+import type { Logger } from '@magnet/service-kit';
+import { logCapped, recordDropped } from './agent-message-dropped.js';
+import { frameAgentMessage } from './agent-message-frame.js';
+import { guardArguments, propose } from './agent-message-guard.js';
+import type { GuardClient } from './agent-message-guard.js';
+import { guardErrorCode, isTransientGuardError } from './guard-error.js';
+import { createTaskFromSeed } from './routing.js';
+import type { EventRow, RoutingDeps } from './routing.js';
+
+/**
+ * The ONE place an agent wakes another agent.
+ *
+ * Every agent-to-agent wake (a `send_agent_message` delivery and a room `@mention`) goes through
+ * this module in two steps: {@link guardAgentWake} asks the Policy Guard for a MESSAGE proposal
+ * that carries the sender's taint, and only on ALLOW does {@link wakeAgent} create the recipient
+ * task, which starts with the same taint so it keeps it for its whole run. Nothing else in
+ * agent-runtime may create an agent-requested task: agent-wake.test.ts scans the sources for it.
+ */
+
+/** Why a wake did not run; these are the `reason` of the agent.message.dropped event. */
+export type WakeHoldReason = 'taint_held' | 'guard_denied';
+
+/** The Guard proposal for one wake. */
+export interface WakeProposal {
+  /** Stable per wake and recipient, so a retry is answered from the recorded decision. */
+  requestId: string;
+  userId: string;
+  senderAgentId: string;
+  /** The sender's task (the Guard resolves the principal from it). */
+  senderTaskId: string;
+  definitionVersion: string;
+  recipientId: string;
+  /** The sender turn's taint labels; empty for an untainted turn. */
+  taint: readonly string[];
+  /** The message; only its hash leaves the runtime. */
+  text: string;
+  inReplyTo?: string | null;
+  priority?: string;
+}
+
+/** What the Guard decided about a wake. */
+export type WakeVerdict =
+  | { allowed: true }
+  | { allowed: false; reason: WakeHoldReason; outcome: ActionOutcome | undefined };
+
+const DEFAULT_PRIORITY = 'normal';
+
+const GUARD_DENIED: WakeVerdict = { allowed: false, reason: 'guard_denied', outcome: undefined };
+
+/** The reason a non-ALLOW outcome is recorded under: ASK on a tainted turn is a taint hold. */
+export function holdReasonOf(out: ActionOutcome, taint: readonly string[]): WakeHoldReason {
+  return out.outcome === Outcome.ASK && taint.length > 0 ? 'taint_held' : 'guard_denied';
+}
+
+/**
+ * Ask the Policy Guard whether the sender's turn may wake the recipient (MESSAGE proposal to
+ * `agent:<recipientId>` with the turn's taint). Throws when the Guard is unreachable.
+ * @param guard - Policy Guard client.
+ * @param p - the proposal.
+ * @returns allowed, or the hold reason and the Guard's outcome.
+ */
+export async function guardAgentWake(guard: GuardClient, p: WakeProposal): Promise<WakeVerdict> {
+  const args = guardArguments(
+    p.recipientId,
+    { text: p.text, in_reply_to: p.inReplyTo ?? null },
+    p.priority ?? DEFAULT_PRIORITY,
+  );
+  const out = await propose(
+    guard,
+    {
+      ...{ userId: p.userId, taskId: p.senderTaskId, senderAgentId: p.senderAgentId },
+      ...{ definitionVersion: p.definitionVersion, requestId: p.requestId },
+      ...{ input: {}, taint: [...p.taint] },
+    },
+    p.recipientId,
+    args,
+  );
+  if (out.outcome === Outcome.ALLOW) return { allowed: true };
+  return { allowed: false, reason: holdReasonOf(out, p.taint), outcome: out };
+}
+
+/**
+ * The verdict for a wake that has no workflow to answer an approval. Without a configured Guard
+ * it fails closed: only an untainted wake goes ahead. A transient Guard failure (unreachable,
+ * overloaded: see {@link isTransientGuardError}) is not a decision: the error is thrown, so the
+ * caller's drain backs off and retries the source event, never recording a hold for it. A
+ * permanent failure would be retried forever and stall the caller's cursor, which every tenant
+ * shares: it is logged and answered as guard_denied, so the wake is recorded as held and the
+ * cursor moves on.
+ * @param guard - Policy Guard client; undefined when the deployment has none.
+ * @param p - the proposal.
+ * @param logger - where a permanent Guard failure is logged.
+ */
+export async function guardAgentWakeClosed(
+  guard: GuardClient | undefined,
+  p: WakeProposal,
+  logger: Logger,
+): Promise<WakeVerdict> {
+  if (guard === undefined) {
+    return p.taint.length === 0 ? { allowed: true } : GUARD_DENIED;
+  }
+  try {
+    return await guardAgentWake(guard, p);
+  } catch (error) {
+    if (isTransientGuardError(error)) throw error;
+    // The error's own message, never the wake text (only its hash ever reaches the Guard).
+    const err = ConnectError.from(error).rawMessage;
+    const what = { event: 'agent_wake.guard_permanent_error', code: guardErrorCode(error), err };
+    logger.error({ ...what, requestId: p.requestId, recipientAgentId: p.recipientId }, 'guard');
+    return GUARD_DENIED;
+  }
+}
+
+const SELECT_WOKEN =
+  'SELECT 1 FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
+
+/**
+ * Whether this wake already created the recipient task. A task is only ever created after a
+ * Guard ALLOW, so a replayed source event (each drain re-reads a lookback window) need not ask
+ * the Guard again; {@link wakeAgent} still finds the task and (idempotently) starts its workflow.
+ * @param deps - routing dependencies.
+ * @param row - the source event row.
+ * @param recipientAgentId - the woken agent.
+ */
+export async function alreadyWoken(
+  deps: RoutingDeps,
+  row: EventRow,
+  recipientAgentId: string,
+): Promise<boolean> {
+  return withUserContext(deps.pool, row.user_id, async (c) => {
+    const res = await c.query(SELECT_WOKEN, [row.id, recipientAgentId]);
+    return res.rows.length > 0;
+  });
+}
+
+/** The agent wake a Guard ALLOW clears. */
+export interface AgentWake {
+  /** `message`: a send_agent_message delivery; `mention`: a room reply @mention. */
+  via: 'message' | 'mention';
+  /** The source event row; (row.id, recipientAgentId) is the idempotency key of the task. */
+  row: EventRow;
+  senderAgentId: string;
+  recipientAgentId: string;
+  hop: number;
+  correlationId: string;
+  threadId: string;
+  /** The untrusted message or reply text; framed for the recipient, never stored on the task. */
+  text: string;
+  /** The sender turn's taint; the woken task starts with it and keeps it. */
+  taint: readonly string[];
+  /** Per-conversation wake cap and the dropped event recorded when it is reached. */
+  wakeCap: { limit: number; dropped: AgentMessageDroppedPayload };
+}
+
+/**
+ * Wake the recipient: create (idempotently) its task and start its workflow. The task carries
+ * the sender's taint on its workflow input. Call only after the Guard cleared the wake.
+ * @param deps - routing dependencies.
+ * @param w - the wake.
+ */
+export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> {
+  const { senderAgentId, hop } = w;
+  const what = w.via === 'message' ? 'a message' : 'a mention';
+  await createTaskFromSeed(deps, {
+    row: w.row,
+    agentId: w.recipientAgentId,
+    // Never the text: task rows are readable by roles that must not see it.
+    goal: `Respond to ${what} from agent ${senderAgentId}`,
+    requestedBy: `agent:${senderAgentId}`,
+    hop,
+    correlationId: w.correlationId,
+    wakeCap: w.wakeCap,
+    input: {
+      threadId: w.threadId,
+      mode: 'normal',
+      userText: frameAgentMessage({ senderAgentId, hop, text: w.text }),
+      ...(w.taint.length === 0 ? {} : { taint: [...w.taint] }),
+    },
+  });
+}
+
+/**
+ * Record (never retry) that a wake did not run: an agent.message.dropped event the web app shows
+ * as a system row, plus a structured warning. The reply that carried the mention stays posted.
+ * @param deps - routing dependencies.
+ * @param dropped - the dropped payload (reason taint_held or guard_denied).
+ */
+export async function recordWakeHeld(
+  deps: RoutingDeps,
+  dropped: AgentMessageDroppedPayload,
+): Promise<void> {
+  await withUserContext(deps.pool, dropped.userId, (c) => recordDropped(c, deps.newId, dropped));
+  logCapped(deps.logger, dropped);
+}

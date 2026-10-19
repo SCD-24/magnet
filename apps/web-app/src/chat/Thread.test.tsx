@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { DROP_NOTE_TEXT, type Turn } from './chatState';
 import { Thread } from './Thread';
+import type { Agent } from '../api';
 
 const TURN = { id: 't1', role: 'user', text: 'hello there' } as Turn;
 const EMPTY = <p>Say hi</p>;
@@ -275,6 +276,29 @@ describe('Thread', () => {
       const regions = document.querySelectorAll('[aria-live="polite"]');
       expect(regions).toHaveLength(1);
       expect(regions[0]).toHaveTextContent(DROP_NOTE_TEXT.hop_limit);
+    });
+
+    it.each([
+      ['taint_held', "@scout's message to @writer was held because it was based on web content."],
+      ['guard_denied', "@scout's message to @writer was blocked by policy."],
+    ])('names both agents in the %s row and does not announce it', (reason, text) => {
+      const agents = [
+        { id: 'a1', handle: 'scout' },
+        { id: 'a2', handle: 'writer' },
+      ] as Agent[];
+      const note = {
+        id: `n-${reason}`,
+        role: 'note',
+        text: 'generic',
+        reason,
+        senderAgentId: 'a1',
+        recipientAgentId: 'a2',
+      } as Turn;
+      render(<Thread turns={[TURN, note]} agents={agents} />);
+      const line = screen.getByText(text, { selector: 'li' });
+      expect(line).toHaveClass('turn-note');
+      expect(line).toHaveAttribute('data-reason', reason);
+      expect(document.querySelectorAll('[aria-live="polite"]')[0]).not.toHaveTextContent(text);
     });
 
     it('does not offer Retry for a note', () => {

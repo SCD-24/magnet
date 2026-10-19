@@ -7,12 +7,18 @@ export const MAX_AGENT_MESSAGE_TEXT_BYTES = 16384;
 /** Max length of a sender-scoped agent message idempotency key. */
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
 
-/** Why a message was refused at send or dropped at delivery. */
+/**
+ * Why a message was refused at send or dropped at delivery. `taint_held` and `guard_denied` are
+ * Policy Guard outcomes of an agent-to-agent wake that did not run: held for approval because
+ * the sender's turn was based on web content, or refused by policy.
+ */
 export const AGENT_MESSAGE_DROP_REASONS = [
   'hop_limit',
   'wake_limit',
   'fanout_limit',
   'rate_limit',
+  'taint_held',
+  'guard_denied',
 ] as const;
 
 /** Tunable caps on agent messaging (runtime config overrides each; see agent-runtime config). */
@@ -75,7 +81,11 @@ export type AgentMessage = z.infer<typeof agentMessageSchema>;
  */
 export const agentMessageEventPayloadSchema = agentMessageSchema
   .omit({ id: true, text: true })
-  .extend({ messageId: ulid });
+  .extend({
+    messageId: ulid,
+    /** Guard taint labels of the sender's turn, carried to the woken task; absent = []. */
+    taint: z.array(z.string()).optional(),
+  });
 
 /** Payload of agent.message. */
 export type AgentMessageEventPayload = z.infer<typeof agentMessageEventPayloadSchema>;
@@ -98,6 +108,8 @@ export const agentMessageDroppedPayloadSchema = z.object({
   threadId: ulid.optional(),
   hop: z.number().int().min(0),
   limit: z.number().int().min(0),
+  /** The Guard approval a `taint_held` room wake waits on; approving it wakes the recipient. */
+  approvalId: ulid.optional(),
 });
 
 /** Payload of agent.message.dropped. */

@@ -27,6 +27,7 @@ import { createNotifyClient } from './notify-client.js';
 import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
 import { createControlSubscriber } from './control-subscriber.js';
+import { createHeldWakeApprovalSubscriber } from './held-wake-approval-subscriber.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
 import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
@@ -323,11 +324,12 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, room reply mentions, control lock, agent deletion. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, room reply mentions, approved held room wakes, control lock, agent deletion. */
 const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
   createRoomReplySubscriber,
+  createHeldWakeApprovalSubscriber,
   createControlSubscriber,
   createAgentDeletedSubscriber,
 ] as const;
@@ -370,6 +372,7 @@ export async function startRuntime(
     ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
     agents: clients.agents,
     roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
+    ...(clients.guard ? { guard: clients.guard } : {}),
   };
   const subscribers = SUBSCRIBERS.map((create) => create(deps));
   const running = worker.run();

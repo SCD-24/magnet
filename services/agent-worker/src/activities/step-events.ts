@@ -58,12 +58,13 @@ export async function persist(
   input: RunAgentStepInput,
   result: StepOutcome,
   ids: Ids,
+  taint: readonly string[] = [],
 ): Promise<string> {
   const { taskId } = input;
   if (!(await insertTurns(client, input, result, ids))) {
     return (await findAgentTurn(client, taskId)) ?? ids.replyId;
   }
-  await appendEvents(client, input, result, ids);
+  await appendEvents(client, input, result, ids, taint);
   return ids.replyId;
 }
 
@@ -110,11 +111,13 @@ async function appendEvents(
   input: RunAgentStepInput,
   result: StepOutcome,
   ids: Ids,
+  taint: readonly string[],
 ): Promise<void> {
   const { userId, agentId, taskId, threadId } = input;
   const { text } = result;
   const call = modelCallPayload(input, result);
-  const reply = { taskId, threadId, agentId, text };
+  // The replying round's taint rides on the reply so a room @mention wake can carry it on.
+  const reply = { taskId, threadId, agentId, text, ...(taint.length === 0 ? {} : { taint }) };
   const shared = [agentId, taskId, userId, EVENT_SOURCE, EVENT_TRUST];
   const first = [ids.callId, EVENT_TYPES.stepModelCall, JSON.stringify(call)];
   const second = [ids.replyId, EVENT_TYPES.agentReply, JSON.stringify(reply)];
