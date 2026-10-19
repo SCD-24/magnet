@@ -1,0 +1,154 @@
+{
+  "host": {
+    "kernel": "6.12.111+deb13-amd64",
+    "nproc": 2,
+    "mem_available_mib_start": 2199,
+    "nested_kvm": "1"
+  },
+  "started": "2026-10-19T10:11:42+0200",
+  "results": [
+    {
+      "vmm": "qemu",
+      "guest": "1 GiB, 2 vCPU, Alpine 3.24 + Xvfb + Chromium (headful on :99)",
+      "boot_s": [5.090539977999981, 4.999145824999999, 5.198249409999988],
+      "reset_markers": [true, true, true],
+      "pause_api_s": [
+        0.0012229890000128307, 0.0019516929999952026, 0.0016741050000064206, 0.0014509969999778605,
+        0.002739259000009042
+      ],
+      "paused_ok": [true, true, true, true, true],
+      "resume_api_s": [
+        0.003101235000002589, 0.00488205999999991, 0.0016842630000155623, 0.004896698999999671,
+        0.0008787849999976061
+      ],
+      "resume_first_hb_s": [
+        0.05151097899999968, 0.010500919000008935, 0.014308338000006415, 0.0103702670000132,
+        0.006357713999989301
+      ],
+      "snapshot_s": [0.8683716170000082, 0.5717452009999988, 0.4706015160000163],
+      "restore_first_hb_s": [0.43430594000000156, 0.2614774200000056, 0.34706458700000553],
+      "restore_markers": [true, true, true],
+      "snapshot_bytes": {
+        "apparent": 590785347,
+        "allocated": 590790656,
+        "mem_gzip1": 210528887
+      },
+      "rss_running_mib": 647,
+      "rss_after_restore_mib": 617,
+      "extra_args": null,
+      "summary": {
+        "boot_s": {
+          "n": 3,
+          "median": 5.091,
+          "min": 4.999,
+          "max": 5.198
+        },
+        "pause_api_s": {
+          "n": 5,
+          "median": 0.002,
+          "min": 0.001,
+          "max": 0.003
+        },
+        "resume_api_s": {
+          "n": 5,
+          "median": 0.003,
+          "min": 0.001,
+          "max": 0.005
+        },
+        "resume_first_hb_s": {
+          "n": 5,
+          "median": 0.011,
+          "min": 0.006,
+          "max": 0.052
+        },
+        "snapshot_s": {
+          "n": 3,
+          "median": 0.572,
+          "min": 0.471,
+          "max": 0.868
+        },
+        "restore_first_hb_s": {
+          "n": 3,
+          "median": 0.347,
+          "min": 0.261,
+          "max": 0.434
+        }
+      }
+    },
+    {
+      "vmm": "firecracker",
+      "guest": "1 GiB, 2 vCPU, Alpine 3.24 + Xvfb + Chromium (headful on :99)",
+      "boot_s": [7.690347123000009, 6.226573725000009, 6.96636482400001],
+      "reset_markers": [true, true, true],
+      "pause_api_s": [
+        0.0005699369999945247, 0.0005401020000022072, 0.0006175059999975474, 0.0013172879999956422,
+        0.0005018310000082238
+      ],
+      "paused_ok": [true, true, true, true, true],
+      "resume_api_s": [
+        0.018025108000017553, 0.004759806999999228, 0.0019131049999998595, 0.0023890750000248318,
+        0.0016429070000185675
+      ],
+      "resume_first_hb_s": [
+        0.023376293000012538, 0.11258346500000016, 0.0072441720000142595, 0.007793339000016886,
+        0.0017097720000265326
+      ],
+      "snapshot_s": [1.3790250940000135, 1.3826625490000026, 1.9300987760000226],
+      "restore_first_hb_s": [0.07909407599998985, 0.11655363100001637, 0.14097030000002064],
+      "restore_markers": [true, true, true],
+      "snapshot_bytes": {
+        "apparent": 1073768182,
+        "allocated": 1073774592,
+        "mem_gzip1": 209488610
+      },
+      "rss_running_mib": 569,
+      "rss_after_restore_mib": 61,
+      "extra_args": null,
+      "summary": {
+        "boot_s": {
+          "n": 3,
+          "median": 6.966,
+          "min": 6.227,
+          "max": 7.69
+        },
+        "pause_api_s": {
+          "n": 5,
+          "median": 0.001,
+          "min": 0.001,
+          "max": 0.001
+        },
+        "resume_api_s": {
+          "n": 5,
+          "median": 0.002,
+          "min": 0.002,
+          "max": 0.018
+        },
+        "resume_first_hb_s": {
+          "n": 5,
+          "median": 0.008,
+          "min": 0.002,
+          "max": 0.113
+        },
+        "snapshot_s": {
+          "n": 3,
+          "median": 1.383,
+          "min": 1.379,
+          "max": 1.93
+        },
+        "restore_first_hb_s": {
+          "n": 3,
+          "median": 0.117,
+          "min": 0.079,
+          "max": 0.141
+        }
+      }
+    },
+    {
+      "vmm": "cloud-hypervisor",
+      "error": "cloud-hypervisor would not start: [{\"disks\": \"multi\", \"args\": [], \"rc\": 1, \"stderr\": \"cloud-hypervisor:   0.010694s: <main> ERROR:/home/runner/work/cloud-hypervisor/cloud-hypervisor/cloud-hypervisor/src/lib.rs:24 -- Fatal error: ParsingConfig(Validation(ImageTypeRequired))\\nError: Cloud Hypervisor exited with the following chain of errors:\\n  0: Error parsing config\\n  1: Error validating configuration\\n  2: Image type required for disk\"}, {\"disks\": \"multi\", \"args\": [\"--seccomp\", \"false\"], \"rc\": 1, \"stderr\": \"cloud-hypervisor:   0.000652s: <main> ERROR:/home/runner/work/cloud-hypervisor/cloud-hypervisor/cloud-hypervisor/src/lib.rs:24 -- Fatal error: ParsingConfig(Validation(ImageTypeRequired))\\nError: Cloud Hypervisor exited with the following chain of errors:\\n  0: Error parsing config\\n  1: Error validating configuration\\n  2: Image type required for disk\"}, {\"disks\": \"repeat\", \"args\": [\"--seccomp\", \"false\"], \"rc\": 1, \"stderr\": \"cloud-hypervisor:   0.000541s: <main> ERROR:/home/runner/work/cloud-hypervisor/cloud-hypervisor/cloud-hypervisor/src/lib.rs:24 -- Fatal error: ParsingConfig(Validation(ImageTypeRequired))\\nError: Cloud Hypervisor exited with the following chain of errors:\\n  0: Error parsing config\\n  1: Error validating configuration\\n  2: Image type required for disk\"}]",
+      "serial_tail": "",
+      "stderr_tail": "cloud-hypervisor:   0.000541s: <main> ERROR:/home/runner/work/cloud-hypervisor/cloud-hypervisor/cloud-hypervisor/src/lib.rs:24 -- Fatal error: ParsingConfig(Validation(ImageTypeRequired))\nError: Cloud Hypervisor exited with the following chain of errors:\n  0: Error parsing config\n  1: Error validating configuration\n  2: Image type required for disk"
+    }
+  ],
+  "finished": "2026-10-19T10:13:25+0200"
+}

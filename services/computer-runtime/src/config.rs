@@ -3,6 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::driver::VmDriverKind;
 use crate::presign::S3Config;
 
 /// Env prefix for `COMPUTER_TLS_*` mTLS material.
@@ -96,6 +97,8 @@ pub struct Config {
     pub idle_scan_interval: Duration,
     /// Image VMs boot from.
     pub image_version: String,
+    /// Hypervisor driver (`VM_DRIVER`, default `fake`).
+    pub vm_driver: VmDriverKind,
     /// gRPC URL of a VM's daemon with `{vm_id}` standing for the VM id; `None` disables real
     /// desktops (the in-memory fake is used).
     pub vm_daemon_url_template: Option<String>,
@@ -173,6 +176,12 @@ impl Config {
             )?),
             image_version: get("VM_IMAGE_VERSION")
                 .unwrap_or_else(|| DEFAULT_IMAGE_VERSION.to_string()),
+            vm_driver: match get("VM_DRIVER").filter(|v| !v.is_empty()) {
+                None => VmDriverKind::Fake,
+                Some(v) => {
+                    VmDriverKind::parse(&v).ok_or_else(|| ConfigError("VM_DRIVER".into()))?
+                }
+            },
             vm_daemon_url_template: get("VM_DAEMON_URL_TEMPLATE").filter(|v| !v.is_empty()),
             vm_daemon_tls_domain: get("VM_DAEMON_TLS_DOMAIN")
                 .unwrap_or_else(|| DEFAULT_VM_DAEMON_TLS_DOMAIN.to_string()),
@@ -290,6 +299,22 @@ mod tests {
         ])
         .unwrap_err();
         assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
+    }
+
+    #[test]
+    fn vm_driver_defaults_to_the_fake_and_rejects_unknown_values() {
+        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+        assert_eq!(cfg.vm_driver, VmDriverKind::Fake);
+        let cfg = parse(&[("DATABASE_URL", "postgres://x"), ("VM_DRIVER", "")]).unwrap();
+        assert_eq!(cfg.vm_driver, VmDriverKind::Fake);
+        let cfg = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("VM_DRIVER", "firecracker"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.vm_driver, VmDriverKind::Firecracker);
+        let err = parse(&[("DATABASE_URL", "postgres://x"), ("VM_DRIVER", "kata")]).unwrap_err();
+        assert_eq!(err.0, "VM_DRIVER");
     }
 
     #[test]

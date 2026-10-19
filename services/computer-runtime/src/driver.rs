@@ -28,6 +28,49 @@ pub struct VmSpec {
     pub image_version: String,
 }
 
+/// Which hypervisor backs [`VmDriver`], from `VM_DRIVER`. Only `Fake` is implemented. The VM
+/// driver spike (#182, `docs/spikes/vm-driver-spike.md`) recommends Firecracker with Cloud
+/// Hypervisor as the fallback; those drivers land in #184.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VmDriverKind {
+    /// The in-memory [`FakeDriver`]; no real VMs are started.
+    #[default]
+    Fake,
+    /// Firecracker microVMs (reserved, #184).
+    Firecracker,
+    /// Cloud Hypervisor VMs (reserved, #184).
+    CloudHypervisor,
+}
+
+impl VmDriverKind {
+    /// Parses a `VM_DRIVER` value: `fake`, `firecracker` or `cloud-hypervisor`.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "fake" => Some(Self::Fake),
+            "firecracker" => Some(Self::Firecracker),
+            "cloud-hypervisor" => Some(Self::CloudHypervisor),
+            _ => None,
+        }
+    }
+
+    /// The `VM_DRIVER` spelling of this kind.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fake => "fake",
+            Self::Firecracker => "firecracker",
+            Self::CloudHypervisor => "cloud-hypervisor",
+        }
+    }
+
+    /// Whether this crate ships a driver for the kind yet.
+    #[must_use]
+    pub fn is_implemented(self) -> bool {
+        matches!(self, Self::Fake)
+    }
+}
+
 /// A driver operation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriverError(pub String);
@@ -53,7 +96,8 @@ pub trait VmDriver: Send + Sync {
     async fn hibernate(&self, vm: &VmSpec) -> Result<(), DriverError>;
     /// Restores a hibernated VM from its snapshot.
     async fn restore(&self, vm: &VmSpec) -> Result<(), DriverError>;
-    /// Rebuilds the VM from its image, keeping the /shared volume.
+    /// Rebuilds the VM from its image, keeping the per-user home disk (`/shared` lives on the
+    /// platform side).
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError>;
 }
 
@@ -148,5 +192,26 @@ impl VmDriver for FakeDriver {
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("reset", vm).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VmDriverKind;
+
+    #[test]
+    fn driver_kinds_round_trip_and_only_the_fake_is_implemented() {
+        for kind in [
+            VmDriverKind::Fake,
+            VmDriverKind::Firecracker,
+            VmDriverKind::CloudHypervisor,
+        ] {
+            assert_eq!(VmDriverKind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(VmDriverKind::parse("qemu"), None);
+        assert_eq!(VmDriverKind::default(), VmDriverKind::Fake);
+        assert!(VmDriverKind::Fake.is_implemented());
+        assert!(!VmDriverKind::Firecracker.is_implemented());
+        assert!(!VmDriverKind::CloudHypervisor.is_implemented());
     }
 }

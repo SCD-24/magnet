@@ -36,8 +36,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::from_env()?;
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
 
-    // No hypervisor driver exists yet: VMs are tracked in the database and driven by the
-    // in-memory fake.
+    // Only the in-memory fake exists yet (real drivers: #184). Refuse a configured real driver
+    // rather than silently running the fake in its place.
+    if !cfg.vm_driver.is_implemented() {
+        return Err(format!(
+            "VM_DRIVER={} is not implemented yet (#184); unset it or use fake",
+            cfg.vm_driver.as_str()
+        )
+        .into());
+    }
     tracing::warn!("using the in-memory fake VM driver; no real VMs are started");
     let desktops: Arc<dyn DesktopDriver> = if let Some(url) = &cfg.vm_daemon_url_template {
         Arc::new(GrpcDesktopDriver::new(

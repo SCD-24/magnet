@@ -1,0 +1,80 @@
+{
+  "host": {
+    "kernel": "6.12.111+deb13-amd64",
+    "nproc": 2,
+    "mem_available_mib_start": 2168,
+    "nested_kvm": "1"
+  },
+  "started": "2026-10-19T10:13:51+0200",
+  "results": [
+    {
+      "vmm": "cloud-hypervisor",
+      "guest": "1 GiB, 2 vCPU, Alpine 3.24 + Xvfb + Chromium (headful on :99)",
+      "boot_s": [5.881023456999969, 5.993367847000002, 5.317889979999961],
+      "reset_markers": [true, true, true],
+      "pause_api_s": [
+        0.011392426999975669, 0.004039669999997386, 0.0031962290000251414, 0.0029285780000236628,
+        0.002474415999984103
+      ],
+      "paused_ok": [true, true, true, true, true],
+      "resume_api_s": [
+        0.004248740999969414, 0.010213277000048038, 0.00845089500000995, 0.0038658130000044366,
+        0.00371257599999808
+      ],
+      "resume_first_hb_s": [
+        0.004334712000002128, 0.010311411000031967, 0.008548206999989816, 0.003952014999981657,
+        0.003794369999980063
+      ],
+      "snapshot_s": [0.9046387299999878, 0.9970768849999558, 0.9369675959999881],
+      "restore_first_hb_s": [6.398430812000015, 2.450768729999993, 0.2757459829999789],
+      "restore_markers": [true, true, true],
+      "snapshot_bytes": {
+        "apparent": 1073795829,
+        "allocated": 1073803264,
+        "mem_gzip1": 209703489
+      },
+      "rss_running_mib": 578,
+      "rss_after_restore_mib": 1031,
+      "extra_args": [],
+      "summary": {
+        "boot_s": {
+          "n": 3,
+          "median": 5.881,
+          "min": 5.318,
+          "max": 5.993
+        },
+        "pause_api_s": {
+          "n": 5,
+          "median": 0.003,
+          "min": 0.002,
+          "max": 0.011
+        },
+        "resume_api_s": {
+          "n": 5,
+          "median": 0.004,
+          "min": 0.004,
+          "max": 0.01
+        },
+        "resume_first_hb_s": {
+          "n": 5,
+          "median": 0.004,
+          "min": 0.004,
+          "max": 0.01
+        },
+        "snapshot_s": {
+          "n": 3,
+          "median": 0.937,
+          "min": 0.905,
+          "max": 0.997
+        },
+        "restore_first_hb_s": {
+          "n": 3,
+          "median": 2.451,
+          "min": 0.276,
+          "max": 6.398
+        }
+      }
+    }
+  ],
+  "finished": "2026-10-19T10:14:46+0200"
+}
