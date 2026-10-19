@@ -58,7 +58,7 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `OPENAI_OAUTH_AUTHORIZE_URL` (`https://auth.openai.com/oauth/authorize`), `OPENAI_OAUTH_TOKEN_URL` (`https://auth.openai.com/oauth/token`), `OPENAI_OAUTH_REDIRECT_URI` (`http://localhost:1455/auth/callback`).
 - `CHATGPT_BASE_URL` (`https://chatgpt.com/backend-api`): backend used for ChatGPT subscription calls.
 - `OPENROUTER_BASE_URL` (`https://openrouter.ai/api/v1`).
-- `ANTHROPIC_BASE_URL` (`https://api.anthropic.com`), `OPENAI_BASE_URL` (`https://api.openai.com`): bases for the model catalogue fetch.
+- `ANTHROPIC_BASE_URL` (`https://api.anthropic.com`), `OPENAI_BASE_URL` (`https://api.openai.com`): bases for the model catalogue fetch and for Generate / key verification (Anthropic SDK appends `/v1/messages`; OpenAI uses `{OPENAI_BASE_URL}/v1`). Trailing slashes are ignored.
 - `MODEL_CATALOG_TTL_MS` (`3600000`): catalogue cache lifetime.
 - `MODEL_FRONTIER` (`anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5`): ordered defaults for COORDINATOR.
 - `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5`): ordered defaults for TRIAGE.

@@ -47,10 +47,18 @@ function compatAdapter(flavour: Flavour, logger: Logger, baseURL?: string) {
   return createOpenAICompatAdapter({ flavour, createClient, logger });
 }
 
-function buildAdapters(config: Config, logger: Logger) {
+const trimSlash = (url: string): string => url.replace(/\/+$/, '');
+
+/**
+ * Build the provider adapters; Anthropic and OpenAI honour `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`.
+ * @param config - parsed service configuration.
+ * @param logger - service logger.
+ * @returns adapters keyed by provider.
+ */
+export function buildAdapters(config: Config, logger: Logger) {
   return {
-    anthropic: anthropicAdapter(config.ANTHROPIC_CACHE_TTL),
-    openai: compatAdapter('openai', logger),
+    anthropic: anthropicAdapter(config.ANTHROPIC_CACHE_TTL, trimSlash(config.ANTHROPIC_BASE_URL)),
+    openai: compatAdapter('openai', logger, `${trimSlash(config.OPENAI_BASE_URL)}/v1`),
     openrouter: compatAdapter('openrouter', logger, config.OPENROUTER_BASE_URL),
     chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
@@ -98,9 +106,13 @@ function subscriptionProviders(config: Config): Provider[] {
 }
 
 /** Anthropic adapter: SDK retries off, the gateway owns the retry loop. */
-function anthropicAdapter(cacheTtl: Config['ANTHROPIC_CACHE_TTL']) {
+function anthropicAdapter(cacheTtl: Config['ANTHROPIC_CACHE_TTL'], baseURL: string) {
   const createClient = (auth: ProviderAuth): AnthropicClient =>
-    new Anthropic({ maxRetries: 0, ...anthropicClientOptions(auth) }) as unknown as AnthropicClient;
+    new Anthropic({
+      maxRetries: 0,
+      baseURL,
+      ...anthropicClientOptions(auth),
+    }) as unknown as AnthropicClient;
   return createAnthropicAdapter({ createClient, cacheTtl });
 }
 
