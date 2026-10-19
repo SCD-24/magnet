@@ -6,8 +6,20 @@
 #      BOOT_ITER (cold boots incl. resets, default 3), VMMS (default "qemu firecracker cloud-hypervisor"),
 #      GUEST_MIB (guest RAM, default 1024), DESKTOPS (agent desktops in the guest, default 1; >1 needs
 #      the rootfs from vm-bench-multi.sh), ROOTFS_BASE (default img/rootfs.base.ext4).
+#      COLD=1 adds a cold (compressed, page-cache-evicted) wake. COLD_VARIANTS (Firecracker, #184a)
+#      picks the cold-wake paths to compare, each COLD_ITER (default 1) times, interleaved:
+#        zstd       whole snapshot dir zstd -1, decompress, File backend (the #348 path, the default)
+#        pack       zero pages stripped (fc_mempack.py), rebuilt as a sparse mem file, File backend
+#        pack-shm   as pack, but the mem file is rebuilt on tmpfs (COLD_SHM_DIR, default /dev/shm). The tmpfs
+#                   must hold the whole guest RAM: the next snapshot touches every page, and tmpfs
+#                   allocates the holes, so a smaller tmpfs makes it fail with EFAULT (seen on grok-sandbox)
+#        uffd       no mem file: fc_uffd_handler.py streams the pack into guest memory (Uffd backend),
+#                   restore starts at once and the handler pre-populates while the guest runs
+#        uffd-lazy  as uffd, but pages are only copied when the guest faults on them
+#      The uffd variants need read/write on /dev/userfaultfd; without it they are recorded as skipped.
 set -euo pipefail
 D=${MAGNET_VM_DIR:-$HOME/magnet-vm}
+export SPIKE_DIR=${SPIKE_DIR:-$(cd "$(dirname "$0")" && pwd)}
 exec python3 - "$D" "${ITER:-5}" "${SNAP_ITER:-3}" "${BOOT_ITER:-3}" "${VMMS:-qemu firecracker cloud-hypervisor}" <<'PY'
 import http.client, json, os, re, shutil, socket, statistics, subprocess, sys, time, zlib
 
@@ -19,6 +31,10 @@ BASE = os.environ.get("ROOTFS_BASE", f"{IMG}/rootfs.base.ext4")
 MULTI = DESKTOPS > 1 or os.environ.get("USE_INIT2") == "1"
 INIT = "/sbin/magnet-init2" if MULTI else "/sbin/magnet-init"
 COLD = os.environ.get("COLD") == "1"
+COLD_VARIANTS = os.environ.get("COLD_VARIANTS", "").split()
+COLD_ITER = int(os.environ.get("COLD_ITER", "1"))
+SPIKE = os.environ.get("SPIKE_DIR", D)
+SHM = os.path.join(os.environ.get("COLD_SHM_DIR", "/dev/shm"), "magnet-coldwake")
 CMD = f"console=ttyS0 reboot=k panic=1 root=/dev/vda rw init={INIT} magnet.desktops={DESKTOPS}"
 FR = re.compile(rb"FR (\d+) \w+ s=(\d+)")
 MEMLINE = re.compile(rb"MEM(\d+) (\d+)")
@@ -103,9 +119,18 @@ class Firecracker(VMM):
     def snapshot(s, d):
         s.api("PUT", "/snapshot/create", {"snapshot_type": "Full", "snapshot_path": f"{d}/vmstate", "mem_file_path": f"{d}/mem"})
         return f"{d}/mem"
-    def restore(s, d):
+    helper = None
+    def restore(s, d, mem=None, uffd_sock=None):
         s.start_proc()
-        s.api("PUT", "/snapshot/load", {"snapshot_path": f"{d}/vmstate", "mem_backend": {"backend_type": "File", "backend_path": f"{d}/mem"}, "resume_vm": True})
+        backend = {"backend_type": "Uffd", "backend_path": uffd_sock} if uffd_sock else {"backend_type": "File", "backend_path": mem or f"{d}/mem"}
+        s.api("PUT", "/snapshot/load", {"snapshot_path": f"{d}/vmstate", "mem_backend": backend, "resume_vm": True})
+    def kill(s):
+        super().kill()
+        if s.helper and s.helper.poll() is None:
+            s.helper.terminate()
+            try: s.helper.wait(10)
+            except subprocess.TimeoutExpired: s.helper.kill(); s.helper.wait()
+        s.helper = None
 
 class CloudHypervisor(VMM):
     name = "cloud-hypervisor"
@@ -261,7 +286,7 @@ def bench(v):
         time.sleep(0.5); r["restore_markers"].append(last_hb(v.serial)[1] == "ok")
         log(v.name, f"snapshot/restore {i+1}: save={r['snapshot_s'][-1]:.2f}s restore_to_hb={r['restore_first_hb_s'][-1]:.2f}s markers_ok={r['restore_markers'][-1]}")
     r["rss_after_restore_mib"] = rss_mib(v.proc.pid)
-    if COLD: r["cold"] = cold_restore(v)
+    if COLD: r["cold"] = cold_variants(v) if COLD_VARIANTS else cold_restore(v)
     return r
 
 ZSTD = shutil.which("zstd")
@@ -313,6 +338,89 @@ def cold_restore(v):
          "markers_ok": last_hb(log_now)[1] == "ok"}
     log(v.name, "cold wake:", c)
     return c
+
+sys.path.insert(0, SPIKE)
+def uffd_ok():
+    try: os.close(os.open("/dev/userfaultfd", os.O_RDWR)); return True
+    except OSError: return False
+def cold_variant(v, var):
+    """One cold wake of the running VM along path `var` (see COLD_VARIANTS). The wake clock starts
+    after compression and page-cache eviction, as in cold_restore, and covers everything after:
+    decompress or unpack, Firecracker restore, first heartbeat, first frame on every desktop."""
+    import fc_mempack as mp
+    d = f"{RUN}/snap-{v.name}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    shutil.rmtree(SHM, ignore_errors=True)
+    time.sleep(1); v.pause(); n0 = last_hb(v.serial)[0]; seq0 = frame_seq(v.serial)
+    t = time.monotonic(); v.snapshot(d); snap_s = time.monotonic() - t
+    mem_alloc = os.stat(f"{d}/mem").st_blocks * 512
+    v.kill()
+    c = {"variant": var, "snapshot_s": round(snap_s, 3), "mem_allocated_bytes": mem_alloc}
+    t = time.monotonic()
+    if var == "zstd":
+        files = compress_dir(d)
+    else:
+        c["pack"] = mp.pack(f"{d}/mem", f"{d}/mem.pack"); os.remove(f"{d}/mem")
+        subprocess.run([ZSTD, "-q", "-1", "--rm", f"{d}/vmstate", "-o", f"{d}/vmstate.zst"], check=True)
+        files = [f"{d}/vmstate.zst", f"{d}/mem.pack.zst", f"{d}/mem.pack.idx"]
+    c["compress_s"] = round(time.monotonic() - t, 3)
+    c["compressed_bytes"] = sum(os.path.getsize(f) for f in files)
+    for f in files: evict(f)
+    t = time.monotonic()  # wake starts
+    if var == "zstd":
+        decompress(files); c["decompress_s"] = round(time.monotonic() - t, 3)
+        c["mem_allocated_after_bytes"] = os.stat(f"{d}/mem").st_blocks * 512
+        t1 = time.monotonic(); v.restore(d)
+    elif var in ("pack", "pack-shm"):
+        decompress([f"{d}/vmstate.zst"])
+        target = f"{d}/mem" if var == "pack" else f"{SHM}/mem"
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        c["unpack"] = mp.unpack(f"{d}/mem.pack", target); c["decompress_s"] = round(time.monotonic() - t, 3)
+        t1 = time.monotonic(); v.restore(d, mem=target)
+    else:
+        decompress([f"{d}/vmstate.zst"])
+        sock, hlog = f"{RUN}/uffd.sock", f"{RUN}/uffd-{VMM.n + 1}.log"
+        if os.path.exists(sock): os.remove(sock)
+        v.helper = subprocess.Popen([sys.executable, f"{SPIKE}/fc_uffd_handler.py", sock, f"{d}/mem.pack", hlog,
+                                     "lazy" if var == "uffd-lazy" else "eager"], stdin=subprocess.DEVNULL)
+        poll(lambda: os.path.exists(sock), 10, v.helper)
+        c["decompress_s"] = round(time.monotonic() - t, 3)  # handler up; the stream itself overlaps the restore
+        t1 = time.monotonic(); v.restore(d, uffd_sock=sock)
+    c["restore_api_s"] = round(time.monotonic() - t1, 3)
+    log_now = v.serial
+    poll(lambda: last_hb(log_now)[0] > n0, 240, v.proc)
+    c["wake_to_hb_s"] = round(time.monotonic() - t, 3)
+    ff = first_frames(log_now, seq0, t, 90, v.proc)
+    c["wake_to_first_frame_s"] = ff
+    c["wake_to_all_frames_s"] = round(max(x for x in ff if x is not None), 3) if ff and any(x is not None for x in ff) else None
+    time.sleep(0.5); c["markers_ok"] = last_hb(log_now)[1] == "ok"
+    c["rss_after_mib"] = rss_mib(v.proc.pid)
+    if var.startswith("uffd"):
+        time.sleep(2)
+        try: c["handler"] = [json.loads(l) for l in open(hlog) if '"ev": "tick"' not in l]
+        except FileNotFoundError: c["handler"] = None
+        c["handler_rss_mib"] = rss_mib(v.helper.pid) if v.helper else None
+    if var == "pack-shm" and os.path.exists(f"{SHM}/mem"): os.remove(f"{SHM}/mem")  # still mapped by the VM until it exits
+    log(v.name, f"cold wake [{var}]:", {k: c[k] for k in c if k not in ("handler",)})
+    return c
+def cold_variants(v):
+    if v.name != "firecracker": return {"variants": {"zstd": [cold_restore(v)]}}
+    out = {var: [] for var in COLD_VARIANTS}
+    for it in range(COLD_ITER):
+        for var in COLD_VARIANTS:
+            if var.startswith("uffd") and not uffd_ok():
+                out[var].append({"variant": var, "skipped": "no read/write access to /dev/userfaultfd"}); continue
+            try: out[var].append(cold_variant(v, var))
+            except Exception as e:
+                log(v.name, f"cold wake [{var}] FAILED:", str(e)[:500]); out[var].append({"variant": var, "error": str(e)[:1000], "serial_tail": tail(v.serial) if getattr(v, "serial", None) else None})
+                v.kill(); fresh_rootfs(); v.boot(); poll(lambda: b"MAGNET_READY" in read(v.serial), 420, v.proc, 0.02); time.sleep(3)
+    summ = {}
+    for var, rs in out.items():
+        ok = [x for x in rs if "wake_to_all_frames_s" in x]
+        summ[var] = {"first_frame_all_desktops_s": stats([x["wake_to_all_frames_s"] for x in ok]),
+                     "first_hb_s": stats([x["wake_to_hb_s"] for x in ok]), "decompress_s": stats([x["decompress_s"] for x in ok]),
+                     "compressed_bytes": stats([x["compressed_bytes"] for x in ok]), "markers_ok": [x["markers_ok"] for x in ok],
+                     "skipped_or_failed": len(rs) - len(ok)}
+    return {"variants": out, "summary": summ}
 
 classes = {"qemu": Qemu, "firecracker": Firecracker, "cloud-hypervisor": CloudHypervisor}
 out = {"host": {"kernel": os.uname().release, "nproc": os.cpu_count(), "mem_available_mib_start": avail_mib(),

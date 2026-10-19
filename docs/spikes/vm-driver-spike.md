@@ -110,6 +110,37 @@ Against Design's first-frame thresholds (under 2 s / 2–10 s / over 10 s):
 | Measured cold wake + download at 1 GB/s | 3.3 s | 9.7 s | 10.6 s |
 
 
+## Firecracker cold wake (#184a, #356)
+
+Goal: a cold wake to first frame under 5 s for the 4 GiB / 4-desktop guest above. Script: `scripts/spike/fc-coldwake.sh`, which runs `vm-bench.sh` with `COLD_VARIANTS` on the same guest, kernel, host (grok-sandbox, 2 vCPU, nested KVM) and frame probe as #348. The wake clock starts after compression and page-cache eviction, exactly as in the #348 cold wake, and ends when every desktop has drawn a new frame. **No object-store download is included.**
+
+- `zstd`: the #348 path. The whole snapshot dir is zstd -1 compressed, decompressed and mapped with the File backend. zstd writes the 4 GiB file fully allocated.
+- `pack`: `scripts/spike/fc_mempack.py` drops the zero 4 KiB pages before compression. The guest had about 1.27 GiB of non-zero pages (about 310k pages in 3,000–5,000 extents) out of 4 GiB. On wake, the file is rebuilt as a sparse file and mapped with the File backend.
+- `uffd`: no memory file at all. `scripts/spike/fc_uffd_handler.py` is a userfaultfd page server for Firecracker's Uffd backend. Restore starts at once, the packed stream is decompressed into a staging buffer while the VM restores, and each extent is UFFDIO_COPYed into guest memory as soon as it arrives. Faults are served first: zero runs get UFFDIO_ZEROPAGE, and data pages wait for the stream.
+- `uffd-lazy`: the same handler, but pages are copied only when the guest faults on them.
+- `pack-shm` (the file rebuilt on tmpfs) was measured in a first run and dropped (see below).
+
+Run 2 (14:09–14:16 CEST), all four variants interleaved, 3 runs each; raw: `scripts/spike/results/2026-10-19-grok-sandbox-fc-coldwake-uffd.json`:
+
+| Variant (4 desktops) | Before restore starts | Wake → first heartbeat | Wake → first frame, all desktops (median, min–max) | Host RSS after |
+|---|---|---|---|---|
+| `zstd` (#348 path) | 4.64 s decompress | 5.49 s | 7.94 s (7.54–9.31) | 452 MiB |
+| `pack` | 2.89 s unpack | 3.61 s | 6.19 s (5.96–6.99) | 436 MiB |
+| **`uffd`** (eager) | 0.05 s (handler up) | 2.76 s | **4.60 s (3.94–4.93)** | 1217 MiB + 14 MiB handler |
+| `uffd-lazy` | 0.04 s | 3.14 s | 5.34 s (5.06–6.89) | 427 MiB + 1284 MiB handler |
+
+Run 1 (14:02–14:06 CEST, File backend only; raw: `scripts/spike/results/2026-10-19-grok-sandbox-fc-coldwake-file-backend.json`): `zstd` 8.51 s (n=1), `pack` 7.20 s (5.85–7.57), `pack-shm` 6.54 s (6.50–9.47). Warm restore to first frame was 3.41 s.
+
+- **The eager UFFD page server meets the target.** All 3 runs were under 5 s at 4 desktops: 4.60 s median, against 9.37 s in #348 and 7.94 s for the same path in this run. The home and Chromium-profile markers survived every wake. The handler finished copying all 1.27 GiB 1.9–2.3 s after the wake started, which is bound by zstd plus the Python copy loop on 2 vCPU. The guest faulted only 4–5 times before then. The last frame came 1.7–1.9 s after the first heartbeat.
+- **Stripping zero pages alone isn't enough.** It saves about 1.7 s of decompression (6.2 s median), but with the File backend each touched 4 KiB page is a host fault on a private file mapping under nested KVM. That page-in takes 2.5–4 s, and 3.4 s even with the file hot in the page cache.
+- **Lazy UFFD is worse than eager** (5.34 s), and it keeps a 1.3 GiB staging buffer in the handler for the VM's lifetime. Eager copies everything, then frees the staging buffer (14 MiB handler RSS). The price is that the VM's RSS is the whole non-zero working set, 1.2 GiB, right after wake, the same as a running 4-desktop VM.
+- **`pack-shm` is unsafe.** A private mapping of a tmpfs file allocates its holes when touched. The next snapshot reads every page, so with /dev/shm (3.9 GiB) smaller than the guest (4 GiB) it failed with EFAULT. It's off by default and only runs when tmpfs can hold the whole guest.
+- **Host requirement:** Firecracker opens `/dev/userfaultfd`, which is root-only on Debian. The host needs `setfacl -m u:<firecracker user>:rw /dev/userfaultfd`; the jailer passes it into the jail.
+- **Not tried:** hugetlbfs 2M pages (reserving 4 GiB needs root); a download in the loop (the stream design lets the download feed the handler directly).
+- **Caveat:** in run 2 the in-guest probe reported no new frame in the warm-restore and pause/resume steps (the heartbeat returned). The cold wakes, which are the measurement here, all reported frames.
+
+**Recommendation:** keep Firecracker for v1. The #184a driver restores through a UFFD page server that is fed by the snapshot download stream (eager populate, faults served first), and uploads zero-page-stripped snapshots. Port the handler to Rust (Firecracker's `examples/uffd` is the starting point) and run it as a supervised sibling of each Firecracker process. Re-measure with a real object-store download on the production host type.
+
 ## All candidates, all criteria
 
 "Measured" means the table above. "Cited" means taken from the linked source, not measured here.
@@ -170,7 +201,7 @@ Against Design's first-frame thresholds (under 2 s / 2–10 s / over 10 s):
 - #184c `infra/tofu` KVM node pool and a host-agent DaemonSet in `deploy/helm`, with `infra/tofu-contract.test.ts` updated. **M**
 - #185 host tap plus nftables default-deny to the Egress Proxy, and the in-VM rules. **M**
 - SPIRE node attestation for `spiffe://…/vm/<vm_id>`. **M**
-- Firecracker cold wake: strip zero pages from the memory file before upload (or use diff snapshots), and prototype a UFFD page server fed by the download stream. The target is a cold wake to first frame under 5 s with 4 desktops. This gates #184a. **M**
+- Firecracker cold wake (#356): measured. A zero-page-stripped snapshot plus an eager UFFD page server reached 4.60 s median at 4 desktops (see above). Remaining: a Rust handler fed by the download stream, inside #184a. **M**
 - Re-run `vm-bench-multi.sh` on a C8i or bare-metal host with a real object-store download, and with x11vnc in the guest. **S**
 
 ## Unknowns (timebox kept: about half a day)

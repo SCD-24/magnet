@@ -1,0 +1,434 @@
+{
+  "host": {
+    "kernel": "6.12.111+deb13-amd64",
+    "nproc": 2,
+    "mem_available_mib_start": 6354,
+    "nested_kvm": "1"
+  },
+  "started": "2026-10-19T14:02:15+0200",
+  "results": [
+    {
+      "vmm": "firecracker",
+      "guest": "4096 MiB, 2 vCPU, Alpine 3.24, 4 desktop(s) of Xvfb + Chromium",
+      "boot_s": [27.253937675000998],
+      "reset_markers": [true],
+      "resume_first_frame_s": [
+        [0.1045304519993806, 0.12516865899851837, 0.1456713719999243, 0.04177938499924494]
+      ],
+      "restore_first_frame_s": [
+        [3.4058983939994505, 2.8182921139996324, 3.0625616449997324, 3.307748854998863]
+      ],
+      "guest_mem_used_kib": {
+        "0": 150284,
+        "1": 416500,
+        "2": 600824,
+        "3": 783200,
+        "4": 966928
+      },
+      "host_rss_at_mem_mib": {
+        "0": 208,
+        "1": 718,
+        "2": 902,
+        "3": 1084,
+        "4": 1264
+      },
+      "pause_api_s": [0.0006343579989334103],
+      "paused_ok": [true],
+      "resume_api_s": [0.00805871299962746],
+      "resume_first_hb_s": [0.008152057998813689],
+      "snapshot_s": [3.464359171999604],
+      "restore_first_hb_s": [0.4299114549994556],
+      "restore_markers": [true],
+      "snapshot_bytes": {
+        "apparent": 4294993717,
+        "allocated": 4295000064,
+        "mem_gzip1": null
+      },
+      "rss_running_mib": 1324,
+      "rss_after_restore_mib": 487,
+      "cold": {
+        "variants": {
+          "zstd": [
+            {
+              "variant": "zstd",
+              "snapshot_s": 4.681,
+              "mem_allocated_bytes": 4294971392,
+              "compress_s": 3.802,
+              "compressed_bytes": 298564314,
+              "decompress_s": 3.778,
+              "mem_allocated_after_bytes": 4294971392,
+              "restore_api_s": 0.014,
+              "wake_to_hb_s": 4.46,
+              "wake_to_first_frame_s": [
+                8.325502792000407, 8.510207912000624, 5.836994118000803, 7.772802303999924
+              ],
+              "wake_to_all_frames_s": 8.51,
+              "markers_ok": true,
+              "rss_after_mib": 513
+            },
+            {
+              "variant": "zstd",
+              "error": "FC PUT /snapshot/create: 400 b'{\"fault_message\":\"Create snapshot error: Cannot write memory file: Cannot dump memory: Guest memory error: Bad address (os error 14)\"}'",
+              "serial_tail": "HB 157 m=ok\nFR 1 a42c53c7 s=245\nHB 158 m=ok\nHB 159 m=ok\nFR 2 a220518f s=246\nHB 160 m=ok\n2026-10-19T14:04:01.152751733 [anonymous-instance:fc_api] The API server received a Patch request on \"/vm\" with body \"{\\\"state\\\": \\\"Paused\\\"}\".\n2026-10-19T14:04:01.152822025 [anonymous-instance:main] 'pause vm' VMM action took 35 us.\n2026-10-19T14:04:01.152831122 [anonymous-instance:fc_api] The request was executed successfully. Status code: 204 No Content.\n2026-10-19T14:04:01.152833627 [anonymous-instance:fc_api] 'pause vm' API request took 86 us.\n2026-10-19T14:04:01.153238765 [anonymous-instance:fc_api] The API server received a Put request on \"/snapshot/create\" with body \"{\\\"snapshot_type\\\": \\\"Full\\\", \\\"snapshot_path\\\": \\\"/home/user/magnet-vm/runs/bench/snap-firecracker/vmstate\\\", \\\"mem_file_path\\\": \\\"/home/user/magnet-vm/runs/bench/snap-firecracker/mem\\\"}\".\n2026-10-19T14:04:04.929271160 [anonymous-instance:fc_api] Received Error. Status code: 400 Bad Request. Message: Create snapshot error: Cannot write memory file: Cannot dump memory: Guest memory error: Bad address (os error 14)"
+            },
+            {
+              "variant": "zstd",
+              "error": "FC PUT /snapshot/create: 400 b'{\"fault_message\":\"Create snapshot error: Cannot write memory file: Cannot dump memory: Guest memory error: Bad address (os error 14)\"}'",
+              "serial_tail": "FR 4 e35cc46b s=204\nHB 92 m=ok\nHB 93 m=ok\nFR 1 8a504a02 s=205\nHB 94 m=ok\nFR 2 199a1160 s=206\n2026-10-19T14:05:12.733294202 [anonymous-instance:fc_api] The API server received a Patch request on \"/vm\" with body \"{\\\"state\\\": \\\"Paused\\\"}\".\n2026-10-19T14:05:12.733363791 [anonymous-instance:main] 'pause vm' VMM action took 33 us.\n2026-10-19T14:05:12.733378468 [anonymous-instance:fc_api] The request was executed successfully. Status code: 204 No Content.\n2026-10-19T14:05:12.733390651 [anonymous-instance:fc_api] 'pause vm' API request took 100 us.\n2026-10-19T14:05:12.733647533 [anonymous-instance:fc_api] The API server received a Put request on \"/snapshot/create\" with body \"{\\\"snapshot_type\\\": \\\"Full\\\", \\\"snapshot_path\\\": \\\"/home/user/magnet-vm/runs/bench/snap-firecracker/vmstate\\\", \\\"mem_file_path\\\": \\\"/home/user/magnet-vm/runs/bench/snap-firecracker/mem\\\"}\".\n2026-10-19T14:05:16.210333239 [anonymous-instance:fc_api] Received Error. Status code: 400 Bad Request. Message: Create snapshot error: Cannot write memory file: Cannot dump memory: Guest memory error: Bad address (os error 14)"
+            }
+          ],
+          "pack": [
+            {
+              "variant": "pack",
+              "snapshot_s": 5.631,
+              "mem_allocated_bytes": 4294971392,
+              "pack": {
+                "total_bytes": 4294967296,
+                "nonzero_pages": 307999,
+                "nonzero_bytes": 1261563904,
+                "extents": 3104,
+                "pack_s": 4.9
+              },
+              "compress_s": 5.333,
+              "compressed_bytes": 296693022,
+              "unpack": {
+                "unpack_s": 3.098,
+                "allocated_bytes": 1261588480
+              },
+              "decompress_s": 3.1,
+              "restore_api_s": 0.015,
+              "wake_to_hb_s": 4.367,
+              "wake_to_first_frame_s": [
+                7.168441689000247, 7.571078652999859, 5.697242700000061, 6.9733332300002075
+              ],
+              "wake_to_all_frames_s": 7.571,
+              "markers_ok": true,
+              "rss_after_mib": 505
+            },
+            {
+              "variant": "pack",
+              "snapshot_s": 3.94,
+              "mem_allocated_bytes": 4294971392,
+              "pack": {
+                "total_bytes": 4294967296,
+                "nonzero_pages": 306963,
+                "nonzero_bytes": 1257320448,
+                "extents": 2881,
+                "pack_s": 2.93
+              },
+              "compress_s": 3.442,
+              "compressed_bytes": 298580979,
+              "unpack": {
+                "unpack_s": 2.37,
+                "allocated_bytes": 1257336832
+              },
+              "decompress_s": 2.372,
+              "restore_api_s": 0.018,
+              "wake_to_hb_s": 3.557,
+              "wake_to_first_frame_s": [
+                5.623090607999984, 5.760862083001484, 5.848630271000729, 3.557375997001145
+              ],
+              "wake_to_all_frames_s": 5.849,
+              "markers_ok": true,
+              "rss_after_mib": 492
+            },
+            {
+              "variant": "pack",
+              "snapshot_s": 3.729,
+              "mem_allocated_bytes": 4294971392,
+              "pack": {
+                "total_bytes": 4294967296,
+                "nonzero_pages": 307337,
+                "nonzero_bytes": 1258852352,
+                "extents": 2830,
+                "pack_s": 3.338
+              },
+              "compress_s": 3.862,
+              "compressed_bytes": 298913018,
+              "unpack": {
+                "unpack_s": 2.347,
+                "allocated_bytes": 1258876928
+              },
+              "decompress_s": 2.349,
+              "restore_api_s": 0.015,
+              "wake_to_hb_s": 3.308,
+              "wake_to_first_frame_s": [
+                6.412593641000058, 6.89935737199994, 7.091896529000223, 7.202159849000964
+              ],
+              "wake_to_all_frames_s": 7.202,
+              "markers_ok": true,
+              "rss_after_mib": 508
+            }
+          ],
+          "pack-shm": [
+            {
+              "variant": "pack-shm",
+              "snapshot_s": 5.179,
+              "mem_allocated_bytes": 4294971392,
+              "pack": {
+                "total_bytes": 4294967296,
+                "nonzero_pages": 308659,
+                "nonzero_bytes": 1264267264,
+                "extents": 3080,
+                "pack_s": 4.581
+              },
+              "compress_s": 5.09,
+              "compressed_bytes": 297533080,
+              "unpack": {
+                "unpack_s": 3.004,
+                "allocated_bytes": 1264267264
+              },
+              "decompress_s": 3.006,
+              "restore_api_s": 0.026,
+              "wake_to_hb_s": 3.559,
+              "wake_to_first_frame_s": [
+                8.142516650999823, 8.783784901001127, 9.472088503000123, 6.7901765229999
+              ],
+              "wake_to_all_frames_s": 9.472,
+              "markers_ok": true,
+              "rss_after_mib": 537
+            },
+            {
+              "variant": "pack-shm",
+              "snapshot_s": 5.789,
+              "mem_allocated_bytes": 4294971392,
+              "pack": {
+                "total_bytes": 4294967296,
+                "nonzero_pages": 306634,
+                "nonzero_bytes": 1255972864,
+                "extents": 2915,
+                "pack_s": 3.674
+              },
+              "compress_s": 4.148,
+              "compressed_bytes": 298412820,
+              "unpack": {
+                "unpack_s": 1.99,
+                "allocated_bytes": 1255972864
+              },
+              "decompress_s": 1.992,
+              "restore_api_s": 0.011,
+              "wake_to_hb_s": 3.044,
+              "wake_to_first_frame_s": [
+                5.035480940001435, 5.835570147000908, 6.247504509001374, 6.543986387001496
+              ],
+              "wake_to_all_frames_s": 6.544,
+              "markers_ok": true,
+              "rss_after_mib": 508
+            },
+            {
+              "variant": "pack-shm",
+              "snapshot_s": 5.157,
+              "mem_allocated_bytes": 4294971392,
+              "pack": {
+                "total_bytes": 4294967296,
+                "nonzero_pages": 307597,
+                "nonzero_bytes": 1259917312,
+                "extents": 2905,
+                "pack_s": 3.704
+              },
+              "compress_s": 4.208,
+              "compressed_bytes": 297397738,
+              "unpack": {
+                "unpack_s": 1.904,
+                "allocated_bytes": 1259917312
+              },
+              "decompress_s": 1.906,
+              "restore_api_s": 0.017,
+              "wake_to_hb_s": 2.639,
+              "wake_to_first_frame_s": [
+                6.496356751000349, 5.387856036000812, 5.968445430000429, 6.1735699720011326
+              ],
+              "wake_to_all_frames_s": 6.496,
+              "markers_ok": true,
+              "rss_after_mib": 487
+            }
+          ],
+          "uffd": [
+            {
+              "variant": "uffd",
+              "skipped": "no read/write access to /dev/userfaultfd"
+            },
+            {
+              "variant": "uffd",
+              "skipped": "no read/write access to /dev/userfaultfd"
+            },
+            {
+              "variant": "uffd",
+              "skipped": "no read/write access to /dev/userfaultfd"
+            }
+          ],
+          "uffd-lazy": [
+            {
+              "variant": "uffd-lazy",
+              "skipped": "no read/write access to /dev/userfaultfd"
+            },
+            {
+              "variant": "uffd-lazy",
+              "skipped": "no read/write access to /dev/userfaultfd"
+            },
+            {
+              "variant": "uffd-lazy",
+              "skipped": "no read/write access to /dev/userfaultfd"
+            }
+          ]
+        },
+        "summary": {
+          "zstd": {
+            "first_frame_all_desktops_s": {
+              "n": 1,
+              "median": 8.51,
+              "min": 8.51,
+              "max": 8.51
+            },
+            "first_hb_s": {
+              "n": 1,
+              "median": 4.46,
+              "min": 4.46,
+              "max": 4.46
+            },
+            "decompress_s": {
+              "n": 1,
+              "median": 3.778,
+              "min": 3.778,
+              "max": 3.778
+            },
+            "compressed_bytes": {
+              "n": 1,
+              "median": 298564314,
+              "min": 298564314,
+              "max": 298564314
+            },
+            "markers_ok": [true],
+            "skipped_or_failed": 2
+          },
+          "pack": {
+            "first_frame_all_desktops_s": {
+              "n": 3,
+              "median": 7.202,
+              "min": 5.849,
+              "max": 7.571
+            },
+            "first_hb_s": {
+              "n": 3,
+              "median": 3.557,
+              "min": 3.308,
+              "max": 4.367
+            },
+            "decompress_s": {
+              "n": 3,
+              "median": 2.372,
+              "min": 2.349,
+              "max": 3.1
+            },
+            "compressed_bytes": {
+              "n": 3,
+              "median": 298580979,
+              "min": 296693022,
+              "max": 298913018
+            },
+            "markers_ok": [true, true, true],
+            "skipped_or_failed": 0
+          },
+          "pack-shm": {
+            "first_frame_all_desktops_s": {
+              "n": 3,
+              "median": 6.544,
+              "min": 6.496,
+              "max": 9.472
+            },
+            "first_hb_s": {
+              "n": 3,
+              "median": 3.044,
+              "min": 2.639,
+              "max": 3.559
+            },
+            "decompress_s": {
+              "n": 3,
+              "median": 1.992,
+              "min": 1.906,
+              "max": 3.006
+            },
+            "compressed_bytes": {
+              "n": 3,
+              "median": 297533080,
+              "min": 297397738,
+              "max": 298412820
+            },
+            "markers_ok": [true, true, true],
+            "skipped_or_failed": 0
+          },
+          "uffd": {
+            "first_frame_all_desktops_s": null,
+            "first_hb_s": null,
+            "decompress_s": null,
+            "compressed_bytes": null,
+            "markers_ok": [],
+            "skipped_or_failed": 3
+          },
+          "uffd-lazy": {
+            "first_frame_all_desktops_s": null,
+            "first_hb_s": null,
+            "decompress_s": null,
+            "compressed_bytes": null,
+            "markers_ok": [],
+            "skipped_or_failed": 3
+          }
+        }
+      },
+      "extra_args": null,
+      "summary": {
+        "boot_s": {
+          "n": 1,
+          "median": 27.254,
+          "min": 27.254,
+          "max": 27.254
+        },
+        "pause_api_s": {
+          "n": 1,
+          "median": 0.001,
+          "min": 0.001,
+          "max": 0.001
+        },
+        "resume_api_s": {
+          "n": 1,
+          "median": 0.008,
+          "min": 0.008,
+          "max": 0.008
+        },
+        "resume_first_hb_s": {
+          "n": 1,
+          "median": 0.008,
+          "min": 0.008,
+          "max": 0.008
+        },
+        "snapshot_s": {
+          "n": 1,
+          "median": 3.464,
+          "min": 3.464,
+          "max": 3.464
+        },
+        "restore_first_hb_s": {
+          "n": 1,
+          "median": 0.43,
+          "min": 0.43,
+          "max": 0.43
+        },
+        "resume_first_frame_s": {
+          "n": 1,
+          "median": 0.146,
+          "min": 0.146,
+          "max": 0.146
+        },
+        "restore_first_frame_s": {
+          "n": 1,
+          "median": 3.406,
+          "min": 3.406,
+          "max": 3.406
+        },
+        "guest_mib_first_desktop": 260,
+        "guest_mib_per_extra_desktop": 179
+      }
+    }
+  ],
+  "finished": "2026-10-19T14:06:24+0200"
+}
