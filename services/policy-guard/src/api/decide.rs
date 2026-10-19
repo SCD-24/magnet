@@ -157,6 +157,7 @@ impl Call<'_> {
         let ctx = EvalCtx {
             agent_id: &self.req.agent_id,
             tool_ref: AGENT_MESSAGE_TOOL_REF,
+            destination: &self.req.destination,
             host: None,
             arguments: &self.args,
             taint: &self.req.taint,
@@ -260,6 +261,7 @@ impl Call<'_> {
         let ctx = EvalCtx {
             agent_id: &self.req.agent_id,
             tool_ref: &self.req.tool_ref,
+            destination: &self.req.destination,
             host: host.as_deref(),
             arguments: &self.args,
             taint: &self.req.taint,

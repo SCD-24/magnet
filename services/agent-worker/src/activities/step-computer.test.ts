@@ -31,6 +31,7 @@ function fake(result: string | ConnectError) {
         alreadyExecuted: false,
       });
     },
+    executeFileAction: () => Promise.reject(new Error('unexpected executeFileAction')),
   };
   return { client, calls };
 }
@@ -196,6 +197,7 @@ describe('computer tool execution after ALLOW', () => {
           result: new TextEncoder().encode('recorded summary'),
           alreadyExecuted: true,
         }),
+      executeFileAction: () => Promise.reject(new Error('unexpected executeFileAction')),
     };
     const h = harness([useRes('computer_click'), textRes('done')], [decided('g')], client);
     await h.acts.runAgentStep(input);
@@ -233,6 +235,7 @@ describe('computer tool execution after ALLOW', () => {
           alreadyExecuted: false,
         });
       },
+      executeFileAction: () => Promise.reject(new Error('unexpected executeFileAction')),
     };
     const h = harness(
       [useRes('computer_click'), textRes('done')],

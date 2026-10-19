@@ -9,12 +9,13 @@ use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
     AcquireControlRequest, CommitSharedFileRequest, ComputerSettings, ControlLock, ControlResponse,
     DeleteSharedFileRequest, DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
-    ExecuteComputerActionRequest, ExecuteComputerActionResponse, GetComputerSettingsRequest,
-    GetControlRequest, GetStatusRequest, GetStatusResponse, ListSharedChangesRequest,
-    ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest, OpenStreamResponse,
-    PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest, RequestControlRequest,
-    ResetRequest, ResetResponse, SharedFile as PbSharedFile, SharedFileChange, SharedFileResponse,
-    SleepRequest, SleepResponse, UpdateComputerSettingsRequest,
+    ExecuteComputerActionRequest, ExecuteComputerActionResponse, ExecuteFileActionRequest,
+    ExecuteFileActionResponse, GetComputerSettingsRequest, GetControlRequest, GetStatusRequest,
+    GetStatusResponse, ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest,
+    OpenStreamRequest, OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse,
+    ReleaseControlRequest, RequestControlRequest, ResetRequest, ResetResponse,
+    SharedFile as PbSharedFile, SharedFileChange, SharedFileResponse, SleepRequest, SleepResponse,
+    UpdateComputerSettingsRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio::sync::mpsc;
@@ -29,6 +30,7 @@ use crate::config::{
     VM_WORKLOAD_PREFIX,
 };
 use crate::execute::{hash_of, input_of, ActionRequest, Outcome, STATUS_EXECUTED};
+use crate::files::{action_of, FileActions, FileOutcome};
 use crate::lifecycle::Lifecycle;
 use crate::machine::RestorePath;
 use crate::settings::{Change, Settings};
@@ -44,6 +46,7 @@ const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 pub struct ComputerService {
     lifecycle: Arc<Lifecycle>,
     shared: Option<Arc<SharedFiles>>,
+    files: Option<Arc<FileActions>>,
 }
 
 impl ComputerService {
@@ -53,7 +56,15 @@ impl ComputerService {
         Self {
             lifecycle,
             shared: None,
+            files: None,
         }
+    }
+
+    /// Enables `ExecuteFileAction`; without it the RPC answers `UNAVAILABLE`.
+    #[must_use]
+    pub fn with_files(mut self, files: Arc<FileActions>) -> Self {
+        self.files = Some(files);
+        self
     }
 
     /// Enables the shared-file RPCs; without it they answer `UNAVAILABLE`.
@@ -574,6 +585,59 @@ impl Computer for ComputerService {
             Outcome::Replayed(summary) => (summary.into_bytes(), true),
         };
         Ok(Response::new(ExecuteComputerActionResponse {
+            status: STATUS_EXECUTED.to_string(),
+            result,
+            already_executed,
+        }))
+    }
+
+    async fn execute_file_action(
+        &self,
+        request: Request<ExecuteFileActionRequest>,
+    ) -> Result<Response<ExecuteFileActionResponse>, Status> {
+        check_executor(&peer_spiffe_id(&request)?)?;
+        let r = request.into_inner();
+        ids(&r.user_id, &r.agent_id)?;
+        for (name, id) in [
+            ("decision_id", &r.decision_id),
+            ("request_id", &r.request_id),
+            ("task_id", &r.task_id),
+        ] {
+            if !is_ulid(id) {
+                return Err(Status::invalid_argument(format!("{name} must be a ULID")));
+            }
+        }
+        let arguments = action_hash::canonical_arguments(&r.arguments)
+            .map_err(|_| Status::invalid_argument("arguments_not_canonical_json"))?;
+        let action = action_of(&r.tool_ref, &arguments)
+            .ok_or_else(|| Status::invalid_argument("unsupported_action"))?;
+        let files = self
+            .files
+            .as_ref()
+            .ok_or_else(|| Status::unavailable("files_unavailable"))?;
+        let action_hash = hash_of(
+            &r.user_id,
+            &r.agent_id,
+            &r.task_id,
+            &r.tool_ref,
+            &r.destination,
+            &r.credential_handle,
+            &arguments,
+        );
+        let req = ActionRequest {
+            decision_id: r.decision_id,
+            request_id: r.request_id,
+            task_id: r.task_id,
+            user_id: r.user_id,
+            agent_id: r.agent_id,
+            tool_ref: r.tool_ref,
+            action_hash,
+        };
+        let (result, already_executed) = match files.execute(&req, &action).await? {
+            FileOutcome::Result(v) => (v.to_string().into_bytes(), false),
+            FileOutcome::Replayed(summary) => (summary.into_bytes(), true),
+        };
+        Ok(Response::new(ExecuteFileActionResponse {
             status: STATUS_EXECUTED.to_string(),
             result,
             already_executed,

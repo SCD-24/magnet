@@ -95,6 +95,7 @@ async function startRig(): Promise<Rig> {
         alreadyExecuted: seen > 0,
       });
     },
+    executeFileAction: () => Promise.reject(new Error('unexpected executeFileAction')),
   };
   const acts = createActivities({
     pool: fakePool().pool,

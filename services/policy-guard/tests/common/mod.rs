@@ -118,7 +118,11 @@ impl FakeRisk {
             version: "1".into(),
             action: "send".into(),
             risk_class: class as i32,
-            allowed_domains: vec!["api.example.com".into()],
+            allowed_domains: vec![if tool_id == "files" {
+                "internal:files".into()
+            } else {
+                "api.example.com".into()
+            }],
         }
     }
 }

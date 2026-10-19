@@ -37,6 +37,7 @@ impl Case {
         let ctx = EvalCtx {
             agent_id: "AGENT",
             tool_ref: "mail@1:send",
+            destination: "https://api.example.com/x",
             host: Some("api.example.com"),
             arguments: &self.args,
             taint: &self.taint,
@@ -283,6 +284,7 @@ fn eval_msg(
     let ctx = EvalCtx {
         agent_id: "SENDER",
         tool_ref: MSG_TOOL,
+        destination: "",
         host: None,
         arguments: &c.args,
         taint,
@@ -362,6 +364,7 @@ fn computer_eval(tool_ref: &str, held: bool) -> Decision {
     let ctx = EvalCtx {
         agent_id: "AGENT",
         tool_ref,
+        destination: "https://api.example.com/x",
         host: Some("api.example.com"),
         arguments: &c.args,
         taint: &[],
@@ -376,6 +379,54 @@ fn computer_eval(tool_ref: &str, held: bool) -> Decision {
         unattended: false,
     };
     evaluate(&ctx, JudgeResult::Allow)
+}
+
+fn internal_eval(tool_ref: &str, dest: &str, domains: &[String], taint: &[String]) -> Decision {
+    let c = Case::new();
+    let ctx = EvalCtx {
+        agent_id: "AGENT",
+        tool_ref,
+        destination: dest,
+        host: None,
+        arguments: &c.args,
+        taint,
+        justification: "",
+        mode: AgentMode::Normal,
+        risk: RiskClass::WriteReversible,
+        allowed_domains: domains,
+        grant: c.grant.as_ref(),
+        rules: &[],
+        approved: false,
+        control_held_by_user: false,
+        unattended: false,
+    };
+    evaluate(&ctx, JudgeResult::Allow)
+}
+
+#[test]
+fn internal_files_destination_is_narrow_and_taint_exempt() {
+    let files = vec!["internal:files".to_string()];
+    let taint = vec!["web".to_string()];
+    let d = internal_eval("files@1:write", "internal:files", &files, &taint);
+    assert_eq!(d.outcome, Outcome::Allow);
+    for (tool, dest, domains) in [
+        ("files@1:write", "internal:other", files.clone()),
+        (
+            "files@1:write",
+            "internal:files",
+            vec!["example.com".to_string()],
+        ),
+        ("files@1:write", "internal:files", vec![]),
+        ("mail@1:send", "internal:files", files.clone()),
+    ] {
+        let d = internal_eval(tool, dest, &domains, &taint);
+        assert_eq!(
+            stage_of(&d),
+            (Outcome::Block, "hard_rules"),
+            "{tool} {dest}"
+        );
+        assert_eq!(d.reason, "destination_invalid");
+    }
 }
 
 #[test]

@@ -41,6 +41,9 @@ pub const DEFAULT_SHARED_REGION: &str = "us-east-1";
 pub const DEFAULT_SHARED_QUOTA_BYTES: i64 = 5 * 1024 * 1024 * 1024;
 /// Largest shared file (100 MiB), as in `packages/db/src/shared-files-core.ts`.
 pub const MAX_SHARED_FILE_BYTES: i64 = 100 * 1024 * 1024;
+/// One agent's total bytes under its own shared folder when `FILES_AGENT_QUOTA_BYTES` is unset
+/// (100 MiB).
+pub const DEFAULT_FILES_AGENT_QUOTA_BYTES: i64 = 100 * 1024 * 1024;
 
 /// Estimated seconds to RUNNING when resuming from PAUSED.
 pub const ETA_RESUME_SECS: i32 = 2;
@@ -102,6 +105,8 @@ pub struct Config {
     pub shared_s3: Option<S3Config>,
     /// Most bytes one user may keep in the shared folder.
     pub shared_quota_bytes: i64,
+    /// Most bytes one agent may keep under `agents/<agent_id>/` (the `files@1` tool).
+    pub files_agent_quota_bytes: i64,
     /// Seconds an ALLOW decision may be executed after it was made.
     pub decision_ttl_secs: i64,
 }
@@ -173,6 +178,11 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_VM_DAEMON_TLS_DOMAIN.to_string()),
             shared_s3,
             shared_quota_bytes: num(&get, "SHARED_FILES_QUOTA_BYTES", DEFAULT_SHARED_QUOTA_BYTES)?,
+            files_agent_quota_bytes: num(
+                &get,
+                "FILES_AGENT_QUOTA_BYTES",
+                DEFAULT_FILES_AGENT_QUOTA_BYTES,
+            )?,
             decision_ttl_secs: num(
                 &get,
                 "COMPUTER_DECISION_TTL_SECS",
@@ -236,6 +246,23 @@ mod tests {
         ])
         .unwrap_err();
         assert_eq!(err.0, "SHARED_FILES_S3_ENDPOINT");
+    }
+
+    #[test]
+    fn the_agent_folder_quota_defaults_to_100_mib_and_is_configurable() {
+        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+        assert_eq!(cfg.files_agent_quota_bytes, 100 * 1024 * 1024);
+        let cfg = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("FILES_AGENT_QUOTA_BYTES", "1000"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.files_agent_quota_bytes, 1000);
+        assert!(parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("FILES_AGENT_QUOTA_BYTES", "0"),
+        ])
+        .is_err());
     }
 
     #[test]

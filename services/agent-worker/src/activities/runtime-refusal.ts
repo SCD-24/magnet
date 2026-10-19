@@ -1,0 +1,58 @@
+import { CONTROL_HELD_REASON } from '@magnet/runtime-contracts';
+import { Code, ConnectError } from '@connectrpc/connect';
+
+/** gRPC codes by which the runtime refuses an action (nothing ran); the model sees an error. */
+export const REFUSAL_CODES = new Set([
+  Code.FailedPrecondition,
+  Code.InvalidArgument,
+  Code.PermissionDenied,
+  Code.NotFound,
+]);
+
+/** What the model is told for each reason the runtime refuses an action (nothing ran). */
+const REFUSAL_HINTS: Record<string, string> = {
+  decision_not_found: 'the approval for this action was not found; propose the action again',
+  decision_not_allowed: 'the action was not allowed',
+  decision_expired: 'the approval for this action expired; propose the action again',
+  decision_mismatch: 'the action differs from the one that was approved',
+  decision_used: 'this action is already being carried out',
+  [CONTROL_HELD_REASON]: 'the user is controlling the desktop',
+};
+
+/**
+ * The tool error the model sees for a runtime refusal.
+ * @param err - the refusal.
+ * @param files - true for a files action, false for a computer action.
+ * @returns the error text.
+ */
+export function refusalText(err: ConnectError, files: boolean): string {
+  const hint = REFUSAL_HINTS[err.rawMessage];
+  const subject = files ? 'files' : 'computer';
+  return `${subject} action refused: ${err.rawMessage}${hint === undefined ? '' : ` (${hint})`}`;
+}
+
+/**
+ * Whether the runtime refused because the user holds the input lock.
+ * @param err - a caught error.
+ * @returns true for the control-held refusal.
+ */
+export function isControlHeld(err: unknown): boolean {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.FailedPrecondition &&
+    err.rawMessage === CONTROL_HELD_REASON
+  );
+}
+
+/**
+ * Whether the runtime refused because the decision outlived its allowed age.
+ * @param err - a caught error.
+ * @returns true for decision_expired.
+ */
+export function isDecisionExpired(err: unknown): boolean {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.FailedPrecondition &&
+    err.rawMessage === 'decision_expired'
+  );
+}

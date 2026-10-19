@@ -236,11 +236,11 @@ function runtimeActivities(
   pool: pg.Pool,
   logger: Logger,
   limits: ReturnType<typeof agentMessageLimits>,
-  computerConfigured: boolean,
+  computer: { computerConfigured: boolean; filesConfigured: boolean },
 ) {
   const { agents, memory, tools, guard } = clients;
   return createRuntimeActivities({
-    ...{ pool, memory, agents, logger, agentMessageLimits: limits, computerConfigured },
+    ...{ pool, memory, agents, logger, agentMessageLimits: limits, ...computer },
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
   });
@@ -284,6 +284,19 @@ function computerEnabled(config: RuntimeConfig): boolean {
   return config.COMPUTER_URL !== undefined && config.COMPUTER_VMS_AVAILABLE;
 }
 
+/** Files tools need the Computer Runtime but no VMs: they work on the agent's shared folder. */
+function filesEnabled(config: RuntimeConfig): boolean {
+  return config.COMPUTER_URL !== undefined;
+}
+
+/** Which runtime-executed tool families this deployment offers. */
+function toolFamilies(config: RuntimeConfig): {
+  computerConfigured: boolean;
+  filesConfigured: boolean;
+} {
+  return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
+}
+
 /** Event-log subscribers the runtime runs: task routing, agent-message delivery, room reply mentions, control lock, agent deletion. */
 const SUBSCRIBERS = [
   createSubscriber,
@@ -303,7 +316,7 @@ function allActivities(p: {
 }) {
   const { config, clients, pool, logger, limits, temporal } = p;
   return {
-    ...runtimeActivities(clients, pool, logger, limits, computerEnabled(config)),
+    ...runtimeActivities(clients, pool, logger, limits, toolFamilies(config)),
     ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
   };
 }

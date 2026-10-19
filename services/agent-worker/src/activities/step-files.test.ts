@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { Outcome } from '@magnet/guard-proto';
+import type { AgentTool } from '@magnet/runtime-contracts';
+import type { ComputerClient, ExecuteInput } from '../computer/client.js';
+import { allow, ask, base, harness, textRes, useRes, ID } from './step-harness.js';
+
+const filesTool: AgentTool = {
+  modelName: 'files_write',
+  toolRef: 'files@1:write',
+  toolId: 'f',
+  version: 1,
+  action: 'write',
+  description: 'writes a file',
+  inputSchema: { type: 'object' },
+  destination: 'internal:files',
+  credentialHandle: '',
+};
+const input = { ...base, tools: [filesTool] };
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+function fake(result: string | ConnectError) {
+  const files: ExecuteInput[] = [];
+  const computer: ExecuteInput[] = [];
+  const client: ComputerClient = {
+    executeComputerAction: (i) => {
+      computer.push(i);
+      return Promise.reject(new Error('unexpected executeComputerAction'));
+    },
+    executeFileAction: (i) => {
+      files.push(i);
+      if (typeof result !== 'string') return Promise.reject(result);
+      return Promise.resolve({
+        status: 'executed',
+        result: new TextEncoder().encode(result),
+        alreadyExecuted: false,
+      });
+    },
+  };
+  return { client, files, computer };
+}
+
+const decided = (text: string) => ({ ...allow(text), decisionId: 'dec1' });
+
+function toolResult(h: ReturnType<typeof harness>) {
+  return h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
+    content: string;
+    isError: boolean;
+  };
+}
+
+describe('files tool execution after ALLOW', () => {
+  it('executes via executeFileAction and returns its wrapped result, not the Guard result', async () => {
+    const { client, files, computer } = fake('{"ok":true}');
+    const h = harness([useRes('files_write'), textRes('done')], [decided('guard')], client);
+    const res = await h.acts.runAgentStep(input);
+    expect(res.kind).toBe('replied');
+    expect(computer).toHaveLength(0);
+    expect(files).toEqual([
+      {
+        decisionId: 'dec1',
+        requestId: expect.stringMatching(ULID) as unknown,
+        taskId: ID,
+        userId: ID,
+        agentId: ID,
+        toolRef: 'files@1:write',
+        arguments: { a: 1 },
+        destination: 'internal:files',
+        credentialHandle: '',
+      },
+    ]);
+    const v = toolResult(h);
+    expect(v.isError).toBe(false);
+    expect(v.content).toContain('untrusted');
+    expect(v.content).toContain('{"ok":true}');
+    expect(v.content).not.toContain('guard');
+  });
+
+  it('does not call the runtime on ASK or DENY', async () => {
+    const { client, files } = fake('x');
+    await harness([useRes('files_write')], [ask('ap1')], client).acts.runAgentStep(input);
+    await harness(
+      [useRes('files_write'), textRes('ok')],
+      [{ outcome: Outcome.DENY, reason: 'no' }],
+      client,
+    ).acts.runAgentStep(input);
+    expect(files).toHaveLength(0);
+  });
+
+  it('derives the same request id when retried, a different one per action', async () => {
+    const ids: string[] = [];
+    for (const args of ['{"a":1}', '{"a":1}', '{"a":2}']) {
+      const { client, files } = fake('x');
+      const res = useRes('files_write');
+      const use = res.blocks?.[0]?.block.value as { inputJson: string };
+      use.inputJson = args;
+      const h = harness([res, textRes('done')], [decided('g')], client);
+      await h.acts.runAgentStep(input);
+      ids.push(files[0]?.requestId ?? '');
+    }
+    expect(ids[0]).toMatch(ULID);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('maps each runtime refusal to its own tool error', async () => {
+    const seen = new Set<string>();
+    for (const reason of ['decision_not_found', 'decision_not_allowed', 'decision_mismatch']) {
+      const { client } = fake(new ConnectError(reason, Code.FailedPrecondition));
+      const h = harness([useRes('files_write'), textRes('done')], [decided('g')], client);
+      await h.acts.runAgentStep(input);
+      const v = toolResult(h);
+      expect(v.isError).toBe(true);
+      expect(v.content).toContain(`files action refused: ${reason}`);
+      seen.add(v.content);
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('re-proposes an expired decision once under the same request id, then executes', async () => {
+    let n = 0;
+    const calls: ExecuteInput[] = [];
+    const client: ComputerClient = {
+      executeComputerAction: () => Promise.reject(new Error('unexpected')),
+      executeFileAction: (i) => {
+        calls.push(i);
+        n += 1;
+        if (n === 1) {
+          return Promise.reject(new ConnectError('decision_expired', Code.FailedPrecondition));
+        }
+        return Promise.resolve({
+          status: 'executed',
+          result: new TextEncoder().encode('ok'),
+          alreadyExecuted: false,
+        });
+      },
+    };
+    const h = harness(
+      [useRes('files_write'), textRes('done')],
+      [decided('first'), { ...decided('second'), decisionId: 'dec2' }],
+      client,
+    );
+    await h.acts.runAgentStep(input);
+    expect(h.proposed).toHaveLength(2);
+    expect(h.proposed[1]?.requestId).toBe(h.proposed[0]?.requestId);
+    expect(calls.map((c) => c.decisionId)).toEqual(['dec1', 'dec2']);
+    expect(toolResult(h).isError).toBe(false);
+  });
+
+  it('returns the recorded summary of an already executed action as a success', async () => {
+    const client: ComputerClient = {
+      executeComputerAction: () => Promise.reject(new Error('unexpected')),
+      executeFileAction: () =>
+        Promise.resolve({
+          status: 'executed',
+          result: new TextEncoder().encode('recorded summary'),
+          alreadyExecuted: true,
+        }),
+    };
+    const h = harness([useRes('files_write'), textRes('done')], [decided('g')], client);
+    await h.acts.runAgentStep(input);
+    const v = toolResult(h);
+    expect(v.isError).toBe(false);
+    expect(v.content).toContain('recorded summary');
+  });
+
+  it('propagates an unavailable runtime so the activity retries', async () => {
+    const { client } = fake(new ConnectError('down', Code.Unavailable));
+    const h = harness([useRes('files_write')], [decided('g')], client);
+    await expect(h.acts.runAgentStep(input)).rejects.toThrow(/down/);
+  });
+
+  it('returns the files_not_configured tool error when the runtime is not configured', async () => {
+    const h = harness([useRes('files_write'), textRes('done')], [decided('g')]);
+    const res = await h.acts.runAgentStep(input);
+    expect(res.kind).toBe('replied');
+    const v = toolResult(h);
+    expect(v.isError).toBe(true);
+    expect(v.content).toBe('files_not_configured');
+  });
+
+  it('treats a control_held_by_user refusal as a plain refusal (files never wait for the lock)', async () => {
+    const { client } = fake(new ConnectError('control_held_by_user', Code.FailedPrecondition));
+    const h = harness([useRes('files_write'), textRes('done')], [decided('g')], client);
+    const res = await h.acts.runAgentStep(input);
+    expect(res.kind).toBe('replied');
+    expect(toolResult(h).isError).toBe(true);
+  });
+});

@@ -12,6 +12,7 @@ use crate::execute::{
     EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, STATUS_EXECUTED, STATUS_FAILED,
     STATUS_STARTED,
 };
+use crate::files::{FileStore, FileWrite, Removed, Written, EVENT_CREATED, EVENT_UPDATED};
 use crate::machine::{VmKind, VmState};
 use crate::presign::object_key;
 use crate::settings::{Change, Settings, SettingsStore, EVENT_TYPE as SETTINGS_EVENT_TYPE};
@@ -759,13 +760,17 @@ fn file_of(r: &PgRow) -> Result<SharedFile, sqlx::Error> {
 }
 
 /// Serialises one user's shared-file writers until the transaction ends. Held before any read,
-/// so quota and version checks see every earlier writer's result. Writers outside this service
-/// do not take it; the unique `(user_id, path)` index still keeps paths consistent.
+/// so quota and version checks see every earlier writer's result. It is the very lock the
+/// platform API's `putSharedFile` takes for its quota check (`packages/db/src/shared-files.ts`),
+/// so both writers exclude each other; the unique `(user_id, path)` index still keeps paths
+/// consistent for any writer that does not take it.
 async fn lock_user(tx: &mut Tx, user_id: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('shared_file:' || $1::text, 0))")
-        .bind(user_id)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('shared_file_quota:' || $1::text, 0))",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -1041,6 +1046,197 @@ impl SharedStore for PgStore {
             .map(file_of)
             .collect::<Result<_, _>>()
             .map_err(|e| shared_err(&e))
+    }
+}
+
+/// Whether any row of `user_id` still points at `key`.
+async fn object_in_use(tx: &mut Tx, user_id: &str, key: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM computer.shared_file \
+         WHERE user_id = $1::text AND object_key = $2)",
+    )
+    .bind(user_id)
+    .bind(key)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+fn file_event_payload(f: &SharedFile) -> serde_json::Value {
+    json!({
+        "path": f.path, "version": f.version, "size_bytes": f.size_bytes, "sha256": f.sha256,
+    })
+}
+
+#[async_trait]
+impl FileStore for PgStore {
+    async fn get(&self, user_id: &str, path: &str) -> Result<Option<SharedFile>, SharedError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
+        let found = file_at(&mut tx, user_id, path)
+            .await
+            .map_err(|e| shared_err(&e))?;
+        tx.rollback().await.map_err(|e| shared_err(&e))?;
+        Ok(found)
+    }
+
+    async fn list(
+        &self,
+        user_id: &str,
+        prefix: &str,
+        after: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<SharedFile>, SharedError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
+        let sql = format!(
+            "SELECT {FILE_COLUMNS} FROM computer.shared_file WHERE user_id = $1::text \
+             AND starts_with(path COLLATE \"C\", $2::text COLLATE \"C\") \
+             AND ($3::text IS NULL OR path COLLATE \"C\" > $3::text COLLATE \"C\") \
+             ORDER BY path COLLATE \"C\" LIMIT $4"
+        );
+        let rows = sqlx::query(&sql)
+            .bind(user_id)
+            .bind(prefix)
+            .bind(after)
+            .bind(limit)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| shared_err(&e))?;
+        tx.rollback().await.map_err(|e| shared_err(&e))?;
+        rows.iter()
+            .map(file_of)
+            .collect::<Result<_, _>>()
+            .map_err(|e| shared_err(&e))
+    }
+
+    async fn write(&self, agent: &Caller, w: &FileWrite) -> Result<Written, SharedError> {
+        let user = agent.user_id.as_str();
+        let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
+        lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
+        let current = file_at(&mut tx, user, &w.path)
+            .await
+            .map_err(|e| shared_err(&e))?;
+        check_version(w.expected_version, current.as_ref().map(|f| f.version))?;
+        let replaced = current.as_ref().map_or(0, |f| f.size_bytes);
+        let spent = used_bytes(&mut tx, user)
+            .await
+            .map_err(|e| shared_err(&e))?;
+        check_quota(spent, replaced, w.size_bytes, w.user_quota)?;
+        let in_folder: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM computer.shared_file \
+             WHERE user_id = $1::text AND starts_with(path COLLATE \"C\", $2::text COLLATE \"C\")",
+        )
+        .bind(user)
+        .bind(&w.folder)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| shared_err(&e))?;
+        check_quota(in_folder, replaced, w.size_bytes, w.folder_quota)?;
+        let row = if current.is_some() {
+            let sql = format!(
+                "UPDATE computer.shared_file SET object_key = $3, size_bytes = $4::bigint::int, \
+                 content_type = $5, sha256 = $6, version = version + 1, updated_by = $7, \
+                 updated_at = clock_timestamp() \
+                 WHERE user_id = $1::text AND path = $2 RETURNING {FILE_COLUMNS}"
+            );
+            sqlx::query(&sql)
+                .bind(user)
+                .bind(&w.path)
+                .bind(&w.object_key)
+                .bind(w.size_bytes)
+                .bind(&w.content_type)
+                .bind(&w.sha256)
+                .bind(agent.actor())
+                .fetch_one(&mut *tx)
+                .await
+        } else {
+            let sql = format!(
+                "INSERT INTO computer.shared_file (id, user_id, path, object_key, size_bytes, \
+                 content_type, sha256, updated_by, created_at, updated_at) \
+                 VALUES ($1::text, $2::text, $3, $4, $5::bigint::int, $6, $7, $8, \
+                 clock_timestamp(), clock_timestamp()) RETURNING {FILE_COLUMNS}"
+            );
+            sqlx::query(&sql)
+                .bind(ulid::Ulid::new().to_string())
+                .bind(user)
+                .bind(&w.path)
+                .bind(&w.object_key)
+                .bind(w.size_bytes)
+                .bind(&w.content_type)
+                .bind(&w.sha256)
+                .bind(agent.actor())
+                .fetch_one(&mut *tx)
+                .await
+        }
+        .map_err(|e| {
+            if code_of(&e).as_deref() == Some(UNIQUE_VIOLATION) {
+                SharedError::VersionConflict
+            } else {
+                shared_err(&e)
+            }
+        })?;
+        let file = file_of(&row).map_err(|e| shared_err(&e))?;
+        let created = current.is_none();
+        let kind = if created {
+            EVENT_CREATED
+        } else {
+            EVENT_UPDATED
+        };
+        insert_shared_event(&mut tx, agent, kind, file_event_payload(&file))
+            .await
+            .map_err(|e| shared_err(&e))?;
+        let discard = match &current {
+            Some(old)
+                if !object_in_use(&mut tx, user, &old.object_key)
+                    .await
+                    .map_err(|e| shared_err(&e))? =>
+            {
+                Some(old.object_key.clone())
+            }
+            _ => None,
+        };
+        tx.commit().await.map_err(|e| shared_err(&e))?;
+        Ok(Written {
+            file,
+            created,
+            discard,
+        })
+    }
+
+    async fn remove(
+        &self,
+        agent: &Caller,
+        path: &str,
+        expected_version: Option<i32>,
+    ) -> Result<Removed, SharedError> {
+        let user = agent.user_id.as_str();
+        let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
+        lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
+        let current = file_at(&mut tx, user, path)
+            .await
+            .map_err(|e| shared_err(&e))?
+            .ok_or(SharedError::NotFound)?;
+        check_version(expected_version, Some(current.version))?;
+        sqlx::query("DELETE FROM computer.shared_file WHERE user_id = $1::text AND path = $2")
+            .bind(user)
+            .bind(path)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| shared_err(&e))?;
+        insert_shared_event(&mut tx, agent, EVENT_DELETED, file_event_payload(&current))
+            .await
+            .map_err(|e| shared_err(&e))?;
+        let discard = if object_in_use(&mut tx, user, &current.object_key)
+            .await
+            .map_err(|e| shared_err(&e))?
+        {
+            None
+        } else {
+            Some(current.object_key.clone())
+        };
+        tx.commit().await.map_err(|e| shared_err(&e))?;
+        Ok(Removed {
+            file: current,
+            discard,
+        })
     }
 }
 

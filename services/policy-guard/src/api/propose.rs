@@ -8,7 +8,7 @@ use super::convert::{is_ulid, store_err, unrecorded_block};
 use super::decide::Prefetched;
 use super::Deps;
 use crate::eval::{
-    action_hash, canonical_arguments, is_computer_tool, Decision, HashInput, Outcome,
+    action_hash, canonical_arguments, is_runtime_executed, Decision, HashInput, Outcome,
 };
 use crate::store::{DecisionRow, TaskPrincipal};
 
@@ -115,14 +115,14 @@ pub(super) async fn process(
 }
 
 impl Call<'_> {
-    /// Replays the live decision for a repeated request id. A computer ALLOW that outlived its
+    /// Replays the live decision for a repeated request id. A computer or files ALLOW that outlived its
     /// lifetime without the Computer Runtime ever executing it is superseded first, so the
     /// retry gets a fresh, executable decision under the same request id.
     async fn replay_or_supersede(&self, prior: DecisionRow) -> Result<ActionOutcome, Status> {
         let expired = prior.outcome == "allow"
             && prior.action_hash == self.hash
             && self.req.kind == ActionKind::ToolCall as i32
-            && is_computer_tool(&self.req.tool_ref)
+            && is_runtime_executed(&self.req.tool_ref)
             && prior.age_secs > self.d.computer_decision_ttl_secs;
         if !expired {
             return self.resume(prior).await;

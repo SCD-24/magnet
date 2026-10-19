@@ -68,6 +68,18 @@ service Computer {
   // by the runtime, never chosen by the caller.
   rpc ExecuteComputerAction(ExecuteComputerActionRequest) returns (ExecuteComputerActionResponse);
 
+  // Carries out a files@1 tool call (read, list, write, delete) on the agent's own folder
+  // /agents/<agent_id>/ in the user's shared folder; no VM is involved. Only agent-worker
+  // (SPIFFE spiffe://magnet.local/agent-worker) may call it; every other caller is
+  // PERMISSION_DENIED. The decision is re-checked and claimed exactly as for ExecuteComputerAction
+  // (same refusal reasons, same computer.action_executed / computer.action_refused events, same
+  // already_executed replay), except that the input lock does not apply. Expected failures
+  // (not_found, version_conflict, quota_exceeded, too_large, not_text,
+  // path_outside_agent_folder) are returned as {"error": code} in result with status "executed"
+  // so the model can act on them. UNAVAILABLE ("files_unavailable") when no object store is
+  // configured.
+  rpc ExecuteFileAction(ExecuteFileActionRequest) returns (ExecuteFileActionResponse);
+
   // Shared-folder writes by an agent running in a VM. Callers are the VMs themselves (SPIFFE
   // spiffe://magnet.local/vm/<vm_id>, which must equal the request's vm_id); every other caller
   // gets PERMISSION_DENIED. The VM must belong to user_id, host a desktop of agent_id and be a
@@ -297,6 +309,31 @@ message ExecuteComputerActionRequest {
   // runtime recomputes and compares with the decision's.
   string destination = 8;
   string credential_handle = 9;
+}
+
+// Same fields (1-9) and meaning as ExecuteComputerActionRequest, for a files@1 tool_ref.
+message ExecuteFileActionRequest {
+  string decision_id = 1;
+  string request_id = 2;
+  string task_id = 3;
+  string user_id = 4;
+  string agent_id = 5;
+  // Pinned tool reference, e.g. "files@1:write".
+  string tool_ref = 6;
+  // The arguments exactly as proposed: RFC 8785 (JCS) canonical JSON bytes.
+  bytes arguments = 7;
+  string destination = 8;
+  string credential_handle = 9;
+}
+
+message ExecuteFileActionResponse {
+  // "executed" once the action ran (including an expected failure carried in result).
+  string status = 1;
+  // The action's JSON result or {"error": code}. Untrusted: it can contain file content written
+  // earlier. On a replay (already_executed) it is the redacted summary of the first execution.
+  bytes result = 2;
+  // True when this decision had already been executed and nothing ran now.
+  bool already_executed = 3;
 }
 
 message ExecuteComputerActionResponse {

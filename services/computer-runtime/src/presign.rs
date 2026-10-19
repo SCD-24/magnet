@@ -78,6 +78,21 @@ fn encode(s: &str, keep_slash: bool) -> String {
     out
 }
 
+/// `YYYY-MM-DDTHH:MM:SSZ` of Unix seconds.
+#[must_use]
+pub fn rfc3339(secs: i64) -> String {
+    let (_, s) = amz_dates(secs);
+    format!(
+        "{}-{}-{}T{}:{}:{}Z",
+        &s[0..4],
+        &s[4..6],
+        &s[6..8],
+        &s[9..11],
+        &s[11..13],
+        &s[13..15]
+    )
+}
+
 /// `(YYYYMMDD, YYYYMMDDTHHMMSSZ)` of Unix seconds.
 fn amz_dates(secs: i64) -> (String, String) {
     let days = secs.div_euclid(86_400);

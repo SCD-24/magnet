@@ -93,10 +93,17 @@ export interface RuntimeActivityDeps {
    * not offered to the model, since the worker could not carry them out.
    */
   computerConfigured?: boolean;
+  /**
+   * True when the Computer Runtime is configured (COMPUTER_URL); `files@*` tools need no VMs.
+   * Otherwise `files@*` tools are not offered to the model.
+   */
+  filesConfigured?: boolean;
 }
 
 /** Tool references the Computer Runtime executes. */
 const COMPUTER_TOOL_PREFIX = 'computer@';
+/** Tool references the Computer Runtime executes on the agent's own shared folder. */
+const FILES_TOOL_PREFIX = 'files@';
 
 function toAgentTool(t: DescribedTool): AgentTool | undefined {
   try {
@@ -180,21 +187,47 @@ async function readThread(
   return { room, turns: ctx.turns, memoryItems: ctx.memoryItems };
 }
 
-/** Drops computer tools unless the Computer Runtime is configured; warns once per task. */
+/** Drops the tools of one runtime-executed family; warns once per task when it dropped any. */
+function withoutFamily(
+  deps: RuntimeActivityDeps,
+  tools: AgentTool[],
+  family: { prefix: string; event: string; message: string; agentId: string },
+): AgentTool[] {
+  const kept = tools.filter((t) => !t.toolRef.startsWith(family.prefix));
+  if (kept.length < tools.length) {
+    deps.logger?.warn(
+      { event: family.event, agentId: family.agentId, filtered: tools.length - kept.length },
+      family.message,
+    );
+  }
+  return kept;
+}
+
+/**
+ * Drops computer tools unless the Computer Runtime drives VMs, and files tools unless the
+ * Computer Runtime is configured; warns once per task for each family dropped.
+ */
 function withoutDisabledComputer(
   deps: RuntimeActivityDeps,
   tools: AgentTool[],
   agentId: string,
 ): AgentTool[] {
-  if (deps.computerConfigured === true) return tools;
-  const kept = tools.filter((t) => !t.toolRef.startsWith(COMPUTER_TOOL_PREFIX));
-  if (kept.length < tools.length) {
-    deps.logger?.warn(
-      { event: 'computer.disabled', agentId, filtered: tools.length - kept.length },
-      'computer tools not offered: COMPUTER_URL or COMPUTER_VMS_AVAILABLE is not set',
-    );
-  }
-  return kept;
+  const noComputer =
+    deps.computerConfigured === true
+      ? tools
+      : withoutFamily(deps, tools, {
+          prefix: COMPUTER_TOOL_PREFIX,
+          event: 'computer.disabled',
+          message: 'computer tools not offered: COMPUTER_URL or COMPUTER_VMS_AVAILABLE is not set',
+          agentId,
+        });
+  if (deps.filesConfigured === true) return noComputer;
+  return withoutFamily(deps, noComputer, {
+    prefix: FILES_TOOL_PREFIX,
+    event: 'files.disabled',
+    message: 'files tools not offered: COMPUTER_URL is not set',
+    agentId,
+  });
 }
 
 const ROSTER_PAGE_SIZE = 50;
@@ -317,6 +350,22 @@ function appendTaskEventActivity(
   };
 }
 
+/** Log once at startup which tool families the runtime does not offer. */
+function warnDisabledTools(deps: RuntimeActivityDeps): void {
+  if (deps.computerConfigured !== true) {
+    deps.logger?.warn(
+      { event: 'computer.disabled' },
+      'computer tools are not offered: COMPUTER_URL or COMPUTER_VMS_AVAILABLE is not set',
+    );
+  }
+  if (deps.filesConfigured !== true) {
+    deps.logger?.warn(
+      { event: 'files.disabled' },
+      'files tools are not offered: COMPUTER_URL is not set',
+    );
+  }
+}
+
 /**
  * Create the activities served on the agent-runtime task queue.
  * @param deps - pool, memory, agent and tool-catalog clients, optional id generator.
@@ -324,12 +373,7 @@ function appendTaskEventActivity(
  */
 export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActivities {
   const messaging = messagingDeps(deps, deps.newId ?? ulid);
-  if (deps.computerConfigured !== true) {
-    deps.logger?.warn(
-      { event: 'computer.disabled' },
-      'computer tools are not offered: COMPUTER_URL or COMPUTER_VMS_AVAILABLE is not set',
-    );
-  }
+  warnDisabledTools(deps);
   return {
     sendAgentMessage:
       messaging === undefined

@@ -51,6 +51,83 @@ async fn allowed_computer_action_is_recorded_but_never_dispatched() {
     seed.cleanup().await;
 }
 
+/// A `files@1:write` request against the `internal:files` destination (tainted when asked).
+fn files_request(
+    seed: &Seed,
+    destination: &str,
+    tainted: bool,
+) -> guard_proto::guard::v1::ActionRequest {
+    let mut req = seed.request();
+    req.tool_ref = "files@1:write".into();
+    req.destination = destination.into();
+    req.arguments = br#"{"content":"x","path":"a.txt"}"#.to_vec();
+    req.credential_handle = String::new();
+    if tainted {
+        req.taint = vec!["web".into()];
+    }
+    req
+}
+
+#[tokio::test]
+async fn files_action_is_allowed_untokened_and_not_tightened_by_taint() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("files".into(), guard_proto::guard::v1::GrantMode::Allow));
+    for tainted in [false, true] {
+        let req = files_request(&seed, "internal:files", tainted);
+        let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+        assert_eq!(out.outcome(), Outcome::Allow, "tainted={tainted}");
+        assert_ne!(out.decision_id, "");
+        assert_eq!(out.result, Vec::<u8>::new());
+    }
+    assert_eq!(h.dispatches(), 0);
+    assert_eq!(seed.count_rows("policy.execution_token").await, 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn other_internal_destinations_are_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("files".into(), guard_proto::guard::v1::GrantMode::Allow));
+    for dest in ["internal:other", "internal:files/x", "internal:"] {
+        let out = propose_action(&h.deps, &seed.agent, files_request(&seed, dest, false))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{dest}");
+    }
+    // A non-runtime-executed tool may not use internal:files either.
+    let mut req = seed.request();
+    req.destination = "internal:files".into();
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn tainted_http_write_still_asks() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let mut req = seed.request();
+    req.taint = vec!["web".into()];
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
 /// Proposes the default request and returns the request the executor received.
 async fn dispatched(read: bool) -> Option<(guard_proto::guard::v1::ExecuteRequest, Vec<u8>)> {
     let pool = connect().await?;

@@ -12,11 +12,12 @@ import type {
   ModelBlock,
   PendingToolUse,
 } from '@magnet/runtime-contracts';
-import { Code, ConnectError } from '@connectrpc/connect';
-import { isComputerTool } from '../computer/client.js';
+import { ConnectError } from '@connectrpc/connect';
+import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { computerRequestId } from './request-id.js';
+import { isControlHeld, isDecisionExpired, REFUSAL_CODES, refusalText } from './runtime-refusal.js';
 
 /** Max characters of a tool result passed back to the model. */
 export const MAX_TOOL_RESULT_CHARS = 8000;
@@ -195,26 +196,11 @@ async function propose(
   const out = await proposeToGuard(ctx, call, tool, requestId);
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
   ctx.executed = true;
-  if (!isComputerTool(tool.toolRef)) return settle(call, requestId, out, resumed);
+  if (!isComputerTool(tool.toolRef) && !isFilesTool(tool.toolRef)) {
+    return settle(call, requestId, out, resumed);
+  }
   // The Guard only decided; the Computer Runtime re-checks the decision and carries it out.
   return executeComputer(ctx, { call, requestId, out, resumed, tool, retried: false });
-}
-
-/** gRPC codes by which the runtime refuses an action (nothing ran); the model sees an error. */
-const REFUSAL_CODES = new Set([
-  Code.FailedPrecondition,
-  Code.InvalidArgument,
-  Code.PermissionDenied,
-  Code.NotFound,
-]);
-
-/** Whether the runtime refused because the user holds the input lock. */
-function isControlHeld(err: unknown): boolean {
-  return (
-    err instanceof ConnectError &&
-    err.code === Code.FailedPrecondition &&
-    err.rawMessage === CONTROL_HELD_REASON
-  );
 }
 
 interface ComputerAllow {
@@ -225,21 +211,6 @@ interface ComputerAllow {
   tool: AgentTool;
   /** True once an expired decision was re-proposed; a second expiry is an error. */
   retried: boolean;
-}
-
-/** What the model is told for each reason the runtime refuses an action (nothing ran). */
-const REFUSAL_HINTS: Record<string, string> = {
-  decision_not_found: 'the approval for this action was not found; propose the action again',
-  decision_not_allowed: 'the action was not allowed',
-  decision_expired: 'the approval for this action expired; propose the action again',
-  decision_mismatch: 'the action differs from the one that was approved',
-  decision_used: 'this action is already being carried out',
-  [CONTROL_HELD_REASON]: 'the user is controlling the desktop',
-};
-
-function refusalText(err: ConnectError): string {
-  const hint = REFUSAL_HINTS[err.rawMessage];
-  return `computer action refused: ${err.rawMessage}${hint === undefined ? '' : ` (${hint})`}`;
 }
 
 function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
@@ -256,14 +227,6 @@ function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
   };
 }
 
-function isDecisionExpired(err: unknown): boolean {
-  return (
-    err instanceof ConnectError &&
-    err.code === Code.FailedPrecondition &&
-    err.rawMessage === 'decision_expired'
-  );
-}
-
 /**
  * The ALLOW outlived the runtime's decision age before it was executed (nothing ran): propose the
  * same action again once. The Guard supersedes the expired ALLOW under the same request id, so the
@@ -275,37 +238,51 @@ async function reproposeExpired(ctx: ToolContext, a: ComputerAllow): Promise<Set
   return executeComputer(ctx, { ...a, out, retried: true });
 }
 
-/** Carry out an ALLOWed computer action. Never reached for ASK/BLOCK or non-computer tools. */
+/**
+ * Carry out an ALLOWed computer or files action. Never reached for ASK/BLOCK or tools the
+ * runtime does not execute.
+ */
 async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+  const files = isFilesTool(a.tool.toolRef);
   if (ctx.computer === undefined) {
-    // Nothing ran; the model learns the computer is unavailable instead of the task failing.
-    return { result: errorResult(a.call.toolUseId, 'computer_not_configured') };
+    // Nothing ran; the model learns the runtime is unavailable instead of the task failing.
+    const text = files ? 'files_not_configured' : 'computer_not_configured';
+    return { result: errorResult(a.call.toolUseId, text) };
   }
+  const client = ctx.computer;
   try {
     // `alreadyExecuted` answers a repeated request from the record: the recorded summary is the
     // result and the action did not run again.
-    const res = await ctx.computer.executeComputerAction(executeInput(ctx, a));
+    const input = executeInput(ctx, a);
+    const res = await (files
+      ? client.executeFileAction(input)
+      : client.executeComputerAction(input));
     return settle(a.call, a.requestId, a.out, a.resumed, res.result);
   } catch (err) {
-    if (isDecisionExpired(err) && !a.retried) return reproposeExpired(ctx, a);
-    // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so wait
-    // for the hand-back like a Guard BLOCK would (once; a repeat after the wait is an error).
-    if (isControlHeld(err) && !a.resumed) {
-      return {
-        pending: { ...a.call, requestId: a.requestId, awaitControl: true },
-        approvalId: '',
-      };
-    }
-    if (err instanceof ConnectError && REFUSAL_CODES.has(err.code)) {
-      return {
-        result: errorResult(a.call.toolUseId, refusalText(err)),
-      };
-    }
-    throw err;
+    return executeFailed(ctx, a, err, files);
   }
 }
 
-/** Request id of a tool use: deterministic for computer tools, fresh for the rest. */
+/** A refused execution (nothing ran) becomes a re-proposal, a control wait or a tool error. */
+async function executeFailed(
+  ctx: ToolContext,
+  a: ComputerAllow,
+  err: unknown,
+  files: boolean,
+): Promise<Settled> {
+  if (isDecisionExpired(err) && !a.retried) return reproposeExpired(ctx, a);
+  // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so wait
+  // for the hand-back like a Guard BLOCK would (once; a repeat after the wait is an error).
+  if (!files && isControlHeld(err) && !a.resumed) {
+    return { pending: { ...a.call, requestId: a.requestId, awaitControl: true }, approvalId: '' };
+  }
+  if (err instanceof ConnectError && REFUSAL_CODES.has(err.code)) {
+    return { result: errorResult(a.call.toolUseId, refusalText(err, files)) };
+  }
+  throw err;
+}
+
+/** Request id of a tool use: deterministic for computer and files tools, fresh for the rest. */
 function requestIdFor(
   ctx: ToolContext,
   call: Call,
@@ -313,7 +290,9 @@ function requestIdFor(
   salt: string | undefined,
 ): string {
   const tool = ctx.tools.find((t) => t.modelName === call.modelName);
-  if (tool === undefined || !isComputerTool(tool.toolRef) || !isJsonObject(call.input)) {
+  const runtimeTool =
+    tool !== undefined && (isComputerTool(tool.toolRef) || isFilesTool(tool.toolRef));
+  if (tool === undefined || !runtimeTool || !isJsonObject(call.input)) {
     return ctx.newRequestId();
   }
   return computerRequestId({

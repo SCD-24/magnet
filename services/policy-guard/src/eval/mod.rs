@@ -34,10 +34,37 @@ pub const STAGE_GRANT: &str = "grant";
 /// Tool-ref prefix of the computer tool: its actions drive the agent's virtual computer.
 pub const COMPUTER_TOOL_PREFIX: &str = "computer@";
 
+/// Tool-ref prefix of the files tool: its actions work on the agent's own shared folder.
+pub const FILES_TOOL_PREFIX: &str = "files@";
+
+/// The only `internal:` destination: the Computer Runtime's `ExecuteFileAction`.
+pub const INTERNAL_FILES_DESTINATION: &str = "internal:files";
+
 /// Whether `tool_ref` names a computer action.
 #[must_use]
 pub fn is_computer_tool(tool_ref: &str) -> bool {
     tool_ref.starts_with(COMPUTER_TOOL_PREFIX)
+}
+
+/// Whether `tool_ref` names a files action.
+#[must_use]
+pub fn is_files_tool(tool_ref: &str) -> bool {
+    tool_ref.starts_with(FILES_TOOL_PREFIX)
+}
+
+/// Whether the Computer Runtime executes `tool_ref` itself after re-checking the decision (a
+/// computer or files action): the guard mints no token and dispatches nothing for it.
+#[must_use]
+pub fn is_runtime_executed(tool_ref: &str) -> bool {
+    is_computer_tool(tool_ref) || is_files_tool(tool_ref)
+}
+
+/// Whether the action targets `internal:files` legitimately: a runtime-executed tool whose
+/// allowed domains are exactly `internal:files`. Any other `internal:*` destination is invalid.
+fn is_internal_files(ctx: &EvalCtx<'_>) -> bool {
+    ctx.destination == INTERNAL_FILES_DESTINATION
+        && is_runtime_executed(ctx.tool_ref)
+        && matches!(ctx.allowed_domains, [d] if d == INTERNAL_FILES_DESTINATION)
 }
 
 /// Evaluation outcome.
@@ -191,6 +218,8 @@ pub struct EvalCtx<'a> {
     pub agent_id: &'a str,
     /// Tool reference.
     pub tool_ref: &'a str,
+    /// The raw destination, as proposed.
+    pub destination: &'a str,
     /// Destination host, if the destination parsed.
     pub host: Option<&'a str>,
     /// Parsed arguments.
@@ -264,10 +293,15 @@ pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision
     apply_taint(ctx, judged)
 }
 
-/// Taint tightens a non-READ ALLOW to ASK.
+/// Taint tightens a non-READ ALLOW to ASK, except for `internal:files`: the data stays inside
+/// the agent's own folder, so tainted input cannot be exfiltrated through it.
 #[must_use]
 pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
-    if d.outcome == Outcome::Allow && !ctx.taint.is_empty() && ctx.risk != RiskClass::Read {
+    if d.outcome == Outcome::Allow
+        && !ctx.taint.is_empty()
+        && ctx.risk != RiskClass::Read
+        && !is_internal_files(ctx)
+    {
         return Decision::ask(STAGE_TAINT, "tainted_input");
     }
     d

@@ -6,7 +6,7 @@ use computer_runtime::api::ComputerService;
 use computer_runtime::machine::VmKind as RowKind;
 use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
-    ComputerSettings, EnsureRunningRequest, ExecuteComputerActionRequest,
+    ComputerSettings, EnsureRunningRequest, ExecuteComputerActionRequest, ExecuteFileActionRequest,
     GetComputerSettingsRequest, GetStatusRequest, ResetRequest, RestorePath, SleepRequest,
     UpdateComputerSettingsRequest, VmKind, VmState,
 };
@@ -467,6 +467,59 @@ async fn only_the_agent_worker_may_execute_actions() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::PermissionDenied);
+}
+
+fn execute_file(user: &str, agent: &str) -> ExecuteFileActionRequest {
+    ExecuteFileActionRequest {
+        decision_id: "01ARZ3NDEKTSV4RRFFQ69G5FC0".into(),
+        request_id: "01ARZ3NDEKTSV4RRFFQ69G5FC1".into(),
+        task_id: "01ARZ3NDEKTSV4RRFFQ69G5FC2".into(),
+        user_id: user.into(),
+        agent_id: agent.into(),
+        tool_ref: "files@1:read".into(),
+        arguments: br#"{"path":"notes.md"}"#.to_vec(),
+        destination: "internal:files".into(),
+        credential_handle: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn only_the_agent_worker_may_execute_file_actions() {
+    let env = serve().await;
+    for caller in [
+        "spiffe://magnet.local/platform-api",
+        "spiffe://magnet.local/agent-runtime",
+        "spiffe://magnet.local/policy-guard",
+        "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAW",
+    ] {
+        let err = env
+            .client(caller)
+            .execute_file_action(execute_file(USER, AGENT))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), Code::PermissionDenied, "{caller}");
+    }
+    // The agent worker passes the caller check (this fixture has no file store configured).
+    let mut worker = env.client("spiffe://magnet.local/agent-worker");
+    let err = worker
+        .execute_file_action(execute_file(USER, AGENT))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+    assert_eq!(err.message(), "files_unavailable");
+    // Malformed requests are rejected before any lookup; computer tools are not file tools.
+    let mut bad = execute_file(USER, AGENT);
+    bad.decision_id = "nope".into();
+    let err = worker.execute_file_action(bad).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+    let mut bad = execute_file(USER, AGENT);
+    bad.tool_ref = "computer@1:click".into();
+    let err = worker.execute_file_action(bad).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+    let mut bad = execute_file(USER, AGENT);
+    bad.arguments = br#"{"path":"a","mode":"w"}"#.to_vec();
+    let err = worker.execute_file_action(bad).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
 }
 
 #[tokio::test]

@@ -9,6 +9,7 @@ use computer_runtime::config::{Config, TLS_ENV_PREFIX};
 use computer_runtime::control::run_control_loop;
 use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDriver};
 use computer_runtime::driver::FakeDriver;
+use computer_runtime::files::{FileActions, FileLimits};
 use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::pg::PgStore;
@@ -57,6 +58,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("SHARED_FILES_S3_* not set: the shared-file RPCs answer UNAVAILABLE");
         None
     };
+    let files = Arc::new(FileActions::new(
+        pg.clone(),
+        pg.clone(),
+        objects.clone(),
+        Arc::new(SystemClock),
+        cfg.decision_ttl_secs,
+        FileLimits {
+            agent_quota: cfg.files_agent_quota_bytes,
+            user_quota: cfg.shared_quota_bytes,
+        },
+    ));
     let shared = Arc::new(SharedFiles::new(
         pg.clone(),
         pg.clone(),
@@ -97,6 +109,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .add_service(
             ComputerService::new(lifecycle)
                 .with_shared(shared)
+                .with_files(files)
                 .into_server(),
         )
         .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), shutdown());
