@@ -3,8 +3,8 @@ import type { Agent } from '../api';
 import { formatHandle } from './handle';
 import type { WorkingStatus } from './WorkingStatus';
 
-/** Agent as the quick switcher sees it: the API agent plus an optional title. */
-export type SwitcherAgent = Agent & { title?: string | null };
+/** Agent as the quick switcher sees it: the API agent, whose `title` is optional. */
+export type SwitcherAgent = Agent;
 
 /** A [start, end) character range of displayed text to highlight. */
 export type MatchRange = [number, number];

@@ -327,6 +327,171 @@
   overflow-wrap: anywhere;
 }
 
+/* Profile: read-only summary, edit form with counters and a Cancel / Save footer. */
+.profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.agent-panel-body .profile-head h3 {
+  margin: 0;
+}
+
+/* The live region stays mounted (empty) so a screen reader announces the text it later gets. */
+.profile-status {
+  margin: 0;
+}
+
+.profile-status:not(:empty) {
+  margin: 0 0 var(--space-2);
+}
+
+.profile-read {
+  /* The spec's 24px body line; no line-height token has it, --space-5 is the same 24px. */
+  --profile-line: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.profile-field dt {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+}
+
+.profile-field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: var(--font-size-md);
+  line-height: var(--profile-line);
+}
+
+.profile-field dd.profile-description,
+.profile-field dd.profile-empty {
+  color: var(--color-text-2);
+}
+
+.profile-field dd.profile-empty {
+  font-style: italic;
+}
+
+/* Four lines until Show all; the height animates unless the user prefers reduced motion. */
+.profile-clamp {
+  max-height: calc(var(--profile-line) * 4);
+  overflow: hidden;
+  transition: max-height var(--motion-fast);
+}
+
+.profile-toggle {
+  margin-top: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-clamp {
+    transition: none;
+  }
+}
+
+.profile-edit-field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--space-3);
+}
+
+.profile-edit-field .field {
+  margin-bottom: var(--space-1);
+}
+
+.profile-edit-field .settings-help {
+  margin: 0 0 var(--space-1);
+}
+
+.profile-edit-field .field textarea {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height);
+  resize: none;
+  transition: border-color var(--motion-fast);
+}
+
+.profile-edit-field .field textarea:hover:not(:disabled) {
+  border-color: var(--color-text-2);
+}
+
+.profile-edit-field .field textarea:focus {
+  border-color: var(--color-accent);
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: 0;
+}
+
+.profile-edit-field .field textarea[aria-invalid='true'],
+.profile-edit-field .field textarea[aria-invalid='true']:focus {
+  border-color: var(--color-destructive);
+}
+
+.profile-edit-field .field textarea:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.profile-counter {
+  align-self: flex-end;
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-counter[data-warn] {
+  color: var(--color-warning);
+  font-weight: var(--weight-medium);
+}
+
+.profile-counter[data-over] {
+  color: var(--color-destructive);
+  font-weight: var(--weight-medium);
+}
+
+.profile-conflict {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-surface-2);
+}
+
+.profile-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.profile-failed .field-error {
+  margin: 0;
+}
+
+.agent-panel-body .profile-form .profile-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.agent-panel-body .profile-form .profile-footer [type='submit'] {
+  align-self: auto;
+  margin-top: 0;
+}
+
 @media (max-width: 639px) {
   .agent-panel {
     position: fixed;
@@ -339,5 +504,19 @@
     padding: 0 var(--space-4);
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .agent-panel-body .profile-form .profile-footer {
+    position: sticky;
+    bottom: calc(var(--agent-panel-padding) * -1);
+    margin: 0 calc(var(--agent-panel-padding) * -1) calc(var(--agent-panel-padding) * -1);
+    padding: var(--space-2) var(--agent-panel-padding);
+    border-top: 1px solid var(--color-border-subtle);
+    background: var(--color-surface);
+  }
+
+  .agent-panel-body .profile-form .profile-footer .button {
+    flex: 1;
+    min-height: var(--control-height-touch);
   }
 }

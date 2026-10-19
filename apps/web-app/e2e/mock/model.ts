@@ -15,6 +15,7 @@ import {
 import { resetBootstrap, setBootstrapMode, type BootstrapMode } from './bootstrap.js';
 import { getCreated, resetCreated } from './created.js';
 import { resetFaults } from './faults.js';
+import { handleProfilePatch } from './profile.js';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './ids.js';
 import { resetAudit, sendAfterDelay } from './audit.js';
 import { resetOidc } from './oidc.js';
@@ -188,6 +189,15 @@ function resolveSave(
   return [STATUS_OK, next];
 }
 
+/** The agent when GET /v1/agents lists it now. */
+function listedAgent(agentId: string): MockAgent | undefined {
+  const current = pins.get(agentId);
+  const secondListed = agents === 'two' || agents === 'three';
+  if (agentId === AGENT_B_ID && !secondListed) return undefined;
+  if (agentId === AGENT_C_ID && agents !== 'three') return undefined;
+  return current;
+}
+
 /**
  * Handles PUT /v1/agents/:id/model for one agent according to the selected outcome; only that
  * agent's pin changes, and its response honours the agent's put delay.
@@ -201,18 +211,29 @@ export async function handlePutModel(
   agentId: string,
 ): Promise<void> {
   const raw = await readBody(req);
-  const current = pins.get(agentId);
-  const secondListed = agents === 'two' || agents === 'three';
-  if (
-    !current ||
-    (agentId === AGENT_B_ID && !secondListed) ||
-    (agentId === AGENT_C_ID && agents !== 'three')
-  ) {
+  const current = listedAgent(agentId);
+  if (!current) {
     sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
     return;
   }
   const [status, payload] = resolveSave(current, parseRequest(raw));
   sendAfterDelay(res, agentId, status, payload);
+}
+
+/**
+ * Handles PATCH /v1/agents/:id (see handleProfilePatch in profile.ts) against the stored agent.
+ * @param req - the request.
+ * @param res - the response.
+ * @param agentId - agent named in the path.
+ */
+export async function handlePatchProfile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  agentId: string,
+): Promise<void> {
+  await handleProfilePatch<MockAgent>(req, res, listedAgent(agentId), (agent) =>
+    pins.set(agent.id, agent),
+  );
 }
 
 async function setOutcome(req: IncomingMessage, res: ServerResponse): Promise<void> {

@@ -58,6 +58,7 @@ function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     bootstrapAgent: jest.fn(),
     getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
     getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
+    updateAgentProfile: jest.fn(),
   };
 }
 

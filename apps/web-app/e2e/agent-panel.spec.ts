@@ -297,15 +297,15 @@ function narrowModalTests(): void {
   });
 }
 
-/** Asserts the panel header shows the agent's logo, handle and role title. */
-async function expectHeader(panel: Locator, handle: string): Promise<void> {
+/** Asserts the panel header shows the agent's logo, handle and real title. */
+async function expectHeader(panel: Locator, handle: string, title: string): Promise<void> {
   const header = panel.locator('header');
   const logo = header.locator('img.agent-avatar');
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute('src', LOGO_SRC);
   await expect(header.locator('.agent-avatar-initials')).toHaveCount(0);
   await expect(header.locator('.agent-panel-handle')).toHaveText(`@${handle}`);
-  await expect(header.locator('.agent-panel-title')).toHaveText('Agent');
+  await expect(header.locator('.agent-panel-title')).toHaveText(title);
 }
 
 function headerTests(): void {
@@ -314,7 +314,7 @@ function headerTests(): void {
     await signIn(page);
     await openPanel(page);
     const panel = page.getByRole('complementary', { name: PANEL_NAME });
-    await expectHeader(panel, AGENT_HANDLE);
+    await expectHeader(panel, AGENT_HANDLE, 'Triage Bot');
     const logo = panel.locator('img.agent-avatar');
     expect(await logo.evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
     expect(errors).toEqual([]);
@@ -350,7 +350,7 @@ function switchingTests(): void {
     const panel = page.getByRole('complementary', { name: `@${SECOND_HANDLE} details` });
     await expect(panel).toBeVisible();
     await expect(page.getByRole('complementary', { name: PANEL_NAME })).toHaveCount(0);
-    await expectHeader(panel, SECOND_HANDLE);
+    await expectHeader(panel, SECOND_HANDLE, 'second-bot');
     await expect(panel).not.toContainText(`@${AGENT_HANDLE}`);
     expect(errors).toEqual([]);
   });

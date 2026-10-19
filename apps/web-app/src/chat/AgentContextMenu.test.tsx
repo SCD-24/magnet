@@ -90,4 +90,28 @@ describe('AgentContextMenu', () => {
     expect(h.onHide).not.toHaveBeenCalled();
     expect(h.onClose).not.toHaveBeenCalled();
   });
+
+  it('shows Edit profile only when a handler is given and runs it', () => {
+    setup();
+    expect(screen.queryByRole('menuitem', { name: 'Edit profile' })).not.toBeInTheDocument();
+    document.body.innerHTML = '';
+    const onEditProfile = jest.fn();
+    const onClose = jest.fn();
+    render(
+      <AgentContextMenu
+        x={X}
+        y={Y}
+        unread={false}
+        canHide
+        onOpenDetails={jest.fn()}
+        onEditProfile={onEditProfile}
+        onMarkRead={jest.fn()}
+        onHide={jest.fn()}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(item('Edit profile'));
+    expect(onEditProfile).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith('action');
+  });
 });

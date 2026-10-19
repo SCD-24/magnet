@@ -247,6 +247,7 @@ describe('ChatView agent panel placeholder sections', () => {
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent ?? '');
     expect(names).toEqual([
+      'Profile',
       'Current model',
       'Model for @atlas',
       'Usage, last 30 days',

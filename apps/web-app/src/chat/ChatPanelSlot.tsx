@@ -1,5 +1,6 @@
 import { AgentUsageSection } from '../agents/AgentUsageSection';
 import { EffectiveModelSection } from '../agents/EffectiveModelSection';
+import { ProfileSection } from '../agents/ProfileSection';
 import { ComputerSection } from '../computer/ComputerSection';
 import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection } from '../settings/ModelSection';
@@ -31,6 +32,10 @@ export function thenClose(close: () => unknown, action?: () => void): (() => voi
   return action && run;
 }
 
+function noopSaved(): void {
+  // Without a session owner the saved agent is only shown by the section itself.
+}
+
 /** Routines of the agent; a run's conversation opens in the agent's chat. */
 function AgentRoutines({ api, selection, onUnauthorized }: ChatPanelProps) {
   const { agent, openAgentChat } = selection;
@@ -46,11 +51,24 @@ function AgentRoutines({ api, selection, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: effective model, Model, 30-day usage and Notifications of the agent. */
+/** Profile of the agent; a saved profile goes back to the session. */
+function AgentProfile({ agent, api, onAgentSaved, onUnauthorized }: ChatPanelProps) {
+  return (
+    <ProfileSection
+      api={api}
+      agent={agent}
+      onSaved={onAgentSaved ?? noopSaved}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
+/** Overview tab: Profile, effective model, Model, 30-day usage and Notifications of the agent. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged, onOpenSettings } = props;
   return (
     <>
+      <AgentProfile {...props} />
       <EffectiveModelSection
         api={api}
         agent={agent}

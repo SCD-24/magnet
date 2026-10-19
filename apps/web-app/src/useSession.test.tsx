@@ -103,3 +103,24 @@ describe('useSession signedOutReason', () => {
     expect(hook.result.current.signedOutReason).toBe('ended');
   });
 });
+
+describe('useSession.replaceAgent', () => {
+  it('merges a saved agent in place, keeping order and the other agents', async () => {
+    const agents = [
+      { id: 'A1', handle: 'atlas', status: 'active', title: 'Architect', version: 2 },
+      { id: 'A2', handle: 'bolt', status: 'active', version: 1 },
+    ];
+    const getMe = jest.fn().mockResolvedValue({ defaultAgentId: null });
+    const listAgents = jest.fn().mockResolvedValue({ agents, nextPageToken: null });
+    const auth = {
+      load: jest.fn().mockResolvedValue('tok'),
+      onChange: jest.fn(() => () => undefined),
+    };
+    const { result } = renderHook(() => useSession(auth as never, { getMe, listAgents } as never));
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    act(() => result.current.replaceAgent({ ...agents[0], title: 'Release captain', version: 3 }));
+    expect(result.current.agents.map((a) => a.id)).toEqual(['A1', 'A2']);
+    expect(result.current.agents[0]).toMatchObject({ title: 'Release captain', version: 3 });
+    expect(result.current.agents[1]).toEqual(agents[1]);
+  });
+});

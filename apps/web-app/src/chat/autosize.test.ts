@@ -43,6 +43,13 @@ describe('fitHeight', () => {
   });
 });
 
+describe('fitHeight with a line floor', () => {
+  it('never shrinks below minLines', () => {
+    const result = fitHeight({ scrollHeight: 0, lineHeight: LINE, paddingY: PAD, minLines: 2 });
+    expect(result).toEqual({ height: 2 * LINE + PAD, scrollable: false });
+  });
+});
+
 describe('autosize', () => {
   function areaWith(scrollHeight: number): HTMLTextAreaElement {
     const area = document.createElement('textarea');
@@ -70,6 +77,16 @@ describe('autosize', () => {
     autosize(area);
     expect(area.style.height).toBe(`${MAX_LINES * 24 + 12}px`);
     expect(area.style.overflowY).toBe('auto');
+  });
+
+  it('applies the given line floor and cap', () => {
+    const short = areaWith(10);
+    autosize(short, { minLines: 2, maxLines: 4 });
+    expect(short.style.height).toBe(`${2 * 24 + 12}px`);
+    const long = areaWith(500);
+    autosize(long, { minLines: 2, maxLines: 4 });
+    expect(long.style.height).toBe(`${4 * 24 + 12}px`);
+    expect(long.style.overflowY).toBe('auto');
   });
 
   it('leaves the element alone when line height is unmeasurable', () => {

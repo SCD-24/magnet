@@ -13,7 +13,7 @@ import { recordWrite } from './audit.js';
 import { handleCreateAgent } from './created.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { bootstrapOnMe, handleBootstrap } from './bootstrap.js';
-import { getAgent, getAgents, getCatalog, handlePutModel } from './model.js';
+import { getAgent, getAgents, getCatalog, handlePatchProfile, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
 import { handleRooms } from './rooms.js';
@@ -29,6 +29,7 @@ import {
 } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
+const AGENT_ID = /^\/v1\/agents\/([^/:]+)$/;
 const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
 
 function me(): unknown {
@@ -64,11 +65,12 @@ function routes(pathname: string): unknown {
   return undefined;
 }
 
-function handleModelPut(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
-  const target = req.method === 'PUT' ? AGENT_MODEL.exec(pathname) : null;
-  if (!target) return false;
-  void handlePutModel(req, res, decodeURIComponent(target[1] as string));
-  return true;
+function handleAgentWrite(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  const model = req.method === 'PUT' ? AGENT_MODEL.exec(pathname) : null;
+  const profile = req.method === 'PATCH' ? AGENT_ID.exec(pathname) : null;
+  if (model) void handlePutModel(req, res, decodeURIComponent(model[1] as string));
+  if (profile) void handlePatchProfile(req, res, decodeURIComponent(profile[1] as string));
+  return Boolean(model ?? profile);
 }
 
 function respond(res: ServerResponse, url: URL): void {
@@ -129,7 +131,7 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleRoutines(req, res, url)) return true;
   if (handleComputer(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRooms(req, res, url)) return true;
-  if (handleModelPut(req, res, url.pathname)) return true;
+  if (handleAgentWrite(req, res, url.pathname)) return true;
   if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {
     return true;
   }

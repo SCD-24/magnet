@@ -4,8 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 /** Fault targets of the routines routes (any method). */
 export type RoutineTarget =
   'routines' | 'routine-create' | 'routine-patch' | 'routine-delete' | 'routine-runs';
-type Target = 'agents' | 'events' | 'room-member' | RoutineTarget;
-/** 'conflict' (routine-patch only) answers one 409 version_conflict; 'unauthorized' answers 401. */
+type Target = 'agents' | 'agent-profile' | 'events' | 'room-member' | RoutineTarget;
+/** 'conflict' (routine-patch and agent-profile only) answers one 409 version_conflict; 'unauthorized' answers 401. */
 type Mode = 'ok' | 'fail-once' | 'fail' | 'delay' | 'conflict' | 'unauthorized';
 type Fault = { mode: Mode; ms: number };
 
@@ -20,6 +20,7 @@ const DEFAULT_DELAY_MS = 1500;
 const STATUS_UNAUTHORIZED_FAULT = 401;
 const TARGETS: readonly string[] = [
   'agents',
+  'agent-profile',
   'events',
   'room-member',
   'routines',
@@ -97,7 +98,7 @@ async function setFault(req: IncomingMessage, res: ServerResponse): Promise<void
 }
 
 /**
- * Test-only route: POST /__mock/fault with { target: 'agents' | 'events' | 'room-member' | 'routines' |
+ * Test-only route: POST /__mock/fault with { target: 'agents' | 'agent-profile' | 'events' | 'room-member' | 'routines' |
  * 'routine-create' | 'routine-patch' | 'routine-delete' | 'routine-runs', mode, ms? } injects a failure or delay into
  * the matching route (mode 'conflict' answers one 409 on routine-patch, or one 409 member_limit on
  * room-member; 'unauthorized' a 401). 'room-member' covers PUT/DELETE /v1/rooms/:id/members/:agentId.

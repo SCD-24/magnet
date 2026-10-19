@@ -13,6 +13,8 @@ export interface AgentContextMenuProps {
   /** False when hiding would leave the rail empty; the item is then aria-disabled. */
   canHide: boolean;
   onOpenDetails: () => void;
+  /** Opens the panel on the agent's profile; without it the entry is not shown. */
+  onEditProfile?: () => void;
   onMarkRead: () => void;
   onHide: () => void;
   /** Dismisses the menu. */
@@ -136,12 +138,13 @@ export function MenuShell({ x, y, label, unread, onClose, children }: MenuShellP
 }
 
 /**
- * Context menu of a rail row with Open details, Mark read and Hide from sidebar.
+ * Context menu of a rail row with Open details, Edit profile, Mark read and Hide from sidebar.
  * @param props - position, row state and the action callbacks.
  * @returns the menu popover.
  */
 export function AgentContextMenu(props: AgentContextMenuProps) {
-  const { x, y, unread, canHide, onOpenDetails, onMarkRead, onHide, onClose } = props;
+  const { x, y, unread, canHide, onOpenDetails, onEditProfile, onMarkRead, onHide, onClose } =
+    props;
   const choose = (action: () => void) => (): void => {
     action();
     onClose('action');
@@ -149,6 +152,7 @@ export function AgentContextMenu(props: AgentContextMenuProps) {
   return (
     <MenuShell x={x} y={y} label="Agent actions" unread={unread} onClose={onClose}>
       <MenuItem label="Open details" onChoose={choose(onOpenDetails)} />
+      {onEditProfile && <MenuItem label="Edit profile" onChoose={choose(onEditProfile)} />}
       <MenuItem label="Mark read" onChoose={choose(onMarkRead)} />
       <MenuItem label="Hide from sidebar" disabled={!canHide} onChoose={choose(onHide)} />
     </MenuShell>

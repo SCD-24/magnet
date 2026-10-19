@@ -8,8 +8,8 @@ export const MAX_ROOM_MEMBERS = 8;
 /** Id shared by the Members trigger and the popover it opens. */
 export const ROOM_MEMBERS_ID = 'room-members-popover';
 
-/** Agent as the member list sees it: the API agent plus an optional title. */
-export type MemberAgent = Agent & { title?: string | null };
+/** Agent as the member list sees it: the API agent, whose `title` is optional. */
+export type MemberAgent = Agent;
 
 /** One member row's data. */
 export interface MemberView {

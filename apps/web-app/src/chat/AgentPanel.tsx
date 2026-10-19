@@ -110,7 +110,7 @@ function PanelHeader({
       <AgentAvatar agent={agent} />
       <div className="agent-panel-identity">
         <p className="agent-panel-handle">{formatHandle(agent.handle)}</p>
-        <p className="agent-panel-title">{agentRoleTitle(agent)}</p>
+        <p className="agent-panel-title">{agent.title?.trim() || agentRoleTitle(agent)}</p>
       </div>
       {!narrow && close}
     </header>

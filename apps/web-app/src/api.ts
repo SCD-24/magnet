@@ -75,6 +75,12 @@ export interface Agent {
   id: string;
   handle: string;
   status: string;
+  /** Role line the agent introduces itself with; absent from older backends. */
+  title?: string;
+  /** What the agent is for; empty when none was written. */
+  description?: string;
+  /** Instructions the agent follows on every turn; absent from older backends. */
+  instructions?: string;
   modelClass?: string;
   version?: number | null;
   model_provider?: string | null;

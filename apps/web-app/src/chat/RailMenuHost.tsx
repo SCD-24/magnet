@@ -6,6 +6,8 @@ import type { RowMenuTarget } from './useRowContextMenu';
 export interface RailMenuHandlers {
   /** `opener` is the row button; the agent panel returns focus to it on close. */
   onOpenDetails?: (id: string, opener: HTMLElement) => void;
+  /** Opens the agent panel on the agent's profile; `opener` is the row button. */
+  onEditProfile?: (id: string, opener: HTMLElement) => void;
   onMarkRead?: (id: string) => void;
   onHide?: (id: string) => void;
   canHide?: (id: string) => boolean;
@@ -84,6 +86,12 @@ function menuActions({ target, handlers, nav, restoreFocus }: RailMenuHostProps)
       const opener = rowOf(nav, agentId);
       if (opener) handlers.onOpenDetails?.(agentId, opener);
     },
+    onEditProfile:
+      handlers.onEditProfile &&
+      ((): void => {
+        const opener = rowOf(nav, agentId);
+        if (opener) handlers.onEditProfile?.(agentId, opener);
+      }),
     onMarkRead: (): void => {
       handlers.onMarkRead?.(agentId);
       restoreFocus(agentId);

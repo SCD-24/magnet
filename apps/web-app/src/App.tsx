@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AccountMenu } from './account/AccountMenu';
 import { NewAgentModal } from './agents/NewAgentModal';
 import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
 import { SettingsModal } from './account/SettingsModal';
-import { useSettingsShortcut } from './account/useSettingsShortcut';
 import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
@@ -16,14 +15,9 @@ import type { SharedFilesApi } from './sharedFilesApi';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
-import {
-  clearSettingsLink,
-  forgetPendingSettings,
-  readSettingsLink,
-  showSettingsLink,
-  type SettingsTarget,
-} from './settingsLink';
+import type { SettingsTarget } from './settingsLink';
 import type { StreamFactory } from './stream';
+import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
 import { useSession, type Session, type SessionControl } from './useSession';
 
 /** Injected dependencies of the app. */
@@ -47,6 +41,7 @@ type BodyProps = AppProps & {
   onUnauthorized: () => void;
   onProvidersChanged: (ready?: boolean) => void;
   onAgentChanged: SessionControl['applyAgent'];
+  onAgentSaved: SessionControl['replaceAgent'];
   settingsOpen: boolean;
   onSettingsOpen: (open: boolean) => void;
   refreshing: boolean;
@@ -152,11 +147,20 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
   );
 }
 
+/** The session values ChatView shows: the agents, who to greet and the storage scope. */
+function sessionChatProps(session: BodyProps['session']) {
+  return {
+    agents: session.agents,
+    greetAgentId: session.firstAgentId ?? undefined,
+    storageScope: session.username,
+  };
+}
+
 function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }) {
   const { session, auth, api, stream, newId, onUnauthorized, resume, deepLink, menu } = props;
   return (
     <ChatView
-      agents={session.agents}
+      {...sessionChatProps(session)}
       api={api}
       stream={stream}
       newId={newId}
@@ -169,9 +173,8 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
       computer={props.computer}
       onAgentChanged={props.onAgentChanged}
+      onAgentSaved={props.onAgentSaved}
       focusComposer={props.focusComposer}
-      greetAgentId={session.firstAgentId ?? undefined}
-      storageScope={session.username}
       onNewAgent={props.newAgent.show}
       openAgent={props.newAgent.openAgent}
     />
@@ -262,105 +265,9 @@ function Body(props: BodyProps) {
   return <Ready {...props} />;
 }
 
-/**
- * Deep-link target of `/settings#<id>`, read once. The value kept across sign-in is dropped once
- * the session is ready.
- * @param ready - true once the user is signed in.
- * @returns the target and a function that forgets it.
- */
-function useSettingsTarget(ready: boolean) {
-  const [target, setTarget] = useState(readSettingsLink);
-  useEffect(() => {
-    if (!ready) return;
-    forgetPendingSettings();
-    if (target) showSettingsLink(target);
-  }, [ready, target]);
-  return { target, forget: () => setTarget(undefined) };
-}
-
-function useSettingsOpen(resume: StepUpState | undefined, ready: boolean) {
-  const link = useSettingsTarget(ready);
-  const [settingsOpen, setOpen] = useState(
-    () => resume?.returnTo === 'settings' || link.target !== undefined,
-  );
-  const setSettingsOpen = (open: boolean): void => {
-    if (!open) {
-      clearSettingsLink();
-      link.forget();
-    }
-    setOpen(open);
-  };
-  return { settingsOpen, setSettingsOpen, target: link.target };
-}
-
-/**
- * Settings modal state. User-opened settings refetch the agents first; the initial open from a
- * redirect resume or a settings deep link does not.
- * @param resume - step-up state returned by a redirect callback.
- * @param refresh - reloads the session's agents in the background.
- * @param ready - true once the user is signed in.
- * @returns open/refreshing flags, the deep-link target and the open/close handlers.
- */
-function useSettings(
-  resume: StepUpState | undefined,
-  refresh: () => Promise<void>,
-  ready: boolean,
-) {
-  const { settingsOpen, setSettingsOpen, target } = useSettingsOpen(resume, ready);
-  const [refreshing, setRefreshing] = useState(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const latest = useRef(0);
-  const openSettings = (): void => {
-    const id = ++latest.current;
-    setRefreshing(true);
-    setSettingsOpen(true);
-    void refresh().finally(() => {
-      if (mounted.current && id === latest.current) setRefreshing(false);
-    });
-  };
-  return { settingsOpen, setSettingsOpen, refreshing, openSettings, target };
-}
-
-/**
- * Settings state plus the Cmd/Ctrl+, shortcut, which reuses the account menu's open handler.
- * @param resume - step-up state returned by a redirect callback.
- * @param refresh - reloads the session's agents in the background.
- * @param enabled - whether the shortcut is active (signed in).
- * @returns the settings state from {@link useSettings}.
- */
-function useSettingsWithShortcut(
-  resume: StepUpState | undefined,
-  refresh: () => Promise<void>,
-  enabled: boolean,
-) {
-  const settings = useSettings(resume, refresh, enabled);
-  useSettingsShortcut({
-    enabled,
-    open: settings.settingsOpen,
-    onOpen: settings.openSettings,
-  });
-  return settings;
-}
-
-/**
- * Maps the settings state onto the body's settings props.
- * @param settings - state from {@link useSettingsWithShortcut}.
- * @returns the settings-related Body props.
- */
-function settingsProps(settings: ReturnType<typeof useSettingsWithShortcut>) {
-  return {
-    settingsOpen: settings.settingsOpen,
-    onSettingsOpen: settings.setSettingsOpen,
-    refreshing: settings.refreshing,
-    onOpenSettings: settings.openSettings,
-    settingsTarget: settings.target,
-  };
+/** The handlers that put an edited agent (model, profile) back into the session. */
+function agentEditProps(control: SessionControl) {
+  return { onAgentChanged: control.applyAgent, onAgentSaved: control.replaceAgent };
 }
 
 /**
@@ -370,7 +277,7 @@ function settingsProps(settings: ReturnType<typeof useSettingsWithShortcut>) {
  */
 export function App(props: AppProps) {
   const control = useSession(props.auth, props.api);
-  const { expire, refreshProviders, applyAgent, refresh, retry, bootstrap, ...session } = control;
+  const { expire, refreshProviders, refresh, retry, bootstrap, ...session } = control;
   const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
   const newAgent = useNewAgent(control, settings.settingsOpen);
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
@@ -382,7 +289,7 @@ export function App(props: AppProps) {
         session={session}
         onUnauthorized={expire}
         onProvidersChanged={refreshProviders}
-        onAgentChanged={applyAgent}
+        {...agentEditProps(control)}
         {...settingsProps(settings)}
         newAgent={newAgent}
         deepLink={deepLink}

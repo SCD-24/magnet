@@ -183,3 +183,26 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`axe: agent profile (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('agent profile read and edit modes', async ({ page }) => {
+      const errors = collectPageErrors(page);
+      await signIn(page);
+      await page.locator('.chat-header-toggle').click();
+      const panel = page.getByRole('complementary', { name: PANEL_NAME });
+      const section = panel.getByRole('region', { name: 'Profile' });
+      await expect(section).toBeVisible();
+      await expectNoSeriousViolations(page, PANEL_ROOT);
+      await section.getByRole('button', { name: 'Edit profile' }).click();
+      await section.getByRole('textbox', { name: /^Title/ }).fill('');
+      await expect(section.getByRole('alert')).toBeVisible();
+      await expectNoSeriousViolations(page, PANEL_ROOT);
+      expect(errors).toEqual([]);
+    });
+  });
+}

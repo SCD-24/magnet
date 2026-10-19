@@ -26,6 +26,7 @@ function makeApi() {
     getAgent: jest.fn(),
     getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
     getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
+    updateAgentProfile: jest.fn(),
     postMessage: jest.fn(),
     decideApproval: jest.fn(),
     listAllRoutines: jest.fn().mockResolvedValue([]),

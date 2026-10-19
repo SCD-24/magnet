@@ -125,6 +125,8 @@ export interface SessionControl extends Session {
   refreshProviders: (knownReady?: boolean) => void;
   /** Updates one agent's version and model pin in the ready session; unknown ids are ignored. */
   applyAgent: (id: string, pin: AgentPin) => void;
+  /** Merges a saved agent (profile, pin and version) into the ready session, keeping its place. */
+  replaceAgent: (agent: Agent) => void;
   /**
    * Reloads the agents in the background and swaps them in only while the session is still ready
    * (never shows loading). A 401 signs out; other errors keep the old list. Always resolves.
@@ -247,29 +249,31 @@ function useRefreshProviders(
   );
 }
 
-function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): {
-  applyAgent: (id: string, pin: AgentPin) => void;
-  addAgent: (agent: Agent) => void;
-} {
-  const applyAgent = useCallback(
-    (id: string, pin: AgentPin) => {
-      setSession((s) => {
-        if (s.phase !== 'ready') return s;
-        return { ...s, agents: s.agents.map((a) => (a.id === id ? { ...a, ...pin } : a)) };
-      });
+type AgentEdits = Pick<SessionControl, 'applyAgent' | 'replaceAgent' | 'addAgent'>;
+
+function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): AgentEdits {
+  /** Updates the agent list of a ready session; other phases are left alone. */
+  const editAgents = useCallback(
+    (edit: (agents: Agent[]) => Agent[]) => {
+      setSession((s) => (s.phase === 'ready' ? { ...s, agents: edit(s.agents) } : s));
     },
     [setSession],
+  );
+  const applyAgent = useCallback(
+    (id: string, pin: AgentPin) =>
+      editAgents((agents) => agents.map((a) => (a.id === id ? { ...a, ...pin } : a))),
+    [editAgents],
+  );
+  const replaceAgent = useCallback(
+    (agent: Agent) =>
+      editAgents((agents) => agents.map((a) => (a.id === agent.id ? { ...a, ...agent } : a))),
+    [editAgents],
   );
   const addAgent = useCallback(
-    (agent: Agent) => {
-      setSession((s) => {
-        if (s.phase !== 'ready') return s;
-        return { ...s, agents: [...s.agents.filter((a) => a.id !== agent.id), agent] };
-      });
-    },
-    [setSession],
+    (agent: Agent) => editAgents((agents) => [...agents.filter((a) => a.id !== agent.id), agent]),
+    [editAgents],
   );
-  return { applyAgent, addAgent };
+  return { applyAgent, replaceAgent, addAgent };
 }
 
 /**
@@ -285,11 +289,21 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
     signed.current = false;
     setSession(SIGNED_OUT);
   }, []);
-  const { applyAgent, addAgent } = useAgentEdits(setSession);
+  const { applyAgent, replaceAgent, addAgent } = useAgentEdits(setSession);
   const refresh = useRefresh(api, expire, setSession);
   const refreshProviders = useRefreshProviders(api, setSession);
   const retry = useRetry(api, signed, session.phase, setSession);
   const bootstrap = useBootstrap(api, expire, refresh);
   useEffect(() => watchAuth(auth, api, signed, setSession), [auth, api]);
-  return { ...session, expire, refreshProviders, applyAgent, addAgent, refresh, retry, bootstrap };
+  return {
+    ...session,
+    expire,
+    refreshProviders,
+    applyAgent,
+    replaceAgent,
+    addAgent,
+    refresh,
+    retry,
+    bootstrap,
+  };
 }

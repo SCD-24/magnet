@@ -9,12 +9,14 @@ const APPLE_PLATFORM = /Mac|iPhone|iPad/;
 const TRIGGER_SELECTOR = '[data-agent-panel-trigger]';
 
 /** Panel section a control asks to open on. */
-export type AgentPanelSection = 'model' | 'notifications' | 'routines' | 'computer';
+export type AgentPanelSection = 'profile' | 'model' | 'notifications' | 'routines' | 'computer';
 
 /** Tab of the agent panel. */
 export type AgentPanelTab = 'overview' | 'routines' | 'computer';
 
 const DEFAULT_TAB: AgentPanelTab = 'overview';
+/** Lets the selected agent and its tab render before a section is focused. */
+const SECTION_FOCUS_DELAY_MS = 50;
 
 /** The tab that holds a section. */
 export function tabOfSection(section: AgentPanelSection): AgentPanelTab {
@@ -28,6 +30,8 @@ export interface AgentPanel {
   section: AgentPanelSection | null;
   /** Opens or closes the panel; `opener` receives focus again on close. */
   toggle: (opener?: HTMLElement | null, section?: AgentPanelSection) => void;
+  /** Opens the panel on a section, or moves to that section when it is already open. */
+  show: (opener: HTMLElement | null, section: AgentPanelSection) => void;
   close: () => void;
   /** True under 640px, where the panel is a full-screen dialog. */
   narrow: boolean;
@@ -104,6 +108,15 @@ function usePanelState(setTab: (tab: AgentPanelTab) => void) {
   return { open, section, openRef, toggle, close };
 }
 
+/** Focuses a section of the open panel once its tab has rendered. */
+function focusSection(section: AgentPanelSection): void {
+  window.setTimeout(() => {
+    document
+      .querySelector<HTMLElement>(`#${AGENT_PANEL_ID} [data-panel-section='${section}']`)
+      ?.focus();
+  }, SECTION_FOCUS_DELAY_MS);
+}
+
 function usePanelKeys(openRef: { current: boolean }, toggle: () => void, close: () => void): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -130,5 +143,14 @@ export function useAgentPanel(agentId = ''): AgentPanel {
   const { tab, setTab } = useAgentTabs(agentId);
   const { open, section, openRef, toggle, close } = usePanelState(setTab);
   usePanelKeys(openRef, toggle, close);
-  return { open, section, toggle, close, narrow, tab, setTab };
+  const show = useCallback(
+    (from: HTMLElement | null, on: AgentPanelSection) => {
+      if (!openRef.current) return toggle(from, on);
+      // After the render that selects the agent, so the tab is remembered for that agent.
+      window.setTimeout(() => setTab(tabOfSection(on)), 0);
+      focusSection(on);
+    },
+    [openRef, toggle, setTab],
+  );
+  return { open, section, toggle, show, close, narrow, tab, setTab };
 }

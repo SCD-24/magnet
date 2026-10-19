@@ -8,9 +8,10 @@ const AGENT_HANDLE = 'triage-bot';
 const ROW_NAME = `@${AGENT_HANDLE}`;
 const PANEL_NAME = `${ROW_NAME} details`;
 const OPEN_DETAILS = 'Open details';
+const EDIT_PROFILE = 'Edit profile';
 const MARK_READ = 'Mark read';
 const HIDE = 'Hide from sidebar';
-const ITEMS = [OPEN_DETAILS, MARK_READ, HIDE];
+const ITEMS = [OPEN_DETAILS, EDIT_PROFILE, MARK_READ, HIDE];
 const ELSEWHERE = { x: 900, y: 500 };
 
 /** Records uncaught page errors so the test can assert there were none. */
@@ -41,7 +42,7 @@ async function openByRightClick(page: Page): Promise<Locator> {
 }
 
 function openTests(): void {
-  test('right-click shows three menu items with the first focused', async ({ page }) => {
+  test('right-click shows four menu items with the first focused', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     const menu = await openByRightClick(page);
@@ -78,7 +79,11 @@ function navigationTests(): void {
     const menu = await openByRightClick(page);
     const item = (name: string) => menu.getByRole('menuitem', { name });
     await page.keyboard.press('ArrowDown');
+    await expect(item(EDIT_PROFILE)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     await expect(item(MARK_READ)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(item(EDIT_PROFILE)).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await expect(item(OPEN_DETAILS)).toBeFocused();
     await page.keyboard.press('ArrowUp');

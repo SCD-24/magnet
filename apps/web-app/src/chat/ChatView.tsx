@@ -40,6 +40,8 @@ export interface ChatViewProps {
   railFooter?: ReactNode;
   /** Called with an agent's pin after a model save, a stale conflict or a refetch. */
   onAgentChanged?: ModelSectionProps['onAgentChanged'];
+  /** Called with the agent the server returned after a profile save or a profile conflict. */
+  onAgentSaved?: (agent: Agent) => void;
   /**
    * Focus the first conversation's composer when the view mounts. One-shot: picking another agent
    * does not move focus.
@@ -93,6 +95,11 @@ function railActions(
       // On phones the drawer closes and the panel hands focus back to the menu button.
       const from = drawer.release();
       if (!panel.open) panel.toggle(from ?? opener);
+    },
+    onEditProfile: (id: string, opener: HTMLElement): void => {
+      select(id);
+      const from = drawer.release();
+      panel.show(from ?? opener, 'profile');
     },
     onHide: (id: string): void => {
       const other = visible.find((a) => a.id !== id);

@@ -1,5 +1,13 @@
-import { AgentDetail, AgentUsage } from '@magnet/api-contract';
-import { send, type Agent, type AgentBootstrapStatus, type ApiConfig } from './api';
+import {
+  AgentDetail,
+  AgentUsage,
+  Agent as ContractAgent,
+  StaleModelSelectionBody,
+  UpdateAgentProfile,
+} from '@magnet/api-contract';
+import { ApiError, send, type Agent, type AgentBootstrapStatus, type ApiConfig } from './api';
+
+const HTTP_CONFLICT = 409;
 
 /** Result of POST /v1/agents:bootstrap (an error response when it could not run). */
 export interface BootstrapResult {
@@ -19,6 +27,20 @@ export interface CreateAgentInput {
   model?: string;
 }
 
+/** Profile fields to change; send only what differs (`description` may be empty to clear it). */
+export type ProfilePatch = Partial<Pick<Agent, 'title' | 'description' | 'instructions'>>;
+
+/** PATCH /v1/agents/:id answered 409 `version_conflict`; `agent` is the current agent. */
+export class ProfileConflictError extends Error {
+  readonly agent: Agent;
+
+  constructor(agent: Agent) {
+    super('agent profile version conflict');
+    this.name = 'ProfileConflictError';
+    this.agent = agent;
+  }
+}
+
 /** Agent creation call. */
 export interface AgentsApi {
   /** Rejects with an ApiError whose reason is `handle_taken` (409) when the handle is in use. */
@@ -31,6 +53,30 @@ export interface AgentsApi {
   getAgentUsage(agentId: string): Promise<AgentUsage>;
   /** Permanently deletes an archived agent and its data; 409 `not_archived` otherwise. */
   deleteAgentPermanently(agentId: string): Promise<void>;
+  /**
+   * Changes the agent's title, description and/or instructions and returns the saved agent (with
+   * its bumped version). Rejects with a ZodError, without calling the API, when the patch breaks
+   * the contract (empty title or instructions, over the limits, nothing to change) and with a
+   * {@link ProfileConflictError} on 409 `version_conflict`.
+   */
+  updateAgentProfile(agentId: string, expectedVersion: number, patch: ProfilePatch): Promise<Agent>;
+}
+
+async function patchProfile(
+  config: ApiConfig,
+  agentId: string,
+  request: UpdateAgentProfile,
+): Promise<Agent> {
+  try {
+    const url = agentUrl(config.apiUrl, agentId);
+    return ContractAgent.parse(await send<unknown>(config, url, request, 'PATCH'));
+  } catch (err) {
+    if (err instanceof ApiError && err.status === HTTP_CONFLICT) {
+      const stale = StaleModelSelectionBody.safeParse(err.body);
+      if (stale.success) throw new ProfileConflictError(stale.data.agent);
+    }
+    throw err;
+  }
 }
 
 function agentUrl(base: string, agentId: string, suffix = ''): string {
@@ -53,6 +99,16 @@ export function agentsApi(config: ApiConfig): AgentsApi {
       AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
     deleteAgentPermanently: async (agentId) => {
       await send<unknown>(config, agentUrl(base, agentId, '/permanent'), undefined, 'DELETE');
+    },
+    updateAgentProfile: async (agentId, expectedVersion, patch) => {
+      const { title, description, instructions } = patch;
+      const request = UpdateAgentProfile.parse({
+        expected_version: expectedVersion,
+        ...(title === undefined ? {} : { title }),
+        ...(description === undefined ? {} : { description }),
+        ...(instructions === undefined ? {} : { instructions }),
+      });
+      return await patchProfile(config, agentId, request);
     },
   };
 }

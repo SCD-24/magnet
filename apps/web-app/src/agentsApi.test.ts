@@ -1,4 +1,4 @@
-import { agentsApi } from './agentsApi';
+import { agentsApi, ProfileConflictError } from './agentsApi';
 
 const fetchMock = jest.fn();
 const api = agentsApi({ apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => 'tok' });
@@ -104,5 +104,65 @@ describe('deleteAgentPermanently', () => {
   it('rejects with an ApiError when the agent is not archived', async () => {
     reply(409, { code: 'not_archived' });
     await expect(api.deleteAgentPermanently('A1')).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe('updateAgentProfile', () => {
+  const SAVED = {
+    id: 'A1',
+    handle: 'atlas',
+    status: 'active',
+    title: 'Release captain',
+    description: '',
+    instructions: 'Ship it.',
+    modelClass: 'coordinator',
+    version: 3,
+    model_provider: null,
+    model_id: null,
+  };
+
+  it('updateAgentProfile sends only changed fields with expected_version', async () => {
+    reply(200, SAVED);
+    const saved = await api.updateAgentProfile('a/1', 2, { title: 'Release captain' });
+    expect(saved).toEqual(SAVED);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a%2F1');
+    expect(init.method).toBe('PATCH');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+    expect(JSON.parse(init.body as string)).toEqual({
+      expected_version: 2,
+      title: 'Release captain',
+    });
+  });
+
+  it('sends an empty description to clear it', async () => {
+    reply(200, SAVED);
+    await api.updateAgentProfile('A1', 2, { description: '' });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(init.body as string)).toEqual({ expected_version: 2, description: '' });
+  });
+
+  it('maps 409 version_conflict with the current agent', async () => {
+    reply(409, { code: 'version_conflict', message: 'stale', agent: { ...SAVED, version: 5 } });
+    const err: unknown = await api.updateAgentProfile('A1', 2, { title: 'X' }).catch((e) => e);
+    expect(err).toBeInstanceOf(ProfileConflictError);
+    expect((err as ProfileConflictError).agent).toMatchObject({ id: 'A1', version: 5 });
+  });
+
+  it('rethrows other failures as ApiError', async () => {
+    reply(503, { code: 'agent_admin_unavailable' });
+    await expect(api.updateAgentProfile('A1', 2, { title: 'X' })).rejects.toMatchObject({
+      status: 503,
+    });
+  });
+
+  it('rejects an empty title client-side', async () => {
+    await expect(api.updateAgentProfile('A1', 2, { title: '' })).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty patch client-side', async () => {
+    await expect(api.updateAgentProfile('A1', 2, {})).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

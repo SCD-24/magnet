@@ -24,6 +24,20 @@ describe('AgentPanel desktop', () => {
     expect(screen.getByText('Developer')).toBeInTheDocument();
   });
 
+  it('shows the agent title, and the role title only while the title is empty', () => {
+    const { rerender } = render(
+      <AgentPanel
+        agent={{ ...BOLT, title: 'Release captain' }}
+        narrow={false}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('Release captain')).toBeInTheDocument();
+    expect(screen.queryByText('Developer')).not.toBeInTheDocument();
+    rerender(<AgentPanel agent={{ ...BOLT, title: '' }} narrow={false} onClose={jest.fn()} />);
+    expect(screen.getByText('Developer')).toBeInTheDocument();
+  });
+
   it('puts the ghost close icon button last in the header and back first when narrow', () => {
     const { container, rerender } = render(
       <AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()} />,
