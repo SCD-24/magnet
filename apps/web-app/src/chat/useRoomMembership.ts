@@ -262,7 +262,7 @@ function wakeChange(deps: MembershipDeps, agentId: string, wake: RoomWake): Chan
     apply: withMember(agentId, { ...before, wake }),
     undo: withMember(agentId, before),
     call: async () => withMember(agentId, await api.putRoomMember(detail.id, agentId, wake)),
-    done: wake === 'all' ? 'Wake on every message' : 'Wake on @mentions only',
+    done: wake === 'all' ? 'Wake on every message' : 'Wake only when mentioned',
     goneOn404: true,
   };
 }

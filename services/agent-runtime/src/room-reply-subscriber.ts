@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { deriveRequestId } from './agent-message-recipients.js';
 import { alreadyWoken, guardAgentWakeClosed, recordWakeHeld, wakeAgent } from './agent-wake.js';
 import type { AgentWake, WakeVerdict } from './agent-wake.js';
+import { forEachConcurrently } from './concurrently.js';
 import { loadRoom, resolveReplyTargets } from './room-routing.js';
 import { orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -188,11 +189,10 @@ async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const text = { senderAgentId: reply.agentId, text: reply.text };
   const ctx = { room, eventId: row.id };
   const targets = await resolveReplyTargets(deps, row.user_id, text, ctx, lookup);
-  for (const agentId of targets) {
-    const { hop, correlationId, definitionVersion } = parent;
-    const target = { agentId, hop: hop + 1, correlationId };
-    await wakeMember(deps, row, reply, target, definitionVersion);
-  }
+  const { hop, correlationId, definitionVersion } = parent;
+  await forEachConcurrently(targets, (agentId) =>
+    wakeMember(deps, row, reply, { agentId, hop: hop + 1, correlationId }, definitionVersion),
+  );
 }
 
 /**

@@ -6,6 +6,7 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import { createBackoff } from './backoff.js';
 import type { GuardClient } from './agent-message-guard.js';
+import { forEachConcurrently } from './concurrently.js';
 import { createListener } from './listener.js';
 import type { ListenClient } from './listener.js';
 import { loadRoom } from './room-routing.js';
@@ -86,9 +87,10 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
   }
   // The tasks a room message wakes share one conversation: correlation id = the message event id.
   const correlationId = room === undefined ? null : row.id;
-  for (const agentId of targets) {
-    await createTask(deps, row, parsed.data, agentId, correlationId);
-  }
+  // Every woken agent starts at once: one agent's slow start never delays the others.
+  await forEachConcurrently(targets, (agentId) =>
+    createTask(deps, row, parsed.data, agentId, correlationId),
+  );
 }
 
 async function drainOnce(

@@ -162,6 +162,22 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   );
 
   it(
+    'records no mention_ignored for a handle that names no agent, and wakes the mentioned members together (#358)',
+    async () => {
+      const room = await e2e.createRoom({ agents: [a(), b(), c()], lead: c() });
+      const scope = e2e.scope();
+      const text = `${mention(a(), b())} and @nobody-${ulid().toLowerCase()} and @mention`;
+      const posted = await scope.post('u', room, text);
+      await scope.drain();
+      expect(owners(scope.starts)).toEqual(ids(a(), b()));
+      expect(await roomEvents(EVENT_TYPES.roomMentionIgnored, posted.eventId ?? '')).toEqual([]);
+      const tasks = await tasksFromEvent(e2e.pools.runtime, u().id, posted.eventId ?? '');
+      expect(new Set(tasks.map((t) => t.correlation_id)).size).toBe(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'an archived room refuses new messages and wakes nobody for earlier ones',
     async () => {
       const room = await e2e.createRoom({ agents: [a(), b()], lead: a() });

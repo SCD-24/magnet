@@ -14,6 +14,8 @@ import {
   WAITING_TEXT,
 } from './failureCopy';
 import { FailureCard, PendingRow } from './PendingTurns';
+import { AgentPlaceholderRow, type AgentPlaceholder } from './RoomPlaceholders';
+import { roomAnnouncement } from './roomAnnouncement';
 import { formatHandle } from './handle';
 import { NO_TARGET_TEXT, noteBody } from './noteBody';
 import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
@@ -55,6 +57,10 @@ export interface ThreadProps {
   pending?: PendingView;
   /** Agent the conversation is with: author of failure cards (none in a room). */
   replyAgent?: Pick<Agent, 'id' | 'handle'>;
+  /** A room's placeholders, one per woken agent in a stable order, each with its own phase. */
+  agentPending?: AgentPlaceholder[];
+  /** Stops waiting for one agent's task (the Cancel of its 'Still working…' row). */
+  onCancelTask?: (taskId: string) => void;
   /** Retries a failure card or the stalled card by turn id. */
   onRetryTurn?: (turnId: string) => void;
   /** Stops waiting for the pending turn. */
@@ -221,7 +227,13 @@ function StalledCard(props: ThreadProps) {
 }
 
 function PendingEntry(props: ThreadProps) {
-  const { streaming, pending, onCancel } = props;
+  const { streaming, pending, onCancel, agentPending } = props;
+  if (agentPending) {
+    const rows = agentPending.map((item) => (
+      <AgentPlaceholderRow key={item.taskId} item={item} onCancelTask={props.onCancelTask} />
+    ));
+    return <>{rows}</>;
+  }
   if (!streaming) return null;
   if (pending?.phase === 'stalled') return <StalledCard {...props} />;
   return <PendingRow agent={streaming} pending={pending} onCancel={onCancel} />;
@@ -229,7 +241,8 @@ function PendingEntry(props: ThreadProps) {
 
 /** The sentence a screen reader hears for the thread's latest transition, or ''. */
 function announcement(props: ThreadProps): string {
-  const { streaming, pending, turns, replyAgent } = props;
+  const { streaming, pending, turns, replyAgent, agentPending } = props;
+  if (agentPending) return roomAnnouncement(props.turns, props.agents, agentPending);
   const handle = (streaming ?? replyAgent)?.handle;
   const name = handle ? formatHandle(handle) : 'The agent';
   const last = turns[turns.length - 1];
@@ -343,7 +356,8 @@ function ThreadBody(props: ThreadProps) {
     const message = errorMessage ?? 'Could not load this conversation.';
     return <InlineError message={message} onRetry={onRetry ?? noop} retrying={retrying} />;
   }
-  const isEmpty = turns.length === 0 && !approvals?.state.approvals.length;
+  const live = Boolean(approvals?.state.approvals.length || props.agentPending?.length);
+  const isEmpty = turns.length === 0 && !live;
   if (isEmpty && empty) return <>{empty}</>;
   return <ThreadList {...props} />;
 }

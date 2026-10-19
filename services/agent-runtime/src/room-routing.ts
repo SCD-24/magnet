@@ -120,10 +120,12 @@ function splitMentions(
       if (!mentioned.includes(agentId)) mentioned.push(agentId);
       continue;
     }
+    // A handle that names no agent (a literal "@mention" in prose, a typo) is not a mention of
+    // anyone: only a real agent that is not in this room (never joined, or removed) is recorded.
+    if (agentId === undefined) continue;
     ignored.push({
-      ...{ roomId: room.id, eventId },
+      ...{ roomId: room.id, eventId, agentId },
       ...(handle === undefined ? {} : { handle: handle.slice(0, MAX_HANDLE_LENGTH) }),
-      ...(agentId === undefined ? {} : { agentId }),
     });
   }
   return { mentioned, ignored };
@@ -241,7 +243,7 @@ async function recordRoomEvents(
 /**
  * Resolve which members of a room a message wakes.
  * @everyone / @all (users only) wakes every member, at most ROOM_EVERYONE_MAX_WAKES. Otherwise
- * mentioned members wake (mentions of non-members are ignored and recorded as
+ * mentioned members wake (mentions of real agents that are not members are ignored and recorded as
  * room.mention_ignored). With none mentioned, the lead wakes; with no lead, every member. At most
  * ROOM_MAX_WAKES_PER_MESSAGE of those wake; the rest are recorded as one room.wake_capped. A
  * message that wakes nobody is recorded as room.no_target.
@@ -287,8 +289,8 @@ export interface RoomReply {
 /**
  * Resolve which members an agent's reply in a room hands the conversation to: the members it
  * @mentions, other than itself. @everyone and @all are for users and are ignored here, as are
- * mentions of non-members (recorded as room.mention_ignored). At most ROOM_MAX_WAKES_PER_MESSAGE
- * wake; the rest are recorded as one room.wake_capped.
+ * mentions of real non-member agents (recorded as room.mention_ignored). At most
+ * ROOM_MAX_WAKES_PER_MESSAGE wake; the rest are recorded as one room.wake_capped.
  * @param deps - routing dependencies.
  * @param userId - tenant id.
  * @param reply - the sender and the reply text.

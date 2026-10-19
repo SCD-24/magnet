@@ -112,6 +112,17 @@ describe('promptContext room members', () => {
     expect(text).toContain('- @research — Researcher — Finds sources');
   });
 
+  it('mentions no @word in the room instructions except member handles and @everyone (#358)', () => {
+    const text = promptContext({ ...base, roomMembers });
+    const block = text.split('</room_members>')[1] ?? '';
+    expect(block).toContain("write that member's handle exactly as listed above");
+    expect(block).not.toContain('@mention');
+    const words = [...(text.split('<room_members>')[1]?.matchAll(/@[\w-]+/g) ?? [])].map(
+      (m) => m[0],
+    );
+    expect(new Set(words)).toEqual(new Set(['@coord', '@writer', '@everyone']));
+  });
+
   it('adds no block outside rooms', () => {
     expect(promptContext(base)).not.toContain('room_members');
     expect(promptContext({ ...base, roomMembers: [] })).not.toContain('room_members');

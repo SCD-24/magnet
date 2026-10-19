@@ -6,11 +6,12 @@ import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { InlineError } from '../states/InlineError';
 import { Composer } from './Composer';
-import { showsWorking, workingAgentIds } from './chatState';
+import { agentPendings, showsWorking, workingAgentIds } from './chatState';
 import { RoomHeader } from './RoomHeader';
 import { RoomMembersControl } from './RoomMembersControl';
 import { MembersSkeleton } from './RoomMembersTrigger';
 import { Thread } from './Thread';
+import type { AgentPlaceholder } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { useChat } from './useChat';
 import type { RailDrawer } from './useRailDrawer';
@@ -20,7 +21,7 @@ import { useRoomMembers } from './useRooms';
 /** Hint shown while a draft would wake nobody. */
 const EVERYONE_HANDLE = 'everyone';
 const MIN_FOR_EVERYONE = 2;
-export const NO_WAKE_HINT = 'No one will be woken. @mention an agent or set a lead';
+export const NO_WAKE_HINT = 'No one will be woken. Name an agent by handle or set a lead';
 const ARCHIVED_REASON = 'This room is archived and read-only';
 
 /** Props of RoomPane. */
@@ -55,6 +56,23 @@ interface ConversationProps extends RoomPaneProps {
   loaded: ReturnType<typeof useRoomMembers>;
 }
 
+/**
+ * One placeholder per woken agent, created together and kept in task order; each agent's phase
+ * is its own, and an open approval of its task makes it wait on the user instead.
+ */
+function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
+  const { approvals: list, ui } = chat.approvals.state;
+  const waiting = new Set(
+    list.filter((a) => (ui[a.id]?.phase ?? 'idle') !== 'resolved').map((a) => a.taskId),
+  );
+  return agentPendings(chat.state).flatMap((item) => {
+    const agent = agents.find((candidate) => candidate.id === item.agentId);
+    if (!agent) return [];
+    const phase = waiting.has(item.taskId) ? 'waiting' : item.phase;
+    return [{ taskId: item.taskId, agent, phase }];
+  });
+}
+
 function RoomThread({
   room,
   agents,
@@ -71,7 +89,9 @@ function RoomThread({
       onResend={room.archived_at === null ? chat.send : undefined}
       onRetryTurn={room.archived_at === null ? chat.retry : undefined}
       resendDisabled={chat.posting}
-      empty={<p className="room-empty">No messages yet. @mention a member to start.</p>}
+      agentPending={placeholders(chat, agents)}
+      onCancelTask={chat.cancelTask}
+      empty={<p className="room-empty">No messages yet. Name a member by handle to start.</p>}
     />
   );
 }

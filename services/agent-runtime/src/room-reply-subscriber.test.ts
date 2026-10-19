@@ -145,10 +145,10 @@ describe('room reply mentions', () => {
     expect(r.start).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores self, @everyone and @all, and records non-members', async () => {
+  it('ignores self, @everyone and @all, and records real non-members only (an unknown handle leaves no note)', async () => {
     const r = await route('@sender @everyone @all @outsider @ghost');
     expect(r.tasks).toEqual([]);
-    expect(r.events.map((e) => e.payload['handle'])).toEqual(['outsider', 'ghost']);
+    expect(r.events.map((e) => e.payload['handle'])).toEqual(['outsider']);
     expect(r.resolveHandle).not.toHaveBeenCalledWith({ userId: USER, handle: 'everyone' });
   });
 

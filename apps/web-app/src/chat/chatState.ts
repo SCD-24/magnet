@@ -4,11 +4,7 @@ import type { AgentMessageItem } from '@magnet/api-contract';
 import { messageKind } from './actionVerb';
 import {
   CANCELLED_REASON,
-  DROP_NOTE_FALLBACK,
   STALLED_ID,
-  dropNoteText,
-  isDropReason,
-  isGuardReason,
   type ChatAction,
   type ChatState,
   type PendingPhase,
@@ -21,6 +17,8 @@ import {
   TYPE_ROOM_WAKE_CAPPED,
   applyRoomNote,
 } from './roomNotes';
+import { applyDropped } from './droppedNotes';
+import { forgetClock, openClock, setTaskPhase, taskStalled, touchTask } from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 
@@ -31,20 +29,16 @@ const TYPE_TASK_COMPLETED = 'task.completed';
 const TYPE_TASK_CANCELLED = 'task.cancelled';
 const TYPE_AGENT_MESSAGE = 'agent_message';
 const TYPE_DROPPED = 'agent.message.dropped';
-const NOTE_PREFIX = 'dropped-note-';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
 
 export * from './chatTypes';
+export { agentPendings, type AgentPending } from './taskClocks';
 
 function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
   return typeof value === 'string' ? value : '';
-}
-
-function numeric(value: unknown): number | undefined {
-  return typeof value === 'number' ? value : undefined;
 }
 
 function settle(state: ChatState): ChatState {
@@ -54,13 +48,18 @@ function settle(state: ChatState): ChatState {
 
 /** The "@handle is working…" status: clears on stall, though `working` stays true for Retry. */
 export function showsWorking(state: ChatState): boolean {
-  return state.working && state.phase !== 'stalled';
+  if (!state.working || state.phase === 'stalled') return false;
+  if (state.awaiting > 0 || state.pending.length === 0) return true;
+  return state.pending.some((id) => !taskStalled(state, id));
 }
 
-/** Agents that own a pending task right now; none while the turn is stalled. */
+/** Agents that own a pending task right now; none while stalled (the turn, or that task). */
 export function workingAgentIds(state: ChatState): string[] {
   if (state.phase === 'stalled') return [];
-  const ids = state.pending.map((id) => state.owners[id]).filter((id): id is string => !!id);
+  const ids = state.pending
+    .filter((id) => !taskStalled(state, id))
+    .map((id) => state.owners[id])
+    .filter((id): id is string => !!id);
   return [...new Set(ids)];
 }
 
@@ -120,7 +119,7 @@ function closeTask(
   const pending = state.pending.filter((id) => id !== taskId);
   const turns =
     known && failure !== null ? withTaskFailure(state, taskId, failure, meta) : state.turns;
-  return settle({ ...state, closed, pending, turns });
+  return settle({ ...state, ...forgetClock(state, taskId), closed, pending, turns });
 }
 
 /** A task the server cancelled: it ends quietly with the same 'Stopped.' note. */
@@ -157,6 +156,8 @@ function abandon(state: ChatState): ChatState {
   return settle({
     ...state,
     pending: [],
+    taskPhase: {},
+    taskActivity: {},
     awaiting: 0,
     abandoned,
     closed,
@@ -235,7 +236,8 @@ function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): 
     return { ...state, abandoned: state.abandoned - 1, closed, tasks };
   }
   const early = state.closed[taskId];
-  const pending = taskId in state.closed ? state.pending : [...state.pending, taskId];
+  const opens = !(taskId in state.closed) && !state.pending.includes(taskId);
+  const pending = opens ? [...state.pending, taskId] : state.pending;
   const turns =
     typeof early === 'string'
       ? withTaskFailure(state, taskId, early, { at: event.occurred_at })
@@ -244,33 +246,8 @@ function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): 
   const tasks = state.tasks.includes(taskId) ? state.tasks : [...state.tasks, taskId];
   const ownerId = text(event.payload, 'ownerAgentId');
   const owners = ownerId ? { ...state.owners, [taskId]: ownerId } : state.owners;
-  return settle({ ...state, awaiting, pending, turns, tasks, owners });
-}
-
-/**
- * A dropped-message note in the sender's thread: shown when the event's payload names this
- * thread or the sender's task, which this thread created.
- */
-function applyDropped(state: ChatState, event: ApiEvent, threadId: string): ChatState {
-  const { payload } = event;
-  const own = text(payload, 'threadId');
-  const taskId = text(payload, 'senderTaskId') || (event.task_id ?? '');
-  if (own !== threadId && !(own === '' && taskId !== '' && state.tasks.includes(taskId))) {
-    return state;
-  }
-  const reason = text(payload, 'reason');
-  const body = isDropReason(reason)
-    ? dropNoteText(reason, numeric(payload['limit']))
-    : DROP_NOTE_FALLBACK;
-  const turn: Turn = { id: `${NOTE_PREFIX}${event.id}`, role: 'note', text: body, reason };
-  if (isGuardReason(reason)) {
-    const sender = text(payload, 'senderAgentId');
-    const recipient = text(payload, 'recipientAgentId');
-    if (sender !== '') turn.senderAgentId = sender;
-    if (recipient !== '') turn.recipientAgentId = recipient;
-  }
-  if (event.occurred_at) turn.at = event.occurred_at;
-  return { ...state, turns: [...state.turns, turn] };
+  const clocks = opens ? openClock(state, taskId) : state;
+  return settle({ ...state, ...clocks, awaiting, pending, turns, tasks, owners });
 }
 
 function otherThread(event: ApiEvent, threadId: string): boolean {
@@ -338,9 +315,9 @@ function applyOnce(state: ChatState, event: ThreadItem, threadId: string): ChatS
   if (isAgentMessageItem(event))
     return applyAgentMessage(touch(state, event, threadId), event, threadId);
   if (event.type === TYPE_AGENT_MESSAGE) return state;
-  if (event.type.startsWith('approval.')) return touch(state, event, threadId);
+  if (event.type.startsWith('approval.')) return touchTask(touch(state, event, threadId), event);
   if (state.seen.includes(event.id)) return state;
-  const touched = touch(state, event, threadId);
+  const touched = touchTask(touch(state, event, threadId), event);
   return applyEvent({ ...touched, seen: [...state.seen, event.id] }, event, threadId);
 }
 
@@ -355,6 +332,11 @@ function setPhase(state: ChatState, phase: PendingPhase): ChatState {
   return state.working && state.phase !== phase ? { ...state, phase } : state;
 }
 
+function applySent(state: ChatState, turn: Turn, quiet: boolean): ChatState {
+  const awaiting = quiet ? state.awaiting : state.awaiting + 1;
+  return settle({ ...state, turns: [...state.turns, turn], awaiting });
+}
+
 /**
  * Reducer of a conversation: optimistic user turns, streamed replies and per-task failures.
  * @param state - current state.
@@ -364,15 +346,15 @@ function setPhase(state: ChatState, phase: PendingPhase): ChatState {
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'sent':
-      return settle({
-        ...state,
-        turns: [...state.turns, action.turn],
-        awaiting: action.quiet ? state.awaiting : state.awaiting + 1,
-      });
+      return applySent(state, action.turn, action.quiet === true);
     case 'sendFailed':
       return failSend(state, action.message);
     case 'phase':
       return setPhase(state, action.phase);
+    case 'taskPhase':
+      return setTaskPhase(state, action.taskId, action.phase);
+    case 'cancelTask':
+      return closeCancelled(state, action.taskId);
     case 'touch':
       return state.working ? { ...state, phase: 'thinking', activity: state.activity + 1 } : state;
     case 'cancel':

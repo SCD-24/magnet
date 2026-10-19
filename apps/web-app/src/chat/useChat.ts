@@ -3,6 +3,12 @@ import { ApiError, describeApiError, type Agent, type Api, type ThreadItem } fro
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals';
+import {
+  STALLED_AFTER_MS,
+  STILL_WORKING_AFTER_MS,
+  useTaskTimers,
+  waitingTaskIds,
+} from './useTaskTimers';
 import { gateByLookup, streamMode, useThreadChoice, type StreamMode } from './useThreadChoice';
 import {
   chatReducer,
@@ -46,11 +52,7 @@ export interface ReopenTarget {
   messageId: string;
 }
 
-/** A pending turn with no news for this long shows 'Still working…'. */
-export const STILL_WORKING_AFTER_MS = 15_000;
-
-/** A pending turn with no news for this long is stalled. */
-export const STALLED_AFTER_MS = 60_000;
+export { STALLED_AFTER_MS, STILL_WORKING_AFTER_MS };
 
 /** What useChat returns. */
 export interface Chat {
@@ -63,6 +65,8 @@ export interface Chat {
   retry: (turnId: string) => void;
   /** Stops waiting for the pending turn (client side only). */
   cancel: () => void;
+  /** Stops waiting for one task of a room (one woken agent); the others keep going. */
+  cancelTask: (taskId: string) => void;
   approvals: Approvals;
   /** Status of loading a reopened thread's history ('idle' for a fresh thread). */
   history: HistoryStatus;
@@ -264,6 +268,10 @@ function useCancel(dispatch: Dispatch<ChatAction>): Chat['cancel'] {
   return useCallback(() => cancelTurn(dispatch), [dispatch]);
 }
 
+function useCancelTask(dispatch: Dispatch<ChatAction>): Chat['cancelTask'] {
+  return useCallback((taskId: string) => dispatch({ type: 'cancelTask', taskId }), [dispatch]);
+}
+
 /** Posts the message again; a failed post brings the failure card back. */
 function resend(a: SendArgs, id: string, text: string, card: Turn | undefined): Promise<void> {
   const { deps, threadId, dispatch } = a;
@@ -343,12 +351,15 @@ function useActions({ deps, threadId, state, approvals, dispatch }: ActionsArgs)
   const [posting, setPosting] = useState(false);
   const args = { deps, threadId, dispatch, setPosting };
   const waiting = isWaiting(approvals, state.working);
-  usePendingTimers(state, posting || waiting, dispatch);
+  const perAgent = deps.room !== undefined;
+  usePendingTimers(state, perAgent || posting || waiting, dispatch);
+  useTaskTimers(state, waitingTaskIds(approvals), perAgent, dispatch);
   return {
     posting,
     send: useSend(args),
     retry: useRetry(args, state),
     cancel: useCancel(dispatch),
+    cancelTask: useCancelTask(dispatch),
     pending: pendingView(state, waiting),
   };
 }

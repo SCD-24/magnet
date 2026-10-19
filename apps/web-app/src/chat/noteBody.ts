@@ -2,7 +2,8 @@ import type { Agent } from '../api';
 import { guardNoteText, isGuardReason, type Turn } from './chatState';
 import { formatHandle } from './handle';
 
-export const NO_TARGET_TEXT = 'No one was woken. @mention a member, @everyone, or set a lead.';
+export const NO_TARGET_TEXT =
+  'No one was woken. Name a member by handle, address @everyone, or set a lead.';
 
 function roomNoteText(turn: Turn, agents: Agent[]): string {
   if (turn.roomEvent === 'room.mention_ignored') {

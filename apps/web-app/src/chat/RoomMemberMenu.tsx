@@ -45,7 +45,7 @@ export function RoomMemberMenu(props: RoomMemberMenuProps) {
     <MenuShell x={x} y={y} label="Member actions" onClose={onClose}>
       <LeadItem view={view} choose={choose} onSetLead={onSetLead} />
       <MenuItem
-        label={all ? 'Wake on @mentions only' : 'Wake on every message'}
+        label={all ? 'Wake only when mentioned' : 'Wake on every message'}
         onChoose={choose(onToggleWake)}
       />
       <hr className="room-menu-separator" />

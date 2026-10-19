@@ -155,23 +155,20 @@ describe('room wake rules', () => {
     expect(all.agents.resolveHandle).not.toHaveBeenCalled();
   });
 
-  it('prefers mentions over the lead and ignores non-members, recording each', async () => {
+  it('prefers mentions over the lead and records only real agents that are not members', async () => {
     const r = await route(
       { mentions: ['outsider', 'ghost', 'a'] },
       { lead: 'C', members: members('A', 'C') },
     );
     expect(r.tasks).toEqual([{ agentId: 'A', correlationId: EVENT }]);
-    expect(r.roomEvents.map((e) => e.type)).toEqual([
-      'room.mention_ignored',
-      'room.mention_ignored',
-    ]);
+    // 'ghost' names no agent, so it is not a mention of anyone and leaves no note.
+    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
     expect(r.roomEvents[0]?.payload).toEqual({
       roomId: ROOM,
       eventId: EVENT,
       handle: 'outsider',
       agentId: 'Z',
     });
-    expect(r.roomEvents[1]?.payload).toEqual({ roomId: ROOM, eventId: EVENT, handle: 'ghost' });
   });
 
   it('falls back to the lead when every mention is a non-member', async () => {
@@ -213,8 +210,55 @@ describe('room wake rules', () => {
     const r = await route({ mentions: ['ghost'] }, { members: members('A', 'B') });
     expect(r.tasks).toEqual([]);
     expect(r.start).not.toHaveBeenCalled();
-    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored', 'room.no_target']);
-    expect(r.roomEvents[0]?.payload).toEqual({ roomId: ROOM, eventId: EVENT, handle: 'ghost' });
+    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.no_target']);
+  });
+
+  it('records no mention_ignored for a literal @mention or any unknown handle (#358)', async () => {
+    const r = await route(
+      { mentions: ['mention', 'nobody', 'a'] },
+      { lead: 'C', members: members('A', 'C') },
+    );
+    expect(r.tasks).toEqual([{ agentId: 'A', correlationId: EVENT }]);
+    expect(r.roomEvents).toEqual([]);
+  });
+
+  it('records mention_ignored with the agent id for a real agent that left the room', async () => {
+    const r = await route({ mentions: ['outsider', 'a'] }, { members: members('A') });
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['A']);
+    expect(r.roomEvents).toEqual([
+      {
+        type: 'room.mention_ignored',
+        payload: { roomId: ROOM, eventId: EVENT, handle: 'outsider', agentId: 'Z' },
+      },
+    ]);
+  });
+
+  it('starts every woken agent at once: three slow starts take about the slowest, not the sum', async () => {
+    const f = fakePool(
+      { threadId: ROOM, text: 'hi', mentions: ['a', 'b', 'c'] },
+      { members: members('A', 'B', 'C') },
+    );
+    const DELAY_MS = 150;
+    const started: number[] = [];
+    const start = vi.fn(async () => {
+      started.push(Date.now());
+      await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+      return {};
+    });
+    const sub = createSubscriber({
+      pool: f.pool,
+      listenClientFactory: () => Promise.reject(new Error('unused')),
+      agents: agentsStub(),
+      temporal: { workflow: { start } },
+      logger,
+      newId: () => TASK,
+    });
+    const t0 = Date.now();
+    await sub.drain();
+    const took = Date.now() - t0;
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(Math.max(...started) - Math.min(...started)).toBeLessThan(DELAY_MS);
+    expect(took).toBeLessThan(DELAY_MS * 2);
   });
 
   it('keeps non-room threads on the existing rules with a null correlation id', async () => {

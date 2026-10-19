@@ -162,6 +162,10 @@ export interface ChatState {
   abandoned: number;
   /** Owner agent of each task created in this thread, by task id (task.created ownerAgentId). */
   owners: Record<string, string>;
+  /** Where each pending task stands, by task id: every woken agent of a room has its own clock. */
+  taskPhase: Record<string, PendingPhase>;
+  /** Bumped by every event of a pending task; that task's timer restarts when it changes. */
+  taskActivity: Record<string, number>;
 }
 
 /** Actions accepted by chatReducer. */
@@ -178,6 +182,10 @@ export type ChatAction =
   | { type: 'touch' }
   /** The user stopped waiting; the client forgets the pending tasks. */
   | { type: 'cancel' }
+  /** One pending task's timer fired: it moved on to this phase. */
+  | { type: 'taskPhase'; taskId: string; phase: Exclude<PendingPhase, 'thinking'> }
+  /** The user stopped waiting for one task (a room's agent); the others keep going. */
+  | { type: 'cancelTask'; taskId: string }
   /** Retry of a failed (or stalled) turn: same user message, new attempt. */
   | { type: 'retried'; id: string; quiet?: boolean }
   /** The retry could not be sent: put the failure card back. */
@@ -198,4 +206,6 @@ export const initialChatState: ChatState = {
   retries: {},
   abandoned: 0,
   owners: {},
+  taskPhase: {},
+  taskActivity: {},
 };

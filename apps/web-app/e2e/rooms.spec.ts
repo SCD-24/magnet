@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { AGENT_A_ID } from './mock/ids';
 import { expectNoSeriousViolations, signInWithStream, type PushEvent } from './support/a11y';
 
 const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
@@ -77,9 +78,33 @@ test('renders room notes for capped wakes and ignored mentions', async ({ page }
   await push({
     id: 'e2e-room-ignored',
     type: 'room.mention_ignored',
-    payload: { roomId: LAUNCH_ID, handle: 'ghost' },
+    payload: { roomId: LAUNCH_ID, handle: 'ghost', agentId: 'agent-ghost' },
   });
   await expect(page.getByText('@ghost is not in this room')).toBeVisible();
+});
+
+test('shows a placeholder per woken agent and replaces each on its own reply', async ({ page }) => {
+  const push = await openRoom(page, 'Launch plan');
+  for (const [task, agent] of [
+    ['e2e-task-1', AGENT_A_ID],
+    ['e2e-task-2', 'agent-2'],
+  ]) {
+    await push({
+      id: `e2e-created-${task}`,
+      type: 'task.created',
+      payload: { taskId: task, threadId: LAUNCH_ID, ownerAgentId: agent },
+    });
+  }
+  await expect(page.getByRole('img', { name: '@triage-bot is thinking…' })).toBeVisible();
+  await expect(page.getByRole('img', { name: '@second-bot is thinking…' })).toBeVisible();
+  await push({
+    id: 'e2e-reply-2',
+    type: 'agent.reply',
+    payload: { taskId: 'e2e-task-2', threadId: LAUNCH_ID, agentId: 'agent-2', text: 'second here' },
+  });
+  await expect(page.getByText('second here')).toBeVisible();
+  await expect(page.getByRole('img', { name: '@second-bot is thinking…' })).toHaveCount(0);
+  await expect(page.getByRole('img', { name: '@triage-bot is thinking…' })).toBeVisible();
 });
 
 test('creates a room from the dialog and opens it', async ({ page }) => {

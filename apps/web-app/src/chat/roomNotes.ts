@@ -43,6 +43,9 @@ export function applyRoomNote(state: ChatState, event: ApiEvent, roomId: string)
   const { payload } = event;
   if (text(payload, 'roomId') !== roomId) return state;
   const kind = noteKind(event.type);
+  // A mention note is for a real agent that is not in the room. An event with no agent id names
+  // a handle nobody owns (a literal "@mention" in prose, a typo): not a mention, so no note.
+  if (kind === TYPE_ROOM_MENTION_IGNORED && text(payload, 'agentId') === '') return state;
   const capped = kind === TYPE_ROOM_WAKE_CAPPED;
   const turn: Turn = {
     id: `${NOTE_PREFIX}${event.id}`,
