@@ -8,6 +8,8 @@ use super::ReplayCache;
 
 /// Header carrying the execution token.
 pub const TOKEN_HEADER: &str = "x-execution-token";
+/// Largest redirect budget (`rd`) a token may carry.
+pub const MAX_REDIRECTS: u8 = 3;
 
 /// Why a request was refused; serializes to the contract code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -27,6 +29,8 @@ pub enum Reason {
     BodyMismatch,
     /// Credential does not belong to the token's user.
     CredentialNotOwned,
+    /// Credential is pinned to a different host than the destination.
+    CredentialHostMismatch,
 }
 
 impl Reason {
@@ -41,6 +45,7 @@ impl Reason {
             Self::DestinationMismatch => "destination_mismatch",
             Self::BodyMismatch => "body_mismatch",
             Self::CredentialNotOwned => "credential_not_owned",
+            Self::CredentialHostMismatch => "credential_host_mismatch",
         }
     }
 }
@@ -98,7 +103,19 @@ fn body_matches(claims: &Claims, method: &Method, body: &[u8]) -> bool {
     claims.bh.as_deref() == Some(body_hash(body).as_str())
 }
 
+/// A redirect budget is only valid within the cap and never with a credential
+/// (a followed redirect must not carry injected secrets).
+fn redirect_budget_valid(claims: &Claims) -> bool {
+    match claims.rd {
+        None | Some(0) => true,
+        Some(n) => n <= MAX_REDIRECTS && claims.cred.is_empty(),
+    }
+}
+
 fn check(claims: &Claims, method: &Method, uri: &Uri, body: &[u8]) -> Result<(), Reason> {
+    if !redirect_budget_valid(claims) {
+        return Err(Reason::TokenInvalid);
+    }
     if !destination_matches(&claims.dst, method, uri) {
         return Err(Reason::DestinationMismatch);
     }

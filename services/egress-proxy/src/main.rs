@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use egress_proxy::credentials::{CredentialStore, NoCredentials, VaultStore};
 use egress_proxy::keys::{KeyPublisher, KeyState};
-use egress_proxy::proxy::{self, ProxyState, ALLOWLIST_ENV, DEFAULT_PROXY_PORT};
+use egress_proxy::proxy::{self, ProxyConfig, ProxyState, ALLOWLIST_ENV, DEFAULT_PROXY_PORT};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
 use tokio::net::TcpListener;
@@ -32,10 +32,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let proxy_port = service_kit::env_or("PORT_PROXY", DEFAULT_PROXY_PORT);
     let allow_raw = std::env::var(ALLOWLIST_ENV).unwrap_or_default();
-    let proxy_state = Arc::new(ProxyState::new(
+    let config = ProxyConfig::from_env()?;
+    log_private_allowlist(&config);
+    let proxy_state = Arc::new(ProxyState::with_config(
         state.clone(),
         credential_store(),
         ProxyState::parse_allowlist(&allow_raw),
+        config,
     ));
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], proxy_port))).await?;
     tokio::spawn(proxy::serve(listener, proxy_state));
@@ -54,6 +57,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     grpc.await?;
     health.await??;
     Ok(())
+}
+
+/// Private destinations weaken the public-only guarantee: always make them visible.
+fn log_private_allowlist(config: &ProxyConfig) {
+    if config.private_allowlist.is_empty() {
+        return;
+    }
+    let mut entries: Vec<&str> = config
+        .private_allowlist
+        .iter()
+        .map(String::as_str)
+        .collect();
+    entries.sort_unstable();
+    tracing::warn!(entries = %entries.join(","), "egress.private_allowlist");
 }
 
 fn credential_store() -> Arc<dyn CredentialStore> {

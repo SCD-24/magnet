@@ -62,6 +62,7 @@ async fn pushed_keys_verify_minted_token() {
         iat: now,
         exp: now + 30,
         n: 1,
+        rd: None,
     };
     let minted = mint(&ring, &claims, now).unwrap();
     assert_eq!(minted.kid, "kp1");

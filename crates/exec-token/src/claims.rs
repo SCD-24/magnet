@@ -52,6 +52,10 @@ pub struct Claims {
     pub exp: u64,
     /// Max uses.
     pub n: u32,
+    /// Redirect budget: how many same-host redirects the proxy may follow.
+    /// Absent in tokens minted before this claim existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rd: Option<u8>,
 }
 
 /// Hex SHA-256 of a request body.

@@ -126,6 +126,7 @@ mod seed_tests {
             iat: 1000,
             exp: 1030,
             n: 1,
+            rd: None,
         }
     }
 

@@ -38,6 +38,7 @@ fn claims(method: &str, n: u32) -> Claims {
         iat: NOW,
         exp: NOW + 30,
         n,
+        rd: None,
     }
 }
 

@@ -8,6 +8,10 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - `GRPC_PORT` (4211): mTLS `guard.v1.KeyDistribution`; only `/policy-guard` may publish.
 - `PORT_PROXY` (4212): HTTP forward proxy.
 - `EGRESS_READONLY_ALLOWLIST` (empty): comma-separated hosts (exact, case-insensitive) that tokenless GET/HEAD may reach.
+- `EGRESS_PRIVATE_HOST_ALLOWLIST` (empty): comma-separated exact `host:port` entries allowed to resolve to private addresses (logged at startup as `egress.private_allowlist` when non-empty).
+- `EGRESS_CONNECT_TIMEOUT_MS` (5000), `EGRESS_UPSTREAM_TIMEOUT_MS` (20000): connect and total upstream deadlines.
+- `EGRESS_MAX_RESPONSE_BYTES` (5242880): response body cap.
+- `EGRESS_CRED_HOST_PINS` (empty): comma-separated `handle=host` pairs; a pinned credential may only be injected for that destination host. Malformed entries are a startup error.
 - `VAULT_ADDR`, `VAULT_TOKEN` (unset): Vault KV v2; unset means every credential lookup fails closed (502).
 - `EGRESS_TLS_*`: mTLS material for the gRPC server.
 - `LOG_LEVEL` (info).
@@ -18,7 +22,11 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - Tokenless: only GET/HEAD to allowlisted hosts, forwarded without credentials; anything else → 403 `token_missing`.
 - Token-bearing: verified against the current key set (empty set → 403 `token_invalid`). Checks: signature/`aud`/`exp`, destination (scheme/host/port/method, segment-safe `path_prefix`, `..` and `%2e` traversal rejected), body hash for non-GET/HEAD, then the `jti` use count (consumed only after every other check passes; in-memory, per replica, bounded, fail closed when full).
 - `Authorization`, `Proxy-Authorization`, `X-Execution-Token` and hop-by-hop headers are always removed. If `cred` is set it is read from Vault `secret/data/users/<uid>/creds/<handle>` (`{data:{data:{header,value}}}`) and injected. Missing secret → 403 `credential_not_owned`; other Vault failures → 502 `credential_unavailable`. A use is already consumed in that case.
-- Responses are streamed back; response headers containing the injected secret are dropped. Upstream redirects are not followed; request bodies are buffered (max 10 MiB).
+- Responses are streamed back; response headers containing the injected secret are dropped. Request bodies are buffered (max 10 MiB).
+- Destinations must be public: loopback, private, link-local, unique-local, CGNAT, multicast, reserved and IPv4-mapped equivalents, `localhost` and `*.localhost` are refused with 403 `destination_private` before any upstream request. DNS answers are filtered by the same table at connect time (rebinding-safe), unless the exact `host:port` is in `EGRESS_PRIVATE_HOST_ALLOWLIST`.
+- Upstream timeouts: connect timeout and total deadline → 504 `upstream_timeout`. Responses over `EGRESS_MAX_RESPONSE_BYTES`: a larger `Content-Length` → 502 `response_too_large` before any body; a streamed body crossing the cap ends in a body error, never silent truncation.
+- Redirects: only when the token carries `rd` (max 3, not allowed together with `cred`). The proxy follows same-host/port or http→https (80→443) redirects, re-checking the address filter on every hop, rewriting the method to GET on 303 and on 301/302 for non-GET/HEAD, never sending `Cookie` across hops, and setting `x-magnet-final-url`. Cross-host or over-limit redirects are returned unchanged. Without `rd`, redirects are not followed.
+- Credential host pinning: for a handle in `EGRESS_CRED_HOST_PINS`, `dst.host` must equal the pin (case-insensitive) after token verification and before any Vault call, else 403 `credential_host_mismatch`.
 - Tokenless requests also have `Cookie` removed; headers nominated by a `Connection` header are stripped in both directions.
 - Deliberate bounds: request bodies are capped at 10 MiB (413 `body_too_large`). The replay cache holds a bounded number of live `jti`s (default 1,000,000); when full, new `jti`s are refused as `token_replayed` (fail closed). `path_prefix` matching is segment-safe: `/v1` matches `/v1` and `/v1/x` but not `/v10`; a prefix ending in `/` (e.g. `/v1/`) is a plain string prefix, so it matches `/v1/x` but not `/v1`; an empty prefix matches every path.
 - Response bodies are not scrubbed of injected secrets (only headers are); upstreams that echo credentials in a body are out of scope.
@@ -27,6 +35,6 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 
 ## Reason codes
 
-`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`.
+`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`, `credential_host_mismatch`, `destination_private`; non-403: `upstream_timeout` (504), `response_too_large` (502).
 
 Tokens, secrets and the Vault token are never logged; only a hash of `jti` and the reason are.

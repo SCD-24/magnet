@@ -1,10 +1,54 @@
 //! Test helpers: a tiny scripted HTTP server and a raw request client.
 
-use std::net::SocketAddr;
+use std::collections::HashMap;
+use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+
+use crate::addr::HostLookup;
+
+/// Fake DNS: fixed answers, never touches the network.
+pub struct MapLookup(pub HashMap<String, Vec<IpAddr>>);
+
+impl MapLookup {
+    /// Builds a lookup from `(name, ip)` pairs.
+    pub fn of(entries: &[(&str, &str)]) -> Arc<Self> {
+        let mut map: HashMap<String, Vec<IpAddr>> = HashMap::new();
+        for (name, ip) in entries {
+            map.entry((*name).to_string())
+                .or_default()
+                .push(ip.parse().unwrap());
+        }
+        Arc::new(Self(map))
+    }
+}
+
+#[tonic::async_trait]
+impl HostLookup for MapLookup {
+    async fn lookup(&self, host: &str) -> io::Result<Vec<IpAddr>> {
+        self.0
+            .get(host)
+            .cloned()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "nxdomain"))
+    }
+}
+
+/// Starts a server that accepts connections and never answers.
+pub async fn silent_server() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        loop {
+            let (s, _) = listener.accept().await.unwrap();
+            held.push(s);
+        }
+    });
+    addr
+}
 
 /// Requests received by a fake server (raw text).
 pub type Log = Arc<Mutex<Vec<String>>>;

@@ -1,5 +1,6 @@
 //! Credential resolution: the `CredentialStore` trait and a Vault KV v2 implementation.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
 
@@ -72,6 +73,32 @@ fn safe_handle(s: &str) -> bool {
         && s.len() <= MAX_SEGMENT_LEN
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// Parses `handle=host` pins (comma-separated). Hosts are lower-cased.
+///
+/// # Errors
+/// Fails on an entry that is not `handle=host`, an unsafe handle, an empty or
+/// whitespace-containing host, or a handle pinned to two different hosts.
+pub fn parse_cred_pins(raw: &str) -> Result<HashMap<String, String>, String> {
+    let mut pins = HashMap::new();
+    for entry in raw.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+        let Some((handle, host)) = entry.split_once('=') else {
+            return Err("entry is not handle=host".to_string());
+        };
+        let (handle, host) = (handle.trim(), host.trim().to_ascii_lowercase());
+        let host_ok = !host.is_empty() && !host.contains(|c: char| c.is_whitespace() || c == '=');
+        if !safe_handle(handle) || !host_ok {
+            return Err("entry is not a valid handle=host".to_string());
+        }
+        if pins
+            .insert(handle.to_string(), host.clone())
+            .is_some_and(|old| old != host)
+        {
+            return Err("handle pinned to more than one host".to_string());
+        }
+    }
+    Ok(pins)
 }
 
 #[derive(Deserialize)]

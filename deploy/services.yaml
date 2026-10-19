@@ -526,6 +526,11 @@ services:
       EGRESS_TLS_CERT: /var/run/magnet/tls/tls.crt
       EGRESS_TLS_KEY: /var/run/magnet/tls/tls.key
       EGRESS_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
+      # SSRF hardening (#329). Destinations must be public; optionally set
+      # EGRESS_PRIVATE_HOST_ALLOWLIST (exact host:port entries) and EGRESS_CRED_HOST_PINS.
+      EGRESS_CONNECT_TIMEOUT_MS: '5000'
+      EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
+      EGRESS_MAX_RESPONSE_BYTES: '5242880'
     mtls:
       prefix: EGRESS
       mountPath: /var/run/magnet/tls

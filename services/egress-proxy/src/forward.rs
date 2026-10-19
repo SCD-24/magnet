@@ -1,16 +1,48 @@
 //! Header sanitising, credential injection and upstream forwarding.
 
+use std::collections::HashSet;
+use std::error::Error;
+use std::fmt;
+
 use bytes::Bytes;
-use futures_util::TryStreamExt;
+use futures_util::StreamExt;
 use http::header::{HeaderMap, HeaderName, HeaderValue};
 use http::request::Parts;
-use http::{Response, StatusCode};
+use http::{Method, Response, StatusCode};
 use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{BodyExt, Full, StreamBody};
 use hyper::body::Frame;
 
+use crate::addr::{check_destination, is_private_destination, Route};
 use crate::credentials::Credential;
 use crate::token::TOKEN_HEADER;
+
+/// Response header naming the URL that produced the response after redirects.
+pub const FINAL_URL_HEADER: &str = "x-magnet-final-url";
+
+/// Upstream HTTP clients and per-request limits.
+pub struct Egress {
+    /// Client whose resolver refuses non-public addresses.
+    pub public: reqwest::Client,
+    /// Client for explicitly allowlisted private destinations.
+    pub private: reqwest::Client,
+    /// Exact `host:port` entries allowed to be private.
+    pub private_allowlist: HashSet<String>,
+    /// Largest response body relayed.
+    pub max_response_bytes: u64,
+}
+
+/// A streamed response body crossed the configured cap.
+#[derive(Debug)]
+struct ResponseTooLarge;
+
+impl fmt::Display for ResponseTooLarge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("upstream response exceeded the size cap")
+    }
+}
+
+impl Error for ResponseTooLarge {}
 
 /// Boxed error type for response bodies.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -95,25 +127,147 @@ fn leaks(value: &HeaderValue, secret: Option<&str>) -> bool {
     })
 }
 
-fn relay(resp: reqwest::Response, secret: Option<&str>) -> Response<ProxyBody> {
-    let status = resp.status();
+fn relay_headers(resp: &reqwest::Response, secret: Option<&str>) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let nominated = connection_nominated(resp.headers());
     for (name, value) in resp.headers() {
-        let hop =
-            HOP_BY_HOP.contains(&name.as_str()) || nominated.iter().any(|n| n == name.as_str());
+        let hop = HOP_BY_HOP.contains(&name.as_str())
+            || name.as_str() == FINAL_URL_HEADER
+            || nominated.iter().any(|n| n == name.as_str());
         if !hop && !leaks(value, secret) {
             headers.append(name.clone(), value.clone());
         }
     }
-    let stream = resp
-        .bytes_stream()
-        .map_ok(Frame::data)
-        .map_err(|e| -> BoxError { Box::new(e) });
+    headers
+}
+
+/// Relays `resp`, enforcing the size cap. A `Content-Length` over the cap is
+/// refused before any body is sent; a streamed body that crosses the cap ends
+/// in a body error (the client sees an aborted transfer, never a clean end).
+fn relay(
+    resp: reqwest::Response,
+    secret: Option<&str>,
+    cap: u64,
+    final_url: Option<&reqwest::Url>,
+) -> Response<ProxyBody> {
+    if resp.content_length().is_some_and(|len| len > cap) {
+        return json_reason(StatusCode::BAD_GATEWAY, "response_too_large");
+    }
+    let status = resp.status();
+    let mut headers = relay_headers(&resp, secret);
+    if let Some(value) = final_url.and_then(|u| HeaderValue::from_str(u.as_str()).ok()) {
+        headers.insert(HeaderName::from_static(FINAL_URL_HEADER), value);
+    }
+    let mut seen: u64 = 0;
+    let stream = resp.bytes_stream().map(move |chunk| match chunk {
+        Ok(bytes) => {
+            seen = seen.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+            if seen > cap {
+                Err(Box::new(ResponseTooLarge) as BoxError)
+            } else {
+                Ok(Frame::data(bytes))
+            }
+        }
+        Err(e) => Err(Box::new(e) as BoxError),
+    });
     let mut out = Response::new(StreamBody::new(stream).boxed_unsync());
     *out.status_mut() = status;
     *out.headers_mut() = headers;
     out
+}
+
+/// One request to send upstream (the original or a followed redirect).
+struct Hop {
+    method: Method,
+    url: reqwest::Url,
+    headers: HeaderMap,
+    body: Bytes,
+}
+
+fn upstream_error(e: &reqwest::Error) -> Response<ProxyBody> {
+    if is_private_destination(e) {
+        return json_reason(StatusCode::FORBIDDEN, "destination_private");
+    }
+    if e.is_timeout() {
+        return json_reason(StatusCode::GATEWAY_TIMEOUT, "upstream_timeout");
+    }
+    tracing::warn!(connect = e.is_connect(), "upstream request failed");
+    json_reason(StatusCode::BAD_GATEWAY, "upstream_unreachable")
+}
+
+async fn send_hop(
+    egress: &Egress,
+    hop: &Hop,
+) -> Result<reqwest::Response, Box<Response<ProxyBody>>> {
+    let client = match check_destination(&hop.url, &egress.private_allowlist) {
+        Ok(Route::Public) => &egress.public,
+        Ok(Route::Allowlisted) => &egress.private,
+        Err(_) => {
+            let refusal = json_reason(StatusCode::FORBIDDEN, "destination_private");
+            return Err(Box::new(refusal));
+        }
+    };
+    client
+        .request(hop.method.clone(), hop.url.clone())
+        .headers(hop.headers.clone())
+        .body(hop.body.clone())
+        .send()
+        .await
+        .map_err(|e| Box::new(upstream_error(&e)))
+}
+
+/// True if `to` is the same origin as `from`, or the `http` → `https`
+/// upgrade of it on the default ports (80 → 443).
+pub(crate) fn follow_allowed(from: &reqwest::Url, to: &reqwest::Url) -> bool {
+    let same_host = match (from.host_str(), to.host_str()) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => false,
+    };
+    let (fp, tp) = (from.port_or_known_default(), to.port_or_known_default());
+    let same_origin = from.scheme() == to.scheme() && fp == tp;
+    let upgrade =
+        from.scheme() == "http" && to.scheme() == "https" && fp == Some(80) && tp == Some(443);
+    same_host && (same_origin || upgrade)
+}
+
+/// Method and body for the redirected request.
+fn redirect_method(status: u16, method: &Method) -> (Method, bool) {
+    let read_only = *method == Method::GET || *method == Method::HEAD;
+    match status {
+        303 if *method == Method::HEAD => (Method::HEAD, false),
+        303 => (Method::GET, false),
+        301 | 302 if !read_only => (Method::GET, false),
+        _ => (method.clone(), true),
+    }
+}
+
+/// The request to send for a followable redirect, if `resp` is one.
+fn next_hop(hop: &Hop, resp: &reqwest::Response) -> Option<Hop> {
+    let status = resp.status().as_u16();
+    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    let location = resp.headers().get(http::header::LOCATION)?.to_str().ok()?;
+    let url = hop.url.join(location).ok()?;
+    if !follow_allowed(&hop.url, &url) {
+        return None;
+    }
+    let (method, keep_body) = redirect_method(status, &hop.method);
+    let mut headers = hop.headers.clone();
+    headers.remove(http::header::COOKIE);
+    let body = if keep_body {
+        hop.body.clone()
+    } else {
+        headers.remove(http::header::CONTENT_TYPE);
+        headers.remove(http::header::CONTENT_ENCODING);
+        Bytes::new()
+    };
+    Some(Hop {
+        method,
+        url,
+        headers,
+        body,
+    })
 }
 
 /// Forwards the request upstream, optionally injecting `cred`.
@@ -123,11 +277,12 @@ fn relay(resp: reqwest::Response, secret: Option<&str>) -> Response<ProxyBody> {
 /// removed first (also `Cookie` when `strip_cookie`). Response headers
 /// containing the injected secret value are dropped.
 pub async fn forward(
-    client: &reqwest::Client,
+    egress: &Egress,
     parts: Parts,
     body: Bytes,
     cred: Option<&Credential>,
     strip_cookie: bool,
+    max_redirects: u8,
 ) -> Response<ProxyBody> {
     let mut headers = parts.headers;
     strip_request_headers(&mut headers, strip_cookie);
@@ -136,16 +291,30 @@ pub async fn forward(
             return json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable");
         }
     }
-    let url = parts.uri.to_string();
-    let req = client
-        .request(parts.method, url)
-        .headers(headers)
-        .body(body);
-    match req.send().await {
-        Ok(resp) => relay(resp, cred.map(|c| c.value.as_str())),
-        Err(e) => {
-            tracing::warn!(connect = e.is_connect(), "upstream request failed");
-            json_reason(StatusCode::BAD_GATEWAY, "upstream_unreachable")
+    let Ok(url) = reqwest::Url::parse(&parts.uri.to_string()) else {
+        return json_reason(StatusCode::BAD_REQUEST, "absolute_uri_required");
+    };
+    let mut hop = Hop {
+        method: parts.method,
+        url,
+        headers,
+        body,
+    };
+    let mut followed = 0;
+    loop {
+        let resp = match send_hop(egress, &hop).await {
+            Ok(r) => r,
+            Err(refusal) => return *refusal,
+        };
+        if followed < max_redirects {
+            if let Some(next) = next_hop(&hop, &resp) {
+                hop = next;
+                followed += 1;
+                continue;
+            }
         }
+        let secret = cred.map(|c| c.value.as_str());
+        let final_url = (max_redirects > 0).then_some(&hop.url);
+        return relay(resp, secret, egress.max_response_bytes, final_url);
     }
 }

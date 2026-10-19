@@ -26,6 +26,7 @@ fn claims() -> Claims {
         iat: NOW,
         exp: NOW + 30,
         n: 1,
+        rd: None,
     }
 }
 
@@ -41,6 +42,32 @@ fn roundtrip() {
     let (sk, ks) = setup();
     let t = mint(&sk, &claims()).unwrap();
     assert_eq!(verify(&t, &ks, NOW).unwrap(), claims());
+}
+
+#[test]
+fn rd_claim_round_trips_when_present() {
+    let (sk, ks) = setup();
+    let mut c = claims();
+    c.rd = Some(2);
+    let t = mint(&sk, &c).unwrap();
+    assert_eq!(verify(&t, &ks, NOW).unwrap().rd, Some(2));
+}
+
+#[test]
+fn rd_claim_is_omitted_when_absent() {
+    let (sk, ks) = setup();
+    let json = serde_json::to_value(claims()).unwrap();
+    assert!(json.get("rd").is_none(), "absent rd must not be serialised");
+    let t = mint(&sk, &claims()).unwrap();
+    assert_eq!(verify(&t, &ks, NOW).unwrap().rd, None);
+}
+
+#[test]
+fn legacy_payload_without_rd_deserialises() {
+    let mut json = serde_json::to_value(claims()).unwrap();
+    json.as_object_mut().unwrap().remove("rd");
+    let c: Claims = serde_json::from_value(json).unwrap();
+    assert_eq!(c.rd, None);
 }
 
 #[test]

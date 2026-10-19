@@ -470,9 +470,12 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
+      EGRESS_CONNECT_TIMEOUT_MS: '5000'
+      EGRESS_MAX_RESPONSE_BYTES: '5242880'
       EGRESS_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       EGRESS_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       EGRESS_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
       GRPC_PORT: '4211'
       LOG_LEVEL: 'info'
       PORT: '4210'

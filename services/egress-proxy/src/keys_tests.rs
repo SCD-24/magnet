@@ -96,6 +96,7 @@ fn token(key: &SigningKey) -> String {
         iat,
         exp: iat + 30,
         n: 1,
+        rd: None,
     };
     exec_token::mint(key, &claims).unwrap()
 }

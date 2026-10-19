@@ -197,6 +197,7 @@ impl Call<'_> {
             iat: now,
             exp: now + MAX_TOKEN_TTL_SECS,
             n: 1,
+            rd: None,
         })
     }
 
