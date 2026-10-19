@@ -6,10 +6,12 @@ use serde_json::json;
 use tonic::Status;
 
 use super::convert::{
-    action_outcome, client_err, from_row, new_ulid, outcome_str, pb_outcome, risk_name, store_err,
+    action_outcome, dispatch_err, from_row, new_ulid, outcome_str, pb_outcome, risk_name,
+    store_err, INVALID_TOOL_ARGUMENTS,
 };
 use super::decide::Evaluated;
 use super::propose::Call;
+use crate::clients::ClientError;
 use crate::config::UNATTENDED_APPROVAL_TTL_SECS;
 use crate::eval::{is_runtime_executed, parse_destination, Decision, RiskClass};
 use crate::store::{self, is_unique_violation, NewApproval, NewDecision, NewToken, Tx};
@@ -19,6 +21,8 @@ use crate::token::{self, Minted};
 const TOKEN_ISSUER: &str = "policy-guard";
 /// Event type of a recorded decision.
 const EVENT_DECISION: &str = "policy.decision";
+/// Event type noting that the dispatch of a recorded ALLOW was rejected as invalid arguments.
+const EVENT_DISPATCH_FAILED: &str = "policy.dispatch_failed";
 /// Event type of a new approval request.
 const EVENT_APPROVAL: &str = "approval.requested";
 
@@ -337,6 +341,33 @@ impl Call<'_> {
         Ok(from_row(&row, ""))
     }
 
+    /// Notes on the committed ALLOW that its dispatch was rejected as invalid arguments (the
+    /// decision itself stays ALLOW). Best effort: the caller gets the invalid-argument status
+    /// either way.
+    async fn note_dispatch_invalid(&self, did: &str) {
+        let payload = json!({
+            "decision_id": did, "request_id": self.req.request_id,
+            "tool_ref": self.req.tool_ref, "reason": INVALID_TOOL_ARGUMENTS,
+        });
+        let (user, agent, task) = (&self.tp.user_id, &self.req.agent_id, &self.req.task_id);
+        let noted = async {
+            let mut tx = self.d.store.begin(user).await?;
+            let id = new_ulid();
+            store::insert_event(
+                &mut tx,
+                (&id, user, agent, task),
+                EVENT_DISPATCH_FAILED,
+                &payload,
+            )
+            .await?;
+            tx.commit().await
+        }
+        .await;
+        if let Err(e) = noted {
+            tracing::warn!(error = %e, "dispatch failure not noted");
+        }
+    }
+
     async fn dispatch(
         &self,
         did: &str,
@@ -356,12 +387,15 @@ impl Call<'_> {
             execution_token: minted.token.clone(),
             method: method.to_string(),
         };
-        let result = self
-            .d
-            .executor
-            .execute(exec)
-            .await
-            .map_err(|e| client_err(&e))?;
+        let result = match self.d.executor.execute(exec).await {
+            Ok(result) => result,
+            Err(e) => {
+                if e == ClientError::Invalid {
+                    self.note_dispatch_invalid(did).await;
+                }
+                return Err(dispatch_err(&e));
+            }
+        };
         let mut out = action_outcome(did, PbOutcome::Allow, (&d.stage, &d.reason), "");
         out.result = result;
         Ok(out)

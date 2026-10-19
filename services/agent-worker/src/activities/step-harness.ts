@@ -71,7 +71,7 @@ export type Response = GenerateResult | Error;
 
 export function harness(
   responses: Response[],
-  outcomes: OutcomeInit[],
+  outcomes: (OutcomeInit | Error)[],
   computer?: ComputerClient,
   extra: Partial<ActivityDeps> = {},
 ) {
@@ -97,6 +97,7 @@ export function harness(
       proposeAction: (i) => {
         proposed.push(i);
         const o = outcomes[Math.min(g++, outcomes.length - 1)] ?? { outcome: Outcome.ALLOW };
+        if (o instanceof Error) return Promise.reject(o);
         return Promise.resolve(create(ActionOutcomeSchema, o));
       },
     }),

@@ -345,6 +345,29 @@ async fn unresolvable_name_is_bad_gateway_not_private() {
 }
 
 #[tokio::test]
+async fn metadata_loopback_and_private_resolving_hosts_are_refused_untouched() {
+    let lookup = MapLookup::of(&[("intranet.test", "10.0.0.5")]);
+    let h = start_cfg(true, |c| {
+        no_private(c);
+        c.lookup = lookup;
+    })
+    .await;
+    for (i, host) in ["169.254.169.254", "[::1]", "0x7f000001", "intranet.test"]
+        .iter()
+        .enumerate()
+    {
+        let tok = h.token_with(&format!("qa{i}"), "u1", 1, |c| c.dst.host = (*host).into());
+        let (status, text) = raw(h.proxy, &h.get_at(host, "/v1/x", &tok)).await;
+        assert_eq!(status, 403, "{host}: {text}");
+        assert!(
+            text.contains(r#"{"reason":"destination_private"}"#),
+            "{host}: {text}"
+        );
+    }
+    assert!(h.log.lock().unwrap().is_empty(), "upstream was contacted");
+}
+
+#[tokio::test]
 async fn allowlisted_private_host_port_is_reachable() {
     let lookup = MapLookup::of(&[("internal.test", "127.0.0.1")]);
     let h = start_cfg(true, |c| c.lookup = lookup).await;
@@ -493,6 +516,65 @@ async fn cross_host_redirect_is_returned_unchanged() {
         .to_ascii_lowercase()
         .contains("location: http://other.test/v1/x"));
     assert_eq!(h.log.lock().unwrap().len(), 1);
+}
+
+/// A redirect aimed at a private address (literal, metadata IP, or a name that resolves to one)
+/// is not the same host, so it is returned to the caller and never contacted by the proxy.
+#[tokio::test]
+async fn redirect_to_private_address_is_never_followed() {
+    let lookup = MapLookup::of(&[("rebind.test", "127.0.0.1")]);
+    let targets = [
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/v1/x",
+        "http://rebind.test/v1/x",
+    ];
+    for (i, target) in targets.iter().enumerate() {
+        let location = (*target).to_string();
+        let reply =
+            move |_: &str| http_response("302 Found", &format!("Location: {location}\r\n"), "");
+        let lookup = lookup.clone();
+        let h = start_with(reply, true, |c| c.lookup = lookup).await;
+        let tok = h.token_with(&format!("rp{i}"), "u1", 1, with_rd(3));
+        let (status, text) = raw(h.proxy, &h.get_at("127.0.0.1", "/v1/a", &tok)).await;
+        assert_eq!(status, 302, "{target}: {text}");
+        assert!(
+            text.to_ascii_lowercase().contains("location: http"),
+            "{text}"
+        );
+        assert_eq!(h.log.lock().unwrap().len(), 1, "{target} was followed");
+    }
+}
+
+/// A redirect that stays on the host but moves to a port the allowlist does not cover is not
+/// followed either, so an allowlisted private origin cannot be used to reach its other ports.
+#[tokio::test]
+async fn same_host_redirect_to_unlisted_port_is_not_followed() {
+    let reply = |_: &str| http_response("302 Found", "Location: http://127.0.0.1:1/v1/x\r\n", "");
+    let h = start_with(reply, true, |_| {}).await;
+    let tok = h.token_with("rp9", "u1", 1, with_rd(3));
+    let (status, _) = raw(h.proxy, &h.get_at("127.0.0.1", "/v1/a", &tok)).await;
+    assert_eq!(status, 302);
+    assert_eq!(h.log.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn response_headers_echoing_the_injected_secret_are_dropped() {
+    let reply = |_: &str| {
+        let hdrs = format!(
+            "X-Echo: prefix-{SECRET}-suffix\r\nSet-Cookie: s={SECRET}\r\n\
+             X-Whole: {SECRET}\r\nX-Safe: yes\r\n"
+        );
+        http_response("200 OK", &hdrs, "ok")
+    };
+    let h = start_with(reply, true, |_| {}).await;
+    let (status, text) = raw(h.proxy, &h.get(Some(&h.token("lk1", "u1", 1)))).await;
+    assert_eq!(status, 200, "{text}");
+    let lower = text.to_ascii_lowercase();
+    assert!(!lower.contains("sekret"), "secret leaked: {text}");
+    for gone in ["x-echo", "set-cookie", "x-whole"] {
+        assert!(!lower.contains(gone), "{gone} relayed: {text}");
+    }
+    assert!(lower.contains("x-safe: yes"));
 }
 
 fn post(h: &Harness, path: &str, token: &str) -> String {

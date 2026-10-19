@@ -36,6 +36,21 @@ pub fn client_err(e: &ClientError) -> Status {
     }
 }
 
+/// Stable message of the `InvalidArgument` status returned when the connector rejected the
+/// arguments of an `ALLOWed` tool call. Callers tell it from `request_id_conflict` and the other
+/// `InvalidArgument` codes by this text.
+pub const INVALID_TOOL_ARGUMENTS: &str = "invalid_tool_arguments";
+
+/// Status for a failed dispatch of an `ALLOWed` tool call to the executor. Arguments the
+/// connector rejected are the caller's mistake (`InvalidArgument`, no retry helps); every other
+/// failure is a dependency failure as in [`client_err`].
+pub fn dispatch_err(e: &ClientError) -> Status {
+    match e {
+        ClientError::Invalid => Status::invalid_argument(INVALID_TOOL_ARGUMENTS),
+        _ => client_err(e),
+    }
+}
+
 /// Wire outcome of an evaluation outcome.
 pub fn pb_outcome(o: Outcome) -> PbOutcome {
     match o {
@@ -95,4 +110,35 @@ pub fn from_row(row: &DecisionRow, approval_id: &str) -> ActionOutcome {
         _ => PbOutcome::Block,
     };
     action_outcome(&row.id, outcome, (&row.stage, &row.reason), approval_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tonic::Code;
+
+    #[test]
+    fn connector_rejection_is_an_invalid_argument_with_a_stable_code() {
+        let s = dispatch_err(&ClientError::Invalid);
+        assert_eq!(s.code(), Code::InvalidArgument);
+        assert_eq!(s.message(), INVALID_TOOL_ARGUMENTS);
+        assert_ne!(s.message(), "request_id_conflict");
+    }
+
+    #[test]
+    fn other_dispatch_failures_stay_dependency_errors() {
+        let down = dispatch_err(&ClientError::Unavailable("boom".into()));
+        assert_eq!(down.code(), Code::Unavailable);
+        assert_eq!(down.message(), "dependency_unavailable");
+        let missing = dispatch_err(&ClientError::NotFound);
+        assert_eq!(missing.code(), Code::Internal);
+        assert_eq!(missing.message(), "dependency_error");
+    }
+
+    #[test]
+    fn non_dispatch_invalid_still_maps_to_dependency_error() {
+        let s = client_err(&ClientError::Invalid);
+        assert_eq!(s.code(), Code::Internal);
+        assert_eq!(s.message(), "dependency_error");
+    }
 }

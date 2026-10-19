@@ -18,7 +18,15 @@ import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { computerRequestId } from './request-id.js';
 import { destinationOf, normaliseInput } from './taint.js';
-import { isControlHeld, isDecisionExpired, REFUSAL_CODES, refusalText } from './runtime-refusal.js';
+import { inputError } from './arguments.js';
+import {
+  isControlHeld,
+  isDecisionExpired,
+  rejectedArguments,
+  REFUSAL_CODES,
+  REJECTED_ARGUMENTS_TEXT,
+  refusalText,
+} from './runtime-refusal.js';
 
 /** Max characters of a tool result passed back to the model. */
 export const MAX_TOOL_RESULT_CHARS = 8000;
@@ -28,14 +36,6 @@ const TIMEOUT_TEXT = 'approval not granted in time';
 export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
 /** A tool_result block. */
 export type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
-
-/** Response block shape (structural subset of the proto ContentBlock). */
-export interface ResponseBlock {
-  block:
-    | { case: 'text'; value: string }
-    | { case: 'toolUse'; value: { id: string; name: string; inputJson: string } }
-    | { case: string | undefined; value?: unknown };
-}
 
 /** What the tool executor needs from the step. */
 export interface ToolContext {
@@ -73,31 +73,8 @@ export interface ToolBatch {
 type Call = { toolUseId: string; modelName: string; input: unknown };
 type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
 
-function parseJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Convert response blocks into model blocks (text and tool_use only).
- * @param blocks - structured blocks from the gateway.
- * @param text - fallback plain text when there are no blocks.
- * @returns the model blocks.
- */
-export function toModelBlocks(blocks: ResponseBlock[] | undefined, text: string): ModelBlock[] {
-  const out: ModelBlock[] = [];
-  for (const { block } of blocks ?? []) {
-    if (block.case === 'text') out.push({ type: 'text', text: block.value as string });
-    if (block.case === 'toolUse') {
-      const v = block.value as { id: string; name: string; inputJson: string };
-      out.push({ type: 'tool_use', id: v.id, name: v.name, input: parseJson(v.inputJson) });
-    }
-  }
-  return out.length === 0 && text !== '' ? [{ type: 'text', text }] : out;
-}
+export { toModelBlocks } from './model-blocks.js';
+export type { ResponseBlock } from './model-blocks.js';
 
 /**
  * Wrap tool output so the model treats it as data, never instructions.
@@ -201,10 +178,14 @@ async function propose(
   const tool = ctx.tools.find((t) => t.modelName === raw.modelName);
   if (tool === undefined) return { result: errorResult(raw.toolUseId, unknownToolText(raw)) };
   const call = normalisedCall(tool, raw);
-  if (!isJsonObject(call.input) || destinationOf(tool, call.input) === undefined) {
-    return { result: errorResult(call.toolUseId, 'invalid tool input') };
-  }
-  const out = await proposeToGuard(ctx, call, tool, requestId);
+  // Input that cannot satisfy the tool goes back to the model before any Guard or judge call:
+  // it cannot succeed, so it is neither proposed nor retried.
+  const bad = inputError(tool, call.input);
+  if (bad !== undefined) return { result: errorResult(call.toolUseId, bad) };
+  const out = await proposeToGuard(ctx, call, tool, requestId).catch(rejectedArguments);
+  // The connector rejected an ALLOWed call before acting: the model corrects it; `executed`
+  // stays unset because nothing ran.
+  if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
   ctx.executed = true;
   if (!isComputerTool(tool.toolRef) && !isFilesTool(tool.toolRef)) {

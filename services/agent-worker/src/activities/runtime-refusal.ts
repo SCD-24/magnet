@@ -31,6 +31,38 @@ export function refusalText(err: ConnectError, files: boolean): string {
   return `${subject} action refused: ${err.rawMessage}${hint === undefined ? '' : ` (${hint})`}`;
 }
 
+/** Message of the Guard's `InvalidArgument` status when the connector rejected an ALLOWed call. */
+export const INVALID_TOOL_ARGUMENTS = 'invalid_tool_arguments';
+
+/**
+ * Whether the Guard answered that the connector rejected the tool's arguments (the action was
+ * allowed but did not run). Other `InvalidArgument` statuses (e.g. `request_id_conflict`) are not.
+ * @param err - a caught error.
+ * @returns true for the invalid-tool-arguments status.
+ */
+export function isInvalidToolArguments(err: unknown): boolean {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.InvalidArgument &&
+    err.rawMessage === INVALID_TOOL_ARGUMENTS
+  );
+}
+
+/** What the model is told when the connector rejected the arguments of an ALLOWed call. */
+export const REJECTED_ARGUMENTS_TEXT = 'invalid_arguments: the tool rejected the arguments';
+
+/**
+ * Catch handler for a Guard proposal: a connector rejection of the arguments becomes undefined
+ * (a tool error for the model); any other failure is a dependency failure and keeps
+ * propagating, so Temporal retries the activity.
+ * @param err - the proposal's failure.
+ * @returns undefined for an invalid-arguments rejection.
+ */
+export function rejectedArguments(err: unknown): undefined {
+  if (!isInvalidToolArguments(err)) throw err;
+  return undefined;
+}
+
 /**
  * Whether the runtime refused because the user holds the input lock.
  * @param err - a caught error.
