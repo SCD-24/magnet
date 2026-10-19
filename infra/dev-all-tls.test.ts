@@ -104,7 +104,9 @@ describe('resolveTlsDir', () => {
 
 describe('tlsTargets (real manifest)', () => {
   it('targets exactly the services with mtls or secretFiles', () => {
-    const expected = manifest.services.filter((s) => s.mtls || s.secretFiles).map((s) => s.name);
+    const expected = manifest.services
+      .filter((s) => s.mtls || s.compose?.tls || s.secretFiles)
+      .map((s) => s.name);
     expect(expected.length).toBeGreaterThan(0);
     expect(new Set(targets.map((t) => t.name))).toEqual(new Set(expected));
     expect(targets).toHaveLength(expected.length);
@@ -285,7 +287,7 @@ describe.skipIf(!hasOpenssl)('ensureDevTls (real openssl)', () => {
     expect(snapshot(dir)).toEqual(before);
   });
 
-  it('produces every path buildServiceList hands to policy-guard and egress-proxy', () => {
+  it('produces every path buildServiceList hands to policy-guard, agent-runtime and egress-proxy', () => {
     const dir = tmp();
     ensureDevTls({ manifest, tlsDir: dir });
     const dotenv: Record<string, string> = Object.fromEntries(
@@ -299,7 +301,12 @@ describe.skipIf(!hasOpenssl)('ensureDevTls (real openssl)', () => {
     };
     const guard = envOf('policy-guard');
     const egress = envOf('egress-proxy');
+    const runtime = envOf('agent-runtime');
+    expect(runtime.GUARD_URL).toBe('https://localhost:4201');
     const paths = [
+      runtime.RUNTIME_TLS_CERT,
+      runtime.RUNTIME_TLS_KEY,
+      runtime.RUNTIME_TLS_CA,
       guard.GUARD_TLS_CERT,
       guard.GUARD_TLS_KEY,
       guard.GUARD_TLS_BUNDLE,

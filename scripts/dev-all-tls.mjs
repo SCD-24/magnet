@@ -4,6 +4,9 @@
  * <tlsDir>/<service>/<tls files> and <tlsDir>/<service>/<mount basename>/<secret files>.
  * Everything is derived from deploy/services.yaml. Existing material is never overwritten
  * unless a whole service target is incomplete and a CA is available to re-sign it.
+ * Services declare their mTLS files with `mtls` (Helm and Compose) or `compose.tls` (Compose only,
+ * e.g. agent-runtime's RUNTIME_TLS_* client cert). Every leaf cert carries one SPIFFE URI SAN,
+ * spiffe://magnet.local/<service>, which Policy Guard uses to authorize callers.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -26,7 +29,7 @@ const SECONDS_PER_DAY = 86400;
 const MS_PER_SECOND = 1000;
 const MODE_PRIVATE = 0o600;
 const MODE_PUBLIC = 0o644;
-const TLS_ENV_SUFFIXES = ['CERT', 'KEY', 'BUNDLE'];
+const SPIFFE_PREFIX = 'spiffe://magnet.local/';
 const CURVE = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
 
 /**
@@ -40,15 +43,28 @@ export function resolveTlsDir(composeDir) {
 }
 
 /**
- * File basenames for a service's mTLS env entries (cert, key, bundle order).
+ * The service's mTLS declaration: `mtls`, else the Compose-only `compose.tls`.
  * @param {any} svc - manifest service.
- * @returns {string[]} basenames; empty when the service has no mtls.
+ * @returns {{prefix: string, mountPath: string} | undefined} the declaration.
+ */
+export function tlsSpec(svc) {
+  return svc.mtls ?? svc.compose?.tls;
+}
+
+/**
+ * File basenames for a service's mTLS env entries (cert, key, CA bundle order). The CA bundle is
+ * `<prefix>_TLS_BUNDLE`, or `<prefix>_TLS_CA` for services that name it that way.
+ * @param {any} svc - manifest service.
+ * @returns {string[]} basenames; empty when the service declares no mTLS.
  */
 function mtlsFiles(svc) {
-  if (!svc.mtls) return [];
-  const names = TLS_ENV_SUFFIXES.map((suffix) => svc.env?.[`${svc.mtls.prefix}_TLS_${suffix}`]);
+  const spec = tlsSpec(svc);
+  if (!spec) return [];
+  const env = { ...svc.env, ...svc.compose?.env };
+  const key = (suffix) => env[`${spec.prefix}_TLS_${suffix}`];
+  const names = [key('CERT'), key('KEY'), key('BUNDLE') || key('CA')];
   if (names.some((value) => !value)) {
-    throw new Error(`${svc.name}: env must define ${svc.mtls.prefix}_TLS_CERT/KEY/BUNDLE`);
+    throw new Error(`${svc.name}: env must define ${spec.prefix}_TLS_CERT/KEY/BUNDLE (or CA)`);
   }
   return names.map((value) => basename(value));
 }
@@ -60,7 +76,7 @@ function mtlsFiles(svc) {
  */
 export function tlsTargets(manifest) {
   return (manifest.services ?? [])
-    .filter((svc) => svc.mtls || svc.secretFiles)
+    .filter((svc) => tlsSpec(svc) || svc.secretFiles)
     .map((svc) => ({
       name: svc.name,
       files: mtlsFiles(svc),
@@ -158,7 +174,7 @@ function signLeaf(openssl, tlsDir, name, out) {
   try {
     const ext = join(tmp, 'ext.cnf');
     const csr = join(tmp, 'req.csr');
-    const san = `subjectAltName=DNS:${name},DNS:localhost,IP:127.0.0.1`;
+    const san = `subjectAltName=DNS:${name},DNS:localhost,IP:127.0.0.1,URI:${SPIFFE_PREFIX}${name}`;
     const usage = 'extendedKeyUsage=serverAuth,clientAuth\nbasicConstraints=CA:FALSE\n';
     writeFileSync(ext, `${san}\n${usage}`);
     openssl(['req', ...CURVE, '-keyout', out.key, '-out', csr, '-subj', `/CN=${name}`]);

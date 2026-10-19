@@ -115,6 +115,15 @@
           "additionalProperties": false,
           "properties": {
             "env": { "$ref": "#/definitions/envMap" },
+            "tls": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["prefix", "mountPath"],
+              "properties": {
+                "prefix": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*$" },
+                "mountPath": { "type": "string", "pattern": "^/" }
+              }
+            },
             "optIn": { "type": "boolean" },
             "dependsOn": {
               "type": "array",

@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { interpolate } from './dev-all-env.mjs';
-import { resolveTlsDir } from './dev-all-tls.mjs';
+import { resolveTlsDir, tlsSpec } from './dev-all-tls.mjs';
 
 const INFRA_HOSTS = ['postgres', 'keycloak', 'temporal', 'vault', 'minio', 'spire-server'];
 const DEFAULT_PG_PORT = '5432';
@@ -41,7 +41,8 @@ function restUnder(value, mountPath) {
  * @returns {string | undefined} host path.
  */
 function localizePath(value, svc, tlsBase) {
-  const tlsRest = svc.mtls ? restUnder(value, svc.mtls.mountPath) : undefined;
+  const tls = tlsSpec(svc);
+  const tlsRest = tls ? restUnder(value, tls.mountPath) : undefined;
   if (tlsRest !== undefined) return path.join(tlsBase, svc.name, tlsRest);
   for (const file of svc.secretFiles ?? []) {
     const rest = restUnder(value, file.mountPath);
@@ -252,7 +253,8 @@ export function infraStatus(entries) {
 }
 
 /**
- * Compose services that are pure infrastructure: not manifest app services, not `migrate`.
+ * Compose services that are pure infrastructure: not manifest app services, not `migrate` or
+ * `tls-init`.
  * @param {string[]} composeServices - names from `docker compose config --services`.
  * @param {{ services?: { name: string }[] }} manifest - parsed deploy manifest.
  * @returns {string[]} infra service names, original order.
@@ -260,6 +262,8 @@ export function infraStatus(entries) {
 export function infraServices(composeServices, manifest) {
   const skip = new Set((manifest.services ?? []).map((svc) => svc.name));
   skip.add('migrate');
+  // dev:all makes its own TLS material under infra/tls/dev-all; the Compose tls-init one-shot is not needed.
+  skip.add('tls-init');
   return composeServices.filter((name) => !skip.has(name));
 }
 

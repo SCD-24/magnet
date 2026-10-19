@@ -51,6 +51,18 @@ export type RealService = (typeof REAL_SERVICES)[number];
 /** Manifest file, relative to the repository root. */
 export const MANIFEST_PATH = 'deploy/services.yaml';
 
+/**
+ * Manifest keys that point agent-runtime at a real policy-guard over mTLS (dev:all / Compose, #309).
+ * The in-process core flow runs no policy-guard and no dev certificates, so the harness leaves
+ * them out: the runtime starts with agent messaging disabled, exactly as without them.
+ */
+export const GUARD_WIRING_KEYS: readonly string[] = [
+  'GUARD_URL',
+  'RUNTIME_TLS_CERT',
+  'RUNTIME_TLS_KEY',
+  'RUNTIME_TLS_CA',
+];
+
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const LOCALHOST_PORT = /localhost:(\d+)/g;
 const REQUIRED_VAR = /\$\{([A-Z0-9_]+):\?/g;
@@ -117,7 +129,8 @@ function dotenvFor(dbUrl: URL): Record<string, string> {
  * @param service - manifest service name.
  * @param dbUrl - this run's DATABASE_URL (supplies host, port and the shared login password).
  * @param targets - in-process listeners; absent ones leave their localhost endpoints in place.
- * @param omit - keys to drop from the derived env (regression self-test).
+ * @param omit - keys to drop from the derived env (regression self-test). agent-runtime's
+ *   GUARD_WIRING_KEYS are always dropped.
  */
 export function deriveEnv(
   service: string,
@@ -148,7 +161,9 @@ export function deriveEnv(
   };
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(spec.env)) {
-    if (omit.includes(key)) continue;
+    if (omit.includes(key) || (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key))) {
+      continue;
+    }
     env[key] =
       key === 'PORT'
         ? IN_PROCESS_PORT

@@ -56,7 +56,6 @@ describe('docker-compose.yml', () => {
       'channel-gateway',
       'tool-mcp-registry',
       'connector-runner',
-      'policy-guard',
       'egress-proxy',
       'oauth-broker',
       'computer-runtime',
@@ -72,6 +71,8 @@ describe('docker-compose.yml', () => {
       'agent-worker',
       'task-scheduler',
       'web-app',
+      'policy-guard',
+      'tls-init',
     ];
     for (const name of defaults) {
       expect(generated, name).toHaveProperty(name);
@@ -80,6 +81,28 @@ describe('docker-compose.yml', () => {
     for (const name of optIn) {
       expect((generated[name] as { profiles?: string[] }).profiles, name).toEqual(['apps']);
     }
+  });
+
+  it('wires agent-runtime to policy-guard over mTLS, with the dev TLS material generated first (#309)', () => {
+    const env = Object.fromEntries(envEntries(generated['agent-runtime'] as Service));
+    expect(env.GUARD_URL).toBe('https://policy-guard:4201');
+    for (const key of ['RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY', 'RUNTIME_TLS_CA']) {
+      expect(env[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
+    }
+    // tool-mcp-registry stays opt-in (no DB role yet); messaging TLS must not force TOOL_REGISTRY_URL.
+    expect(env).not.toHaveProperty('TOOL_REGISTRY_URL');
+    const runtime = generated['agent-runtime'] as Service & {
+      depends_on?: Record<string, { condition: string }>;
+    };
+    expect(
+      runtime.volumes?.some((v) => /\/agent-runtime:\/var\/run\/magnet\/tls:ro$/.test(v)),
+    ).toBe(true);
+    expect(runtime.depends_on?.['policy-guard']).toBeDefined();
+    expect(runtime.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
+    const guard = generated['policy-guard'] as Service & {
+      depends_on?: Record<string, { condition: string }>;
+    };
+    expect(guard.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
   });
 
   it('pins every image to a non-latest tag', () => {

@@ -30,14 +30,6 @@ export function partialRuntimeTls(env: Partial<Record<string, unknown>>): string
   return unset.length === RUNTIME_TLS_KEYS.length ? [] : unset;
 }
 
-/** Keys for the tool-registry connection (URL plus mTLS material, SAN spiffe://magnet.local/agent-runtime). */
-const TOOL_REGISTRY_KEYS = [
-  'TOOL_REGISTRY_URL',
-  'RUNTIME_TLS_CERT',
-  'RUNTIME_TLS_KEY',
-  'RUNTIME_TLS_CA',
-] as const;
-
 /** Environment schema for agent-runtime. */
 export const configSchema = z
   .object({
@@ -126,14 +118,17 @@ export const configSchema = z
         env.RUNTIME_TLS_CA !== undefined),
     { message: 'GUARD_URL requires RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA' },
   )
+  // TOOL_REGISTRY_URL needs the RUNTIME_TLS_* trio (mTLS to tool-mcp-registry). The trio may
+  // also be set alone for GUARD_URL / channel delivery without enabling the tool catalog —
+  // compose wires messaging that way while tool-mcp-registry stays opt-in (#309).
   .refine(
-    (env) => {
-      const set = TOOL_REGISTRY_KEYS.filter((key) => env[key] !== undefined).length;
-      return set === 0 || set === TOOL_REGISTRY_KEYS.length;
-    },
+    (env) =>
+      env.TOOL_REGISTRY_URL === undefined ||
+      (env.RUNTIME_TLS_CERT !== undefined &&
+        env.RUNTIME_TLS_KEY !== undefined &&
+        env.RUNTIME_TLS_CA !== undefined),
     {
-      message:
-        'TOOL_REGISTRY_URL, RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA must be set together or not at all',
+      message: 'TOOL_REGISTRY_URL requires RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA',
     },
   );
 

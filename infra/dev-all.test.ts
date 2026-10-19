@@ -267,10 +267,7 @@ describe('buildServiceList over the real manifest', () => {
     for (const key of ['GUARD_URL', 'GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA']) {
       expect(api).not.toHaveProperty(key);
     }
-    const runtime = forService('agent-runtime').env;
-    for (const key of ['GUARD_URL', 'TOOL_REGISTRY_URL', 'RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY']) {
-      expect(runtime).not.toHaveProperty(key);
-    }
+    expect(forService('agent-runtime').env).not.toHaveProperty('TOOL_REGISTRY_URL');
   });
 
   it('gives web-app exactly the non-empty VITE_* build args and no PORT', () => {

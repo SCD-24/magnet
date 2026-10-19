@@ -1,0 +1,9 @@
+export const RUST_SERVICE_UID: number;
+export const NODE_SERVICE_UID: number;
+export const SERVICE_UID: number;
+export function chownTree(path: string, id: number): void;
+export function serviceTlsUid(svc: { language?: string } | undefined): number;
+export function applyServiceOwnership(
+  manifest: { services?: Array<{ name: string; language?: string }> },
+  tlsDir: string,
+): void;

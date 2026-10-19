@@ -117,8 +117,12 @@ function tlsMaterial(config: Config) {
  */
 function toolCatalogClient(config: RuntimeConfig, logger: Logger) {
   if (config.TOOL_REGISTRY_URL === undefined || tlsFiles(config) === undefined) {
+    const missing = [
+      ...(config.TOOL_REGISTRY_URL === undefined ? (['TOOL_REGISTRY_URL'] as const) : []),
+      ...(tlsFiles(config) === undefined ? (['RUNTIME_TLS_*'] as const) : []),
+    ];
     logger.warn(
-      { event: 'tools.disabled', missing: ['TOOL_REGISTRY_URL', 'RUNTIME_TLS_*'] },
+      { event: 'tools.disabled', missing },
       'tool catalog disabled: TOOL_REGISTRY_URL or RUNTIME_TLS_* unset; agents run without catalog tools',
     );
     return undefined;

@@ -5,7 +5,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MANIFEST_PATH, REAL_SERVICES, deriveEnv, readManifest } from './core-flow-e2e-harness.js';
+import {
+  GUARD_WIRING_KEYS,
+  MANIFEST_PATH,
+  REAL_SERVICES,
+  deriveEnv,
+  readManifest,
+} from './core-flow-e2e-harness.js';
 import type { Targets } from './core-flow-e2e-harness.js';
 
 const DB_URL = 'postgres://magnet:ci-only-password@127.0.0.1:55541/magnet';
@@ -35,7 +41,13 @@ describe('core-flow harness environment', () => {
   it.each(REAL_SERVICES)(
     '%s starts with the manifest env: its non-empty keys, only host:port rewritten',
     (service) => {
-      const { manifest, env, rewrites } = deriveEnv(service, DB_URL, TARGETS);
+      const { manifest: all, env, rewrites } = deriveEnv(service, DB_URL, TARGETS);
+      // agent-runtime's policy-guard wiring needs a real guard and certs: left out in-process.
+      const manifest = Object.fromEntries(
+        Object.entries(all).filter(
+          ([key]) => service !== 'agent-runtime' || !GUARD_WIRING_KEYS.includes(key),
+        ),
+      );
       // The service's own PORT is the one host:port value that is not a URL: ephemeral in-process.
       const expected = entries({
         ...Object.fromEntries(Object.entries(manifest).filter(([, v]) => v !== '')),
@@ -62,8 +74,10 @@ describe('core-flow harness environment', () => {
     };
     const { env } = deriveEnv('agent-runtime', DB_URL, TARGETS);
     for (const [key, value] of Object.entries(yamlEnv.env)) {
-      if (value !== '') expect(env, `${key} from ${MANIFEST_PATH}`).toHaveProperty(key);
+      if (value === '' || GUARD_WIRING_KEYS.includes(key)) continue;
+      expect(env, `${key} from ${MANIFEST_PATH}`).toHaveProperty(key);
     }
+    for (const key of GUARD_WIRING_KEYS) expect(env).not.toHaveProperty(key);
     expect(env).toHaveProperty('REGISTRY_URL');
   });
 

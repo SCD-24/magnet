@@ -17,6 +17,10 @@
 #   secretFiles  Vault secrets mounted as files: { env?, mountPath, path, keys }.
 #   compose.env  Compose-only overrides. DATABASE_URL is built from the password
 #                variables docker-compose.yml's postgres service already requires.
+#   compose.tls  { prefix, mountPath }: like `mtls`, but Compose only (never rendered into
+#                Helm). The <prefix>_TLS_CERT/KEY/(BUNDLE|CA) entries in compose.env name the
+#                files. Compose generates the material with the one-shot `tls-init` service.
+#                Services with mtls, compose.tls or secretFiles wait for `tls-init`.
 #   compose.dependsOn  infra or other compose services started first under Compose.
 #                  `minio` is rendered as a wait for the `minio-init` one-shot (bucket created).
 #                  `vault` is rendered as a wait for the `vault-init` one-shot
@@ -164,11 +168,12 @@ services:
       REGISTRY_URL: http://agent-registry:4101
       MEMORY_ENGINE_URL: http://memory-engine:4103
       # Production-required keys, empty here (empty = unset; dropped from compose).
-      # config.ts requires TOOL_REGISTRY_URL in production, together with RUNTIME_TLS_CERT/KEY/CA.
-      # Outside production they are optional: unset only disables the tool catalog (agents run
-      # without catalog tools); the router and Temporal worker still start (#234).
+      # TOOL_REGISTRY_URL needs RUNTIME_TLS_* when set; the trio may also be set for GUARD_URL
+      # alone (compose does that; tool-mcp-registry stays opt-in). Unset TOOL_REGISTRY only
+      # disables the tool catalog; the router and Temporal worker still start (#234, #309).
       TOOL_REGISTRY_URL: ''
       # Optional: Policy Guard URL (needs the RUNTIME_TLS_* trio); enables send_agent_message.
+      # Compose sets it (and the trio) in compose.env without TOOL_REGISTRY_URL; Helm leaves unset.
       GUARD_URL: ''
       # Optional: same value as agent-worker's COMPUTER_URL; computer tools are not offered when empty.
       COMPUTER_URL: ''
@@ -182,7 +187,16 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-      dependsOn: [postgres, temporal, agent-registry, memory-engine]
+        # Agent messaging: policy-guard over mTLS as the agent-runtime workload (dev CA from
+        # `tls-init`; its leaf cert carries SPIFFE id spiffe://magnet.local/agent-runtime).
+        GUARD_URL: https://policy-guard:4201
+        RUNTIME_TLS_CERT: /var/run/magnet/tls/tls.crt
+        RUNTIME_TLS_KEY: /var/run/magnet/tls/tls.key
+        RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
+      tls:
+        prefix: RUNTIME
+        mountPath: /var/run/magnet/tls
+      dependsOn: [postgres, temporal, agent-registry, memory-engine, policy-guard]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -428,6 +442,9 @@ services:
 
   # No dedicated database role exists in infra/postgres/init/01-databases.sh, so under
   # Compose policy-guard uses the `magnet` role (MAGNET_DB_PASSWORD).
+  # In the default Compose stack (agent-runtime's send_agent_message needs it). Its other peers
+  # (tool-mcp-registry, connector-runner, egress-proxy) are gRPC channels connected lazily, so it
+  # starts without the `apps` profile; calls to them fail until that profile is up.
   - name: policy-guard
     language: rust
     kind: deployment
@@ -483,7 +500,6 @@ services:
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
-      optIn: true
       dependsOn: [postgres, temporal, keycloak]
     dependsOnMigrations: true
     deploy:

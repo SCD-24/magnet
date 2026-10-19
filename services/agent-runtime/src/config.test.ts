@@ -30,9 +30,17 @@ describe('configSchema', () => {
     expect(configSchema.parse(TLS).RUNTIME_TLS_CA).toBe('a');
   });
 
-  it('rejects a partial set', () => {
+  it('rejects TOOL_REGISTRY_URL without the TLS trio, and a half-set TLS trio', () => {
     expect(configSchema.safeParse({ RUNTIME_TLS_CERT: 'c' }).success).toBe(false);
     expect(configSchema.safeParse({ TOOL_REGISTRY_URL: 'https://t' }).success).toBe(false);
+    // Full TLS trio without TOOL_REGISTRY_URL is valid (messaging / delivery only).
+    expect(
+      configSchema.safeParse({
+        RUNTIME_TLS_CERT: 'c',
+        RUNTIME_TLS_KEY: 'k',
+        RUNTIME_TLS_CA: 'a',
+      }).success,
+    ).toBe(true);
   });
 
   it('refuses a partly set RUNTIME_TLS_* trio outside production too, naming the unset keys', () => {
@@ -75,6 +83,21 @@ describe('configSchema', () => {
     expect(configSchema.safeParse({ GUARD_URL: 'https://guard:50051' }).success).toBe(false);
     const full = { ...TLS, GUARD_URL: 'https://guard:50051' };
     expect(configSchema.parse(full).GUARD_URL).toBe('https://guard:50051');
+  });
+
+  it('allows GUARD_URL with the TLS trio when TOOL_REGISTRY_URL is unset (compose messaging, #309)', () => {
+    const messagingOnly = {
+      GUARD_URL: 'https://policy-guard:4201',
+      RUNTIME_TLS_CERT: 'c',
+      RUNTIME_TLS_KEY: 'k',
+      RUNTIME_TLS_CA: 'a',
+    };
+    const parsed = configSchema.parse(messagingOnly);
+    expect(parsed.GUARD_URL).toBe('https://policy-guard:4201');
+    expect(parsed.TOOL_REGISTRY_URL).toBeUndefined();
+    expect(
+      configSchema.safeParse({ TOOL_REGISTRY_URL: 'https://t', ...messagingOnly }).success,
+    ).toBe(true);
   });
 
   it('defaults the agent message limits', () => {
