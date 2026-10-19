@@ -124,6 +124,15 @@ describe('ProviderConnections', () => {
     expect(JSON.stringify(res)).not.toContain(KEY);
   });
 
+  it('lets only the status listing accept a cached not-connected miss', async () => {
+    const { h, store } = setup();
+    await h.listConnections({ userId: ID }, platform);
+    expect(store.get).toHaveBeenCalledTimes(3);
+    for (const call of store.get.mock.calls) {
+      expect((call as unknown[])[2]).toEqual({ allowCachedMiss: true });
+    }
+  });
+
   it('PutApiKey verifies, stores a trimmed key with a 4-char hint, invalidates the cache', async () => {
     const { h, store, adapters } = setup();
     const res = await h.putApiKey(

@@ -85,24 +85,49 @@ describe('credential store', () => {
     expect(urls[2]).toBe(`http://vault:8200/v1/secret/metadata/users/${UID}/llm-pending/anthropic`);
   });
 
-  it('returns undefined for a 404 with empty errors and caches the miss', async () => {
+  it('returns undefined for a 404 with empty errors and serves the miss from cache only on opt-in', async () => {
     const { store, fetchMock } = setup();
     fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    const allow = { allowCachedMiss: true };
     expect(await store.get(UID, 'anthropic')).toBeUndefined();
-    expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    expect(await store.get(UID, 'anthropic', allow)).toBeUndefined();
+    expect(await store.get(UID, 'anthropic', allow)).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads a cached miss by default so an outage or an out-of-band write is seen', async () => {
+    const { store, fetchMock } = setup();
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    expect(await store.get(UID, 'openai', { allowCachedMiss: true })).toBeUndefined();
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 503));
+    await expect(store.get(UID, 'openai')).rejects.toThrow('HTTP 503');
+    fetchMock.mockImplementation(async () => reply({ errors: ['no handler for route "x"'] }, 404));
+    await expect(store.get(UID, 'openai')).rejects.toThrow('HTTP 404');
+    const sub = { ...CRED, kind: 'subscription', status: 'needs_reauth', accessToken: 'at' };
+    fetchMock.mockImplementation(async () => reply({ data: { data: sub } }));
+    expect(await store.get(UID, 'openai')).toEqual(sub);
+  });
+
+  it('always serves a cached credential, with or without opt-in', async () => {
+    const { store, fetchMock } = setup();
+    await store.get(UID, 'anthropic');
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 503));
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    expect(await store.get(UID, 'anthropic', { allowCachedMiss: true })).toEqual(CRED);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('refetches a cached miss once NEGATIVE_CACHE_TTL_MS has passed', async () => {
     const { store, fetchMock, advance } = setup();
     fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
-    expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    const allow = { allowCachedMiss: true };
+    expect(await store.get(UID, 'anthropic', allow)).toBeUndefined();
     advance(NEGATIVE_CACHE_TTL_MS - 1);
-    expect(await store.get(UID, 'anthropic')).toBeUndefined();
+    expect(await store.get(UID, 'anthropic', allow)).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockImplementation(async () => reply({ data: { data: CRED } }));
     advance(2);
-    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    expect(await store.get(UID, 'anthropic', allow)).toEqual(CRED);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -119,21 +144,22 @@ describe('credential store', () => {
 
   it('put, delete and invalidate drop a cached miss', async () => {
     const { store, fetchMock } = setup();
+    const allow = { allowCachedMiss: true };
     fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
-    await store.get(UID, 'anthropic');
-    await store.get(UID, 'openai');
-    await store.get(UID, 'openrouter');
+    await store.get(UID, 'anthropic', allow);
+    await store.get(UID, 'openai', allow);
+    await store.get(UID, 'openrouter', allow);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
     await store.put(UID, 'anthropic', CRED);
-    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    expect(await store.get(UID, 'anthropic', allow)).toEqual(CRED);
     expect(fetchMock).toHaveBeenCalledTimes(4);
     await store.delete(UID, 'openai');
     fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
-    expect(await store.get(UID, 'openai')).toBeUndefined();
+    expect(await store.get(UID, 'openai', allow)).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(6);
     store.invalidate(UID, 'openrouter');
-    await store.get(UID, 'openrouter');
+    await store.get(UID, 'openrouter', allow);
     expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 

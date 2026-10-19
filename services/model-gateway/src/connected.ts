@@ -4,7 +4,7 @@ import { TaskClass } from '@magnet/guard-proto';
 import { PROVIDERS, modelKey } from './config.js';
 import type { ModelRef, Provider } from './config.js';
 import type { GenerateDeps } from './deps.js';
-import type { Credential, CredentialStore } from './vault.js';
+import type { Credential, CredentialStore, GetOptions } from './vault.js';
 
 /** A user's stored credentials by provider. */
 export type Connected = Map<Provider, Credential>;
@@ -17,9 +17,10 @@ async function fetchOne(
   logger: GenerateDeps['logger'],
   userId: string,
   provider: Provider,
+  opts: GetOptions,
 ): Promise<Credential | undefined> {
   try {
-    return await store.get(userId, provider);
+    return await store.get(userId, provider, opts);
   } catch {
     logger.warn({ provider }, 'vault unavailable');
     throw new ConnectError('vault unavailable', Code.Unavailable);
@@ -47,6 +48,8 @@ export function providersFor(req: { provider?: string; model?: string }): readon
  * @param logger - logger (provider names only).
  * @param userId - owner.
  * @param providers - providers to load; each costs one store read.
+ * @param opts - `allowCachedMiss` accepts a briefly cached "not connected"; by default a miss is
+ *   re-read so a Vault outage still fails closed. Only status listings should opt in.
  * @returns the credentials by provider.
  * @throws ConnectError Unavailable when Vault fails.
  */
@@ -55,9 +58,10 @@ export async function loadConnections(
   logger: GenerateDeps['logger'],
   userId: string,
   providers: readonly Provider[] = PROVIDERS,
+  opts: GetOptions = {},
 ): Promise<Connected> {
   const entries = await Promise.all(
-    providers.map(async (p) => [p, await fetchOne(store, logger, userId, p)] as const),
+    providers.map(async (p) => [p, await fetchOne(store, logger, userId, p, opts)] as const),
   );
   const out: Connected = new Map();
   for (const [p, cred] of entries) if (cred !== undefined) out.set(p, cred);

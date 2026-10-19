@@ -56,9 +56,20 @@ export interface CredentialStoreOptions {
   now?: () => number;
 }
 
+/** Options for {@link CredentialStore.get}. */
+export interface GetOptions {
+  /** Accept a cached "not connected" miss (at most NEGATIVE_CACHE_TTL_MS old). Default: read Vault. */
+  allowCachedMiss?: boolean;
+}
+
 /** Per-user credential store backed by Vault KV v2. */
 export interface CredentialStore {
-  get(userId: string, provider: string): Promise<Credential | undefined>;
+  /**
+   * Read a credential. A cached credential is always served; a cached "not connected" miss is
+   * served only when `allowCachedMiss` is set, otherwise the lookup reads Vault so an outage or a
+   * credential written out of band is never masked by a stale miss.
+   */
+  get(userId: string, provider: string, opts?: GetOptions): Promise<Credential | undefined>;
   put(userId: string, provider: string, cred: Credential): Promise<void>;
   delete(userId: string, provider: string): Promise<void>;
   /** Drop the cache entry so the next read refetches (call on provider 401). */
@@ -208,11 +219,15 @@ function createGenerations(): { gen: () => number; bump: () => void } {
 type Generations = ReturnType<typeof createGenerations>;
 
 function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['get'] {
-  return async (userId, provider) => {
+  return async (userId, provider, opts) => {
     const path = llmPath(userId, provider);
     const key = cacheKey(userId, provider);
     const hit = cache.read(key);
-    if (hit !== undefined) return hit.cred;
+    // A cached miss is trusted only by callers that opt in: otherwise it could hide a Vault outage
+    // (fail closed) or a credential written elsewhere (e.g. a subscription needing re-auth).
+    if (hit !== undefined && (hit.cred !== undefined || opts?.allowCachedMiss === true)) {
+      return hit.cred;
+    }
     const before = gen();
     // readSecret throws on route-404s and Vault errors, so only genuine misses reach the cache.
     const cred = toCredential(await readSecret(call, path));

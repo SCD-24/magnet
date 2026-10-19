@@ -97,7 +97,10 @@ async function putApiKey(
 }
 
 async function listConnections(deps: GenerateDeps, userId: string) {
-  const connected = await loadConnections(deps.store, deps.logger, userId);
+  // A status listing may show a miss up to NEGATIVE_CACHE_TTL_MS old; run steps never do.
+  const connected = await loadConnections(deps.store, deps.logger, userId, PROVIDERS, {
+    allowCachedMiss: true,
+  });
   const connections = [...connected].map(([p, cred]) => toConnection(p, cred));
   return { connections, subscriptionProviders: [...deps.subscriptionProviders] };
 }
