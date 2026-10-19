@@ -5,7 +5,7 @@ import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './Agent
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
-import { STALLED_ID, type PendingView, type Turn } from './chatState';
+import { STALLED_ID, isPauseReason, type PendingView, type Turn } from './chatState';
 import {
   CANCELLED_TEXT,
   failureCopy,
@@ -248,13 +248,14 @@ function announcement(props: ThreadProps): string {
   const { streaming, pending, turns, replyAgent } = props;
   const handle = (streaming ?? replyAgent)?.handle;
   const name = handle ? formatHandle(handle) : 'The agent';
+  const last = turns[turns.length - 1];
+  if (last?.role === 'note' && isPauseReason(last.reason)) return last.text;
   if (streaming && pending) {
     if (pending.phase === 'waiting') return WAITING_TEXT;
     if (pending.phase === 'still') return STILL_WORKING_TEXT;
     if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
     return thinkingLabel(name);
   }
-  const last = turns[turns.length - 1];
   if (last?.role === 'failure') return failureCopy(last.code ?? 'unknown', name).message;
   if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
   if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;

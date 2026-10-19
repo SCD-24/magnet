@@ -94,6 +94,8 @@ export const agentMessageDroppedPayloadSchema = z.object({
   senderTaskId: ulid,
   correlationId: ulid.optional(),
   messageId: ulid.optional(),
+  /** The room (conversation) thread the drop happened in; set by the room reply router so the web app can show the note there. */
+  threadId: ulid.optional(),
   hop: z.number().int().min(0),
   limit: z.number().int().min(0),
 });

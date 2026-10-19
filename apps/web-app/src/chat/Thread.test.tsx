@@ -250,8 +250,7 @@ describe('Thread', () => {
     it.each(Object.entries(DROP_NOTE_TEXT))('renders a muted line for %s', (reason, text) => {
       const note = { id: `n-${reason}`, role: 'note', text, reason } as Turn;
       render(<Thread turns={[TURN, note]} agents={[]} />);
-      const line = screen.getByText(text);
-      expect(line.tagName).toBe('LI');
+      const line = screen.getByText(text, { selector: 'li' });
       expect(line).toHaveClass('turn-note');
       expect(line).toHaveAttribute('data-reason', reason);
       expect(line.closest('.turn-bubble')).toBeNull();
@@ -263,8 +262,19 @@ describe('Thread', () => {
       const after = { id: 't2', role: 'user', text: 'later' } as Turn;
       render(<Thread turns={[TURN, note, after]} agents={[]} />);
       const items = screen.getAllByRole('listitem').map((li) => li.textContent);
-      expect(items.findIndex((t) => t?.includes('Stopped'))).toBe(1);
+      expect(items.findIndex((t) => t?.includes('Agents paused'))).toBe(1);
       expect(items).toHaveLength(3);
+    });
+
+    it('announces a pause note once in the live region, not on the row', () => {
+      const note = { id: 'n1', role: 'note', text: DROP_NOTE_TEXT.hop_limit, reason: 'hop_limit' };
+      render(<Thread turns={[TURN, note as Turn]} agents={[]} />);
+      expect(screen.getByText(DROP_NOTE_TEXT.hop_limit, { selector: 'li' })).not.toHaveAttribute(
+        'aria-live',
+      );
+      const regions = document.querySelectorAll('[aria-live="polite"]');
+      expect(regions).toHaveLength(1);
+      expect(regions[0]).toHaveTextContent(DROP_NOTE_TEXT.hop_limit);
     });
 
     it('does not offer Retry for a note', () => {

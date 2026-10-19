@@ -30,8 +30,8 @@ const MESSAGE: AgentMessageFixture = {
 };
 
 const DROP_NOTES = [
-  ['hop_limit', 'Stopped: too many hand-offs in a row'],
-  ['wake_limit', 'Stopped: too many agents woken in this conversation'],
+  ['hop_limit', 'Agents paused after 3 handoffs. Reply to continue.'],
+  ['wake_limit', 'Agents paused after 10 agent turns. Reply to continue.'],
   ['fanout_limit', 'Stopped: this task sent too many messages'],
   ['rate_limit', 'Stopped: hourly agent message limit reached'],
 ] as const;
@@ -154,6 +154,11 @@ function noteTests(): void {
       const note = page.locator('.turn-note');
       await expect(note).toHaveText(copy);
       await expect(note).toHaveAttribute('data-reason', reason);
+      if (reason === 'hop_limit' || reason === 'wake_limit') {
+        const live = page.locator('[aria-live="polite"]').filter({ hasText: copy });
+        await expect(live).toHaveCount(1);
+        await expect(note).not.toHaveAttribute('aria-live', /.*/);
+      }
       await expectNoSeriousViolations(page, '.thread');
       expect(errors).toEqual([]);
     });

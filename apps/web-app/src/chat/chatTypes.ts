@@ -5,13 +5,38 @@ import type { FailureCode } from './failureCopy';
 /** Why the loop guard refused or dropped an agent message (mirrors AGENT_MESSAGE_DROP_REASONS). */
 export type DropReason = 'hop_limit' | 'wake_limit' | 'fanout_limit' | 'rate_limit';
 
-/** Copy of the note each drop reason shows in the sender's thread. */
+/** Limits the platform enforces by default; the copy names them when the event carries no limit. */
+export const DEFAULT_HOP_LIMIT = 3;
+export const DEFAULT_WAKE_LIMIT = 10;
+
+/** Copy of the note each drop reason shows in the sender's thread (default limits). */
 export const DROP_NOTE_TEXT: Record<DropReason, string> = {
-  hop_limit: 'Stopped: too many hand-offs in a row',
-  wake_limit: 'Stopped: too many agents woken in this conversation',
+  hop_limit: `Agents paused after ${String(DEFAULT_HOP_LIMIT)} handoffs. Reply to continue.`,
+  wake_limit: `Agents paused after ${String(DEFAULT_WAKE_LIMIT)} agent turns. Reply to continue.`,
   fanout_limit: 'Stopped: this task sent too many messages',
   rate_limit: 'Stopped: hourly agent message limit reached',
 };
+
+/** The two reasons that pause a conversation until the user replies; their note is announced. */
+export function isPauseReason(reason: string | undefined): boolean {
+  return reason === 'hop_limit' || reason === 'wake_limit';
+}
+
+/**
+ * Copy of the note for a drop reason.
+ * @param reason - the event's reason.
+ * @param limit - the event's limit, when it carries one (names N in the pause notes).
+ */
+export function dropNoteText(reason: DropReason, limit?: number): string {
+  const n = limit !== undefined && Number.isInteger(limit) && limit > 0 ? limit : undefined;
+  if (reason === 'hop_limit') {
+    return `Agents paused after ${String(n ?? DEFAULT_HOP_LIMIT)} handoffs. Reply to continue.`;
+  }
+  if (reason === 'wake_limit') {
+    return `Agents paused after ${String(n ?? DEFAULT_WAKE_LIMIT)} agent turns. Reply to continue.`;
+  }
+  return DROP_NOTE_TEXT[reason];
+}
 
 /** Copy of the note for a drop reason this client does not know. */
 export const DROP_NOTE_FALLBACK = 'Stopped: a message to another agent was not delivered';

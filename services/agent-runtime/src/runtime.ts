@@ -9,6 +9,7 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
+import type { GuardClient } from './agent-message-guard.js';
 import { agentMessageLimits, missingDeliveryKeys } from './config.js';
 import type { Config } from './config.js';
 import { createDeliveryActivities } from './delivery-activities.js';
@@ -201,12 +202,19 @@ function agentsClient(config: RuntimeConfig) {
   return { ...client, resolveHandle };
 }
 
-function grpcClients(config: RuntimeConfig, logger: Logger) {
+/** Test seam: replaces a client the runtime would otherwise build from its configuration. */
+export interface RuntimeOverrides {
+  /** Policy Guard stand-in; with it send_agent_message is on although GUARD_URL is unset. */
+  guard?: GuardClient;
+}
+
+function grpcClients(config: RuntimeConfig, logger: Logger, overrides: RuntimeOverrides) {
+  const guard = overrides.guard ?? guardClient(config, logger);
   return {
     agents: agentsClient(config),
     memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
     tools: toolCatalogClient(config, logger),
-    guard: guardClient(config, logger),
+    guard,
   };
 }
 
@@ -285,26 +293,43 @@ const SUBSCRIBERS = [
   createAgentDeletedSubscriber,
 ] as const;
 
+function allActivities(p: {
+  config: RuntimeConfig;
+  clients: ReturnType<typeof grpcClients>;
+  pool: pg.Pool;
+  logger: Logger;
+  limits: ReturnType<typeof agentMessageLimits>;
+  temporal: Client;
+}) {
+  const { config, clients, pool, logger, limits, temporal } = p;
+  return {
+    ...runtimeActivities(clients, pool, logger, limits, computerEnabled(config)),
+    ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
+  };
+}
+
 /**
  * Start the Temporal worker and the message.received and agent.message subscribers.
  * @param config - configuration with all runtime keys set.
  * @param logger - service logger.
+ * @param overrides - test seam: clients to use instead of the configured ones.
  * @returns a handle that stops subscriber, worker, and pool.
  */
-export async function startRuntime(config: RuntimeConfig, logger: Logger): Promise<RuntimeHandle> {
+export async function startRuntime(
+  config: RuntimeConfig,
+  logger: Logger,
+  overrides: RuntimeOverrides = {},
+): Promise<RuntimeHandle> {
   const pool = createPool(config.DATABASE_URL);
-  const clients = grpcClients(config, logger);
-  const { agents } = clients;
+  const clients = grpcClients(config, logger, overrides);
   const { clientConn, temporal } = await connectClient(config);
   const limits = agentMessageLimits(config);
-  const activities = {
-    ...runtimeActivities(clients, pool, logger, limits, computerEnabled(config)),
-    ...createDeliveryActivities(deliveryDeps(config, pool, temporal, logger)),
-  };
-  const { connection, worker } = await startWorker(config, activities);
+  const parts = { config, clients, pool, logger, limits, temporal };
+  const { connection, worker } = await startWorker(config, allActivities(parts));
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
   const deps = {
-    ...{ pool, listenClientFactory, agents, temporal, logger, agentMessageLimits: limits },
+    ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
+    agents: clients.agents,
     roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
   };
   const subscribers = SUBSCRIBERS.map((create) => create(deps));

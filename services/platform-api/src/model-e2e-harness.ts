@@ -62,6 +62,10 @@ export type ServiceRole =
 
 const TEST_API_ROLE = 'platform_api_e2e_test';
 const CREATE_API_ROLE_SQL = `DO $$ BEGIN
+  -- Roles are cluster-wide and test files run in parallel, so serialize the
+  -- check-then-create; otherwise two callers both miss the role and one fails
+  -- with a duplicate key on pg_authid_rolname_index.
+  PERFORM pg_advisory_xact_lock(hashtext('magnet-e2e-api-role'));
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${TEST_API_ROLE}') THEN
     CREATE ROLE ${TEST_API_ROLE} NOLOGIN IN ROLE platform_api_reader, platform_api_bootstrap;
   END IF;

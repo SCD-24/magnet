@@ -18,7 +18,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPool } from '@magnet/db';
-import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import { createLogger, loadConfig } from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -26,17 +25,20 @@ import { ulid } from 'ulid';
 import { parse } from 'yaml';
 import { buildServiceList } from '../../../scripts/dev-all-services.mjs';
 import { configSchema as workerConfigSchema } from '../../agent-worker/src/config.js';
-import type { Config as WorkerConfig } from '../../agent-worker/src/config.js';
 import { start as startWorker } from '../../agent-worker/src/main.js';
 import { startE2E } from '../../platform-api/src/model-e2e-harness.js';
 import type { E2EUser, ServiceRole } from '../../platform-api/src/model-e2e-harness.js';
 import { createLogCapture } from '../../platform-api/src/model-e2e-guard-harness.js';
 import type { LogCapture } from '../../platform-api/src/model-e2e-guard-harness.js';
 import { timeSkippingOptions } from './__fixtures__/temporal.js';
-import { rewriteValue } from './core-flow-e2e-db-harness.js';
+import { holdStackLock, rewriteValue } from './core-flow-e2e-db-harness.js';
 import { startEdge } from './core-flow-e2e-edge-harness.js';
 import type { Closer } from './core-flow-e2e-edge-harness.js';
+import type { GuardStub } from './agent-message-e2e-harness.js';
 import { openStreamCapture } from './agent-message-e2e-platform-harness.js';
+import { preflightRuntime, preflightWorker } from './core-flow-e2e-preflight-harness.js';
+import { roomHarness } from './core-flow-e2e-rooms-harness.js';
+import type { RoomHarness } from './core-flow-e2e-rooms-harness.js';
 import type { StreamCapture } from './agent-message-e2e-platform-harness.js';
 import { loadRuntimeConfig, start as startRuntime } from './main.js';
 import { AGENT_MESSAGE_CURSOR_NAME } from './agent-message-subscriber.js';
@@ -194,8 +196,19 @@ export interface RunningServices {
   close(): Promise<void>;
 }
 
+/** Opt-ins of {@link startCoreFlow}. */
+export interface CoreFlowOptions {
+  /**
+   * Policy Guard stand-in handed to the real agent-runtime (the manifest's GUARD_URL and mTLS keys
+   * stay out of its env): `send_agent_message` is then on. Absent, agent messaging is off.
+   */
+  guard?: GuardStub;
+}
+
 /** The whole core-flow stack. */
-export interface CoreFlow {
+export interface CoreFlow extends RoomHarness {
+  /** The guard stand-in the runtime was started with, when the stack was started with one. */
+  guard?: GuardStub;
   /** Platform-api model e2e harness (registry, gateway, stub Vault / providers, guard). */
   e2e: Awaited<ReturnType<typeof startE2E>>;
   /** Base URL serving platform-api routes, `POST /v1/messages` and `/v1/stream`. */
@@ -227,50 +240,10 @@ async function closeAll(closers: Closer[]): Promise<void> {
   if (first !== undefined) throw first instanceof Error ? first : new Error(String(first));
 }
 
-async function healthz(port: number): Promise<{ status: number; body: string }> {
-  const res = await fetch(`http://127.0.0.1:${String(port)}/healthz`);
-  return { status: res.status, body: await res.text() };
-}
-
-/** agent-runtime must answer /healthz 200 (#237 readiness) and have logged `runtime.started`. */
-async function preflightRuntime(port: number, logs: LogCapture): Promise<void> {
-  const disabled = logs.lines().find((line) => line['event'] === 'runtime.disabled');
-  if (disabled !== undefined) {
-    const missing = JSON.stringify(disabled['missing']);
-    throw new Error(
-      `agent-runtime preflight: runtime.disabled, ${missing} unset; chat gets no reply`,
-    );
-  }
-  const { status, body } = await healthz(port);
-  if (status !== 200)
-    throw new Error(`agent-runtime preflight: /healthz answered ${String(status)} ${body}`);
-  if (!logs.lines().some((line) => line['event'] === 'runtime.started')) {
-    throw new Error('agent-runtime preflight: runtime.started was never logged');
-  }
-}
-
-/**
- * agent-worker must answer /healthz 200 and have both keys that make it poll its task queue:
- * without DATABASE_URL and MODEL_GATEWAY_URL it logs `worker.disabled`, answers 503 and polls nothing
- * (the Temporal test server has no DescribeTaskQueue, so the condition itself is checked).
- */
-async function preflightWorker(port: number, config: WorkerConfig): Promise<void> {
-  const missing = (['DATABASE_URL', 'MODEL_GATEWAY_URL'] as const).filter(
-    (key) => config[key] === undefined,
-  );
-  if (missing.length > 0) {
-    throw new Error(
-      `agent-worker preflight: ${missing.join(', ')} unset; health-only (503), no poller on ${AGENT_WORKER_QUEUE}`,
-    );
-  }
-  const { status, body } = await healthz(port);
-  if (status !== 200)
-    throw new Error(`agent-worker preflight: /healthz answered ${String(status)} ${body}`);
-}
-
 interface Infra {
   dbUrl: string;
   targets: Targets;
+  guard?: GuardStub;
 }
 
 async function bootServices(
@@ -278,7 +251,7 @@ async function bootServices(
   omit: Partial<Record<RealService, readonly string[]>> = {},
 ): Promise<RunningServices> {
   const closers: Closer[] = [];
-  const { dbUrl, targets } = infra;
+  const { dbUrl, targets, guard } = infra;
   const workerFatal: unknown[] = [];
   try {
     const runtimeEnv = deriveEnv('agent-runtime', dbUrl, targets, omit['agent-runtime']);
@@ -291,6 +264,7 @@ async function bootServices(
     const runtime: HealthServer = await startRuntime(
       loadRuntimeConfig(runtimeEnv.env, logger),
       logger,
+      guard === undefined ? {} : { guard },
     );
     closers.push(() => runtime.close());
     await preflightRuntime(runtime.port, logs);
@@ -327,21 +301,23 @@ async function seedCursors(admin: pg.Pool): Promise<void> {
  * Boot the whole core-flow stack and run the preflight on the real agent-runtime and
  * agent-worker. Needs DATABASE_URL (a migrated Postgres whose service logins share the
  * DATABASE_URL password, as in CI) and TEMPORAL_TEST_SERVER.
+ * @param options - opt-ins; `guard` turns agent messaging on with a Policy Guard stand-in.
  * @throws Error naming the missing key when a real service came up idle.
  */
-export async function startCoreFlow(): Promise<CoreFlow> {
+export async function startCoreFlow(options: CoreFlowOptions = {}): Promise<CoreFlow> {
   const dbUrl = process.env['DATABASE_URL'];
   if (dbUrl === undefined || dbUrl === '') throw new Error('DATABASE_URL is required');
   const closers: Closer[] = [];
   try {
+    const admin = createPool(dbUrl);
+    closers.push(() => admin.end());
+    closers.push(await holdStackLock(admin));
     const testing = await import('@temporalio/testing');
     const temporal =
       await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
     closers.push(() => temporal.teardown());
     const e2e = await startE2E();
     closers.push(() => e2e.stop());
-    const admin = createPool(dbUrl);
-    closers.push(() => admin.end());
     await seedCursors(admin);
     const edgeClosers: Closer[] = [];
     closers.push(() => closeAll(edgeClosers));
@@ -360,19 +336,23 @@ export async function startCoreFlow(): Promise<CoreFlow> {
       memory: `127.0.0.1:${String(edge.memory.port)}`,
       temporal: temporal.address,
     };
-    const infra: Infra = { dbUrl, targets };
+    const infra: Infra = { dbUrl, targets, ...(options.guard ? { guard: options.guard } : {}) };
     const services = await bootServices(infra);
     closers.push(() => services.close());
     const sockets: NonNullable<Parameters<typeof openStreamCapture>[2]> = [];
     closers.push(() => Promise.resolve(sockets.forEach((s) => s.close())));
+    const asRole: CoreFlow['asRole'] = (role, userId, fn) =>
+      e2e.asRole(role as ServiceRole, userId, fn);
     return {
+      ...roomHarness({ baseUrl: edge.baseUrl, asRole }),
       e2e,
+      ...(options.guard ? { guard: options.guard } : {}),
       baseUrl: edge.baseUrl,
       services,
       bootServices: (omit) => bootServices(infra, omit),
       openStream: (user) =>
         openStreamCapture(edge.http.port, user.authorization.replace(/^Bearer /, ''), sockets),
-      asRole: (role, userId, fn) => e2e.asRole(role as ServiceRole, userId, fn),
+      asRole,
       api: (user, method, path, body) =>
         fetch(`${edge.baseUrl}${path}`, {
           method,

@@ -4,7 +4,7 @@ import type { HealthServer, Logger } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { isRuntimeConfigured, missingRuntimeKeys, startRuntime } from './runtime.js';
-import type { RuntimeConfig } from './runtime.js';
+import type { RuntimeConfig, RuntimeOverrides } from './runtime.js';
 
 const SERVICE_NAME = 'agent-runtime';
 
@@ -22,11 +22,13 @@ export function idleReason(missing: readonly string[]): string {
  * runs silently idle: it logs `runtime.disabled` (error) and /healthz answers 503 (#234).
  * @param config - parsed service configuration.
  * @param logger - service logger; created from LOG_LEVEL when omitted.
+ * @param overrides - test seam: clients to use instead of the configured ones.
  * @returns the running health server handle (close also stops the runtime).
  */
 export async function start(
   config: Config,
   logger: Logger = createLogger(SERVICE_NAME, config.LOG_LEVEL),
+  overrides: RuntimeOverrides = {},
 ): Promise<HealthServer> {
   const missing = missingRuntimeKeys(config);
   const reason = missing.length === 0 ? undefined : idleReason(missing);
@@ -40,7 +42,7 @@ export async function start(
     logger.error({ event: 'runtime.disabled', missing }, `${String(reason)}; chat gets no reply`);
     return server;
   }
-  return withRuntime(server, config, logger);
+  return withRuntime(server, config, logger, overrides);
 }
 
 /** Start the runtime behind a running health server; close stops both. */
@@ -48,10 +50,11 @@ async function withRuntime(
   server: HealthServer,
   config: RuntimeConfig,
   logger: Logger,
+  overrides: RuntimeOverrides,
 ): Promise<HealthServer> {
   let runtime: Awaited<ReturnType<typeof startRuntime>>;
   try {
-    runtime = await startRuntime(config, logger);
+    runtime = await startRuntime(config, logger, overrides);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     logger.error({ event: 'runtime.failed', reason }, `agent-runtime failed to start: ${reason}`);

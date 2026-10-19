@@ -5,8 +5,8 @@ import { messageKind } from './actionVerb';
 import {
   CANCELLED_REASON,
   DROP_NOTE_FALLBACK,
-  DROP_NOTE_TEXT,
   STALLED_ID,
+  dropNoteText,
   type ChatAction,
   type ChatState,
   type DropReason,
@@ -40,6 +40,12 @@ export * from './chatTypes';
 function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
   return typeof value === 'string' ? value : '';
+}
+
+const DROP_REASONS = ['hop_limit', 'wake_limit', 'fanout_limit', 'rate_limit'] as const;
+
+function numeric(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined;
 }
 
 function settle(state: ChatState): ChatState {
@@ -245,8 +251,8 @@ function applyDropped(state: ChatState, event: ApiEvent, threadId: string): Chat
     return state;
   }
   const reason = text(payload, 'reason');
-  const body = Object.keys(DROP_NOTE_TEXT).includes(reason)
-    ? DROP_NOTE_TEXT[reason as DropReason]
+  const body = (DROP_REASONS as readonly string[]).includes(reason)
+    ? dropNoteText(reason as DropReason, numeric(payload['limit']))
     : DROP_NOTE_FALLBACK;
   const turn: Turn = { id: `${NOTE_PREFIX}${event.id}`, role: 'note', text: body, reason };
   if (event.occurred_at) turn.at = event.occurred_at;

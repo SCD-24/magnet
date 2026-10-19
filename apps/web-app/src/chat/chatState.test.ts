@@ -360,10 +360,6 @@ describe('chatReducer', () => {
       ]);
     });
 
-    it('words hop_limit as too many hand-offs in a row', () => {
-      expect(DROP_NOTE_TEXT.hop_limit).toBe('Stopped: too many hand-offs in a row');
-    });
-
     it('falls back to generic copy for an unknown reason', () => {
       expect(apply(droppedEvent('mystery'), inThread).turns[0].text).toBe(DROP_NOTE_FALLBACK);
     });

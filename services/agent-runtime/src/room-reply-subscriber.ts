@@ -56,6 +56,7 @@ function droppedPayload(
     ...{ reason: why.reason, stage: 'delivery', userId: row.user_id, messageId: row.id },
     ...{ senderAgentId: reply.agentId, recipientAgentId: target.agentId },
     ...{ senderTaskId: reply.taskId, correlationId: target.correlationId },
+    threadId: reply.threadId,
     ...{ hop: target.hop, limit: why.limit },
   };
 }

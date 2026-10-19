@@ -48,7 +48,10 @@ async function route(text: string, opts: { parentHop?: number; room?: boolean } 
       });
     }
     if (sql.startsWith('INSERT INTO event_log.event') && params[3] === 'agent.message.dropped') {
-      seen.events.push({ type: 'agent.message.dropped', payload: {} });
+      seen.events.push({
+        type: 'agent.message.dropped',
+        payload: JSON.parse(params[4] as string) as Record<string, unknown>,
+      });
     }
     if (sql.startsWith('INSERT INTO runtime.task')) {
       seen.tasks.push({
@@ -108,5 +111,14 @@ describe('room reply mentions', () => {
     const over = await route('hi @a', { parentHop: 5 });
     expect(over.tasks).toEqual([]);
     expect(over.events.map((e) => e.type)).toEqual(['agent.message.dropped']);
+  });
+
+  it('names the room thread and the limit on a hop_limit drop', async () => {
+    const over = await route('hi @a', { parentHop: 3 });
+    expect(over.events).toHaveLength(1);
+    expect(over.events[0]?.payload).toMatchObject({
+      ...{ reason: 'hop_limit', stage: 'delivery', threadId: ROOM },
+      ...{ senderAgentId: SENDER, recipientAgentId: A, hop: 4, limit: 3 },
+    });
   });
 });

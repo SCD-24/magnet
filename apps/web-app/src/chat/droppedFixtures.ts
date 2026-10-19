@@ -3,6 +3,8 @@ import type { DropReason } from './chatState';
 
 /** Sender task the dropped fixtures name; create it in the thread to place their notes there. */
 export const DROPPED_SENDER_TASK = 'task-sender';
+const WAKE_LIMIT = 10;
+const HOP_LIMIT = 3;
 
 /**
  * An agent.message.dropped event as the stream delivers it, for one drop reason.
@@ -23,7 +25,7 @@ export function droppedEvent(reason: string, id = `dropped-${reason}`): ApiEvent
       recipientAgentId: 'agent-recipient',
       senderTaskId: DROPPED_SENDER_TASK,
       hop: 3,
-      limit: 3,
+      limit: reason === 'wake_limit' ? WAKE_LIMIT : HOP_LIMIT,
     },
     occurred_at: '2026-01-02T03:04:05.000Z',
     source: 'agent-runtime',
