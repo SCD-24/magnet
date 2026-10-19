@@ -11,6 +11,7 @@ const FIELDS = {
 
 function model(name: string, extra: Partial<AgentUsageModel> = {}): AgentUsageModel {
   return {
+    provider: 'anthropic',
     model: name,
     calls: 3,
     input_tokens: 12_000,
@@ -104,11 +105,38 @@ describe('AgentUsageSection', () => {
       ]),
     );
     const rows = within(await screen.findByRole('table')).getAllByRole('row');
-    expect(rows.slice(1).map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
-      'b-dear',
-      'c-mid',
-      'a-cheap',
-    ]);
+    expect(
+      rows.slice(1).map((r) => within(r).getByRole('rowheader').firstChild?.textContent),
+    ).toEqual(['b-dear', 'c-mid', 'a-cheap']);
+  });
+
+  it('shows the provider as secondary text and keeps the same model under two providers apart', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    setup(
+      usage([
+        model('claude-sonnet-4', { provider: 'anthropic', calls: 2, cost_usd_micros: 2_000_000 }),
+        model('claude-sonnet-4', { provider: 'openrouter', calls: 1, cost_usd_micros: 500_000 }),
+      ]),
+    );
+    const rows = within(await screen.findByRole('table')).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    const first = within(rows[1] as HTMLElement).getByRole('rowheader');
+    expect(first).toHaveTextContent('claude-sonnet-4 anthropic');
+    expect(first.querySelector('.usage-provider')).toHaveTextContent('anthropic');
+    expect(rows[1]).toHaveTextContent('2');
+    expect(rows[2]).toHaveTextContent('claude-sonnet-4 openrouter');
+    expect(rows[2]).toHaveTextContent('$0.50');
+    // Distinct React keys: no duplicate-key warning for the two rows of one model.
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('omits the provider text when the event recorded none', async () => {
+    setup(usage([model('legacy-model', { provider: '' })]));
+    const rows = within(await screen.findByRole('table')).getAllByRole('row');
+    const header = within(rows[1] as HTMLElement).getByRole('rowheader');
+    expect(header.querySelector('.usage-provider')).toBeNull();
+    expect(header).toHaveTextContent(/^legacy-model$/);
   });
 
   it('marks incomplete costs as at least, in the total and the model row', async () => {

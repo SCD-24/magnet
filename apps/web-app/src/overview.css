@@ -72,6 +72,11 @@
   font-weight: var(--weight-medium);
 }
 
+.usage-table .usage-provider {
+  color: var(--color-text-2);
+  font-weight: var(--weight-regular);
+}
+
 .usage-table thead th {
   color: var(--color-text-2);
   font-weight: var(--weight-medium);

@@ -15,7 +15,7 @@ const body = {
   from: '2025-01-01T00:00:00.000Z',
   to: '2025-01-31T00:00:00.000Z',
   totals: row,
-  by_model: [{ model: 'm-1', ...row }],
+  by_model: [{ provider: 'p-1', model: 'm-1', ...row }],
 };
 
 describe('AgentUsageQuery', () => {
@@ -36,6 +36,16 @@ describe('AgentUsage', () => {
     expect(AgentUsage.safeParse(body).success).toBe(true);
     const empty = { ...row, calls: 0, input_tokens: 0, output_tokens: 0, cost_usd_micros: 0 };
     expect(AgentUsage.safeParse({ ...body, totals: empty, by_model: [] }).success).toBe(true);
+  });
+
+  it('requires a provider on every by_model row and accepts one model under two providers', () => {
+    const noProvider = { model: 'm-1', ...row };
+    expect(AgentUsage.safeParse({ ...body, by_model: [noProvider] }).success).toBe(false);
+    const twice = [
+      { provider: 'p-1', model: 'm-1', ...row },
+      { provider: 'p-2', model: 'm-1', ...row },
+    ];
+    expect(AgentUsage.safeParse({ ...body, by_model: twice }).success).toBe(true);
   });
 
   it('rejects negative or fractional figures and a missing flag', () => {

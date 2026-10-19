@@ -16,7 +16,7 @@ import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { queryAgentUsage } from './agent-usage.js';
+import { USAGE_SQL, queryAgentUsage } from './agent-usage.js';
 import { createRoutes } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
@@ -56,17 +56,46 @@ interface Call {
   at: string;
   payload: Record<string, unknown>;
 }
+const MAIN = 'p-main';
+const figures = (tokens: [number, number, number, number], cost: number) => ({
+  ...{ inputTokens: tokens[0], outputTokens: tokens[1] },
+  ...{ cacheReadTokens: tokens[2], cacheWriteTokens: tokens[3] },
+  ...{ costUsdMicros: cost, pricingKnown: true },
+});
+/** A one-call step.model_call as the worker writes it now: top-level totals plus byModel. */
 const priced = (
   model: string,
   at: string,
   tokens: [number, number, number, number],
   cost: number,
+  provider = MAIN,
 ): Call => ({
   at,
   payload: {
-    ...{ model, inputTokens: tokens[0], outputTokens: tokens[1] },
-    ...{ cacheReadTokens: tokens[2], cacheWriteTokens: tokens[3] },
-    ...{ costUsdMicros: cost, pricingKnown: true },
+    ...{ model, provider, calls: 1, ...figures(tokens, cost) },
+    byModel: [{ provider, model, calls: 1, ...figures(tokens, cost) }],
+  },
+});
+/** A priced call recorded before byModel existed: top-level fields only (counts as 1 call). */
+const legacyPriced = (
+  model: string,
+  at: string,
+  tokens: [number, number, number, number],
+  cost: number,
+  provider?: string,
+): Call => ({
+  at,
+  payload: { model, ...(provider === undefined ? {} : { provider }), ...figures(tokens, cost) },
+});
+/** A step with several provider calls served by two providers (a failover), in one event. */
+const failover = (at: string): Call => ({
+  at,
+  payload: {
+    ...{ model: 'm-shared', provider: 'p-two', calls: 3, ...figures([30, 3, 0, 0], 300) },
+    byModel: [
+      { provider: 'p-one', model: 'm-shared', calls: 2, ...figures([20, 2, 0, 0], 200) },
+      { provider: 'p-two', model: 'm-shared', calls: 1, ...figures([10, 1, 0, 0], 100) },
+    ],
   },
 });
 /** A call recorded before cost reporting existed: no cost fields at all. */
@@ -82,9 +111,11 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
   const agentY = ulid();
   const agentIdle = ulid();
   const agentB = ulid();
+  const agentZ = ulid();
   const owner = new Map([
     [agentX, userA],
     [agentY, userA],
+    [agentZ, userA],
     [agentIdle, userA],
     [agentB, userB],
   ]);
@@ -148,6 +179,13 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
       priced('m-alpha', '2025-03-05T10:00:00Z', [10, 1, 0, 0], 100),
       legacy('m-beta', '2025-03-06T10:00:00Z', 20, 2),
     ]);
+    await seed(userA, agentZ, [
+      failover('2025-03-05T10:00:00Z'),
+      priced('m-shared', '2025-03-06T10:00:00Z', [5, 1, 0, 0], 50, 'p-one'),
+      legacyPriced('m-shared', '2025-03-07T10:00:00Z', [7, 1, 0, 0], 70, 'p-one'),
+      legacyPriced('m-old', '2025-03-08T10:00:00Z', [3, 1, 0, 0], 30),
+      legacy('m-old', '2025-03-09T10:00:00Z', 2, 1),
+    ]);
     // Another tenant's events may carry agent X's id: they must never count for user A.
     await seed(userB, agentX, [
       priced('m-alpha', '2025-03-05T10:00:00Z', [7777, 7777, 0, 0], 7777),
@@ -165,12 +203,12 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
     expect(body).toMatchObject({ agent_id: agentX, from: FROM, to: TO });
     expect(body.by_model).toEqual([
       {
-        ...{ model: 'm-alpha', calls: 2, input_tokens: 300, output_tokens: 30 },
+        ...{ provider: MAIN, model: 'm-alpha', calls: 2, input_tokens: 300, output_tokens: 30 },
         ...{ cache_read_tokens: 5, cache_write_tokens: 1, cost_usd_micros: 4000 },
         cost_complete: true,
       },
       {
-        ...{ model: 'm-beta', calls: 1, input_tokens: 50, output_tokens: 5 },
+        ...{ provider: MAIN, model: 'm-beta', calls: 1, input_tokens: 50, output_tokens: 5 },
         ...{ cache_read_tokens: 0, cache_write_tokens: 0, cost_usd_micros: 700 },
         cost_complete: true,
       },
@@ -184,14 +222,32 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
 
   it('sums two calls on agent Y and flags the unpriced one as an incomplete cost', async () => {
     const body = await usageOf(agentY);
-    expect(body.by_model.map((m) => [m.model, m.cost_usd_micros, m.cost_complete])).toEqual([
-      ['m-alpha', 100, true],
-      ['m-beta', 0, false],
+    expect(
+      body.by_model.map((m) => [m.provider, m.model, m.cost_usd_micros, m.cost_complete]),
+    ).toEqual([
+      ['', 'm-beta', 0, false],
+      [MAIN, 'm-alpha', 100, true],
     ]);
     expect(body.totals).toMatchObject({
       ...{ calls: 2, input_tokens: 30, output_tokens: 3 },
       ...{ cost_usd_micros: 100, cost_complete: false },
     });
+  });
+
+  it('splits one model by provider, counts byModel calls and folds legacy rows in as 1 call', async () => {
+    const body = await usageOf(agentZ);
+    const rows = body.by_model.map((m) => [
+      ...[m.provider, m.model, m.calls, m.input_tokens, m.cost_usd_micros, m.cost_complete],
+    ]);
+    expect(rows).toEqual([
+      // Legacy rows without a provider group under the empty provider; one has no cost.
+      ['', 'm-old', 2, 5, 30, false],
+      // 2 failover calls + 1 byModel call + 1 legacy call with a provider.
+      ['p-one', 'm-shared', 4, 32, 320, true],
+      ['p-two', 'm-shared', 1, 10, 100, true],
+    ]);
+    expect(body.totals).toMatchObject({ calls: 7, input_tokens: 47, cost_usd_micros: 450 });
+    expect(body.totals.cost_complete).toBe(false);
   });
 
   it('answers zero totals with complete cost for an agent with no calls', async () => {
@@ -235,10 +291,7 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
       );
       await admin.query('ANALYZE event_log.event');
       const target = noise[0] ?? '';
-      const sql = `EXPLAIN (FORMAT JSON) SELECT coalesce(payload->>'model', 'unknown') AS model,
-        count(*) FROM event_log.event
-      WHERE user_id = $1 AND agent_id = $2 AND type = 'step.model_call'
-        AND occurred_at >= $3 AND occurred_at < $4 GROUP BY 1`;
+      const sql = `EXPLAIN (FORMAT JSON) ${USAGE_SQL}`;
       const plan = await withUserContext(api, bulkUser, async (c) => {
         // The test asserts the index is usable for this query shape; other files' concurrent
         // inserts make the planner's cost estimates race, so forbid the sequential scan.

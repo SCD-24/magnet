@@ -64,8 +64,105 @@ describe('runAgentStep usage across suspension', () => {
       cacheWriteTokens: 0,
       costUsdMicros: 300,
       pricingKnown: true,
+      calls: 1,
+      byModel: [
+        {
+          provider: 'p',
+          model: 'm',
+          calls: 1,
+          inputTokens: 1,
+          outputTokens: 2,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          costUsdMicros: 300,
+          pricingKnown: true,
+        },
+      ],
     });
     expect(stepStateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state);
+  });
+
+  it('counts calls per (provider, model) across a failover and a suspension', async () => {
+    const a = { model: 'ma', provider: 'pa' };
+    const b = { model: 'mb', provider: 'pb', fallbackFrom: 'pa:ma' };
+    const h1 = harness(
+      [
+        { ...useRes('echo'), ...a, ...priced(10n) },
+        { ...useRes('echo'), ...a, ...priced(20n) },
+      ],
+      [allow('ok'), ask('ap1')],
+    );
+    const state = suspended(await h1.acts.runAgentStep(base));
+    expect(state.usage?.calls).toBe(2);
+    expect(state.usage?.byModel).toEqual([
+      expect.objectContaining({ provider: 'pa', model: 'ma', calls: 2, costUsdMicros: 30 }),
+    ]);
+    const h2 = harness([{ ...textRes('x'), ...b, ...priced(5n) }], [allow('ok')]);
+    await h2.acts.runAgentStep({ ...base, resume: state });
+    const payload = modelCall(h2);
+    expect(payload).toMatchObject({ calls: 3, inputTokens: 3, outputTokens: 6 });
+    expect(payload.byModel).toEqual([
+      {
+        provider: 'pa',
+        model: 'ma',
+        calls: 2,
+        inputTokens: 2,
+        outputTokens: 4,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        costUsdMicros: 30,
+        pricingKnown: true,
+      },
+      {
+        provider: 'pb',
+        model: 'mb',
+        calls: 1,
+        inputTokens: 1,
+        outputTokens: 2,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        costUsdMicros: 5,
+        pricingKnown: true,
+      },
+    ]);
+  });
+
+  it('ANDs pricingKnown per entry and leaves cost off an entry that never reported', async () => {
+    const h1 = harness(
+      [
+        { ...useRes('echo'), model: 'ma', provider: 'pa', ...priced(10n) },
+        { ...useRes('echo'), model: 'ma', provider: 'pa', ...priced(0n, false) },
+        { ...useRes('echo'), model: 'mb', provider: 'pb' },
+      ],
+      [allow('ok'), allow('ok'), ask('ap1')],
+    );
+    const state = suspended(await h1.acts.runAgentStep(base));
+    const [first, second] = state.usage?.byModel ?? [];
+    expect(first).toMatchObject({
+      provider: 'pa',
+      calls: 2,
+      costUsdMicros: 10,
+      pricingKnown: false,
+    });
+    expect(second).toMatchObject({ provider: 'pb', calls: 1 });
+    expect(second).not.toHaveProperty('costUsdMicros');
+    expect(second).not.toHaveProperty('pricingKnown');
+    expect(stepStateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state);
+  });
+
+  it('folds a legacy usage snapshot without byModel in as one entry', async () => {
+    const h1 = harness([{ ...useRes('echo'), model: 'm', provider: 'p' }], [ask('ap1')]);
+    const state = suspended(await h1.acts.runAgentStep(base));
+    const { calls, byModel, ...legacy } = state.usage as StepUsage;
+    expect(calls).toBe(1);
+    expect(byModel).toHaveLength(1);
+    const h2 = harness([{ ...textRes('x'), model: 'm', provider: 'p' }], [allow('ok')]);
+    await h2.acts.runAgentStep({ ...base, resume: { ...state, usage: legacy } });
+    const payload = modelCall(h2);
+    expect(payload).toMatchObject({ calls: 2 });
+    expect(payload.byModel).toEqual([
+      expect.objectContaining({ provider: 'p', model: 'm', calls: 2, inputTokens: 2 }),
+    ]);
   });
 
   it('records pre-suspension and post-resume rounds in the one step.model_call', async () => {

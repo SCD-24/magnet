@@ -71,12 +71,49 @@ export const taskFailedPayloadSchema = z.object({
 /** A parsed task.failed payload (code may be absent on older events). */
 export type ParsedTaskFailedPayload = z.infer<typeof taskFailedPayloadSchema>;
 
+/** Usage of one (provider, model) pair within a step's model calls (JSON-safe: plain numbers). */
+export interface StepModelUsage {
+  provider: string;
+  model: string;
+  /** Provider calls this pair served. */
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Summed cost in micro-dollars over the calls that reported pricing; absent when none did. */
+  costUsdMicros?: number;
+  /** False when any reporting call lacked catalogue pricing; absent when no call reported. */
+  pricingKnown?: boolean;
+}
+
+const usageCount = z.number().int().nonnegative();
+
+/** Zod schema of StepModelUsage; strict so unknown keys and bigint are rejected. */
+export const stepModelUsageSchema = z
+  .object({
+    provider: z.string(),
+    model: z.string(),
+    calls: usageCount,
+    inputTokens: usageCount,
+    outputTokens: usageCount,
+    cacheReadTokens: usageCount,
+    cacheWriteTokens: usageCount,
+    costUsdMicros: usageCount.optional(),
+    pricingKnown: z.boolean().optional(),
+  })
+  .strict();
+
 /** Payload of step.model_call (summary only). */
 export interface StepModelCallPayload {
   taskId: string;
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** Provider calls the step made; absent on events written before it existed (count as 1). */
+  calls?: number;
+  /** Usage per (provider, model) the step's calls were served by; absent on older events. */
+  byModel?: StepModelUsage[];
   /** Cost of the step's model calls in micro-dollars (USD x 1e6) from catalogue pricing. */
   costUsdMicros?: number;
   /** True when catalogue pricing was known for every call; false means costUsdMicros is a floor. */

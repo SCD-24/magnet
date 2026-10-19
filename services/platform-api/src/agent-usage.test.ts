@@ -70,6 +70,7 @@ describe('resolveUsageRange', () => {
 
 describe('sumTotals', () => {
   const m = (over: Partial<Parameters<typeof sumTotals>[0][number]>) => ({
+    provider: 'p',
     model: 'm',
     calls: 1,
     input_tokens: 10,
@@ -120,6 +121,7 @@ describe('GET /v1/agents/{id}/usage', () => {
   const codeOf = async (res: Response): Promise<string> =>
     ((await res.json()) as { code: string }).code;
   const row = {
+    provider: 'p-1',
     model: 'm-1',
     calls: 2,
     input_tokens: '300',
@@ -170,7 +172,7 @@ describe('GET /v1/agents/{id}/usage', () => {
     });
     expect(body.by_model).toEqual([
       {
-        ...{ model: 'm-1', calls: 2, input_tokens: 300, output_tokens: 30 },
+        ...{ provider: 'p-1', model: 'm-1', calls: 2, input_tokens: 300, output_tokens: 30 },
         ...{ cache_read_tokens: 0, cache_write_tokens: 0, cost_usd_micros: 4000 },
         cost_complete: true,
       },

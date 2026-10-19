@@ -61,8 +61,9 @@ export function resolveUsageRange(params: URLSearchParams, nowMs: number): Usage
   return { from: start, to: end };
 }
 
-/** Aggregates per model; sums arrive as strings (bigint) and are converted by {@link toModel}. */
+/** Aggregates per provider and model; sums arrive as strings (bigint) and are converted by {@link toModel}. */
 interface UsageRow {
+  provider: string;
   model: string;
   calls: number;
   input_tokens: string;
@@ -74,24 +75,35 @@ interface UsageRow {
 }
 
 /**
- * Sums step.model_call summaries per model. Payload fields are written by the Agent Worker
- * (camelCase); a call without `pricingKnown: true` makes the model's cost a floor.
+ * Sums step.model_call summaries per (provider, model). Payload fields are written by the Agent
+ * Worker (camelCase). Each event expands to its `byModel` entries (each with its own provider
+ * call count); an event without them, written before they existed, is one entry of its own
+ * model and provider counted as 1 call. An entry without `pricingKnown: true` makes the row's
+ * cost a floor.
  */
-const USAGE_SQL = `SELECT coalesce(payload->>'model', 'unknown') AS model,
-    count(*)::int AS calls,
-    coalesce(sum((payload->>'inputTokens')::bigint), 0)::text AS input_tokens,
-    coalesce(sum((payload->>'outputTokens')::bigint), 0)::text AS output_tokens,
-    coalesce(sum((payload->>'cacheReadTokens')::bigint), 0)::text AS cache_read_tokens,
-    coalesce(sum((payload->>'cacheWriteTokens')::bigint), 0)::text AS cache_write_tokens,
-    coalesce(sum((payload->>'costUsdMicros')::bigint), 0)::text AS cost_usd_micros,
-    bool_and(coalesce((payload->>'pricingKnown')::boolean, false)) AS cost_complete
-  FROM event_log.event
-  WHERE user_id = $1 AND agent_id = $2 AND type = 'step.model_call'
-    AND occurred_at >= $3 AND occurred_at < $4
-  GROUP BY 1 ORDER BY 1`;
+export const USAGE_SQL = `SELECT coalesce(m.entry->>'provider', '') AS provider,
+    coalesce(m.entry->>'model', 'unknown') AS model,
+    coalesce(sum(coalesce((m.entry->>'calls')::int, 1)), 0)::int AS calls,
+    coalesce(sum((m.entry->>'inputTokens')::bigint), 0)::text AS input_tokens,
+    coalesce(sum((m.entry->>'outputTokens')::bigint), 0)::text AS output_tokens,
+    coalesce(sum((m.entry->>'cacheReadTokens')::bigint), 0)::text AS cache_read_tokens,
+    coalesce(sum((m.entry->>'cacheWriteTokens')::bigint), 0)::text AS cache_write_tokens,
+    coalesce(sum((m.entry->>'costUsdMicros')::bigint), 0)::text AS cost_usd_micros,
+    bool_and(coalesce((m.entry->>'pricingKnown')::boolean, false)) AS cost_complete
+  FROM event_log.event e
+  CROSS JOIN LATERAL jsonb_array_elements(
+    coalesce(
+      nullif(CASE WHEN jsonb_typeof(e.payload->'byModel') = 'array'
+                  THEN e.payload->'byModel' END, '[]'::jsonb),
+      jsonb_build_array(e.payload || '{"calls":1}'::jsonb))
+  ) AS m(entry)
+  WHERE e.user_id = $1 AND e.agent_id = $2 AND e.type = 'step.model_call'
+    AND e.occurred_at >= $3 AND e.occurred_at < $4
+  GROUP BY 1, 2 ORDER BY 1, 2`;
 
 function toModel(r: UsageRow): AgentUsageModel {
   return {
+    provider: r.provider,
     model: r.model,
     calls: r.calls,
     input_tokens: Number(r.input_tokens),
@@ -104,7 +116,7 @@ function toModel(r: UsageRow): AgentUsageModel {
 }
 
 /**
- * Sum per-model rows into the totals; cost is complete only when every model's is (vacuously
+ * Sum per-(provider, model) rows into the totals; cost is complete only when every model's is (vacuously
  * true with no calls).
  * @param models - per-model usage.
  */
@@ -177,7 +189,7 @@ export async function isOwnAgent(
 }
 
 /**
- * Handle GET /v1/agents/:id/usage: tokens and cost by model for one of the caller's agents.
+ * Handle GET /v1/agents/:id/usage: tokens and cost by provider and model for one of the caller's agents.
  * 400 for a bad id or window, 404 for an unknown agent or one owned by another user.
  * @param deps - pool and registry agents client.
  * @param userId - authenticated caller.

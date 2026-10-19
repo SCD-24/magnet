@@ -7,9 +7,10 @@ const STATUSES = ['ok', 'provider_not_connected', 'provider_needs_reauth', 'mode
 
 const ROW_FIELDS = { cache_read_tokens: 0, cache_write_tokens: 0, cost_complete: true };
 
-/** Rows as the server returns them: ordered by model name, so not by cost. */
+/** Rows as the server returns them: ordered by provider then model, so not by cost. */
 const BY_MODEL = [
   {
+    provider: 'anthropic',
     model: 'claude-haiku-4',
     calls: 1,
     input_tokens: 200,
@@ -18,6 +19,7 @@ const BY_MODEL = [
     ...ROW_FIELDS,
   },
   {
+    provider: 'anthropic',
     model: 'claude-sonnet-4',
     calls: 2,
     input_tokens: 1000,

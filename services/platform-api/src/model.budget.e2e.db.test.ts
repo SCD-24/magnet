@@ -156,7 +156,10 @@ describe.skipIf(!process.env.DATABASE_URL)('agent spend budget enforcement', () 
 
     const total = FIRST_COST + SECOND_COST;
     const usage = await e2e.usage(user);
-    expect(usage.totals).toMatchObject({ calls: 1, cost_usd_micros: total, cost_complete: true });
+    // One step, two provider calls (one before the suspension, one after the resume).
+    expect(usage.totals).toMatchObject({ calls: 2, cost_usd_micros: total, cost_complete: true });
+    expect(usage.by_model).toHaveLength(1);
+    expect(usage.by_model[0]).toMatchObject({ provider: 'openrouter', calls: 2 });
     expect(await e2e.budget(user)).toMatchObject({
       spent_today_usd_micros: total,
       spent_month_usd_micros: total,

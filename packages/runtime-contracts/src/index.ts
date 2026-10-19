@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ulid } from './ulid.js';
 import type { RunContext } from './run-context.js';
+import { stepModelUsageSchema, type StepModelUsage } from './task-events.js';
 
 export * from './agent-message.js';
 export * from './control.js';
@@ -177,6 +178,10 @@ export interface StepUsage {
   costEstimated?: boolean;
   /** provider:model of the class default that was unavailable before a round was served. */
   fallbackFrom?: string;
+  /** Provider calls made so far; absent in usage written before it existed. */
+  calls?: number;
+  /** Usage per (provider, model) so far; absent in usage written before it existed. */
+  byModel?: StepModelUsage[];
 }
 
 /** JSON-serialisable state of a step suspended on approvals or agent message sends. */
@@ -238,6 +243,8 @@ export const stepUsageSchema = z
     pricingKnown: z.boolean().optional(),
     costEstimated: z.boolean().optional(),
     fallbackFrom: z.string().optional(),
+    calls: tokenCount.optional(),
+    byModel: z.array(stepModelUsageSchema).optional(),
   })
   .strict();
 

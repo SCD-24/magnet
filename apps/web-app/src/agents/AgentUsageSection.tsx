@@ -45,7 +45,10 @@ function Totals({ totals }: { totals: AgentUsageTotals }) {
 function Row({ row }: { row: AgentUsageModel }) {
   return (
     <tr>
-      <th scope="row">{row.model}</th>
+      <th scope="row">
+        {row.model}
+        {row.provider !== '' && <span className="usage-provider"> {row.provider}</span>}
+      </th>
       <td>{COUNT.format(row.calls)}</td>
       <td>{COUNT.format(row.input_tokens)}</td>
       <td>{COUNT.format(row.output_tokens)}</td>
@@ -70,7 +73,7 @@ function ByModel({ rows }: { rows: AgentUsageModel[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <Row key={row.model} row={row} />
+            <Row key={`${row.provider}\u0000${row.model}`} row={row} />
           ))}
         </tbody>
       </table>
@@ -78,7 +81,7 @@ function ByModel({ rows }: { rows: AgentUsageModel[] }) {
   );
 }
 
-/** Rows by cost, highest first; the server orders them by model name. */
+/** Rows by cost, highest first; the server orders them by provider, then model. */
 function byCost(rows: AgentUsageModel[]): AgentUsageModel[] {
   return [...rows].sort((a, b) => b.cost_usd_micros - a.cost_usd_micros);
 }
@@ -148,7 +151,7 @@ function Body({ api, agent, onUnauthorized, stream }: AgentUsageSectionProps) {
 }
 
 /**
- * Tokens and cost of the agent over the last 30 days: totals and one row per model. A cost with
+ * Tokens and cost of the agent over the last 30 days: totals and one row per provider and model. A cost with
  * unknown pricing for some calls is shown as "at least". A failed load shows an inline Retry and
  * leaves the rest of the panel alone.
  * @param props - backend, the agent and unauthorized handler.

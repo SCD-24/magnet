@@ -4,8 +4,8 @@ import type { RunAgentStepInput, StepModelCallPayload } from '@magnet/runtime-co
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import type { ActivityDeps, GenerateResult } from './step.js';
-import { hasUsage } from './usage.js';
-import type { UsageTotal } from './usage.js';
+import { hasUsage, modelUsageOf } from './usage.js';
+import type { StepOutcome, UsageTotal } from './usage.js';
 
 const EVENT_SOURCE = 'agent-worker';
 const EVENT_TRUST = 'untrusted';
@@ -39,7 +39,7 @@ export async function findAgentTurn(
 async function insertTurns(
   client: pg.PoolClient,
   input: RunAgentStepInput,
-  result: GenerateResult,
+  result: StepOutcome,
   ids: Ids,
 ): Promise<boolean> {
   const { userId, agentId, taskId, threadId } = input;
@@ -56,7 +56,7 @@ async function insertTurns(
 export async function persist(
   client: pg.PoolClient,
   input: RunAgentStepInput,
-  result: GenerateResult,
+  result: StepOutcome,
   ids: Ids,
 ): Promise<string> {
   const { taskId } = input;
@@ -84,10 +84,13 @@ function optionalFields(result: GenerateResult): Partial<StepModelCallPayload> {
 }
 
 /** The step.model_call payload summarising a step's (or one attempt's) model calls. */
-function modelCallPayload(input: RunAgentStepInput, result: GenerateResult) {
+function modelCallPayload(input: RunAgentStepInput, result: StepOutcome) {
   const { taskId } = input;
   const { model, inputTokens, outputTokens, provider = '' } = result;
   const { cacheReadTokens = 0, cacheWriteTokens = 0 } = result;
+  // A reply that carries no per-model breakdown is a single provider call.
+  const calls = result.calls ?? 1;
+  const byModel = result.byModel ?? [modelUsageOf(result, calls)];
   return {
     taskId,
     model,
@@ -96,6 +99,8 @@ function modelCallPayload(input: RunAgentStepInput, result: GenerateResult) {
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
+    calls,
+    byModel,
     ...optionalFields(result),
   };
 }
@@ -103,7 +108,7 @@ function modelCallPayload(input: RunAgentStepInput, result: GenerateResult) {
 async function appendEvents(
   client: pg.PoolClient,
   input: RunAgentStepInput,
-  result: GenerateResult,
+  result: StepOutcome,
   ids: Ids,
 ): Promise<void> {
   const { userId, agentId, taskId, threadId } = input;

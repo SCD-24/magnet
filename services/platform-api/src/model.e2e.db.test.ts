@@ -100,7 +100,9 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
 
       const usage = await e2e.usage(user);
       expect(usage.totals).toMatchObject({ calls: 1, input_tokens: 10, output_tokens: 5 });
-      expect(usage.by_model.map((m) => m.model)).toEqual(['claude-sonnet-4-5']);
+      expect(usage.by_model.map((m) => [m.provider, m.model])).toEqual([
+        ['anthropic', 'claude-sonnet-4-5'],
+      ]);
       e2e.assertNoOutbound();
     });
   });
@@ -132,7 +134,9 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       const [call] = e2e.provider.calls('openai', 'generate');
       expect(call?.apiKey).toBe(key);
       expect(call?.body).toMatchObject({ model: 'gpt-5' });
-      expect((await e2e.usage(user)).by_model.map((m) => m.model)).toEqual(['gpt-5']);
+      expect((await e2e.usage(user)).by_model.map((m) => [m.provider, m.model])).toEqual([
+        ['openai', 'gpt-5'],
+      ]);
     });
 
     it('answers eval_failed when the next version has a failed eval', async () => {
@@ -357,6 +361,7 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       });
       expect(usage.by_model).toHaveLength(1);
       expect(usage.by_model[0]).toMatchObject({
+        provider: 'openrouter',
         model: SONNET,
         calls: 3,
         cost_usd_micros: expected,

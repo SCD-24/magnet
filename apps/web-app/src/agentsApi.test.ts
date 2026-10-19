@@ -74,7 +74,7 @@ describe('getAgentUsage', () => {
       from: '2025-01-01T00:00:00.000Z',
       to: '2025-01-31T00:00:00.000Z',
       totals: TOTALS,
-      by_model: [{ model: 'gpt-5', ...TOTALS }],
+      by_model: [{ provider: 'openai', model: 'gpt-5', ...TOTALS }],
     };
     reply(200, usage);
     await expect(api.getAgentUsage('A1')).resolves.toEqual(usage);

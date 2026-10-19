@@ -114,6 +114,48 @@ describe('approval contracts', () => {
     expect(stepStateSchema.safeParse(withUsage({ ...usage, extra: 1 })).success).toBe(false);
   });
 
+  it('accepts optional calls and byModel on StepState usage and validates them strictly', () => {
+    const entry = {
+      provider: 'p',
+      model: 'm',
+      calls: 2,
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      costUsdMicros: 7,
+      pricingKnown: true,
+    };
+    const usage = {
+      model: 'm',
+      provider: 'p',
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      calls: 2,
+      byModel: [entry],
+    };
+    const withUsage = (u: unknown) => ({ messages: [], pending: [], usage: u });
+    const parsed = stepStateSchema.parse(JSON.parse(JSON.stringify(withUsage(usage))));
+    expect(parsed.usage).toEqual(usage);
+    const { calls, byModel, ...legacy } = usage;
+    expect(calls).toBe(2);
+    expect(byModel).toHaveLength(1);
+    expect(stepStateSchema.safeParse(withUsage(legacy)).success).toBe(true);
+    const { costUsdMicros, pricingKnown, ...unpriced } = entry;
+    expect(costUsdMicros).toBe(7);
+    expect(pricingKnown).toBe(true);
+    expect(stepStateSchema.safeParse(withUsage({ ...usage, byModel: [unpriced] })).success).toBe(
+      true,
+    );
+    const bad = (e: unknown) => withUsage({ ...usage, byModel: [e] });
+    expect(stepStateSchema.safeParse(bad({ ...entry, extra: 1 })).success).toBe(false);
+    expect(stepStateSchema.safeParse(bad({ ...entry, calls: -1 })).success).toBe(false);
+    expect(stepStateSchema.safeParse(bad({ ...entry, costUsdMicros: 1n })).success).toBe(false);
+    expect(stepStateSchema.safeParse(withUsage({ ...usage, calls: 1.5 })).success).toBe(false);
+  });
+
   it('rejects tool inputs that are not JSON values', () => {
     const pending = (input: unknown) => ({
       messages: [],

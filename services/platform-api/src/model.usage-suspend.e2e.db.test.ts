@@ -86,12 +86,16 @@ describe.skipIf(!process.env.DATABASE_URL)('usage across a suspended step', () =
     const expected = 3 * (1000 + 2000) + 15 * (500 + 100);
     const usage = await e2e.usage(user);
     expect(usage.totals).toMatchObject({
-      calls: 1,
+      calls: 2,
       input_tokens: 3000,
       output_tokens: 600,
       cost_usd_micros: expected,
       cost_complete: true,
     });
-    expect(usage.by_model[0]).toMatchObject({ model: SONNET, cost_usd_micros: expected });
+    expect(usage.by_model).toHaveLength(1);
+    expect(usage.by_model[0]).toMatchObject({
+      ...{ provider: 'openrouter', model: SONNET, calls: 2 },
+      cost_usd_micros: expected,
+    });
   });
 });

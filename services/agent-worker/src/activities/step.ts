@@ -31,6 +31,7 @@ import {
   spentMicros,
   toStepUsage,
 } from './usage.js';
+import type { StepOutcome } from './usage.js';
 
 /** Max tokens requested from the model gateway per step. */
 export const MAX_TOKENS = 1024;
@@ -176,7 +177,7 @@ type Suspended = Extract<
   StepResult,
   { kind: 'awaiting_approval' | 'awaiting_control' | 'agent_messages' }
 >;
-export type Loop = { kind: 'final'; result: GenerateResult } | Suspended;
+export type Loop = { kind: 'final'; result: StepOutcome } | Suspended;
 
 function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext {
   const unavailable = (): GuardClient => {

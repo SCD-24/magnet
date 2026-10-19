@@ -33,8 +33,15 @@ const usageFields = {
   cost_complete: z.boolean(),
 };
 
-/** Usage of one model within the window. */
-export const AgentUsageModel = z.object({ model: z.string(), ...usageFields });
+/**
+ * Usage of one (provider, model) pair within the window. `provider` is empty when the event did
+ * not record one.
+ */
+export const AgentUsageModel = z.object({
+  provider: z.string(),
+  model: z.string(),
+  ...usageFields,
+});
 /** Inferred type of {@link AgentUsageModel}. */
 export type AgentUsageModel = z.infer<typeof AgentUsageModel>;
 
@@ -45,8 +52,8 @@ export type AgentUsageTotals = z.infer<typeof AgentUsageTotals>;
 
 /**
  * Per-agent usage as GET /v1/agents/{id}/usage returns it: tokens and cost aggregated from the
- * agent's step.model_call events in `[from, to)`. `by_model` is ordered by model name and is
- * empty (with zero totals and `cost_complete` true) when the agent made no calls.
+ * agent's step.model_call events in `[from, to)`. `by_model` has one row per (provider, model),
+ * ordered by provider then model, and is empty (with zero totals and `cost_complete` true) when the agent made no calls.
  */
 export const AgentUsage = z.object({
   agent_id: z.string().min(1),
