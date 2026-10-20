@@ -75,8 +75,11 @@ const CREATE_API_ROLE_SQL = `DO $$ BEGIN
   END IF;
 END $$`;
 
-/** Options of {@link startE2E}: default model lists, extra allowlist, catalogue TTL. */
-export type E2EOptions = GatewayOptions;
+/** Options of {@link startE2E}: default model lists, extra allowlist, catalogue TTL, search provider. */
+export type E2EOptions = GatewayOptions & {
+  /** WEB_SEARCH_PROVIDER of platform-api; unset means web search is not available. */
+  webSearchProvider?: string;
+};
 
 /** A signed-in user. */
 export interface E2EUser {
@@ -235,6 +238,9 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
       agentAdmin: clients.registry.admin,
       models: clients.gateway.models,
       providerConnections: clients.gateway.connections,
+      ...(opts.webSearchProvider === undefined
+        ? {}
+        : { webSearchProvider: opts.webSearchProvider }),
       pool: apiPool,
       webOrigin: 'https://app.example',
     }),

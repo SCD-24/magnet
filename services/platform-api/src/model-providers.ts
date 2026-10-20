@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
+import { WEB_SEARCH_CONNECTION, WEB_SEARCH_DELETE_STATUS } from '@magnet/api-contract';
+import type { WebSearchStatus } from '@magnet/api-contract';
 import type { ProviderConnections } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
@@ -9,6 +11,8 @@ import { z } from 'zod';
 export interface ModelProvidersDeps {
   /** ProviderConnections client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   providerConnections?: Client<typeof ProviderConnections> | undefined;
+  /** WEB_SEARCH_PROVIDER; unset or empty means web search is not available here. */
+  webSearchProvider?: string | undefined;
 }
 
 /** Providers listed by GET /v1/model-providers, in order. */
@@ -18,6 +22,7 @@ interface Ctx {
   client: Client<typeof ProviderConnections>;
   userId: string;
   provider: string;
+  webSearchProvider: string | undefined;
   req: IncomingMessage;
   res: ServerResponse;
 }
@@ -33,7 +38,7 @@ interface ConnectionLike {
 }
 
 const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
+const HTTP_NO_CONTENT = WEB_SEARCH_DELETE_STATUS;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
@@ -47,8 +52,7 @@ const ROOT = /^\/v1\/model-providers$/;
 const ROUTE =
   /^\/v1\/model-providers\/(?<name>[^/]+?)(?<action>\/api-key|\/subscription\/start|\/subscription\/complete)?$/;
 
-/** Non-provider connection accepted on these routes: API key only, never a model provider. */
-export const WEB_SEARCH_CONNECTION = 'web-search';
+export { WEB_SEARCH_CONNECTION };
 
 const providerSchema = z.enum([...MODEL_PROVIDER_NAMES, WEB_SEARCH_CONNECTION]);
 const apiKeyBody = z.object({ apiKey: z.string().min(1).max(MAX_SECRET_LEN) });
@@ -133,6 +137,21 @@ async function fullRow(
   return toRow(ctx.provider, conn, available);
 }
 
+/**
+ * Web search status: whether the deployment can serve web search, and whether the caller stored
+ * a key (only its hint is ever returned). Only reached with the model-gateway client (no client =>
+ * 503), so `available` means provider set AND credential client present; compose/helm give
+ * agent-runtime the same provider and MODEL_GATEWAY_URL (checked in infra/compose.test.ts).
+ */
+function webSearchStatus(ctx: Ctx, conns: ConnectionLike[]): WebSearchStatus {
+  const conn = conns.find((c) => c.provider === WEB_SEARCH_CONNECTION);
+  return {
+    available: ctx.webSearchProvider !== undefined && ctx.webSearchProvider !== '',
+    connected: conn !== undefined,
+    keyHint: conn?.keyHint ?? null,
+  };
+}
+
 async function list(ctx: Ctx): Promise<void> {
   const r = await ctx.client.listConnections({ userId: ctx.userId });
   const providers = MODEL_PROVIDER_NAMES.map((p) =>
@@ -142,7 +161,7 @@ async function list(ctx: Ctx): Promise<void> {
       p !== NO_SUBSCRIPTION && r.subscriptionProviders.includes(p),
     ),
   );
-  sendJson(ctx.res, HTTP_OK, { providers });
+  sendJson(ctx.res, HTTP_OK, { providers, webSearch: webSearchStatus(ctx, r.connections) });
 }
 
 async function putKey(ctx: Ctx): Promise<void> {
@@ -210,7 +229,8 @@ export async function handleModelProviders(
     hit[1] === '' ? { success: true as const, data: '' } : providerSchema.safeParse(hit[1]);
   if (!provider.success) return bad(res, 'invalid_provider');
   try {
-    await hit[0]({ client, userId, provider: provider.data, req, res });
+    const { webSearchProvider } = deps;
+    await hit[0]({ client, userId, provider: provider.data, webSearchProvider, req, res });
   } catch (err) {
     if (err instanceof BodyTooLargeError) throw err;
     fail(res, err);

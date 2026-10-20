@@ -251,8 +251,9 @@
   font-family: var(--font-mono);
 }
 
-.provider-row .button:focus-visible,
-.provider-row .field input:focus-visible {
+/* Key entry (model provider rows and web search): an accent focus ring. */
+.key-controls .button:focus-visible,
+.key-controls .field input:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }

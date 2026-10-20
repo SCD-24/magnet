@@ -57,12 +57,15 @@ function warning(
   }
 }
 
-function ProviderAction({
+/** Link button to a Settings row; opens the in-app Settings on a plain click when it can. */
+export function ProviderAction({
   label,
   onOpenSettings,
+  href = PROVIDERS_HREF,
 }: {
   label: string;
   onOpenSettings?: (() => void) | undefined;
+  href?: string;
 }) {
   const open = (event: MouseEvent<HTMLAnchorElement>): void => {
     const plain = !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -71,7 +74,7 @@ function ProviderAction({
     onOpenSettings();
   };
   return (
-    <a className="button button-sm" href={PROVIDERS_HREF} onClick={open}>
+    <a className="button button-sm" href={href} onClick={open}>
       {label}
     </a>
   );

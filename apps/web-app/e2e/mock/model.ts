@@ -25,6 +25,7 @@ import { resetRooms } from './rooms.js';
 import { resetRoutines } from './routines.js';
 import { resetComputer } from './computer.js';
 import { resetOverview } from './usage.js';
+import { resetWebSearch } from './webSearch.js';
 import { resetSharedFiles } from './sharedFiles.js';
 import {
   isSeededAgentMessage,
@@ -314,6 +315,7 @@ function resetAll(): void {
     resetRoutines,
     resetComputer,
     resetOverview,
+    resetWebSearch,
   ]) {
     reset();
   }

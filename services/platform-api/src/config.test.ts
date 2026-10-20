@@ -53,6 +53,15 @@ describe('guard config', () => {
   });
 });
 
+describe('web search provider config', () => {
+  it('accepts brave, treats empty or unset as off, and rejects anything else', () => {
+    expect(configSchema.parse({ WEB_SEARCH_PROVIDER: 'brave' }).WEB_SEARCH_PROVIDER).toBe('brave');
+    expect(configSchema.parse({ WEB_SEARCH_PROVIDER: '' }).WEB_SEARCH_PROVIDER).toBeUndefined();
+    expect(configSchema.parse({}).WEB_SEARCH_PROVIDER).toBeUndefined();
+    expect(configSchema.safeParse({ WEB_SEARCH_PROVIDER: 'bing' }).success).toBe(false);
+  });
+});
+
 describe('model gateway config', () => {
   afterEach(() => vi.unstubAllEnvs());
 

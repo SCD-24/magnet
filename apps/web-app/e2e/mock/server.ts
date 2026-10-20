@@ -17,6 +17,7 @@ import { handleOidc } from './oidc.js';
 import { handleRoutinesControl } from './routines.js';
 import { handleSharedFilesControl } from './sharedFiles.js';
 import { handleOverviewControl } from './usage.js';
+import { handleWebSearchControl } from './webSearch.js';
 
 const health: Handler = (req, res, url) => {
   if (req.method !== 'GET' || url.pathname !== '/healthz') return false;
@@ -34,6 +35,7 @@ const handlers: Handler[] = [
   handleRoutinesControl,
   handleComputerControl,
   handleOverviewControl,
+  handleWebSearchControl,
   handleApi,
 ];
 

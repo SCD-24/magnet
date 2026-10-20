@@ -11,6 +11,7 @@ export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string }> 
 /** Stable row ids (section element ids) mapped to the tab that holds them. */
 export const SETTINGS_ROWS: Record<string, SettingsTabId> = {
   'model-providers': 'account',
+  'web-search': 'account',
   'link-channel': 'account',
   'linked-channels': 'account',
   'appearance-theme': 'appearance',
@@ -95,4 +96,16 @@ export function forgetPendingSettings(): void {
 export function clearSettingsLink(): void {
   window.sessionStorage.removeItem(PENDING_KEY);
   if (onSettingsPath()) window.history.replaceState(window.history.state, '', '/');
+}
+
+const SETTINGS_HREF = new RegExp(`^${SETTINGS_PATH}(#[A-Za-z0-9_-]*)?$`);
+
+/**
+ * Reads an in-app settings link such as `/settings#web-search`.
+ * @param href - a link target, as written in a chat reply.
+ * @returns the target it opens, or undefined when it is not exactly a `/settings` link.
+ */
+export function parseSettingsHref(href: string): SettingsTarget | undefined {
+  const match = SETTINGS_HREF.exec(href);
+  return match ? resolveSettingsTarget(match[1] ?? '') : undefined;
 }

@@ -80,9 +80,14 @@ describe('shared control rules', () => {
     expect(settings).not.toMatch(/^\.field \{/m);
   });
 
-  it('keeps px literals out of control rules except hairlines and the press offset', () => {
+  it('keeps px literals out of control rules except hairlines and the mobile breakpoint', () => {
     const controls = app.slice(app.indexOf('.button {'), app.indexOf('.chat {'));
     const px = [...controls.matchAll(/\b(-?\d+(?:\.\d+)?)px\b/g)].map((m) => m[0]);
-    expect(px.filter((value) => value !== '1px')).toEqual([]);
+    expect(px.filter((value) => value !== '1px')).toEqual(['639px', '639px']);
+  });
+
+  it('applies the 44px touch height on coarse pointers and phone widths', () => {
+    const touch = /@media \(pointer: coarse\), \(max-width: 639px\) \{\s*\.(button|field input)/g;
+    expect([...app.matchAll(touch)]).toHaveLength(2);
   });
 });

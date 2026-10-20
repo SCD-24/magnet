@@ -16,6 +16,9 @@ const S3_KEYS = [
 /** Minimum length of the HMAC secret that signs computer view tickets. */
 const MIN_TICKET_SECRET_LENGTH = 32;
 
+/** Supported WEB_SEARCH_PROVIDER values (unset or empty means web search is off). */
+export const WEB_SEARCH_PROVIDERS = ['brave'] as const;
+
 /** Optional string where an empty value counts as unset. */
 const optionalString = z.preprocess(
   (v) => (v === '' ? undefined : v),
@@ -37,7 +40,8 @@ const optionalString = z.preprocess(
  * stored bytes (default 5 GiB, beyond it uploads answer 507). COMPUTER_URL (Computer Runtime gRPC;
  * mTLS only for an https:// URL) and COMPUTER_TICKET_SECRET (HMAC key for computer view tickets,
  * at least 32 characters) are both needed for the /v1/agents/:id/computer routes and
- * /v1/computer/stream; when either is unset they answer 503.
+ * /v1/computer/stream; when either is unset they answer 503. WEB_SEARCH_PROVIDER (`brave` or empty)
+ * only tells GET /v1/model-providers whether web search is available on this deployment.
  */
 export const configSchema = z
   .object({
@@ -56,6 +60,12 @@ export const configSchema = z
     MODEL_GATEWAY_URL: z.preprocess(
       (v) => (v === '' ? undefined : v),
       z.string().min(1).optional(),
+    ),
+    // 'brave' or empty/unset; same value as agent-runtime's and connector-runner's. Only decides
+    // whether GET /v1/model-providers reports web search as available.
+    WEB_SEARCH_PROVIDER: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.enum(WEB_SEARCH_PROVIDERS).optional(),
     ),
     MEMORY_ENGINE_URL: optionalString,
     TOOL_REGISTRY_URL: optionalString,

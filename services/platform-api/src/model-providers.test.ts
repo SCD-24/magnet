@@ -1,6 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { ProviderConnections } from '@magnet/guard-proto';
+import { PutWebSearchApiKeyResponse, WebSearchStatus } from '@magnet/api-contract';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -19,8 +20,13 @@ const client = rpc as unknown as Client<typeof ProviderConnections>;
 const servers: HttpServer[] = [];
 let withClient: string;
 let withoutClient: string;
+let withSearch: string;
+let searchWithoutClient: string;
 
-async function serve(providerConnections?: Client<typeof ProviderConnections>): Promise<string> {
+async function serve(
+  providerConnections?: Client<typeof ProviderConnections>,
+  webSearchProvider?: string,
+): Promise<string> {
   const server = await startHttpServer({
     service: 'platform-api',
     port: 0,
@@ -33,6 +39,7 @@ async function serve(providerConnections?: Client<typeof ProviderConnections>): 
       pool: {} as pg.Pool,
       webOrigin: 'https://app.example',
       ...(providerConnections ? { providerConnections } : {}),
+      ...(webSearchProvider ? { webSearchProvider } : {}),
     }),
   });
   servers.push(server);
@@ -66,6 +73,8 @@ const call = (method: string, path: string, body?: unknown, base = withClient) =
 beforeAll(async () => {
   withClient = await serve(client);
   withoutClient = await serve();
+  withSearch = await serve(client, 'brave');
+  searchWithoutClient = await serve(undefined, 'brave');
 });
 
 afterAll(async () => {
@@ -87,8 +96,48 @@ describe('GET /v1/model-providers', () => {
         { ...row, subscriptionAvailable: false },
         { provider: 'openrouter', connected: false, ...empty, subscriptionAvailable: false },
       ],
+      webSearch: { available: false, connected: false, keyHint: null },
     });
     expect(rpc.listConnections).toHaveBeenLastCalledWith({ userId: 'user-a' });
+  });
+
+  it('reports web search as available with the key hint only', async () => {
+    const wsConn = { ...conn, provider: 'web-search', keyHint: 'wxyz' };
+    rpc.listConnections.mockResolvedValueOnce({ connections: [wsConn], subscriptionProviders: [] });
+    const res = await call('GET', '', undefined, withSearch);
+    const json = (await res.json()) as { webSearch: unknown; providers: unknown[] };
+    expect(json.webSearch).toEqual({ available: true, connected: true, keyHint: 'wxyz' });
+    expect(WebSearchStatus.safeParse(json.webSearch).success).toBe(true);
+    expect(json.providers).toHaveLength(3);
+  });
+
+  it('reports web search available when the provider is set and the gateway client exists', async () => {
+    rpc.listConnections.mockResolvedValueOnce({ connections: [], subscriptionProviders: [] });
+    const res = await call('GET', '', undefined, withSearch);
+    const json = (await res.json()) as { webSearch: { available: boolean } };
+    expect(json.webSearch.available).toBe(true);
+  });
+
+  it('reports web search unavailable when the provider is unset even with a client', async () => {
+    rpc.listConnections.mockResolvedValueOnce({ connections: [conn], subscriptionProviders: [] });
+    const res = await call('GET', '');
+    const json = (await res.json()) as { webSearch: { available: boolean } };
+    expect(json.webSearch.available).toBe(false);
+  });
+
+  it('never reports web search available when the provider is set but there is no client', async () => {
+    const calls = rpc.listConnections.mock.calls.length;
+    const res = await call('GET', '', undefined, searchWithoutClient);
+    expect(res.status).toBe(503);
+    expect(await res.json()).not.toHaveProperty('webSearch');
+    expect(rpc.listConnections.mock.calls.length).toBe(calls);
+  });
+
+  it('reports available but not connected when the caller has no key', async () => {
+    rpc.listConnections.mockResolvedValueOnce({ connections: [conn], subscriptionProviders: [] });
+    const res = await call('GET', '', undefined, withSearch);
+    const json = (await res.json()) as { webSearch: unknown };
+    expect(json.webSearch).toEqual({ available: true, connected: false, keyHint: null });
   });
 });
 
@@ -150,12 +199,14 @@ describe('web-search connection', () => {
     rpc.listConnections.mockResolvedValueOnce({ connections: [wsConn], subscriptionProviders: [] });
     const res = await call('PUT', '/web-search/api-key', { apiKey: 'brave-key-wxyz' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    const json = await res.json();
+    expect(json).toEqual({
       ...row,
       provider: 'web-search',
       keyHint: 'wxyz',
       subscriptionAvailable: false,
     });
+    expect(PutWebSearchApiKeyResponse.safeParse(json).success).toBe(true);
     expect(rpc.putApiKey).toHaveBeenLastCalledWith({
       userId: 'user-a',
       provider: 'web-search',

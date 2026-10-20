@@ -33,6 +33,7 @@ import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.
 import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 import { createSubscriber } from './subscriber.js';
+import { warnWebSearchUnreachable } from './web-search-warning.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
 
 /** Handle to stop the running runtime. */
@@ -263,6 +264,7 @@ function runtimeActivities(
   config: RuntimeConfig,
 ) {
   const { agents, memory, tools, guard, providerConnections } = clients;
+  warnWebSearchUnreachable(config, providerConnections, logger);
   return createRuntimeActivities({
     ...{ pool, memory, agents, logger, agentMessageLimits: limits, ...computer },
     alerts: logAlerts(logger),

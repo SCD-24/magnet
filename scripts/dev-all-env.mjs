@@ -17,7 +17,8 @@ const MIN_QUOTED_LENGTH = 2;
  * treated as unset when empty (host processes fetch discovery from OIDC_ISSUER itself).
  * COMPUTER_URL and COMPUTER_TICKET_SECRET are unset by default: the computer routes of
  * platform-api then answer 503 (computer-runtime is opt-in). The SHARED_FILES_* settings are
- * read only by computer-runtime and are likewise opt-in.
+ * read only by computer-runtime and are likewise opt-in. WEB_SEARCH_PROVIDER may be empty:
+ * the manifests then default it to `brave`, and each user turns web search on with their own key.
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -36,6 +37,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'SHARED_FILES_S3_SECRET_KEY',
   'SHARED_FILES_S3_BUCKET',
   'SHARED_FILES_QUOTA_BYTES',
+  'WEB_SEARCH_PROVIDER',
 ]);
 
 /**

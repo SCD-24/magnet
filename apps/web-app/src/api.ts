@@ -1,12 +1,7 @@
 import type { AgentMessageItem, AgentThreadList } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
-import type {
-  ChannelIdentitiesPage,
-  ChannelIdentity,
-  ChannelLinkPreview,
-  ChannelsApi,
-  NotificationPrefs,
-} from './channelTypes';
+import { channelsApi } from './channelsApi';
+import type { ChannelsApi } from './channelTypes';
 import { modelProvidersApi } from './modelProvidersApi';
 import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
@@ -203,7 +198,14 @@ export type {
   ChannelsApi,
   NotificationPrefs,
 } from './channelTypes';
-export type { ModelProvider, ModelProviderStatus, ModelProvidersApi } from './modelProviderTypes';
+export type {
+  ModelProvider,
+  ModelProvidersApi,
+  ModelProvidersList,
+  ModelProviderStatus,
+  WebSearchConnection,
+  WebSearchStatus,
+} from './modelProviderTypes';
 
 /** Backend access used by the UI. */
 export interface Api
@@ -285,47 +287,19 @@ export async function send<T>(
   return (await res.json()) as T;
 }
 
-function withQuery(base: string, params: object): string {
+/**
+ * Appends the defined params to a URL as a query string.
+ * @param base - URL without a query.
+ * @param params - query values; undefined ones are skipped.
+ * @returns the URL with its query.
+ */
+export function withQuery(base: string, params: object): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
   }
   const text = query.toString();
   return text ? `${base}?${text}` : base;
-}
-
-type Ok = { ok: boolean };
-
-function identityUrl(base: string, id: string): string {
-  return `${base}/channel-identities/${encodeURIComponent(id)}`;
-}
-
-function prefsUrl(base: string, agentId: string): string {
-  return `${base}/agents/${encodeURIComponent(agentId)}/notification-prefs`;
-}
-
-function channelsApi(config: ApiConfig): ChannelsApi {
-  const base = `${config.apiUrl}/v1`;
-  const identity = (id: string): string => identityUrl(base, id);
-  const prefs = (agentId: string): string => prefsUrl(base, agentId);
-  return {
-    listChannelIdentities: (opts = {}) => {
-      return send<ChannelIdentitiesPage>(config, withQuery(`${base}/channel-identities`, opts));
-    },
-    previewChannelLink: (code) => {
-      return send<ChannelLinkPreview>(config, `${base}/channel-links/preview`, { code });
-    },
-    confirmChannelLink: (code) => {
-      const url = `${base}/channel-links/confirm`;
-      return send<{ identity: ChannelIdentity | null }>(config, url, { code });
-    },
-    unlinkChannelIdentity: (id) => send<Ok>(config, identity(id), undefined, 'DELETE'),
-    setDefaultChannelIdentity: (id) => send<Ok>(config, `${identity(id)}/default`, {}, 'POST'),
-    getNotificationPrefs: (agentId) => send<NotificationPrefs>(config, prefs(agentId)),
-    putNotificationPrefs: (agentId, body) => {
-      return send<NotificationPrefs>(config, prefs(agentId), body, 'PUT');
-    },
-  };
 }
 
 type Split = AgentsApi & ChannelsApi & ModelsApi & ModelProvidersApi & RoomsApi & RoutinesApi;

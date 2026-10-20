@@ -2,6 +2,7 @@ import {
   AgentDetail,
   AgentUsage,
   Agent as ContractAgent,
+  GetAgentToolsResponse,
   StaleModelSelectionBody,
   UpdateAgentProfile,
 } from '@magnet/api-contract';
@@ -51,6 +52,8 @@ export interface AgentsApi {
   getAgentDetail(agentId: string): Promise<AgentDetail>;
   /** Tokens and cost by model over the last 30 days (the server's default window). */
   getAgentUsage(agentId: string): Promise<AgentUsage>;
+  /** The tools granted to the agent's active definition, with each tool's name. */
+  getAgentTools(agentId: string): Promise<GetAgentToolsResponse>;
   /**
    * Archives the agent so it stops receiving messages, routines and mentions, and returns it as the
    * server now has it. Rejects with a {@link ProfileConflictError} on 409 `version_conflict` and
@@ -124,6 +127,10 @@ function agentUrl(base: string, agentId: string, suffix = ''): string {
   return `${base}/v1/agents/${encodeURIComponent(agentId)}${suffix}`;
 }
 
+async function getTools(config: ApiConfig, url: string): Promise<GetAgentToolsResponse> {
+  return GetAgentToolsResponse.parse(await send<unknown>(config, url));
+}
+
 /**
  * Creates the agent creation client.
  * @param config - base URLs and token getter.
@@ -136,6 +143,7 @@ export function agentsApi(config: ApiConfig): AgentsApi {
     bootstrapAgent: () => send<BootstrapResult>(config, `${base}/v1/agents:bootstrap`, {}),
     getAgentDetail: async (agentId) =>
       AgentDetail.parse(await send<unknown>(config, agentUrl(base, agentId))),
+    getAgentTools: (agentId) => getTools(config, agentUrl(base, agentId, '/tools')),
     getAgentUsage: async (agentId) =>
       AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
     archiveAgent: (agentId, expectedVersion) => archive(config, agentId, expectedVersion),

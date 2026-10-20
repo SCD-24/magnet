@@ -108,6 +108,12 @@ export async function startStubVault(): Promise<StubVault> {
       vault.secrets.set(path, (JSON.parse(raw) as { data: unknown }).data);
       return sendJson(res, 200, { data: { version: 1 } });
     }
+    if (kind === 'metadata' && method === 'GET') {
+      if (!vault.secrets.has(path)) return sendJson(res, 404, { errors: [] });
+      return sendJson(res, 200, {
+        data: { current_version: 1, versions: { '1': { deletion_time: '', destroyed: false } } },
+      });
+    }
     if (kind === 'metadata' && method === 'DELETE') {
       vault.secrets.delete(path);
       return sendJson(res, 204);

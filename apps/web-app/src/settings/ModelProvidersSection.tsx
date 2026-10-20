@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { ModelProvider, ModelProviderStatus } from '../api';
+import { ConfirmRemove } from './ConfirmRemove';
 import { useModelProviders, type ModelProviders } from './useModelProviders';
+import { WebSearchRow } from './WebSearchRow';
 
 interface Copy {
   name: string;
@@ -42,54 +44,16 @@ function ErrorText({ id, text }: { id: string; text?: string }) {
   );
 }
 
-interface ConfirmProps extends RowProps {
-  onCancel: () => void;
-}
-
-function ConfirmDisconnect({ row, mp, onCancel }: ConfirmProps) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => cancel.current?.focus(), []);
+function DisconnectCell({ row, mp }: RowProps) {
   const name = COPY[row.provider].name;
   return (
-    <div role="group" aria-label={`Confirm disconnecting ${name}`} className="settings-confirm">
-      <span>Disconnect {name}?</span>
-      <button
-        type="button"
-        className="button button-deny"
-        onClick={() => void mp.disconnect(row.provider)}
-      >
-        Disconnect
-      </button>
-      <button ref={cancel} type="button" className="button" onClick={onCancel}>
-        Cancel
-      </button>
-    </div>
-  );
-}
-
-function DisconnectCell({ row, mp }: RowProps) {
-  const [confirming, setConfirming] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const restore = useRef(false);
-  useEffect(() => {
-    if (confirming || !restore.current) return;
-    restore.current = false;
-    button.current?.focus();
-  }, [confirming]);
-  const cancel = (): void => {
-    restore.current = true;
-    setConfirming(false);
-  };
-  if (confirming) return <ConfirmDisconnect row={row} mp={mp} onCancel={cancel} />;
-  return (
-    <button
-      ref={button}
-      type="button"
-      className="button button-deny"
-      onClick={() => setConfirming(true)}
-    >
-      Disconnect<span className="visually-hidden"> {COPY[row.provider].name}</span>
-    </button>
+    <ConfirmRemove
+      action="Disconnect"
+      subject={name}
+      question={`Disconnect ${name}?`}
+      groupLabel={`Confirm disconnecting ${name}`}
+      onConfirm={() => mp.disconnect(row.provider)}
+    />
   );
 }
 
@@ -236,7 +200,7 @@ function ProviderRow({ row, mp }: RowProps) {
   const { name } = COPY[row.provider];
   const error = mp.errors[row.provider];
   return (
-    <li className={`provider-row provider-${row.provider}`}>
+    <li className={`provider-row key-controls provider-${row.provider}`}>
       <h4>{name}</h4>
       {row.connected ? (
         <Connected row={row} mp={mp} />
@@ -279,12 +243,21 @@ export interface ModelProvidersSectionProps {
 }
 
 /**
- * Connect, reconnect or disconnect each model provider.
+ * Connect, reconnect or disconnect each model provider, then the web search key.
  * @param props - backend, unauthorized handler and change callback.
  * @returns the section.
  */
 export function ModelProvidersSection(props: ModelProvidersSectionProps) {
   const mp = useModelProviders(props.api, props.onUnauthorized, props.onChanged);
+  return (
+    <>
+      <ProvidersSection mp={mp} />
+      <WebSearchRow mp={mp} />
+    </>
+  );
+}
+
+function ProvidersSection({ mp }: { mp: ModelProviders }) {
   return (
     <section id="model-providers" className="settings-section" aria-labelledby="providers-heading">
       <h3 id="providers-heading">Model providers</h3>

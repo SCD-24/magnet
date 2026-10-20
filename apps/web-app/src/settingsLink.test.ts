@@ -2,6 +2,7 @@ import {
   SETTINGS_ROWS,
   SETTINGS_TABS,
   clearSettingsLink,
+  parseSettingsHref,
   readSettingsLink,
   rememberPendingSettings,
   resolveSettingsTarget,
@@ -98,4 +99,23 @@ describe('registry', () => {
     const ids = SETTINGS_TABS.map((tab) => tab.id);
     Object.values(SETTINGS_ROWS).forEach((tab) => expect(ids).toContain(tab));
   });
+});
+
+describe('parseSettingsHref', () => {
+  it('reads /settings links and their row or tab', () => {
+    expect(parseSettingsHref('/settings#web-search')).toEqual({
+      tab: 'account',
+      row: 'web-search',
+    });
+    expect(parseSettingsHref('/settings#about')).toEqual({ tab: 'about' });
+    expect(parseSettingsHref('/settings')).toEqual({ tab: 'account' });
+  });
+
+  it.each([
+    '/settings/x',
+    '/settings?a=1',
+    'https://x.test/settings#web-search',
+    '//evil/settings',
+    '/relative',
+  ])('ignores %s', (href) => expect(parseSettingsHref(href)).toBeUndefined());
 });

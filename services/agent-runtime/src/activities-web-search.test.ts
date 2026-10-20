@@ -92,6 +92,44 @@ describe('buildContext web_search gating', () => {
     expect(disabled[0]).toMatchObject({ reason: 'no_credential', agentId: AGENT, filtered: 1 });
   });
 
+  it('sets webSearchNeedsKey only when the key is the sole thing missing', async () => {
+    const hasCredentials = hasCreds(['web-search']);
+    const providerConnections = { hasCredentials };
+    const noKey = await run({
+      extra: { webSearchProvider: 'brave', providerConnections: { hasCredentials: hasCreds([]) } },
+    });
+    expect(noKey.out.context.webSearchNeedsKey).toBe(true);
+    const keyed = await run({ extra: { webSearchProvider: 'brave', providerConnections } });
+    expect(keyed.out.context).not.toHaveProperty('webSearchNeedsKey');
+    const noProvider = await run({ extra: { providerConnections } });
+    expect(noProvider.out.context).not.toHaveProperty('webSearchNeedsKey');
+    const unchecked = await run({ extra: { webSearchProvider: 'brave' } });
+    expect(unchecked.out.context).not.toHaveProperty('webSearchNeedsKey');
+    expect(noKey.out.context).not.toHaveProperty('webSearchUnavailable');
+    const noSearch = await run({
+      extra: { webSearchProvider: 'brave', providerConnections: { hasCredentials: hasCreds([]) } },
+      catalog: [fetchTool],
+      refs: [WITH_SEARCH[0] as (typeof WITH_SEARCH)[0]],
+    });
+    expect(noSearch.out.context).not.toHaveProperty('webSearchNeedsKey');
+  });
+
+  it('sets webSearchUnavailable, not webSearchNeedsKey, when the key check cannot run', async () => {
+    const noClient = await run({ extra: { webSearchProvider: 'brave' } });
+    expect(noClient.out.context.webSearchUnavailable).toBe(true);
+    expect(noClient.out.context).not.toHaveProperty('webSearchNeedsKey');
+    const failing = vi.fn().mockRejectedValue(new Error('gateway down'));
+    const failed = await run({
+      extra: { webSearchProvider: 'brave', providerConnections: { hasCredentials: failing } },
+    });
+    expect(failed.names).toEqual(['web__fetch']);
+    expect(failed.out.context.webSearchUnavailable).toBe(true);
+    const noProvider = await run({
+      extra: { providerConnections: { hasCredentials: hasCreds([]) } },
+    });
+    expect(noProvider.out.context).not.toHaveProperty('webSearchUnavailable');
+  });
+
   it('reports no_provider without calling HasCredentials when the provider is unset', async () => {
     const hasCredentials = hasCreds(['web-search']);
     const { names, disabled } = await run({ extra: { providerConnections: { hasCredentials } } });

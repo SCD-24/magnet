@@ -1,5 +1,6 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import hostile from '../../../../packages/api-contract/fixtures/agent-messages/history-item-hostile.json';
+import { SettingsOpenerProvider } from '../settingsOpener';
 import { Markdown } from './Markdown';
 
 function renderMd(text: string): HTMLElement {
@@ -91,6 +92,27 @@ describe('Markdown', () => {
     );
     expect(root.querySelector('a')).toBeNull();
     expect(root).toHaveTextContent('j d r p');
+  });
+
+  it('renders a /settings link as an in-app link that opens Settings at its row', () => {
+    const open = jest.fn();
+    const { container } = render(
+      <SettingsOpenerProvider value={open}>
+        <Markdown text="I can't search the web yet. [Add a search key in Settings](/settings#web-search)." />
+      </SettingsOpenerProvider>,
+    );
+    const link = container.querySelector('a') as HTMLAnchorElement;
+    expect(link).toHaveAttribute('href', '/settings#web-search');
+    expect(link).not.toHaveAttribute('target');
+    expect(fireEvent.click(link)).toBe(false);
+    expect(open).toHaveBeenCalledWith({ tab: 'account', row: 'web-search' });
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a /settings link as a plain link outside the app', () => {
+    const root = renderMd('[Settings](/settings#web-search)');
+    expect(root.querySelector('a')).toHaveAttribute('href', '/settings#web-search');
   });
 
   it('never loads an image: it becomes an Image: link', () => {

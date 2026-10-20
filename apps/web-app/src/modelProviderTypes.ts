@@ -1,5 +1,15 @@
+import type {
+  PutWebSearchApiKeyResponse,
+  WEB_SEARCH_CONNECTION,
+  WebSearchListingField,
+  WebSearchStatus as ContractWebSearchStatus,
+} from '@magnet/api-contract';
+
 /** Model vendor a user can connect. */
 export type ModelProvider = 'anthropic' | 'openai' | 'openrouter';
+
+/** Connection name of the user's web search key; it takes an API key only. */
+export type WebSearchConnection = typeof WEB_SEARCH_CONNECTION;
 
 /** One provider row as returned by GET /v1/model-providers. */
 export interface ModelProviderStatus {
@@ -12,11 +22,27 @@ export interface ModelProviderStatus {
   subscriptionAvailable: boolean;
 }
 
+/**
+ * Web search state as returned by GET /v1/model-providers (never the key itself): `available`
+ * means the deployment can serve it (without it the Settings row is hidden), `connected` that the
+ * user stored a key.
+ */
+export type WebSearchStatus = ContractWebSearchStatus;
+
+/** Response of GET /v1/model-providers. */
+export interface ModelProvidersList extends WebSearchListingField {
+  providers: ModelProviderStatus[];
+}
+
 /** Model provider connection calls. */
 export interface ModelProvidersApi {
-  listModelProviders(): Promise<{ providers: ModelProviderStatus[] }>;
-  putProviderApiKey(provider: ModelProvider, apiKey: string): Promise<ModelProviderStatus>;
+  listModelProviders(): Promise<ModelProvidersList>;
+  /** Stores the key; the web search connection answers with its own row shape. */
+  putProviderApiKey(
+    provider: ModelProvider | WebSearchConnection,
+    apiKey: string,
+  ): Promise<ModelProviderStatus | PutWebSearchApiKeyResponse>;
   startProviderSubscription(provider: ModelProvider): Promise<{ authorizeUrl: string }>;
   completeProviderSubscription(provider: ModelProvider, code: string): Promise<ModelProviderStatus>;
-  disconnectProvider(provider: ModelProvider): Promise<void>;
+  disconnectProvider(provider: ModelProvider | WebSearchConnection): Promise<void>;
 }

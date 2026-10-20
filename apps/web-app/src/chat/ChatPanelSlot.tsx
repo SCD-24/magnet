@@ -2,6 +2,7 @@ import { AgentUsageSection } from '../agents/AgentUsageSection';
 import { EffectiveModelSection } from '../agents/EffectiveModelSection';
 import { DangerZoneSection } from '../agents/DangerZoneSection';
 import { ProfileSection } from '../agents/ProfileSection';
+import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
 import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection } from '../settings/ModelSection';
@@ -82,18 +83,34 @@ function AgentDangerZone({ agent, lifecycle }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, Model, 30-day usage, Notifications and Danger zone. */
-function OverviewTab(props: ChatPanelProps) {
-  const { agent, api, stream, onUnauthorized, onAgentChanged, onOpenSettings } = props;
+/** The effective model and the web search notice, which both link to Settings. */
+function ModelStatus(props: ChatPanelProps) {
+  const { agent, api, onUnauthorized, onOpenSettings } = props;
   return (
     <>
-      <AgentProfile {...props} />
       <EffectiveModelSection
         api={api}
         agent={agent}
         onUnauthorized={onUnauthorized}
         onOpenSettings={onOpenSettings}
       />
+      <WebSearchNotice
+        api={api}
+        agent={agent}
+        onUnauthorized={onUnauthorized}
+        onOpenSettings={onOpenSettings}
+      />
+    </>
+  );
+}
+
+/** Overview tab: Profile, effective model, web search notice, Model, 30-day usage, Notifications and Danger zone. */
+function OverviewTab(props: ChatPanelProps) {
+  const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
+  return (
+    <>
+      <AgentProfile {...props} />
+      <ModelStatus {...props} />
       <ModelSection
         key={agent.id}
         api={api}

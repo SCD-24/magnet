@@ -52,13 +52,7 @@ describe('docker-compose.yml', () => {
 
   it('includes the generated services; only opt-in ones sit behind the apps profile', () => {
     expect(composeText).toContain('deploy/compose/services.generated.yml');
-    const optIn = [
-      'channel-gateway',
-      'connector-runner',
-      'egress-proxy',
-      'oauth-broker',
-      'computer-runtime',
-    ];
+    const optIn = ['channel-gateway', 'oauth-broker', 'computer-runtime'];
     const defaults = [
       'migrate',
       'agent-registry',
@@ -73,6 +67,9 @@ describe('docker-compose.yml', () => {
       'web-app',
       'policy-guard',
       'tls-init',
+      // Web search is on by default (#351): connector-runner runs web_search through egress-proxy.
+      'connector-runner',
+      'egress-proxy',
     ];
     for (const name of defaults) {
       expect(generated, name).toHaveProperty(name);
@@ -105,6 +102,35 @@ describe('docker-compose.yml', () => {
       depends_on?: Record<string, { condition: string }>;
     };
     expect(guard.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
+  });
+
+  it('gives every web search service the same provider, defaulting to brave (#351)', () => {
+    for (const name of ['platform-api', 'agent-runtime', 'connector-runner']) {
+      const env = Object.fromEntries(envEntries(generated[name] as Service));
+      expect(env.WEB_SEARCH_PROVIDER, name).toBe('${WEB_SEARCH_PROVIDER:-brave}');
+    }
+    // platform-api reports web search available only with its model-gateway client; agent-runtime
+    // needs the same gateway for the key check, else it drops web_search.
+    const api = Object.fromEntries(envEntries(generated['platform-api'] as Service));
+    const runtime = Object.fromEntries(envEntries(generated['agent-runtime'] as Service));
+    expect(runtime.MODEL_GATEWAY_URL).toBe('http://model-gateway:4102');
+    expect(api.MODEL_GATEWAY_URL).toBe(runtime.MODEL_GATEWAY_URL);
+    const runner = generated['connector-runner'] as Service & {
+      depends_on?: Record<string, { condition: string }>;
+    };
+    expect(runner.depends_on).toHaveProperty('egress-proxy');
+
+    const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
+      services: Record<string, { env: Record<string, string> }>;
+    };
+    for (const name of ['platform-api', 'agent-runtime', 'connector-runner']) {
+      expect(helm.services[name]?.env.WEB_SEARCH_PROVIDER, name).toBe('brave');
+    }
+    // Helm agent-runtime reaches the same model-gateway as agent-worker for the key check.
+    expect(helm.services['agent-runtime']?.env.MODEL_GATEWAY_URL).toBe(
+      helm.services['agent-worker']?.env.MODEL_GATEWAY_URL,
+    );
+    expect(helm.services['agent-runtime']?.env.MODEL_GATEWAY_URL).toBeTruthy();
   });
 
   it('runs tool-mcp-registry in the default stack with its own DB role and mTLS server (#335)', () => {

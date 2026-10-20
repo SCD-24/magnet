@@ -15,6 +15,7 @@ import type { SharedFilesApi } from './sharedFilesApi';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
+import { SettingsOpenerProvider, type OpenSettingsAt } from './settingsOpener';
 import type { SettingsTarget } from './settingsLink';
 import type { StreamFactory } from './stream';
 import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
@@ -48,6 +49,7 @@ type BodyProps = AppProps & {
   onSettingsOpen: (open: boolean) => void;
   refreshing: boolean;
   onOpenSettings: () => void;
+  onOpenSettingsAt: OpenSettingsAt;
   newAgent: NewAgentControl;
   deepLink: DeepLink;
   sharedRoute: SharedRoute;
@@ -227,14 +229,15 @@ function Overlays(props: BodyProps) {
 
 function Ready(props: BodyProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
+  // Chat links and notices open Settings at a row through this (e.g. /settings#web-search).
   return (
-    <>
+    <SettingsOpenerProvider value={props.onOpenSettingsAt}>
       <div className="view" hidden={sharedApi !== undefined}>
         <Chat {...props} />
       </div>
       {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
       <Overlays {...props} />
-    </>
+    </SettingsOpenerProvider>
   );
 }
 

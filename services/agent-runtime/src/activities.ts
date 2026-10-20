@@ -10,6 +10,7 @@ import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
 import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
+import { contextFlags } from './context-flags.js';
 import type { AlertRecorder } from './guard-error.js';
 import { DESCRIPTION_MAX, TITLE_MAX, bareHandle, roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
@@ -273,22 +274,29 @@ function rosterOf(
   };
 }
 
-/** The model tools of a turn: catalog tools (computer ones only when configured) and messaging. */
+/** Why web_search was dropped for a user who should have it. */
+type WebSearchFlags = { needsKey: boolean; unavailable: boolean };
+
+/**
+ * The model tools of a turn: catalog tools (computer ones only when configured) and messaging;
+ * `webSearchNeedsKey` is set when web_search was dropped only for want of the user's key.
+ */
 async function contextTools(
   deps: RuntimeActivityDeps,
   req: { userId: string; agentId: string },
   refs: ToolRef[],
   messaging: boolean,
-): Promise<AgentTool[]> {
+): Promise<{ tools: AgentTool[]; webSearch: WebSearchFlags }> {
   const catalog = withoutDisabledComputer(
     deps,
     await resolveTools(deps, req.userId, refs),
     req.agentId,
   );
-  return [
-    ...(await withoutDisabledWebSearch(deps, catalog, req)),
-    ...(messaging ? [agentMessageTool()] : []),
-  ];
+  const search = await withoutDisabledWebSearch(deps, catalog, req);
+  return {
+    tools: [...search.tools, ...(messaging ? [agentMessageTool()] : [])],
+    webSearch: { needsKey: search.needsKey, unavailable: search.unavailable },
+  };
 }
 
 /** The turns of the context: a room's attributed transcript and members, or the plain turns. */
@@ -312,16 +320,16 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       readRosterPage(deps, userId),
     ]);
     const model = pinnedModel(agent);
+    const found = await contextTools(deps, { userId, agentId }, agent.tools ?? [], messaging);
     return {
       context: {
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
         ...rosterOf(page, agentId, agent),
-        ...(deps.computerConfigured === true ? {} : { computerUnavailable: true }),
-        messaging,
+        ...contextFlags(deps.computerConfigured === true, messaging, found.webSearch),
       },
       ...{ instructions: agent.instructions, modelClass: agent.modelClass },
-      tools: await contextTools(deps, { userId, agentId }, agent.tools ?? [], messaging),
+      tools: found.tools,
       definitionVersion: agent.definitionVersion ?? '',
       ...(model === undefined ? {} : { model }),
     };

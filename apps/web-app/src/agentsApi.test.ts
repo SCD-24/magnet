@@ -230,3 +230,28 @@ describe('updateAgentProfile', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('getAgentTools', () => {
+  it('GETs the tool allowlist and parses it', async () => {
+    const body = {
+      version: 3,
+      tools: [
+        {
+          tool_id: 'web_search',
+          version: 1,
+          actions: ['search'],
+          name: 'Web search',
+          description: '',
+        },
+      ],
+    };
+    reply(200, body);
+    await expect(api.getAgentTools('A1')).resolves.toEqual(body);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://api/v1/agents/A1/tools');
+  });
+
+  it('rejects a body that does not match the contract', async () => {
+    reply(200, { tools: 'x' });
+    await expect(api.getAgentTools('A1')).rejects.toThrow();
+  });
+});

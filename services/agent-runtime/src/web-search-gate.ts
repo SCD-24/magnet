@@ -41,18 +41,37 @@ async function disabledReason(
   }
 }
 
+/** The tools to offer, and whether web_search was dropped only because the user has no key. */
+export interface WebSearchGateResult {
+  tools: AgentTool[];
+  /**
+   * True when the agent has web_search, the deployment supports it, and only the user's key is
+   * missing, so the model should tell the user to add one. Never set for no_provider.
+   */
+  needsKey: boolean;
+  /**
+   * True when the agent has web_search and the deployment supports it, but the key check could not
+   * run (the credential service is not configured or failed), so the model should say it cannot
+   * search right now instead of skipping silently. Never set for no_provider or no_credential.
+   */
+  unavailable: boolean;
+}
+
 /**
  * Drops web_search tools unless the provider is set and the user stored a web-search key (checked
  * only when the tools include web_search); warns once per task with the reason. web_fetch stays.
+ * `needsKey` is set only for a missing key and `unavailable` only when the key check failed, so a
+ * deployment without a provider stays silent.
  */
 export async function withoutDisabledWebSearch(
   deps: WebSearchDeps,
   tools: AgentTool[],
   req: { userId: string; agentId: string },
-): Promise<AgentTool[]> {
-  if (!tools.some((t) => t.toolRef.startsWith(WEB_SEARCH_TOOL_PREFIX))) return tools;
+): Promise<WebSearchGateResult> {
+  const offered = { tools, needsKey: false, unavailable: false };
+  if (!tools.some((t) => t.toolRef.startsWith(WEB_SEARCH_TOOL_PREFIX))) return offered;
   const reason = await disabledReason(deps, req.userId);
-  if (reason === undefined) return tools;
+  if (reason === undefined) return offered;
   const kept = tools.filter((t) => !t.toolRef.startsWith(WEB_SEARCH_TOOL_PREFIX));
   deps.logger?.warn(
     {
@@ -63,5 +82,9 @@ export async function withoutDisabledWebSearch(
     },
     `web_search tools not offered: ${reason}`,
   );
-  return kept;
+  return {
+    tools: kept,
+    needsKey: reason === 'no_credential',
+    unavailable: reason === 'credential_check_unavailable',
+  };
 }

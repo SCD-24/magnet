@@ -58,6 +58,9 @@ services:
       # trio). Compose sets it (tool-mcp-registry is in the default stack, #335); unset => the
       # /v1/agents/:id/tools routes answer 503.
       TOOL_REGISTRY_URL: ''
+      # Same value as agent-runtime's and connector-runner's: 'brave' (the default; web search
+      # stays off for each user until they add their own key). Empty hides the Settings key row.
+      WEB_SEARCH_PROVIDER: brave
     secretEnv:
       DATABASE_URL:
         path: magnet/platform-api/db
@@ -73,6 +76,8 @@ services:
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
         MODEL_GATEWAY_URL: http://model-gateway:4102
         MEMORY_ENGINE_URL: http://memory-engine:4103
+        # 'brave' unless .env names another provider (an empty .env value also means brave).
+        WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
         # Tool catalogue admin (tool-mcp-registry ToolAdmin over mTLS; caller SPIFFE id platform-api).
         # The GUARD_TLS_* trio is the client certificate platform-api presents to every https://
         # gRPC upstream; tls-init generates it. The clients connect lazily, so platform-api still
@@ -195,11 +200,12 @@ services:
       GUARD_URL: ''
       # Optional: same value as agent-worker's COMPUTER_URL; computer tools are not offered when empty.
       COMPUTER_URL: ''
-      # Optional: model-gateway URL for the web-search key check (HasCredentials; mTLS with the
-      # RUNTIME_TLS_* trio when https). web_search is not offered when empty.
-      MODEL_GATEWAY_URL: ''
-      # Optional: same value as connector-runner's; 'brave' or empty. web_search is not offered when empty.
-      WEB_SEARCH_PROVIDER: ''
+      # model-gateway URL for the web-search key check (HasCredentials; mTLS with the
+      # RUNTIME_TLS_* trio when https, plaintext otherwise). web_search is not offered when empty.
+      MODEL_GATEWAY_URL: http://model-gateway:4102
+      # Same value as platform-api's and connector-runner's: 'brave' (the default); empty means
+      # web_search is never offered.
+      WEB_SEARCH_PROVIDER: brave
       RUNTIME_TLS_CERT: ''
       RUNTIME_TLS_KEY: ''
       RUNTIME_TLS_CA: ''
@@ -218,6 +224,7 @@ services:
         RUNTIME_TLS_CERT: /var/run/magnet/tls/tls.crt
         RUNTIME_TLS_KEY: /var/run/magnet/tls/tls.key
         RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
+        WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
       tls:
         prefix: RUNTIME
         mountPath: /var/run/magnet/tls
@@ -474,10 +481,14 @@ services:
     env:
       LOG_LEVEL: info
       EGRESS_PROXY_URL: http://egress-proxy:4212
-      # 'brave' enables web_search@*; empty = off (Execute -> FailedPrecondition no_connector).
-      WEB_SEARCH_PROVIDER: ''
+      # 'brave' (the default) enables web_search@*; empty = off (Execute -> FailedPrecondition
+      # no_connector).
+      WEB_SEARCH_PROVIDER: brave
+    # In the default stack (with egress-proxy): platform-api reports web search available by default.
     compose:
-      optIn: true
+      env:
+        WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
+      dependsOn: [egress-proxy]
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -487,7 +498,7 @@ services:
   # Compose policy-guard uses the `magnet` role (MAGNET_DB_PASSWORD).
   # In the default Compose stack (agent-runtime's send_agent_message needs it). Its other peers
   # (tool-mcp-registry, connector-runner, egress-proxy) are gRPC channels connected lazily, so it
-  # starts without the `apps` profile; calls to them fail until that profile is up.
+  # starts even while they are down; calls to them fail until they are up.
   - name: policy-guard
     language: rust
     kind: deployment
@@ -579,8 +590,6 @@ services:
     mtls:
       prefix: EGRESS
       mountPath: /var/run/magnet/tls
-    compose:
-      optIn: true
     dependsOnMigrations: false
     deploy:
       kubernetes: true

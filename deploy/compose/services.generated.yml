@@ -63,6 +63,7 @@ services:
       REGISTRY_URL: 'http://agent-registry:4101'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
       WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
+      WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
       - '4000:4000'
     volumes:
@@ -175,6 +176,7 @@ services:
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
+      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
       PORT: '4030'
       REGISTRY_URL: 'http://agent-registry:4101'
       RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'
@@ -183,6 +185,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
+      WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
       - '4030:4030'
     volumes:
@@ -413,13 +416,15 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'connector-runner'
-    profiles:
-      - 'apps'
+    depends_on:
+      egress-proxy:
+        condition: 'service_started'
     environment:
       EGRESS_PROXY_URL: 'http://egress-proxy:4212'
       GRPC_PORT: '4121'
       LOG_LEVEL: 'info'
       PORT: '4100'
+      WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
       - '4100:4100'
       - '4121:4121'
@@ -484,8 +489,6 @@ services:
       dockerfile: 'deploy/docker/rust-service.Dockerfile'
       args:
         BIN: 'egress-proxy'
-    profiles:
-      - 'apps'
     depends_on:
       tls-init:
         condition: 'service_completed_successfully'

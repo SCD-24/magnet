@@ -7,6 +7,7 @@ import {
   readSettingsLink,
   showSettingsLink,
 } from './settingsLink';
+import type { SettingsTarget } from './settingsLink';
 
 /**
  * Deep-link target of `/settings#<id>`, read once. The value kept across sign-in is dropped once
@@ -21,7 +22,7 @@ function useSettingsTarget(ready: boolean) {
     forgetPendingSettings();
     if (target) showSettingsLink(target);
   }, [ready, target]);
-  return { target, forget: () => setTarget(undefined) };
+  return { target, set: setTarget, forget: () => setTarget(undefined) };
 }
 
 function useSettingsOpen(resume: StepUpState | undefined, ready: boolean) {
@@ -36,7 +37,19 @@ function useSettingsOpen(resume: StepUpState | undefined, ready: boolean) {
     }
     setOpen(open);
   };
-  return { settingsOpen, setSettingsOpen, target: link.target };
+  return { settingsOpen, setSettingsOpen, target: link.target, setTarget: link.set };
+}
+
+/** A ref that is true while the component is mounted. */
+function useMounted() {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
 }
 
 /**
@@ -52,25 +65,21 @@ function useSettings(
   refresh: () => Promise<void>,
   ready: boolean,
 ) {
-  const { settingsOpen, setSettingsOpen, target } = useSettingsOpen(resume, ready);
+  const { settingsOpen, setSettingsOpen, target, setTarget } = useSettingsOpen(resume, ready);
   const [refreshing, setRefreshing] = useState(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMounted();
   const latest = useRef(0);
-  const openSettings = (): void => {
+  const open = (next?: SettingsTarget): void => {
     const id = ++latest.current;
+    setTarget(next);
     setRefreshing(true);
     setSettingsOpen(true);
     void refresh().finally(() => {
       if (mounted.current && id === latest.current) setRefreshing(false);
     });
   };
-  return { settingsOpen, setSettingsOpen, refreshing, openSettings, target };
+  const openSettings = (): void => open();
+  return { settingsOpen, setSettingsOpen, refreshing, openSettings, openSettingsAt: open, target };
 }
 
 /**
@@ -105,6 +114,7 @@ export function settingsProps(settings: ReturnType<typeof useSettingsWithShortcu
     onSettingsOpen: settings.setSettingsOpen,
     refreshing: settings.refreshing,
     onOpenSettings: settings.openSettings,
+    onOpenSettingsAt: settings.openSettingsAt,
     settingsTarget: settings.target,
   };
 }

@@ -3,6 +3,7 @@ import { App } from './App';
 import { ApiError, type Agent, type ApiEvent } from './api';
 import type { StepUpState } from './auth';
 import type { StreamHandlers } from './stream';
+import { makeApi } from './test/appApi-harness';
 import { findComposer } from './test/composer';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
@@ -11,58 +12,6 @@ const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active' };
 
 let handlers: StreamHandlers;
 let counter = 0;
-
-function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
-  return {
-    getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 'sam', defaultAgentId }),
-    listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
-    getThreadEvents: jest.fn(),
-    listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
-    postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
-    listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
-    decideApproval: jest.fn(),
-    listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
-    listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
-    putProviderApiKey: jest.fn(),
-    startProviderSubscription: jest.fn(),
-    completeProviderSubscription: jest.fn(),
-    disconnectProvider: jest.fn(),
-    previewChannelLink: jest.fn(),
-    confirmChannelLink: jest.fn(),
-    unlinkChannelIdentity: jest.fn(),
-    setDefaultChannelIdentity: jest.fn(),
-    listModels: jest.fn().mockResolvedValue({ models: [] }),
-    setAgentModel: jest.fn(),
-    getAgent: jest.fn(),
-    listAllRoutines: jest.fn().mockResolvedValue([]),
-    listRoutines: jest.fn(),
-    setRoutineEnabled: jest.fn(),
-    createRoutine: jest.fn(),
-    updateRoutine: jest.fn(),
-    deleteRoutine: jest.fn(),
-    listRoutineRuns: jest.fn(),
-    getNotificationPrefs: jest.fn().mockResolvedValue({
-      ...{ quietStartMin: null, quietEndMin: null },
-      ...{ timezone: 'UTC', batchWindowSecs: 300 },
-    }),
-    putNotificationPrefs: jest.fn(),
-    createAgent: jest.fn(),
-    listRooms: jest.fn().mockResolvedValue({ rooms: [], nextPageToken: '' }),
-    getRoom: jest.fn(),
-    createRoom: jest.fn(),
-    updateRoom: jest.fn(),
-    putRoomMember: jest.fn(),
-    removeRoomMember: jest.fn(),
-    deleteRoom: jest.fn(),
-    deleteAgentPermanently: jest.fn(),
-    bootstrapAgent: jest.fn(),
-    getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
-    getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
-    updateAgentProfile: jest.fn(),
-    archiveAgent: jest.fn(),
-    unarchiveAgent: jest.fn(),
-  };
-}
 
 function makeAuth(token: string | null) {
   return {
@@ -312,78 +261,6 @@ describe('App', () => {
     renderApp(api);
     await typeAndEnter('big');
     expect(await screen.findByText('Error: That message is too long.')).toBeInTheDocument();
-  });
-
-  it('reopens the step-up thread and marks its approval verified', async () => {
-    const api = makeApi([ATLAS]);
-    const approval = {
-      id: 'AP1',
-      agentId: 'A1',
-      actionHash: 'h',
-      riskClass: 'spend',
-      expiresAt: '2030-01-01T00:00:00Z',
-      action: { toolRef: 'pay', destination: 'bank', arguments: { amount: 5 } },
-    };
-    api.listApprovals.mockResolvedValue({ approvals: [approval], nextAfter: null });
-    api.getThreadEvents.mockResolvedValue({
-      events: [{ id: 'R1', type: 'agent.reply', payload: { threadId: 'TH9', text: 'old reply' } }],
-      nextAfter: null,
-    });
-    renderApp(api, makeAuth('tok'), undefined, { approvalId: 'AP1', threadId: 'TH9' });
-    expect(await screen.findByText('Verified. You can approve now.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
-    expect(await screen.findByText('old reply')).toBeInTheDocument();
-    expect(api.listApprovals).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'TH9' }));
-    expect(api.getThreadEvents).toHaveBeenCalledWith('TH9', { after: undefined });
-  });
-
-  it('reopens the step-up thread with the approval agent, not the default', async () => {
-    const api = makeApi([ATLAS, BOLT]);
-    renderApp(api, makeAuth('tok'), undefined, {
-      approvalId: 'AP1',
-      threadId: 'TH9',
-      agentId: 'A2',
-    });
-    expect(await screen.findByLabelText('Conversation with @bolt')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Conversation with @atlas')).not.toBeInTheDocument();
-  });
-
-  it('opens settings in a modal from the account menu, keeping the chat', async () => {
-    renderApp(makeApi([ATLAS]));
-    await typeAndEnter('keep me');
-    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
-    expect(
-      await within(dialog).findByRole('heading', { name: 'Settings', level: 2 }),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
-    expect(screen.queryByRole('heading', { name: 'Settings', level: 2 })).toBeNull();
-    expect(screen.getByText('keep me')).toBeVisible();
-  });
-
-  it('signs out from the account menu', async () => {
-    const { auth } = renderApp(makeApi([ATLAS]));
-    fireEvent.click(await screen.findByRole('button', { name: /Account menu for sam$/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-    expect(auth.signOut).toHaveBeenCalled();
-  });
-
-  it('shows the account button when there are no agents', async () => {
-    renderApp(makeApi([]));
-    await screen.findByRole('region', { name: 'Welcome to Magnet' });
-    expect(screen.getByRole('button', { name: /Account menu for sam$/ })).toBeInTheDocument();
-  });
-
-  it('reopens settings with the code after a link step-up', async () => {
-    const resume = {
-      approvalId: '',
-      threadId: '',
-      returnTo: 'settings' as const,
-      linkCode: 'ABCD2345',
-    };
-    renderApp(makeApi([ATLAS]), makeAuth('tok'), undefined, resume);
-    expect(await screen.findByLabelText('Link code')).toHaveValue('ABCD2345');
   });
 
   it('starts a new thread when another agent is selected', async () => {

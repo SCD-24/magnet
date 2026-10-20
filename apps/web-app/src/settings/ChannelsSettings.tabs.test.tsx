@@ -6,7 +6,10 @@ import { HIGHLIGHT_MS } from './useRowHighlight';
 function makeApi() {
   return {
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
-    listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
+    listModelProviders: jest.fn().mockResolvedValue({
+      providers: [],
+      webSearch: { available: true, connected: false, keyHint: null },
+    }),
   };
 }
 
@@ -89,6 +92,8 @@ describe('ChannelsSettings tabs', () => {
 describe('settings row registry contract', () => {
   it('mounts every registered row exactly once inside its tab panel', async () => {
     setup();
+    // The Web search row appears once the providers load and report search as available.
+    await act(async () => undefined);
     Object.entries(SETTINGS_ROWS).forEach(([row, tab]) => {
       expect(document.querySelectorAll(`[id="${row}"]`)).toHaveLength(1);
       const panel = document.getElementById(`settings-panel-${tab}`) as HTMLElement;

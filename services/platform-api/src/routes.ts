@@ -78,6 +78,8 @@ export interface RoutesDeps {
   models?: Client<typeof ModelGateway> | undefined;
   /** ProviderConnections client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   providerConnections?: Client<typeof ProviderConnections> | undefined;
+  /** WEB_SEARCH_PROVIDER; unset means GET /v1/model-providers reports web search as unavailable. */
+  webSearchProvider?: string | undefined;
   /** Computer Runtime client; absent when COMPUTER_URL is unset, computer routes then answer 503. */
   computer?: Client<typeof Computer> | undefined;
   /** memory-engine MemoryAdmin client; absent when MEMORY_ENGINE_URL is unset, memory routes then answer 503. */

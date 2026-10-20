@@ -1,7 +1,16 @@
+import type { PutWebSearchApiKeyResponse } from '@magnet/api-contract';
 import { send, type ApiConfig } from './api';
-import type { ModelProvider, ModelProviderStatus, ModelProvidersApi } from './modelProviderTypes';
+import type {
+  ModelProvider,
+  ModelProvidersApi,
+  ModelProvidersList,
+  ModelProviderStatus,
+  WebSearchConnection,
+} from './modelProviderTypes';
 
-function providerUrl(base: string, provider: ModelProvider): string {
+type PutKeyResult = ModelProviderStatus | PutWebSearchApiKeyResponse;
+
+function providerUrl(base: string, provider: ModelProvider | WebSearchConnection): string {
   return `${base}/model-providers/${encodeURIComponent(provider)}`;
 }
 
@@ -12,13 +21,14 @@ function providerUrl(base: string, provider: ModelProvider): string {
  */
 export function modelProvidersApi(config: ApiConfig): ModelProvidersApi {
   const base = `${config.apiUrl}/v1`;
-  const url = (provider: ModelProvider): string => providerUrl(base, provider);
+  const url = (provider: ModelProvider | WebSearchConnection): string =>
+    providerUrl(base, provider);
   return {
     listModelProviders: () => {
-      return send<{ providers: ModelProviderStatus[] }>(config, `${base}/model-providers`);
+      return send<ModelProvidersList>(config, `${base}/model-providers`);
     },
     putProviderApiKey: (provider, apiKey) => {
-      return send<ModelProviderStatus>(config, `${url(provider)}/api-key`, { apiKey }, 'PUT');
+      return send<PutKeyResult>(config, `${url(provider)}/api-key`, { apiKey }, 'PUT');
     },
     startProviderSubscription: (provider) => {
       return send<{ authorizeUrl: string }>(config, `${url(provider)}/subscription/start`, {});

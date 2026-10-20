@@ -50,6 +50,7 @@ body {
   font-size: var(--font-size-label);
   font-weight: var(--weight-medium);
   line-height: var(--line-height);
+  text-decoration: none;
   cursor: pointer;
   transition:
     background-color var(--motion-fast),
@@ -98,7 +99,7 @@ body {
   color: var(--color-text);
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 639px) {
   .button {
     min-height: var(--control-height-touch);
   }
@@ -162,7 +163,7 @@ body {
   cursor: not-allowed;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 639px) {
   .field input,
   .field select {
     min-height: var(--control-height-touch);

@@ -1,6 +1,13 @@
 import type { RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { COMPUTER_UNAVAILABLE_NOTICE, promptContext, selfIdentityLine } from './prompt-context.js';
+import {
+  COMPUTER_UNAVAILABLE_NOTICE,
+  WEB_SEARCH_NEEDS_KEY_NOTICE,
+  WEB_SEARCH_NEEDS_KEY_REPLY,
+  WEB_SEARCH_UNAVAILABLE_NOTICE,
+  promptContext,
+  selfIdentityLine,
+} from './prompt-context.js';
 
 const base: RunContext = { turns: [], memoryItems: [] };
 
@@ -29,6 +36,37 @@ describe('promptContext computer notice', () => {
     expect(parts[0]).toBe('Known facts:\n- likes tea');
     expect(parts[1]).toContain('<teammates>');
     expect(parts[2]).toBe(COMPUTER_UNAVAILABLE_NOTICE);
+  });
+});
+
+describe('promptContext web search notice', () => {
+  it('is absent unless the user is missing a web search key', () => {
+    expect(promptContext({ ...base, webSearchNeedsKey: false })).toBe('');
+    expect(promptContext(base)).not.toContain('web search');
+  });
+
+  it('tells the agent to answer a search request with a one-line pointer to Settings', () => {
+    const text = promptContext({ ...base, webSearchNeedsKey: true });
+    expect(text).toBe(WEB_SEARCH_NEEDS_KEY_NOTICE);
+    expect(text).toContain(
+      "reply with exactly this one line and nothing else: I can't search the web yet. [Add a search key in Settings](/settings#web-search).",
+    );
+    expect(WEB_SEARCH_NEEDS_KEY_REPLY).toBe(
+      "I can't search the web yet. [Add a search key in Settings](/settings#web-search).",
+    );
+    expect(text).toContain('Do not invent search results');
+  });
+
+  it('tells the agent to say it cannot search right now when the key check failed', () => {
+    const text = promptContext({ ...base, webSearchUnavailable: true });
+    expect(text).toBe(WEB_SEARCH_UNAVAILABLE_NOTICE);
+    expect(text).toContain("I can't search the web right now.");
+    expect(text).toContain('Do not invent search results');
+  });
+
+  it('follows the computer notice', () => {
+    const text = promptContext({ ...base, computerUnavailable: true, webSearchNeedsKey: true });
+    expect(text.split('\n\n')).toEqual([COMPUTER_UNAVAILABLE_NOTICE, WEB_SEARCH_NEEDS_KEY_NOTICE]);
   });
 });
 

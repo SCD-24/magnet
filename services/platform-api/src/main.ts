@@ -50,16 +50,21 @@ type FullDeps = ClientDeps & {
   sharedFiles?: SharedFilesSettings;
   computerTicketSecret?: string;
   computerVmsAvailable?: boolean;
+  webSearchProvider?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
 
-function buildFull(logger: Logger, deps: FullDeps) {
-  const pool = createPool(deps.db);
-  const verifier = createBearerVerifier({
+function bearerVerifierOf(deps: FullDeps) {
+  return createBearerVerifier({
     issuer: deps.issuer,
     audience: deps.audience,
     ...(deps.discoveryUrl ? { discoveryUrl: deps.discoveryUrl } : {}),
   });
+}
+
+function buildFull(logger: Logger, deps: FullDeps) {
+  const pool = createPool(deps.db);
+  const verifier = bearerVerifierOf(deps);
   const clients = buildClients(deps);
   const sharedFiles =
     deps.sharedFiles && buildSharedFilesService(deps.db, deps.sharedFiles, logger);
@@ -70,6 +75,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
     sharedFiles,
     computerTicketSecret: deps.computerTicketSecret,
     computerVmsAvailable: deps.computerVmsAvailable,
+    webSearchProvider: deps.webSearchProvider,
     ...clients,
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
@@ -198,6 +204,7 @@ function optionalDeps(
     ...(registryMtls ? { registryMtls } : {}),
     ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
     ...computerSettings(config),
+    ...(config.WEB_SEARCH_PROVIDER ? { webSearchProvider: config.WEB_SEARCH_PROVIDER } : {}),
     ...(memoryEngineUrl ? { memoryEngineUrl } : {}),
     ...(toolRegistryUrl ? { toolRegistryUrl } : {}),
     ...(discoveryUrl ? { discoveryUrl } : {}),

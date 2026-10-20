@@ -1,9 +1,26 @@
+import type { WebSearchErrorCode } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef } from 'react';
-import { ApiError, type Api, type ModelProvider, type ModelProviderStatus } from '../api';
+import {
+  ApiError,
+  type Api,
+  type ModelProvider,
+  type ModelProviderStatus,
+  type WebSearchConnection,
+  type WebSearchStatus,
+} from '../api';
 import { usePatchState } from './usePatchState';
 
 const UNREACHABLE = "Couldn't reach the model service. Try again.";
-const REASON_TEXT: Record<string, string> = {
+/**
+ * Error codes with their own text: the web search key routes' codes the UI can meet (a missing
+ * provider name or a subscription call cannot come from the Settings row), plus the provider ones.
+ */
+type ReasonCode =
+  | Exclude<WebSearchErrorCode, 'invalid_provider' | 'subscription_not_supported'>
+  | 'invalid_code'
+  | 'link_expired'
+  | 'subscription_unavailable';
+const REASON_TEXTS = {
   invalid_api_key: 'That key was rejected. Check it and try again.',
   invalid_body: 'That value was not accepted. Check it and try again.',
   invalid_code: 'That code was rejected. Check it and try again.',
@@ -11,20 +28,30 @@ const REASON_TEXT: Record<string, string> = {
   subscription_unavailable: 'Subscription sign-in is not available for this provider.',
   unavailable: UNREACHABLE,
   bad_gateway: UNREACHABLE,
-};
+} satisfies Record<ReasonCode, string>;
+const REASON_TEXT: Record<string, string | undefined> = REASON_TEXTS;
 const FALLBACK = 'Something went wrong. Try again.';
+
+/** Name a key can be stored under: a model provider or the web search key. */
+export type ConnectionName = ModelProvider | WebSearchConnection;
+
+const WEB_SEARCH: WebSearchConnection = 'web-search';
 
 /** What useModelProviders returns. */
 export interface ModelProviders {
   /** Null until the first load finishes. */
   rows: ModelProviderStatus[] | null;
   /** Inline error text per provider. */
-  errors: Partial<Record<ModelProvider, string>>;
+  errors: Partial<Record<ConnectionName, string>>;
   /** Inline error text from subscription sign-in, per provider. */
   subErrors: Partial<Record<ModelProvider, string>>;
+  /** Web search state; null until the first load finishes. */
+  webSearch: WebSearchStatus | null;
   /** True when the first load failed. */
   loadFailed: boolean;
   status: string;
+  /** Result of the last web search key save or removal; kept apart from `status`. */
+  webStatus: string;
   busy: boolean;
   /** Provider whose sign-in link was opened and awaits a pasted code. */
   awaiting: ModelProvider | null;
@@ -32,13 +59,25 @@ export interface ModelProviders {
   startSubscription: (provider: ModelProvider) => Promise<void>;
   completeSubscription: (provider: ModelProvider, code: string) => Promise<boolean>;
   disconnect: (provider: ModelProvider) => Promise<void>;
+  /** Stores the web search key; true when it was saved. */
+  saveWebSearchKey: (apiKey: string) => Promise<boolean>;
+  /** Removes the web search key; true when it was removed. */
+  removeWebSearchKey: () => Promise<boolean>;
   /** Fetches the list again. */
   retry: () => void;
 }
 
 type State = Pick<
   ModelProviders,
-  'rows' | 'errors' | 'subErrors' | 'loadFailed' | 'status' | 'busy' | 'awaiting'
+  | 'rows'
+  | 'webSearch'
+  | 'errors'
+  | 'subErrors'
+  | 'loadFailed'
+  | 'status'
+  | 'webStatus'
+  | 'busy'
+  | 'awaiting'
 >;
 type Patch = (change: Partial<State>) => void;
 type Field = 'errors' | 'subErrors';
@@ -52,7 +91,7 @@ export function readyFromRows(rows: ModelProviderStatus[] | null): boolean | und
   return rows?.some((row) => row.connected && row.status === 'active');
 }
 
-function withError(state: State, field: Field, provider: ModelProvider, text: string) {
+function withError(state: State, field: Field, provider: ConnectionName, text: string) {
   const next = { ...state[field], [provider]: text };
   return field === 'errors' ? { errors: next } : { subErrors: next };
 }
@@ -73,15 +112,15 @@ function isExpired(error: unknown): boolean {
 
 function useRunner(state: State, patch: Patch, onUnauthorized: () => void) {
   return async (
-    provider: ModelProvider,
+    provider: ConnectionName,
     call: () => Promise<unknown>,
     done: string,
     field: Field = 'errors',
   ) => {
-    patch({ busy: true, status: '', ...withError(state, field, provider, '') });
+    patch({ busy: true, status: '', webStatus: '', ...withError(state, field, provider, '') });
     try {
       await call();
-      patch({ status: done });
+      patch(provider === WEB_SEARCH ? { webStatus: done } : { status: done });
       return true;
     } catch (error) {
       if (isExpired(error)) onUnauthorized();
@@ -107,10 +146,12 @@ export function useModelProviders(
 ): ModelProviders {
   const [state, patch] = usePatchState<State>({
     rows: null,
+    webSearch: null,
     errors: {},
     subErrors: {},
     loadFailed: false,
     status: '',
+    webStatus: '',
     busy: false,
     awaiting: null,
   });
@@ -118,8 +159,9 @@ export function useModelProviders(
   const run = useRunner(state, patch, onUnauthorized);
   const finish = makeFinish(reload, onChanged);
   const keys = keyActions(api, run, finish);
+  const search = webSearchActions(api, run, reload);
   const retry = () => void reload();
-  return { ...state, ...keys, ...subscriptionActions(api, run, finish, patch), retry };
+  return { ...state, ...keys, ...search, ...subscriptionActions(api, run, finish, patch), retry };
 }
 
 function makeFinish(
@@ -144,10 +186,11 @@ function useReload(
     const id = ++latest.current;
     patch({ loadFailed: false });
     try {
-      const rows = (await api.listModelProviders()).providers;
+      const list = await api.listModelProviders();
       if (id !== latest.current) return undefined;
-      patch({ rows });
-      return rows;
+      const webSearch = list.webSearch ?? { available: false, connected: false, keyHint: null };
+      patch({ rows: list.providers, webSearch });
+      return list.providers;
     } catch (error) {
       if (id !== latest.current) return undefined;
       if (isExpired(error)) onUnauthorized();
@@ -170,6 +213,27 @@ function keyActions(api: Api, run: Run, finish: Finish) {
     },
     disconnect: async (provider: ModelProvider) => {
       await finish(await run(provider, () => api.disconnectProvider(provider), 'Disconnected.'));
+    },
+  };
+}
+
+function webSearchActions(
+  api: Api,
+  run: Run,
+  reload: () => Promise<ModelProviderStatus[] | null | undefined>,
+) {
+  const settle = async (ok: boolean): Promise<boolean> => {
+    if (ok) await reload();
+    return ok;
+  };
+  return {
+    saveWebSearchKey: async (apiKey: string) => {
+      const save = () => api.putProviderApiKey(WEB_SEARCH, apiKey);
+      return settle(await run(WEB_SEARCH, save, 'Web search key saved.'));
+    },
+    removeWebSearchKey: async () => {
+      const remove = () => api.disconnectProvider(WEB_SEARCH);
+      return settle(await run(WEB_SEARCH, remove, 'Web search key removed.'));
     },
   };
 }

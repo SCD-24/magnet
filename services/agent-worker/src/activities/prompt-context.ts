@@ -84,10 +84,39 @@ function computerBlock(context: RunContext): string {
   return context.computerUnavailable === true ? COMPUTER_UNAVAILABLE_NOTICE : '';
 }
 
+/** The exact line an agent without a web search key answers a search request with. */
+export const WEB_SEARCH_NEEDS_KEY_REPLY =
+  "I can't search the web yet. [Add a search key in Settings](/settings#web-search).";
+
+/** The exact line an agent answers with when the web search key check could not run. */
+export const WEB_SEARCH_UNAVAILABLE_REPLY = "I can't search the web right now.";
+
+/**
+ * What the agent says when asked to search the web but the user has not added a web search key.
+ * Without it the model sees no search tool and tends to refuse vaguely or invent results.
+ */
+export const WEB_SEARCH_NEEDS_KEY_NOTICE = [
+  "You have no web search tool because the user hasn't added a web search key.",
+  `If asked to search the web, reply with exactly this one line and nothing else: ${WEB_SEARCH_NEEDS_KEY_REPLY}`,
+  'Do not invent search results. You can still fetch a page from a link the user gives you.',
+].join(' ');
+
+/** What the agent says when asked to search the web but the key check could not run. */
+export const WEB_SEARCH_UNAVAILABLE_NOTICE = [
+  'You have no web search tool right now because the web search key could not be checked.',
+  `If asked to search the web, reply with exactly this one line and nothing else: ${WEB_SEARCH_UNAVAILABLE_REPLY}`,
+  'Do not invent search results. You can still fetch a page from a link the user gives you.',
+].join(' ');
+
+function webSearchBlock(context: RunContext): string {
+  if (context.webSearchNeedsKey === true) return WEB_SEARCH_NEEDS_KEY_NOTICE;
+  return context.webSearchUnavailable === true ? WEB_SEARCH_UNAVAILABLE_NOTICE : '';
+}
+
 /**
  * The gateway `context` text: known facts, then the room members block (room turns only), then
  * the teammates block when the run context has an identity or roster, then the computer notice
- * when this deployment has no agent computers.
+ * when this deployment has no agent computers, then the web search notice when the user has no key.
  * @param context - the run context built by agent-runtime.
  * @returns the context string; empty when there is nothing to say.
  */
@@ -98,6 +127,7 @@ export function promptContext(context: RunContext): string {
     roomMembersBlock(context),
     teammatesBlock(context),
     computerBlock(context),
+    webSearchBlock(context),
   ]
     .filter((s) => s !== '')
     .join('\n\n');

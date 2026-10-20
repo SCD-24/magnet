@@ -1,6 +1,9 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { parseSettingsHref } from '../settingsLink';
+import type { SettingsTarget } from '../settingsLink';
+import { useSettingsOpener } from '../settingsOpener';
 import { CodeBlock } from './CodeBlock';
 
 /** Props of Markdown. */
@@ -24,7 +27,7 @@ function safeUrl(value: string | undefined): URL | undefined {
 
 /** Empty string drops the URL: the link or image then renders as its plain text. */
 function urlTransform(value: string): string {
-  return safeUrl(value) ? value : '';
+  return safeUrl(value) || parseSettingsHref(value) ? value : '';
 }
 
 interface MdNode {
@@ -59,6 +62,30 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
     <a href={href} target="_blank" rel="noopener noreferrer nofollow">
       {children}
       {NEW_TAB}
+    </a>
+  );
+}
+
+/** A link to this app's Settings: opens the in-app Settings at the row on a plain click. */
+function SettingsLink({
+  href,
+  target,
+  children,
+}: {
+  href: string;
+  target: SettingsTarget;
+  children: ReactNode;
+}) {
+  const open = useSettingsOpener();
+  const onClick = (event: MouseEvent<HTMLAnchorElement>): void => {
+    const plain = !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    if (!open || !plain || event.button !== 0) return;
+    event.preventDefault();
+    open(target);
+  };
+  return (
+    <a href={href} onClick={onClick}>
+      {children}
     </a>
   );
 }
@@ -100,7 +127,15 @@ const components: Components = {
   h5: heading('h6'),
   h6: heading('h6'),
   a({ href, children }) {
-    return href ? <ExternalLink href={href}>{children}</ExternalLink> : <>{children}</>;
+    if (!href) return <>{children}</>;
+    const target = parseSettingsHref(href);
+    if (target)
+      return (
+        <SettingsLink href={href} target={target}>
+          {children}
+        </SettingsLink>
+      );
+    return <ExternalLink href={href}>{children}</ExternalLink>;
   },
   // Images are never loaded (tracking pixels, data exfiltration): a link to the URL instead.
   img({ src, alt }) {

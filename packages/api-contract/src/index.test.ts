@@ -46,6 +46,14 @@ describe('main entry is browser-safe', () => {
       'AGENT_ARCHIVE_MAX_VERSION',
       'AGENT_TITLE_MAX',
       'AGENT_INSTRUCTIONS_MAX',
+      'WEB_SEARCH_CONNECTION',
+      'WEB_SEARCH_MAX_KEY_LENGTH',
+      'WEB_SEARCH_DELETE_STATUS',
+      'WEB_SEARCH_ERROR_CODES',
+      'WEB_SEARCH_STATUS_FIXTURE',
+      'WEB_SEARCH_CONNECTED_FIXTURE',
+      'WEB_SEARCH_PUT_FIXTURE',
+      'WEB_SEARCH_PUT_RESPONSE_FIXTURE',
     ]);
     for (const [name, value] of Object.entries(main)) {
       if (plainConstants.has(name)) {

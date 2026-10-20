@@ -16,6 +16,18 @@ export interface RunContext {
    * not claim or promise VM access. Unset otherwise; optional so in-flight workflows replay.
    */
   computerUnavailable?: boolean;
+  /**
+   * True when the agent is set up for web search and this deployment supports it, but the user has
+   * not stored a web-search key, so web_search is not offered. The agent then answers a search
+   * request with a one-line pointer to Settings. Unset otherwise; optional so in-flight workflows replay.
+   */
+  webSearchNeedsKey?: boolean;
+  /**
+   * True when the agent is set up for web search and this deployment supports it, but the key
+   * check could not run, so web_search is not offered. The agent then says it cannot search right
+   * now. Unset otherwise; optional so in-flight workflows replay.
+   */
+  webSearchUnavailable?: boolean;
   /** True when this turn offers send_agent_message; else the agent must not claim it. Optional for replay. */
   messaging?: boolean;
 }
