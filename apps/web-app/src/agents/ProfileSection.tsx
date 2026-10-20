@@ -14,6 +14,7 @@ export interface ProfileSectionProps {
 }
 
 const ARCHIVED_TEXT = "Archived agents can't be edited.";
+const UNSAVED_TEXT = 'You have unsaved profile edits.';
 const SAVED_TEXT = 'Profile saved';
 /** How long Profile saved stays in the live region. */
 const SAVED_VISIBLE_MS = 4000;
@@ -62,11 +63,6 @@ function ReadMode({ editor, archived }: { editor: ProfileEditor; archived: boole
   return (
     <>
       <ReadFields editor={editor} />
-      {editor.hasUnsaved && (
-        <p className="settings-help" role="status">
-          You have unsaved profile edits.
-        </p>
-      )}
       {archived && <p className="settings-help">{ARCHIVED_TEXT}</p>}
     </>
   );
@@ -110,8 +106,14 @@ function useSavedText(justSaved: boolean): string {
   return justSaved && visible ? SAVED_TEXT : '';
 }
 
-/** Mounted for the whole section lifetime, empty until a save: screen readers skip a live region
- * that appears already holding its text. */
+/** Profile saved after a save, else the unsaved-edits line while a draft waits in read mode. */
+function useStatusText(editor: ProfileEditor): string {
+  const saved = useSavedText(editor.justSaved);
+  return saved || (editor.hasUnsaved ? UNSAVED_TEXT : '');
+}
+
+/** Mounted for the whole section lifetime, empty until a save or until the draft is left unsaved:
+ * screen readers skip a live region that appears already holding its text. */
 function SavedStatus({ text }: { text: string }) {
   return (
     <p role="status" className="settings-status profile-status">
@@ -132,7 +134,7 @@ export function ProfileSection({ api, agent, onSaved, onUnauthorized }: ProfileS
   const titleInput = useRef<HTMLInputElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   useEditFocus(editor.editing, titleInput, editButton);
-  const saved = useSavedText(editor.justSaved);
+  const status = useStatusText(editor);
   const archived = editor.agent.status === 'archived';
   const showEdit = editor.editing && !archived;
   return (
@@ -143,7 +145,7 @@ export function ProfileSection({ api, agent, onSaved, onUnauthorized }: ProfileS
         </h3>
         {!showEdit && !archived && <EditButton editor={editor} editButton={editButton} />}
       </div>
-      <SavedStatus text={saved} />
+      <SavedStatus text={status} />
       {showEdit ? (
         <ProfileEditForm editor={editor} titleInput={titleInput} />
       ) : (

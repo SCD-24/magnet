@@ -31,6 +31,12 @@ const edit = (): void => {
   fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
 };
 
+const savedStatus = (): HTMLElement => {
+  const node = document.querySelector<HTMLElement>('.profile-status');
+  if (!node) throw new Error('Profile saved live region is missing');
+  return node;
+};
+
 describe('ProfileSection', () => {
   it('shows the profile read-only with an Edit profile button', () => {
     setup();
@@ -176,14 +182,14 @@ describe('ProfileSection', () => {
     it('is the same, initially empty status node before and after a save', async () => {
       const { updateAgentProfile } = setup();
       updateAgentProfile.mockResolvedValue({ ...ATLAS, title: 'Lead', version: 3 });
-      const status = screen.getByRole('status');
+      const status = savedStatus();
       expect(status).toBeEmptyDOMElement();
       edit();
-      expect(screen.getByRole('status')).toBe(status);
+      expect(savedStatus()).toBe(status);
       fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Lead' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
       await waitFor(() => expect(status).toHaveTextContent('Profile saved'));
-      expect(screen.getByRole('status')).toBe(status);
+      expect(savedStatus()).toBe(status);
     });
 
     it('clears after four seconds and on the next edit', async () => {
@@ -191,7 +197,7 @@ describe('ProfileSection', () => {
       try {
         const { updateAgentProfile } = setup();
         updateAgentProfile.mockResolvedValue({ ...ATLAS, title: 'Lead', version: 3 });
-        const status = screen.getByRole('status');
+        const status = savedStatus();
         edit();
         fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Lead' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -206,6 +212,60 @@ describe('ProfileSection', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('conflict live region', () => {
+    it('is mounted empty before a 409 and receives the conflict text after it', async () => {
+      const { updateAgentProfile } = setup();
+      updateAgentProfile.mockRejectedValue(
+        new ProfileConflictError({ ...ATLAS, description: 'Changed elsewhere', version: 3 }),
+      );
+      edit();
+      const status = document.querySelector<HTMLElement>('.profile-conflict');
+      expect(status).toHaveAttribute('role', 'status');
+      expect(status).toBeEmptyDOMElement();
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Lead' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+      await waitFor(() =>
+        expect(status).toHaveTextContent(/changed elsewhere\. Your edits are kept/),
+      );
+      expect(document.querySelector('.profile-conflict')).toBe(status);
+    });
+
+    it('keeps role alert for a failed save', async () => {
+      const { updateAgentProfile } = setup();
+      updateAgentProfile.mockRejectedValue(new Error('boom'));
+      edit();
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Lead' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the profile.');
+      expect(document.querySelector('.profile-conflict')).toBeEmptyDOMElement();
+    });
+  });
+
+  describe('unsaved edits live region', () => {
+    it('is mounted empty before and receives the text after leaving edit with a dirty draft', () => {
+      const other: Agent = { ...ATLAS, id: 'A2', handle: 'beta', title: 'Builder' };
+      const props = {
+        api: { updateAgentProfile: jest.fn() },
+        onSaved: jest.fn(),
+        onUnauthorized: jest.fn(),
+      };
+      const { rerender } = render(<ProfileSection {...props} agent={ATLAS} />);
+      const status = savedStatus();
+      expect(status).toHaveAttribute('role', 'status');
+      expect(status).toBeEmptyDOMElement();
+      edit();
+      expect(savedStatus()).toBe(status);
+      expect(status).toBeEmptyDOMElement();
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Lead' } });
+      // switching agents leaves edit mode and keeps the draft
+      rerender(<ProfileSection {...props} agent={other} />);
+      expect(status).toBeEmptyDOMElement();
+      rerender(<ProfileSection {...props} agent={ATLAS} />);
+      expect(savedStatus()).toBe(status);
+      expect(status).toHaveTextContent('You have unsaved profile edits.');
     });
   });
 

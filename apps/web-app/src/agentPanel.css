@@ -469,6 +469,15 @@
   background: var(--color-surface-2);
 }
 
+/* Live regions stay mounted (empty) so a screen reader announces the text they later get; empty,
+   they take no room. */
+.profile-conflict:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 .profile-failed {
   display: flex;
   flex-wrap: wrap;

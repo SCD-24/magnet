@@ -161,14 +161,19 @@ function titleControl(titleInput: RefObject<HTMLInputElement>) {
   };
 }
 
+/**
+ * The version-conflict note. The live region is mounted (empty) with the form and only its text
+ * changes on a 409: screen readers skip a live region that appears already holding its text.
+ */
+function ConflictStatus({ editor }: { editor: ProfileEditor }) {
+  return (
+    <p className="settings-help profile-conflict" role="status">
+      {editor.notice === 'conflict' ? CONFLICT_TEXT : ''}
+    </p>
+  );
+}
+
 function Notice({ editor }: { editor: ProfileEditor }) {
-  if (editor.notice === 'conflict') {
-    return (
-      <p className="settings-help profile-conflict" role="status">
-        {CONFLICT_TEXT}
-      </p>
-    );
-  }
   if (editor.notice !== 'failed') return null;
   return (
     <div className="profile-failed">
@@ -270,6 +275,7 @@ export function ProfileEditForm({ editor, titleInput }: EditProps) {
       aria-busy={editor.saving}
     >
       <EditFields editor={editor} titleInput={titleInput} />
+      <ConflictStatus editor={editor} />
       <Notice editor={editor} />
       <Footer editor={editor} />
     </form>
