@@ -6,6 +6,7 @@ import { deriveRequestId } from './agent-message-recipients.js';
 import { alreadyWoken, guardAgentWakeClosed, recordWakeHeld, wakeAgent } from './agent-wake.js';
 import type { AgentWake, WakeVerdict } from './agent-wake.js';
 import { forEachConcurrently } from './concurrently.js';
+import { alertsOf } from './guard-error.js';
 import { loadRoom, resolveReplyTargets } from './room-routing.js';
 import { orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -132,6 +133,7 @@ function proposeWake(
       ...{ definitionVersion, taint: reply.taint ?? [], text: reply.text },
     },
     deps.logger,
+    alertsOf(deps),
   );
 }
 
@@ -177,22 +179,54 @@ async function wakeMember(
   await wakeAgent(deps, wakeOf(row, reply, target, limits.maxWakesPerCorrelation));
 }
 
-async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
+/** The members a room reply @mentions, each with the hop and conversation its wake would carry. */
+async function mentionedMembers(
+  deps: RoutingDeps,
+  row: EventRow,
+): Promise<{ reply: Reply; targets: Target[]; definitionVersion: string } | undefined> {
   const parsed = replySchema.safeParse(row.payload);
-  if (!parsed.success || !parsed.data.text.includes('@')) return;
+  if (!parsed.success || !parsed.data.text.includes('@')) return undefined;
   const reply = parsed.data;
   const room = await loadRoom(deps, row.user_id, reply.threadId);
   const parent = room === undefined ? undefined : await parentOf(deps, row, reply);
-  if (room === undefined || parent === undefined) return;
+  if (room === undefined || parent === undefined) return undefined;
   const lookup = (handle: string): Promise<string | undefined> =>
     orSkip(deps.agents.resolveHandle({ userId: row.user_id, handle }));
   const text = { senderAgentId: reply.agentId, text: reply.text };
   const ctx = { room, eventId: row.id };
-  const targets = await resolveReplyTargets(deps, row.user_id, text, ctx, lookup);
+  const ids = await resolveReplyTargets(deps, row.user_id, text, ctx, lookup);
   const { hop, correlationId, definitionVersion } = parent;
-  await forEachConcurrently(targets, (agentId) =>
-    wakeMember(deps, row, reply, { agentId, hop: hop + 1, correlationId }, definitionVersion),
+  const targets = ids.map((agentId) => ({ agentId, hop: hop + 1, correlationId }));
+  return { reply, targets, definitionVersion };
+}
+
+async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
+  const found = await mentionedMembers(deps, row);
+  if (found === undefined) return;
+  const { reply, targets, definitionVersion } = found;
+  await forEachConcurrently(targets, (target) =>
+    wakeMember(deps, row, reply, target, definitionVersion),
   );
+}
+
+/**
+ * Give up on a reply whose Guard call kept failing: every mentioned member still pending (not
+ * woken, and not over the hop limit, which wakeMember records without the Guard) gets a
+ * guard_unavailable note, so the wake fails closed and the reply stays posted. A member already
+ * noted for this reply (held or denied) keeps that note: recordDropped writes one per recipient.
+ * Throws when it cannot record, so the reply is retried rather than lost.
+ */
+async function abandonReply(deps: RoutingDeps, row: EventRow): Promise<void> {
+  const found = await mentionedMembers(deps, row);
+  if (found === undefined) return;
+  const { reply, targets } = found;
+  const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
+  const pending = targets.filter((t) => t.hop <= limits.maxHops);
+  await forEachConcurrently(pending, async (target) => {
+    if (await alreadyWoken(deps, row, target.agentId)) return;
+    const why = { reason: 'guard_unavailable' as const, limit: 0 };
+    await recordWakeHeld(deps, droppedPayload(row, reply, target, why));
+  });
 }
 
 /**
@@ -297,5 +331,6 @@ export function createRoomReplySubscriber(deps: SubscriberDeps): Subscriber {
     cursorName: ROOM_REPLY_CURSOR_NAME,
     selectSql: SELECT_REPLIES,
     handle: handleReply,
+    abandon: abandonReply,
   });
 }

@@ -73,11 +73,18 @@ interface RouteOpts {
   /** The recipient agent was deleted since the hold (the registry answers NotFound). */
   agentGone?: boolean;
   guard?: ReturnType<typeof guardOf>;
+  /** Per-event retry cap; the config defaults apply when unset. */
+  wakeRetry?: { maxAttempts: number; maxAgeMs: number };
 }
+
+/** One dropped-wake note the subscriber recorded. */
+type Note = Record<string, unknown>;
 
 /** A fake event log, room and task table; tasks insert ON CONFLICT DO NOTHING. */
 function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {}) {
   const tasks = new Set<string>();
+  const notes: Note[] = [];
+  const alerts: { event: string; fields: Record<string, unknown> }[] = [];
   const cursor: string[] = [];
   const run = (sql: string, params: unknown[] = []): Promise<unknown> => {
     if (sql.includes("type = 'approval.decided'")) return Promise.resolve({ rows: decisions });
@@ -109,6 +116,9 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
     ) {
       const key = `${String(params[0])}:${String(params[1])}`;
       return Promise.resolve({ rows: tasks.has(key) ? [{ id: TASK }] : [] });
+    }
+    if (sql.startsWith('INSERT INTO event_log.event') && params[3] === 'agent.message.dropped') {
+      notes.push(JSON.parse(params[4] as string) as Note);
     }
     if (sql.includes('count(*)')) return Promise.resolve({ rows: [{ n: 0 }] });
     if (sql.startsWith('INSERT INTO runtime.task')) {
@@ -145,8 +155,13 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
     logger,
     newId: () => TASK,
     guard: g.guard,
+    alerts: {
+      record: (event: string, fields: Record<string, unknown>) =>
+        void alerts.push({ event, fields }),
+    },
+    ...(opts.wakeRetry === undefined ? {} : { wakeRetry: opts.wakeRetry }),
   };
-  return { deps, tasks, start, started, cursor, proposals: g.proposals };
+  return { deps, tasks, start, started, cursor, notes, alerts, proposals: g.proposals };
 }
 
 function resultOf(f: ReturnType<typeof fakeDeps>) {
@@ -272,5 +287,28 @@ describe('approving a held room wake: Guard failures', () => {
     expect(r.proposals).toHaveLength(1);
     expect(r.tasks.size).toBe(0);
     expect(r.cursor).toEqual([]);
+    expect(r.notes).toEqual([]);
+  });
+
+  it('gives up after the attempt cap: a guard_unavailable note, no wake, the cursor moves on', async () => {
+    const down = new ConnectError('down', Code.Unavailable);
+    const guard = guardOf(down, down, Outcome.ALLOW);
+    const rows = [decided(APPROVAL, true), decided(APPROVAL_B, true, C1)];
+    vi.useFakeTimers();
+    try {
+      const f = fakeDeps(rows, { guard, wakeRetry: { maxAttempts: 2, maxAgeMs: 3_600_000 } });
+      const sub = createHeldWakeApprovalSubscriber(f.deps);
+      for (let i = 0; i < 2; i += 1) await sub.drain();
+      expect(f.notes).toHaveLength(1);
+      expect(f.notes[0]).toMatchObject({ reason: 'guard_unavailable', recipientAgentId: A });
+      expect(f.notes[0]).not.toHaveProperty('approvalId');
+      expect(f.notes[0]).not.toHaveProperty('messageId');
+      expect(f.alerts.map((a) => a.event)).toEqual(['agent_wake.event_abandoned']);
+      expect([...f.tasks]).toEqual([`${REPLY}:${B}`]);
+      expect(f.cursor).toEqual(['01ARZ3NDEKTSV4RRFFQ69G5FC0', C1]);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });

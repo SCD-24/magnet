@@ -1,133 +1,22 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
-import type { ActionOutcome } from '@magnet/guard-proto';
-import { createLogger } from '@magnet/service-kit';
-import { describe, expect, it, vi } from 'vitest';
-import type pg from 'pg';
-import type { GuardClient, MessageProposal } from './agent-message-guard.js';
-import type { ChannelTaskInput } from './delivery-types.js';
-import { createRoomReplySubscriber } from './room-reply-subscriber.js';
-
-const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
-const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
-const REPLY = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
-const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
-const CORR = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
-const SENDER = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
-const A = '01ARZ3NDEKTSV4RRFFQ69G5FB2';
-const B = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
-const APPROVAL = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
-const NEXT_REPLY = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
-/** The recipient's active definition version; each woken task is pinned to it (#350). */
-const RECIPIENT_VERSION = 4;
-const logger = createLogger('test', 'silent');
-
-const HANDLES: Record<string, string> = { a: A, b: B, sender: SENDER, outsider: 'Z' };
-
-interface Seen {
-  tasks: {
-    agentId: string;
-    hop: number;
-    correlationId: string | null;
-    requestedBy: string;
-    definitionVersion: number | null;
-  }[];
-  events: { type: string; payload: Record<string, unknown> }[];
-  seeded: number;
-  /** Event ids the cursor was saved at. */
-  cursor: string[];
-}
-
-interface RouteOpts {
-  parentHop?: number;
-  room?: boolean;
-  taint?: string[];
-  guard?: GuardClient;
-  /** The mentioned member's task for this reply already exists (a lookback replay). */
-  woken?: boolean;
-  /** Drain passes to run (a failed pass leaves the reply to the next). */
-  drains?: number;
-  /** A further reply after the first, in the same batch. */
-  next?: string;
-}
-
-async function route(text: string, opts: RouteOpts = {}) {
-  const seen: Seen = { tasks: [], events: [], seeded: 0, cursor: [] };
-  const base = { taskId: TASK, threadId: ROOM, agentId: SENDER, text };
-  const payload = opts.taint === undefined ? base : { ...base, taint: opts.taint };
-  const rows = [{ id: REPLY, user_id: USER, payload }];
-  if (opts.next !== undefined) {
-    rows.push({ id: NEXT_REPLY, user_id: USER, payload: { ...payload, text: opts.next } });
-  }
-  const run = (sql: string, params: unknown[] = []): Promise<unknown> => {
-    if (sql.includes('ON CONFLICT (name) DO NOTHING')) seen.seeded += 1;
-    if (sql.startsWith('SELECT id, user_id, payload')) return Promise.resolve({ rows });
-    if (sql.includes('runtime.subscription_cursor') && sql.includes('GREATEST')) {
-      seen.cursor.push(String(params[1]));
-    }
-    if (sql.includes('FROM runtime.room_member')) {
-      const ids = [SENDER, A, B];
-      return Promise.resolve({ rows: ids.map((agent_id) => ({ agent_id, wake: 'mention' })) });
-    }
-    if (sql.includes('FROM runtime.room WHERE')) {
-      const rows = opts.room === false ? [] : [{ lead_agent_id: null, archived_at: null }];
-      return Promise.resolve({ rows });
-    }
-    if (sql.includes('FROM runtime.task') && sql.includes('hop, correlation_id')) {
-      return Promise.resolve({ rows: [{ hop: opts.parentHop ?? 0, correlation_id: CORR }] });
-    }
-    if (sql.startsWith('SELECT 1 FROM runtime.task') && opts.woken === true) {
-      return Promise.resolve({ rows: [{}] });
-    }
-    if (sql.startsWith('INSERT INTO event_log.event') && sql.includes('NULL, NULL')) {
-      seen.events.push({
-        type: params[1] as string,
-        payload: JSON.parse(params[2] as string) as Record<string, unknown>,
-      });
-    }
-    if (sql.startsWith('INSERT INTO event_log.event') && params[3] === 'agent.message.dropped') {
-      seen.events.push({
-        type: 'agent.message.dropped',
-        payload: JSON.parse(params[4] as string) as Record<string, unknown>,
-      });
-    }
-    if (sql.startsWith('INSERT INTO runtime.task')) {
-      seen.tasks.push({
-        agentId: params[1] as string,
-        hop: params[7] as number,
-        correlationId: params[8] as string | null,
-        requestedBy: params[6] as string,
-        definitionVersion: params[9] as number | null,
-      });
-      return Promise.resolve({ rows: [{ id: TASK }] });
-    }
-    return Promise.resolve({ rows: [] });
-  };
-  const client = { query: run, release: vi.fn() };
-  const pool = { query: run, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
-  const start = vi.fn().mockResolvedValue({});
-  const resolveHandle = vi.fn((r: { handle: string }) => {
-    const id = HANDLES[r.handle];
-    return id === undefined
-      ? Promise.reject(new ConnectError('x', Code.NotFound))
-      : Promise.resolve({ id });
-  });
-  const getAgent = vi
-    .fn()
-    .mockResolvedValue({ id: A, definitionVersion: String(RECIPIENT_VERSION) });
-  const sub = createRoomReplySubscriber({
-    pool,
-    listenClientFactory: () => Promise.reject(new Error('unused')),
-    agents: { getAgent, resolveHandle, getDefaultAgent: vi.fn() },
-    temporal: { workflow: { start } },
-    logger,
-    newId: () => TASK,
-    ...(opts.guard === undefined ? {} : { guard: opts.guard }),
-  });
-  for (let i = 0; i < (opts.drains ?? 1); i += 1) await sub.drain();
-  const inputs = start.mock.calls.map((c) => (c[1] as { args: [ChannelTaskInput] }).args[0]);
-  return { ...seen, start, resolveHandle, inputs };
-}
+import { describe, expect, it } from 'vitest';
+import {
+  A,
+  APPROVAL,
+  B,
+  CORR,
+  NEXT_REPLY,
+  RECIPIENT_VERSION,
+  REPLY,
+  ROOM,
+  SENDER,
+  USER,
+  droppedReasons,
+  guardOf,
+  route,
+  routeWithRetryHeld,
+} from './room-reply-harness.js';
 
 describe('room reply mentions', () => {
   it('seeds a new cursor at now so earlier replies are not replayed', async () => {
@@ -169,38 +58,6 @@ describe('room reply mentions', () => {
     });
   });
 });
-
-/**
- * A fake Guard that answers each proposal with the next of `results` (the last one repeats; an
- * Error is thrown) and records them.
- */
-function guardOf(...results: (Outcome | Error)[]) {
-  const proposals: MessageProposal[] = [];
-  const guard: GuardClient = {
-    proposeAction: (p) => {
-      const result = results[Math.min(proposals.length, results.length - 1)] as Outcome | Error;
-      proposals.push(p);
-      if (result instanceof Error) return Promise.reject(result);
-      const out = { outcome: result, approvalId: APPROVAL, reason: '', result: new Uint8Array() };
-      return Promise.resolve(out as ActionOutcome);
-    },
-  };
-  return { guard, proposals };
-}
-
-/** Route with fake timers, so the backoff retry a failed drain pass schedules never fires. */
-async function routeWithRetryHeld(text: string, opts: RouteOpts) {
-  vi.useFakeTimers();
-  try {
-    return await route(text, opts);
-  } finally {
-    vi.clearAllTimers();
-    vi.useRealTimers();
-  }
-}
-
-const droppedReasons = (r: { events: { type: string; payload: Record<string, unknown> }[] }) =>
-  r.events.filter((e) => e.type === 'agent.message.dropped').map((e) => e.payload['reason']);
 
 describe('room reply mentions: tainted wake guard', () => {
   it('E1 a tainted @mention is ASKed: no task, no workflow, taint_held recorded', async () => {

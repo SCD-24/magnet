@@ -128,6 +128,12 @@ describe('configSchema', () => {
     expect(configSchema.safeParse({ ROOM_MAX_WAKES_PER_MESSAGE: '0' }).success).toBe(false);
   });
 
+  it('defaults the wake retry cap to 20 attempts, reads it from the environment, rejects 0', () => {
+    expect(configSchema.parse({}).WAKE_RETRY_MAX_ATTEMPTS).toBe(20);
+    expect(configSchema.parse({ WAKE_RETRY_MAX_ATTEMPTS: '5' }).WAKE_RETRY_MAX_ATTEMPTS).toBe(5);
+    expect(configSchema.safeParse({ WAKE_RETRY_MAX_ATTEMPTS: '0' }).success).toBe(false);
+  });
+
   it('accepts production with everything set', () => {
     const res = configSchema.safeParse({
       NODE_ENV: 'production',

@@ -5,6 +5,10 @@ import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { createBackoff } from './backoff.js';
+import { DEFAULT_WAKE_RETRY_MAX_AGE_MS, DEFAULT_WAKE_RETRY_MAX_ATTEMPTS } from './config.js';
+import type { WakeRetryLimits } from './config.js';
+import { EVENT_ABANDONED_ALERT, alertsOf, guardErrorCode, isGuardFailure } from './guard-error.js';
+import type { AlertRecorder } from './guard-error.js';
 import type { GuardClient } from './agent-message-guard.js';
 import { forEachConcurrently } from './concurrently.js';
 import { createListener } from './listener.js';
@@ -41,6 +45,12 @@ export interface SubscriberDeps {
   roomMaxWakes?: number;
   /** Policy Guard for agent-to-agent wakes (room @mentions); see agent-wake.ts. */
   guard?: GuardClient;
+  /** Per-event retry cap of the wake subscribers; the config defaults apply when unset. */
+  wakeRetry?: WakeRetryLimits;
+  /** Receives agent_wake.* alerts; structured error logs when unset. */
+  alerts?: AlertRecorder;
+  /** Clock, ms since epoch, for the retry age cap (test seam); Date.now when unset. */
+  now?: () => number;
 }
 
 /** What distinguishes one event subscriber from another. */
@@ -51,6 +61,19 @@ export interface EventSubscriberSpec {
   selectSql: string;
   /** Handle one event; throws to retry the batch on the next drain. */
   handle(deps: RoutingDeps, row: EventRow): Promise<void>;
+  /**
+   * Wake subscribers only: give up on an event whose Guard call kept failing (see
+   * {@link WakeRetryLimits}) by recording that its wake was dropped; the cursor then moves past
+   * it. Must fail closed: it throws when it cannot record, and the event is retried. Without it
+   * (or for a failure that is not a Guard failure) an event is retried until it succeeds.
+   */
+  abandon?(deps: RoutingDeps, row: EventRow, error: unknown): Promise<void>;
+}
+
+/** Failed attempts at one event, kept across drain passes until it is handled or abandoned. */
+interface Attempts {
+  count: number;
+  firstAt: number;
 }
 
 /** Subscriber handle. */
@@ -93,10 +116,55 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
   );
 }
 
+/**
+ * Whether to give up on an event whose handler just failed with `error`: only for a subscriber
+ * with an abandon hook and a failed Guard call, once the event has failed the configured number
+ * of attempts or for the configured time. Records the attempt, and on giving up abandons the event
+ * (which throws if it cannot record the drop, so the event stays pending) and raises the alert.
+ */
+async function abandoned(
+  ctx: { deps: RoutingDeps; name: string; spec: EventSubscriberSpec; tried: Map<string, Attempts> },
+  row: EventRow,
+  error: unknown,
+): Promise<boolean> {
+  const { deps, name, spec, tried } = ctx;
+  if (spec.abandon === undefined || !isGuardFailure(error)) return false;
+  const now = (deps.now ?? Date.now)();
+  const attempts = tried.get(row.id) ?? { count: 0, firstAt: now };
+  attempts.count += 1;
+  tried.set(row.id, attempts);
+  const limits = {
+    maxAttempts: deps.wakeRetry?.maxAttempts ?? DEFAULT_WAKE_RETRY_MAX_ATTEMPTS,
+    maxAgeMs: deps.wakeRetry?.maxAgeMs ?? DEFAULT_WAKE_RETRY_MAX_AGE_MS,
+  };
+  if (attempts.count < limits.maxAttempts && now - attempts.firstAt < limits.maxAgeMs) {
+    return false;
+  }
+  await spec.abandon(deps, row, error);
+  alertsOf(deps).record(EVENT_ABANDONED_ALERT, {
+    ...{ subscriber: name, code: guardErrorCode(error), eventId: row.id },
+    ...{ attempts: attempts.count, ageMs: now - attempts.firstAt },
+  });
+  return true;
+}
+
+/** Handle one event; a Guard failure that has used up its retries abandons it instead. */
+async function handleOrAbandon(
+  ctx: { deps: RoutingDeps; name: string; spec: EventSubscriberSpec; tried: Map<string, Attempts> },
+  row: EventRow,
+): Promise<void> {
+  try {
+    await ctx.spec.handle(ctx.deps, row);
+  } catch (error) {
+    if (!(await abandoned(ctx, row, error))) throw error;
+  }
+}
+
 async function drainOnce(
   deps: RoutingDeps,
   name: string,
   spec: EventSubscriberSpec,
+  tried: Map<string, Attempts>,
 ): Promise<void> {
   let after = lookbackFloor(await readCursor(deps.pool, name));
   let count = BATCH_SIZE;
@@ -104,7 +172,8 @@ async function drainOnce(
     const batch = await deps.pool.query<EventRow>(spec.selectSql, [after]);
     count = batch.rows.length;
     for (const row of batch.rows) {
-      await spec.handle(deps, row);
+      await handleOrAbandon({ deps, name, spec, tried }, row);
+      tried.delete(row.id);
       await saveCursor(deps.pool, name, row.id);
       after = row.id;
     }
@@ -117,9 +186,10 @@ async function drainPass(
   name: string,
   spec: EventSubscriberSpec,
   retry: ReturnType<typeof createBackoff>,
+  tried: Map<string, Attempts>,
 ): Promise<void> {
   try {
-    await drainOnce(deps, name, spec);
+    await drainOnce(deps, name, spec, tried);
     retry.reset();
   } catch (error) {
     deps.logger.error({ event: 'drain.failed', err: String(error) }, 'drain failed');
@@ -140,13 +210,14 @@ interface Drainer {
 function createDrainer(deps: RoutingDeps, name: string, spec: EventSubscriberSpec): Drainer {
   let current: Promise<void> | undefined;
   let pending = false;
+  const tried = new Map<string, Attempts>();
   const retry = createBackoff({ baseMs: RETRY_BASE_MS, maxMs: RETRY_MAX_MS }, () => {
     void drain();
   });
   const loop = async (): Promise<void> => {
     do {
       pending = false;
-      await drainPass(deps, name, spec, retry);
+      await drainPass(deps, name, spec, retry, tried);
     } while (pending);
   };
   const drain = (): Promise<void> => {

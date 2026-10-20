@@ -41,4 +41,5 @@ export const DROPPED_FIXTURES: Record<DropReason, ApiEvent> = {
   rate_limit: droppedEvent('rate_limit'),
   taint_held: droppedEvent('taint_held'),
   guard_denied: droppedEvent('guard_denied'),
+  guard_unavailable: droppedEvent('guard_unavailable'),
 };

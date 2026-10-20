@@ -281,6 +281,10 @@ describe('Thread', () => {
     it.each([
       ['taint_held', "@scout's message to @writer was held because it was based on web content."],
       ['guard_denied', "@scout's message to @writer was blocked by policy."],
+      [
+        'guard_unavailable',
+        "@scout's message to @writer was not delivered because the policy check was unavailable.",
+      ],
     ])('names both agents in the %s row and does not announce it', (reason, text) => {
       const agents = [
         { id: 'a1', handle: 'scout' },

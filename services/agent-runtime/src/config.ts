@@ -9,6 +9,16 @@ export const SEARCH_PROVIDERS = ['brave'] as const;
 export const DEFAULT_PORT = 4030;
 /** Default max room members woken by one room message. */
 export const DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE = 3;
+/** Default max failed Guard attempts at one event before a wake subscriber gives up on it. */
+export const DEFAULT_WAKE_RETRY_MAX_ATTEMPTS = 20;
+/** Default max age, ms, of a wake event's first failed Guard attempt before it is given up on. */
+export const DEFAULT_WAKE_RETRY_MAX_AGE_MS = 900_000;
+
+/** How long a wake subscriber keeps retrying one event whose Guard call fails. */
+export interface WakeRetryLimits {
+  maxAttempts: number;
+  maxAgeMs: number;
+}
 
 const RUNTIME_KEYS = [
   'DATABASE_URL',
@@ -94,6 +104,14 @@ export const configSchema = z
       .int()
       .min(1)
       .default(DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE),
+    /** Failed Guard attempts at one room wake event before it is dropped as guard_unavailable. */
+    WAKE_RETRY_MAX_ATTEMPTS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_WAKE_RETRY_MAX_ATTEMPTS),
+    /** Ms since an event's first failed Guard attempt after which it is dropped as guard_unavailable. */
+    WAKE_RETRY_MAX_AGE_MS: z.coerce.number().int().min(1).default(DEFAULT_WAKE_RETRY_MAX_AGE_MS),
     /** Max agent messages one user's agents may send per hour. */
     AGENT_MESSAGE_MAX_PER_USER_PER_HOUR: z.coerce
       .number()
@@ -170,6 +188,14 @@ export function agentMessageLimits(config: Config): AgentMessageLimits {
     maxFanOutPerTask: config.AGENT_MESSAGE_MAX_FANOUT_PER_TASK,
     maxPerUserPerHour: config.AGENT_MESSAGE_MAX_PER_USER_PER_HOUR,
   };
+}
+
+/**
+ * The wake subscribers' per-event retry cap from configuration.
+ * @param config - parsed configuration.
+ */
+export function wakeRetryLimits(config: Config): WakeRetryLimits {
+  return { maxAttempts: config.WAKE_RETRY_MAX_ATTEMPTS, maxAgeMs: config.WAKE_RETRY_MAX_AGE_MS };
 }
 
 /** Parsed agent-runtime configuration. */

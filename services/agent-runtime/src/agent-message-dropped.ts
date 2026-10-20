@@ -13,6 +13,13 @@ const SELECT_DROPPED = `SELECT 1 FROM event_log.event
   WHERE type = $1 AND payload->>'messageId' = $2
     AND ($3::text IS NULL OR payload->>'recipientAgentId' = $3) LIMIT 1`;
 
+/** Reasons of a wake the Guard did not clear (or could not be asked): recorded per recipient. */
+const HELD_REASONS: ReadonlySet<string> = new Set([
+  'taint_held',
+  'guard_denied',
+  'guard_unavailable',
+]);
+
 /** The part of the service logger the cap paths use. */
 export interface CapLogger {
   warn(obj: object, msg: string): void;
@@ -35,7 +42,7 @@ export async function recordDropped(
   const type = EVENT_TYPES.agentMessageDropped;
   if (body.messageId !== undefined) {
     // A held wake is per recipient: one reply can mention several agents, each shown its own note.
-    const held = body.reason === 'taint_held' || body.reason === 'guard_denied';
+    const held = HELD_REASONS.has(body.reason);
     const recipient = held ? (body.recipientAgentId ?? null) : null;
     const seen = await client.query(SELECT_DROPPED, [type, body.messageId, recipient]);
     if (seen.rows.length > 0) return;

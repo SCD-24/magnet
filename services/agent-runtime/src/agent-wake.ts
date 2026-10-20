@@ -8,7 +8,8 @@ import { logCapped, recordDropped } from './agent-message-dropped.js';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { guardArguments, propose } from './agent-message-guard.js';
 import type { GuardClient } from './agent-message-guard.js';
-import { guardErrorCode, isTransientGuardError } from './guard-error.js';
+import { guardErrorCode, isTransientGuardError, noteGuardFailure } from './guard-error.js';
+import type { AlertRecorder } from './guard-error.js';
 import { createTaskFromSeed } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 
@@ -59,27 +60,34 @@ export function holdReasonOf(out: ActionOutcome, taint: readonly string[]): Wake
 
 /**
  * Ask the Policy Guard whether the sender's turn may wake the recipient (MESSAGE proposal to
- * `agent:<recipientId>` with the turn's taint). Throws when the Guard is unreachable.
+ * `agent:<recipientId>` with the turn's taint). Throws when the Guard call fails; the error is
+ * tagged as a Guard failure, and an Unauthenticated one raises agent_wake.guard_unauthenticated.
  * @param guard - Policy Guard client.
  * @param p - the proposal.
+ * @param alerts - where an Unauthenticated failure is alerted; no alert when undefined.
  * @returns allowed, or the hold reason and the Guard's outcome.
  */
-export async function guardAgentWake(guard: GuardClient, p: WakeProposal): Promise<WakeVerdict> {
+export async function guardAgentWake(
+  guard: GuardClient,
+  p: WakeProposal,
+  alerts?: AlertRecorder,
+): Promise<WakeVerdict> {
   const args = guardArguments(
     p.recipientId,
     { text: p.text, in_reply_to: p.inReplyTo ?? null },
     p.priority ?? DEFAULT_PRIORITY,
   );
+  const who = { userId: p.userId, taskId: p.senderTaskId, senderAgentId: p.senderAgentId };
+  const proposal = { ...who, definitionVersion: p.definitionVersion, requestId: p.requestId };
   const out = await propose(
     guard,
-    {
-      ...{ userId: p.userId, taskId: p.senderTaskId, senderAgentId: p.senderAgentId },
-      ...{ definitionVersion: p.definitionVersion, requestId: p.requestId },
-      ...{ input: {}, taint: [...p.taint] },
-    },
+    { ...proposal, input: {}, taint: [...p.taint] },
     p.recipientId,
     args,
-  );
+  ).catch((error: unknown) => {
+    noteGuardFailure(error, alerts, { requestId: p.requestId, recipientAgentId: p.recipientId });
+    throw error;
+  });
   if (out.outcome === Outcome.ALLOW) return { allowed: true };
   return { allowed: false, reason: holdReasonOf(out, p.taint), outcome: out };
 }
@@ -95,17 +103,19 @@ export async function guardAgentWake(guard: GuardClient, p: WakeProposal): Promi
  * @param guard - Policy Guard client; undefined when the deployment has none.
  * @param p - the proposal.
  * @param logger - where a permanent Guard failure is logged.
+ * @param alerts - where an Unauthenticated failure is alerted; no alert when undefined.
  */
 export async function guardAgentWakeClosed(
   guard: GuardClient | undefined,
   p: WakeProposal,
   logger: Logger,
+  alerts?: AlertRecorder,
 ): Promise<WakeVerdict> {
   if (guard === undefined) {
     return p.taint.length === 0 ? { allowed: true } : GUARD_DENIED;
   }
   try {
-    return await guardAgentWake(guard, p);
+    return await guardAgentWake(guard, p, alerts);
   } catch (error) {
     if (isTransientGuardError(error)) throw error;
     // The error's own message, never the wake text (only its hash ever reaches the Guard).

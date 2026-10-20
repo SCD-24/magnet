@@ -17,8 +17,9 @@ import { NativeConnection, Worker } from '@temporalio/worker';
 import pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
 import type { GuardClient } from './agent-message-guard.js';
-import { agentMessageLimits, missingDeliveryKeys } from './config.js';
+import { agentMessageLimits, missingDeliveryKeys, wakeRetryLimits } from './config.js';
 import type { Config } from './config.js';
+import { logAlerts } from './guard-error.js';
 import { createDeliveryActivities } from './delivery-activities.js';
 import type { DeliveryDeps } from './delivery-activities.js';
 import { DIGEST_SIGNAL, digestWorkflowId } from './delivery-types.js';
@@ -264,6 +265,7 @@ function runtimeActivities(
   const { agents, memory, tools, guard, providerConnections } = clients;
   return createRuntimeActivities({
     ...{ pool, memory, agents, logger, agentMessageLimits: limits, ...computer },
+    alerts: logAlerts(logger),
     ...(config.WEB_SEARCH_PROVIDER === undefined
       ? {}
       : { webSearchProvider: config.WEB_SEARCH_PROVIDER }),
@@ -349,6 +351,15 @@ function allActivities(p: {
   };
 }
 
+/** The room fan-out cap, retry cap and alert recorder the wake subscribers share. */
+function wakeSettings(config: RuntimeConfig, logger: Logger) {
+  return {
+    roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
+    alerts: logAlerts(logger),
+    wakeRetry: wakeRetryLimits(config),
+  };
+}
+
 /**
  * Start the Temporal worker and the message.received and agent.message subscribers.
  * @param config - configuration with all runtime keys set.
@@ -371,7 +382,7 @@ export async function startRuntime(
   const deps = {
     ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
     agents: clients.agents,
-    roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
+    ...wakeSettings(config, logger),
     ...(clients.guard ? { guard: clients.guard } : {}),
   };
   const subscribers = SUBSCRIBERS.map((create) => create(deps));

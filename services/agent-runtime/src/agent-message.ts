@@ -21,6 +21,7 @@ import type { Cap } from './agent-message-caps.js';
 import { guardAgentWake } from './agent-wake.js';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import type { CapLogger } from './agent-message-dropped.js';
+import type { AlertRecorder } from './guard-error.js';
 import { refusal, rejected } from './agent-message-guard.js';
 import type { GuardClient } from './agent-message-guard.js';
 import { NOT_A_MEMBER, planDirect, planRoom } from './agent-message-recipients.js';
@@ -48,6 +49,8 @@ export interface AgentMessageDeps {
   limits?: AgentMessageLimits;
   /** Receives agent_message.capped warnings. */
   logger?: CapLogger;
+  /** Receives agent_wake.guard_unauthenticated when the Guard refuses the runtime's credential. */
+  alerts?: AlertRecorder;
 }
 
 /** The built-in send_agent_message tool exposed to the model when the Guard is configured. */
@@ -271,12 +274,13 @@ async function askGuard(
   const priority = msg.priority ?? DEFAULT_PRIORITY;
   for (const target of plan.targets) {
     // The shared wake guard: the same MESSAGE proposal a room @mention wake makes.
-    const verdict = await guardAgentWake(deps.guard, {
+    const proposal = {
       ...{ requestId: target.requestId, userId: input.userId, recipientId: target.id },
       ...{ senderAgentId: input.senderAgentId, senderTaskId: input.taskId },
       ...{ definitionVersion: input.definitionVersion, taint: input.taint ?? [] },
       ...{ text: msg.text, inReplyTo: msg.in_reply_to ?? null, priority },
-    });
+    };
+    const verdict = await guardAgentWake(deps.guard, proposal, deps.alerts);
     if (verdict.allowed) continue;
     return verdict.outcome === undefined
       ? rejected('message not permitted')

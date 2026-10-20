@@ -16,7 +16,9 @@ import type {
 import type pg from 'pg';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import type { GuardClient } from './agent-message-guard.js';
+import type { WakeRetryLimits } from './config.js';
 import type { ChannelTaskInput } from './delivery-types.js';
+import type { AlertRecorder } from './guard-error.js';
 import { resolveRoomTargets } from './room-routing.js';
 import type { RoomWakeContext } from './room-routing.js';
 
@@ -71,6 +73,12 @@ export interface RoutingDeps {
   roomMaxWakes?: number;
   /** Policy Guard for agent-to-agent wakes (room @mentions); see agent-wake.ts. */
   guard?: GuardClient;
+  /** Per-event retry cap of the wake subscribers; the config defaults apply when unset. */
+  wakeRetry?: WakeRetryLimits;
+  /** Receives agent_wake.* alerts; structured error logs when unset. */
+  alerts?: AlertRecorder;
+  /** Clock, ms since epoch, for the retry age cap (test seam); Date.now when unset. */
+  now?: () => number;
 }
 
 /** What a routed task is created from; the source event and recipient make it idempotent. */

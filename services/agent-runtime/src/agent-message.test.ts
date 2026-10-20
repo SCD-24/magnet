@@ -82,9 +82,12 @@ function setup(opts: {
   resolve?: () => unknown;
   counts?: { task: number; user: number };
   limits?: AgentMessageLimits;
+  /** Makes the Guard reject every proposal with this error. */
+  guardError?: Error;
 }) {
   const db = fakeDb(opts.task, opts.counts);
   const logger = { warn: vi.fn() };
+  const alerts: { event: string; fields: Record<string, unknown> }[] = [];
   const proposals: MessageProposal[] = [];
   const outs = opts.outcomes ?? [outcome({ outcome: Outcome.ALLOW })];
   let g = 0;
@@ -98,14 +101,19 @@ function setup(opts: {
     guard: {
       proposeAction: (p) => {
         proposals.push(p);
+        if (opts.guardError !== undefined) return Promise.reject(opts.guardError);
         return Promise.resolve(outs[Math.min(g++, outs.length - 1)] as ActionOutcome);
       },
     },
     newId: () => `01ARZ3NDEKTSV4RRFFQ69G5FM${n++}`,
     logger,
+    alerts: {
+      record: (event: string, fields: Record<string, unknown>) =>
+        void alerts.push({ event, fields }),
+    },
     ...(opts.limits === undefined ? {} : { limits: opts.limits }),
   });
-  return { ...db, proposals, send, resolveHandle, logger };
+  return { ...db, proposals, send, resolveHandle, logger, alerts };
 }
 
 const input = (extra: object = {}, requestId = REQ): SendAgentMessageInput => ({
@@ -286,6 +294,16 @@ describe('sendAgentMessage approval', () => {
     expect(s.proposals.map((p) => p.requestId)).toEqual([REQ, REQ]);
     expect(s.messages).toHaveLength(1);
     expect(s.events).toHaveLength(1);
+  });
+
+  it('alerts when the Guard refuses the runtime credential, never with message text', async () => {
+    const guardError = new ConnectError('no', Code.Unauthenticated);
+    const s = setup({ guardError });
+    await s.send(input()).catch(() => undefined);
+    const unauth = s.alerts.filter((a) => a.event === 'agent_wake.guard_unauthenticated');
+    expect(unauth.map((a) => a.fields['code'])).toEqual(['Unauthenticated']);
+    expect(JSON.stringify(s.alerts)).not.toContain(TEXT);
+    expect(s.messages).toHaveLength(0);
   });
 
   it('ASK without an approval id => rejected', async () => {

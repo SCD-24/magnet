@@ -4,7 +4,16 @@ import type { FailureCode } from './failureCopy';
 
 /** Why the loop guard refused or dropped an agent message (mirrors AGENT_MESSAGE_DROP_REASONS). */
 export type DropReason =
-  'hop_limit' | 'wake_limit' | 'fanout_limit' | 'rate_limit' | 'taint_held' | 'guard_denied';
+  | 'hop_limit'
+  | 'wake_limit'
+  | 'fanout_limit'
+  | 'rate_limit'
+  | 'taint_held'
+  | 'guard_denied'
+  | 'guard_unavailable';
+
+/** The reasons where the Policy Guard stopped a wake (held, blocked, or could not be asked). */
+export type GuardReason = 'taint_held' | 'guard_denied' | 'guard_unavailable';
 
 /** Limits the platform enforces by default; the copy names them when the event carries no limit. */
 export const DEFAULT_HOP_LIMIT = 3;
@@ -18,6 +27,8 @@ export const DROP_NOTE_TEXT: Record<DropReason, string> = {
   rate_limit: 'Stopped: hourly agent message limit reached',
   taint_held: 'A message to another agent was held because it was based on web content.',
   guard_denied: 'A message to another agent was blocked by policy.',
+  guard_unavailable:
+    'A message to another agent was not delivered because the policy check was unavailable.',
 };
 
 /** True when the string is a reason the platform records (mirrors AGENT_MESSAGE_DROP_REASONS). */
@@ -25,27 +36,25 @@ export function isDropReason(reason: string): reason is DropReason {
   return Object.hasOwn(DROP_NOTE_TEXT, reason);
 }
 
-/** The two reasons where the Policy Guard stopped a wake; their note names both agents. */
-export function isGuardReason(reason: string | undefined): reason is 'taint_held' | 'guard_denied' {
-  return reason === 'taint_held' || reason === 'guard_denied';
+/** The reasons where the Policy Guard stopped a wake; their note names both agents. */
+export function isGuardReason(reason: string | undefined): reason is GuardReason {
+  return reason === 'taint_held' || reason === 'guard_denied' || reason === 'guard_unavailable';
 }
 
 /**
  * Copy of a guard note naming the agents, e.g. "@a's message to @b was held because it was based
  * on web content." The wake that was stopped needs no reply, so it is a plain note.
- * @param reason - taint_held or guard_denied.
+ * @param reason - taint_held, guard_denied or guard_unavailable.
  * @param sender - handle of the agent whose message was stopped.
  * @param recipient - handle of the agent that was not woken.
  */
-export function guardNoteText(
-  reason: 'taint_held' | 'guard_denied',
-  sender: string,
-  recipient: string,
-): string {
+export function guardNoteText(reason: GuardReason, sender: string, recipient: string): string {
   const what = `${sender}'s message to ${recipient}`;
-  return reason === 'taint_held'
-    ? `${what} was held because it was based on web content.`
-    : `${what} was blocked by policy.`;
+  if (reason === 'taint_held') return `${what} was held because it was based on web content.`;
+  if (reason === 'guard_unavailable') {
+    return `${what} was not delivered because the policy check was unavailable.`;
+  }
+  return `${what} was blocked by policy.`;
 }
 
 /** The two reasons that pause a conversation until the user replies; their note is announced. */

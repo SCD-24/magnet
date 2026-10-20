@@ -2,6 +2,8 @@ import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES, agentMessageDroppedPayloadSchema } from '@magnet/runtime-contracts';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
+import { recordWakeHeld } from './agent-wake.js';
+import { guardErrorCode } from './guard-error.js';
 import { wakeApprovedMention } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { BATCH_SIZE, createEventSubscriberFromNow } from './subscriber.js';
@@ -60,6 +62,37 @@ export async function handleApprovalDecided(deps: RoutingDeps, row: EventRow): P
 }
 
 /**
+ * Give up on an approval whose re-proposal kept failing at the Guard: log it, note the dropped
+ * wake in the room and skip it (the member is never woken, so it fails closed). The note carries
+ * no messageId or approvalId: the taint_held note for this member already holds both, and the
+ * once-per-recipient check would drop a second one. Throws when it cannot record, so the approval
+ * is retried rather than lost.
+ * @param deps - routing dependencies.
+ * @param row - the approval.decided event.
+ * @param error - the Guard failure that exhausted the retries.
+ */
+export async function abandonApprovalDecided(
+  deps: RoutingDeps,
+  row: EventRow,
+  error: unknown,
+): Promise<void> {
+  const parsed = decidedSchema.safeParse(row.payload);
+  if (!parsed.success || !parsed.data.approved) return;
+  const found = await heldWakeOf(deps, row.user_id, parsed.data.approval_id);
+  if (found === undefined) return;
+  const { held } = found;
+  const what = { event: 'held_wake.abandoned', eventId: row.id, approvalId: held.approvalId };
+  deps.logger.warn(
+    { ...what, recipientAgentId: held.recipientAgentId, code: guardErrorCode(error) },
+    'approved wake dropped: policy guard unavailable',
+  );
+  const dropped: AgentMessageDroppedPayload = { ...held, reason: 'guard_unavailable', limit: 0 };
+  delete dropped.messageId;
+  delete dropped.approvalId;
+  await recordWakeHeld(deps, dropped);
+}
+
+/**
  * Create the approval.decided subscriber that wakes a room member whose tainted @mention the
  * Guard held for approval. A brand-new cursor starts at "now": earlier decisions are not replayed.
  * @param deps - pool, LISTEN client factory, clients and logger.
@@ -70,5 +103,6 @@ export function createHeldWakeApprovalSubscriber(deps: SubscriberDeps): Subscrib
     cursorName: HELD_WAKE_APPROVAL_CURSOR_NAME,
     selectSql: SELECT_DECISIONS,
     handle: handleApprovalDecided,
+    abandon: abandonApprovalDecided,
   });
 }

@@ -10,6 +10,7 @@ import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
 import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
+import type { AlertRecorder } from './guard-error.js';
 import { DESCRIPTION_MAX, TITLE_MAX, bareHandle, roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
@@ -73,6 +74,8 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   agentMessageLimits?: AgentMessageLimits;
   /** Receives agent_message.capped and computer.disabled warnings. */
   logger?: CapLogger;
+  /** Receives agent_wake.guard_unauthenticated alerts from the send_agent_message Guard call. */
+  alerts?: AlertRecorder;
   /**
    * True when the Computer Runtime is configured (COMPUTER_URL) and drives real VMs
    * (COMPUTER_VMS_AVAILABLE). Otherwise `computer@*` tools are
@@ -151,13 +154,14 @@ function messagingDeps(
   deps: RuntimeActivityDeps,
   newId: () => string,
 ): AgentMessageDeps | undefined {
-  const { guard, agents, pool, agentMessageLimits, logger } = deps;
+  const { guard, agents, pool, agentMessageLimits, logger, alerts } = deps;
   const resolveHandle = agents.resolveHandle?.bind(agents);
   if (guard === undefined || resolveHandle === undefined) return undefined;
   return {
     ...{ pool, guard, agents: { resolveHandle }, newId },
     ...(agentMessageLimits === undefined ? {} : { limits: agentMessageLimits }),
     ...(logger === undefined ? {} : { logger }),
+    ...(alerts === undefined ? {} : { alerts }),
   };
 }
 
