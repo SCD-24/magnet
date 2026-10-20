@@ -67,6 +67,46 @@ describe('AgentRail context menu opening', () => {
   });
 });
 
+describe('AgentRail context menu of a hidden agent', () => {
+  it('reads Show in sidebar and calls onUnhide', () => {
+    const onUnhide = jest.fn();
+    render(
+      <AgentRail
+        agents={[BOLT]}
+        hiddenAgents={[ATLAS]}
+        selectedId="1"
+        onSelect={jest.fn()}
+        onMarkRead={jest.fn()}
+        onUnhide={onUnhide}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hidden (1)' }));
+    fireEvent.contextMenu(row('@atlas'));
+    expect(screen.queryByRole('menuitem', { name: 'Hide from sidebar' })).toBeNull();
+    fireEvent.click(item('Show in sidebar'));
+    expect(onUnhide).toHaveBeenCalledWith('2');
+  });
+
+  it('reads Show in sidebar for a hidden agent shown in the main list because it is selected', () => {
+    const onUnhide = jest.fn();
+    render(
+      <AgentRail
+        agents={[BOLT, ATLAS]}
+        hiddenIds={new Set(['2'])}
+        selectedId="2"
+        onSelect={jest.fn()}
+        onMarkRead={jest.fn()}
+        onUnhide={onUnhide}
+        onHide={jest.fn()}
+      />,
+    );
+    fireEvent.contextMenu(row('@atlas'));
+    expect(screen.queryByRole('menuitem', { name: 'Hide from sidebar' })).toBeNull();
+    fireEvent.click(item('Show in sidebar'));
+    expect(onUnhide).toHaveBeenCalledWith('2');
+  });
+});
+
 describe('AgentRail context menu actions and focus', () => {
   it('calls the handlers with the row id and the row as opener', () => {
     const h = setup();

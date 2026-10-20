@@ -103,6 +103,67 @@ describe('AgentRail Jump to field', () => {
   });
 });
 
+describe('AgentRail Hidden group', () => {
+  const props = { selectedId: '1', onSelect: () => undefined };
+
+  it('is absent without hidden agents', () => {
+    render(<AgentRail agents={[PINNED]} {...props} />);
+    expect(screen.queryByRole('button', { name: /^Hidden/ })).toBeNull();
+  });
+
+  it('is a collapsed disclosure button with the count, and expands on click', () => {
+    render(<AgentRail agents={[PINNED]} hiddenAgents={[UNPINNED]} {...props} />);
+    const toggle = screen.getByRole('button', { name: 'Hidden (1)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: '@atlas' })).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '@atlas' })).toBeInTheDocument();
+  });
+
+  it('Show in sidebar unhides and moves focus to the row', () => {
+    const onUnhide = jest.fn();
+    const view = render(
+      <AgentRail
+        agents={[PINNED]}
+        hiddenAgents={[UNPINNED]}
+        onUnhide={onUnhide}
+        onMarkRead={jest.fn()}
+        {...props}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hidden (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show in sidebar @atlas' }));
+    expect(onUnhide).toHaveBeenCalledWith('2');
+    view.rerender(
+      <AgentRail
+        agents={[PINNED, UNPINNED]}
+        onUnhide={onUnhide}
+        onMarkRead={jest.fn()}
+        {...props}
+      />,
+    );
+    expect(screen.getByRole('button', { name: '@atlas' })).toHaveFocus();
+  });
+
+  it('Archive calls onArchive and focuses the selected row when none is left', () => {
+    const onArchive = jest.fn();
+    render(
+      <AgentRail agents={[PINNED]} hiddenAgents={[UNPINNED]} onArchive={onArchive} {...props} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hidden (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive @atlas' }));
+    expect(onArchive).toHaveBeenCalledWith('2');
+    expect(screen.getByRole('button', { name: '@bolt' })).toHaveFocus();
+  });
+
+  it('lists archived rows from status even without archived_at', () => {
+    const legacy = { id: '3', handle: 'old', status: 'archived' } as Agent;
+    render(<AgentRail agents={[PINNED]} archivedAgents={[legacy]} {...props} />);
+    expect(screen.getByRole('list', { name: 'Archived agents' })).toHaveTextContent('@old');
+  });
+});
+
 describe('AgentRail model badge', () => {
   it('shows the pinned model id, or Default model when unpinned', () => {
     renderRail([PINNED, UNPINNED]);

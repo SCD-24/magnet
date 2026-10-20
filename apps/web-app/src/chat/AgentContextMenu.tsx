@@ -32,6 +32,8 @@ export interface AgentContextMenuProps {
   onDelete?: () => void;
   /** Whether the agent is archived. */
   archived?: boolean;
+  /** Whether the agent is hidden from the sidebar; the Hide entry then reads Show in sidebar. */
+  hidden?: boolean;
   /** Whether this is the user's first agent, which can be neither archived nor deleted. */
   isDefault?: boolean;
   /** Dismisses the menu. */
@@ -220,6 +222,13 @@ function LifecycleItems(props: LifecycleItemsProps) {
   );
 }
 
+function Lifecycle(props: AgentContextMenuProps & { choose: LifecycleItemsProps['choose'] }) {
+  if (!props.onToggleArchive) return null;
+  const { archived = false, isDefault = false, onToggleArchive, onDelete, choose } = props;
+  const items = { archived, isDefault, onToggleArchive, onDelete, choose };
+  return <LifecycleItems {...items} />;
+}
+
 /**
  * Context menu of a rail row with Open details, Edit profile, Mark read, Hide from sidebar and,
  * when given, Archive or Unarchive and Delete permanently.
@@ -238,16 +247,12 @@ export function AgentContextMenu(props: AgentContextMenuProps) {
       <MenuItem label="Open details" onChoose={choose(onOpenDetails)} />
       {onEditProfile && <MenuItem label="Edit profile" onChoose={choose(onEditProfile)} />}
       <MenuItem label="Mark read" onChoose={choose(onMarkRead)} />
-      <MenuItem label="Hide from sidebar" disabled={!canHide} onChoose={choose(onHide)} />
-      {props.onToggleArchive && (
-        <LifecycleItems
-          archived={props.archived ?? false}
-          isDefault={props.isDefault ?? false}
-          onToggleArchive={props.onToggleArchive}
-          onDelete={props.onDelete}
-          choose={choose}
-        />
-      )}
+      <MenuItem
+        label={props.hidden ? 'Show in sidebar' : 'Hide from sidebar'}
+        disabled={!props.hidden && !canHide}
+        onChoose={choose(onHide)}
+      />
+      <Lifecycle {...props} choose={choose} />
     </MenuShell>
   );
 }

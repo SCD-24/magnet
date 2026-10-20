@@ -19,6 +19,7 @@ import { useAgentPanel } from './useAgentPanel';
 import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { useRailState } from './useRailState';
+import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
 import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
 import { useSelection } from './useSelection';
 import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatus';
@@ -126,6 +127,7 @@ function railActions(
       const from = drawer.release();
       panel.show(from ?? opener, 'profile');
     },
+    onUnhide: rail.unhide,
     onHide: (id: string): void => {
       const other = visible.find((a) => a.id !== id);
       if (id === agent.id && other) select(other.id);
@@ -144,11 +146,15 @@ function useRailMenu(
   const { agent, select } = selection;
   const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
   const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
+  useUnhideOpened(props.openAgent, rail.unhide);
+  usePruneArchivedHidden(props.archivedAgents, rail.hiddenIds, rail.unhide);
   const shown = agents.filter((a) => !rail.hiddenIds.has(a.id) || a.id === agent.id);
   const visible = shown.length > 0 ? shown : agents;
   return {
     railState: rail,
     agents: visible,
+    hiddenAgents: agents.filter((a) => rail.hiddenIds.has(a.id) && !visible.includes(a)),
+    hiddenIds: rail.hiddenIds,
     unreadIds: rail.unreadIds,
     working: workingStatuses(rail.workingFor, agents),
     canHide: (id: string): boolean => visible.some((a) => a.id !== id),

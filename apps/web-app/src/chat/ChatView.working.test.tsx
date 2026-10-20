@@ -83,7 +83,9 @@ describe('ChatView working-for status', () => {
     await act(async () => undefined);
     emit(MESSAGE);
     emit(created);
-    const status = screen.getByRole('status');
+    const status = screen
+      .getAllByRole('status')
+      .find((el) => el.classList.contains('chat-working-region')) as HTMLElement;
     expect(status).toHaveTextContent('Working for @atlas');
     const before = getThreadEvents.mock.calls.length;
     await act(async () => {

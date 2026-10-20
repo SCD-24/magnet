@@ -59,6 +59,39 @@
     display: none;
   }
 
+  /* The Hidden group collapses to its chevron icon with a count badge; the text stays the name. */
+  .rail-hidden-toggle {
+    position: relative;
+    justify-content: center;
+    padding: var(--space-2) 0;
+  }
+
+  .rail-hidden-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .rail-hidden-toggle::after {
+    content: attr(data-count);
+    min-width: 1.25em;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-2);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    letter-spacing: 0;
+    text-align: center;
+  }
+
+  .rail-hidden-actions {
+    display: none;
+  }
+
   .rail-footer {
     display: flex;
     justify-content: center;

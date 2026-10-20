@@ -127,6 +127,29 @@ describe('ChatView rail context menu', () => {
     expect(item('Hide from sidebar')).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('drops the hidden flag of an archived agent, so an unarchived one is back in the list', async () => {
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['A2']));
+    const archived: Agent = { ...BOLT, status: 'archived' };
+    const props = {
+      api: fakeApi(),
+      stream,
+      newId: () => 'ID',
+      stepUp: jest.fn(),
+      onUnauthorized: jest.fn(),
+      storageScope: SCOPE,
+    };
+    let view: ReturnType<typeof render> | undefined;
+    await act(async () => {
+      view = render(<ChatView {...props} agents={[ATLAS]} archivedAgents={[archived]} />);
+    });
+    expect(JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? '[]')).toEqual([]);
+    await act(async () => {
+      view?.rerender(<ChatView {...props} agents={[ATLAS, BOLT]} archivedAgents={[]} />);
+    });
+    expect(row('@bolt')).toBeInTheDocument();
+    expect(rail().queryByRole('button', { name: /Hidden/ })).not.toBeInTheDocument();
+  });
+
   it('shows an unread dot for a reply from another agent until Mark read', async () => {
     await renderChat();
     emitReply('A1');

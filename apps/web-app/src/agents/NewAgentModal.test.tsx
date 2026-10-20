@@ -14,14 +14,30 @@ const MODELS = [
 ];
 const CREATED: Agent = { id: 'N1', handle: '@dev-agent', status: 'active' };
 
-function setup(overrides: Partial<Record<keyof Api, jest.Mock>> = {}, agents: Agent[] = []) {
+interface Extra {
+  archivedAgents?: Agent[];
+  hiddenIds?: Set<string>;
+}
+
+function setup(
+  overrides: Partial<Record<keyof Api, jest.Mock>> = {},
+  agents: Agent[] = [],
+  extra: Extra = {},
+) {
   const api = {
     listModels: jest.fn().mockResolvedValue({ models: MODELS }),
     createAgent: jest.fn().mockResolvedValue(CREATED),
     ...overrides,
   };
-  const props = { onClose: jest.fn(), onCreated: jest.fn(), onUnauthorized: jest.fn() };
-  render(<NewAgentModal api={api as unknown as Api} agents={agents} {...props} />);
+  const props = {
+    onClose: jest.fn(),
+    onCreated: jest.fn(),
+    onUnauthorized: jest.fn(),
+    onPlaced: jest.fn(),
+    onRemoved: jest.fn(),
+    onOpenAgent: jest.fn(),
+  };
+  render(<NewAgentModal api={api as unknown as Api} agents={agents} {...extra} {...props} />);
   return { api, ...props };
 }
 
@@ -113,8 +129,75 @@ describe('NewAgentModal', () => {
     setup({}, [{ id: 'A', handle: '@dev-agent', status: 'active' }]);
     await ready();
     fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
-    expect(screen.getByText(/already taken/)).toBeVisible();
+    expect(screen.getByText(/already one of your agents/)).toBeVisible();
     expect(create()).toBeDisabled();
+  });
+
+  it('offers Open it for an active own agent and Show it for a hidden one', async () => {
+    const mine: Agent = { id: 'A', handle: '@dev-agent', status: 'active' };
+    const { onOpenAgent } = setup({}, [mine]);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    expect(screen.getByText(/already one of your agents/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Open it' }));
+    expect(onOpenAgent).toHaveBeenCalledWith('A');
+  });
+
+  it('offers Show it for an own agent hidden from the sidebar', async () => {
+    const mine: Agent = { id: 'A', handle: '@dev-agent', status: 'active' };
+    const { onOpenAgent } = setup({}, [mine], { hiddenIds: new Set(['A']) });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    expect(screen.getByText(/hidden from the sidebar/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show it' }));
+    expect(onOpenAgent).toHaveBeenCalledWith('A');
+  });
+
+  it('restores an archived own agent and opens it', async () => {
+    const old: Agent = { id: 'Z', handle: '@dev-agent', status: 'archived', version: 3 };
+    const saved: Agent = { id: 'Z', handle: '@dev-agent', status: 'active', version: 4 };
+    const unarchiveAgent = jest.fn().mockResolvedValue(saved);
+    const { onPlaced, onOpenAgent } = setup({ unarchiveAgent }, [], { archivedAgents: [old] });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    expect(screen.getByText(/one of your archived agents/)).toBeVisible();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Restore' })));
+    expect(unarchiveAgent).toHaveBeenCalledWith('Z', 3);
+    expect(onPlaced).toHaveBeenCalledWith(saved);
+    expect(onOpenAgent).toHaveBeenCalledWith('Z');
+  });
+
+  it('focuses a role radio on first open', async () => {
+    setup();
+    await ready();
+    expect(document.activeElement).toHaveAttribute('role', 'radio');
+  });
+
+  it('deletes an archived own agent after confirmation, then the name can be created', async () => {
+    const old: Agent = { id: 'Z', handle: '@dev-agent', status: 'archived', version: 3 };
+    const deleteAgentPermanently = jest.fn().mockResolvedValue(undefined);
+    const { onRemoved } = setup({ deleteAgentPermanently }, [], { archivedAgents: [old] });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('button', { name: 'Delete agent' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: '@dev-agent' } });
+    await act(async () => fireEvent.click(confirm));
+    expect(deleteAgentPermanently).toHaveBeenCalledWith('Z');
+    expect(onRemoved).toHaveBeenCalledWith('Z');
+    expect(screen.getByRole('dialog', { name: 'New agent' })).toBeVisible();
+    expect(handle()).toHaveFocus();
+  });
+
+  it("shows the plain taken message with no actions for someone else's handle", async () => {
+    const createAgent = jest.fn().mockRejectedValue(new ApiError(409, 'conflict', 'handle_taken'));
+    setup({ createAgent });
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    await act(async () => fireEvent.click(create()));
+    expect(screen.getByText(/already taken/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Restore|Show it|Open it|Delete/ })).toBeNull();
   });
 
   it('shows a taken-handle error on 409 and keeps what was entered', async () => {

@@ -1,10 +1,14 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import type { Agent, Api } from '../api';
+import { ConfirmDeleteDialog } from '../chat/ConfirmDeleteDialog';
+import { formatHandle } from '../chat/handle';
 import { ModelCombobox } from '../settings/ModelCombobox';
 import { defaultModelValue, useNewAgentForm, type NewAgentForm } from './useNewAgentForm';
 import { HANDLE_MAX, TITLE_MAX } from './agentHandle';
 import { RoleCards } from './RoleCards';
+import { OwnedHandleActions, type OwnedHandleActionsProps } from './OwnedHandleActions';
+import { ownAgentsOf } from './ownAgents';
 
 const ROLE_LABEL_ID = 'new-agent-role-label';
 const HANDLE_ERROR_ID = 'new-agent-handle-error';
@@ -12,13 +16,24 @@ const HANDLE_HELP_ID = 'new-agent-handle-help';
 const FORM_ERROR_ID = 'new-agent-error';
 /** Extra characters allowed while typing, so a pasted handle shows its length error. */
 const HANDLE_SLACK = 8;
+const NONE: ReadonlySet<string> = new Set();
 
 /** Props of NewAgentModal. */
 export interface NewAgentModalProps {
   api: Api;
-  /** Agents that exist already; their handles are rejected as you type. */
-  agents: readonly Pick<Agent, 'handle'>[];
+  /** Active agents; their handles are rejected as you type. */
+  agents: readonly Agent[];
+  /** Archived agents; their handles are rejected too, with Restore and Delete offered. */
+  archivedAgents?: readonly Agent[];
+  /** Ids of agents hidden from the sidebar. */
+  hiddenIds?: ReadonlySet<string>;
   onUnauthorized: () => void;
+  /** Files a restored agent in the session. */
+  onPlaced: (agent: Agent) => void;
+  /** Drops a permanently deleted agent from the session. */
+  onRemoved: (id: string) => void;
+  /** Opens an existing agent (shown in the sidebar again if hidden) and closes the modal. */
+  onOpenAgent: (id: string) => void;
   onClose: () => void;
   /** Called with the new agent once it was created. */
   onCreated: (agent: Agent) => void;
@@ -35,6 +50,13 @@ function HandleHints({ error }: { error: string }) {
       </p>
     </>
   );
+}
+
+type OwnedProps = Omit<OwnedHandleActionsProps, 'entry'>;
+
+function OwnedActions({ form, owned }: { form: NewAgentForm; owned: OwnedProps }) {
+  if (!form.ownMatch) return null;
+  return <OwnedHandleActions entry={form.ownMatch} {...owned} />;
 }
 
 function HandleField({ form }: { form: NewAgentForm }) {
@@ -130,7 +152,13 @@ function RoleField({ form }: { form: NewAgentForm }) {
   );
 }
 
-function NewAgentFormView({ form, onClose }: { form: NewAgentForm; onClose: () => void }) {
+interface FormViewProps {
+  form: NewAgentForm;
+  owned: OwnedProps;
+  onClose: () => void;
+}
+
+function NewAgentFormView({ form, owned, onClose }: FormViewProps) {
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     form.submit();
@@ -139,6 +167,7 @@ function NewAgentFormView({ form, onClose }: { form: NewAgentForm; onClose: () =
     <form className="new-agent" onSubmit={submit} aria-busy={form.submitting}>
       <RoleField form={form} />
       <HandleField form={form} />
+      <OwnedActions form={form} owned={owned} />
       <TitleField form={form} />
       <ModelField form={form} />
       <p id={FORM_ERROR_ID} role="alert" className="field-error">
@@ -149,24 +178,75 @@ function NewAgentFormView({ form, onClose }: { form: NewAgentForm; onClose: () =
   );
 }
 
+interface DeleteOwnedProps {
+  api: Api;
+  agent: Agent;
+  onUnauthorized: () => void;
+  onClose: () => void;
+  onDeleted: () => void;
+}
+
+/** The permanent-delete confirmation of an archived agent whose handle the user wants back. */
+function DeleteOwned({ api, agent, onUnauthorized, onClose, onDeleted }: DeleteOwnedProps) {
+  const handle = formatHandle(agent.handle);
+  return (
+    <ConfirmDeleteDialog
+      title="Delete agent permanently"
+      name={handle}
+      description={`This permanently deletes ${handle} with its conversations, routines, files and settings, so the handle can be used again. Messages it posted in rooms stay. This cannot be undone.`}
+      confirmLabel="Delete agent"
+      remove={() => api.deleteAgentPermanently(agent.id)}
+      onUnauthorized={onUnauthorized}
+      onClose={onClose}
+      onDeleted={onDeleted}
+    />
+  );
+}
+
+function useOwned(props: NewAgentModalProps, form: NewAgentForm) {
+  const [deleting, setDeleting] = useState<Agent | undefined>(undefined);
+  const [afterDelete, setAfterDelete] = useState(false);
+  const { api, onUnauthorized, onPlaced, onOpenAgent, onRemoved } = props;
+  const owned: OwnedProps = {
+    api,
+    onUnauthorized,
+    onPlaced,
+    onOpenAgent,
+    onAskDelete: setDeleting,
+  };
+  const cancelDelete = (): void => setDeleting(undefined);
+  const deleted = (): void => {
+    if (deleting) onRemoved(deleting.id);
+    form.clearTaken();
+    setAfterDelete(true);
+    cancelDelete();
+  };
+  return { owned, deleting, afterDelete, cancelDelete, deleted };
+}
+
 /**
  * Single-step modal that creates an agent from a role, handle, optional title and model.
  * @param props - backend client, existing agents and the close/created callbacks.
  * @returns the modal.
  */
 export function NewAgentModal(props: NewAgentModalProps) {
-  const { api, agents, onUnauthorized, onClose, onCreated } = props;
-  const takenHandles = agents.map((a) => a.handle);
-  const form = useNewAgentForm({ api, takenHandles, onUnauthorized, onCreated });
+  const { api, agents, archivedAgents = [], hiddenIds, onUnauthorized, onClose, onCreated } = props;
+  const ownAgents = ownAgentsOf(agents, archivedAgents, hiddenIds ?? NONE);
+  const form = useNewAgentForm({ api, ownAgents, onUnauthorized, onCreated });
+  const { owned, deleting, afterDelete, cancelDelete, deleted } = useOwned(props, form);
+  if (deleting) {
+    const delProps = { api, agent: deleting, onUnauthorized, onClose: cancelDelete };
+    return <DeleteOwned {...delProps} onDeleted={deleted} />;
+  }
   return (
     <SettingsModal
       title="New agent"
       closeLabel="Close"
       className="new-agent-modal"
-      initialFocus='[role="radio"]'
+      initialFocus={afterDelete ? '#new-agent-handle' : '[role="radio"]'}
       onClose={onClose}
     >
-      <NewAgentFormView form={form} onClose={onClose} />
+      <NewAgentFormView form={form} owned={owned} onClose={onClose} />
     </SettingsModal>
   );
 }

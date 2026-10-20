@@ -84,7 +84,9 @@ function errorTests(): void {
     await modal(page).getByRole('radio', { name: /QA/ }).click();
     await modal(page).getByLabel('Title (optional)').fill('Bug hunter');
     await modal(page).getByLabel('Handle').fill(TAKEN_HANDLE);
-    await expect(modal(page).getByRole('alert').first()).toContainText('already taken');
+    await expect(modal(page).getByRole('alert').first()).toContainText(
+      'already one of your agents',
+    );
     await expect(modal(page).getByRole('button', { name: 'Create' })).toBeDisabled();
   });
 }

@@ -1,9 +1,15 @@
-import { useRef, type ComponentProps, type ReactNode } from 'react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
-import { RailMenuHost, useRailFocus, type RailMenuHandlers } from './RailMenuHost';
+import { HiddenGroup } from './RailHiddenGroup';
+import {
+  RailMenuHost,
+  useRailFocus,
+  type RailMenuHandlers,
+  type RestoreFocus,
+} from './RailMenuHost';
 import {
   RailTooltip,
   useRailTooltip,
@@ -26,6 +32,10 @@ export interface AgentRailProps extends RailMenuHandlers {
   agents: Agent[];
   /** Archived agents, listed under an ARCHIVED label below the rooms; none, no group. */
   archivedAgents?: Agent[];
+  /** Agents hidden from the sidebar, listed in a collapsed 'Hidden (N)' group; none, no group. */
+  hiddenAgents?: Agent[];
+  /** Ids of every hidden agent, including a hidden one shown in the main list because it is selected. */
+  hiddenIds?: ReadonlySet<string>;
   /** The user's first agent: it cannot be archived or deleted. */
   defaultAgentId?: string;
   selectedId: string;
@@ -241,8 +251,8 @@ function RailBottom({ onSharedFiles, footer }: BottomProps) {
   );
 }
 
-function hasMenu({ onOpenDetails, onMarkRead, onHide }: RailMenuHandlers): boolean {
-  return Boolean(onOpenDetails ?? onMarkRead ?? onHide);
+function hasMenu({ onOpenDetails, onMarkRead, onHide, onUnhide }: RailMenuHandlers): boolean {
+  return Boolean(onOpenDetails ?? onMarkRead ?? onHide ?? onUnhide);
 }
 
 function unreadOf(props: AgentRailProps, agentId: string): boolean {
@@ -266,6 +276,22 @@ function ArchivedGroup(props: ListProps) {
   );
 }
 
+function RailHidden(props: ListProps & { restoreFocus: RestoreFocus }) {
+  const { hiddenAgents, onUnhide, onArchive, restoreFocus, tooltip } = props;
+  const renderRow = (agent: Agent): ReactNode => (
+    <RailItem
+      agent={agent}
+      selected={agent.id === props.selectedId}
+      unread={unreadOf(props, agent.id)}
+      working={props.working?.[agent.id]}
+      onSelect={props.onSelect}
+      menuProps={props.rowProps?.(agent.id)}
+      tipProps={tooltip.handlers(agent)}
+    />
+  );
+  return <HiddenGroup {...{ hiddenAgents, onUnhide, onArchive, restoreFocus, renderRow }} />;
+}
+
 function useRailMenuState(props: AgentRailProps) {
   const nav = useRef<HTMLElement>(null);
   const { target, rowProps, close } = useRowContextMenu();
@@ -273,12 +299,17 @@ function useRailMenuState(props: AgentRailProps) {
   return { nav, target, rowProps, close, restoreFocus, enabled: hasMenu(props) };
 }
 
+/** Whether an agent is hidden, also when it shows in the main list because it is selected. */
+function isHidden(rail: AgentRailProps, id: string): boolean {
+  return rail.hiddenIds?.has(id) ?? rail.hiddenAgents?.some((a) => a.id === id) ?? false;
+}
+
 function RailMenu(args: {
   rail: AgentRailProps;
   target: ComponentProps<typeof RailMenuHost>['target'];
   nav: ComponentProps<typeof RailMenuHost>['nav'];
   close: () => void;
-  restoreFocus: (id: string | null) => void;
+  restoreFocus: RestoreFocus;
 }) {
   const { rail, target, nav, close, restoreFocus } = args;
   return (
@@ -286,12 +317,47 @@ function RailMenu(args: {
       target={target}
       unread={unreadOf(rail, target.agentId)}
       archived={rail.archivedAgents?.some((a) => a.id === target.agentId) ?? false}
+      hidden={isHidden(rail, target.agentId)}
       isDefault={target.agentId === rail.defaultAgentId}
       handlers={rail}
       nav={nav}
       close={close}
       restoreFocus={restoreFocus}
     />
+  );
+}
+
+/** Wraps Show in sidebar and Archive so the rail's live region announces their result. */
+function withAnnouncements(rail: AgentRailProps, say: (text: string) => void): AgentRailProps {
+  const handleOf = (id: string): string => {
+    const all = [...rail.agents, ...(rail.hiddenAgents ?? []), ...(rail.archivedAgents ?? [])];
+    const agent = all.find((a) => a.id === id);
+    return agent ? formatHandle(agent.handle) : 'Agent';
+  };
+  const { onUnhide, onArchive } = rail;
+  return {
+    ...rail,
+    onUnhide:
+      onUnhide &&
+      ((id: string): void => {
+        onUnhide(id);
+        say(`${handleOf(id)} is back in the sidebar.`);
+      }),
+    onArchive:
+      onArchive &&
+      ((id: string): void => {
+        onArchive(id);
+        say(`${handleOf(id)} archived.`);
+      }),
+  };
+}
+
+/** The one polite live region of the rail; it announces Show in sidebar and Archive results. */
+function RailLiveRegion({ message }: { message: string }) {
+  return (
+    <div className="visually-hidden" role="status" aria-live="polite">
+      {message}
+    </div>
   );
 }
 
@@ -302,18 +368,27 @@ function RailMenu(args: {
  * @param props - agents, selection, change callback and the optional row actions.
  * @returns the rail.
  */
-export function AgentRail(props: AgentRailProps) {
-  const { nav, target, rowProps, close, restoreFocus, enabled } = useRailMenuState(props);
+export function AgentRail(rail: AgentRailProps) {
+  const [message, setMessage] = useState('');
+  const wired = withAnnouncements(rail, setMessage);
+  const { nav, target, rowProps, close, restoreFocus, enabled } = useRailMenuState(wired);
   const tooltip = useRailTooltip();
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
-      <RailHeading {...props} tooltip={tooltip} />
-      <RailList {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
-      {props.rooms && <RoomRailGroup {...props.rooms} />}
-      <ArchivedGroup {...props} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
+      <RailHeading {...wired} tooltip={tooltip} />
+      <RailList {...wired} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
+      {wired.rooms && <RoomRailGroup {...wired.rooms} />}
+      <RailHidden
+        {...wired}
+        rowProps={enabled ? rowProps : undefined}
+        tooltip={tooltip}
+        restoreFocus={restoreFocus}
+      />
+      <ArchivedGroup {...wired} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
       <RailTooltip tip={tooltip.tip} />
-      {enabled && target && <RailMenu {...{ rail: props, target, nav, close, restoreFocus }} />}
-      <RailBottom onSharedFiles={props.onSharedFiles} footer={props.footer} />
+      {enabled && target && <RailMenu {...{ rail: wired, target, nav, close, restoreFocus }} />}
+      <RailBottom onSharedFiles={wired.onSharedFiles} footer={wired.footer} />
+      <RailLiveRegion message={message} />
     </nav>
   );
 }

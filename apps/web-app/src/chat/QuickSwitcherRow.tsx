@@ -91,6 +91,7 @@ export function QuickSwitcherRow({ item, active, onHover, onChoose }: QuickSwitc
         <Highlight text={item.title} ranges={item.titleRanges} />
       </span>
       {item.current && <span className="qs-current">Current</span>}
+      {item.hidden && <span className="qs-hidden-tag">Hidden</span>}
       <Indicator item={item} />
       {item.archived && <span className="visually-hidden">archived</span>}
     </div>

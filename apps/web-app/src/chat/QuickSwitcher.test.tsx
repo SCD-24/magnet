@@ -70,6 +70,12 @@ describe('QuickSwitcher', () => {
     expect(screen.getByRole('option', { name: /^Old room.*archived$/ })).toBeInTheDocument();
   });
 
+  it('tags hidden agents with Hidden', () => {
+    setup();
+    type('hid');
+    expect(screen.getByRole('option', { name: /Ghost.*Hidden/ })).toBeInTheDocument();
+  });
+
   it('highlights matches with <mark>', () => {
     setup();
     type('bui');

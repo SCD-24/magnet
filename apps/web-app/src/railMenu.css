@@ -74,6 +74,89 @@
   list-style: none;
 }
 
+.rail-hidden {
+  margin-top: var(--space-3);
+}
+
+/* Same style as the TEAMMATES / ARCHIVED section labels; the text stays 'Hidden (N)'. */
+.rail-hidden-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--tap-target-size);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.rail-hidden-chevron {
+  flex: none;
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+}
+
+.rail-hidden-toggle[aria-expanded='true'] .rail-hidden-chevron {
+  transform: rotate(0deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-hidden-chevron {
+    transition: none;
+  }
+}
+
+.rail-hidden-toggle:hover {
+  background: var(--color-surface-2);
+}
+
+.rail-hidden-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail-hidden-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+.rail-hidden-action {
+  min-height: var(--tap-target-size);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.rail-hidden-action:hover {
+  background: var(--color-surface-2);
+}
+
+.rail-hidden-row .rail-item-name {
+  color: var(--color-text-2);
+}
+
+.qs-hidden-tag {
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}
+
 .rail-item[data-archived] .rail-item-name {
   color: var(--color-text-2);
 }

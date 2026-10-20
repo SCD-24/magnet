@@ -10,6 +10,8 @@ export interface RailMenuHandlers {
   onEditProfile?: (id: string, opener: HTMLElement) => void;
   onMarkRead?: (id: string) => void;
   onHide?: (id: string) => void;
+  /** Shows a hidden agent in the sidebar again. */
+  onUnhide?: (id: string) => void;
   canHide?: (id: string) => boolean;
   /** Archives an active agent; with onUnarchive it adds the lifecycle entries to the menu. */
   onArchive?: (id: string) => void;
@@ -24,11 +26,18 @@ function rowsOf(nav: RefObject<HTMLElement>): HTMLElement[] {
   return Array.from(nav.current?.querySelectorAll<HTMLElement>(ROW_SELECTOR) ?? []);
 }
 
-function rowOf(nav: RefObject<HTMLElement>, id: string | null): HTMLElement | undefined {
-  const rows = rowsOf(nav);
+function rowOf(
+  nav: RefObject<HTMLElement>,
+  id: string | null,
+  mainOnly = false,
+): HTMLElement | undefined {
+  const rows = rowsOf(nav).filter((row) => !mainOnly || row.closest('.rail-list') !== null);
   if (id === null) return rows.find((row) => row.getAttribute('aria-current') === 'true');
   return rows.find((row) => row.dataset.agentId === id);
 }
+
+/** Asks for focus on a row; with `main`, only once that row is in the main agent list. */
+export type RestoreFocus = (id: string | null, main?: boolean) => void;
 
 /**
  * Focus handoff after the menu unmounts: `request(id)` focuses that row after the next render,
@@ -36,16 +45,48 @@ function rowOf(nav: RefObject<HTMLElement>, id: string | null): HTMLElement | un
  * @param nav - the rail's nav element.
  * @returns the request function.
  */
-export function useRailFocus(nav: RefObject<HTMLElement>): (id: string | null) => void {
-  const pending = useRef<{ id: string | null } | null>(null);
+export function useRailFocus(nav: RefObject<HTMLElement>): RestoreFocus {
+  const { pending, request, clear } = usePendingFocus();
   useEffect(() => {
     const want = pending.current;
-    pending.current = null;
-    if (want) rowOf(nav, want.id)?.focus();
+    if (!want) return;
+    const row = rowOf(nav, want.id, want.main);
+    // A main-list request outlives renders until the row arrives (e.g. after an unarchive call).
+    if (!row && want.main) return;
+    clear();
+    row?.focus();
   });
-  return useCallback((id) => {
-    pending.current = { id };
+  return request;
+}
+
+interface PendingFocus {
+  id: string | null;
+  main: boolean;
+}
+
+/** The pending focus request; one that outlives renders is dropped on the next user input. */
+function usePendingFocus() {
+  const pending = useRef<PendingFocus | null>(null);
+  const drop = useRef<(() => void) | null>(null);
+  const clear = useCallback((): void => {
+    pending.current = null;
+    drop.current?.();
+    drop.current = null;
   }, []);
+  useEffect(() => clear, [clear]);
+  const request = useCallback<RestoreFocus>(
+    (id, main = false) => {
+      clear();
+      pending.current = { id, main };
+      if (!main) return;
+      const events = ['pointerdown', 'keydown'] as const;
+      events.forEach((name) => document.addEventListener(name, clear, true));
+      drop.current = () =>
+        events.forEach((name) => document.removeEventListener(name, clear, true));
+    },
+    [clear],
+  );
+  return { pending, request, clear };
 }
 
 /** Props of RailMenuHost. */
@@ -55,11 +96,13 @@ export interface RailMenuHostProps {
   handlers: RailMenuHandlers;
   /** Whether the row's agent is archived. */
   archived?: boolean;
+  /** Whether the row's agent is hidden from the sidebar. */
+  hidden?: boolean;
   /** Whether the row's agent is the user's first agent. */
   isDefault?: boolean;
   nav: RefObject<HTMLElement>;
   close: () => void;
-  restoreFocus: (id: string | null) => void;
+  restoreFocus: RestoreFocus;
 }
 
 /**
@@ -80,6 +123,7 @@ export function RailMenuHost(props: RailMenuHostProps) {
       unread={unread}
       canHide={handlers.canHide?.(agentId) ?? true}
       archived={props.archived}
+      hidden={props.hidden}
       isDefault={props.isDefault}
       {...actions}
       onClose={(reason: MenuCloseReason) => {
@@ -108,11 +152,21 @@ function menuActions(props: RailMenuHostProps) {
       handlers.onMarkRead?.(agentId);
       restoreFocus(agentId);
     },
-    onHide: (): void => {
-      handlers.onHide?.(agentId);
-      restoreFocus(null);
-    },
+    onHide: hideAction(props),
     ...lifecycleActions(props),
+  };
+}
+
+/** Hide focuses the selected row; Show in sidebar focuses the row that came back. */
+function hideAction({ target, handlers, hidden, restoreFocus }: RailMenuHostProps) {
+  return (): void => {
+    if (hidden) {
+      restoreFocus(target.agentId, true);
+      handlers.onUnhide?.(target.agentId);
+      return;
+    }
+    handlers.onHide?.(target.agentId);
+    restoreFocus(null);
   };
 }
 
@@ -123,7 +177,8 @@ function lifecycleActions({ target, handlers, archived, restoreFocus }: RailMenu
   if (!onArchive || !onUnarchive) return {};
   return {
     onToggleArchive: (): void => {
-      restoreFocus(agentId);
+      // An unarchived row reaches the main list only when the call returns.
+      restoreFocus(agentId, archived);
       if (archived) onUnarchive(agentId);
       else onArchive(agentId);
     },

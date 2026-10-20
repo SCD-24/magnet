@@ -9,6 +9,8 @@ export interface NewAgentControl {
   show: () => void;
   hide: () => void;
   created: (agent: Agent) => void;
+  /** Opens an agent that exists already (restored, shown or active) and closes the modal. */
+  openExisting: (id: string) => void;
   /** Agent to open with the composer focused; a new nonce per created agent. */
   openAgent?: { id: string; nonce: number };
 }
@@ -29,10 +31,13 @@ export function useNewAgent(
   const show = (): void => setOpen(true);
   const enabled = session.phase === 'ready' && session.modelProvidersReady !== false;
   useNewAgentShortcut({ enabled, blocked: blocked || open, onOpen: show });
-  const created = (agent: Agent): void => {
-    session.addAgent(agent);
-    setOpenAgent((current) => ({ id: agent.id, nonce: (current?.nonce ?? 0) + 1 }));
+  const openExisting = (id: string): void => {
+    setOpenAgent((current) => ({ id, nonce: (current?.nonce ?? 0) + 1 }));
     setOpen(false);
   };
-  return { open, show, hide: () => setOpen(false), created, openAgent };
+  const created = (agent: Agent): void => {
+    session.addAgent(agent);
+    openExisting(agent.id);
+  };
+  return { open, show, hide: () => setOpen(false), created, openExisting, openAgent };
 }

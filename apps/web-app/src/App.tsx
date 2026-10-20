@@ -7,6 +7,7 @@ import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
 import { ChatView } from './chat/ChatView';
+import { loadIds } from './chat/railPrefs';
 import { useDeepLink, type DeepLink } from './deepLink';
 import { SharedFilesView } from './files/SharedFilesView';
 import { useSharedRoute, type SharedRoute } from './files/useSharedRoute';
@@ -205,19 +206,30 @@ function SharedView(props: BodyProps & { sharedApi: SharedFilesApi }) {
   );
 }
 
+function NewAgentSlot(props: BodyProps) {
+  const { newAgent, session } = props;
+  if (!newAgent.open) return null;
+  return (
+    <NewAgentModal
+      api={props.api}
+      agents={session.agents}
+      archivedAgents={session.archivedAgents}
+      hiddenIds={new Set(loadIds('hidden', session.username))}
+      onUnauthorized={props.onUnauthorized}
+      onClose={newAgent.hide}
+      onCreated={newAgent.created}
+      onPlaced={props.onAgentPlaced}
+      onRemoved={props.onAgentRemoved}
+      onOpenAgent={newAgent.openExisting}
+    />
+  );
+}
+
 function Overlays(props: BodyProps) {
-  const { settingsOpen, onSettingsOpen, newAgent, session } = props;
+  const { settingsOpen, onSettingsOpen } = props;
   return (
     <>
-      {newAgent.open && (
-        <NewAgentModal
-          api={props.api}
-          agents={session.agents}
-          onUnauthorized={props.onUnauthorized}
-          onClose={newAgent.hide}
-          onCreated={newAgent.created}
-        />
-      )}
+      <NewAgentSlot {...props} />
       {settingsOpen && (
         <SettingsModal title="Settings" onClose={() => onSettingsOpen(false)}>
           <SettingsBody {...props} />

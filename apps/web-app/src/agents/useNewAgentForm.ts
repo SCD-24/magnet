@@ -3,15 +3,15 @@ import { pinValue, useModels, type ModelCatalog } from '../settings/useModelPick
 import { usePatchState } from '../settings/usePatchState';
 import { validateHandle } from './agentHandle';
 import { roleOption } from './agentRoles';
+import { findOwn, ownMessage, TAKEN_BY_OTHER, type OwnAgent } from './ownAgents';
 
-const TAKEN = 'That handle is already taken. Choose another one.';
 const FAILED = 'Could not create the agent. Check the details and try again.';
 
 /** Inputs of {@link useNewAgentForm}. */
 export interface NewAgentFormDeps {
   api: Api;
-  /** Handles already in use (with or without a leading @); checked as the user types. */
-  takenHandles: readonly string[];
+  /** The caller's own agents (active, hidden, archived); their handles are checked as the user types. */
+  ownAgents: readonly OwnAgent[];
   onUnauthorized: () => void;
   /** Called with the created agent. */
   onCreated: (agent: Agent) => void;
@@ -54,6 +54,10 @@ export interface NewAgentForm {
   catalog: ModelCatalog;
   /** Inline error of the Handle field; empty when none. */
   handleError: string;
+  /** The own agent that has the typed handle, when it is the reason the handle is taken. */
+  ownMatch?: OwnAgent;
+  /** Forgets a 409 for the typed handle, after the agent that held it was deleted. */
+  clearTaken: () => void;
   /** Error of the last failed create that is not about the handle. */
   error: string;
   submitting: boolean;
@@ -98,19 +102,18 @@ export function buildInput(state: {
   return input;
 }
 
-function bareHandle(handle: string): string {
-  return handle.replace(/^@/, '').toLowerCase();
-}
-
 type Patch = (change: Partial<FormState>) => void;
 
-function handleStatus(state: FormState, takenHandles: readonly string[]) {
-  const taken =
-    state.serverTaken === state.handle || takenHandles.some((h) => bareHandle(h) === state.handle);
+/** Format error, else who holds the handle: one of the caller's own agents or someone else. */
+function handleStatus(state: FormState, own: readonly OwnAgent[]) {
   const formatError = validateHandle(state.handle);
+  const ownMatch = formatError === null ? findOwn(own, state.handle) : undefined;
+  const taken = ownMatch !== undefined || state.serverTaken === state.handle;
+  const takenText = ownMatch ? ownMessage(ownMatch) : TAKEN_BY_OTHER;
   const shown = state.handle !== '' || state.handleEdited;
   return {
-    handleError: shown ? (formatError ?? (taken ? TAKEN : '')) : '',
+    handleError: shown ? (formatError ?? (taken ? takenText : '')) : '',
+    ownMatch: shown ? ownMatch : undefined,
     ok: formatError === null && !taken,
   };
 }
@@ -140,6 +143,7 @@ function setters(patch: Patch) {
     setHandle: (handle: string) => patch({ handle, handleEdited: true, error: '' }),
     setTitle: (title: string) => patch({ title, titleEdited: true }),
     setModel: (model: string) => patch({ model }),
+    clearTaken: () => patch({ serverTaken: null }),
   };
 }
 
@@ -149,11 +153,11 @@ function setters(patch: Patch) {
  * @returns the form.
  */
 export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
-  const { api, takenHandles, onUnauthorized, onCreated } = deps;
+  const { api, ownAgents, onUnauthorized, onCreated } = deps;
   const [state, patch] = usePatchState<FormState>(INITIAL);
   const catalog = useModels(api, onUnauthorized);
   const model = state.model ?? defaultModelValue(catalog);
-  const { handleError, ok } = handleStatus(state, takenHandles);
+  const { handleError, ownMatch, ok } = handleStatus(state, ownAgents);
   const valid = state.role !== null && ok && !state.submitting;
   const submit = (): void => {
     if (!valid || state.role === null) return;
@@ -161,6 +165,15 @@ export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
     const input = buildInput({ ...state, role: state.role, model });
     api.createAgent(input).then(onCreated, onCreateFailed(input.handle, patch, onUnauthorized));
   };
-  const pickRole = pickRoleFor(state, patch);
-  return { ...state, model, catalog, handleError, valid, pickRole, ...setters(patch), submit };
+  return {
+    ...state,
+    model,
+    catalog,
+    handleError,
+    ownMatch,
+    valid,
+    pickRole: pickRoleFor(state, patch),
+    ...setters(patch),
+    submit,
+  };
 }

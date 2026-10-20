@@ -68,6 +68,14 @@ border), the active row's accent-soft fill and semibold name, the secondary-colo
 and the 48px account row (28px avatar, 14/500 username, top hairline, menu opening upward). The
 rail and account rows appear in every screen, so a change to them shifts all the visual baselines.
 
+### Hidden group
+
+`hidden-group.visual.spec.ts` hides `@second-bot`, expands the `Hidden (1)` group and snapshots the
+rail: `hidden-group-desktop` and `hidden-group-tablet` (800px icon rail, count badge, no action
+buttons) under the two desktop projects, `hidden-group-mobile` (agent drawer) under the two
+mobile projects. `hidden-agents.spec.ts` asserts the group never overflows the rail at 800 and
+1024px.
+
 ### Updating baselines
 
 Baselines must come from Linux Chromium at the Playwright version pinned in `pnpm-lock.yaml`, the
