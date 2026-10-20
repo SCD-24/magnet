@@ -204,5 +204,24 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoSeriousViolations(page, PANEL_ROOT);
       expect(errors).toEqual([]);
     });
+
+    test.describe('mobile edit', () => {
+      test.use({ viewport: { width: 390, height: 844 } });
+
+      test('agent profile edit mode in the full-screen sheet', async ({ page }) => {
+        const errors = collectPageErrors(page);
+        await signIn(page);
+        await page.locator('.chat-header-toggle').click();
+        const sheet = page.getByRole('dialog', { name: PANEL_NAME });
+        const section = sheet.getByRole('region', { name: 'Profile' });
+        await section.getByRole('button', { name: 'Edit profile' }).click();
+        await expect(section.getByRole('textbox', { name: /^Title/ })).toBeFocused();
+        await expectNoSeriousViolations(page, DIALOG_ROOT);
+        await section.getByRole('textbox', { name: /^Title/ }).fill('');
+        await expect(section.getByRole('alert')).toBeVisible();
+        await expectNoSeriousViolations(page, DIALOG_ROOT);
+        expect(errors).toEqual([]);
+      });
+    });
   });
 }

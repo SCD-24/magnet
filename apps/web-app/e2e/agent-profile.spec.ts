@@ -178,7 +178,8 @@ for (const modifier of ['Control', 'Meta']) {
 test('the Profile saved live region stays mounted and gets its text on save', async ({ page }) => {
   const panel = await openPanel(page);
   const section = profile(panel);
-  const status = section.getByRole('status');
+  // the conflict and unsaved-edits line is a second status region in edit mode
+  const status = section.locator('p.profile-status[role="status"]');
   await expect(status).toBeEmpty();
   const node = await status.elementHandle();
   await section.getByRole('button', { name: 'Edit profile' }).click();
@@ -210,4 +211,85 @@ test('long instructions are clamped to four lines with Show all and Show less (A
     .toBeGreaterThan(collapsed * 2);
   await less.click();
   await expect(section.getByRole('button', { name: 'Show all' })).toBeVisible();
+});
+
+const MOBILE_VIEWPORT = { width: 390, height: 844 };
+const SHORT_HEIGHT = 500;
+const TAP_TARGET = 44;
+const LONG_INSTRUCTIONS = Array.from({ length: 60 }, (_, i) => `Rule ${i + 1}`).join('\n');
+
+test.describe('mobile sheet (390x844)', () => {
+  test.use({ viewport: MOBILE_VIEWPORT });
+
+  async function openSheet(page: Page): Promise<Locator> {
+    await signIn(page);
+    await page.locator('.chat-header-toggle').click();
+    const sheet = page.getByRole('dialog', { name: PANEL_NAME });
+    await expect(sheet).toBeVisible();
+    return sheet;
+  }
+
+  /** Whether the locator's box lies fully inside the viewport. */
+  async function inViewport(page: Page, target: Locator): Promise<boolean> {
+    const box = await target.boundingBox();
+    const view = page.viewportSize();
+    if (!box || !view) return false;
+    return box.y >= 0 && box.y + box.height <= view.height && box.width > 0;
+  }
+
+  test('editing in the full-screen sheet keeps the footer in reach and Save works', async ({
+    page,
+  }) => {
+    const errors = collectPageErrors(page);
+    const sheet = await openSheet(page);
+    const sheetBox = await sheet.boundingBox();
+    expect(sheetBox).toMatchObject({ x: 0, y: 0, ...MOBILE_VIEWPORT });
+
+    const section = await startEdit(sheet);
+    const instructions = section.getByRole('textbox', { name: /^Instructions/ });
+    await instructions.fill(LONG_INSTRUCTIONS);
+    const save = section.getByRole('button', { name: 'Save profile' });
+    const cancel = section.getByRole('button', { name: 'Cancel' });
+
+    // the instructions field is capped and scrolls on its own
+    const scrolls = await instructions.evaluate((el) => el.scrollHeight > el.clientHeight);
+    expect(scrolls).toBe(true);
+    await instructions.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect(await inViewport(page, save)).toBe(true);
+    expect(await inViewport(page, cancel)).toBe(true);
+
+    // on a short screen (on-screen keyboard open) the footer stays pinned while the body scrolls
+    await page.setViewportSize({ width: MOBILE_VIEWPORT.width, height: SHORT_HEIGHT });
+    const body = sheet.locator('.agent-panel-body');
+    for (const top of [0, 100]) {
+      await body.evaluate((el, value) => {
+        el.scrollTop = value;
+      }, top);
+      expect(await inViewport(page, save)).toBe(true);
+      expect(await inViewport(page, cancel)).toBe(true);
+    }
+
+    for (const button of [cancel, save]) {
+      expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(TAP_TARGET);
+    }
+
+    await section.getByRole('textbox', { name: /^Title/ }).fill(NEW_TITLE);
+    await save.click();
+    await expect(section.getByText('Profile saved')).toBeVisible();
+    await expect(sheet.locator('.agent-panel-title')).toHaveText(NEW_TITLE);
+    expect(errors).toEqual([]);
+  });
+
+  test('Escape with unsaved edits keeps the sheet open and the typed text', async ({ page }) => {
+    const sheet = await openSheet(page);
+    const section = await startEdit(sheet);
+    const instructions = section.getByRole('textbox', { name: /^Instructions/ });
+    await instructions.fill('Keep this draft');
+    await instructions.press('Escape');
+    await expect(sheet).toBeVisible();
+    await expect(instructions).toHaveValue('Keep this draft');
+    await expect(section.getByRole('button', { name: 'Save profile' })).toBeEnabled();
+  });
 });
