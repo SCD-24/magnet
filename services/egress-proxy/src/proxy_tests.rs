@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use exec_token::{body_hash, mint, Claims, Destination, KeySet, SigningKey};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use crate::credentials::{CredError, Credential, CredentialStore};
@@ -404,6 +405,22 @@ async fn silent_upstream_times_out_with_504() {
 }
 
 #[tokio::test]
+async fn proxy_answers_with_its_reason_before_a_longer_caller_deadline() {
+    let upstream = silent_server().await;
+    let h = launch(upstream, Log::default(), true, |c| {
+        c.upstream_timeout = Duration::from_millis(200);
+    })
+    .await;
+    let started = std::time::Instant::now();
+    let (status, text) = raw(h.proxy, &h.get(Some(&h.token("to2", "u1", 1)))).await;
+    let elapsed = started.elapsed();
+    assert_eq!(status, 504, "{text}");
+    assert!(text.contains(r#"{"reason":"upstream_timeout"}"#));
+    // A caller deadline (proxy budget + margin) would be larger; the proxy answered well before.
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+}
+
+#[tokio::test]
 async fn content_length_over_cap_is_refused_before_body() {
     let reply = |_: &str| http_response("200 OK", "", "0123456789");
     let h = start_with(reply, true, |c| c.max_response_bytes = 5).await;
@@ -439,6 +456,113 @@ async fn streamed_body_crossing_cap_is_aborted_not_truncated_cleanly() {
     assert!(
         !text.ends_with("0\r\n\r\n"),
         "clean end of a capped body: {text}"
+    );
+}
+
+// ---- total deadline across redirects and body (#385) ----
+
+/// Upstream that waits `delay` before answering: `/v1/a` → `/v1/b` → `/v1/c`
+/// redirects, anything else is a 200. With `stall_body`, `/v1/c` promises a
+/// body but sends only part of it and then goes quiet.
+async fn slow_chain_server(delay: Duration, stall_body: bool) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        loop {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = s.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            tokio::time::sleep(delay).await;
+            let line = req.lines().next().unwrap_or("");
+            let to = |loc: &str| http_response("302 Found", &format!("Location: {loc}\r\n"), "");
+            let reply = if line.contains("/v1/a ") {
+                to("/v1/b")
+            } else if line.contains("/v1/b ") {
+                to("/v1/c")
+            } else if stall_body {
+                "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\npart".to_string()
+            } else {
+                http_response("200 OK", "", "end")
+            };
+            let _ = s.write_all(reply.as_bytes()).await;
+            if stall_body {
+                held.push(s);
+            } else {
+                let _ = s.shutdown().await;
+            }
+        }
+    });
+    addr
+}
+
+async fn slow_chain(delay_ms: u64, budget_ms: u64, stall_body: bool, id: &str) -> (u16, String) {
+    let (status, text, _) = slow_chain_timed(delay_ms, budget_ms, stall_body, id).await;
+    (status, text)
+}
+
+/// Like `slow_chain`, also returning the wall time the request took.
+async fn slow_chain_timed(
+    delay_ms: u64,
+    budget_ms: u64,
+    stall_body: bool,
+    id: &str,
+) -> (u16, String, Duration) {
+    let upstream = slow_chain_server(Duration::from_millis(delay_ms), stall_body).await;
+    let h = launch(upstream, Log::default(), true, |c| {
+        c.upstream_timeout = Duration::from_millis(budget_ms);
+    })
+    .await;
+    let tok = h.token_with(id, "u1", 1, with_rd(2));
+    let started = std::time::Instant::now();
+    let (status, text) = raw(h.proxy, &h.get_at("127.0.0.1", "/v1/a", &tok)).await;
+    (status, text, started.elapsed())
+}
+
+#[tokio::test]
+async fn slow_redirect_chain_exceeding_total_budget_times_out() {
+    // Each hop (40 ms) is under the 100 ms budget; the three hops are not.
+    let (status, text) = slow_chain(40, 100, false, "tot1").await;
+    assert_eq!(status, 504, "{text}");
+    assert!(text.contains(r#"{"reason":"upstream_timeout"}"#));
+}
+
+#[tokio::test]
+async fn redirect_chain_within_total_budget_succeeds() {
+    let (status, text) = slow_chain(0, 3000, false, "tot2").await;
+    assert_eq!(status, 200, "{text}");
+    assert!(text.ends_with("end"), "{text}");
+}
+
+#[tokio::test]
+async fn body_stall_past_total_budget_aborts_the_transfer() {
+    let (_, text) = slow_chain(0, 150, true, "tot3").await;
+    assert!(text.contains("part"), "{text}");
+    assert!(
+        text.ends_with("part"),
+        "stalled body was not relayed as complete: {text}"
+    );
+}
+
+#[tokio::test]
+async fn body_deadline_counts_time_spent_on_earlier_hops() {
+    // Three hops of 100 ms put the stalled 200 headers at ~300 ms. The total
+    // budget (500 ms) runs from the request start, so the abort lands at
+    // ~500 ms - not at ~300 + 500 = 800 ms.
+    let (_, text, elapsed) = slow_chain_timed(100, 500, true, "tot4").await;
+    assert!(text.contains("part"), "{text}");
+    assert!(
+        text.ends_with("part"),
+        "stalled body was not relayed as complete: {text}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(700),
+        "body deadline restarted after the redirect hops: {elapsed:?}"
+    );
+    assert!(
+        elapsed >= Duration::from_millis(450),
+        "aborted before the total budget: {elapsed:?}"
     );
 }
 

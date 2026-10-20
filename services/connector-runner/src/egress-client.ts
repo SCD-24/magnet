@@ -17,6 +17,8 @@ export interface EgressInit {
   maxBytes?: number;
   /** Abort and reject with {@link EgressTimeoutError} after this many idle milliseconds. */
   timeoutMs?: number;
+  /** Abort the request (and its body stream) when signalled; rejects with {@link EgressTimeoutError}. */
+  signal?: AbortSignal;
 }
 
 /** Response returned by {@link egressFetch}. */
@@ -112,21 +114,28 @@ export function egressFetch(
 ): Promise<EgressResponse> {
   const options = proxyRequestOptions(proxyUrl, token, url, init);
   const maxBytes = init.maxBytes ?? DEFAULT_MAX_BYTES;
-  const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return new Promise((resolve, reject) => {
-    let timedOut = false;
-    const abortError = (): Error =>
-      timedOut ? new EgressTimeoutError() : new EgressAbortedError();
+    let abortError: () => Error = () => new EgressAbortedError();
     const req = request(options, (res) =>
       collectResponse(req, res, maxBytes, resolve, reject, abortError),
     );
-    req.setTimeout(timeoutMs, () => {
-      timedOut = true;
-      req.destroy(new EgressTimeoutError());
-    });
+    abortError = armExpiry(req, init);
     req.on('error', reject);
     req.end(init.body);
   });
+}
+
+/** Arms the idle timeout and abort signal; returns the error a broken stream should reject with. */
+function armExpiry(req: ClientRequest, init: EgressInit): () => Error {
+  let timedOut = false;
+  const expire = (): void => {
+    timedOut = true;
+    req.destroy(new EgressTimeoutError());
+  };
+  req.setTimeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS, expire);
+  if (init.signal?.aborted === true) expire();
+  init.signal?.addEventListener('abort', expire, { once: true });
+  return () => (timedOut ? new EgressTimeoutError() : new EgressAbortedError());
 }
 
 function collectResponse(

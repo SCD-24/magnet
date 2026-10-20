@@ -38,7 +38,10 @@ pub const ALLOWLIST_ENV: &str = "EGRESS_READONLY_ALLOWLIST";
 pub const PRIVATE_ALLOWLIST_ENV: &str = "EGRESS_PRIVATE_HOST_ALLOWLIST";
 /// Env var with the connect timeout in milliseconds.
 pub const CONNECT_TIMEOUT_ENV: &str = "EGRESS_CONNECT_TIMEOUT_MS";
-/// Env var with the whole-request upstream timeout in milliseconds.
+/// Env var with the total upstream budget in milliseconds (all redirect hops
+/// and the relayed body together, not per hop). Callers must keep their own
+/// deadline strictly above this (connector-runner reads the same env name and
+/// uses it + 2 s) so the proxy answers first with its own reason.
 pub const UPSTREAM_TIMEOUT_ENV: &str = "EGRESS_UPSTREAM_TIMEOUT_MS";
 /// Env var with the maximum relayed response size in bytes.
 pub const MAX_RESPONSE_ENV: &str = "EGRESS_MAX_RESPONSE_BYTES";
@@ -46,7 +49,8 @@ pub const MAX_RESPONSE_ENV: &str = "EGRESS_MAX_RESPONSE_BYTES";
 pub const CRED_PINS_ENV: &str = "EGRESS_CRED_HOST_PINS";
 /// Default connect timeout.
 const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 5_000;
-/// Default upstream timeout.
+/// Default total upstream budget. Callers' deadlines must stay strictly above
+/// it (connector-runner's `web_fetch` uses it + 2 s).
 const DEFAULT_UPSTREAM_TIMEOUT_MS: u64 = 20_000;
 /// Default response size cap (5 MiB).
 const DEFAULT_MAX_RESPONSE_BYTES: u64 = 5 * 1024 * 1024;
@@ -60,7 +64,9 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 pub struct ProxyConfig {
     /// Connect timeout.
     pub connect_timeout: Duration,
-    /// Whole-request timeout for one upstream request.
+    /// Total budget for one proxied request: all followed redirect hops and
+    /// relaying the body share this single deadline. Callers must keep their
+    /// own deadline strictly above it (connector-runner uses it + 2 s margin).
     pub upstream_timeout: Duration,
     /// Largest response body relayed.
     pub max_response_bytes: u64,
@@ -129,8 +135,7 @@ impl ProxyConfig {
         let builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
-            .connect_timeout(self.connect_timeout)
-            .timeout(self.upstream_timeout);
+            .connect_timeout(self.connect_timeout);
         if public {
             let resolver = PublicResolver::new(self.lookup.clone());
             builder.dns_resolver(Arc::new(resolver)).build()
@@ -182,6 +187,7 @@ impl ProxyState {
             private: config.client(false).expect("http client"),
             private_allowlist: config.private_allowlist.clone(),
             max_response_bytes: config.max_response_bytes,
+            total_timeout: config.upstream_timeout,
         };
         Self {
             keys,

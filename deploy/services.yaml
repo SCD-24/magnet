@@ -484,6 +484,8 @@ services:
       # 'brave' (the default) enables web_search@*; empty = off (Execute -> FailedPrecondition
       # no_connector).
       WEB_SEARCH_PROVIDER: brave
+      # Must equal egress-proxy's: web_fetch keeps its deadline 2 s above this budget (#385).
+      EGRESS_UPSTREAM_TIMEOUT_MS: &egressUpstreamTimeoutMs '20000'
     # In the default stack (with egress-proxy): platform-api reports web search available by default.
     compose:
       env:
@@ -583,7 +585,7 @@ services:
       # SSRF hardening (#329). Destinations must be public; optionally set
       # EGRESS_PRIVATE_HOST_ALLOWLIST (exact host:port entries) and EGRESS_CRED_HOST_PINS.
       EGRESS_CONNECT_TIMEOUT_MS: '5000'
-      EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
+      EGRESS_UPSTREAM_TIMEOUT_MS: *egressUpstreamTimeoutMs
       EGRESS_MAX_RESPONSE_BYTES: '5242880'
       # credential handle -> the only host that may receive it (comma-separated handle=host pins).
       EGRESS_CRED_HOST_PINS: 'web-search=api.search.brave.com'

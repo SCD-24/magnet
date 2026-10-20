@@ -12,16 +12,21 @@ export const WEB_SEARCH_TOOL_ID = 'web_search';
 
 /**
  * Build the connector registry keyed by tool id: the HTTP connector for each HTTP_TOOL_IDS entry,
- * `web_fetch` always, and `web_search` only when WEB_SEARCH_PROVIDER is set.
+ * `web_fetch` always (its deadline derived from EGRESS_UPSTREAM_TIMEOUT_MS), and `web_search`
+ * only when WEB_SEARCH_PROVIDER is set.
  * @param config - parsed service configuration.
  * @returns the registry.
  */
 export function defaultRegistry(
-  config: Pick<Config, 'HTTP_TOOL_IDS' | 'WEB_SEARCH_PROVIDER'>,
+  config: Pick<Config, 'HTTP_TOOL_IDS' | 'WEB_SEARCH_PROVIDER' | 'EGRESS_UPSTREAM_TIMEOUT_MS'>,
 ): ConnectorRegistry {
   const http: Connector = createHttpConnector();
   const registry = new Map<string, Connector>(config.HTTP_TOOL_IDS.map((id) => [id, http]));
-  registry.set(WEB_FETCH_TOOL_ID, createWebFetchConnector());
+  const proxyTimeoutMs = config.EGRESS_UPSTREAM_TIMEOUT_MS;
+  registry.set(
+    WEB_FETCH_TOOL_ID,
+    createWebFetchConnector(proxyTimeoutMs === undefined ? {} : { proxyTimeoutMs }),
+  );
   if (config.WEB_SEARCH_PROVIDER === 'brave') {
     registry.set(WEB_SEARCH_TOOL_ID, createWebSearchConnector(createBraveProvider()));
   }

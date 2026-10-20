@@ -421,6 +421,7 @@ services:
         condition: 'service_started'
     environment:
       EGRESS_PROXY_URL: 'http://egress-proxy:4212'
+      EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
       GRPC_PORT: '4121'
       LOG_LEVEL: 'info'
       PORT: '4100'

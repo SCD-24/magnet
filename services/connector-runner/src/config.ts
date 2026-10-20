@@ -40,6 +40,11 @@ export const configSchema = z
       (v) => (v === '' ? undefined : v),
       z.enum(SEARCH_PROVIDERS).optional(),
     ),
+    /** Must equal the egress-proxy EGRESS_UPSTREAM_TIMEOUT_MS; web_fetch's deadline is this + 2 s. */
+    EGRESS_UPSTREAM_TIMEOUT_MS: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.coerce.number().int().positive().optional(),
+    ),
     GRPC_TLS_CERT: z.string().min(1).optional(),
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),

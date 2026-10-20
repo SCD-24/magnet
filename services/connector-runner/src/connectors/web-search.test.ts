@@ -103,11 +103,11 @@ describe('web_search connector', () => {
     });
   });
 
-  it('maps an aborted transfer to {error: timeout} and a proxy 504 reason to {error}', async () => {
+  it('maps an aborted transfer to upstream_aborted and a proxy 504 reason to {error}', async () => {
     const connector = createWebSearchConnector(createBraveProvider());
     const aborted = { ...inputFor(BRAVE_DEST, () => ok({})) };
     aborted.egressFetch = () => Promise.reject(new EgressAbortedError());
-    expect(await connector.execute(aborted)).toEqual({ error: 'timeout' });
+    expect(await connector.execute(aborted)).toEqual({ error: 'upstream_aborted' });
     const gw: EgressResponse = {
       status: 504,
       headers: {},

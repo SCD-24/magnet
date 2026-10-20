@@ -401,6 +401,7 @@ services:
     healthPath: '/healthz'
     env:
       EGRESS_PROXY_URL: 'http://egress-proxy:4212'
+      EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
       LOG_LEVEL: 'info'
       WEB_SEARCH_PROVIDER: 'brave'
     secretEnv: {}

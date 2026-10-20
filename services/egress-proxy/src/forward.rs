@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
+use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
@@ -12,6 +13,7 @@ use http::{Method, Response, StatusCode};
 use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{BodyExt, Full, StreamBody};
 use hyper::body::Frame;
+use tokio::time::{timeout_at, Instant};
 
 use crate::addr::{check_destination, is_private_destination, Route};
 use crate::credentials::Credential;
@@ -30,7 +32,22 @@ pub struct Egress {
     pub private_allowlist: HashSet<String>,
     /// Largest response body relayed.
     pub max_response_bytes: u64,
+    /// Total budget for one `forward` call: every followed redirect hop and
+    /// the relayed body together.
+    pub total_timeout: Duration,
 }
+
+/// The total deadline expired while relaying a response body.
+#[derive(Debug)]
+struct BodyTimeout;
+
+impl fmt::Display for BodyTimeout {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("upstream body exceeded the total deadline")
+    }
+}
+
+impl Error for BodyTimeout {}
 
 /// A streamed response body crossed the configured cap.
 #[derive(Debug)]
@@ -144,11 +161,13 @@ fn relay_headers(resp: &reqwest::Response, secret: Option<&str>) -> HeaderMap {
 /// Relays `resp`, enforcing the size cap. A `Content-Length` over the cap is
 /// refused before any body is sent; a streamed body that crosses the cap ends
 /// in a body error (the client sees an aborted transfer, never a clean end).
+/// A body still streaming at `deadline` ends the same way.
 fn relay(
     resp: reqwest::Response,
     secret: Option<&str>,
     cap: u64,
     final_url: Option<&reqwest::Url>,
+    deadline: Instant,
 ) -> Response<ProxyBody> {
     if resp.content_length().is_some_and(|len| len > cap) {
         return json_reason(StatusCode::BAD_GATEWAY, "response_too_large");
@@ -159,8 +178,18 @@ fn relay(
         headers.insert(HeaderName::from_static(FINAL_URL_HEADER), value);
     }
     let mut seen: u64 = 0;
-    let stream = resp.bytes_stream().map(move |chunk| match chunk {
-        Ok(bytes) => {
+    let source = Box::pin(resp.bytes_stream());
+    let timed = futures_util::stream::unfold(Some(source), move |state| async move {
+        let mut source = state?;
+        match timeout_at(deadline, source.next()).await {
+            Ok(Some(item)) => Some((Some(item), Some(source))),
+            Ok(None) => None,
+            Err(_) => Some((None, None)),
+        }
+    });
+    let stream = timed.map(move |chunk| match chunk {
+        None => Err(Box::new(BodyTimeout) as BoxError),
+        Some(Ok(bytes)) => {
             seen = seen.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
             if seen > cap {
                 Err(Box::new(ResponseTooLarge) as BoxError)
@@ -168,7 +197,7 @@ fn relay(
                 Ok(Frame::data(bytes))
             }
         }
-        Err(e) => Err(Box::new(e) as BoxError),
+        Some(Err(e)) => Err(Box::new(e) as BoxError),
     });
     let mut out = Response::new(StreamBody::new(stream).boxed_unsync());
     *out.status_mut() = status;
@@ -198,6 +227,7 @@ fn upstream_error(e: &reqwest::Error) -> Response<ProxyBody> {
 async fn send_hop(
     egress: &Egress,
     hop: &Hop,
+    deadline: Instant,
 ) -> Result<reqwest::Response, Box<Response<ProxyBody>>> {
     let client = match check_destination(&hop.url, &egress.private_allowlist) {
         Ok(Route::Public) => &egress.public,
@@ -207,13 +237,18 @@ async fn send_hop(
             return Err(Box::new(refusal));
         }
     };
-    client
+    let send = client
         .request(hop.method.clone(), hop.url.clone())
         .headers(hop.headers.clone())
         .body(hop.body.clone())
-        .send()
-        .await
-        .map_err(|e| Box::new(upstream_error(&e)))
+        .send();
+    match timeout_at(deadline, send).await {
+        Ok(result) => result.map_err(|e| Box::new(upstream_error(&e))),
+        Err(_) => Err(Box::new(json_reason(
+            StatusCode::GATEWAY_TIMEOUT,
+            "upstream_timeout",
+        ))),
+    }
 }
 
 /// True if `to` is the same origin as `from`, or the `http` → `https`
@@ -276,6 +311,9 @@ fn next_hop(hop: &Hop, resp: &reqwest::Response) -> Option<Hop> {
 /// token, hop-by-hop headers and headers nominated by `Connection` are always
 /// removed first (also `Cookie` when `strip_cookie`). Response headers
 /// containing the injected secret value are dropped.
+///
+/// One deadline, `egress.total_timeout` from the call, covers all followed
+/// redirect hops and the relayed body; each step gets only the remaining time.
 pub async fn forward(
     egress: &Egress,
     parts: Parts,
@@ -284,6 +322,7 @@ pub async fn forward(
     strip_cookie: bool,
     max_redirects: u8,
 ) -> Response<ProxyBody> {
+    let deadline = Instant::now() + egress.total_timeout;
     let mut headers = parts.headers;
     strip_request_headers(&mut headers, strip_cookie);
     if let Some(c) = cred {
@@ -302,7 +341,7 @@ pub async fn forward(
     };
     let mut followed = 0;
     loop {
-        let resp = match send_hop(egress, &hop).await {
+        let resp = match send_hop(egress, &hop, deadline).await {
             Ok(r) => r,
             Err(refusal) => return *refusal,
         };
@@ -315,6 +354,6 @@ pub async fn forward(
         }
         let secret = cred.map(|c| c.value.as_str());
         let final_url = (max_redirects > 0).then_some(&hop.url);
-        return relay(resp, secret, egress.max_response_bytes, final_url);
+        return relay(resp, secret, egress.max_response_bytes, final_url, deadline);
     }
 }

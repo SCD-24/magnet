@@ -223,9 +223,11 @@ describe('web_fetch connector', () => {
     expect(out).toEqual({ status: 302, redirect_to: 'https://example.test/m/other' });
   });
 
-  it('maps a timeout or an aborted transfer to {error: timeout} without throwing', async () => {
+  it('maps the caller timeout to timeout and an immediately aborted transfer to upstream_aborted', async () => {
     expect(await run(inputFor(() => new EgressTimeoutError()))).toEqual({ error: 'timeout' });
-    expect(await run(inputFor(() => new EgressAbortedError()))).toEqual({ error: 'timeout' });
+    expect(await run(inputFor(() => new EgressAbortedError()))).toEqual({
+      error: 'upstream_aborted',
+    });
   });
 
   it('maps a proxy 504/502 JSON reason to {error}', async () => {
@@ -286,6 +288,89 @@ describe('web_fetch connector', () => {
     const body = '{"reason":"destination_private"}';
     const out = await run(inputFor(() => res(403, 'application/json', body)));
     expect(out).toEqual({ error: 'destination_private' });
+  });
+
+  it('does not decode binary or unsupported error bodies as text', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]);
+    expect(await run(inputFor(() => res(500, 'image/png', png)))).toEqual({
+      status: 500,
+      content_type: 'image/png',
+      error: 'unsupported_content_type',
+    });
+    expect(await run(inputFor(() => res(404, 'application/pdf', '%PDF')))).toMatchObject({
+      status: 404,
+      error: 'unsupported_content_type',
+    });
+    expect(await run(inputFor(() => res(500, undefined, png)))).toMatchObject({
+      error: 'unsupported_content_type',
+    });
+  });
+
+  it('honours <meta charset> when the header has no charset', async () => {
+    const latin = (s: string): Buffer => Buffer.from(s, 'latin1');
+    const meta = latin('<html><head><meta charset="iso-8859-1"></head><body>caf\xe9</body></html>');
+    expect(await run(inputFor(() => res(STATUS_OK, 'text/html', meta)))).toMatchObject({
+      text: 'café',
+    });
+    const equiv = latin(
+      '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">caf\xe9',
+    );
+    expect(await run(inputFor(() => res(STATUS_OK, 'text/html', equiv)))).toMatchObject({
+      text: 'café',
+    });
+    expect(await run(inputFor(() => res(404, 'text/html', equiv)))).toEqual({
+      status: 404,
+      text: '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">café',
+    });
+    const header = res(
+      STATUS_OK,
+      'text/html; charset=utf-8',
+      latin('<meta charset="iso-8859-1">é'),
+    );
+    expect(await run(inputFor(() => header))).toMatchObject({ text: '\ufffd' });
+  });
+
+  it('sniffs a missing Content-Type conservatively', async () => {
+    const ok = (body: string | Buffer): Promise<unknown> =>
+      run(inputFor(() => res(STATUS_OK, undefined, body)));
+    expect(await ok('{"a":1}')).toMatchObject({ content_type: '', text: '{"a":1}' });
+    expect(await ok('<!DOCTYPE html><title>T</title><p>hi</p>')).toMatchObject({
+      title: 'T',
+      text: 'hi',
+    });
+    expect(await ok('plain ünïcode text')).toMatchObject({ text: 'plain ünïcode text' });
+    const unsupported = { status: STATUS_OK, content_type: '', error: 'unsupported_content_type' };
+    expect(await ok(Buffer.from([0x61, 0x00, 0x62]))).toEqual(unsupported);
+    expect(await ok(Buffer.from([0x63, 0x61, 0x66, 0xe9]))).toEqual(unsupported);
+    expect(await ok('%PDF-1.4')).toEqual(unsupported);
+  });
+
+  it.each(['application/ld+json', 'application/atom+xml', 'application/vnd.api+json'])(
+    'accepts the %s suffix media type',
+    async (type) => {
+      const out = await run(inputFor(() => res(STATUS_OK, type, '{"a":1}')));
+      expect(out).toMatchObject({ content_type: type, text: '{"a":1}' });
+    },
+  );
+
+  it.each([
+    'https://example.test/a%2Fb',
+    'https://example.test/a%2fb',
+    'https://example.test/a%5Cb',
+    'https://example.test/a%5cb',
+    'https://example.test/a\\b',
+  ])('rejects %s as unsupported_url without fetching', async (url) => {
+    const calls: Call[] = [];
+    const out = await run(inputFor(() => res(STATUS_OK, 'text/plain', 'x'), { url }, url, calls));
+    const detail = url.includes('\\') ? 'backslash in path' : 'encoded slash in path';
+    expect(out).toEqual({ error: 'unsupported_url', detail });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('allows an encoded slash in the query string', async () => {
+    const url = 'https://example.test/a?next=%2Fb';
+    const out = await run(inputFor(() => res(STATUS_OK, 'text/plain', 'x'), { url }, url));
+    expect(out).toMatchObject({ text: 'x' });
   });
 
   it('refuses destination != url with InvalidArgument', async () => {
