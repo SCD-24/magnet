@@ -1,8 +1,5 @@
 <!-- generated:start edge:computer-runtime→vm-daemon -->
-# Interaction: Agent VMs → In-VM Daemon
-
-- **Participants:** `computer-runtime` → `vm-daemon`
-- **Transport:** `gRPC mTLS, SPIFFE (Desktop: EnsureDesktop, StopDesktop, StreamDesktop, SetControl, AgentInput; sole caller)`
+> **orphaned - edge removed from architecture.** This interaction no longer exists on the architecture canvas. Restore the connection, or resolve and delete this file.
 <!-- generated:end edge:computer-runtime→vm-daemon -->
 
 ## Contract

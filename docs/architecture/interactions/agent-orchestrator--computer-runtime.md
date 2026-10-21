@@ -2,7 +2,7 @@
 # Interaction: Agent Runtime → Agent VMs
 
 - **Participants:** `agent-orchestrator` → `computer-runtime`
-- **Transport:** `gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset; execute computer action after guard allow)`
+- **Transport:** `gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)`
 <!-- generated:end edge:agent-orchestrator→computer-runtime -->
 
 ## Contract

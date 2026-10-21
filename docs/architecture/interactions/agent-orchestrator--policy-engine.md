@@ -1,8 +1,5 @@
 <!-- generated:start edge:agent-orchestrator→policy-engine -->
-# Interaction: Agent Runtime → Policy Guard
-
-- **Participants:** `agent-orchestrator` → `policy-engine`
-- **Transport:** `gRPC mTLS (decide computer action: allow / deny / approval)`
+> **orphaned - edge removed from architecture.** This interaction no longer exists on the architecture canvas. Restore the connection, or resolve and delete this file.
 <!-- generated:end edge:agent-orchestrator→policy-engine -->
 
 ## Contract

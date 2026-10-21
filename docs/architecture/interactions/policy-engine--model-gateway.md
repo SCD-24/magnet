@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Model Gateway
 
 - **Participants:** `policy-engine` → `model-gateway`
-- **Transport:** `gRPC (intent judge, dedicated pool; guard fails closed)`
+- **Transport:** `gRPC (intent judge, dedicated quota; guard fails closed)`
 <!-- generated:end edge:policy-engine→model-gateway -->
 
 ## Contract
