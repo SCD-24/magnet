@@ -1,9 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiError, describeApiError } from '../api';
 import { SettingsModal } from '../account/SettingsModal';
+import { COPIED_TEXT, COPY_FAILED_TEXT, selectContents, useCopy } from './useCopy';
 
 const ERROR_ID = 'confirm-delete-error';
 const INPUT_ID = 'confirm-delete-name';
+/** Labels the input via aria-labelledby: a <label> would also label the copy button inside it. */
+const PROMPT_ID = 'confirm-delete-prompt';
 
 /** Props of ConfirmDeleteDialog. */
 export interface ConfirmDeleteDialogProps {
@@ -49,18 +52,69 @@ function useConfirm(props: ConfirmDeleteDialogProps) {
 
 type Confirm = ReturnType<typeof useConfirm>;
 
+/**
+ * Copy-the-name behaviour: copies on click, selects the text if the clipboard is blocked and
+ * moves focus to the confirm input after a successful copy.
+ * @param name - the text to copy.
+ * @returns the button ref, its click handler and the copy state.
+ */
+function useCopyName(name: string) {
+  const { state, copy } = useCopy();
+  const ref = useRef<HTMLButtonElement>(null);
+  const onClick = async (): Promise<void> => {
+    let failed = false;
+    await copy(name, () => {
+      failed = true;
+      selectContents(ref.current);
+    });
+    if (!failed) document.getElementById(INPUT_ID)?.focus();
+  };
+  return { ref, onClick: () => void onClick(), state };
+}
+
+const STATUS_TEXT = { idle: '', copied: COPIED_TEXT, failed: COPY_FAILED_TEXT };
+
+/**
+ * The input's label text, whose name is a copy button, followed by the copy status region.
+ * @param props - the name and whether the form is busy.
+ * @returns the label and the status.
+ */
+function NameLabel({ name, busy }: { name: string; busy: boolean }) {
+  const { ref, onClick, state } = useCopyName(name);
+  return (
+    <div className="confirm-delete-prompt">
+      <span id={PROMPT_ID}>
+        Type{' '}
+        <button
+          ref={ref}
+          type="button"
+          className="confirm-delete-copy"
+          title="Copy to clipboard"
+          disabled={busy}
+          onClick={onClick}
+        >
+          {name}
+        </button>{' '}
+        to confirm
+      </span>
+      <span role="status" className="confirm-delete-copy-status">
+        {STATUS_TEXT[state]}
+      </span>
+    </div>
+  );
+}
+
 function NameField({ name, form }: { name: string; form: Confirm }) {
   return (
     <div className="field">
-      <label htmlFor={INPUT_ID}>
-        Type <strong>{name}</strong> to confirm
-      </label>
+      <NameLabel name={name} busy={form.busy} />
       <input
         id={INPUT_ID}
         type="text"
         value={form.typed}
         autoComplete="off"
         disabled={form.busy}
+        aria-labelledby={PROMPT_ID}
         aria-describedby={ERROR_ID}
         onChange={(event) => form.setTyped(event.target.value)}
       />

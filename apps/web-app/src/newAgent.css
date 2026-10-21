@@ -124,6 +124,42 @@
   margin-top: var(--space-4);
 }
 
+.confirm-delete-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.confirm-delete-copy {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+  text-decoration: underline dotted;
+  cursor: copy;
+}
+
+.confirm-delete-copy:hover {
+  color: var(--color-accent);
+}
+
+.confirm-delete-copy:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+.confirm-delete-copy:disabled {
+  cursor: not-allowed;
+}
+
+.confirm-delete-copy-status {
+  margin-left: var(--space-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
 /* Under 720px the modal is a full-screen sheet and the cards stack. */
 @media (max-width: 720px) {
   .modal.new-agent-modal {

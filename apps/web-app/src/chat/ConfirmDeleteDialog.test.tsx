@@ -18,6 +18,14 @@ function setup(overrides: Partial<ConfirmDeleteDialogProps> = {}) {
   return props;
 }
 
+function setClipboard(writeText: (text: string) => Promise<void>): void {
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(navigator, 'clipboard');
+});
+
 const button = (): HTMLButtonElement =>
   screen.getByRole('button', { name: 'Delete room' }) as HTMLButtonElement;
 const input = (): HTMLElement => screen.getByLabelText(/Type/);
@@ -95,6 +103,25 @@ describe('ConfirmDeleteDialog', () => {
     view.unmount();
     expect(opener).toHaveFocus();
     opener.remove();
+  });
+
+  it('copies the name on click, announces it and focuses the input', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    setClipboard(writeText);
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Old retro' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Copied'));
+    expect(writeText).toHaveBeenCalledWith('Old retro');
+    expect(input()).toHaveFocus();
+    expect(input()).toHaveAccessibleName('Type Old retro to confirm');
+  });
+
+  it('says so when the copy fails and does not delete', async () => {
+    setClipboard(jest.fn().mockRejectedValue(new Error('denied')));
+    const props = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Old retro' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent("Couldn't copy"));
+    expect(props.remove).not.toHaveBeenCalled();
   });
 
   it('deletes and reports success', async () => {
