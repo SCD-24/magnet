@@ -235,10 +235,16 @@ async function runStep(
 }
 
 async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Promise<void> {
-  const { taskId, userId, threadId } = input;
+  const { taskId, userId, threadId, ownerAgentId } = input;
   const error = failure.message;
   await runtime.setTaskStatus({ userId, taskId, status: 'failed', error });
-  const payload: TaskFailedPayload = { taskId, threadId, error, code: failure.code };
+  const payload: TaskFailedPayload = {
+    taskId,
+    threadId,
+    agentId: ownerAgentId,
+    error,
+    code: failure.code,
+  };
   await runtime.appendTaskEvent({ taskId, userId, type: EVENT_TYPES.taskFailed, payload });
 }
 

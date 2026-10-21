@@ -22,6 +22,7 @@ import type { RoundState } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import { mergedTaint } from './taint.js';
+import { guardNotConfigured } from './guard-availability.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -181,19 +182,17 @@ type Suspended = Extract<
 export type Loop = { kind: 'final'; result: StepOutcome; taint: string[] } | Suspended;
 
 function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext {
-  const unavailable = (): GuardClient => {
-    throw ApplicationFailure.nonRetryable('Guard is not configured', 'GuardNotConfigured');
-  };
   return {
     taskId: input.taskId,
     userId: input.userId,
     agentId: input.agentId,
     definitionVersion: input.definitionVersion,
     tools: input.tools,
-    guardFor: deps.guardClientFor ?? unavailable,
+    guardFor: deps.guardClientFor ?? guardNotConfigured,
     ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
+    ...(deps.logger === undefined ? {} : { logger: deps.logger }),
   };
 }
 

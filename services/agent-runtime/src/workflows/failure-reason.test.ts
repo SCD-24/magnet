@@ -3,6 +3,7 @@ import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime
 import { describe, expect, it } from 'vitest';
 import {
   failureReason,
+  MAX_FAILURE_MESSAGE_LENGTH,
   NO_WORKER_ERROR,
   WORKER_SCHEDULE_TO_START_SECONDS,
 } from './failure-reason.js';
@@ -51,6 +52,17 @@ describe('failureReason', () => {
     });
   });
 
+  it('records the activity error cause instead of the Temporal wrapper', () => {
+    const cause = ApplicationFailure.nonRetryable(
+      'Guard is not configured',
+      WORKER_FAILURE_TYPES.guardNotConfigured,
+    );
+    expect(failureReason(activityFailure(cause))).toEqual({
+      code: 'unknown',
+      message: 'Guard is not configured',
+    });
+  });
+
   it('maps a missing or unusable model connection to auth', () => {
     const notConnected = ApplicationFailure.nonRetryable(
       'provider_not_connected',
@@ -69,7 +81,7 @@ describe('failureReason', () => {
     (code) => {
       const failure = failureReason(gatewayFailure(code));
       expect(failure.code).toBe('provider');
-      expect(failure.message).toBe('Activity task failed');
+      expect(failure.message).toBe(`[${code.toLowerCase()}] model provider unavailable`);
     },
   );
 
@@ -91,6 +103,19 @@ describe('failureReason', () => {
       details: [null, 'Unavailable', { a: 1 }],
     });
     expect(failureReason(activityFailure(odd)).code).toBe('unknown');
+  });
+
+  it('cuts an overlong cause message to the cap with a trailing ellipsis', () => {
+    const long = 'a'.repeat(1500);
+    const { message } = failureReason(activityFailure(new Error(long)));
+    expect(message).toHaveLength(MAX_FAILURE_MESSAGE_LENGTH);
+    expect(message.endsWith('…')).toBe(true);
+    expect(message.startsWith('aaaa')).toBe(true);
+  });
+
+  it('returns a message of exactly the cap unchanged', () => {
+    const exact = 'b'.repeat(MAX_FAILURE_MESSAGE_LENGTH);
+    expect(failureReason(activityFailure(new Error(exact))).message).toBe(exact);
   });
 
   it('stringifies a non-error throw', () => {

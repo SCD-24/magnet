@@ -213,11 +213,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('core chat turn on the real s
     TEST_MS,
   );
 
-  // Known gap, follow-up under #234: main reports only "Activity task failed" for a turn with no
-  // provider connected, naming neither provider_not_connected nor ModelProviderNotConnected, so the
-  // user cannot tell which credential is missing. Not asserted here (no todo/skipped tests: the
-  // integration gate fails on them).
-
   it(
     'preflight throws naming REGISTRY_URL when the manifest-derived env drops it',
     async () => {

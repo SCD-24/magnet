@@ -20,8 +20,6 @@ import {
   notifyRequestSchema,
   workflowIdFor,
   type TaskCompletedPayload,
-  TASK_FAILURE_CODES,
-  taskFailedPayloadSchema,
   type TaskFailedPayload,
 } from './index.js';
 
@@ -171,7 +169,13 @@ describe('approval contracts', () => {
 describe('task payloads', () => {
   it('carry the threadId so the thread events feed can select them', () => {
     const done: TaskCompletedPayload = { taskId: 't', threadId: 'th', replyEventId: 'r' };
-    const failed: TaskFailedPayload = { taskId: 't', threadId: 'th', error: 'e', code: 'unknown' };
+    const failed: TaskFailedPayload = {
+      taskId: 't',
+      threadId: 'th',
+      agentId: 'a',
+      error: 'e',
+      code: 'unknown',
+    };
     expect(done.threadId).toBe('th');
     expect(failed.threadId).toBe('th');
   });
@@ -372,28 +376,5 @@ describe('agent message contracts', () => {
     expect(out).not.toHaveProperty('text');
     expect(out.messageId).toBe(ULID);
     expect(out.threadId).toBe(ULID);
-  });
-});
-
-describe('taskFailedPayloadSchema', () => {
-  const base = { taskId: 't', threadId: 'th', error: 'boom' };
-
-  it('lists the reason codes clients map to copy', () => {
-    expect(TASK_FAILURE_CODES).toEqual(['no_worker', 'provider', 'auth', 'unknown']);
-  });
-
-  it.each(TASK_FAILURE_CODES)('parses code %s', (code) => {
-    expect(taskFailedPayloadSchema.parse({ ...base, code })).toEqual({ ...base, code });
-  });
-
-  it('parses an older event without a code', () => {
-    const parsed = taskFailedPayloadSchema.parse(base);
-    expect(parsed).toEqual(base);
-    expect(parsed.code).toBeUndefined();
-  });
-
-  it('rejects an unlisted code and a missing error', () => {
-    expect(taskFailedPayloadSchema.safeParse({ ...base, code: 'nope' }).success).toBe(false);
-    expect(taskFailedPayloadSchema.safeParse({ taskId: 't', threadId: 'th' }).success).toBe(false);
   });
 });

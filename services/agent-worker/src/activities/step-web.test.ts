@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ApplicationFailure } from '@temporalio/activity';
+import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import type { AgentTool, StepResult } from '@magnet/runtime-contracts';
+import { TOOL_UNAVAILABLE_TEXT } from './tools.js';
 import type { GenerateResult } from './index.js';
 import { allow, ask, base, harness, textRes, tool } from './step-harness.js';
 
@@ -25,6 +28,10 @@ const use = (name: string, args: object, id = 'u0'): GenerateResult => ({
 });
 
 const FETCHED = 'SECRET-FETCHED-PAGE-TEXT';
+
+/** Payloads of the `guard.unavailable` warnings (other warnings, e.g. budget.unpriced, ignored). */
+const guardWarnings = (warn: ReturnType<typeof vi.fn>): unknown[] =>
+  warn.mock.calls.filter((c) => c[1] === 'guard.unavailable').map((c) => c[0]);
 
 describe('web tool proposals', () => {
   it("uses the model's url argument as the proposal destination", async () => {
@@ -67,6 +74,47 @@ describe('web tool proposals', () => {
       expect(v).toMatchObject({ content: 'invalid tool input', isError: true });
     },
   );
+
+  it.each([
+    ['no Guard client is configured', undefined, WORKER_FAILURE_TYPES.guardNotConfigured],
+    [
+      'the agent has no SVID',
+      () => {
+        throw ApplicationFailure.nonRetryable('no svid', WORKER_FAILURE_TYPES.missingAgentSvid);
+      },
+      WORKER_FAILURE_TYPES.missingAgentSvid,
+    ],
+  ])('answers a tool error and continues when %s', async (_name, guardClientFor, type) => {
+    const logger = { warn: vi.fn() };
+    const h = harness([use('echo', { a: 1 }), textRes('ok')], [], undefined, {
+      guardClientFor,
+      logger,
+    });
+    const res = await h.acts.runAgentStep(input);
+    expect(res.kind).toBe('replied');
+    expect(h.requests).toHaveLength(2);
+    const v = h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
+      content: string;
+      isError: boolean;
+    };
+    expect(v).toMatchObject({ content: TOOL_UNAVAILABLE_TEXT, isError: true });
+    expect(guardWarnings(logger.warn)).toEqual([
+      expect.objectContaining({ taskId: base.taskId, agentId: base.agentId, type }),
+    ]);
+  });
+
+  it('rejects when resolving the Guard client fails for another reason', async () => {
+    const err = ApplicationFailure.nonRetryable('bad id', 'InvalidAgentId');
+    const logger = { warn: vi.fn() };
+    const h = harness([use('echo', { a: 1 }), textRes('ok')], [], undefined, {
+      guardClientFor: () => {
+        throw err;
+      },
+      logger,
+    });
+    await expect(h.acts.runAgentStep(input)).rejects.toBe(err);
+    expect(guardWarnings(logger.warn)).toHaveLength(0);
+  });
 
   it('taints proposals after a web__fetch result, not before', async () => {
     const h = harness(

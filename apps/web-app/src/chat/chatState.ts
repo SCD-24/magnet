@@ -236,15 +236,15 @@ function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): 
     return { ...state, abandoned: state.abandoned - 1, closed, tasks };
   }
   const early = state.closed[taskId];
+  const ownerId = text(event.payload, 'ownerAgentId');
   const opens = !(taskId in state.closed) && !state.pending.includes(taskId);
   const pending = opens ? [...state.pending, taskId] : state.pending;
   const turns =
     typeof early === 'string'
-      ? withTaskFailure(state, taskId, early, { at: event.occurred_at })
+      ? withTaskFailure(state, taskId, early, { at: event.occurred_at, agentId: ownerId })
       : state.turns;
   const awaiting = Math.max(0, state.awaiting - 1);
   const tasks = state.tasks.includes(taskId) ? state.tasks : [...state.tasks, taskId];
-  const ownerId = text(event.payload, 'ownerAgentId');
   const owners = ownerId ? { ...state.owners, [taskId]: ownerId } : state.owners;
   const clocks = opens ? openClock(state, taskId) : state;
   return settle({ ...state, ...clocks, awaiting, pending, turns, tasks, owners });
@@ -256,7 +256,10 @@ function otherThread(event: ApiEvent, threadId: string): boolean {
 }
 
 function applyFailed(state: ChatState, event: ApiEvent, taskId: string): ChatState {
-  const agentId = text(event.payload, 'agentId') || text(event.payload, 'ownerAgentId');
+  const agentId =
+    text(event.payload, 'agentId') ||
+    text(event.payload, 'ownerAgentId') ||
+    (state.owners[taskId] ?? '');
   const meta = { at: event.occurred_at, agentId };
   return closeTask(state, taskId, parseFailureCode(event.payload.code), meta);
 }

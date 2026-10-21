@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { ApplicationFailure, Context } from '@temporalio/activity';
 import { ActionKind, ActionRequestSchema, PolicyGuard } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
+import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import { canonicalize } from './jcs.js';
 
 /** mTLS material for the Guard connection. */
@@ -69,7 +70,7 @@ function loadAgentTls(dir: string, agentId: string, ca: string | Buffer): GuardT
   } catch {
     throw ApplicationFailure.nonRetryable(
       `Guard SVID for agent ${agentId} is missing or unreadable`,
-      'MissingAgentSvid',
+      WORKER_FAILURE_TYPES.missingAgentSvid,
     );
   }
 }

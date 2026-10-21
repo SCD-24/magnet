@@ -68,6 +68,32 @@ function failureCode(error: unknown): TaskFailureCode {
 }
 
 /**
+ * The message of the error behind a failed activity, so the record names the real cause
+ * rather than Temporal's "Activity task failed" wrapper.
+ * @param error - what the workflow caught.
+ * @returns the cause's message, or undefined when there is no non-empty one.
+ */
+function causeMessage(error: unknown): string | undefined {
+  if (!(error instanceof ActivityFailure)) return undefined;
+  const { cause } = error;
+  return cause instanceof Error && cause.message !== '' ? cause.message : undefined;
+}
+
+/** Longest failure message a task records; longer ones are cut so task.failed stays small. */
+export const MAX_FAILURE_MESSAGE_LENGTH = 1000;
+
+/**
+ * Limit a failure message to MAX_FAILURE_MESSAGE_LENGTH characters.
+ * @param message - the full message.
+ * @returns the message unchanged when within the cap, else cut so the result, including a
+ * trailing '…', is exactly the cap long.
+ */
+export function capMessage(message: string): string {
+  if (message.length <= MAX_FAILURE_MESSAGE_LENGTH) return message;
+  return `${message.slice(0, MAX_FAILURE_MESSAGE_LENGTH - 1)}…`;
+}
+
+/**
  * The failure a task records (task.failed `code` and `error`) for what ended its workflow.
  * A step nobody picked up gets a plain-words message; anything else keeps its own message.
  * @param error - what the workflow caught.
@@ -76,5 +102,6 @@ function failureCode(error: unknown): TaskFailureCode {
 export function failureReason(error: unknown): TaskFailure {
   const code = failureCode(error);
   if (code === 'no_worker') return { code, message: NO_WORKER_ERROR };
-  return { code, message: error instanceof Error ? error.message : String(error) };
+  const fallback = error instanceof Error ? error.message : String(error);
+  return { code, message: capMessage(causeMessage(error) ?? fallback) };
 }

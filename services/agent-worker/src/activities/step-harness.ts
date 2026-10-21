@@ -87,7 +87,6 @@ export function harness(
         return res instanceof Error ? Promise.reject(res) : Promise.resolve(res);
       },
     },
-    ...extra,
     ...(computer === undefined ? {} : { computerClient: computer }),
     guardClientFor: () => ({
       proposeAction: (i) => {
@@ -97,6 +96,8 @@ export function harness(
         return Promise.resolve(create(ActionOutcomeSchema, o));
       },
     }),
+    // Last, so a test can replace (or unset) the default Guard client.
+    ...extra,
   });
   return { acts, queries, requests, proposed };
 }

@@ -43,6 +43,10 @@ export const WORKER_FAILURE_TYPES = {
   agentBudgetExceeded: 'AgentBudgetExceeded',
   /** A budget is set but a call could not be priced or estimated; details `{ model }`. */
   agentBudgetUnpriced: 'AgentBudgetUnpriced',
+  /** The worker has no Guard connection. */
+  guardNotConfigured: 'GuardNotConfigured',
+  /** The agent's Guard certificate is missing. */
+  missingAgentSvid: 'MissingAgentSvid',
 } as const;
 
 /** Details key holding the model gateway's Connect code name (e.g. `Unavailable`). */
@@ -52,6 +56,8 @@ export const MODEL_GATEWAY_CODE_DETAIL = 'modelGatewayCode';
 export interface TaskFailedPayload {
   taskId: string;
   threadId: string;
+  /** Owner agent of the failed task. */
+  agentId: string;
   /** Human-readable reason (unchanged; shown when no copy exists for the code). */
   error: string;
   code: TaskFailureCode;
@@ -59,11 +65,13 @@ export interface TaskFailedPayload {
 
 /**
  * Zod schema of a task.failed payload. `code` is optional so events written before it existed
- * still parse; treat a missing code as `unknown`.
+ * still parse; treat a missing code as `unknown`. `agentId` is optional because older events
+ * lack it.
  */
 export const taskFailedPayloadSchema = z.object({
   taskId: z.string(),
   threadId: z.string(),
+  agentId: z.string().optional(),
   error: z.string(),
   code: taskFailureCodeSchema.optional(),
 });

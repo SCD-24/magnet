@@ -27,7 +27,13 @@ describe.skipIf(!temporalEnabled)('taskWorkflow without an agent-worker', () => 
       ]);
       expect(h.events.at(-1)).toEqual({
         type: 'task.failed',
-        payload: { taskId: 'T', threadId: 'TH', error: NO_WORKER_ERROR, code: 'no_worker' },
+        payload: {
+          taskId: 'T',
+          threadId: 'TH',
+          agentId: 'A',
+          error: NO_WORKER_ERROR,
+          code: 'no_worker',
+        },
       });
     },
     SERVER_TIMEOUT_MS,

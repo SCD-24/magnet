@@ -16,6 +16,7 @@ import { ConnectError } from '@connectrpc/connect';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
+import { guardClientOrUnavailable } from './guard-availability.js';
 import { computerRequestId } from './request-id.js';
 import { destinationOf, normaliseInput } from './taint.js';
 import { inputError } from './arguments.js';
@@ -31,6 +32,8 @@ import {
 /** Max characters of a tool result passed back to the model. */
 export const MAX_TOOL_RESULT_CHARS = 8000;
 const TIMEOUT_TEXT = 'approval not granted in time';
+/** Tool result when the agent has no Guard client (no Guard connection or no SVID). */
+export const TOOL_UNAVAILABLE_TEXT = 'tool unavailable in this environment';
 
 /** A tool_use block. */
 export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
@@ -59,6 +62,8 @@ export interface ToolContext {
   taint?: string[];
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
+  /** Receives `guard.unavailable` warnings; absent = silent. */
+  logger?: { warn(obj: object, msg: string): void };
 }
 
 /** Outcome of running a batch of tool uses. */
@@ -142,12 +147,13 @@ function proposalBase(ctx: ToolContext) {
 
 function proposeToGuard(
   ctx: ToolContext,
+  guard: GuardClient,
   call: Call,
   tool: AgentTool,
   requestId: string,
 ): Promise<ActionOutcome> {
   const destination = destinationOf(tool, call.input as { [key: string]: unknown }) ?? '';
-  return ctx.guardFor(ctx.agentId).proposeAction({
+  return guard.proposeAction({
     ...proposalBase(ctx),
     requestId,
     toolRef: tool.toolRef,
@@ -182,7 +188,9 @@ async function propose(
   // it cannot succeed, so it is neither proposed nor retried.
   const bad = inputError(tool, call.input);
   if (bad !== undefined) return { result: errorResult(call.toolUseId, bad) };
-  const out = await proposeToGuard(ctx, call, tool, requestId).catch(rejectedArguments);
+  const guard = guardClientOrUnavailable(ctx);
+  if (guard === undefined) return { result: errorResult(call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
+  const out = await proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments);
   // The connector rejected an ALLOWed call before acting: the model corrects it; `executed`
   // stays unset because nothing ran.
   if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
@@ -225,7 +233,7 @@ function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
  * action still runs at most once.
  */
 async function reproposeExpired(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
-  const out = await proposeToGuard(ctx, a.call, a.tool, a.requestId);
+  const out = await proposeToGuard(ctx, ctx.guardFor(ctx.agentId), a.call, a.tool, a.requestId);
   if (out.outcome !== Outcome.ALLOW) return settle(a.call, a.requestId, out, a.resumed);
   return executeComputer(ctx, { ...a, out, retried: true });
 }

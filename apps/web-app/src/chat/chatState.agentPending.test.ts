@@ -59,6 +59,29 @@ describe('agentPendings', () => {
   });
 });
 
+describe('failure agent', () => {
+  const failed = (payload: Record<string, unknown>): ThreadItem => ({
+    id: 'F-T1',
+    type: 'task.failed',
+    payload: { taskId: 'T1', threadId: THREAD, code: 'x', ...payload },
+  });
+
+  it('falls back to the owner from task.created when agentId is absent', () => {
+    const next = apply(failed({}), apply(created('T1', 'A')));
+    expect(next.turns.map((turn) => turn.agentId)).toEqual(['A']);
+  });
+
+  it('uses the payload agentId when present', () => {
+    const next = apply(failed({ agentId: 'Z' }), apply(created('T1', 'A')));
+    expect(next.turns.map((turn) => turn.agentId)).toEqual(['Z']);
+  });
+
+  it('names the owner when task.failed arrives before task.created', () => {
+    const next = apply(created('T1', 'A'), apply(failed({})));
+    expect(next.turns.map((turn) => turn.agentId)).toEqual(['A']);
+  });
+});
+
 describe('per-agent phase', () => {
   it('moves one task to still and stalled without touching its sibling', () => {
     let state = twoAgents();

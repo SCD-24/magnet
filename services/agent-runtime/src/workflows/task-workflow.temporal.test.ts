@@ -227,6 +227,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       expect(h.calls).toContain('status:failed');
       expect(h.events.at(-1)?.type).toBe('task.failed');
       expect(h.events.at(-1)?.payload).toMatchObject({
+        agentId: 'A',
         error: 'approval_expired',
         code: 'unknown',
       });
@@ -343,6 +344,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       expect(h.events.at(-1)?.payload).toMatchObject({
         taskId: 'T',
         threadId: 'TH',
+        agentId: 'A',
         code: 'unknown',
       });
     },
@@ -384,7 +386,8 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       await expect(h.run(false)).rejects.toThrow();
       expect(h.events.at(-1)?.payload).toMatchObject({
         code: 'auth',
-        error: 'Activity task failed',
+        agentId: 'A',
+        error: 'provider_not_connected',
       });
     },
     SERVER_TIMEOUT_MS,
