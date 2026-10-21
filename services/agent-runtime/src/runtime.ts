@@ -200,11 +200,15 @@ function guardClient(config: RuntimeConfig, logger: Logger) {
 
 /**
  * Model gateway ProviderConnections client (HasCredentials for the web-search key); mTLS when the
- * RUNTIME_TLS_* trio is set. Absent when MODEL_GATEWAY_URL is unset (web_search is then not offered).
+ * URL is https:// and the RUNTIME_TLS_* trio is set. Absent when MODEL_GATEWAY_URL is unset (web_search is then not offered).
+ * Exported for tests.
  */
-function providerConnectionsClient(config: RuntimeConfig) {
+export function providerConnectionsClient(config: RuntimeConfig) {
   if (config.MODEL_GATEWAY_URL === undefined) return undefined;
-  const tls = tlsFiles(config) === undefined ? undefined : tlsMaterial(config);
+  const tls =
+    config.MODEL_GATEWAY_URL.startsWith('https://') && tlsFiles(config) !== undefined
+      ? tlsMaterial(config)
+      : undefined;
   return createGrpcClient(ProviderConnections, {
     baseUrl: config.MODEL_GATEWAY_URL,
     ...(tls === undefined ? {} : { tls }),
