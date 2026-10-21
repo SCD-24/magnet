@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingHttpHeaders } from 'node:http';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
@@ -18,16 +18,16 @@ const STATUS_FORBIDDEN = 403;
 const STATUS_OK = 200;
 const CLOSED_PORT = 1;
 
-let server: Server | undefined;
+let closeServer: (() => Promise<void>) | undefined;
 let seen: { url?: string; method?: string; headers: IncomingHttpHeaders; body: Buffer };
 
-afterEach(() => {
-  server?.close();
-  server = undefined;
+afterEach(async () => {
+  await closeServer?.();
+  closeServer = undefined;
 });
 
 async function stub(status: number, body: string): Promise<number> {
-  server = createServer((req, res) => {
+  const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
@@ -41,8 +41,9 @@ async function stub(status: number, body: string): Promise<number> {
       res.end(body);
     });
   });
-  await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
-  return (server.address() as AddressInfo).port;
+  const listening = await listenEphemeral(server);
+  closeServer = listening.close;
+  return listening.port;
 }
 
 function inputFor(port: number, method: 'GET' | 'POST', raw = ''): ConnectorInput {

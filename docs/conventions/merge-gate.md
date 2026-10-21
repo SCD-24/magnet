@@ -12,11 +12,11 @@ The steps run in this order and stop at the first failure (`gate: FAILED at <ste
 
 1. `preflight`: every missing variable or tool is named in one message.
 2. `install`: `pnpm install --frozen-lockfile`.
-3. `lint:prettier`, `lint:packages` (`pnpm -r lint`, which includes `buf lint`), `lint:rustfmt`, `lint:clippy`.
+3. `lint:prettier`, `lint:eslint` (one cached root ESLint run over packages, services and infra), `lint:web-app`, `lint:buf`, `lint:rustfmt`, `lint:clippy`.
 4. `typecheck`: `pnpm typecheck`.
-5. `db:migrate`: `pnpm db:migrate` against `DATABASE_URL`, so a fresh database works. Some unit suites (agent-runtime's core-flow e2e) also connect to the base database. Already-applied migrations are skipped, so rerunning it is safe.
-6. `test`: `pnpm test` (Vitest JSON reports go to `test-results/gate/reports/unit`).
-7. `test:integration`: `pnpm test:integration` (reports in `test-results/gate/reports/integration`).
+5. `db:migrate`: `pnpm db:migrate` against `DATABASE_URL`, so a fresh database works for the integration step. Already-applied migrations are skipped, so rerunning it is safe.
+6. `test`: `pnpm test`, the unit run: parallel, with the service variables (`DATABASE_URL`, `TEMPORAL_TEST_SERVER`, `SHARED_FILES_S3_*`, `REQUIRE_INTEGRATION_SERVICES`) removed from its environment and `VITEST_SUITE=unit`, so no `*.db.test.ts` / `*.temporal.test.ts` suite runs (Vitest JSON reports go to `test-results/gate/reports/unit`).
+7. `test:integration`: `pnpm test:integration`, which runs only those service-backed Vitest suites (`VITEST_SUITE=integration`) plus the Rust integration targets of policy-guard and computer-runtime (`cargo test --no-fail-fast -p policy-guard -p computer-runtime --test '*'`); reports in `test-results/gate/reports/integration`. Every Vitest suite therefore runs exactly once.
 8. `zero-skipped`: no Vitest `skipped`/`todo`/`failed` test and no cargo `ignored` or failed test, and every suite reported tests.
 9. `deploy:check`: `pnpm deploy:check`, only when the diff from `git merge-base origin/main HEAD` touches `deploy/`, `docker-compose.yml` or `scripts/gen-deploy.mjs`; otherwise `skipped` with that reason.
 

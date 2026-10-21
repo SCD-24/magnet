@@ -1,0 +1,145 @@
+import { createContextValues } from '@connectrpc/connect';
+import type { HandlerContext } from '@connectrpc/connect';
+import pg from 'pg';
+import { afterAll, describe, expect, it } from 'vitest';
+import { newUlid } from './admin-common.js';
+import { enc, logger, loose, runtime } from './test-support.js';
+import { createDescribeTools } from './tool-catalog.js';
+import { createToolsAdmin } from './tools-admin.js';
+
+describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () => {
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const admin = createToolsAdmin(pool, logger);
+  const describeTools = loose(createDescribeTools(pool, logger));
+  const user = newUlid();
+  const other = newUlid();
+  const noPeer = { values: createContextValues() } as unknown as HandlerContext;
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  const schema = {
+    actions: {
+      fetch: {
+        description: 'Fetch a page',
+        input_schema: { type: 'object', properties: { url: { type: 'string' } } },
+        destination: 'https://example.com',
+        credential_handle: 'cred-1',
+      },
+      lookup: {
+        description: 'Look up a url',
+        input_schema: {
+          type: 'object',
+          properties: { url: { type: 'string' } },
+          required: ['url'],
+        },
+        destination_arg: 'url',
+        max_redirects: 2,
+      },
+      send: { description: 'Send it' },
+    },
+  };
+
+  async function register(name: string): Promise<string> {
+    const tv = await admin.registerTool(
+      {
+        userId: user,
+        kind: 'http',
+        name,
+        description: 'A tool',
+        schemaJson: enc(schema),
+        riskClasses: { fetch: 'read', send: 'spend', lookup: 'read' },
+        oauthConnectionId: '',
+      },
+      noPeer,
+    );
+    return tv.toolId as string;
+  }
+
+  it('returns destination_arg per action', async () => {
+    const toolId = await register('Dest tool');
+    const refs = [{ toolId, version: 1, actions: ['fetch', 'lookup'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools.find((t) => t.action === 'lookup')?.destinationArg).toBe('url');
+    expect(tools.find((t) => t.action === 'fetch')?.destinationArg).toBe('');
+  });
+
+  it('maps actions to descriptions and skips unknowns', async () => {
+    const toolId = await register('My tool');
+    const refs = [
+      { toolId, version: 1, actions: ['fetch', 'send', 'nope'] },
+      { toolId: newUlid(), version: 1, actions: ['fetch'] },
+      { toolId, version: 9, actions: ['fetch'] },
+    ];
+    const res = await describeTools({ userId: user, refs }, runtime);
+    const tools = res.tools ?? [];
+    expect(tools).toHaveLength(2);
+    const fetch = tools.find((t) => t.action === 'fetch');
+    expect(fetch).toMatchObject({
+      modelName: 'My_tool__fetch',
+      toolId,
+      version: 1,
+      toolRef: `${toolId}@1:fetch`,
+      description: 'Fetch a page',
+      destination: 'https://example.com',
+      credentialHandle: 'cred-1',
+    });
+    expect(JSON.parse(fetch?.inputSchemaJson as string)).toEqual(schema.actions.fetch.input_schema);
+    expect(new Set(tools.map((t) => t.modelName)).size).toBe(2);
+  });
+
+  it('describes legacy list-form actions permissively', async () => {
+    const tv = await admin.registerTool(
+      {
+        userId: user,
+        kind: 'http',
+        name: 'Lister',
+        description: 'List tool',
+        schemaJson: enc({ actions: ['fetch'] }),
+        riskClasses: { fetch: 'read' },
+        oauthConnectionId: '',
+      },
+      noPeer,
+    );
+    const refs = [{ toolId: tv.toolId as string, version: 1, actions: ['fetch', 'nope'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools).toHaveLength(1);
+    expect(tools[0]?.description).toBe('List tool');
+    expect(JSON.parse(tools[0]?.inputSchemaJson as string)).toEqual({ type: 'object' });
+  });
+
+  it('falls back to an object schema when the legacy input_schema is not object-typed', async () => {
+    const tv = await admin.registerTool(
+      {
+        userId: user,
+        kind: 'http',
+        name: 'ArrayIn',
+        description: 'Array schema tool',
+        schemaJson: enc({ actions: ['fetch'], input_schema: { type: 'array' } }),
+        riskClasses: { fetch: 'read' },
+        oauthConnectionId: '',
+      },
+      noPeer,
+    );
+    const refs = [{ toolId: tv.toolId as string, version: 1, actions: ['fetch'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools).toHaveLength(1);
+    expect(JSON.parse(tools[0]?.inputSchemaJson as string)).toEqual({ type: 'object' });
+  });
+
+  it('keeps model names unique across tools with the same name', async () => {
+    const a = await register('Same');
+    const b = await register('Same');
+    const refs = [a, b].map((toolId) => ({ toolId, version: 1, actions: ['fetch'] }));
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools).toHaveLength(2);
+    expect(tools[0]?.modelName).not.toBe(tools[1]?.modelName);
+  });
+
+  it("does not expose another user's tools (RLS)", async () => {
+    const toolId = await register('Private');
+    const refs = [{ toolId, version: 1, actions: ['fetch'] }];
+    expect((await describeTools({ userId: other, refs }, runtime)).tools).toEqual([]);
+    expect((await describeTools({ userId: user, refs }, runtime)).tools).toHaveLength(1);
+  });
+});

@@ -1,9 +1,7 @@
-import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
-import type { HandlerContext } from '@connectrpc/connect';
-import { withUserContext } from '@magnet/db';
-import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { spiffeId } from '@magnet/service-kit';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CHANNEL_LINKS_ALLOWED_CALLERS, createChannelLinksHandlers } from './channel-links.js';
 import {
   CODE_ALPHABET,
@@ -12,26 +10,12 @@ import {
   hashLinkCode,
 } from './channel-links-store.js';
 import { validatePrefs } from './channel-prefs.js';
+import { codeOf, ctxFor, later, unique } from './test-support.js';
 
-const TAIL_LEN = 25;
-const RADIX = 32;
 const SAMPLES = 50;
-const unique = (): string =>
-  '0' +
-  Array.from({ length: TAIL_LEN }, () => CODE_ALPHABET[Math.floor(Math.random() * RADIX)]).join('');
 
-const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const handlers = createChannelLinksHandlers(pool);
-const ctxFor = (peer: string): HandlerContext =>
-  ({ values: createContextValues().set(peerSpiffeId, spiffeId(peer)) }) as HandlerContext;
-const codeOf = async (p: Promise<unknown>): Promise<Code> =>
-  ConnectError.from(await p.catch((e: unknown) => e)).code;
-const later = (fn: () => unknown): Promise<unknown> => Promise.resolve().then(fn);
-
-afterAll(async () => {
-  await pool.end();
-});
 
 describe('caller allowlist', () => {
   it('denies callers outside the allowlist', async () => {
@@ -113,76 +97,5 @@ describe('validatePrefs', () => {
     [{ ...ok, batchWindowSecs: 86401 }],
   ])('rejects %j', (prefs) => {
     expect(() => validatePrefs(prefs)).toThrow(ConnectError);
-  });
-});
-
-describe.skipIf(!hasDb)('ChannelLinks (requires DATABASE_URL)', () => {
-  const user = unique();
-  const other = unique();
-  const agent = unique();
-  const gw = ctxFor('channel-gateway');
-  const api = ctxFor('platform-api');
-  const ext = `U${Math.random().toString(36).slice(2)}`;
-
-  beforeAll(async () => {
-    for (const u of [user, other]) {
-      await withUserContext(pool, u, (c) =>
-        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [u, u]),
-      );
-    }
-    await withUserContext(pool, other, (c) =>
-      c.query('INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, $3)', [
-        agent,
-        other,
-        'active',
-      ]),
-    );
-  });
-
-  it('reports unknown senders as unlinked', async () => {
-    const res = await handlers.resolveChannelSender(
-      { kind: 'slack', externalUserId: `none-${ext}`, conversationKey: 'c' } as never,
-      gw,
-    );
-    expect(res.linked).toBe(false);
-  });
-
-  it('create → preview → confirm → resolve; reused code rejected', async () => {
-    const created = await handlers.createLinkCode(
-      { kind: 'slack', externalUserId: ext, display: 'D', address: '' } as never,
-      gw,
-    );
-    const preview = await handlers.previewLinkCode({ code: created.code } as never, api);
-    expect(preview.kind).toBe('slack');
-    const req = { userId: user, code: created.code } as never;
-    const confirmed = await handlers.confirmLinkCode(req, api);
-    expect(confirmed.identity?.isDefaultNotify).toBe(true);
-    expect(await codeOf(later(() => handlers.confirmLinkCode(req, api)))).toBe(
-      Code.FailedPrecondition,
-    );
-    const res = await handlers.resolveChannelSender(
-      { kind: 'slack', externalUserId: ext, conversationKey: 'c' } as never,
-      gw,
-    );
-    expect(res).toMatchObject({ linked: true, userId: user });
-  });
-
-  it('rejects expired codes', async () => {
-    const created = await handlers.createLinkCode(
-      { kind: 'sms', externalUserId: `x${ext}`, display: '', address: '' } as never,
-      gw,
-    );
-    await pool.query(
-      "UPDATE registry.channel_link_code SET expires_at = now() - interval '1 second' WHERE code_hash = $1",
-      [hashLinkCode(created.code ?? '')],
-    );
-    const call = (): unknown => handlers.previewLinkCode({ code: created.code } as never, api);
-    expect(await codeOf(later(call))).toBe(Code.FailedPrecondition);
-  });
-
-  it('rejects prefs for a foreign agent', async () => {
-    const call = (): unknown =>
-      handlers.getAgentNotificationPrefs({ userId: user, agentId: agent } as never, api);
-    expect(await codeOf(later(call))).toBe(Code.NotFound);
   });
 });

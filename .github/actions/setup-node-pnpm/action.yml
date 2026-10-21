@@ -1,0 +1,37 @@
+name: Setup Node.js and pnpm
+description: Install pnpm and Node.js (with the pnpm store cached) and the frozen-lockfile dependencies.
+
+inputs:
+  lint-cache:
+    description: "Set to 'true' to cache the ESLint and Prettier caches."
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Install pnpm
+      uses: pnpm/action-setup@v6
+      with:
+        version: 9.15.0
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: pnpm
+
+    - name: Cache lint tools
+      if: inputs.lint-cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          node_modules/.cache/eslint
+          node_modules/.cache/prettier
+          apps/web-app/node_modules/.cache/eslint
+        key: lint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml','eslint.config.js','apps/web-app/eslint.config.js','.prettierrc*') }}-${{ github.sha }}
+        restore-keys: |
+          lint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml','eslint.config.js','apps/web-app/eslint.config.js','.prettierrc*') }}-
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

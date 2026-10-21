@@ -1,0 +1,24 @@
+name: Setup Rust
+description: Install the toolchain pinned in rust-toolchain.toml and cache Cargo builds.
+
+inputs:
+  shared-key:
+    description: Cache key shared between jobs.
+    default: rust
+  save-if:
+    description: Whether to save the cache at the end of the job.
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # Installs the toolchain and components pinned in rust-toolchain.toml.
+    - name: Install Rust
+      shell: bash
+      run: rustup toolchain install && rustup show
+
+    - name: Cache Rust
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ inputs.shared-key }}
+        save-if: ${{ inputs.save-if }}

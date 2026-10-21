@@ -1,6 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { createPool } from '@magnet/db';
 import type { Agents, ProviderConnections } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -8,14 +7,13 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from './routes.js';
-import { insertMessage, stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
+import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
 const getAgent = vi.fn();
 
 const USER_A = ulid();
 const USER_B = ulid();
 const ORIGIN = 'https://app.example';
-const hasDb = Boolean(process.env.DATABASE_URL);
 const listAgents = vi.fn(() => ({
   agents: [
     {
@@ -33,7 +31,7 @@ const listAgents = vi.fn(() => ({
   ],
   nextPageToken: 'next',
 }));
-const pool = hasDb ? createPool(process.env.DATABASE_URL ?? '') : ({} as pg.Pool);
+const pool = {} as pg.Pool;
 let server: HttpServer;
 let base: string;
 
@@ -59,7 +57,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server.close();
-  if (hasDb) await pool.end();
 });
 
 describe('routes', () => {
@@ -376,24 +373,5 @@ describe('routes', () => {
     expect(pre.headers.get('access-control-allow-origin')).toBe(ORIGIN);
     expect(pre.headers.get('access-control-allow-methods')).toContain('PUT');
     expect(pre.headers.get('access-control-allow-methods')).toContain('DELETE');
-  });
-});
-
-describe.skipIf(!hasDb)('thread events (requires DATABASE_URL)', () => {
-  it('returns only the caller own events and paginates', async () => {
-    const threadId = ulid();
-    const first = await insertMessage(pool, USER_A, threadId);
-    const second = await insertMessage(pool, USER_A, threadId);
-    await insertMessage(pool, USER_B, threadId);
-    const body = (await (await get(`/v1/threads/${threadId}/events`)).json()) as {
-      events: { id: string }[];
-      nextAfter: string | null;
-    };
-    expect(body.events.map((e) => e.id)).toEqual([first, second]);
-    expect(body.nextAfter).toBeNull();
-    const page = (await (await get(`/v1/threads/${threadId}/events?limit=1`)).json()) as {
-      nextAfter: string | null;
-    };
-    expect(page.nextAfter).toBe(first);
   });
 });

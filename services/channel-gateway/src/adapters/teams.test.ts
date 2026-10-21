@@ -1,4 +1,4 @@
-import { SignJWT, generateKeyPair } from 'jose';
+import { testSigningKey } from '@magnet/service-kit/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { createTeamsAdapter, stripMentions } from './teams.js';
 import { ProviderError } from './types.js';
@@ -6,7 +6,8 @@ import { ProviderError } from './types.js';
 const APP_ID = 'app-1';
 const NOW_MS = 1_700_000_000_000;
 const TOKEN_TTL = 3600;
-const { publicKey, privateKey } = await generateKeyPair('RS256');
+const key = await testSigningKey();
+const { publicKey } = key;
 const fetchFn = vi.fn();
 const adapter = createTeamsAdapter({
   appId: APP_ID,
@@ -17,12 +18,7 @@ const adapter = createTeamsAdapter({
 });
 
 const jwt = (aud: string, claims: Record<string, unknown> = {}): Promise<string> =>
-  new SignJWT(claims)
-    .setProtectedHeader({ alg: 'RS256' })
-    .setIssuer('https://api.botframework.com')
-    .setAudience(aud)
-    .setExpirationTime('1h')
-    .sign(privateKey);
+  key.sign(claims, { issuer: 'https://api.botframework.com', audience: aud, expiresIn: '1h' });
 const withAuth = async (aud: string, claims: Record<string, unknown> = {}) => ({
   headers: { authorization: `Bearer ${await jwt(aud, claims)}` },
 });

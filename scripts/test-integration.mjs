@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Root integration-test runner: migrates DATABASE_URL, runs every package's tests with
- * skip guards forced off, runs policy-guard's and computer-runtime's Rust DB tests, then asserts nothing was skipped.
+ * Root integration-test runner: migrates DATABASE_URL, runs only the service-backed Vitest suites
+ * (`*.db.test.ts`, `*.temporal.test.ts`; VITEST_SUITE=integration) with skip guards forced off,
+ * runs policy-guard's and computer-runtime's Rust integration targets, then asserts nothing was skipped.
  * `INTEGRATION_REPORT_DIR` overrides where the Vitest JSON reports go (default `test-results`); `pnpm gate` uses it.
  * Usage: DATABASE_URL=postgres://... SHARED_FILES_S3_ENDPOINT=... SHARED_FILES_S3_ACCESS_KEY=...
  * SHARED_FILES_S3_SECRET_KEY=... pnpm test:integration
@@ -48,7 +49,7 @@ function exec(cmd, args, env) {
 function execCargo(env) {
   const result = spawnSync(
     'cargo',
-    ['test', '--no-fail-fast', '-p', 'policy-guard', '-p', 'computer-runtime'],
+    ['test', '--no-fail-fast', '-p', 'policy-guard', '-p', 'computer-runtime', '--test', '*'],
     {
       cwd: root,
       stdio: ['inherit', 'pipe', 'inherit'],
@@ -105,6 +106,7 @@ export function runIntegration() {
     REQUIRE_INTEGRATION_SERVICES: '1',
     TEMPORAL_TEST_SERVER: process.env.TEMPORAL_TEST_SERVER || '1',
     VITEST_REPORT_DIR: reportDir,
+    VITEST_SUITE: 'integration',
   };
   rmSync(reportDir, { recursive: true, force: true });
   mkdirSync(reportDir, { recursive: true });

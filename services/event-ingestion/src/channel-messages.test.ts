@@ -3,7 +3,7 @@ import { request } from 'node:https';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger, spiffeId, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
-import type pg from 'pg';
+import { fakePool } from '@magnet/db/testing';
 import { ulid } from 'ulid';
 import { createChannelMessagesHandler } from './channel-messages.js';
 
@@ -22,16 +22,7 @@ const threadId = ulid();
 const OVERSIZE = 70 * 1024;
 const channel = { kind: 'slack', conversationRef: 'C1:T1', externalUserId: 'U1' };
 
-const queries: { sql: string; params: unknown[] }[] = [];
-const fakePool = {
-  connect: async () => ({
-    query: async (sql: string, params: unknown[] = []) => {
-      queries.push({ sql, params });
-      return { rows: [] };
-    },
-    release: () => undefined,
-  }),
-} as unknown as pg.Pool;
+const { pool: fake, calls: queries } = fakePool();
 
 let server: HttpServer;
 beforeAll(async () => {
@@ -43,7 +34,7 @@ beforeAll(async () => {
     logger,
     tls: { cert: fx('test-server.crt'), key: fx('test-server.key'), ca: fx('test-ca.crt') },
     handler: createChannelMessagesHandler({
-      pool: fakePool,
+      pool: fake,
       logger,
       allowedCallers: [spiffeId('allowed')],
     }),
@@ -78,7 +69,7 @@ function post(who: string, body: unknown): Promise<{ status: number; body: strin
 describe('POST /v1/channel-messages without peer identity', () => {
   it('403 when the socket has no peer certificate', async () => {
     const handler = createChannelMessagesHandler({
-      pool: fakePool,
+      pool: fake,
       logger: createLogger('test', 'silent'),
     });
     const req = { url: '/v1/channel-messages', method: 'POST', socket: {} };

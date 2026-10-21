@@ -1,0 +1,343 @@
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrate } from './migrate.js';
+import {
+  deleteSharedFile,
+  listSharedFiles,
+  moveSharedFile,
+  putSharedFile,
+  type SharedObjectStore,
+} from './shared-files.js';
+import { withUserContext } from './with-user-context.js';
+import {
+  A,
+  B,
+  NO_TENANT,
+  PG_INSUFFICIENT_PRIVILEGE,
+  PG_UNIQUE_VIOLATION,
+  asTenant,
+  dbUrl,
+  expectDenied,
+  fixture,
+  inTx,
+  randomUlid,
+} from './__fixtures__/db.js';
+
+const FILE_SQL = `INSERT INTO computer.shared_file
+  (id, user_id, path, object_key, size_bytes, sha256, updated_by)
+  VALUES ($1, $2, $3, 'k', 1, $4, 'test')`;
+const SHA = 'a'.repeat(64);
+const FILE_EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
+  VALUES ($1, $2, $3, now(), $4, $5)`;
+const agentA = fixture('A1');
+
+describe.skipIf(!dbUrl)('shared files (0026, integration)', () => {
+  it('isolates tenants for both file roles and denies unscoped access', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query(FILE_SQL, [fixture('1'), A, 'docs/a.txt', SHA]);
+      await asTenant(c, B);
+      await c.query(FILE_SQL, [fixture('2'), B, 'docs/a.txt', SHA]);
+      for (const role of ['platform_api_files', 'computer_service']) {
+        await c.query('RESET ROLE');
+        await c.query(`SET LOCAL ROLE ${role}`);
+        await asTenant(c, A);
+        const rows = await c.query<{ id: string }>('SELECT id FROM computer.shared_file');
+        expect(rows.rows.map((r) => r.id)).toEqual([fixture('1')]);
+        await asTenant(c, NO_TENANT);
+        expect((await c.query('SELECT id FROM computer.shared_file')).rowCount).toBe(0);
+        await asTenant(c, A);
+        // WITH CHECK: a row for another tenant is rejected.
+        await expectDenied(
+          c,
+          FILE_SQL,
+          [fixture('3'), B, 'docs/b.txt', SHA],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+      }
+    });
+  });
+
+  it('enforces one row per (user, path) and a sha256 shape', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE platform_api_files');
+      await c.query(FILE_SQL, [fixture('1'), A, 'docs/a.txt', SHA]);
+      await expectDenied(c, FILE_SQL, [fixture('2'), A, 'docs/a.txt', SHA], PG_UNIQUE_VIOLATION);
+      await expectDenied(c, FILE_SQL, [fixture('3'), A, 'docs/c.txt', 'xyz'], '23514');
+    });
+  });
+
+  it('keeps other service roles out of the shared folder', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE platform_api_reader');
+      await expectDenied(c, 'SELECT id FROM computer.shared_file', [], PG_INSUFFICIENT_PRIVILEGE);
+    });
+  });
+
+  it('lets platform_api_files append only user/platform-api shared_file.* events', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE platform_api_files');
+      await c.query(FILE_EVENT_SQL, [
+        fixture('1'),
+        A,
+        'shared_file.created',
+        'platform-api',
+        'user',
+      ]);
+      const denied: [string, string, string, string][] = [
+        [fixture('2'), 'shared_file.created', 'platform-api', 'untrusted'],
+        [fixture('3'), 'shared_file.created', 'platform-api', 'system'],
+        [fixture('4'), 'shared_file.created', `agent:${agentA}`, 'user'],
+        [fixture('5'), 'task.created', 'platform-api', 'user'],
+      ];
+      for (const [id, type, source, trust] of denied) {
+        await expectDenied(
+          c,
+          FILE_EVENT_SQL,
+          [id, A, type, source, trust],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+      }
+    });
+  });
+
+  it('lets computer_service append only untrusted agent:* shared_file.* events', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE computer_service');
+      await c.query(FILE_EVENT_SQL, [
+        fixture('1'),
+        A,
+        'shared_file.updated',
+        `agent:${agentA}`,
+        'untrusted',
+      ]);
+      const denied: [string, string, string, string][] = [
+        [fixture('2'), 'shared_file.updated', `agent:${agentA}`, 'user'],
+        [fixture('3'), 'shared_file.updated', `agent:${agentA}`, 'system'],
+        [fixture('4'), 'shared_file.updated', 'platform-api', 'untrusted'],
+        [fixture('5'), 'agent.message', `agent:${agentA}`, 'untrusted'],
+      ];
+      for (const [id, type, source, trust] of denied) {
+        await expectDenied(
+          c,
+          FILE_EVENT_SQL,
+          [id, A, type, source, trust],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+      }
+    });
+  });
+
+  it('gives the file roles no read, update or delete on the event log', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      for (const role of ['platform_api_files', 'computer_service']) {
+        await c.query('RESET ROLE');
+        await c.query(`SET LOCAL ROLE ${role}`);
+        await expectDenied(c, 'SELECT id FROM event_log.event', [], PG_INSUFFICIENT_PRIVILEGE);
+        await expectDenied(
+          c,
+          "UPDATE event_log.event SET type = 'x' WHERE id = $1",
+          [fixture('1')],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+        await expectDenied(
+          c,
+          'DELETE FROM event_log.event WHERE id = $1',
+          [fixture('1')],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+      }
+    });
+  });
+});
+
+/** In-memory object store recording what is currently held. */
+function memoryStore(): SharedObjectStore & { objects: Map<string, Uint8Array> } {
+  const objects = new Map<string, Uint8Array>();
+  return {
+    objects,
+    put: (key, body) => {
+      objects.set(key, body);
+      return Promise.resolve();
+    },
+    delete: (key) => {
+      objects.delete(key);
+      return Promise.resolve();
+    },
+  };
+}
+
+describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
+  let admin: pg.Pool;
+  let userPool: pg.Pool;
+  let agentPool: pg.Pool;
+
+  /** Pool whose every connection runs as `role`. */
+  const poolAs = (role: string): pg.Pool => {
+    const pool = new pg.Pool({ connectionString: dbUrl, max: 2 });
+    pool.on('connect', (client) => {
+      void client.query(`SET ROLE ${role}`);
+    });
+    return pool;
+  };
+
+  beforeAll(async () => {
+    await migrate(dbUrl);
+    admin = new pg.Pool({ connectionString: dbUrl, max: 2 });
+    userPool = poolAs('platform_api_files');
+    agentPool = poolAs('computer_service');
+  });
+
+  afterAll(async () => {
+    await Promise.all([admin?.end(), userPool?.end(), agentPool?.end()]);
+  });
+
+  const auditOf = (user: string): Promise<{ type: string; source: string; trust: string }[]> =>
+    withUserContext(admin, user, async (c) => {
+      const res = await c.query<{ type: string; source: string; trust: string }>(
+        `SELECT type, source, trust FROM event_log.event
+         WHERE user_id = $1 AND type LIKE 'shared_file.%' ORDER BY occurred_at, id`,
+        [user],
+      );
+      return res.rows;
+    });
+
+  it('runs put, replace, move, list and delete with an audit row each', async () => {
+    const user = randomUlid();
+    const store = memoryStore();
+    const deps = { pool: userPool, store };
+    const actor = { kind: 'user' } as const;
+    const text = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+    const created = await putSharedFile(deps, {
+      userId: user,
+      path: 'docs/a.txt',
+      body: text('one'),
+      actor,
+      expectedVersion: 0,
+    });
+    expect(created).toMatchObject({ version: 1, sizeBytes: 3, updatedBy: 'platform-api' });
+    expect(store.objects.size).toBe(1);
+
+    const replaced = await putSharedFile(deps, {
+      userId: user,
+      path: 'docs/a.txt',
+      body: text('three'),
+      actor,
+      expectedVersion: 1,
+    });
+    expect(replaced).toMatchObject({ version: 2, sizeBytes: 5 });
+    expect([...store.objects.keys()]).toEqual([replaced.objectKey]);
+
+    await expect(
+      putSharedFile(deps, {
+        userId: user,
+        path: 'docs/a.txt',
+        body: text('stale'),
+        actor,
+        expectedVersion: 1,
+      }),
+    ).rejects.toMatchObject({ name: 'SharedFileConflictError', actualVersion: 2 });
+    expect([...store.objects.keys()]).toEqual([replaced.objectKey]);
+
+    const moved = await moveSharedFile(deps, {
+      userId: user,
+      from: 'docs/a.txt',
+      to: 'archive/a.txt',
+      actor,
+      expectedVersion: 2,
+    });
+    expect(moved).toMatchObject({
+      path: 'archive/a.txt',
+      version: 3,
+      objectKey: replaced.objectKey,
+    });
+
+    await putSharedFile(deps, { userId: user, path: 'docs/b.txt', body: text('b'), actor });
+    expect((await listSharedFiles(userPool, user)).map((f) => f.path)).toEqual([
+      'archive/a.txt',
+      'docs/b.txt',
+    ]);
+    expect((await listSharedFiles(userPool, user, { folder: 'docs' })).map((f) => f.path)).toEqual([
+      'docs/b.txt',
+    ]);
+    expect((await listSharedFiles(userPool, user, { after: 'archive/a.txt' })).length).toBe(1);
+
+    await expect(
+      moveSharedFile(deps, { userId: user, from: 'archive/a.txt', to: 'docs/b.txt', actor }),
+    ).rejects.toMatchObject({ name: 'SharedFileConflictError' });
+
+    await deleteSharedFile(deps, {
+      userId: user,
+      path: 'archive/a.txt',
+      actor,
+      expectedVersion: 3,
+    });
+    await deleteSharedFile(deps, { userId: user, path: 'docs/b.txt', actor });
+    expect(store.objects.size).toBe(0);
+    await expect(
+      deleteSharedFile(deps, { userId: user, path: 'docs/b.txt', actor }),
+    ).rejects.toMatchObject({ name: 'SharedFileNotFoundError' });
+
+    const audit = await auditOf(user);
+    expect(audit.map((e) => e.type)).toEqual([
+      'shared_file.created',
+      'shared_file.updated',
+      'shared_file.moved',
+      'shared_file.created',
+      'shared_file.deleted',
+      'shared_file.deleted',
+    ]);
+    expect(audit.every((e) => e.source === 'platform-api' && e.trust === 'user')).toBe(true);
+  });
+
+  it('isolates tenants through the API', async () => {
+    const owner = randomUlid();
+    const other = randomUlid();
+    const store = memoryStore();
+    const deps = { pool: userPool, store };
+    const actor = { kind: 'user' } as const;
+    await putSharedFile(deps, { userId: owner, path: 'x.txt', body: new Uint8Array(1), actor });
+    expect(await listSharedFiles(userPool, other)).toEqual([]);
+    await expect(
+      deleteSharedFile(deps, { userId: other, path: 'x.txt', actor }),
+    ).rejects.toMatchObject({ name: 'SharedFileNotFoundError' });
+    await deleteSharedFile(deps, { userId: owner, path: 'x.txt', actor });
+  });
+
+  it('audits agent writes as untrusted agent:<id> and rejects a role/actor mismatch', async () => {
+    const user = randomUlid();
+    const store = memoryStore();
+    const body = new Uint8Array(2);
+    await putSharedFile(
+      { pool: agentPool, store },
+      { userId: user, path: 'agent.txt', body, actor: { kind: 'agent', agentId: agentA } },
+    );
+    const [event] = await auditOf(user);
+    expect(event).toEqual({
+      type: 'shared_file.created',
+      source: `agent:${agentA}`,
+      trust: 'untrusted',
+    });
+
+    // computer_service may not claim to be the user, and the denied write leaves nothing behind.
+    const before = store.objects.size;
+    await expect(
+      putSharedFile(
+        { pool: agentPool, store },
+        { userId: user, path: 'forged.txt', body, actor: { kind: 'user' } },
+      ),
+    ).rejects.toMatchObject({ code: PG_INSUFFICIENT_PRIVILEGE });
+    expect(store.objects.size).toBe(before);
+    expect((await listSharedFiles(agentPool, user)).map((f) => f.path)).toEqual(['agent.txt']);
+    await deleteSharedFile(
+      { pool: agentPool, store },
+      { userId: user, path: 'agent.txt', actor: { kind: 'agent', agentId: agentA } },
+    );
+  });
+});

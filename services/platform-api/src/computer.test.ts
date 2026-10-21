@@ -1,11 +1,10 @@
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -44,7 +43,7 @@ let requests: Record<string, unknown>[] = [];
 let fakes: Fakes;
 let configured = true;
 let vmsAvailable: boolean | undefined;
-let server: Server;
+let stopServer: () => Promise<void>;
 let base: string;
 
 const running = {
@@ -57,7 +56,7 @@ const running = {
 };
 
 beforeAll(async () => {
-  server = createServer((req, res) => {
+  const server = createServer((req, res) => {
     const deps: ComputerDeps = {
       agents: { getAgent: () => fakes.getAgent() } as unknown as Client<typeof Agents>,
       now: () => NOW_MS,
@@ -82,11 +81,12 @@ beforeAll(async () => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
     void handleComputer(deps, USER, path, req.method, res);
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const listening = await listenEphemeral(server);
+  base = listening.url;
+  stopServer = listening.close;
 });
 
-afterAll(() => new Promise<void>((r) => server.close(() => r())));
+afterAll(() => stopServer());
 
 const call = (method: string, path: string) => fetch(`${base}${path}`, { method });
 const notFound = () => Promise.reject(new ConnectError('nope', Code.NotFound));

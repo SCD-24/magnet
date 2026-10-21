@@ -13,7 +13,8 @@
   "scripts": {
     "gen": "cd ../.. && buf generate",
     "build": "tsc -p tsconfig.build.json",
-    "lint": "cd ../.. && buf lint && cd packages/guard-proto && eslint .",
+    "lint:buf": "cd ../.. && buf lint",
+    "lint": "pnpm lint:buf && eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

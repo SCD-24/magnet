@@ -7,9 +7,8 @@ import type pg from 'pg';
 const LOCALHOST_PORT = /localhost:(\d+)/g;
 
 /**
- * Point a Postgres URL on this run's Postgres at this run's database. `pnpm test` hands each
- * package its own migrated copy (run-tests-db.mjs), so the manifest's `/magnet` database name
- * must follow DATABASE_URL or the real services and the in-process harness use different DBs.
+ * Point a Postgres URL on this run's Postgres at this run's database. DATABASE_URL may name
+ * a database other than `magnet`, so the manifest's `/magnet` database name must follow it or the real services and the in-process harness use different DBs.
  * @param value - an env value, after the host:port rewrite.
  * @param db - this run's DATABASE_URL.
  */

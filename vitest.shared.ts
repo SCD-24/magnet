@@ -1,5 +1,5 @@
 import { basename, join } from 'node:path';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const COVERAGE_THRESHOLD = 80;
 const REQUIRED_SERVICE_VARS = [
@@ -19,6 +19,19 @@ if (process.env['REQUIRE_INTEGRATION_SERVICES'] === '1') {
   }
 }
 
+/** Suites that need real services; excluded from the unit run, the only ones in the integration run. */
+export const INTEGRATION_TEST_GLOBS = ['**/*.db.test.ts', '**/*.temporal.test.ts'];
+
+const suite = process.env['VITEST_SUITE'] ?? 'unit';
+if (suite !== 'unit' && suite !== 'integration') {
+  throw new Error(`VITEST_SUITE must be 'unit' or 'integration', got '${suite}'`);
+}
+/** Include/exclude options that partition the suites by VITEST_SUITE. */
+const suiteOptions =
+  suite === 'integration'
+    ? { include: INTEGRATION_TEST_GLOBS, passWithNoTests: true }
+    : { exclude: [...configDefaults.exclude, ...INTEGRATION_TEST_GLOBS] };
+
 const reportDir = process.env['VITEST_REPORT_DIR'];
 /** JSON report options, only when VITEST_REPORT_DIR is set. */
 const reportOptions = reportDir
@@ -33,6 +46,7 @@ export default defineConfig({
   resolve: { conditions: ['development'] },
   test: {
     environment: 'node',
+    ...suiteOptions,
     ...reportOptions,
     coverage: {
       provider: 'v8',

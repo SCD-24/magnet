@@ -1,23 +1,22 @@
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isUpstreamUnavailable, sendUpstreamError, upstreamStatus } from './upstream-errors.js';
 
-let server: Server;
+let stopServer: () => Promise<void>;
 let base: string;
 let thrown: unknown;
 
 beforeAll(async () => {
-  server = createServer((_req, res) => sendUpstreamError(res, thrown, 'registry_unavailable'));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const listening = await listenEphemeral(
+    createServer((_req, res) => sendUpstreamError(res, thrown, 'registry_unavailable')),
+  );
+  base = listening.url;
+  stopServer = listening.close;
 });
 
-afterAll(() => {
-  server.close();
-});
+afterAll(() => stopServer());
 
 describe('upstreamStatus', () => {
   it.each([

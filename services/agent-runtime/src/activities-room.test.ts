@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type pg from 'pg';
+import { fakePool } from '@magnet/db/testing';
 import { createRuntimeActivities } from './activities.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -8,12 +8,6 @@ const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const tools = { describeTools: vi.fn().mockResolvedValue({ tools: [] }) };
 const memory = { buildContext: vi.fn().mockResolvedValue({ turns: [], memoryItems: [] }) };
 const agents = { getAgent: vi.fn().mockResolvedValue({ instructions: 'i', modelClass: 'triage' }) };
-
-function fakePool(): { pool: pg.Pool } {
-  const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
-  const client = { query, release: vi.fn() };
-  return { pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool };
-}
 
 describe('buildContext room members and authors', () => {
   const ids = ['ID-a', 'ID-b', 'ID-c'];
@@ -27,23 +21,20 @@ describe('buildContext room members and authors', () => {
     { agent_id: 'ID-b', text: 'from b' },
     { agent_id: 'ID-a', text: 'from a' },
   ];
-  const poolWith = (replyRows: object[] | Error): pg.Pool => {
-    const query = vi.fn((text: string) => {
-      if (text.includes('FROM event_log.event') && replyRows instanceof Error) {
-        return Promise.reject(replyRows);
-      }
-      let rows: object[] = [];
-      if (text.includes('FROM runtime.room WHERE')) {
-        rows = [{ lead_agent_id: 'ID-b', archived_at: null }];
-      } else if (text.includes('FROM runtime.room_member')) {
-        rows = ids.map((agent_id) => ({ agent_id, wake: 'mention' }));
-      } else if (text.includes('FROM event_log.event')) {
-        rows = replyRows as object[];
-      }
-      return Promise.resolve({ rows, rowCount: rows.length });
-    });
-    return { connect: () => Promise.resolve({ query, release: vi.fn() }) } as unknown as pg.Pool;
-  };
+  const poolWith = (replyRows: object[] | Error) =>
+    fakePool({
+      handler: (text) => {
+        if (text.includes('FROM event_log.event') && replyRows instanceof Error) return replyRows;
+        if (text.includes('FROM runtime.room WHERE')) {
+          return [{ lead_agent_id: 'ID-b', archived_at: null }];
+        }
+        if (text.includes('FROM runtime.room_member')) {
+          return ids.map((agent_id) => ({ agent_id, wake: 'mention' }));
+        }
+        if (text.includes('FROM event_log.event')) return replyRows;
+        return [];
+      },
+    }).pool;
   const named = (id: string) => ({
     ...{ id, instructions: 'i', modelClass: 'triage' },
     handle: `@${id.slice(3)}`,
@@ -80,17 +71,15 @@ describe('buildContext room members and authors', () => {
 
   it('does not cap the room list at the 20-row teammate limit', async () => {
     const many = Array.from({ length: 8 }, (_, i) => `ID-m${String(i)}`);
-    const query = vi.fn((text: string) => {
-      let rows: object[] = [];
-      if (text.includes('FROM runtime.room WHERE')) rows = [{ lead_agent_id: null }];
-      if (text.includes('FROM runtime.room_member')) {
-        rows = many.map((agent_id) => ({ agent_id, wake: 'mention' }));
-      }
-      return Promise.resolve({ rows, rowCount: rows.length });
+    const { pool } = fakePool({
+      handler: (text) => {
+        if (text.includes('FROM runtime.room_member')) {
+          return many.map((agent_id) => ({ agent_id, wake: 'mention' }));
+        }
+        if (text.includes('FROM runtime.room WHERE')) return [{ lead_agent_id: null }];
+        return [];
+      },
     });
-    const pool = {
-      connect: () => Promise.resolve({ query, release: vi.fn() }),
-    } as unknown as pg.Pool;
     const mem = { buildContext: vi.fn().mockResolvedValue({ turns: [], memoryItems: [] }) };
     const a = {
       getAgent: vi.fn((r: { agentId: string }) => Promise.resolve(named(r.agentId))),

@@ -1,17 +1,40 @@
 #!/usr/bin/env node
 /**
  * Root test entrypoint.
- * Without arguments: runs every workspace package's `test` script, then
- * `cargo test --workspace` for the Rust crates and services.
- * With test-file arguments (repo-relative): runs each owning package's
- * `test` script scoped to its files, so `pnpm test -- path/to/x.test.ts` works.
+ * Without arguments: the unit run. Runs every workspace package's `test` script in parallel, then
+ * `cargo test --workspace`, with the service variables stripped and VITEST_SUITE=unit, so no
+ * `*.db.test.ts` / `*.temporal.test.ts` suite runs (those belong to `pnpm test:integration`).
+ * With test-file arguments (repo-relative): runs each owning package's `test` script scoped to
+ * its files, so `pnpm test -- path/to/x.test.ts` works. A package whose files include an
+ * integration suite runs with VITEST_SUITE=integration and the caller's environment unchanged.
  */
 /* global process, URL */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { preferRustup } from './rustup-path.mjs';
-import { readDatabaseUrl, runWithTestDatabases } from './run-tests-db.mjs';
+
+/** Suffixes of the service-backed Vitest suites (see INTEGRATION_TEST_GLOBS in vitest.shared.ts). */
+const INTEGRATION_SUFFIXES = ['.db.test.ts', '.temporal.test.ts'];
+/** Service variables removed from the unit run's environment. */
+const SERVICE_VARS = [
+  'DATABASE_URL',
+  'TEMPORAL_TEST_SERVER',
+  'SHARED_FILES_S3_ENDPOINT',
+  'SHARED_FILES_S3_ACCESS_KEY',
+  'SHARED_FILES_S3_SECRET_KEY',
+  'REQUIRE_INTEGRATION_SERVICES',
+];
+
+/**
+ * Environment of a unit run: no services, unit suite partition.
+ * @returns {NodeJS.ProcessEnv} environment.
+ */
+function unitEnv() {
+  const env = { ...process.env, VITEST_SUITE: 'unit' };
+  for (const name of SERVICE_VARS) delete env[name];
+  return env;
+}
 
 preferRustup();
 
@@ -41,10 +64,11 @@ function packageDirOf(file) {
  * Run pnpm with arguments, inheriting stdio.
  * @param {string[]} args - pnpm arguments.
  * @param {string} cwd - working directory.
+ * @param {NodeJS.ProcessEnv} [env] - environment (default: inherited).
  * @returns {number} exit status.
  */
-function pnpm(args, cwd) {
-  return run('pnpm', args, cwd);
+function pnpm(args, cwd, env) {
+  return run('pnpm', args, cwd, env);
 }
 
 /**
@@ -52,10 +76,11 @@ function pnpm(args, cwd) {
  * @param {string} cmd - executable.
  * @param {string[]} args - arguments.
  * @param {string} cwd - working directory.
+ * @param {NodeJS.ProcessEnv} [env] - environment (default: inherited).
  * @returns {number} exit status.
  */
-function run(cmd, args, cwd) {
-  const result = spawnSync(cmd, args, { cwd, stdio: 'inherit' });
+function run(cmd, args, cwd, env = process.env) {
+  const result = spawnSync(cmd, args, { cwd, stdio: 'inherit', env });
   return result.status ?? 1;
 }
 
@@ -103,31 +128,14 @@ function cargoTest(crateDir, file) {
 }
 
 /**
- * Whole-repo run. With a base DATABASE_URL, packages run one at a time against their own migrated
- * test copies (the dev database is never written). If provisioning fails, warn once and fall
- * back to the shared database, one package at a time, since parallel runs would exhaust its
- * connection slots. Without a database the DB suites skip and packages stay parallel.
- * @param {string} baseUrl - base DATABASE_URL, or empty.
- * @returns {Promise<number>} exit status.
- */
-async function runAll(baseUrl) {
-  if (baseUrl) {
-    const isolated = await runWithTestDatabases(root, baseUrl);
-    if ('status' in isolated) return isolated.status;
-    process.stderr.write(`warning: ${isolated.reason}; using the shared database\n`);
-  }
-  return runShared(baseUrl);
-}
-
-/**
- * Run `pnpm -r test` then cargo, and name whichever failed as the last stderr line.
- * @param {string} baseUrl - base DATABASE_URL, or empty (packages then stay parallel).
+ * Whole-repo unit run: `pnpm -r test` (parallel) then cargo, both without services. Names
+ * whichever failed as the last stderr line.
  * @returns {number} exit status.
  */
-function runShared(baseUrl) {
-  const concurrency = baseUrl ? ['--workspace-concurrency=1'] : [];
-  const pnpmStatus = pnpm(['-r', ...concurrency, '--if-present', 'test'], root);
-  const cargoStatus = run('cargo', ['test', '--workspace'], root);
+function runAll() {
+  const env = unitEnv();
+  const pnpmStatus = pnpm(['-r', '--if-present', 'test'], root, env);
+  const cargoStatus = run('cargo', ['test', '--workspace'], root, env);
   const failed = [pnpmStatus && 'pnpm -r test', cargoStatus && 'cargo'].filter(Boolean);
   if (failed.length > 0) process.stderr.write(`failed: ${failed.join(', ')}\n`);
   return cargoStatus || pnpmStatus;
@@ -135,7 +143,7 @@ function runShared(baseUrl) {
 
 let status = 0;
 if (files.length === 0) {
-  status = await runAll(readDatabaseUrl(root));
+  status = runAll();
 } else {
   const rustFiles = files.filter((file) => file.endsWith('.rs') && crateDirOf(file));
   for (const file of rustFiles) {
@@ -143,7 +151,9 @@ if (files.length === 0) {
   }
   const jsFiles = files.filter((file) => !rustFiles.includes(file));
   for (const [dir, scoped] of groupByPackage(jsFiles)) {
-    status = pnpm(['run', 'test', ...scoped], dir) || status;
+    const integration = scoped.some((f) => INTEGRATION_SUFFIXES.some((s) => f.endsWith(s)));
+    const env = integration ? { ...process.env, VITEST_SUITE: 'integration' } : unitEnv();
+    status = pnpm(['run', 'test', ...scoped], dir, env) || status;
   }
 }
 process.exit(status);

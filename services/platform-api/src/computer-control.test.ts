@@ -1,11 +1,10 @@
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ComputerControlResponse } from '@magnet/api-contract';
 import { ControlLock, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -41,7 +40,7 @@ let configured = true;
 let liveView: Partial<LiveViewStore> | undefined;
 let claims: [string, string, string | undefined][];
 let releases: [string, string][];
-let server: Server;
+let stopServer: () => Promise<void>;
 let base: string;
 
 const held = { agentId: AGENT, lock: ControlLock.USER, lockVersion: 4, expiresAt: BigInt(EXPIRES) };
@@ -74,7 +73,7 @@ function reset(): void {
 }
 
 beforeAll(async () => {
-  server = createServer((req, res) => {
+  const server = createServer((req, res) => {
     const deps: ComputerDeps = {
       agents: { getAgent: () => getAgent() } as unknown as Client<typeof Agents>,
       ...(liveView === undefined ? {} : { liveView: liveView as LiveViewStore }),
@@ -91,11 +90,12 @@ beforeAll(async () => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
     void handleComputerControl(deps, USER, req, path, res);
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const listening = await listenEphemeral(server);
+  base = listening.url;
+  stopServer = listening.close;
 });
 
-afterAll(() => new Promise<void>((r) => server.close(() => r())));
+afterAll(() => stopServer());
 
 const post = (body: unknown, path = `/v1/agents/${AGENT}/computer/control`) =>
   fetch(`${base}${path}`, {

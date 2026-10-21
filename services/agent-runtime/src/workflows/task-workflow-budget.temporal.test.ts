@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ApplicationFailure } from '@temporalio/workflow';
+import { fakePool } from '@magnet/db/testing';
 import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
 import { createActivities } from '../../../agent-worker/src/activities/index.js';
@@ -36,19 +37,15 @@ describe.skipIf(!temporalEnabled)('taskWorkflow with the real agent-worker step'
     pricingKnown: true,
   });
   /** A pool whose queries are recorded; `budgetRow` answers the budget/spend query. */
-  const fakePool = (budgetRow?: Record<string, string | null>) => {
-    const queries: { sql: string; params: unknown[] }[] = [];
-    const client = {
-      query: (sql: string, params: unknown[] = []) => {
-        queries.push({ sql, params });
-        let rows: unknown[] = [];
-        if (sql.includes('agent_period_spend')) rows = budgetRow ? [budgetRow] : [];
-        if (sql.includes('INSERT INTO history.interaction_turn')) rows = [{ role: 'agent' }];
-        return Promise.resolve({ rows });
+  const budgetPool = (budgetRow?: Record<string, string | null>) => {
+    const { pool, calls } = fakePool({
+      handler: (sql) => {
+        if (sql.includes('INSERT INTO history.interaction_turn')) return [{ role: 'agent' }];
+        if (sql.includes('agent_period_spend')) return budgetRow ? [budgetRow] : [];
+        return [];
       },
-      release: () => undefined,
-    };
-    return { pool: { connect: () => Promise.resolve(client) } as unknown as Pg, queries };
+    });
+    return { pool: pool as Pg, queries: calls };
   };
   /** Sum of the costUsdMicros of every step.model_call row the fake pool saw inserted. */
   const recordedSpend = (queries: { sql: string; params: unknown[] }[]): number => {
@@ -66,7 +63,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow with the real agent-worker step'
   it(
     'records every paid provider call across a retried attempt',
     async () => {
-      const { pool, queries } = fakePool();
+      const { pool, queries } = budgetPool();
       let calls = 0;
       const paid: number[] = [];
       const acts = createActivities({
@@ -95,7 +92,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow with the real agent-worker step'
     'fails the task with AgentBudgetExceeded and its period when the limit is reached',
     async () => {
       const row = { daily: '100', monthly: null, today: '100', month: '100' };
-      const { pool } = fakePool(row);
+      const { pool } = budgetPool(row);
       const acts = createActivities({
         pool,
         model: { generate: () => Promise.reject(new Error('must not be called')) },

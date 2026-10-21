@@ -1,9 +1,9 @@
 name: CI
 
-# Postgres and Temporal integration tests skip themselves when DATABASE_URL
-# and TEMPORAL_TEST_SERVER are unset. The TypeScript and Rust jobs do not start
-# those services; the path-filtered Integration job starts Postgres and forces
-# them on. crates/guard-proto vendors protoc, so Rust jobs do not install it.
+# Unit and integration suites are split by filename (*.db.test.ts, *.temporal.test.ts;
+# see vitest.shared.ts). The TypeScript and Rust jobs run the unit suites without
+# services; the path-filtered Integration job starts Postgres, MinIO and Temporal
+# and runs `pnpm test:integration`. crates/guard-proto vendors protoc, so Rust jobs do not install it.
 
 on:
   pull_request:
@@ -40,31 +40,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
         with:
-          version: 9.15.0
+          lint-cache: 'true'
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # Rust formatting, clippy, and tests run in the rust job.
+      # Same step list as `pnpm gate` (scripts/lint.mjs); rustfmt and clippy run in the rust job.
       - name: Lint
-        run: |
-          pnpm exec prettier --check .
-          pnpm -r --if-present lint
+        run: pnpm lint --only=prettier,eslint,web-app,buf
 
       - name: Typecheck
         run: pnpm typecheck
 
+      # Unit suites only (vitest.shared.ts defaults VITEST_SUITE to unit); any skipped test fails.
       - name: Test
-        run: pnpm -r --if-present test
+        env:
+          VITEST_REPORT_DIR: ${{ github.workspace }}/test-results/unit
+        run: |
+          pnpm -r --if-present test
+          node scripts/assert-no-skipped-tests.mjs "$VITEST_REPORT_DIR"
 
       - name: Deploy manifest drift
         run: |
@@ -78,14 +72,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Installs the toolchain and components pinned in rust-toolchain.toml.
-      - name: Install Rust
-        run: rustup toolchain install && rustup show
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: rust
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust
 
       - name: Check formatting
         run: cargo fmt --all --check
@@ -110,7 +98,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PATTERN: ^(db/|packages/|services/|crates/|proto/|infra/postgres/|infra/minio/|scripts/|\.github/workflows/ci\.yml$|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.shared\.ts|tsconfig\.base\.json|Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$)
+          PATTERN: ^(db/|packages/|services/|crates/|proto/|infra/postgres/|infra/minio/|scripts/|\.github/workflows/ci\.yml$|\.github/actions/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.shared\.ts|tsconfig\.base\.json|Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$)
         run: |
           if [ "$EVENT_NAME" != pull_request ]; then
             echo "integration=true" >> "$GITHUB_OUTPUT"
@@ -125,7 +113,8 @@ jobs:
 
   integration:
     name: Integration
-    needs: changes
+    # Waits for the TypeScript job so a PR that fails lint or unit tests never starts the services.
+    needs: [changes, typescript]
     if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     # Capped at 10 min by infra/ci-integration.test.ts; the MinIO image build is layer-cached.
@@ -164,19 +153,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 9.15.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
 
       - name: Bootstrap roles and databases
         run: |
@@ -224,13 +202,9 @@ jobs:
           path: ${{ env.TEMPORAL_TEST_SERVER_DIR }}
           key: temporal-test-server-${{ hashFiles('services/agent-runtime/package.json') }}
 
-      - name: Install Rust
-        run: rustup toolchain install && rustup show
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Integration tests

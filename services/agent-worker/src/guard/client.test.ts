@@ -6,7 +6,7 @@ import { ActionKind, ActionOutcomeSchema, Outcome, PolicyGuard } from '@magnet/g
 import type { ActionRequest } from '@magnet/guard-proto';
 import { createLogger, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentGuardClients, createGuardClient } from './client.js';
@@ -16,8 +16,10 @@ import { canonicalize } from './jcs.js';
 
 let server: GrpcServer | undefined;
 let seen: ActionRequest | undefined;
+const tmpDirs: string[] = [];
 
 afterEach(async () => {
+  for (const d of tmpDirs.splice(0)) rmSync(d, { recursive: true, force: true });
   await server?.close();
   server = undefined;
   seen = undefined;
@@ -61,6 +63,7 @@ describe('createAgentGuardClients', () => {
   const C = '01HZ0000000000000000000002';
   function setup(max?: number) {
     const dir = mkdtempSync(join(tmpdir(), 'svid-test-'));
+    tmpDirs.push(dir);
     for (const id of [A, B, C]) {
       writeFileSync(join(dir, `${id}.crt`), `crt-${id}`);
       writeFileSync(join(dir, `${id}.key`), `key-${id}`);

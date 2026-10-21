@@ -1,25 +1,25 @@
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { egressFetch, EgressAbortedError, ResponseTooLargeError } from './egress-client.js';
 
 const KIB = 1024;
-let server: Server | undefined;
+let closeServer: (() => Promise<void>) | undefined;
 
-afterEach(() => {
-  server?.closeAllConnections();
-  server?.close();
-  server = undefined;
+afterEach(async () => {
+  await closeServer?.();
+  closeServer = undefined;
 });
 
 async function stub(size: number): Promise<string> {
-  server = createServer((_req, res) => {
-    res.statusCode = 200;
-    res.end(Buffer.alloc(size, 0x61));
-  });
-  await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
-  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const listening = await listenEphemeral(
+    createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end(Buffer.alloc(size, 0x61));
+    }),
+  );
+  closeServer = listening.close;
+  return listening.url;
 }
 
 describe('egressFetch maxBytes', () => {
@@ -39,13 +39,15 @@ describe('egressFetch maxBytes', () => {
   });
 
   it('rejects with EgressAbortedError when the stream breaks after headers', async () => {
-    server = createServer((_req, res) => {
-      res.writeHead(200, { 'content-length': '100000' });
-      res.write(Buffer.alloc(10, 0x61));
-      setImmediate(() => res.destroy());
-    });
-    await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
-    const proxy = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    const listening = await listenEphemeral(
+      createServer((_req, res) => {
+        res.writeHead(200, { 'content-length': '100000' });
+        res.write(Buffer.alloc(10, 0x61));
+        setImmediate(() => res.destroy());
+      }),
+    );
+    closeServer = listening.close;
+    const proxy = listening.url;
     const err: unknown = await egressFetch(proxy, 't', 'http://x.test/').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(EgressAbortedError);
     expect((err as EgressAbortedError).reason).toBe('aborted');

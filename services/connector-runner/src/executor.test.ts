@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingHttpHeaders } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connect as h2connect } from 'node:http2';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
@@ -8,6 +7,7 @@ import { Code } from '@connectrpc/connect';
 import { Executor, ExecuteRequestSchema, ExecuteResponseSchema } from '@magnet/guard-proto';
 import { createLogger, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { egressFetch } from './egress-client.js';
 import { createExecuteHandler } from './executor.js';
 import type { Connector, ConnectorInput } from './executor.js';
@@ -18,15 +18,15 @@ const ids = { decisionId: ID, requestId: ID, taskId: ID, agentId: ID, userId: ID
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
 let grpc: GrpcServer | undefined;
-let http: Server | undefined;
+let closeHttp: (() => Promise<void>) | undefined;
 const lines: string[] = [];
 const logger = createLogger('t', 'debug', { write: (s: string) => void lines.push(s) });
 
 afterEach(async () => {
   await grpc?.close();
-  http?.close();
+  await closeHttp?.();
   grpc = undefined;
-  http = undefined;
+  closeHttp = undefined;
 });
 
 async function clientFor(connectors: Map<string, Connector>) {
@@ -180,13 +180,14 @@ describe('egressFetch', () => {
   it('uses absolute-form via the proxy, sends the token and drops Authorization', async () => {
     let url: string | undefined;
     let headers: IncomingHttpHeaders = {};
-    http = createServer((req, res) => {
+    const http = createServer((req, res) => {
       url = req.url;
       headers = req.headers;
       res.end('hi');
     });
-    await new Promise<void>((r) => http?.listen(0, '127.0.0.1', r));
-    const port = (http.address() as AddressInfo).port;
+    const listening = await listenEphemeral(http);
+    closeHttp = listening.close;
+    const port = listening.port;
     const res = await egressFetch(`http://127.0.0.1:${port}`, TOKEN, 'http://example.test/x?y=1', {
       headers: {
         AUTHORIZATION: 'Bearer leak',

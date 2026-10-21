@@ -1,10 +1,9 @@
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
 import type { Agents, Computer } from '@magnet/guard-proto';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ComputerDeps } from './computer.js';
@@ -31,7 +30,7 @@ let agentError: ConnectError | undefined;
 let runtimeError: ConnectError | undefined;
 /** Every request the fake Computer Runtime received. */
 let calls: { rpc: string; req: Record<string, unknown> }[] = [];
-let server: Server;
+let stopServer: () => Promise<void>;
 let base: string;
 
 const DEFAULTS: Row = { isolated: false, sharedEnabled: false, version: 0 };
@@ -59,7 +58,7 @@ const computer = {
 } as unknown as Client<typeof Computer>;
 
 beforeAll(async () => {
-  server = createServer((req, res) => {
+  const server = createServer((req, res) => {
     const deps: ComputerDeps = {
       agents: {
         getAgent: () =>
@@ -75,11 +74,12 @@ beforeAll(async () => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
     void handleComputerSettings(deps, USER, path, req, res);
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const listening = await listenEphemeral(server);
+  base = listening.url;
+  stopServer = listening.close;
 });
 
-afterAll(() => new Promise<void>((r) => server.close(() => r())));
+afterAll(() => stopServer());
 
 beforeEach(() => {
   row = undefined;

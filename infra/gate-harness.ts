@@ -16,8 +16,13 @@ export const GOOD_ENV = {
 /** [step name, the command it runs]. */
 export const COMMAND_STEPS: [string, string][] = [
   ['install', 'pnpm install --frozen-lockfile'],
-  ['lint:prettier', 'prettier --check .'],
-  ['lint:packages', 'pnpm -r --if-present lint'],
+  ['lint:prettier', 'prettier --check --cache --cache-strategy content .'],
+  [
+    'lint:eslint',
+    'eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ packages services infra',
+  ],
+  ['lint:web-app', 'pnpm --filter @magnet/web-app lint'],
+  ['lint:buf', 'pnpm --filter @magnet/guard-proto lint:buf'],
   ['lint:rustfmt', 'cargo fmt --all --check'],
   ['lint:clippy', 'cargo clippy --workspace --all-targets -- -D warnings'],
   ['typecheck', 'pnpm typecheck'],
@@ -30,7 +35,9 @@ export const STEP_NAMES = [
   'preflight',
   'install',
   'lint:prettier',
-  'lint:packages',
+  'lint:eslint',
+  'lint:web-app',
+  'lint:buf',
   'lint:rustfmt',
   'lint:clippy',
   'typecheck',
@@ -59,6 +66,8 @@ export interface Setup {
 
 export interface Harness {
   calls: string[];
+  /** Env each step command was run with, keyed by the command line. */
+  envs: Record<string, Record<string, string> | undefined>;
   edits: string[];
   root: string;
   runner: (cmd: string, args: string[], opts?: { env?: Record<string, string> }) => RunnerResult;
@@ -76,6 +85,7 @@ const writeReport = (dir: string | undefined, statuses: string[]): void => {
 export const harness = (setup: Setup = {}): Harness => {
   const calls: string[] = [];
   const edits: string[] = [];
+  const envs: Harness['envs'] = {};
   const heads = [...(setup.heads ?? [SHA])];
   const root = mkdtempSync(join(tmpdir(), 'gate-'));
   const git = (args: string[]): RunnerResult => {
@@ -98,6 +108,7 @@ export const harness = (setup: Setup = {}): Harness => {
   const runner: Harness['runner'] = (cmd, args, opts) => {
     const key = [cmd, ...args].join(' ');
     calls.push(key);
+    envs[key] = opts?.env;
     if (cmd === 'git') return git(args);
     if (cmd === 'gh') return gh(args);
     if (args[0] === '--version') {
@@ -115,7 +126,7 @@ export const harness = (setup: Setup = {}): Harness => {
     if (setup.failOn === key) return { status: setup.failCode ?? 3, stdout: '', stderr: '' };
     return ok();
   };
-  return { calls, edits, root, runner };
+  return { calls, envs, edits, root, runner };
 };
 
 export const run = (h: Harness, argv: string[] = [], env: Record<string, string> = GOOD_ENV) => {

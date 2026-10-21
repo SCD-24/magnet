@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { egressFetch } from '../egress-client.js';
 import type { ConnectorInput } from '../executor.js';
@@ -11,20 +11,19 @@ const PROXY_MS = 150;
 const FAST_MS = 1500;
 const STATUS_GATEWAY_TIMEOUT = 504;
 
-let server: Server | undefined;
+let closeServer: (() => Promise<void>) | undefined;
 
-afterEach(() => {
-  server?.closeAllConnections();
-  server?.close();
-  server = undefined;
+afterEach(async () => {
+  await closeServer?.();
+  closeServer = undefined;
 });
 
 async function stubProxy(
   handler: (req: IncomingMessage, res: ServerResponse) => void,
 ): Promise<string> {
-  server = createServer(handler);
-  await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
-  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const listening = await listenEphemeral(createServer(handler));
+  closeServer = listening.close;
+  return listening.url;
 }
 
 function inputVia(proxy: string): ConnectorInput {

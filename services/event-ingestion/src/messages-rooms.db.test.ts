@@ -4,11 +4,10 @@
  * Needs a Postgres (`DATABASE_URL`, migrated); skipped cleanly without it.
  */
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, withUserContext } from '@magnet/db';
 import { createLogger } from '@magnet/service-kit';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { createMessagesHandler } from './messages.js';
@@ -27,7 +26,8 @@ describe.skipIf(databaseUrl === undefined)('POST /v1/messages to a room (db)', (
   const admin = new pg.Pool({ connectionString: databaseUrl });
   const pool = new pg.Pool({ connectionString: databaseUrl });
   pool.on('connect', (c) => void c.query('SET ROLE event_ingestion_writer'));
-  let server: Server;
+  let baseUrl: string;
+  let stopServer: () => Promise<void>;
 
   beforeAll(async () => {
     await migrate(databaseUrl ?? '');
@@ -65,19 +65,19 @@ describe.skipIf(databaseUrl === undefined)('POST /v1/messages to a room (db)', (
       webOrigin: 'http://web.test',
       logger: createLogger('test', 'silent'),
     };
-    server = createServer(createMessagesHandler(deps));
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const listening = await listenEphemeral(createServer(createMessagesHandler(deps)));
+    baseUrl = listening.url;
+    stopServer = listening.close;
   });
   afterAll(async () => {
-    await new Promise((r) => server.close(r));
+    await stopServer();
     await Promise.all([admin.end(), pool.end()]);
   });
 
   const post = async (
     body: Record<string, unknown>,
   ): Promise<{ status: number; code?: string }> => {
-    const { port } = server.address() as AddressInfo;
-    const res = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+    const res = await fetch(`${baseUrl}/v1/messages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer good' },
       body: JSON.stringify(body),

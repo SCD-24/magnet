@@ -1,42 +1,39 @@
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthError, createBearerVerifier } from './oidc.js';
+import { listenEphemeral, testSigningKey } from './testing/index.js';
 
 const AUD = 'magnet-api';
-let server: Server;
+let stopServer: () => Promise<void>;
 let issuer: string;
-let privateKey: Awaited<ReturnType<typeof generateKeyPair>>['privateKey'];
 
 beforeAll(async () => {
-  const pair = await generateKeyPair('RS256');
-  privateKey = pair.privateKey;
-  const jwk = { ...(await exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
-  server = createServer((req, res) => {
+  const jwks = await (await testSigningKey()).jwks();
+  const server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url?.endsWith('openid-configuration')) {
       res.end(JSON.stringify({ jwks_uri: `${issuer}/certs` }));
     } else {
-      res.end(JSON.stringify({ keys: [jwk] }));
+      res.end(JSON.stringify(jwks));
     }
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const listening = await listenEphemeral(server);
+  issuer = listening.url;
+  stopServer = listening.close;
 });
 
-afterAll(() => new Promise<void>((r) => server.close(() => r())));
+afterAll(() => stopServer());
 
-const sign = (opts: { iss?: string; aud?: string; exp?: string }): Promise<string> =>
-  new SignJWT({ preferred_username: 'alice' })
-    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
-    .setIssuer(opts.iss ?? issuer)
-    .setAudience(opts.aud ?? AUD)
-    .setSubject('user-1')
-    .setIssuedAt(Math.floor(Date.now() / 1000) - 100)
-    .setExpirationTime(opts.exp ?? '5m')
-    .sign(privateKey);
+const sign = async (opts: { iss?: string; aud?: string; exp?: string }): Promise<string> =>
+  (await testSigningKey()).sign(
+    { preferred_username: 'alice' },
+    {
+      issuer: opts.iss ?? issuer,
+      audience: opts.aud ?? AUD,
+      subject: 'user-1',
+      expiresIn: opts.exp ?? '5m',
+    },
+  );
 
 const reasonOf = async (p: Promise<unknown>): Promise<unknown> =>
   p.then(

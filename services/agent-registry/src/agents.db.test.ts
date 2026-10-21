@@ -1,0 +1,184 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import { Agents } from '@magnet/guard-proto';
+import type { GrpcServer } from '@magnet/service-kit';
+import { withUserContext } from '@magnet/db';
+import pg from 'pg';
+import { registerAgents } from './agents.js';
+import { startTestClient, unique } from './test-support.js';
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+let server: GrpcServer;
+let client: Client<typeof Agents>;
+
+beforeAll(async () => {
+  const started = await startTestClient(Agents, (r) => registerAgents(r, pool));
+  server = started.server;
+  client = started.client;
+});
+
+afterAll(async () => {
+  await server.close();
+  await pool.end();
+});
+
+describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
+  const userA = unique();
+  const userB = unique();
+  const agents = [unique(), unique(), unique()];
+  const otherAgent = unique();
+  const handles = agents.map((_, i) => `h${userA.toLowerCase()}-${i}`);
+
+  async function insert(
+    user: string,
+    id: string,
+    handle: string,
+    model?: { provider: string; id: string },
+    profile: { name?: string; description?: string } = {},
+  ): Promise<void> {
+    await withUserContext(pool, user, async (c) => {
+      await c.query(
+        'INSERT INTO registry.agent (id, owner_id, handle, status, active_definition_version) VALUES ($1, $2, $3, $4, 1)',
+        [id, user, handle, 'active'],
+      );
+      await c.query(
+        'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, $2)',
+        [
+          id,
+          JSON.stringify({
+            instructions: 'be nice',
+            model_class: 'coordinator',
+            ...profile,
+            ...(model === undefined ? {} : { model }),
+            tools: [{ tool_id: 'tool-x', version: 2, actions: ['read', 'write'] }],
+          }),
+        ],
+      );
+    });
+  }
+
+  beforeAll(async () => {
+    for (const u of [userA, userB]) {
+      await withUserContext(pool, u, (c) =>
+        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          u,
+          `u${u.toLowerCase()}`,
+        ]),
+      );
+    }
+    for (const [i, id] of agents.entries()) await insert(userA, id, handles[i] ?? '');
+    await insert(userB, otherAgent, `h${userB.toLowerCase()}`, {
+      provider: 'anthropic',
+      id: 'claude-sonnet-4-5',
+    });
+    await withUserContext(pool, userA, (c) =>
+      c.query('UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2', [agents[0], userA]),
+    );
+  });
+
+  // No cleanup: 0011_registry_lifecycle makes agent_definition rows undeletable, so the
+  // agents cannot be deleted either. Ids are unique per run, as in the other DB tests.
+
+  it('gets, resolves and defaults with definition fields', async () => {
+    const got = await client.getAgent({ userId: userA, agentId: agents[1] ?? '' });
+    expect(got.instructions).toBe('be nice');
+    expect(got.modelClass).toBe('coordinator');
+    expect(got.modelProvider).toBe('');
+    expect(got.modelId).toBe('');
+    const withModel = await client.getAgent({ userId: userB, agentId: otherAgent });
+    expect(withModel.modelProvider).toBe('anthropic');
+    expect(withModel.modelId).toBe('claude-sonnet-4-5');
+    expect(got.definitionVersion).toBe('1');
+    expect(got.tools).toHaveLength(1);
+    expect(got.tools[0]?.toolId).toBe('tool-x');
+    expect(got.tools[0]?.version).toBe(2);
+    expect(got.tools[0]?.actions).toEqual(['read', 'write']);
+    const byHandle = await client.resolveHandle({ userId: userA, handle: handles[2] ?? '' });
+    expect(byHandle.id).toBe(agents[2]);
+    const def = await client.getDefaultAgent({ userId: userA });
+    expect(def.id).toBe(agents[0]);
+  });
+
+  it('returns NotFound for another user agent', async () => {
+    const err = await client
+      .getAgent({ userId: userA, agentId: otherAgent })
+      .catch((e: unknown) => e);
+    expect(ConnectError.from(err).code).toBe(Code.NotFound);
+  });
+
+  it('paginates ordered by handle', async () => {
+    const p1 = await client.listAgents({ userId: userA, pageSize: 2 });
+    expect(p1.agents.map((a) => a.handle)).toEqual(handles.slice(0, 2));
+    expect(p1.agents.every((a) => a.tools[0]?.toolId === 'tool-x')).toBe(true);
+    expect(p1.nextPageToken).not.toBe('');
+    const p2 = await client.listAgents({ userId: userA, pageSize: 2, pageToken: p1.nextPageToken });
+    expect(p2.agents.map((a) => a.handle)).toEqual(handles.slice(2));
+    expect(p2.nextPageToken).toBe('');
+  });
+
+  // Archive (#266): the runtime view must not route to an archived agent.
+  it('hides an archived agent from get, resolve, default and list unless include_archived', async () => {
+    const user = unique();
+    const keep = unique();
+    const gone = unique();
+    const keepHandle = `k${user.toLowerCase()}`;
+    const goneHandle = `g${user.toLowerCase()}`;
+    await withUserContext(pool, user, (c) =>
+      c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        user,
+        `u${user.toLowerCase()}`,
+      ]),
+    );
+    await insert(user, keep, keepHandle);
+    await insert(user, gone, goneHandle);
+    await withUserContext(pool, user, async (c) => {
+      await c.query('UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2', [gone, user]);
+      await c.query(
+        "UPDATE registry.agent SET status = 'archived', archived_at = now() WHERE id = $1",
+        [gone],
+      );
+    });
+    const code = async (p: Promise<unknown>): Promise<Code> =>
+      ConnectError.from(await p.then(() => undefined).catch((e: unknown) => e)).code;
+    expect(await code(client.getAgent({ userId: user, agentId: gone }))).toBe(Code.NotFound);
+    expect(await code(client.resolveHandle({ userId: user, handle: goneHandle }))).toBe(
+      Code.NotFound,
+    );
+    expect(await code(client.getDefaultAgent({ userId: user }))).toBe(Code.NotFound);
+    const listed = await client.listAgents({ userId: user, pageSize: 50 });
+    expect(listed.agents.map((a) => a.id)).toEqual([keep]);
+    const all = await client.listAgents({ userId: user, pageSize: 50, includeArchived: true });
+    expect(all.agents.map((a) => a.id)).toEqual([gone, keep]);
+    const shown = await client.getAgent({ userId: user, agentId: gone, includeArchived: true });
+    expect(shown.status).toBe('archived');
+    expect((await client.resolveHandle({ userId: user, handle: keepHandle })).id).toBe(keep);
+  });
+
+  // The agent-runtime teammate roster (#263) reads this RPC: a user's roster must never carry
+  // another tenant's agents, and must carry the title (spec.name) and description.
+  it("never lists another user's agents and returns name and description", async () => {
+    const userC = unique();
+    const richAgent = unique();
+    await withUserContext(pool, userC, (c) =>
+      c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        userC,
+        `u${userC.toLowerCase()}`,
+      ]),
+    );
+    await insert(userC, richAgent, `h${userC.toLowerCase()}`, undefined, {
+      name: 'Researcher',
+      description: 'Finds sources',
+    });
+    const forA = await client.listAgents({ userId: userA, pageSize: 50 });
+    const ids = forA.agents.map((a) => a.id);
+    expect(ids).toEqual(agents);
+    expect(ids).not.toContain(otherAgent);
+    expect(ids).not.toContain(richAgent);
+    const forC = await client.listAgents({ userId: userC, pageSize: 50 });
+    expect(forC.agents.map((a) => a.id)).toEqual([richAgent]);
+    expect(forC.agents[0]?.name).toBe('Researcher');
+    expect(forC.agents[0]?.description).toBe('Finds sources');
+  });
+});

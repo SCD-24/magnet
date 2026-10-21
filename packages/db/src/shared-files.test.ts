@@ -13,6 +13,7 @@ import {
 } from './shared-files.js';
 import { SharedPathError } from './shared-path.js';
 import { A, fixture } from './__fixtures__/db.js';
+import { fakePool } from './testing/index.js';
 
 const agent = fixture('A1');
 const FILE_ID = fixture('F1');
@@ -35,22 +36,18 @@ const existing = (version: number, path = 'docs/a.txt'): Row => ({
 });
 
 /** Scripted pool: transaction control and set_config succeed; `handler` answers the rest. */
-function fakePool(handler: Handler): { pool: pg.Pool; log: { sql: string; params: unknown[] }[] } {
-  const log: { sql: string; params: unknown[] }[] = [];
-  const client = {
-    query: vi.fn((sql: string, params: unknown[] = []) => {
-      log.push({ sql, params });
-      if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes('set_config')) {
-        return Promise.resolve({ rows: [], rowCount: 0 });
-      }
-      const out = handler(sql, params);
-      if (out instanceof Error) return Promise.reject(out);
-      return Promise.resolve({ rows: out ?? [], rowCount: out?.length ?? 0 });
-    }),
-    release: vi.fn(),
-  };
-  const pool = { connect: vi.fn(() => Promise.resolve(client)) } as unknown as pg.Pool;
-  return { pool, log };
+function scriptedPool(handler: Handler): {
+  pool: pg.Pool;
+  log: { sql: string; params: unknown[] }[];
+} {
+  const { pool, calls } = fakePool({
+    handler: (sql, params) =>
+      /^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes('set_config')
+        ? []
+        : handler(sql, params),
+  });
+  vi.spyOn(pool, 'connect');
+  return { pool, log: calls };
 }
 
 const events = (log: { sql: string; params: unknown[] }[]): unknown[][] =>
@@ -69,7 +66,7 @@ const body = new TextEncoder().encode('abc');
 
 describe('putSharedFile', () => {
   it('rejects bad paths and oversized bodies before touching the database', async () => {
-    const { pool } = fakePool(() => []);
+    const { pool } = scriptedPool(() => []);
     await expect(
       putSharedFile({ pool, store }, { userId: A, path: '../x', body, actor: { kind: 'user' } }),
     ).rejects.toBeInstanceOf(SharedPathError);
@@ -89,7 +86,7 @@ describe('putSharedFile', () => {
   });
 
   it('creates a file: uploads, inserts version 1, audits as a user', async () => {
-    const { pool, log } = fakePool((sql) => {
+    const { pool, log } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [];
       if (sql.startsWith('INSERT INTO computer.shared_file')) return [existing(1)];
       return undefined;
@@ -109,7 +106,7 @@ describe('putSharedFile', () => {
   });
 
   it('replaces a file: bumps the version, audits as an untrusted agent, drops the old object', async () => {
-    const { pool, log } = fakePool((sql) => {
+    const { pool, log } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [existing(1)];
       if (sql.startsWith('UPDATE computer.shared_file')) return [existing(2)];
       return undefined;
@@ -134,7 +131,7 @@ describe('putSharedFile', () => {
   });
 
   it('refuses a stale expectedVersion without uploading or auditing', async () => {
-    const { pool, log } = fakePool((sql) => (sql.includes('FOR UPDATE') ? [existing(3)] : []));
+    const { pool, log } = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(3)] : []));
     await expect(
       putSharedFile(
         { pool, store },
@@ -151,7 +148,7 @@ describe('putSharedFile', () => {
   });
 
   it('treats expectedVersion 0 as create-only', async () => {
-    const { pool } = fakePool((sql) => (sql.includes('FOR UPDATE') ? [existing(1)] : []));
+    const { pool } = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(1)] : []));
     await expect(
       putSharedFile(
         { pool, store },
@@ -162,7 +159,7 @@ describe('putSharedFile', () => {
 
   it('maps a lost create race (unique violation) to a conflict and removes the new object', async () => {
     const unique = Object.assign(new Error('duplicate'), { code: '23505' });
-    const { pool, log } = fakePool((sql) => {
+    const { pool, log } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [];
       if (sql.startsWith('INSERT INTO computer.shared_file')) return unique;
       return undefined;
@@ -178,7 +175,7 @@ describe('putSharedFile', () => {
   });
 
   it('removes the uploaded object when the audit insert fails, keeping the old one', async () => {
-    const { pool } = fakePool((sql) => {
+    const { pool } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [existing(1)];
       if (sql.startsWith('UPDATE computer.shared_file')) return [existing(2)];
       if (sql.includes('INSERT INTO event_log.event')) return new Error('denied');
@@ -196,7 +193,7 @@ describe('putSharedFile', () => {
   });
 
   it('rejects an agent id that is not a ULID', async () => {
-    const { pool } = fakePool(() => []);
+    const { pool } = scriptedPool(() => []);
     await expect(
       putSharedFile(
         { pool, store },
@@ -207,7 +204,7 @@ describe('putSharedFile', () => {
 
   it('ignores a failing object delete after commit', async () => {
     store.delete.mockRejectedValue(new Error('s3 down'));
-    const { pool } = fakePool((sql) => {
+    const { pool } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [existing(1)];
       if (sql.startsWith('UPDATE computer.shared_file')) return [existing(2)];
       return undefined;
@@ -223,7 +220,7 @@ describe('putSharedFile', () => {
 
 describe('moveSharedFile', () => {
   it('renames metadata only and audits from/to', async () => {
-    const { pool, log } = fakePool((sql) => {
+    const { pool, log } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [existing(1)];
       if (sql.startsWith('UPDATE computer.shared_file')) return [existing(2, 'docs/b.txt')];
       return undefined;
@@ -245,7 +242,7 @@ describe('moveSharedFile', () => {
   });
 
   it('reports a missing source, a stale version and an occupied destination', async () => {
-    const missing = fakePool(() => []);
+    const missing = scriptedPool(() => []);
     await expect(
       moveSharedFile(
         { pool: missing.pool, store },
@@ -253,7 +250,7 @@ describe('moveSharedFile', () => {
       ),
     ).rejects.toBeInstanceOf(SharedFileNotFoundError);
 
-    const stale = fakePool((sql) => (sql.includes('FOR UPDATE') ? [existing(5)] : []));
+    const stale = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(5)] : []));
     await expect(
       moveSharedFile(
         { pool: stale.pool, store },
@@ -262,7 +259,7 @@ describe('moveSharedFile', () => {
     ).rejects.toBeInstanceOf(SharedFileConflictError);
 
     const unique = Object.assign(new Error('duplicate'), { code: '23505' });
-    const taken = fakePool((sql) => {
+    const taken = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [existing(1)];
       if (sql.startsWith('UPDATE')) return unique;
       return undefined;
@@ -276,7 +273,7 @@ describe('moveSharedFile', () => {
   });
 
   it('is a no-op when source and destination are the same path', async () => {
-    const { pool, log } = fakePool((sql) => (sql.includes('FOR UPDATE') ? [existing(1)] : []));
+    const { pool, log } = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(1)] : []));
     const file = await moveSharedFile(
       { pool, store },
       { userId: A, from: 'docs/a.txt', to: 'docs/a.txt', actor: { kind: 'user' } },
@@ -288,7 +285,7 @@ describe('moveSharedFile', () => {
 
 describe('deleteSharedFile', () => {
   it('deletes the row, audits, then removes the object after commit', async () => {
-    const { pool, log } = fakePool((sql) => (sql.includes('FOR UPDATE') ? [existing(2)] : []));
+    const { pool, log } = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(2)] : []));
     const gone = await deleteSharedFile(
       { pool, store },
       { userId: A, path: 'docs/a.txt', actor: { kind: 'user' }, expectedVersion: 2 },
@@ -299,14 +296,14 @@ describe('deleteSharedFile', () => {
   });
 
   it('keeps the object when the transaction fails or the version is stale', async () => {
-    const stale = fakePool((sql) => (sql.includes('FOR UPDATE') ? [existing(2)] : []));
+    const stale = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(2)] : []));
     await expect(
       deleteSharedFile(
         { pool: stale.pool, store },
         { userId: A, path: 'docs/a.txt', actor: { kind: 'user' }, expectedVersion: 1 },
       ),
     ).rejects.toBeInstanceOf(SharedFileConflictError);
-    const missing = fakePool(() => []);
+    const missing = scriptedPool(() => []);
     await expect(
       deleteSharedFile(
         { pool: missing.pool, store },
@@ -319,7 +316,7 @@ describe('deleteSharedFile', () => {
 
 describe('listSharedFiles', () => {
   it('scopes to the tenant, escapes the folder prefix and clamps the limit', async () => {
-    const { pool, log } = fakePool(() => [existing(1)]);
+    const { pool, log } = scriptedPool(() => [existing(1)]);
     const files = await listSharedFiles(pool, A, {
       folder: 'my_docs/100%',
       after: 'a',
@@ -332,7 +329,7 @@ describe('listSharedFiles', () => {
   });
 
   it('rejects a malformed folder', async () => {
-    const { pool } = fakePool(() => []);
+    const { pool } = scriptedPool(() => []);
     await expect(listSharedFiles(pool, A, { folder: '../x' })).rejects.toBeInstanceOf(
       SharedPathError,
     );

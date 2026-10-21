@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingHttpHeaders } from 'node:http';
+import { listenEphemeral } from '@magnet/service-kit/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_OPENAI_BASE_URL } from './config.js';
 import { buildAdapters, start } from './main.js';
@@ -12,12 +12,10 @@ interface Seen {
   headers: IncomingHttpHeaders;
 }
 
-const servers: Server[] = [];
+const closers: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    servers.splice(0).map((s) => new Promise<void>((resolve) => s.close(() => resolve()))),
-  );
+  await Promise.all(closers.splice(0).map((close) => close()));
 });
 
 const silent = { warn: () => undefined } as unknown as Parameters<typeof buildAdapters>[1];
@@ -44,9 +42,9 @@ async function stub(body: unknown): Promise<{ base: string; seen: Seen[] }> {
       res.end(JSON.stringify(body));
     });
   });
-  servers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
+  const listening = await listenEphemeral(server);
+  closers.push(listening.close);
+  return { base: listening.url, seen };
 }
 
 const anthropicReply = {

@@ -129,7 +129,7 @@ function serve(sharedFiles: SharedFilesService | undefined): Promise<HttpServer>
 }
 
 // Validation runs before any database or object-store access, so empty fakes suffice here;
-// the database paths are covered by shared-files-db.test.ts.
+// the database paths are covered by shared-files.db.test.ts.
 const fake: SharedFilesService = {
   pool: {} as pg.Pool,
   store: {} as SharedFilesService['store'],

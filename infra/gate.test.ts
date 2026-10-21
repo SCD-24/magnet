@@ -83,6 +83,19 @@ describe('step order and fail-fast', () => {
     expect(migrate).toBeLessThan(calls.indexOf('pnpm test'));
   });
 
+  it('runs the unit test step without services and the integration step with them required', async () => {
+    const h = harness();
+    await run(h);
+    const unit = h.envs['pnpm test'] ?? {};
+    for (const name of [...Object.keys(GOOD_ENV), 'REQUIRE_INTEGRATION_SERVICES']) {
+      expect(unit).not.toHaveProperty(name);
+    }
+    expect(unit.VITEST_SUITE).toBe('unit');
+    const integration = h.envs['pnpm test:integration'] ?? {};
+    expect(integration.REQUIRE_INTEGRATION_SERVICES).toBe('1');
+    expect(integration.DATABASE_URL).toBe(GOOD_ENV.DATABASE_URL);
+  });
+
   it.each(COMMAND_STEPS.map(([name, cmd]) => ({ name, cmd })))(
     'stops at $name, marks the rest not_run and still writes the result',
     async ({ name, cmd }) => {

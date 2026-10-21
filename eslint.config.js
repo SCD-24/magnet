@@ -17,6 +17,8 @@ export default tseslint.config(
       '**/node_modules/**',
       'docs/**',
       '.forestree/**',
+      '**/playwright-report/**',
+      '**/test-results/**',
     ],
   },
   js.configs.recommended,

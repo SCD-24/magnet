@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import type { AgentTool, RunAgentStepInput } from '@magnet/runtime-contracts';
-import type pg from 'pg';
+import { fakePool as sharedFakePool } from '@magnet/db/testing';
 import { createActivities } from './index.js';
 import type { ActivityDeps, GenerateRequest, GenerateResult } from './index.js';
 import type { ComputerClient } from '../computer/client.js';
@@ -51,17 +51,13 @@ export const useRes = (...names: string[]): GenerateResult => ({
   })),
 });
 
+const turnHandler = (sql: string): unknown[] =>
+  sql.includes('INSERT INTO history.interaction_turn') ? [{ role: 'agent' }] : [];
+
+/** Shared fake pool whose `INSERT INTO history.interaction_turn` answers a row, as the activities expect. */
 export function fakePool() {
-  const queries: { sql: string; params: unknown[] }[] = [];
-  const client = {
-    query: (sql: string, params: unknown[] = []) => {
-      queries.push({ sql, params });
-      const rows = sql.includes('INSERT INTO history.interaction_turn') ? [{ role: 'agent' }] : [];
-      return Promise.resolve({ rows });
-    },
-    release: () => undefined,
-  };
-  return { pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool, queries };
+  const { pool, calls } = sharedFakePool({ handler: turnHandler });
+  return { pool, queries: calls };
 }
 
 export type OutcomeInit = MessageInitShape<typeof ActionOutcomeSchema>;

@@ -4,4 +4,5 @@ export interface LintStep {
   args: string[];
 }
 export const LINT_STEPS: LintStep[];
-export function main(): number;
+export function selectSteps(only?: string[]): LintStep[];
+export function main(argv?: string[]): number;

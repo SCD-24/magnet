@@ -14,7 +14,6 @@ const USER = ulid();
 const OTHER_USER = ulid();
 const AGENT = ulid();
 const OTHER_AGENT = ulid();
-const SETTLE_MS = 20;
 
 class FakeClient extends EventEmitter {
   queries: string[] = [];
@@ -30,7 +29,8 @@ class FakeClient extends EventEmitter {
   };
 }
 
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, SETTLE_MS));
+/** Every collaborator is an already-resolved promise, so one macrotask turn drains the chain. */
+const settle = (): Promise<void> => new Promise((r) => setImmediate(r));
 const logger = createLogger('test', 'silent');
 
 describe('control feed', () => {

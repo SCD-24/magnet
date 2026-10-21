@@ -3,7 +3,7 @@ import { AGENT_RUNTIME_QUEUE, TASK_WORKFLOW_NAME, workflowIdFor } from '@magnet/
 import { createLogger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { describe, expect, it, vi } from 'vitest';
-import type pg from 'pg';
+import { fakePool } from '@magnet/db/testing';
 import type { ChannelTaskInput } from './delivery-types.js';
 import { createSubscriber } from './subscriber.js';
 
@@ -14,26 +14,19 @@ const EVENT = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 const logger = createLogger('test', 'silent');
 
-function fakePool(rows: unknown[]): { pool: pg.Pool; sql: string[] } {
-  const sql: string[] = [];
-  const run = (text: string): Promise<unknown> => {
-    sql.push(text);
-    if (text.includes('FROM event_log.event')) return Promise.resolve({ rows });
-    if (text.startsWith('INSERT INTO runtime.task'))
-      return Promise.resolve({ rows: [{ id: TASK }] });
-    return Promise.resolve({ rows: [] });
-  };
-  const client = { query: run, release: vi.fn() };
-  const pool = { query: run, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
-  return { pool, sql };
-}
-
 function setup(
   payload: object,
   start = vi.fn().mockResolvedValue({}),
   archived: { agentId?: boolean; handles?: string[]; defaultAgent?: boolean } = {},
 ) {
-  const { pool, sql } = fakePool([{ id: EVENT, user_id: USER, payload }]);
+  const rows = [{ id: EVENT, user_id: USER, payload }];
+  const { pool, calls } = fakePool({
+    handler: (text) => {
+      if (text.includes('FROM event_log.event')) return rows;
+      if (text.startsWith('INSERT INTO runtime.task')) return [{ id: TASK }];
+      return [];
+    },
+  });
   const notFound = (): Promise<never> => Promise.reject(new ConnectError('x', Code.NotFound));
   const agents = {
     // The registry answers NotFound for an archived agent, exactly as for an unknown one.
@@ -58,8 +51,16 @@ function setup(
     newId: () => TASK,
   });
   const createdEvents = (): number =>
-    sql.filter((s) => s.includes('INSERT INTO event_log.event')).length;
-  return { sub, agents, start, createdEvents, sql };
+    calls.filter((c) => c.sql.includes('INSERT INTO event_log.event')).length;
+  return {
+    sub,
+    agents,
+    start,
+    createdEvents,
+    get sql(): string[] {
+      return calls.map((c) => c.sql);
+    },
+  };
 }
 
 describe('subscriber routing', () => {

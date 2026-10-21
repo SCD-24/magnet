@@ -29,6 +29,16 @@ export const SCHEMA = 1;
 const SHORT_SHA = 7;
 const ARGS_OFFSET = 2;
 const FAIL_EXIT = 1;
+/** Service variables cleared for the unit `test` step (undefined removes the variable). */
+const UNIT_ENV_CLEARED = {
+  DATABASE_URL: undefined,
+  TEMPORAL_TEST_SERVER: undefined,
+  SHARED_FILES_S3_ENDPOINT: undefined,
+  SHARED_FILES_S3_ACCESS_KEY: undefined,
+  SHARED_FILES_S3_SECRET_KEY: undefined,
+  REQUIRE_INTEGRATION_SERVICES: undefined,
+  VITEST_SUITE: 'unit',
+};
 const USAGE_EXIT = 2;
 const DEPLOY_PATHS = ['deploy/', 'docker-compose.yml', 'scripts/gen-deploy.mjs'];
 
@@ -51,7 +61,7 @@ export const REQUIRED_ENV = [
 ];
 /**
  * Tools that must be on PATH. buf is not listed: `pnpm install` provides it through the
- * `@bufbuild/buf` devDependency of packages/guard-proto, and `lint:packages` runs it from there.
+ * `@bufbuild/buf` devDependency of packages/guard-proto, and `lint:buf` runs it from there.
  */
 export const REQUIRED_TOOLS = [['cargo', 'install the Rust toolchain (rustup)']];
 
@@ -269,14 +279,14 @@ function planSteps(git, dirs, tests) {
     { name: 'install', cmd: 'pnpm', args: ['install', '--frozen-lockfile'] },
     ...LINT_STEPS.map((s) => ({ name: `lint:${s.name}`, cmd: s.cmd, args: s.args })),
     { name: 'typecheck', cmd: 'pnpm', args: ['typecheck'] },
-    // Unit suites such as agent-runtime's core-flow e2e also reach the base DATABASE_URL, so a
-    // fresh database must be migrated before `test` (idempotent: applied migrations are skipped).
+    // The `test:integration` suites reach the base DATABASE_URL, so a fresh database must be
+    // migrated before them (idempotent: applied migrations are skipped).
     { name: 'db:migrate', cmd: 'pnpm', args: ['db:migrate'] },
     {
       name: 'test',
       cmd: 'pnpm',
       args: ['test'],
-      env: { VITEST_REPORT_DIR: dirs.unit },
+      env: { VITEST_REPORT_DIR: dirs.unit, ...UNIT_ENV_CLEARED },
       reports: dirs.unit,
       collect: collect('unit', dirs.unit),
     },
@@ -320,6 +330,8 @@ async function runStep(d, spec) {
     mkdirSync(spec.reports, { recursive: true });
   }
   const env = { ...d.env, REQUIRE_INTEGRATION_SERVICES: '1', ...spec.env };
+  // A step env value of undefined removes the variable (the unit `test` step runs without services).
+  for (const [key, value] of Object.entries(env)) if (value === undefined) delete env[key];
   const res = await d.runner(spec.cmd, spec.args, { cwd: d.root, env, tee: true });
   spec.collect?.(res);
   return res.status === 0 ? done('passed', 0) : done('failed', res.status ?? FAIL_EXIT);

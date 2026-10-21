@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { createLogger } from '@magnet/service-kit';
 import { describe, expect, it, vi } from 'vitest';
-import type pg from 'pg';
+import { fakePool } from '@magnet/db/testing';
 import { resolveTargets } from './routing.js';
 import type { RoutingDeps } from './routing.js';
 import { createSubscriber } from './subscriber.js';
@@ -35,20 +35,18 @@ const HANDLES: Record<string, string> = {
   outsider: 'Z',
 };
 
-function fakePool(payload: object, fx: Fixture) {
+function routingPool(payload: object, fx: Fixture) {
   const roomEvents: RoomEvent[] = [];
   const tasks: { agentId: string; correlationId: string | null }[] = [];
-  const run = (text: string, params: unknown[] = []): Promise<unknown> => {
+  const run = (text: string, params: unknown[]): unknown[] => {
     if (text.startsWith('SELECT id, user_id, payload')) {
-      return Promise.resolve({ rows: [{ id: EVENT, user_id: USER, payload }] });
+      return [{ id: EVENT, user_id: USER, payload }];
     }
     if (text.includes('FROM runtime.room_member')) {
-      const rows = fx.members.map((m) => ({ agent_id: m.agentId, wake: m.wake ?? 'mention' }));
-      return Promise.resolve({ rows });
+      return fx.members.map((m) => ({ agent_id: m.agentId, wake: m.wake ?? 'mention' }));
     }
     if (text.includes('FROM runtime.room WHERE')) {
-      const rows = fx.room === false ? [] : [{ lead_agent_id: fx.lead ?? null, archived_at: null }];
-      return Promise.resolve({ rows });
+      return fx.room === false ? [] : [{ lead_agent_id: fx.lead ?? null, archived_at: null }];
     }
     if (text.startsWith('INSERT INTO event_log.event') && text.includes('NULL, NULL')) {
       roomEvents.push({
@@ -58,12 +56,11 @@ function fakePool(payload: object, fx: Fixture) {
     }
     if (text.startsWith('INSERT INTO runtime.task')) {
       tasks.push({ agentId: params[1] as string, correlationId: params[8] as string | null });
-      return Promise.resolve({ rows: [{ id: TASK }] });
+      return [{ id: TASK }];
     }
-    return Promise.resolve({ rows: [] });
+    return [];
   };
-  const client = { query: run, release: vi.fn() };
-  const pool = { query: run, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+  const { pool } = fakePool({ handler: run });
   return { pool, roomEvents, tasks };
 }
 
@@ -81,7 +78,7 @@ function agentsStub(): RoutingDeps['agents'] {
 }
 
 async function route(payload: object, fx: Fixture, roomMaxWakes?: number) {
-  const f = fakePool({ threadId: ROOM, text: 'hi', ...payload }, fx);
+  const f = routingPool({ threadId: ROOM, text: 'hi', ...payload }, fx);
   const start = vi.fn().mockResolvedValue({});
   const agents = agentsStub();
   const sub = createSubscriber({
@@ -234,31 +231,37 @@ describe('room wake rules', () => {
   });
 
   it('starts every woken agent at once: three slow starts take about the slowest, not the sum', async () => {
-    const f = fakePool(
+    const f = routingPool(
       { threadId: ROOM, text: 'hi', mentions: ['a', 'b', 'c'] },
       { members: members('A', 'B', 'C') },
     );
     const DELAY_MS = 150;
-    const started: number[] = [];
     const start = vi.fn(async () => {
-      started.push(Date.now());
       await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
       return {};
     });
-    const sub = createSubscriber({
-      pool: f.pool,
-      listenClientFactory: () => Promise.reject(new Error('unused')),
-      agents: agentsStub(),
-      temporal: { workflow: { start } },
-      logger,
-      newId: () => TASK,
-    });
-    const t0 = Date.now();
-    await sub.drain();
-    const took = Date.now() - t0;
-    expect(start).toHaveBeenCalledTimes(3);
-    expect(Math.max(...started) - Math.min(...started)).toBeLessThan(DELAY_MS);
-    expect(took).toBeLessThan(DELAY_MS * 2);
+    vi.useFakeTimers();
+    try {
+      const sub = createSubscriber({
+        pool: f.pool,
+        listenClientFactory: () => Promise.reject(new Error('unused')),
+        agents: agentsStub(),
+        temporal: { workflow: { start } },
+        logger,
+        newId: () => TASK,
+      });
+      const drained = sub.drain();
+      // No timer has advanced: all three starts must already be in flight (sequential would stall at 1).
+      for (let i = 0; i < 100 && start.mock.calls.length < 3; i++) {
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(start).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(DELAY_MS);
+      await drained;
+      expect(start).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps non-room threads on the existing rules with a null correlation id', async () => {
@@ -270,7 +273,7 @@ describe('room wake rules', () => {
 
 describe('resolveTargets outside rooms', () => {
   const deps = (): RoutingDeps => ({
-    pool: fakePool({}, { room: false, members: [] }).pool,
+    pool: routingPool({}, { room: false, members: [] }).pool,
     agents: agentsStub(),
     temporal: { workflow: { start: vi.fn() } },
     logger,

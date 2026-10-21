@@ -1,0 +1,41 @@
+import { createClient } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import { createGrpcTransport } from '@connectrpc/connect-node';
+import { MemoryContext } from '@magnet/guard-proto';
+import { createLogger, startGrpcServer } from '@magnet/service-kit';
+import type { GrpcServer } from '@magnet/service-kit';
+import pg from 'pg';
+import { registerContext } from './context.js';
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const TAIL_LEN = 25;
+export const unique = (): string =>
+  '0' + Array.from({ length: TAIL_LEN }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join('');
+
+export interface ContextHarness {
+  pool: pg.Pool;
+  client: Client<typeof MemoryContext>;
+  close: () => Promise<void>;
+}
+
+/** Starts a MemoryContext gRPC server over a pool from DATABASE_URL and a client for it. */
+export async function startContextHarness(): Promise<ContextHarness> {
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const server: GrpcServer = await startGrpcServer({
+    service: 'memory-engine-test',
+    port: 0,
+    host: '127.0.0.1',
+    logger: createLogger('memory-engine-test', 'silent'),
+    routes: (r) => registerContext(r, pool),
+  });
+  const baseUrl = `http://127.0.0.1:${server.port}`;
+  const client = createClient(MemoryContext, createGrpcTransport({ baseUrl }));
+  return {
+    pool,
+    client,
+    close: async () => {
+      await server.close();
+      await pool.end();
+    },
+  };
+}
