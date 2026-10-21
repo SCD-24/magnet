@@ -18,6 +18,7 @@ import { RoomPane } from './RoomPane';
 import { useAgentPanel } from './useAgentPanel';
 import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
+import { loadIds } from './railPrefs';
 import { useRailState } from './useRailState';
 import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
 import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
@@ -148,7 +149,7 @@ function useRailMenu(
   const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
   useUnhideOpened(props.openAgent, rail.unhide);
   usePruneArchivedHidden(props.archivedAgents, rail.hiddenIds, rail.unhide);
-  const shown = agents.filter((a) => !rail.hiddenIds.has(a.id) || a.id === agent.id);
+  const shown = agents.filter((a) => !rail.hiddenIds.has(a.id));
   const visible = shown.length > 0 ? shown : agents;
   return {
     railState: rail,
@@ -344,7 +345,10 @@ function MainSlot(props: MainSlotProps) {
 
 /** The selection, the layout, the rooms and the rail that ChatView puts together. */
 function useChatParts(props: ChatViewProps) {
-  const selection = useSelection(props);
+  // Read once: only the initial selection needs it; the rail tracks later changes.
+  const scope = props.storageScope ?? DEFAULT_SCOPE;
+  const [hiddenIds] = useState(() => new Set(loadIds('hidden', scope)));
+  const selection = useSelection({ ...props, hiddenIds });
   const layout = useChatLayout(selection.agent.id);
   const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
   const all = useAgentLifecycle(props, selection);

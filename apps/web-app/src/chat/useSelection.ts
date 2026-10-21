@@ -13,12 +13,15 @@ export interface SelectionProps {
   focus?: StepUpState;
   focusComposer?: boolean;
   openAgent?: { id: string; nonce: number };
+  /** Agents hidden from the rail: the initial selection skips them. */
+  hiddenIds?: ReadonlySet<string>;
 }
 
-function initialAgentId({ agents, resume, focus }: SelectionProps): string {
+function initialAgentId({ agents, resume, focus, hiddenIds }: SelectionProps): string {
   const target = resume ?? focus;
   const resumed = agents.find((candidate) => candidate.id === target?.agentId);
-  return (resumed ?? agents[0]).id;
+  const firstShown = agents.find((candidate) => !hiddenIds?.has(candidate.id));
+  return (resumed ?? firstShown ?? agents[0]).id;
 }
 
 interface Selection {

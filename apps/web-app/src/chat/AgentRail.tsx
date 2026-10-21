@@ -34,7 +34,7 @@ export interface AgentRailProps extends RailMenuHandlers {
   archivedAgents?: Agent[];
   /** Agents hidden from the sidebar, listed in a collapsed 'Hidden (N)' group; none, no group. */
   hiddenAgents?: Agent[];
-  /** Ids of every hidden agent, including a hidden one shown in the main list because it is selected. */
+  /** Ids of every hidden agent, a selected hidden one shows in the Hidden group. */
   hiddenIds?: ReadonlySet<string>;
   /** The user's first agent: it cannot be archived or deleted. */
   defaultAgentId?: string;
@@ -289,7 +289,10 @@ function RailHidden(props: ListProps & { restoreFocus: RestoreFocus }) {
       tipProps={tooltip.handlers(agent)}
     />
   );
-  return <HiddenGroup {...{ hiddenAgents, onUnhide, onArchive, restoreFocus, renderRow }} />;
+  const { selectedId } = props;
+  return (
+    <HiddenGroup {...{ hiddenAgents, onUnhide, onArchive, restoreFocus, renderRow, selectedId }} />
+  );
 }
 
 function useRailMenuState(props: AgentRailProps) {
@@ -299,7 +302,7 @@ function useRailMenuState(props: AgentRailProps) {
   return { nav, target, rowProps, close, restoreFocus, enabled: hasMenu(props) };
 }
 
-/** Whether an agent is hidden, also when it shows in the main list because it is selected. */
+/** Whether an agent is hidden, read from hiddenIds rather than the hiddenAgents list. */
 function isHidden(rail: AgentRailProps, id: string): boolean {
   return rail.hiddenIds?.has(id) ?? rail.hiddenAgents?.some((a) => a.id === id) ?? false;
 }

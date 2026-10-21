@@ -44,6 +44,8 @@ export interface HiddenGroupProps {
   onArchive?: (id: string) => void;
   /** Hands focus to a row once it has re-rendered in the main list. */
   restoreFocus: (id: string | null, main?: boolean) => void;
+  /** The selected agent; the group opens when it is one of the hidden agents. */
+  selectedId?: string;
   /** Draws the selectable row of one hidden agent. */
   renderRow: (agent: Agent) => ReactNode;
 }
@@ -135,8 +137,15 @@ function HiddenToggle({ count, open, listId, onToggle }: ToggleProps) {
  * @returns the group, or nothing when no agent is hidden.
  */
 export function HiddenGroup(props: HiddenGroupProps) {
-  const { hiddenAgents } = props;
-  const [open, setOpen] = useState(false);
+  const { hiddenAgents, selectedId } = props;
+  const selectedHidden = !!hiddenAgents?.some((a) => a.id === selectedId);
+  const [open, setOpen] = useState(selectedHidden);
+  const [seenId, setSeenId] = useState(selectedId);
+  // Adjusting state during render avoids a frame with the group still collapsed.
+  if (selectedId !== seenId) {
+    setSeenId(selectedId);
+    if (selectedHidden) setOpen(true);
+  }
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
   if (!hiddenAgents || hiddenAgents.length === 0) return null;

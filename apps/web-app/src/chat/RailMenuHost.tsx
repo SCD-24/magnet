@@ -26,13 +26,20 @@ function rowsOf(nav: RefObject<HTMLElement>): HTMLElement[] {
   return Array.from(nav.current?.querySelectorAll<HTMLElement>(ROW_SELECTOR) ?? []);
 }
 
+/** The selected row, or the first main-list row when the selected one sits in a collapsed group. */
+function selectedRow(rows: HTMLElement[]): HTMLElement | undefined {
+  const selected = rows.find((row) => row.getAttribute('aria-current') === 'true');
+  if (selected && selected.closest('[hidden]') === null) return selected;
+  return rows.find((row) => row.closest('.rail-list') !== null);
+}
+
 function rowOf(
   nav: RefObject<HTMLElement>,
   id: string | null,
   mainOnly = false,
 ): HTMLElement | undefined {
   const rows = rowsOf(nav).filter((row) => !mainOnly || row.closest('.rail-list') !== null);
-  if (id === null) return rows.find((row) => row.getAttribute('aria-current') === 'true');
+  if (id === null) return selectedRow(rows);
   return rows.find((row) => row.dataset.agentId === id);
 }
 
@@ -41,7 +48,8 @@ export type RestoreFocus = (id: string | null, main?: boolean) => void;
 
 /**
  * Focus handoff after the menu unmounts: `request(id)` focuses that row after the next render,
- * `request(null)` the selected row (which may change in the same update, e.g. after Hide).
+ * `request(null)` the selected row (which may change in the same update, e.g. after Hide);
+ * when the selected row sits in a collapsed group, the first main-list row takes focus.
  * @param nav - the rail's nav element.
  * @returns the request function.
  */
@@ -107,8 +115,8 @@ export interface RailMenuHostProps {
 
 /**
  * The open context menu of a rail row, wired to the rail's handlers and focus rules: Escape and
- * Mark read refocus the row, Hide focuses the selected row, Open details and outside presses leave
- * focus to the agent panel / the pointer.
+ * Mark read refocus the row, Hide focuses the visible selected row (else the first main-list row),
+ * Open details and outside presses leave focus to the agent panel / the pointer.
  * @param props - menu target, handlers and focus helpers.
  * @returns the menu.
  */
@@ -157,7 +165,7 @@ function menuActions(props: RailMenuHostProps) {
   };
 }
 
-/** Hide focuses the selected row; Show in sidebar focuses the row that came back. */
+/** Hide focuses the visible selected row, else the first main row; Show focuses the row back. */
 function hideAction({ target, handlers, hidden, restoreFocus }: RailMenuHostProps) {
   return (): void => {
     if (hidden) {

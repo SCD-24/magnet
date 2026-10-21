@@ -6,6 +6,7 @@ import { ChatView } from './ChatView';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active', version: 3 };
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 3 };
+const COBALT: Agent = { id: 'A3', handle: 'cobalt', status: 'active', version: 3 };
 const SCOPE = 'ann';
 const HIDDEN_KEY = `magnet.rail.hidden.${SCOPE}`;
 
@@ -34,13 +35,13 @@ const stream = (handlers: StreamHandlers) => {
   return () => undefined;
 };
 
-async function renderChat() {
+async function renderChat(agents: Agent[] = [ATLAS, BOLT]) {
   const api = fakeApi();
   let view: ReturnType<typeof render> | undefined;
   await act(async () => {
     view = render(
       <ChatView
-        agents={[ATLAS, BOLT]}
+        agents={agents}
         api={api}
         stream={stream}
         newId={() => 'ID'}
@@ -148,6 +149,61 @@ describe('ChatView rail context menu', () => {
     });
     expect(row('@bolt')).toBeInTheDocument();
     expect(rail().queryByRole('button', { name: /Hidden/ })).not.toBeInTheDocument();
+  });
+
+  it('opens the first non-hidden agent on load and keeps the hidden one out of Teammates', async () => {
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['A1']));
+    await renderChat();
+    expect(screen.getByLabelText('Conversation with @bolt')).toBeInTheDocument();
+    expect(rail().queryByRole('button', { name: '@atlas' })).not.toBeInTheDocument();
+    expect(rail().getByRole('button', { name: 'Hidden (1)' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('selecting a hidden agent from the Hidden group keeps it out of Teammates', async () => {
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['A2']));
+    await renderChat();
+    await act(async () => {
+      fireEvent.click(rail().getByRole('button', { name: 'Hidden (1)' }));
+    });
+    await act(async () => {
+      fireEvent.click(row('@bolt'));
+    });
+    expect(screen.getByLabelText('Conversation with @bolt')).toBeInTheDocument();
+    expect(rail().getByRole('button', { name: 'Hidden (1)' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(rail().getAllByRole('button', { name: '@bolt' })).toHaveLength(1);
+    expect(row('@bolt')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('hiding with the selection in a collapsed Hidden group focuses the first main row', async () => {
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['A2']));
+    await renderChat([ATLAS, BOLT, COBALT]);
+    const toggle = () => rail().getByRole('button', { name: 'Hidden (1)' });
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    await act(async () => {
+      fireEvent.click(row('@bolt'));
+    });
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    await choose('@atlas', 'Hide from sidebar');
+    expect(document.activeElement).toBe(row('@cobalt'));
+  });
+
+  it('shows every agent and no Hidden group when every agent is flagged hidden', async () => {
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['A1', 'A2']));
+    await renderChat();
+    expect(screen.getByLabelText('Conversation with @atlas')).toBeInTheDocument();
+    expect(row('@atlas')).toBeInTheDocument();
+    expect(row('@bolt')).toBeInTheDocument();
+    expect(rail().queryByRole('button', { name: /Hidden/ })).toBeNull();
   });
 
   it('shows an unread dot for a reply from another agent until Mark read', async () => {

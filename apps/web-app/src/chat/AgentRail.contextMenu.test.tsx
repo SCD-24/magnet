@@ -87,7 +87,7 @@ describe('AgentRail context menu of a hidden agent', () => {
     expect(onUnhide).toHaveBeenCalledWith('2');
   });
 
-  it('reads Show in sidebar for a hidden agent shown in the main list because it is selected', () => {
+  it('reads Show in sidebar for an agent in hiddenIds but not in the hiddenAgents list', () => {
     const onUnhide = jest.fn();
     render(
       <AgentRail
