@@ -10,7 +10,7 @@ use rand::RngCore;
 use tonic::Status;
 
 use super::approval::{record_strict, signal, sweep, Actor};
-use super::convert::{is_ulid, store_err};
+use super::convert::{is_user_id, store_err};
 use super::Deps;
 
 /// Crockford base32 alphabet.
@@ -140,15 +140,22 @@ fn not_found() -> Status {
     Status::not_found("approval_not_found")
 }
 
+/// Rejects a request user id that is not a ULID or is the system user id (before any DB access).
+fn check_user_id(user_id: &str) -> Result<(), Status> {
+    if is_user_id(user_id) {
+        Ok(())
+    } else {
+        Err(Status::invalid_argument("user_id_must_be_ulid"))
+    }
+}
+
 /// Records a channel decision on the approval identified by its code and signals the workflow.
 pub async fn decide(
     d: &Deps,
     limiter: &AttemptLimiter,
     req: DecideChannelApprovalRequest,
 ) -> Result<DecideApprovalResponse, Status> {
-    if !is_ulid(&req.user_id) {
-        return Err(Status::invalid_argument("user_id_must_be_ulid"));
-    }
+    check_user_id(&req.user_id)?;
     let channel = Channel::parse(&req.channel_kind)
         .ok_or_else(|| Status::invalid_argument("channel_kind_invalid"))?;
     if !limiter.reserve(&req.user_id, Instant::now()) {
@@ -207,6 +214,14 @@ pub async fn decide(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn q4_system_user_id_is_invalid_argument_before_any_store_access() {
+        let s = check_user_id(super::super::convert::SYSTEM_USER_ID).unwrap_err();
+        assert_eq!(s.code(), tonic::Code::InvalidArgument);
+        assert_eq!(s.message(), "user_id_must_be_ulid");
+        assert!(check_user_id("01ARZ3NDEKTSV4RRFFQ69G5FAV").is_ok());
+    }
 
     #[test]
     fn codes_are_six_crockford_chars() {

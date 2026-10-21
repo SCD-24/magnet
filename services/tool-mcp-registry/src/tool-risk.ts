@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
-import { withUserContext } from '@magnet/db';
+import { SYSTEM_USER_ID, withUserContext } from '@magnet/db';
 import { RiskClass, ToolRisk } from '@magnet/guard-proto';
 import type {
   GetToolRiskRequest,
@@ -29,6 +29,11 @@ export interface ToolRiskLogger {
 }
 
 const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+/** A real user id: a ULID that is not the reserved system id. */
+const userIdSchema = z
+  .string()
+  .regex(ULID_RE)
+  .refine((id) => id !== SYSTEM_USER_ID);
 const MAX_VERSION_DIGITS = 10;
 const MAX_INT4 = 2147483647;
 const REF_RE = new RegExp(
@@ -38,11 +43,11 @@ const REF_RE = new RegExp(
 const MAX_BATCH_REFS = 64;
 
 const batchSchema = z.object({
-  userId: z.string().regex(ULID_RE),
+  userId: userIdSchema,
   toolRefs: z.array(z.string()).min(1).max(MAX_BATCH_REFS),
 });
 
-const requestSchema = z.object({ userId: z.string().regex(ULID_RE), toolRef: z.string() });
+const requestSchema = z.object({ userId: userIdSchema, toolRef: z.string() });
 
 const RISK_BY_NAME: ReadonlyMap<string, RiskClass> = new Map([
   ['read', RiskClass.READ],

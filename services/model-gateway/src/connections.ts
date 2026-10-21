@@ -6,7 +6,7 @@ import { MODEL_GATEWAY_CALLERS, PLATFORM } from './callers.js';
 import { CREDENTIAL_HANDLES, PROVIDERS, isCredentialHandle } from './config.js';
 import type { Provider } from './config.js';
 import { loadConnections } from './connected.js';
-import { isUlid } from './deps.js';
+import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { Credential } from './vault.js';
 
@@ -29,7 +29,7 @@ interface ConnectionOut {
 const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
 
 function checkUser(userId: string): void {
-  if (!isUlid(userId)) throw invalid('user_id must be a ULID');
+  if (!isUserId(userId)) throw invalid('user_id must be a ULID');
 }
 
 function checkProvider(provider: string): Provider {

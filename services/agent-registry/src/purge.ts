@@ -1,9 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type pg from 'pg';
 import { z } from 'zod';
-import { notFound, parseInput, ulidSchema } from './common.js';
+import { notFound, parseInput, ulidSchema, userIdSchema } from './common.js';
 
-const purgeSchema = z.object({ userId: ulidSchema, agentId: ulidSchema, eventId: ulidSchema });
+const purgeSchema = z.object({ userId: userIdSchema, agentId: ulidSchema, eventId: ulidSchema });
 
 /**
  * Permanently delete an archived agent (registry.purge_agent): its row, definitions, handle claim,

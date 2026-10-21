@@ -25,6 +25,7 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@magnet/api-contract": "workspace:*",
     "@types/pg": "^8.11.10"
   }
 }

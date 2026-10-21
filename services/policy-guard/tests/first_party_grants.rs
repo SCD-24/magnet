@@ -1,0 +1,245 @@
+//! First-party tools (#332): the guard allows them only through an agent's grant and asks on
+//! every `files` delete through the default agent-scope always-ask rule. Both are read from real
+//! `policy."grant"` / `policy.policy_rule` rows, seeded exactly as the Agent Registry's sync
+//! writes them (DB-gated on `DATABASE_URL`; risk classes and the judge are fakes).
+mod common;
+
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use common::{connect, DbPrincipals, Harness, Seed};
+use guard_proto::guard::v1::{ActionRequest, Outcome};
+use policy_guard::api::propose_action;
+use policy_guard::store::Store;
+
+const FETCH_URL: &str = "https://docs.example.org/page";
+
+fn fetch_request(seed: &Seed) -> ActionRequest {
+    let mut req = seed.request();
+    req.tool_ref = "web_fetch@1:fetch".into();
+    req.destination = FETCH_URL.into();
+    req.arguments = format!(r#"{{"url":"{FETCH_URL}"}}"#).into_bytes();
+    req.credential_handle = String::new();
+    req
+}
+
+fn files_request(seed: &Seed, tool_ref: &str) -> ActionRequest {
+    let mut req = seed.request();
+    req.tool_ref = tool_ref.into();
+    req.destination = "internal:files".into();
+    req.arguments = br#"{"path":"a.txt"}"#.to_vec();
+    req.credential_handle = String::new();
+    req
+}
+
+/// A harness whose grants come from the real `policy."grant"` rows.
+fn harness(pool: sqlx::PgPool) -> Harness {
+    let mut h = Harness::new(Store::from_pool(pool.clone()));
+    h.deps.principals = Arc::new(DbPrincipals { pool });
+    *h.risk.fetch_domains.lock().unwrap() = vec!["*".into()];
+    h
+}
+
+/// Seeds what the registry sync writes for a default agent.
+async fn seed_default_agent(seed: &Seed) {
+    for tool in ["web_fetch", "web_search", "files"] {
+        seed.add_grant(tool).await;
+    }
+    seed.add_default_files_delete_rule().await;
+}
+
+/// Sets the class the fake registry reports for every tool.
+fn set_risk(h: &Harness, read: bool, irreversible: bool) {
+    h.risk.read.store(read, Ordering::SeqCst);
+    h.risk.irreversible.store(irreversible, Ordering::SeqCst);
+}
+
+#[tokio::test]
+async fn first_party_tools_with_real_grants_are_allowed_and_a_removed_grant_is_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    let h = harness(pool);
+    set_risk(&h, true, false);
+
+    // C1: the fetch grant allows web_fetch.
+    let out = propose_action(&h.deps, &seed.agent, fetch_request(&seed))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    assert_eq!(h.dispatches(), 1, "the C1 fetch ALLOW dispatches once");
+
+    // C2: without the files grant row, files is blocked while web_fetch still passes.
+    seed.remove_grant("files").await;
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:read"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "no_grant");
+    assert_eq!(
+        h.dispatches(),
+        1,
+        "the blocked files read dispatches nothing"
+    );
+    let out = propose_action(&h.deps, &seed.agent, fetch_request(&seed))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    assert_eq!(
+        h.dispatches(),
+        2,
+        "each ALLOW dispatches once; the blocked files read dispatches nothing"
+    );
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// The guard never looks up a web-search credential: a missing key is enforced upstream
+/// (agent-runtime hides `web_search`) and at egress (`credential_not_owned`), not here. So with
+/// a grant the proposal is ALLOW for a user with no stored credential, and without it `no_grant`.
+#[tokio::test]
+async fn web_search_with_real_grant_allows_without_a_stored_key_and_blocks_without_grant() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    let h = harness(pool);
+    set_risk(&h, true, false);
+    let search = || {
+        let mut req = seed.request();
+        req.tool_ref = "web_search@1:search".into();
+        req.destination = "https://api.search.brave.com/res/v1/web/search".into();
+        req.arguments = br#"{"query":"x"}"#.to_vec();
+        req.credential_handle = "web-search".into();
+        req
+    };
+
+    let out = propose_action(&h.deps, &seed.agent, search())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+
+    seed.remove_grant("web_search").await;
+    let out = propose_action(&h.deps, &seed.agent, search())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "no_grant");
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+#[tokio::test]
+async fn files_delete_asks_every_time_and_is_denied_unattended_and_in_proactive_mode() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    let h = harness(pool);
+    set_risk(&h, false, true);
+
+    // C3b: attended, untainted -> ASK; approving that request allows exactly it.
+    let req = files_request(&seed, "files@1:delete");
+    let asked = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(asked.outcome(), Outcome::Ask);
+    assert_eq!(asked.reason, "always_ask_rule");
+    assert_ne!(asked.approval_id, "");
+    assert_eq!(h.dispatches(), 0);
+    seed.set_approval_status(&req.request_id, "approved").await;
+    let allowed = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(allowed.outcome(), Outcome::Allow, "{}", allowed.reason);
+    // A fresh delete asks again: the approval does not carry over.
+    let again = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:delete"))
+        .await
+        .unwrap();
+    assert_eq!(again.outcome(), Outcome::Ask);
+
+    // C3c: tainted -> ASK.
+    let mut tainted = files_request(&seed, "files@1:delete");
+    tainted.taint = vec!["web".into()];
+    let out = propose_action(&h.deps, &seed.agent, tainted).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
+
+    // C3d: unattended -> BLOCK.
+    let mut unattended = files_request(&seed, "files@1:delete");
+    unattended.unattended = true;
+    let out = propose_action(&h.deps, &seed.agent, unattended)
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "unattended_high_risk");
+
+    // A sibling agent of the same user does not carry the first agent's rule.
+    let sibling = seed.sibling().await;
+    sibling.add_grant("files").await;
+    let out = propose_action(
+        &h.deps,
+        &sibling.agent,
+        files_request(&sibling, "files@1:delete"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+
+    // C3e: a proactive task asks first, and once approved the mode check blocks the delete.
+    let pro = seed.sibling().await;
+    pro.add_grant("files").await;
+    pro.add_default_files_delete_rule().await;
+    pro.make_proactive().await;
+    let req = files_request(&pro, "files@1:delete");
+    let out = propose_action(&h.deps, &pro.agent, req.clone())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
+    pro.set_approval_status(&req.request_id, "approved").await;
+    let out = propose_action(&h.deps, &pro.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "proactive_write_blocked");
+
+    // Without the default rule row the grant alone allows the delete: the row is what asks.
+    seed.exec(
+        "DELETE FROM policy.policy_rule WHERE user_id = $1::text",
+        &seed.user,
+    )
+    .await;
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:delete"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+#[tokio::test]
+async fn files_read_list_and_write_by_risk_under_taint() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    let h = harness(pool);
+
+    // C3f: reads and lists stay allowed under taint.
+    set_risk(&h, true, false);
+    for tool in ["files@1:read", "files@1:list"] {
+        let mut req = files_request(&seed, tool);
+        req.taint = vec!["web".into()];
+        let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+        assert_eq!(out.outcome(), Outcome::Allow, "{tool}: {}", out.reason);
+    }
+
+    // A reversible write on internal:files is allowed untainted and stays allowed when tainted.
+    set_risk(&h, false, false);
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:write"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    let mut tainted = files_request(&seed, "files@1:write");
+    tainted.taint = vec!["web".into()];
+    let out = propose_action(&h.deps, &seed.agent, tainted).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}

@@ -1,5 +1,6 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import type { Client } from '@connectrpc/connect';
+import { isSystemUserId } from '@magnet/db';
 import {
   AuthError,
   applyCors,
@@ -133,6 +134,7 @@ async function authenticate(deps: RoutesDeps, req: IncomingMessage): Promise<Cal
     preferredUsername: id.preferredUsername,
   });
   const { userId, username, defaultAgentId } = user;
+  if (isSystemUserId(userId)) throw new AuthError('invalid', 'system user id');
   return { userId, username, defaultAgentId, acr: id.acr };
 }
 

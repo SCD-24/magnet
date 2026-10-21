@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+// Relative import: agent-worker does not depend on @magnet/api-contract, and the module
+// only has a type-level import, so it loads without pulling the package in.
+import { FIRST_PARTY_TOOL_SEEDS } from '../../../../packages/api-contract/src/first-party-tools.js';
+import { inputProblem } from './arguments.js';
+
+interface ActionSchema {
+  input_schema: Record<string, unknown>;
+}
+
+const schemaOf = (toolId: string, action: string): unknown => {
+  const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === toolId);
+  const actions = seed?.schema.actions as Record<string, ActionSchema> | undefined;
+  const found = actions?.[action];
+  if (!found) throw new Error(`no seeded schema for ${toolId}.${action}`);
+  return found.input_schema;
+};
+
+const allActions = FIRST_PARTY_TOOL_SEEDS.flatMap((seed) =>
+  Object.entries(seed.schema.actions as Record<string, ActionSchema>).map(
+    ([action, a]) => [seed.id, action, a.input_schema] as const,
+  ),
+);
+
+describe('seeded first-party tool input schemas', () => {
+  it('every action closes its schema with additionalProperties:false', () => {
+    expect(allActions.length).toBeGreaterThan(0);
+    for (const [, , schema] of allActions) {
+      expect(schema.additionalProperties).toBe(false);
+    }
+  });
+
+  it.each(allActions.map(([id, action]) => [id, action]))(
+    '%s.%s rejects an unknown extra property',
+    (id, action) => {
+      const valid = VALID[`${id}.${action}`];
+      expect(valid).toBeDefined();
+      expect(inputProblem(schemaOf(id, action), { ...valid, bogus: 1 })).toBeDefined();
+    },
+  );
+
+  const VALID: Record<string, Record<string, unknown>> = {
+    'web_fetch.fetch': { url: 'https://example.com' },
+    'web_search.search': { query: 'x' },
+    'files.read': { path: 'a.txt' },
+    'files.list': {},
+    'files.write': { path: 'a.txt', content: 'hi' },
+    'files.delete': { path: 'a.txt' },
+  };
+
+  it('has a valid sample for every seeded action', () => {
+    expect(Object.keys(VALID).sort()).toEqual(allActions.map(([i, a]) => `${i}.${a}`).sort());
+  });
+
+  it.each(Object.entries(VALID))('%s accepts minimal valid input', (key, input) => {
+    const [id, action] = key.split('.') as [string, string];
+    expect(inputProblem(schemaOf(id, action), input)).toBeUndefined();
+  });
+
+  it.each([
+    ['web_fetch.fetch', {}],
+    ['web_search.search', {}],
+    ['files.read', {}],
+    ['files.write', {}],
+    ['files.write', { path: 'a.txt' }],
+    ['files.delete', {}],
+  ] as const)('%s rejects missing required fields %j', (key, input) => {
+    const [id, action] = key.split('.') as [string, string];
+    expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
+  });
+
+  it.each([
+    ['web_fetch.fetch', { url: 1 }],
+    ['web_search.search', { query: 1 }],
+    ['web_search.search', { query: 'x', count: '5' }],
+    ['files.read', { path: 1 }],
+    ['files.write', { path: 'a', content: 1 }],
+  ] as const)('%s rejects wrong types %j', (key, input) => {
+    const [id, action] = key.split('.') as [string, string];
+    expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
+  });
+
+  it.each([
+    ['web_fetch.fetch', { url: 'https://a.b', max_chars: 0 }],
+    ['web_fetch.fetch', { url: 'https://a.b', max_chars: 9000 }],
+    ['web_fetch.fetch', { url: 'https://a.b', offset: -1 }],
+    ['web_search.search', { query: 'x', count: 0 }],
+    ['web_search.search', { query: 'x', count: 11 }],
+    ['files.read', { path: 'a', max_chars: 0 }],
+    ['files.read', { path: 'a', max_chars: 9000 }],
+    ['files.read', { path: 'a', offset: -1 }],
+    ['files.write', { path: 'a', content: 'c', expected_version: -1 }],
+    ['files.delete', { path: 'a', expected_version: -1 }],
+  ] as const)('%s rejects out-of-range %j', (key, input) => {
+    const [id, action] = key.split('.') as [string, string];
+    expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
+  });
+});

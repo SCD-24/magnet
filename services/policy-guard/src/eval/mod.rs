@@ -298,15 +298,16 @@ pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision
     apply_taint(ctx, judged)
 }
 
-/// Taint tightens a non-READ ALLOW to ASK, except for `internal:files`: the data stays inside
-/// the agent's own folder, so tainted input cannot be exfiltrated through it.
+/// Taint tightens a non-READ ALLOW to ASK whatever the destination, with one narrow exemption:
+/// a `WriteReversible` action on `internal:files` stays ALLOW. Irreversible writes (including
+/// `files@1:delete`), spend, any other `internal:*` destination and every external destination
+/// still ask: taint tracking can miss a path, and a future internal tool must not reopen the hole.
 #[must_use]
 pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
-    if d.outcome == Outcome::Allow
-        && !ctx.taint.is_empty()
-        && ctx.risk != RiskClass::Read
-        && !is_internal_files(ctx)
-    {
+    if d.outcome == Outcome::Allow && !ctx.taint.is_empty() && ctx.risk != RiskClass::Read {
+        if ctx.risk == RiskClass::WriteReversible && ctx.destination == INTERNAL_FILES_DESTINATION {
+            return d;
+        }
         return Decision::ask(STAGE_TAINT, "tainted_input");
     }
     d

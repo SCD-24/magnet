@@ -189,6 +189,12 @@ describe('Generate', () => {
     expect(store.get).not.toHaveBeenCalled();
   });
 
+  it('Q4: rejects the all-zero system user_id before any Vault access', async () => {
+    const { handler, store } = setup(vi.fn());
+    expect(await codeOf(handler(req({ userId: '0'.repeat(26) })))).toBe(Code.InvalidArgument);
+    expect(store.get).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-ULID user_id before any Vault access', async () => {
     const { handler, store } = setup(vi.fn());
     expect(await codeOf(handler(req({ userId: 'nope' })))).toBe(Code.InvalidArgument);

@@ -37,6 +37,8 @@ export interface ExecutorOptions {
   egressProxyUrl: string;
 }
 
+/** Reserved system user id (all zeros; mirrors @magnet/db SYSTEM_USER_ID); never a real tenant. */
+const SYSTEM_USER_ID = '00000000000000000000000000';
 const ULID = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const requestSchema = z.object({
   executionToken: z.string().min(1),
@@ -45,7 +47,7 @@ const requestSchema = z.object({
   requestId: ULID,
   taskId: ULID,
   agentId: ULID,
-  userId: ULID,
+  userId: ULID.refine((id) => id !== SYSTEM_USER_ID, 'must be a user ULID'),
 });
 const TOOL_REF = /^(?<toolId>[^@:]+)@(?<version>[^:]+):(?<action>.+)$/;
 const STATUS_OK = 'ok';

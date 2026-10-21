@@ -7,7 +7,7 @@ import type {
 import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent, toAgent } from './agents.js';
-import { notFound, parseInput, ulidSchema } from './common.js';
+import { notFound, parseInput, ulidSchema, userIdSchema } from './common.js';
 import {
   DEP_COLUMNS,
   activate,
@@ -27,7 +27,7 @@ type UpdateProfileInit = MessageInitShape<typeof UpdateAgentProfileResponseSchem
 
 const MAX_MODEL_LEN = 256;
 const MODEL_PROVIDERS = ['anthropic', 'openai', 'openrouter'];
-const base = { userId: ulidSchema, agentId: ulidSchema };
+const base = { userId: userIdSchema, agentId: ulidSchema };
 const versionSchema = z.number().int().min(0);
 const createSchema = z.object({ ...base, specJson: z.instanceof(Uint8Array) });
 const getSchema = z.object({ ...base, version: versionSchema });

@@ -45,6 +45,14 @@ describe('BuildContext validation', () => {
   });
 });
 
+describe('Q4: BuildContext system user id', () => {
+  it('rejects the all-zero user id as InvalidArgument', async () => {
+    const req = { userId: '0'.repeat(26), agentId: unique(), threadId: unique() };
+    const err = await client.buildContext(req).catch((e: unknown) => e);
+    expect(ConnectError.from(err).code).toBe(Code.InvalidArgument);
+  });
+});
+
 // Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('BuildContext (requires DATABASE_URL)', () => {
   const userA = unique();

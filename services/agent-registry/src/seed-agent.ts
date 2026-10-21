@@ -7,6 +7,7 @@ import {
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import pg from 'pg';
+import { syncFirstPartyGrants } from './first-party-grants.js';
 import { validateSpec } from './spec/validate.js';
 import type { AgentSpec } from './spec/validate.js';
 
@@ -138,6 +139,7 @@ export async function seedAgent(
       'INSERT INTO registry.agent_definition (agent_id, version, spec, created_at, created_by) VALUES ($1, 1, $2, now(), $3)',
       [agentId, JSON.stringify(spec), 'seed-agent'],
     );
+    await syncFirstPartyGrants(c, agentId, userId, 1);
     await c.query(
       'UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2 AND default_agent_id IS NULL',
       [agentId, userId],

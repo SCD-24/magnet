@@ -4,7 +4,7 @@ import type { JudgeRequest } from '@magnet/guard-proto';
 import { DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY } from './config.js';
 import type { Provider } from './config.js';
 import { classCandidates, loadConnections } from './connected.js';
-import { isUlid } from './deps.js';
+import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import { callWithFailover } from './failover.js';
 import { prefixHash } from './providers/cache.js';
@@ -136,7 +136,7 @@ export function createIntentJudge(deps: GenerateDeps) {
   const max = deps.intentJudgeMaxConcurrency ?? DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY;
   let inFlight = 0;
   return async (req: JudgeRequest): Promise<ParsedVerdict> => {
-    if (!isUlid(req.userId)) {
+    if (!isUserId(req.userId)) {
       throw new ConnectError('user_id must be a ULID', Code.InvalidArgument);
     }
     if (inFlight >= max) {

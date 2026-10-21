@@ -4,6 +4,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { DefinitionSchema, DeploymentSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { newId, notFound } from './common.js';
+import { syncFirstPartyGrants } from './first-party-grants.js';
 import type { AgentSpec } from './spec/validate.js';
 
 /** Definition message init shape. */
@@ -183,5 +184,6 @@ export async function activate(
     dep.agentId,
     dep.version,
   ]);
+  await syncFirstPartyGrants(client, dep.agentId, dep.ownerId, dep.version);
   return toDeployment(res.rows[0] as DeploymentRow);
 }

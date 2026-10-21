@@ -16,8 +16,10 @@ import {
   paginate,
   parseInput,
   ulidSchema,
+  userIdSchema,
 } from './common.js';
 import { requireActive } from './definition-store.js';
+import { syncFirstPartyGrants } from './first-party-grants.js';
 import { claimHandle, normalizeHandle, renameHandle } from './handles.js';
 import { decodeToken, encodeToken, pageSizeOf } from './runtime-paging.js';
 import { parseSpec } from './spec/validate.js';
@@ -104,7 +106,8 @@ async function insertInitialDefinition(
 }
 
 /**
- * Create an agent with its first definition inside the caller's transaction.
+ * Create an agent with its first definition inside the caller's transaction, plus the policy
+ * grants for any first-party tools its allowlist names.
  * Shared by CreateAgent and ApproveAgentRequest.
  * @param client - client scoped to the owner.
  * @param input - owner, handle and raw spec bytes.
@@ -129,6 +132,7 @@ export async function createAgentTx(
   await claimHandle(client, handle, id, input.userId);
   await client.query('UPDATE registry.agent SET handle = $2 WHERE id = $1', [id, handle]);
   await insertInitialDefinition(client, id, input.userId, spec);
+  await syncFirstPartyGrants(client, id, input.userId, INITIAL_VERSION);
   // A user's first agent becomes their default; later agents never replace it.
   await client.query(
     'UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2 AND default_agent_id IS NULL',
@@ -138,20 +142,20 @@ export async function createAgentTx(
 }
 
 const getSchema = z.object({
-  userId: ulidSchema,
+  userId: userIdSchema,
   agentId: ulidSchema,
   includeArchived: z.boolean().default(false),
 });
 const listSchema = pageSchema.extend({
-  userId: ulidSchema,
+  userId: userIdSchema,
   includeArchived: z.boolean().default(false),
 });
 const archiveSchema = z.object({
-  userId: ulidSchema,
+  userId: userIdSchema,
   agentId: ulidSchema,
   expectedVersion: z.number().int().min(1),
 });
-const renameSchema = z.object({ userId: ulidSchema, agentId: ulidSchema, newHandle: z.string() });
+const renameSchema = z.object({ userId: userIdSchema, agentId: ulidSchema, newHandle: z.string() });
 
 /**
  * Fetch one agent. An archived agent is NotFound unless `includeArchived` is set.
@@ -230,8 +234,6 @@ export async function renameHandleTx(client: pg.PoolClient, req: unknown): Promi
 // DEFAULT_PAGE_SIZE/MAX_PAGE_SIZE (50/100) are shared with AgentAdmin via common.ts.
 export { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE };
 
-const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-
 interface RuntimeAgentRow {
   id: string;
   handle: string | null;
@@ -280,8 +282,14 @@ const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
     ON d.agent_id = a.id AND d.version = a.active_definition_version`;
 
 function requireUlid(value: string, name: string): void {
-  if (!ULID_PATTERN.test(value)) {
+  if (!ulidSchema.safeParse(value).success) {
     throw new ConnectError(`${name} must be a ULID`, Code.InvalidArgument);
+  }
+}
+
+function requireUserId(value: string): void {
+  if (!userIdSchema.safeParse(value).success) {
+    throw new ConnectError('userId must be a user ULID', Code.InvalidArgument);
   }
 }
 
@@ -335,7 +343,7 @@ async function list(
   pool: pg.Pool,
   req: { userId: string; pageSize: number; pageToken: string; includeArchived: boolean },
 ): Promise<{ agents: ReturnType<typeof toRuntimeAgent>[]; nextPageToken: string }> {
-  requireUlid(req.userId, 'userId');
+  requireUserId(req.userId);
   const size = pageSizeOf(req.pageSize);
   const after = decodeToken(req.pageToken);
   const res = await withUserContext(pool, req.userId, (c) =>
@@ -358,7 +366,7 @@ function getOne(
   pool: pg.Pool,
   req: { userId: string; agentId: string; includeArchived: boolean },
 ): Promise<ReturnType<typeof toRuntimeAgent>> {
-  requireUlid(req.userId, 'userId');
+  requireUserId(req.userId);
   requireUlid(req.agentId, 'agentId');
   const where = 'a.id = $1 AND a.owner_id = $2';
   return one(pool, req.userId, where, [req.agentId, req.userId], req.includeArchived);
@@ -374,12 +382,12 @@ export function registerAgents(router: ConnectRouter, pool: pg.Pool): void {
     listAgents: (req) => list(pool, req),
     getAgent: (req) => getOne(pool, req),
     resolveHandle(req) {
-      requireUlid(req.userId, 'userId');
+      requireUserId(req.userId);
       if (req.handle === '') throw new ConnectError('handle is required', Code.InvalidArgument);
       return one(pool, req.userId, 'a.handle = $1 AND a.owner_id = $2', [req.handle, req.userId]);
     },
     getDefaultAgent(req) {
-      requireUlid(req.userId, 'userId');
+      requireUserId(req.userId);
       return one(
         pool,
         req.userId,

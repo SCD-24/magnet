@@ -1,0 +1,206 @@
+import type { AgentToolGrant } from './agent-tools.js';
+
+/** Tool ids of the first-party tools every user sees as global catalogue rows. */
+export const FIRST_PARTY_TOOL_IDS = ['web_fetch', 'web_search', 'files'] as const;
+
+/** Id of one first-party tool. */
+export type FirstPartyToolId = (typeof FIRST_PARTY_TOOL_IDS)[number];
+
+/** The allowlist (spec.tools) every agent created by `POST /v1/agents` starts with. */
+export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
+  { tool_id: 'web_fetch', version: 1, actions: ['fetch'] },
+  { tool_id: 'web_search', version: 1, actions: ['search'] },
+  { tool_id: 'files', version: 1, actions: ['read', 'write', 'list', 'delete'] },
+];
+
+/** One seeded catalogue row (tools.tool plus its version 1 in tools.tool_version). */
+export interface FirstPartyToolSeed {
+  /** tools.tool.id and tools.tool_version.tool_id. */
+  id: FirstPartyToolId;
+  /** tools.tool.name: the model-facing slug (`<name>__<action>`). */
+  name: string;
+  /** tools.tool.kind. */
+  kind: 'builtin';
+  /** tools.tool_version.description. */
+  description: string;
+  /** tools.tool_version.schema. */
+  schema: Record<string, unknown>;
+  /** tools.tool_version.risk_classes: action -> risk class. */
+  riskClasses: Record<string, string>;
+}
+
+/** Web search API endpoint the `web_search` tool is bound to. */
+export const WEB_SEARCH_DESTINATION = 'https://api.search.brave.com/res/v1/web/search';
+/** Credential handle of the user's web search API key. */
+export const WEB_SEARCH_CREDENTIAL_HANDLE = 'web-search';
+/** Destination of the `files` tool: the agent's own shared folder, served in-platform. */
+export const FILES_DESTINATION = 'internal:files';
+
+const WEB_FETCH_SCHEMA: Record<string, unknown> = {
+  allowed_domains: ['*'],
+  actions: {
+    fetch: {
+      description:
+        'Fetch a web page or text document by URL and return a window of its readable text. ' +
+        'Use next_offset to read long pages in pieces.',
+      destination_arg: 'url',
+      max_redirects: 3,
+      input_schema: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'Absolute http or https URL to fetch.' },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'First character of the text to return. Default 0.',
+          },
+          max_chars: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 8000,
+            description: 'Most characters to return. Default 6000.',
+          },
+        },
+        required: ['url'],
+        additionalProperties: false,
+      },
+    },
+  },
+};
+
+const WEB_SEARCH_SCHEMA: Record<string, unknown> = {
+  allowed_domains: ['api.search.brave.com'],
+  actions: {
+    search: {
+      description: 'Search the web and return result titles, URLs and short snippets.',
+      destination: WEB_SEARCH_DESTINATION,
+      credential_handle: WEB_SEARCH_CREDENTIAL_HANDLE,
+      input_schema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'The search query.' },
+          count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 10,
+            description: 'Number of results to return. Default 10.',
+          },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    },
+  },
+};
+
+const FILES_SCHEMA: Record<string, unknown> = {
+  allowed_domains: [FILES_DESTINATION],
+  actions: {
+    read: {
+      description: "Read a text file from the agent's own folder.",
+      destination: FILES_DESTINATION,
+      input_schema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: "Path relative to the agent's folder." },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: 'First character to return. Default 0.',
+          },
+          max_chars: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 8000,
+            description: 'Most characters to return. Default 8000.',
+          },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+    },
+    list: {
+      description: "List files in the agent's own folder, 100 per page.",
+      destination: FILES_DESTINATION,
+      input_schema: {
+        type: 'object',
+        properties: {
+          prefix: { type: 'string', description: 'Only list paths starting with this prefix.' },
+          cursor: { type: 'string', description: 'Path after which the page starts.' },
+        },
+        additionalProperties: false,
+      },
+    },
+    write: {
+      description: "Create or replace a text file in the agent's own folder.",
+      destination: FILES_DESTINATION,
+      input_schema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: "Path relative to the agent's folder." },
+          content: { type: 'string', description: 'New UTF-8 text content.' },
+          expected_version: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Version the file must currently have; 0 means it must not exist.',
+          },
+        },
+        required: ['path', 'content'],
+        additionalProperties: false,
+      },
+    },
+    delete: {
+      description: "Delete a file from the agent's own folder.",
+      destination: FILES_DESTINATION,
+      input_schema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: "Path relative to the agent's folder." },
+          expected_version: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Version the file must currently have.',
+          },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+    },
+  },
+};
+
+/**
+ * The rows migration 0056 seeds. A DB test asserts the migration equals this list, so the
+ * executors, the guard and the migration cannot drift apart.
+ */
+export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
+  {
+    id: 'web_fetch',
+    name: 'web',
+    kind: 'builtin',
+    description: 'Fetch web pages and text documents.',
+    schema: WEB_FETCH_SCHEMA,
+    riskClasses: { fetch: 'read' },
+  },
+  {
+    id: 'web_search',
+    name: 'web',
+    kind: 'builtin',
+    description: 'Search the web.',
+    schema: WEB_SEARCH_SCHEMA,
+    riskClasses: { search: 'read' },
+  },
+  {
+    id: 'files',
+    name: 'files',
+    kind: 'builtin',
+    description: "Read, list, write and delete files in the agent's own folder.",
+    schema: FILES_SCHEMA,
+    riskClasses: {
+      read: 'read',
+      list: 'read',
+      write: 'write-reversible',
+      delete: 'write-irreversible',
+    },
+  },
+];

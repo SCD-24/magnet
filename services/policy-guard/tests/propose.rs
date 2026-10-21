@@ -100,17 +100,41 @@ async fn other_internal_destinations_are_blocked() {
         .lock()
         .unwrap()
         .push(("files".into(), guard_proto::guard::v1::GrantMode::Allow));
-    for dest in ["internal:other", "internal:files/x", "internal:"] {
-        let out = propose_action(&h.deps, &seed.agent, files_request(&seed, dest, false))
-            .await
-            .unwrap();
-        assert_eq!(out.outcome(), Outcome::Block, "{dest}");
+    // Taint never turns a hard-rule block into anything else: no other internal:* is exempt.
+    for tainted in [false, true] {
+        for dest in ["internal:other", "internal:files/x", "internal:"] {
+            let req = files_request(&seed, dest, tainted);
+            let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+            assert_eq!(out.outcome(), Outcome::Block, "{dest} tainted={tainted}");
+        }
     }
     // A non-runtime-executed tool may not use internal:files either.
     let mut req = seed.request();
     req.destination = "internal:files".into();
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn tainted_irreversible_files_delete_still_asks() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("files".into(), guard_proto::guard::v1::GrantMode::Allow));
+    h.risk
+        .irreversible
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut req = files_request(&seed, "internal:files", true);
+    req.tool_ref = "files@1:delete".into();
+    req.arguments = br#"{"path":"a.txt"}"#.to_vec();
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
     assert_eq!(h.dispatches(), 0);
     seed.cleanup().await;
 }

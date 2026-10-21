@@ -12,9 +12,17 @@ const ULID_LEN: usize = 26;
 /// Crockford base32 alphabet used by ULIDs (as accepted by the database domain).
 const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+/// The system user id: server-side catalogue context only. It must never come from a request.
+pub const SYSTEM_USER_ID: &str = "00000000000000000000000000";
+
 /// True when `s` is a canonical ULID.
 pub fn is_ulid(s: &str) -> bool {
     s.len() == ULID_LEN && s.chars().all(|c| ULID_ALPHABET.contains(c))
+}
+
+/// True when `s` is a ULID usable as a request-supplied user id (the system user id is not).
+pub fn is_user_id(s: &str) -> bool {
+    is_ulid(s) && s != SYSTEM_USER_ID
 }
 
 /// A fresh ULID string.
@@ -116,6 +124,15 @@ pub fn from_row(row: &DecisionRow, approval_id: &str) -> ActionOutcome {
 mod tests {
     use super::*;
     use tonic::Code;
+
+    #[test]
+    fn q4_is_user_id_rejects_the_system_user_id() {
+        assert!(!is_user_id(SYSTEM_USER_ID));
+        assert!(is_user_id("01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+        assert!(!is_user_id("not-a-ulid"));
+        // The shared ULID check (agent ids) is unchanged.
+        assert!(is_ulid(SYSTEM_USER_ID));
+    }
 
     #[test]
     fn connector_rejection_is_an_invalid_argument_with_a_stable_code() {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ulid } from './ulid.js';
+import { ulid, userUlid } from './ulid.js';
 import type { RunContext } from './run-context.js';
 import { stepModelUsageSchema, type StepModelUsage } from './task-events.js';
 
@@ -89,7 +89,7 @@ export type MessageReceivedPayload = z.infer<typeof messageReceivedSchema>;
 
 /** Zod schema of a channel-gateway inbound message request. */
 export const channelMessageRequestSchema = z.object({
-  userId: ulid,
+  userId: userUlid,
   threadId: ulid,
   text: z.string().trim().min(1).max(MAX_TEXT_LENGTH),
   channel: channelOriginSchema,
@@ -115,7 +115,7 @@ const notifyItemSchema = z.object({
 
 /** Zod schema of a channel-gateway notify request. */
 export const notifyRequestSchema = z.object({
-  userId: ulid,
+  userId: userUlid,
   agentId: ulid,
   taskId: ulid.optional(),
   destination: channelOriginSchema,

@@ -1,0 +1,134 @@
+import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
+import type pg from 'pg';
+import { newId } from './common.js';
+
+const FILES_TOOL_ID = 'files';
+
+/**
+ * Conditions of the default per-agent always-ask rule for `files` deletes. Must match, byte for
+ * byte as jsonb, the shape the registry_service RLS policies of migration 0056 admit.
+ */
+export const DEFAULT_FILES_DELETE_RULE_CONDITIONS = '{"tool_ref":"files@*:delete"}';
+
+/**
+ * The first-party tool ids on the allowlist of one definition version.
+ * @param client - client scoped to the owner.
+ * @param agentId - agent id.
+ * @param version - definition version.
+ * @returns the allowlisted first-party tool ids.
+ */
+async function allowlistedFirstParty(
+  client: pg.PoolClient,
+  agentId: string,
+  version: number,
+): Promise<string[]> {
+  const res = await client.query<{ tool_id: string }>(
+    `SELECT t->>'tool_id' AS tool_id
+       FROM registry.agent_definition d,
+            jsonb_array_elements(
+              CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools'
+                   ELSE '[]'::jsonb END) AS t
+      WHERE d.agent_id = $1 AND d.version = $2`,
+    [agentId, version],
+  );
+  return FIRST_PARTY_TOOL_IDS.filter((id) => res.rows.some((r) => r.tool_id === id));
+}
+
+/**
+ * Keep an agent's policy grants for the first-party tools (web_fetch, web_search, files) equal
+ * to the first-party entries of the allowlist of the definition `version`. The policy guard
+ * allows a tool only when the agent has a grant for it, so an allowlist entry alone does not
+ * let the agent call the tool. Runs in the caller's transaction, so the allowlist and its
+ * grants change together or not at all. A grant for any other tool is never touched, and a
+ * first-party grant that already exists (for instance set to `approve`) is kept as it is.
+ * A newly inserted `files` grant also seeds the default agent-scope always-ask rule for
+ * `files@*:delete`, so every delete asks the user (the Guard denies it outright for unattended
+ * runs); the user may relax it per agent later, and a later sync does not resurrect a rule the
+ * user removed because it only inserts alongside a newly inserted grant. Removing the `files`
+ * grant removes the default-shaped rule. registry_service may only insert or delete rules of
+ * exactly that shape (migration 0056).
+ * Concurrent syncs are safe: the partial unique index grant_first_party_key (migration 0056)
+ * makes the second insert of a (user, agent, tool) a no-op instead of a duplicate.
+ * @param client - client scoped to the owner.
+ * @param agentId - agent id.
+ * @param ownerId - agent owner; the grant rows belong to this user.
+ * @param version - the definition version that is, or is becoming, the active one.
+ */
+export async function syncFirstPartyGrants(
+  client: pg.PoolClient,
+  agentId: string,
+  ownerId: string,
+  version: number,
+): Promise<void> {
+  const wanted = await allowlistedFirstParty(client, agentId, version);
+  const removed = await removeGrants(client, agentId, ownerId, wanted);
+  if (removed.includes(FILES_TOOL_ID)) {
+    await deleteDefaultDeleteRule(client, agentId, ownerId);
+  }
+  const added = await addGrants(client, agentId, ownerId, wanted);
+  if (added.includes(FILES_TOOL_ID)) {
+    await insertDefaultDeleteRule(client, agentId, ownerId);
+  }
+}
+
+/** Deletes the first-party grants not in `wanted`; returns the deleted tool ids. */
+async function removeGrants(
+  client: pg.PoolClient,
+  agentId: string,
+  ownerId: string,
+  wanted: string[],
+): Promise<string[]> {
+  const res = await client.query<{ tool_id: string }>(
+    `DELETE FROM policy."grant"
+      WHERE agent_id = $1 AND user_id = $2
+        AND tool_id = ANY($3::text[]) AND NOT (tool_id = ANY($4::text[]))
+      RETURNING tool_id`,
+    [agentId, ownerId, [...FIRST_PARTY_TOOL_IDS], wanted],
+  );
+  return res.rows.map((r) => r.tool_id);
+}
+
+/** Inserts the missing `wanted` grants; returns the tool ids this call inserted. */
+async function addGrants(
+  client: pg.PoolClient,
+  agentId: string,
+  ownerId: string,
+  wanted: string[],
+): Promise<string[]> {
+  const res = await client.query<{ tool_id: string }>(
+    `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id)
+     SELECT $1::public.ulid, w.tool_id, 'allow', $2::public.ulid
+       FROM unnest($3::text[]) AS w(tool_id)
+     ON CONFLICT DO NOTHING
+     RETURNING tool_id`,
+    [agentId, ownerId, wanted],
+  );
+  return res.rows.map((r) => r.tool_id);
+}
+
+async function deleteDefaultDeleteRule(
+  client: pg.PoolClient,
+  agentId: string,
+  ownerId: string,
+): Promise<void> {
+  await client.query(
+    `DELETE FROM policy.policy_rule
+      WHERE scope = 'agent' AND scope_ref = $1 AND user_id = $2
+        AND created_from_approval_id IS NULL AND always_ask AND mode = 'ask'
+        AND conditions = $3::jsonb`,
+    [agentId, ownerId, DEFAULT_FILES_DELETE_RULE_CONDITIONS],
+  );
+}
+
+async function insertDefaultDeleteRule(
+  client: pg.PoolClient,
+  agentId: string,
+  ownerId: string,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO policy.policy_rule (id, user_id, scope, scope_ref, conditions, mode, always_ask)
+     VALUES ($1, $2, 'agent', $3, $4::jsonb, 'ask', true)
+     ON CONFLICT DO NOTHING`,
+    [newId(), ownerId, agentId, DEFAULT_FILES_DELETE_RULE_CONDITIONS],
+  );
+}

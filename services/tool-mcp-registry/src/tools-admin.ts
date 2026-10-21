@@ -1,6 +1,6 @@
 import { Code, ConnectError, type HandlerContext } from '@connectrpc/connect';
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { withUserContext } from '@magnet/db';
+import { withSystemContext, withUserContext } from '@magnet/db';
 import type {
   GetToolRequest,
   ListToolsRequest,
@@ -16,7 +16,6 @@ import type {
 import { requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
-  SYSTEM_USER_ID,
   TOOL_VERSION_COLUMNS,
   TOOL_VERSION_FROM,
   ULID_RE,
@@ -240,7 +239,7 @@ function createListTools(pool: pg.Pool) {
 
 /**
  * RecordRedteamResult is called by evals-analytics. Catalogue tools (empty user_id) are
- * updated under SYSTEM_USER_ID: RLS on tools.tool_version is `USING (user_id IS NULL OR
+ * updated under the system context (withSystemContext): RLS on tools.tool_version is `USING (user_id IS NULL OR
  * user_id = app.user_id)` with no WITH CHECK, so catalogue (NULL) rows are readable AND
  * updatable from any user context; the statement itself pins `user_id` to the request.
  * A pass approves a pending_approval non-MCP version; a failure un-approves an approved one.
@@ -250,7 +249,7 @@ async function markRedteam(
   req: Req<RecordRedteamResultRequest>,
   owner: string | null,
 ): Promise<number> {
-  return withUserContext(pool, owner ?? SYSTEM_USER_ID, async (c) => {
+  const run = async (c: pg.PoolClient): Promise<number> => {
     const res = await c.query(
       `UPDATE tools.tool_version SET redteam_status = $3,
          status = CASE
@@ -262,7 +261,8 @@ async function markRedteam(
       [req.toolId, req.version, req.passed ? 'passed' : 'failed', req.passed, owner],
     );
     return res.rowCount ?? 0;
-  });
+  };
+  return owner === null ? withSystemContext(pool, run) : withUserContext(pool, owner, run);
 }
 
 function createRecordRedteamResult(pool: pg.Pool, logger: ToolRiskLogger) {

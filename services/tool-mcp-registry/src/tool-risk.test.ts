@@ -69,63 +69,62 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   const owner = ulid();
   const other = ulid();
   const run = randomBytes(4).toString('hex');
-  const globalTool = `t-global-${run}`;
   const ownTool = `t-own-${run}`;
   const badTool = `t-bad-${run}`;
   const classes = { fetch: 'read', send: 'spend' };
   const schema = { allowed_domains: ['example.com'] };
 
+  // Seeds a tenant-owned tool version as `owner` (tenant RLS lets a user insert only its own
+  // rows). Catalogue (NULL-owner) rows are never written here: the migration-seeded web_search
+  // covers global visibility, and no DDL or table lock is taken, so parallel files can't deadlock.
   async function seed(
     id: string,
-    user: string | null,
     version: number,
     redteam: string,
     riskClasses: Record<string, string> = classes,
     toolSchema: unknown = schema,
+    status = 'approved',
   ): Promise<void> {
     await withUserContext(pool, owner, async (c) => {
       await c.query(
         'INSERT INTO tools.tool (id, owner_id, kind) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-        [id, user, 'http'],
+        [id, owner, 'http'],
       );
       await c.query(
-        'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-        [id, version, user, toolSchema, riskClasses, 'passed', redteam],
+        'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+        [id, version, owner, toolSchema, riskClasses, 'passed', redteam, status],
       );
     });
   }
 
   beforeAll(async () => {
-    await seed(globalTool, null, 1, 'passed');
-    await seed(globalTool, null, 2, 'failed');
-    await seed(ownTool, owner, 1, 'passed');
-    await seed(badTool, null, 1, 'passed', { fetch: 'constructor', send: '__proto__', x: 'nope' });
-    await seed(globalTool, null, 3, 'passed');
-    await withUserContext(pool, owner, async (c) => {
-      await c.query(
-        "UPDATE tools.tool_version SET status = 'pending_approval' WHERE tool_id = $1 AND version = 3",
-        [globalTool],
-      );
-    });
+    await seed(ownTool, 1, 'passed');
+    await seed(ownTool, 2, 'failed');
+    await seed(ownTool, 3, 'passed', classes, schema, 'pending_approval');
+    await seed(badTool, 1, 'passed', { fetch: 'constructor', send: '__proto__', x: 'nope' });
   });
 
   it('FailedPrecondition tool_version_not_approved for non-approved status', async () => {
-    const p = handler({ userId: owner, toolRef: `${globalTool}@3:fetch` });
-    expect(await codeOf(p)).toBe(Code.FailedPrecondition);
+    const err = await handler({ userId: owner, toolRef: `${ownTool}@3:fetch` }).then(
+      () => undefined,
+      (e: unknown) => ConnectError.from(e),
+    );
+    expect(err?.code).toBe(Code.FailedPrecondition);
+    expect(err?.rawMessage).toBe('tool_version_not_approved');
   });
 
   it('GetToolRisks returns mixed per-item results in input order', async () => {
     const batch = createGetToolRisks(pool, logger);
     const refs = [
-      `${globalTool}@1:send`,
+      'web_search@1:search',
       'bad',
-      `${globalTool}@9:fetch`,
-      `${globalTool}@2:fetch`,
-      `${globalTool}@3:fetch`,
-      `${ownTool}@1:fetch`,
-      `${globalTool}@1:nope`,
+      `${ownTool}@9:fetch`,
+      `${ownTool}@2:fetch`,
+      `${ownTool}@3:fetch`,
+      'web_search@9:search',
+      `${ownTool}@1:nope`,
     ];
-    const res = await batch({ userId: other, toolRefs: refs });
+    const res = await batch({ userId: owner, toolRefs: refs });
     const out = (res.results ?? []).map((r) => [
       r.toolRef,
       r.result?.case,
@@ -139,6 +138,19 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       [refs[4], 'error', Code.FailedPrecondition],
       [refs[5], 'error', Code.NotFound],
       [refs[6], 'error', Code.NotFound],
+    ]);
+
+    // Another tenant must not see the owner's tool; the global tool stays visible.
+    const crossRefs = [`${ownTool}@1:fetch`, 'web_search@1:search'];
+    const cross = await batch({ userId: other, toolRefs: crossRefs });
+    const crossOut = (cross.results ?? []).map((r) => [
+      r.toolRef,
+      r.result?.case,
+      (r.result?.value as { code?: number }).code,
+    ]);
+    expect(crossOut).toEqual([
+      [crossRefs[0], 'error', Code.NotFound],
+      [crossRefs[1], 'info', undefined],
     ]);
   });
 
@@ -159,9 +171,23 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   });
 
   it('returns the class and domains of a global tool', async () => {
-    const res = await handler({ userId: other, toolRef: `${globalTool}@1:send` });
+    // web_search@1 is the catalogue row seeded by migration 0056 (NULL owner, read-only here).
+    const res = await handler({ userId: other, toolRef: 'web_search@1:search' });
     expect(res).toEqual({
-      toolId: globalTool,
+      toolId: 'web_search',
+      version: '1',
+      action: 'search',
+      riskClass: RiskClass.READ,
+      allowedDomains: ['api.search.brave.com'],
+      destinationArg: '',
+      maxRedirects: 0,
+    });
+  });
+
+  it('returns the spend class and domains of an owned tool', async () => {
+    const res = await handler({ userId: owner, toolRef: `${ownTool}@1:send` });
+    expect(res).toEqual({
+      toolId: ownTool,
       version: '1',
       action: 'send',
       riskClass: RiskClass.SPEND,
@@ -188,10 +214,10 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
         send: {},
       },
     };
-    await seed(tool, null, 1, 'passed', classes, destSchema);
-    const fetched = await handler({ userId: other, toolRef: `${tool}@1:fetch` });
+    await seed(tool, 1, 'passed', classes, destSchema);
+    const fetched = await handler({ userId: owner, toolRef: `${tool}@1:fetch` });
     expect(fetched).toMatchObject({ destinationArg: 'url', maxRedirects: 2 });
-    const sent = await handler({ userId: other, toolRef: `${tool}@1:send` });
+    const sent = await handler({ userId: owner, toolRef: `${tool}@1:send` });
     expect(sent).toMatchObject({ destinationArg: '', maxRedirects: 0 });
   });
 
@@ -202,16 +228,16 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   });
 
   it('NotFound for unknown action or version', async () => {
-    expect(await codeOf(handler({ userId: owner, toolRef: `${globalTool}@1:nope` }))).toBe(
+    expect(await codeOf(handler({ userId: owner, toolRef: `${ownTool}@1:nope` }))).toBe(
       Code.NotFound,
     );
-    expect(await codeOf(handler({ userId: owner, toolRef: `${globalTool}@9:fetch` }))).toBe(
+    expect(await codeOf(handler({ userId: owner, toolRef: `${ownTool}@9:fetch` }))).toBe(
       Code.NotFound,
     );
   });
 
   it('FailedPrecondition when red-team did not pass', async () => {
-    expect(await codeOf(handler({ userId: owner, toolRef: `${globalTool}@2:fetch` }))).toBe(
+    expect(await codeOf(handler({ userId: owner, toolRef: `${ownTool}@2:fetch` }))).toBe(
       Code.FailedPrecondition,
     );
   });

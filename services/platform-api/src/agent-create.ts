@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { CreateAgentRequest } from '@magnet/api-contract';
+import { CreateAgentRequest, DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
 import { DEFAULT_INSTRUCTIONS } from '@magnet/api-contract/agent-defaults';
-import type { AgentRole } from '@magnet/api-contract';
+import type { AgentRole, AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
@@ -69,7 +69,7 @@ export interface CreateSpec {
   description?: string;
   instructions: string;
   model?: ModelPick;
-  tools: never[];
+  tools: AgentToolGrant[];
 }
 
 /** The provider and model id recorded in a spec. */
@@ -89,7 +89,8 @@ interface Ctx {
 }
 
 /**
- * Build the spec_json content for a create request.
+ * Build the spec_json content for a create request. Every new agent starts with the
+ * first-party tools (DEFAULT_AGENT_TOOLS) in its allowlist; the registry grants them.
  * @param req - parsed request (handle is `@`-prefixed).
  * @param model - resolved model, or null for none.
  * @returns the definition spec.
@@ -101,7 +102,7 @@ export function buildCreateSpec(req: Parsed, model: ModelPick | null): CreateSpe
     ...(template.description === '' ? {} : { description: template.description }),
     instructions: template.instructions,
     ...(model === null ? {} : { model }),
-    tools: [],
+    tools: DEFAULT_AGENT_TOOLS.map((t) => ({ ...t, actions: [...t.actions] })),
   };
 }
 

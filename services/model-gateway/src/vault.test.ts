@@ -223,6 +223,15 @@ describe('credential store', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('Q4: rejects the system user id, accepts a normal ULID', async () => {
+    const { store, fetchMock } = setup();
+    const system = '0'.repeat(26);
+    await expect(store.get(system, 'anthropic')).rejects.toThrow('invalid user id');
+    await expect(store.hasHandle(system, 'web-search')).rejects.toThrow('invalid user id');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+  });
+
   it('bounds the cache by evicting the oldest entry', async () => {
     const { store, fetchMock } = setup();
     for (let i = 0; i <= CACHE_MAX_ENTRIES; i++) {

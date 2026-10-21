@@ -1,4 +1,5 @@
 import { CREDENTIAL_HANDLES, PROVIDERS } from './config.js';
+import { isUserId } from './deps.js';
 import type { CredentialHandle, Provider } from './config.js';
 import { createPresenceCache, isLive } from './vault-presence.js';
 import type { KvMeta } from './vault-presence.js';
@@ -19,7 +20,6 @@ const HTTP_OK_MIN = 200;
 const HTTP_OK_MAX = 299;
 const HTTP_NOT_FOUND = 404;
 const MOUNT = 'secret';
-const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 /** Max time one Vault call may take before it fails (treated as Vault unavailable). */
 export const VAULT_TIMEOUT_MS = 5_000;
 
@@ -102,13 +102,13 @@ export interface CredentialStore {
 
 /** Validate ids before any path is built. */
 function checkIds(userId: string, provider: string): Provider {
-  if (!ULID_RE.test(userId)) throw new Error('invalid user id');
+  if (!isUserId(userId)) throw new Error('invalid user id');
   if (!(PROVIDERS as readonly string[]).includes(provider)) throw new Error('invalid provider');
   return provider as Provider;
 }
 
 function checkHandle(userId: string, handle: string): CredentialHandle {
-  if (!ULID_RE.test(userId)) throw new Error('invalid user id');
+  if (!isUserId(userId)) throw new Error('invalid user id');
   if (!(CREDENTIAL_HANDLES as readonly string[]).includes(handle))
     throw new Error('invalid handle');
   return handle as CredentialHandle;

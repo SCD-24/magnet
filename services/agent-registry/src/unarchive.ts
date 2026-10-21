@@ -2,11 +2,11 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent, toAgent } from './agents.js';
 import type { AgentInit } from './agents.js';
-import { parseInput, ulidSchema } from './common.js';
+import { parseInput, ulidSchema, userIdSchema } from './common.js';
 import { requireActive } from './definition-store.js';
 
 const unarchiveSchema = z.object({
-  userId: ulidSchema,
+  userId: userIdSchema,
   agentId: ulidSchema,
   expectedVersion: z.number().int().min(1),
 });

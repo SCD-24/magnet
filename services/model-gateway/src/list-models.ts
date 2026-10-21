@@ -5,7 +5,7 @@ import { PROVIDERS, modelKey, parseModelRef } from './config.js';
 import type { ModelRef } from './config.js';
 import { firstConnected, isUsable, loadConnections } from './connected.js';
 import type { Connected } from './connected.js';
-import { isUlid } from './deps.js';
+import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { CatalogModel } from './provider-catalog.js';
 
@@ -94,7 +94,7 @@ async function loadCatalogues(deps: GenerateDeps, connected: Connected) {
  */
 export function createListModels(deps: GenerateDeps) {
   return async (req: ListModelsRequest) => {
-    if (!isUlid(req.userId)) {
+    if (!isUserId(req.userId)) {
       throw new ConnectError('user_id must be a ULID', Code.InvalidArgument);
     }
     const connected = await loadConnections(deps.store, deps.logger, req.userId);

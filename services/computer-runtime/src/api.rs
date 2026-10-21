@@ -39,6 +39,9 @@ use crate::store::VmRow;
 
 /// Length of a ULID string.
 const ULID_LEN: usize = 26;
+
+/// The system user id: server-side context only; it must never come from a request.
+const SYSTEM_USER_ID: &str = "00000000000000000000000000";
 /// Crockford base32 alphabet used by ULIDs.
 const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -161,7 +164,7 @@ pub(crate) fn is_ulid(s: &str) -> bool {
 
 /// Validates the `(user_id, agent_id)` of a request.
 fn ids(user_id: &str, agent_id: &str) -> Result<(), Status> {
-    if !is_ulid(user_id) {
+    if !is_ulid(user_id) || user_id == SYSTEM_USER_ID {
         return Err(Status::invalid_argument("user_id must be a ULID"));
     }
     if !is_ulid(agent_id) {
@@ -736,6 +739,7 @@ mod tests {
             ids(USER, "nope"),
             ids("nope", AGENT),
             ids("", ""),
+            ids(SYSTEM_USER_ID, AGENT),
         ] {
             assert_eq!(bad.unwrap_err().code(), tonic::Code::InvalidArgument);
         }

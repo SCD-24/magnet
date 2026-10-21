@@ -131,6 +131,14 @@ describe('Executor.Execute', () => {
     expect(res.code).toBe(Code.InvalidArgument);
   });
 
+  it('Q4: rejects the all-zero system user id; a normal ULID passes validation', async () => {
+    const client = await clientFor(new Map());
+    const bad = await client.execute({ ...base, userId: '0'.repeat(26) });
+    expect(bad.code).toBe(Code.InvalidArgument);
+    const ok = await client.execute(base);
+    expect(ok.code).toBe(Code.FailedPrecondition);
+  });
+
   it('rejects unknown tools with FailedPrecondition', async () => {
     const client = await clientFor(new Map());
     const res = await client.execute(base);

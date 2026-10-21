@@ -8,6 +8,7 @@
 import { createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
+import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import { AgentAdmin, Agents, UserDirectory } from '@magnet/guard-proto';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
@@ -146,6 +147,40 @@ describe.skipIf(!hasDb)('first-agent bootstrap against Postgres (requires DATABA
     expect(await markers('a')).toEqual([{ agent_id: ids[0] }]);
     const next = await me('a');
     expect(next).toMatchObject({ agentBootstrap: 'done', defaultAgentId: ids[0] });
+  });
+
+  it('the first agent gets the default tools in its spec, grants and getAgent', async () => {
+    await me('a');
+    const agentId = (await agentIds('a'))[0] ?? '';
+    expect(agentId).not.toBe('');
+    const spec = await withUserContext(registryPool, users.a.id, (c) =>
+      c.query<{ tools: unknown }>(
+        "SELECT spec->'tools' AS tools FROM registry.agent_definition WHERE agent_id = $1 AND version = 1",
+        [agentId],
+      ),
+    );
+    expect(spec.rows[0]?.tools).toEqual(DEFAULT_AGENT_TOOLS);
+    const grants = await withUserContext(registryPool, users.a.id, (c) =>
+      c.query<{ tool_id: string; mode: string }>(
+        'SELECT tool_id, mode FROM policy."grant" WHERE agent_id = $1 ORDER BY tool_id',
+        [agentId],
+      ),
+    );
+    expect(grants.rows).toEqual(
+      expect.arrayContaining([
+        { tool_id: 'files', mode: 'allow' },
+        { tool_id: 'web_fetch', mode: 'allow' },
+        { tool_id: 'web_search', mode: 'allow' },
+      ]),
+    );
+    const got = await agents.getAgent({ userId: users.a.id, agentId });
+    expect(got.tools).toMatchObject(
+      DEFAULT_AGENT_TOOLS.map((t) => ({
+        toolId: t.tool_id,
+        version: t.version,
+        actions: [...t.actions],
+      })),
+    );
   });
 
   it('does not create another agent after every agent is gone', async () => {

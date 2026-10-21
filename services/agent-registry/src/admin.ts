@@ -19,7 +19,7 @@ import {
   renameHandleTx,
   toAgent,
 } from './agents.js';
-import { parseInput, ulidSchema } from './common.js';
+import { parseInput, userIdSchema } from './common.js';
 import {
   createDefinitionVersionTx,
   deployDefinitionTx,
@@ -62,7 +62,7 @@ export const ALLOWED_CALLERS = {
   listTriggerSources: ids('task-scheduler'),
 } as const;
 
-const userOnly = z.object({ userId: ulidSchema });
+const userOnly = z.object({ userId: userIdSchema });
 
 /** Wrap a transactional handler with the caller check and the acting user's RLS context. */
 function scopedFor(pool: pg.Pool) {

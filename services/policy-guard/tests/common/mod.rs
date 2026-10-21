@@ -90,6 +90,62 @@ impl Principals for FakePrincipals {
     }
 }
 
+/// Principals whose grants are the real `policy."grant"` rows of the agent, shaped like the
+/// Agent Registry's `ListGrants` (`tool_id`, `mode`, `limits` as JSON, `null` when absent).
+pub struct DbPrincipals {
+    pub pool: PgPool,
+}
+
+#[async_trait]
+impl Principals for DbPrincipals {
+    async fn get_agent_principal(
+        &self,
+        req: GetAgentPrincipalRequest,
+    ) -> Result<AgentPrincipal, ClientError> {
+        Ok(AgentPrincipal {
+            agent_id: req.agent_id,
+            user_id: req.user_id,
+            status: "active".into(),
+            active_definition_version: DEF_VERSION.to_string(),
+        })
+    }
+
+    async fn list_grants(&self, req: ListGrantsRequest) -> Result<ListGrantsResponse, ClientError> {
+        let down = |e: sqlx::Error| ClientError::Unavailable(e.to_string());
+        let mut tx = self.pool.begin().await.map_err(down)?;
+        sqlx::query("SELECT set_config('app.user_id', $1, true)")
+            .bind(&req.user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(down)?;
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT tool_id::text, mode::text, COALESCE(limits::text, 'null') \
+             FROM policy.\"grant\" WHERE agent_id = $1::text AND user_id = $2::text \
+             ORDER BY tool_id",
+        )
+        .bind(&req.agent_id)
+        .bind(&req.user_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(down)?;
+        tx.rollback().await.map_err(down)?;
+        Ok(ListGrantsResponse {
+            grants: rows
+                .into_iter()
+                .map(|(tool_id, mode, limits)| Grant {
+                    tool_id,
+                    mode: match mode.as_str() {
+                        "allow" => GrantMode::Allow,
+                        "approve" => GrantMode::Approve,
+                        _ => GrantMode::Deny,
+                    } as i32,
+                    limits_json: limits.into_bytes(),
+                })
+                .collect(),
+        })
+    }
+}
+
 /// Fake tool registry; reports a read tool when `read` is set.
 #[derive(Default)]
 pub struct FakeRisk {
@@ -133,6 +189,8 @@ impl FakeRisk {
             risk_class: class as i32,
             allowed_domains: vec![if tool_id == "files" {
                 "internal:files".into()
+            } else if tool_id == "web_search" {
+                "api.search.brave.com".into()
             } else {
                 "api.example.com".into()
             }],
@@ -557,6 +615,71 @@ impl Seed {
                 .unwrap();
             tx.commit().await.unwrap();
         }
+    }
+
+    /// An `allow` grant of `tool_id` for this agent, as the Agent Registry's sync writes it.
+    pub async fn add_grant(&self, tool_id: &str) {
+        let mut tx = self.tx().await;
+        sqlx::query(
+            "INSERT INTO policy.\"grant\" (agent_id, tool_id, mode, user_id) \
+             VALUES ($1::text, $2, 'allow', $3::text)",
+        )
+        .bind(&self.agent)
+        .bind(tool_id)
+        .bind(&self.user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Deletes this agent's grant of `tool_id`.
+    pub async fn remove_grant(&self, tool_id: &str) {
+        let mut tx = self.tx().await;
+        sqlx::query("DELETE FROM policy.\"grant\" WHERE agent_id = $1::text AND tool_id = $2")
+            .bind(&self.agent)
+            .bind(tool_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Removes every grant of this user (the tenant-scoped cleanup of `add_grant`).
+    pub async fn cleanup_grants(&self) {
+        let mut tx = self.tx().await;
+        sqlx::query("DELETE FROM policy.\"grant\"")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// The default agent-scope always-ask rule for `files@*:delete`, exactly as the registry
+    /// sync writes it with the agent's `files` grant.
+    pub async fn add_default_files_delete_rule(&self) {
+        let mut tx = self.tx().await;
+        sqlx::query(
+            "INSERT INTO policy.policy_rule (id, user_id, scope, scope_ref, conditions, mode, \
+             always_ask) VALUES ($1::text, $2::text, 'agent', $3, \
+             '{\"tool_ref\":\"files@*:delete\"}'::jsonb, 'ask', true)",
+        )
+        .bind(ulid())
+        .bind(&self.user)
+        .bind(&self.agent)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Switches this seed's task to proactive mode.
+    pub async fn make_proactive(&self) {
+        self.exec(
+            "UPDATE runtime.task SET mode = 'proactive' WHERE id = $1::text",
+            &self.task,
+        )
+        .await;
     }
 
     /// A tool-scope rule on `tool_id`.

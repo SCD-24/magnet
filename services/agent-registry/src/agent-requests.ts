@@ -13,6 +13,7 @@ import {
   paginate,
   parseInput,
   ulidSchema,
+  userIdSchema,
 } from './common.js';
 import { parseSpec } from './spec/validate.js';
 
@@ -34,14 +35,14 @@ const COLUMNS =
 const STATUSES = ['', 'pending', 'approved', 'rejected', 'expired'] as const;
 
 const createSchema = z.object({
-  userId: ulidSchema,
+  userId: userIdSchema,
   requestedByAgentId: ulidSchema,
   proposedSpecJson: z.instanceof(Uint8Array),
   reason: z.string().min(1),
 });
-const listSchema = pageSchema.extend({ userId: ulidSchema, status: z.enum(STATUSES) });
-const approveSchema = z.object({ userId: ulidSchema, requestId: ulidSchema, handle: z.string() });
-const rejectSchema = z.object({ userId: ulidSchema, requestId: ulidSchema });
+const listSchema = pageSchema.extend({ userId: userIdSchema, status: z.enum(STATUSES) });
+const approveSchema = z.object({ userId: userIdSchema, requestId: ulidSchema, handle: z.string() });
+const rejectSchema = z.object({ userId: userIdSchema, requestId: ulidSchema });
 
 function toRequest(row: RequestRow): RequestInit {
   return {

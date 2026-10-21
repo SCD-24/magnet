@@ -7,7 +7,13 @@ import type { AgentTool } from '@magnet/runtime-contracts';
 import { PutWebSearchApiKeyResponse, WebSearchStatus } from '@magnet/api-contract';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
+import { contextFlags } from '../../agent-runtime/src/context-flags.js';
 import { withoutDisabledWebSearch } from '../../agent-runtime/src/web-search-gate.js';
+import {
+  WEB_SEARCH_NEEDS_KEY_NOTICE,
+  WEB_SEARCH_NEEDS_KEY_REPLY,
+  promptContext,
+} from '../../agent-worker/src/activities/prompt-context.js';
 import { startE2E } from './model-e2e-harness.js';
 import type { E2E, E2EUser } from './model-e2e-harness.js';
 
@@ -106,6 +112,33 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
     const untouched = await gate(other);
     expect(refs(untouched.tools)).toEqual(['web_fetch@1']);
     expect(untouched.needsKey).toBe(true);
+  });
+
+  it('a user who never added a key: web_search dropped, flag set, prompt notice shown', async () => {
+    const user = await e2e.signIn();
+    warnings.length = 0;
+    const r = await gate(user);
+    expect(refs(r.tools)).toEqual(['web_fetch@1']);
+    expect(r.needsKey).toBe(true);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ event: 'web_search.disabled', reason: 'no_credential' });
+    const flags = contextFlags(true, false, { needsKey: r.needsKey, unavailable: r.unavailable });
+    expect(flags.webSearchNeedsKey).toBe(true);
+    const text = promptContext({ turns: [], memoryItems: [], ...flags });
+    expect(text).toContain(WEB_SEARCH_NEEDS_KEY_NOTICE);
+    expect(text).toContain(WEB_SEARCH_NEEDS_KEY_REPLY);
+
+    expect((await e2e.connectKey(user, 'web-search', `brave-${ulid()}`)).status).toBe(HTTP_OK);
+    const after = await gate(user);
+    expect(refs(after.tools)).toContain('web_search@1');
+    const afterFlags = contextFlags(true, false, {
+      needsKey: after.needsKey,
+      unavailable: after.unavailable,
+    });
+    expect(afterFlags.webSearchNeedsKey).toBeUndefined();
+    expect(promptContext({ turns: [], memoryItems: [], ...afterFlags })).not.toContain(
+      WEB_SEARCH_NEEDS_KEY_REPLY,
+    );
   });
 
   it("one user's key does not enable web search for another", async () => {

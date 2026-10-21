@@ -16,7 +16,7 @@ import {
   unlinkIdentity,
 } from './channel-links-store.js';
 import { getPrefs, setPrefs } from './channel-prefs.js';
-import { pageSchema, parseInput, ulidSchema } from './common.js';
+import { pageSchema, parseInput, ulidSchema, userIdSchema } from './common.js';
 
 const ids = (...services: string[]): readonly string[] => services.map(spiffeId);
 const GATEWAY = ids('channel-gateway');
@@ -50,12 +50,12 @@ const createS = z.object({
   address: z.string().max(MAX_TEXT),
 });
 const codeS = z.object({ code });
-const confirmS = z.object({ userId: ulidSchema, code });
-const listS = pageSchema.extend({ userId: ulidSchema });
-const identS = z.object({ userId: ulidSchema, identityId: ulidSchema });
-const destS = z.object({ userId: ulidSchema, kind, externalUserId: text });
+const confirmS = z.object({ userId: userIdSchema, code });
+const listS = pageSchema.extend({ userId: userIdSchema });
+const identS = z.object({ userId: userIdSchema, identityId: ulidSchema });
+const destS = z.object({ userId: userIdSchema, kind, externalUserId: text });
 const MAX_INT32 = 2147483647;
-const agentS = z.object({ userId: ulidSchema, agentId: ulidSchema });
+const agentS = z.object({ userId: userIdSchema, agentId: ulidSchema });
 const setPrefsS = agentS.extend({
   expectedVersion: z.number().int().min(0).max(MAX_INT32).optional(),
 });

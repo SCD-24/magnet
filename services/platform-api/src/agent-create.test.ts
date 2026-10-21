@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { CreateAgentRequest } from '@magnet/api-contract';
+import { CreateAgentRequest, DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -65,7 +65,7 @@ const defaultSpec = {
   description: 'Software developer.',
   instructions: expect.stringContaining('software developer') as unknown,
   model: { provider: 'anthropic', id: 'claude-sonnet-4-5' },
-  tools: [],
+  tools: DEFAULT_AGENT_TOOLS,
 };
 const specBytes = (spec: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(spec));
 
@@ -131,6 +131,26 @@ describe('POST /v1/agents', () => {
     });
     expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT });
     expect(sentSpec()).toEqual(defaultSpec);
+  });
+
+  it('starts every new agent with the first-party tools in its allowlist', async () => {
+    for (const role of ['coordinator', 'dev', 'design', 'qa', 'pm', 'custom']) {
+      createAgent.mockClear();
+      expect((await post({ handle: 'alice-dev', role })).status).toBe(201);
+      expect((sentSpec() as { tools: unknown }).tools).toEqual([
+        { tool_id: 'web_fetch', version: 1, actions: ['fetch'] },
+        { tool_id: 'web_search', version: 1, actions: ['search'] },
+        { tool_id: 'files', version: 1, actions: ['read', 'write', 'list', 'delete'] },
+      ]);
+    }
+  });
+
+  it('gives each spec its own copy of the default tools', () => {
+    const a = buildCreateSpec(CreateAgentRequest.parse(body), null);
+    a.tools[0]?.actions.push('mutated');
+    expect(buildCreateSpec(CreateAgentRequest.parse(body), null).tools[0]?.actions).toEqual([
+      'fetch',
+    ]);
   });
 
   it('normalizes the handle and defaults the title to it', async () => {

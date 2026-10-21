@@ -6,10 +6,9 @@ import { GrantMode, Principals } from '@magnet/guard-proto';
 import type { AgentPrincipalSchema, Grant, ListGrantsResponseSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
+import { ulidSchema, userIdSchema } from './common.js';
 
-const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-const ulid = z.string().regex(ULID_PATTERN, 'must be a ULID');
-const requestSchema = z.object({ userId: ulid, agentId: ulid });
+const requestSchema = z.object({ userId: userIdSchema, agentId: ulidSchema });
 
 const MODES: Record<string, GrantMode> = {
   allow: GrantMode.ALLOW,

@@ -2,10 +2,10 @@ import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { newUlid } from './admin-common.js';
 import { createToolsAdmin } from './tools-admin.js';
-import { createGetToolRisk } from './tool-risk.js';
+import { createGetToolRisk, createGetToolRisks } from './tool-risk.js';
 
 const logger = { info: () => undefined };
 const ctx = { values: createContextValues() } as unknown as HandlerContext;
@@ -115,6 +115,42 @@ describe('ToolAdmin validation (no DB)', () => {
     expect(await codeOf(admin.recordRedteamResult(red, ctx))).toBe(invalidArg);
     const rev = { userId: user, oauthConnectionId: 'bad' };
     expect(await codeOf(admin.revokeConnectionTools(rev, ctx))).toBe(invalidArg);
+  });
+});
+
+describe('Q4: the system user id is refused on every request path', () => {
+  const system = '0'.repeat(26);
+  const query = vi.fn(async (sql: string) => ({ rows: [], rowCount: sql === 'UPDATE' ? 0 : 1 }));
+  const client = { query: vi.fn(async () => ({ rows: [], rowCount: 1 })), release: vi.fn() };
+  const connect = vi.fn(async () => client);
+  const pool = { connect, query } as unknown as pg.Pool;
+  const admin = createToolsAdmin(pool, logger);
+
+  it('rejects it with InvalidArgument without connecting', async () => {
+    const calls: Promise<unknown>[] = [
+      admin.registerTool(registerReq(system), ctx),
+      admin.publishToolVersion(
+        { userId: system, toolId: 'x', description: 'v2', schemaJson, riskClasses: classes },
+        ctx,
+      ),
+      admin.getTool({ userId: system, toolId: 'x', version: 1 }, ctx),
+      admin.listTools({ userId: system, pageSize: 1, pageToken: '' }, ctx),
+      admin.revokeConnectionTools({ userId: system, oauthConnectionId: newUlid() }, ctx),
+      admin.recordRedteamResult(
+        { toolId: 'x', version: 1, userId: system, passed: true, reportRef: '' },
+        ctx,
+      ),
+      createGetToolRisk(pool, logger)({ userId: system, toolRef: 'x@1:fetch' }),
+      createGetToolRisks(pool, logger)({ userId: system, toolRefs: ['x@1:fetch'] }),
+    ];
+    for (const call of calls) expect(await codeOf(call)).toBe(Code.InvalidArgument);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('still reaches the pool for a catalogue red-team result (empty user_id)', async () => {
+    const red = { toolId: 'x', version: 1, userId: '', passed: true, reportRef: '' };
+    await admin.recordRedteamResult(red, ctx);
+    expect(connect).toHaveBeenCalledTimes(1);
   });
 });
 

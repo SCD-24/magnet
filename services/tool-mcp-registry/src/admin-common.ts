@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { ToolVersionSchema } from '@magnet/guard-proto';
+import { SYSTEM_USER_ID } from '@magnet/db';
 import { z } from 'zod';
 
 /** Crockford base32 ULID; first char 0-7 (128 bits). */
@@ -28,8 +29,11 @@ export function newUlid(now: number = Date.now()): string {
   return head + tail.join('');
 }
 
-/** Context user for operations on catalogue (user_id NULL) rows; they are visible to any user. */
-export const SYSTEM_USER_ID = '00000000000000000000000000';
+/**
+ * Context user for operations on catalogue (user_id NULL) rows; they are visible to any user.
+ * SECURITY: no request path may set the system user id; it is used server-side only, for catalogue (NULL owner) rows.
+ */
+export { SYSTEM_USER_ID };
 
 /** Request message without protobuf bookkeeping fields. */
 export type Req<T> = Omit<T, '$typeName' | '$unknown'>;
@@ -57,10 +61,11 @@ export const TOOL_VERSION_FROM = 'FROM tools.tool_version v JOIN tools.tool t ON
 
 /**
  * Validate a user id.
- * @throws ConnectError InvalidArgument when not a ULID.
+ * @throws ConnectError InvalidArgument when not a ULID or when it is the reserved system id.
  */
 export function requireUserId(id: string): string {
-  if (!ULID_RE.test(id)) throw new ConnectError('invalid user_id', Code.InvalidArgument);
+  if (!ULID_RE.test(id) || id === SYSTEM_USER_ID)
+    throw new ConnectError('invalid user_id', Code.InvalidArgument);
   return id;
 }
 

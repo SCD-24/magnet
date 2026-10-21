@@ -3,7 +3,7 @@ import type { SetAgentToolsResponseSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent, toAgent } from './agents.js';
-import { parseInput, ulidSchema } from './common.js';
+import { parseInput, ulidSchema, userIdSchema } from './common.js';
 import {
   activate,
   evalStatusFor,
@@ -22,7 +22,7 @@ const MAX_ACTIONS_PER_TOOL = 20;
 
 // Duplicate tool_id, version >= 1 and non-empty actions are enforced by parseSpec on the new spec.
 const setToolsSchema = z.object({
-  userId: ulidSchema,
+  userId: userIdSchema,
   agentId: ulidSchema,
   tools: z
     .array(

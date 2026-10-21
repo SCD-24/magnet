@@ -5,7 +5,7 @@ import { PROVIDERS } from './config.js';
 import type { Provider } from './config.js';
 import { loadConnections, providersFor, resolveModel } from './connected.js';
 import type { Connected } from './connected.js';
-import { isUlid } from './deps.js';
+import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 
 /** Response shape of the ResolveModel RPC. */
@@ -54,7 +54,7 @@ function statusOf(
  */
 export function createResolveModel(deps: GenerateDeps) {
   return async (req: ResolveModelRequest): Promise<ResolveModelOut> => {
-    if (!isUlid(req.userId)) {
+    if (!isUserId(req.userId)) {
       throw new ConnectError('user_id must be a ULID', Code.InvalidArgument);
     }
     const { provider, model } = req;

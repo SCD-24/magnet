@@ -1,3 +1,6 @@
+import type { AgentToolGrant } from './agent-tools.js';
+import { DEFAULT_AGENT_TOOLS } from './first-party-tools.js';
+
 /** Default instructions for a general-purpose assistant agent. */
 export const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer concisely and accurately.';
 
@@ -22,13 +25,16 @@ export interface DefaultAgentSpecInput {
   description?: string | undefined;
 }
 
-/** The agent definition spec shared by the seed CLI and the automatic first agent. */
+/**
+ * The agent definition spec shared by the seed CLI and the automatic first agent. It starts with
+ * the first-party tools (DEFAULT_AGENT_TOOLS).
+ */
 export interface DefaultAgentSpec {
   name: string;
   description?: string;
   instructions: string;
   model?: { provider: string; id: string };
-  tools: never[];
+  tools: AgentToolGrant[];
 }
 
 /**
@@ -43,6 +49,6 @@ export function buildDefaultAgentSpec(input: DefaultAgentSpecInput): DefaultAgen
     ...(description === undefined || description === '' ? {} : { description }),
     instructions: instructions ?? DEFAULT_INSTRUCTIONS,
     ...(model === undefined ? {} : { model }),
-    tools: [],
+    tools: DEFAULT_AGENT_TOOLS.map((t) => ({ ...t, actions: [...t.actions] })),
   };
 }

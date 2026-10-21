@@ -8,7 +8,7 @@ import type { ModelRef } from './config.js';
 import { loadConnections, providersFor, resolveCandidates } from './connected.js';
 import { createProviderConnections } from './connections.js';
 import { costMicros } from './cost.js';
-import { isUlid } from './deps.js';
+import { isUlid, isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import { callWithFailover } from './failover.js';
 import type { Attempt } from './failover.js';
@@ -167,7 +167,7 @@ function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
  */
 export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest) => {
-    if (!isUlid(req.userId)) throw invalid('user_id must be a ULID');
+    if (!isUserId(req.userId)) throw invalid('user_id must be a ULID');
     const connected = await loadConnections(deps.store, deps.logger, req.userId, providersFor(req));
     const candidates = await resolveCandidates(req, connected, deps);
     const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
