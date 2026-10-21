@@ -10,9 +10,10 @@ import { createInterface } from 'node:readline';
 
 /**
  * Maximum number of package test scripts running at once. Every copy lives in the same cluster,
- * so they share its max_connections (100 locally, ~40 held by Temporal). Two or more DB-heavy
- * suites at once still exhausted the slots ("remaining connection slots are reserved"), so
- * packages run one at a time; the copies still keep the dev database untouched and clean.
+ * so they share its max_connections (200 locally, set in docker-compose.yml; ~75 held by
+ * Temporal). Two or more DB-heavy suites at once still exhausted the slots ("remaining connection
+ * slots are reserved"), so packages run one at a time; the copies still keep the dev database
+ * untouched and clean.
  */
 export const WORKER_COUNT = 1;
 /** Slug of the database copy used by `cargo test`. */
