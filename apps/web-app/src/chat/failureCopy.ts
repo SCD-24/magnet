@@ -1,5 +1,5 @@
 /** Reason codes a task.failed event may carry in payload.code. */
-export const FAILURE_CODES = ['no_worker', 'provider', 'auth', 'unknown'] as const;
+export const FAILURE_CODES = ['no_worker', 'provider', 'auth', 'unknown', 'output_limit'] as const;
 
 /** Why a task failed, as the Platform reports it. */
 export type FailureCode = (typeof FAILURE_CODES)[number];
@@ -60,6 +60,10 @@ const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
   auth: () => ({
     message: "Magnet couldn't reach the model. Check the API key in Settings.",
     action: 'settings',
+  }),
+  output_limit: (handle) => ({
+    message: `${handle} ran out of room before replying.`,
+    action: 'retry',
   }),
   stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),
   unknown: (handle) => ({

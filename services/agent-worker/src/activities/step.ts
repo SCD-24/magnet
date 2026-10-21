@@ -23,6 +23,7 @@ import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import { mergedTaint } from './taint.js';
 import { guardNotConfigured } from './guard-availability.js';
+import { finalText } from './final-reply.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -35,8 +36,8 @@ import {
 } from './usage.js';
 import type { StepOutcome } from './usage.js';
 
-/** Max tokens requested from the model gateway per step. */
-export const MAX_TOKENS = 1024;
+/** Max tokens per call; 0 asks the model gateway for the model's own output cap. */
+export const MAX_TOKENS = 0;
 /** Max model calls per step. */
 export const MAX_TOOL_ROUNDS = 8;
 const TOO_MANY_ROUNDS_TEXT = 'I stopped after too many tool calls without reaching an answer.';
@@ -360,7 +361,7 @@ async function rounds(
     const blocks = toModelBlocks(res.blocks, res.text);
     const uses = blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');
     if (res.stopReason !== 'tool_use' || uses.length === 0) {
-      return finalLoop(ctx, state, input, res.text);
+      return finalLoop(ctx, state, input, finalText(res));
     }
     const before = messages.length;
     ctx.round = before;

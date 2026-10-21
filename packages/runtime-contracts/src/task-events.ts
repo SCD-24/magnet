@@ -20,9 +20,16 @@ export interface TaskCompletedPayload {
  * - `provider`: the model gateway reported the provider (or the gateway itself) unavailable,
  *   rate limited or past its deadline.
  * - `auth`: the user has no usable model connection (none connected, or it needs a new sign-in).
+ * - `output_limit`: the model used its whole output allowance without producing a reply.
  * - `unknown`: anything else.
  */
-export const TASK_FAILURE_CODES = ['no_worker', 'provider', 'auth', 'unknown'] as const;
+export const TASK_FAILURE_CODES = [
+  'no_worker',
+  'provider',
+  'auth',
+  'unknown',
+  'output_limit',
+] as const;
 
 /** Zod schema of a task.failed reason code. */
 export const taskFailureCodeSchema = z.enum(TASK_FAILURE_CODES);
@@ -39,6 +46,8 @@ export const WORKER_FAILURE_TYPES = {
   modelProviderNotConnected: 'ModelProviderNotConnected',
   /** Any other model gateway error; the Connect code name rides in the failure details. */
   modelGateway: 'ModelGatewayError',
+  /** The model used its whole output allowance (stop reason max_tokens) without any reply text. */
+  modelOutputLimit: 'ModelOutputLimit',
   /** The agent's daily or monthly spend limit is reached; details `{ period, limit, spent }`. */
   agentBudgetExceeded: 'AgentBudgetExceeded',
   /** A budget is set but a call could not be priced or estimated; details `{ model }`. */

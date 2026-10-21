@@ -10,7 +10,13 @@ describe('taskFailedPayloadSchema', () => {
   });
 
   it('lists the reason codes clients map to copy', () => {
-    expect(TASK_FAILURE_CODES).toEqual(['no_worker', 'provider', 'auth', 'unknown']);
+    expect(TASK_FAILURE_CODES).toEqual([
+      'no_worker',
+      'provider',
+      'auth',
+      'unknown',
+      'output_limit',
+    ]);
   });
 
   it.each(TASK_FAILURE_CODES)('parses code %s', (code) => {

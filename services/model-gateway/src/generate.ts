@@ -6,6 +6,7 @@ import { requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef } from './config.js';
 import { loadConnections, providersFor, resolveCandidates } from './connected.js';
+import type { Connected } from './connected.js';
 import { createProviderConnections } from './connections.js';
 import { costMicros } from './cost.js';
 import { isUlid, isUserId } from './deps.js';
@@ -30,8 +31,15 @@ export type { Adapters, GenerateDeps } from './deps.js';
 export { BACKOFF_BASE_MS, MAX_RETRIES } from './call-provider.js';
 export { resolveModel } from './connected.js';
 
-/** max_tokens used when the request leaves it 0. */
-export const DEFAULT_MAX_TOKENS = 1024;
+/** max_tokens used when the request leaves it 0 and the model's own limit is unknown. */
+export const DEFAULT_MAX_TOKENS = 8192;
+
+/**
+ * Upper bound on a defaulted max_tokens. Providers are called with streaming, so the Anthropic
+ * SDK's non-streaming refusal does not apply; the bound comes from the agent step's 30-minute
+ * start-to-close.
+ */
+export const MAX_TOKENS_CEILING = 65536;
 
 /** Max tools accepted per request. */
 export const MAX_TOOLS = 64;
@@ -90,7 +98,25 @@ function toTools(req: GenerateRequest): NeutralTool[] {
   });
 }
 
-function buildRequest(req: GenerateRequest, ref: ModelRef): ProviderRequest {
+/**
+ * Resolve max_tokens: an explicit request is honoured up to the model limit; otherwise the model
+ * limit (or the default) capped at the ceiling.
+ * @param requested - the request's max_tokens (0 = unset).
+ * @param modelMax - the model's known output limit, if any.
+ * @returns the max_tokens to send.
+ */
+export function resolveMaxTokens(requested: number, modelMax: number | undefined): number {
+  if (requested > 0) return Math.min(requested, modelMax ?? requested);
+  return Math.min(modelMax ?? DEFAULT_MAX_TOKENS, MAX_TOKENS_CEILING);
+}
+
+/** Cache-only model output limit for a candidate, using the user's credential. */
+function modelMaxOf(deps: GenerateDeps, connected: Connected, ref: ModelRef): number | undefined {
+  const cred = connected.get(ref.provider);
+  return cred === undefined ? undefined : deps.catalog?.maxOutputOf(ref.provider, cred, ref.model);
+}
+
+function buildRequest(req: GenerateRequest, ref: ModelRef, maxTokens: number): ProviderRequest {
   if (!isUlid(req.agentId)) throw invalid('agent_id must be a ULID');
   if (req.messages.length === 0) throw invalid('messages must not be empty');
   const messages = req.messages.map(toMessage);
@@ -101,7 +127,7 @@ function buildRequest(req: GenerateRequest, ref: ModelRef): ProviderRequest {
     context: req.context ?? '',
     messages,
     tools,
-    maxTokens: req.maxTokens > 0 ? req.maxTokens : DEFAULT_MAX_TOKENS,
+    maxTokens,
     prefixHash: prefixHash(ref.provider, ref.model, req.system, tools),
     taskId: req.taskId,
   };
@@ -123,29 +149,30 @@ function logComplete(
   reply: ProviderReply,
   blockCount: number,
   costUsdMicros: number,
+  maxTokens: number,
 ): void {
   deps.logger.info(
     {
       userId: req.userId,
       agentId: req.agentId,
       taskId: req.taskId,
-      provider: ref.provider,
-      model: ref.model,
+      ...ref,
       ...reply.usage,
       costUsdMicros,
       blockCount,
       toolCount: req.tools?.length ?? 0,
       stopReason: reply.stopReason,
+      maxTokens,
     },
     'generate complete',
   );
 }
 
 function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
-  const { ref, reply, pricing, fallbackFrom } = a;
+  const { ref, reply, pricing, fallbackFrom, maxTokens } = a;
   const blocks = toOutBlocks(reply.content);
   const costUsdMicros = pricing === undefined ? 0 : costMicros(reply.usage, pricing);
-  logComplete(deps, req, ref, reply, blocks.length, costUsdMicros);
+  logComplete(deps, req, ref, reply, blocks.length, costUsdMicros, maxTokens);
   return {
     text: reply.content.map((b) => (b.type === 'text' ? b.text : '')).join(''),
     model: ref.model,
@@ -171,7 +198,7 @@ export function createGenerate(deps: GenerateDeps) {
     const connected = await loadConnections(deps.store, deps.logger, req.userId, providersFor(req));
     const candidates = await resolveCandidates(req, connected, deps);
     const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
-      buildRequest(req, ref),
+      buildRequest(req, ref, resolveMaxTokens(req.maxTokens, modelMaxOf(deps, connected, ref))),
     );
     return toResponse(deps, req, attempt);
   };

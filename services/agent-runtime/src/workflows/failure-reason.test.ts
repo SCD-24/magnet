@@ -72,6 +72,17 @@ describe('failureReason', () => {
     expect(failureReason(notConnected).code).toBe('auth');
   });
 
+  it('maps a model output limit to output_limit and keeps the cause message', () => {
+    const outputLimit = ApplicationFailure.nonRetryable(
+      'model reached its output limit before replying',
+      WORKER_FAILURE_TYPES.modelOutputLimit,
+    );
+    expect(failureReason(activityFailure(outputLimit))).toEqual({
+      code: 'output_limit',
+      message: 'model reached its output limit before replying',
+    });
+  });
+
   it('maps a gateway Unauthenticated to auth', () => {
     expect(failureReason(gatewayFailure('Unauthenticated')).code).toBe('auth');
   });

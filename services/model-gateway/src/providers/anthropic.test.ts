@@ -5,6 +5,7 @@ import {
   createAnthropicAdapter,
 } from './anthropic.js';
 import type { AnthropicParams, AnthropicReply } from './anthropic.js';
+import { StreamStalledError } from './stream-idle.js';
 import type { ProviderAuth, ProviderRequest } from './types.js';
 
 const auth: ProviderAuth = { kind: 'api_key', apiKey: 'k' };
@@ -86,11 +87,18 @@ describe('createAnthropicAdapter', () => {
         cache_read_input_tokens: 30,
       },
     };
-    const create = vi.fn<(p: AnthropicParams) => Promise<typeof reply>>(async () => reply);
+    const stream = vi.fn<
+      (p: AnthropicParams) => {
+        finalMessage: () => Promise<AnthropicReply>;
+        on: () => void;
+        abort: () => void;
+      }
+    >(() => ({ finalMessage: async () => reply, on: vi.fn(), abort: vi.fn() }));
     const adapter = createAnthropicAdapter({
-      createClient: () => ({ messages: { create }, models }),
+      createClient: () => ({ messages: { stream }, models }),
     });
     const out = await adapter.generate(auth, req());
+    expect(stream).toHaveBeenCalledTimes(1);
     expect(out.usage).toEqual({
       inputTokens: 60,
       outputTokens: 4,
@@ -105,26 +113,58 @@ describe('createAnthropicAdapter', () => {
   });
 
   it('defaults missing cache usage to 0 and keeps SDK error status', async () => {
-    const ok = vi.fn(async () => ({
-      content: [],
-      usage: { input_tokens: 1, output_tokens: 2 },
+    const ok = vi.fn(() => ({
+      finalMessage: async () => ({ content: [], usage: { input_tokens: 1, output_tokens: 2 } }),
+      on: vi.fn(),
+      abort: vi.fn(),
     }));
     const a = createAnthropicAdapter({
-      createClient: () => ({ messages: { create: ok }, models }),
+      createClient: () => ({ messages: { stream: ok }, models }),
     });
     expect((await a.generate(auth, req())).usage.cacheReadTokens).toBe(0);
     const err = Object.assign(new Error('x'), { status: 503 });
     const bad = createAnthropicAdapter({
-      createClient: () => ({ messages: { create: vi.fn().mockRejectedValue(err) }, models }),
+      createClient: () => ({
+        messages: {
+          stream: () => ({
+            finalMessage: () => Promise.reject(err),
+            on: vi.fn(),
+            abort: vi.fn(),
+          }),
+        },
+        models,
+      }),
     });
     await expect(bad.generate(auth, req())).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('aborts a stalled stream and fails with StreamStalledError', async () => {
+    vi.useFakeTimers();
+    const abort = vi.fn();
+    let rejectFinal: (e: unknown) => void = () => undefined;
+    const finalMessage = new Promise<AnthropicReply>((_, rej) => {
+      rejectFinal = rej;
+    });
+    abort.mockImplementation(() => rejectFinal(new Error('aborted')));
+    const a = createAnthropicAdapter({
+      createClient: () => ({
+        messages: { stream: () => ({ finalMessage: () => finalMessage, on: vi.fn(), abort }) },
+        models,
+      }),
+      idleTimeoutMs: 100,
+    });
+    const result = expect(a.generate(auth, req())).rejects.toBeInstanceOf(StreamStalledError);
+    await vi.advanceTimersByTimeAsync(100);
+    await result;
+    expect(abort).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('verify lists models and propagates the auth error status', async () => {
     const err = Object.assign(new Error('x'), { status: 401 });
     const list = vi.fn().mockRejectedValue(err);
     const a = createAnthropicAdapter({
-      createClient: () => ({ messages: { create: vi.fn() }, models: { list } }),
+      createClient: () => ({ messages: { stream: vi.fn() }, models: { list } }),
     });
     await expect(a.verify(auth)).rejects.toMatchObject({ status: 401 });
     list.mockResolvedValue({});

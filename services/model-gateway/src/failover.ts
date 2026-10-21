@@ -18,6 +18,8 @@ export interface Attempt {
   reply: ProviderReply;
   pricing: ReturnType<typeof cachedPricing>;
   fallbackFrom: string;
+  /** The max_tokens sent on this attempt. */
+  maxTokens: number;
 }
 
 /** The primary candidate plus at most one failover candidate on a different provider. */
@@ -50,14 +52,14 @@ export async function callWithFailover(
     throw new ConnectError('provider_not_connected', Code.FailedPrecondition);
   const attempt = async (ref: ModelRef, fallbackFrom: string): Promise<Attempt> => {
     const pricing = cachedPricing(deps, connected, ref);
-    const reply = await callProvider(deps, userId, ref, build(ref));
-    return { ref, reply, pricing, fallbackFrom };
+    const request = build(ref);
+    const reply = await callProvider(deps, userId, ref, request);
+    return { ref, reply, pricing, fallbackFrom, maxTokens: request.maxTokens };
   };
-  if (fallback === undefined) return attempt(primary, '');
   try {
     return await attempt(primary, '');
   } catch (err) {
-    if (!isFailoverEligible(err)) throw err;
+    if (fallback === undefined || !isFailoverEligible(err)) throw err;
     const fallbackTo = modelKey(fallback);
     deps.logger.warn({ ...primary, fallbackTo }, 'model provider unavailable, failing over');
     return attempt(fallback, modelKey(primary));

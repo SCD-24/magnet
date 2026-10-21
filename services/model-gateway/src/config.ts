@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './providers/stream-idle.js';
 
 /** Default HTTP port for model-gateway. */
 export const DEFAULT_PORT = 4090;
@@ -152,6 +153,10 @@ export const configSchema = z
     MODEL_CATALOG_TTL_MS: z.preprocess(
       emptyAsUnset,
       z.coerce.number().int().min(0).default(DEFAULT_MODEL_CATALOG_TTL_MS),
+    ),
+    MODEL_STREAM_IDLE_TIMEOUT_MS: z.preprocess(
+      emptyAsUnset,
+      z.coerce.number().int().min(1).default(DEFAULT_STREAM_IDLE_TIMEOUT_MS),
     ),
     MODEL_FRONTIER: modelList(DEFAULT_MODEL_FRONTIER),
     MODEL_CHEAP: modelList(DEFAULT_MODEL_CHEAP),

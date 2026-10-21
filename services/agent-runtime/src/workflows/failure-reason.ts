@@ -61,6 +61,7 @@ function failureCode(error: unknown): TaskFailureCode {
   const failure = applicationFailure(error);
   if (failure === undefined) return 'unknown';
   if (failure.type === WORKER_FAILURE_TYPES.modelProviderNotConnected) return 'auth';
+  if (failure.type === WORKER_FAILURE_TYPES.modelOutputLimit) return 'output_limit';
   const code = gatewayCode(failure);
   if (code === undefined) return 'unknown';
   if (AUTH_GATEWAY_CODES.has(code)) return 'auth';

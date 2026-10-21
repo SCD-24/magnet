@@ -30,6 +30,7 @@ describe('failureCopy', () => {
     auth: "Magnet couldn't reach the model. Check the API key in Settings.",
     unknown: 'Something went wrong and @atlas stopped.',
     stalled: 'No response from @atlas.',
+    output_limit: '@atlas ran out of room before replying.',
   };
 
   it.each(kinds)('uses the exact final spec sentence for %s', (kind) => {
@@ -46,6 +47,9 @@ describe('failureCopy', () => {
 
   it('uses the handle', () => {
     expect(failureCopy('no_worker', '@bolt').message).toContain('@bolt');
+    const limit = failureCopy('output_limit', '@dnd');
+    expect(limit.message).toContain('@dnd');
+    expect(limit.action).toBe('retry');
     expect(thinkingLabel('@bolt')).toBe('@bolt is thinking…');
   });
 

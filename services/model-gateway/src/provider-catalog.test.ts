@@ -92,6 +92,35 @@ describe('ProviderCatalog', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it('openrouter: maxOutputTokens from top_provider, absent for null or missing', async () => {
+    const { catalog } = setup(() =>
+      json({
+        data: [
+          orModel('v/with', { top_provider: { max_completion_tokens: 4096 } }),
+          orModel('v/null', { top_provider: { max_completion_tokens: null } }),
+          orModel('v/none'),
+        ],
+      }),
+    );
+    const { models } = await catalog.list('openrouter', key());
+    expect(models.find((m) => m.model === 'v/with')?.maxOutputTokens).toBe(4096);
+    for (const id of ['v/null', 'v/none']) {
+      expect(models.find((m) => m.model === id)).not.toHaveProperty('maxOutputTokens');
+    }
+  });
+
+  it('anthropic: maxOutputTokens from max_tokens; maxOutputOf is cache-only', async () => {
+    const { catalog, fetchFn } = setup(() =>
+      json({ data: [{ id: 'a', max_tokens: 64000 }, { id: 'b' }], has_more: false }),
+    );
+    expect(catalog.maxOutputOf('anthropic', key(), 'a')).toBeUndefined();
+    expect(fetchFn).not.toHaveBeenCalled();
+    await catalog.list('anthropic', key());
+    expect(catalog.maxOutputOf('anthropic', key(), 'a')).toBe(64000);
+    expect(catalog.maxOutputOf('anthropic', key(), 'b')).toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('anthropic: pages with after_id while has_more, api key header', async () => {
     const { catalog, fetchFn } = setup((url) =>
       url.includes('after_id=b')

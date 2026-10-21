@@ -2,7 +2,12 @@ import { Code } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import { REFRESH_SKEW_MS } from './call-provider.js';
-import { BACKOFF_BASE_MS, DEFAULT_MAX_TOKENS, MAX_RETRIES } from './generate.js';
+import {
+  BACKOFF_BASE_MS,
+  DEFAULT_MAX_TOKENS,
+  MAX_RETRIES,
+  MAX_TOKENS_CEILING,
+} from './generate.js';
 import type { GenerateDeps } from './deps.js';
 import {
   ID,
@@ -55,6 +60,31 @@ describe('Generate', () => {
       }),
     );
     expect(lines.join('')).not.toMatch(/secret prompt|sk-ant/);
+  });
+
+  it.each([
+    ['cached limit below the ceiling', 0, 4096, 4096],
+    ['cached limit below the ceiling', 0, 64_000, 64_000],
+    ['cached limit above the ceiling', 0, 128_000, MAX_TOKENS_CEILING],
+    ['explicit request above the model max', 256, 100, 100],
+    ['explicit request, no model max', 256, undefined, 256],
+  ])('max_tokens: %s', async (_n, requested, modelMax, expected) => {
+    const maxOutputOf = vi.fn(() => modelMax);
+    const catalog = {
+      list: vi.fn(),
+      has: vi.fn(),
+      priceOf: vi.fn(() => undefined),
+      maxOutputOf,
+    } as unknown as GenerateDeps['catalog'];
+    const { handler, adapters, lines } = setup(
+      vi.fn(async () => okReply),
+      allKeys(),
+      catalog,
+    );
+    await handler(req({ maxTokens: requested }));
+    expect(lastRequest(adapters.anthropic.generate).maxTokens).toBe(expected);
+    expect(maxOutputOf).toHaveBeenCalledWith('anthropic', apiKey(), 'big');
+    expect(lines.join('')).toContain(`"maxTokens":${expected}`);
   });
 
   it('fails provider_not_connected when the user has no connection', async () => {
@@ -117,7 +147,13 @@ describe('Generate', () => {
       m === 'claude-new' ? 'yes' : 'no',
     );
     const priceOf = vi.fn(() => undefined);
-    const catalog = { list: vi.fn(), has, priceOf } as unknown as GenerateDeps['catalog'];
+    const maxOutputOf = vi.fn(() => undefined);
+    const catalog = {
+      list: vi.fn(),
+      has,
+      priceOf,
+      maxOutputOf,
+    } as unknown as GenerateDeps['catalog'];
     const { handler, adapters } = setup(
       vi.fn(async () => okReply),
       allKeys(),

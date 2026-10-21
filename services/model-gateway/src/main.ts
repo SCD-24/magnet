@@ -37,14 +37,14 @@ function tlsOf(config: Config): Tls | undefined {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function compatAdapter(flavour: Flavour, logger: Logger, baseURL?: string) {
+function compatAdapter(flavour: Flavour, logger: Logger, idleTimeoutMs: number, baseURL?: string) {
   const createClient = (apiKey: string): OaiClient =>
     new OpenAI({
       apiKey,
       maxRetries: 0,
       ...(baseURL === undefined ? {} : { baseURL }),
     }) as unknown as OaiClient;
-  return createOpenAICompatAdapter({ flavour, createClient, logger });
+  return createOpenAICompatAdapter({ flavour, createClient, logger, idleTimeoutMs });
 }
 
 const trimSlash = (url: string): string => url.replace(/\/+$/, '');
@@ -56,10 +56,15 @@ const trimSlash = (url: string): string => url.replace(/\/+$/, '');
  * @returns adapters keyed by provider.
  */
 export function buildAdapters(config: Config, logger: Logger) {
+  const idle = config.MODEL_STREAM_IDLE_TIMEOUT_MS;
   return {
-    anthropic: anthropicAdapter(config.ANTHROPIC_CACHE_TTL, trimSlash(config.ANTHROPIC_BASE_URL)),
-    openai: compatAdapter('openai', logger, `${trimSlash(config.OPENAI_BASE_URL)}/v1`),
-    openrouter: compatAdapter('openrouter', logger, config.OPENROUTER_BASE_URL),
+    anthropic: anthropicAdapter(
+      config.ANTHROPIC_CACHE_TTL,
+      trimSlash(config.ANTHROPIC_BASE_URL),
+      idle,
+    ),
+    openai: compatAdapter('openai', logger, idle, `${trimSlash(config.OPENAI_BASE_URL)}/v1`),
+    openrouter: compatAdapter('openrouter', logger, idle, config.OPENROUTER_BASE_URL),
     chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
 }
@@ -106,14 +111,18 @@ function subscriptionProviders(config: Config): Provider[] {
 }
 
 /** Anthropic adapter: SDK retries off, the gateway owns the retry loop. */
-function anthropicAdapter(cacheTtl: Config['ANTHROPIC_CACHE_TTL'], baseURL: string) {
+function anthropicAdapter(
+  cacheTtl: Config['ANTHROPIC_CACHE_TTL'],
+  baseURL: string,
+  idleTimeoutMs: number,
+) {
   const createClient = (auth: ProviderAuth): AnthropicClient =>
     new Anthropic({
       maxRetries: 0,
       baseURL,
       ...anthropicClientOptions(auth),
     }) as unknown as AnthropicClient;
-  return createAnthropicAdapter({ createClient, cacheTtl });
+  return createAnthropicAdapter({ createClient, cacheTtl, idleTimeoutMs });
 }
 
 /** Explicitly allowlisted models plus the two task-class defaults, as provider:model keys. */

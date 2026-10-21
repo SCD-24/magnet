@@ -1,3 +1,5 @@
+import { withStreamStatus } from './stream-error.js';
+import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError, watchIdle } from './stream-idle.js';
 import type {
   NeutralMessage,
   NeutralTool,
@@ -44,7 +46,13 @@ export interface AnthropicReply {
 
 /** Minimal structural slice of the Anthropic SDK client. */
 export interface AnthropicClient {
-  messages: { create(params: AnthropicParams): Promise<AnthropicReply> };
+  messages: {
+    stream(params: AnthropicParams): {
+      finalMessage(): Promise<AnthropicReply>;
+      on(event: string, fn: () => void): unknown;
+      abort(): void;
+    };
+  };
   models: { list(): Promise<unknown> };
 }
 
@@ -71,6 +79,7 @@ export function anthropicClientOptions(auth: ProviderAuth): Record<string, unkno
 export interface AnthropicOptions {
   createClient: (auth: ProviderAuth) => AnthropicClient;
   cacheTtl?: CacheTtl;
+  idleTimeoutMs?: number;
 }
 
 function control(ttl: CacheTtl): CacheControl {
@@ -167,10 +176,20 @@ export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
  */
 export function createAnthropicAdapter(opts: AnthropicOptions): ProviderAdapter {
   const ttl = opts.cacheTtl ?? '5m';
+  const idle = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
   return {
     async generate(auth, req) {
       const client = opts.createClient(auth);
-      return fromAnthropicReply(await client.messages.create(buildAnthropicParams(req, ttl)));
+      const stream = client.messages.stream(buildAnthropicParams(req, ttl));
+      const watch = watchIdle(stream, ['connect', 'streamEvent'], idle);
+      try {
+        return fromAnthropicReply(await stream.finalMessage());
+      } catch (err) {
+        if (watch.stalled()) throw new StreamStalledError();
+        throw withStreamStatus(err);
+      } finally {
+        watch.stop();
+      }
     },
     async verify(auth) {
       await opts.createClient(auth).models.list();

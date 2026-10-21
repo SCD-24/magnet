@@ -18,6 +18,7 @@ describe('buildGenerateRequest', () => {
     expect(req.model).toBe('');
     expect(req.taskClass).toBe(TaskClass.COORDINATOR);
     expect(req.maxTokens).toBe(MAX_TOKENS);
+    expect(req.maxTokens).toBe(0);
   });
 
   it('uses plain instructions and triage class', () => {

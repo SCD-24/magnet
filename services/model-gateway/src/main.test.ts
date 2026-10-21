@@ -31,13 +31,21 @@ const request: ProviderRequest = {
   taskId: 't',
 };
 
-/** Local stub that records requests and answers every path with `body`. */
-async function stub(body: unknown): Promise<{ base: string; seen: Seen[] }> {
+/**
+ * Local stub that records requests. GETs are answered with `body` as JSON;
+ * POSTs (generate, which streams) with `sse` as a server-sent event stream.
+ */
+async function stub(body: unknown, sse = ''): Promise<{ base: string; seen: Seen[] }> {
   const seen: Seen[] = [];
   const server = createServer((req, res) => {
     seen.push({ method: req.method ?? '', url: req.url ?? '', headers: req.headers });
     req.resume();
     req.on('end', () => {
+      if (req.method === 'POST') {
+        res.setHeader('content-type', 'text/event-stream');
+        res.end(sse);
+        return;
+      }
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(body));
     });
@@ -47,26 +55,73 @@ async function stub(body: unknown): Promise<{ base: string; seen: Seen[] }> {
   return { base: listening.url, seen };
 }
 
-const anthropicReply = {
-  id: 'msg_1',
-  type: 'message',
-  role: 'assistant',
-  model: 'm',
-  content: [{ type: 'text', text: 'ok' }],
-  stop_reason: 'end_turn',
-  usage: { input_tokens: 1, output_tokens: 1 },
-};
+/** Encodes `[event, data]` pairs as an SSE body (event name omitted when empty). */
+function sseBody(events: [string, unknown][]): string {
+  return events
+    .map(([event, data]) => {
+      const payload = typeof data === 'string' ? data : JSON.stringify(data);
+      return `${event ? `event: ${event}\n` : ''}data: ${payload}\n\n`;
+    })
+    .join('');
+}
 
-const openaiReply = {
-  id: 'c1',
-  object: 'chat.completion',
-  choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
-  usage: { prompt_tokens: 1, completion_tokens: 1 },
-};
+const anthropicStream = sseBody([
+  [
+    'message_start',
+    {
+      type: 'message_start',
+      message: {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'm',
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+  ],
+  [
+    'content_block_start',
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+  ],
+  [
+    'content_block_delta',
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+  ],
+  ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+  [
+    'message_delta',
+    {
+      type: 'message_delta',
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+  ],
+  ['message_stop', { type: 'message_stop' }],
+]);
+
+const chunk = { id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'm' };
+const openaiStream = sseBody([
+  [
+    '',
+    {
+      ...chunk,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null }],
+    },
+  ],
+  ['', { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }],
+  [
+    '',
+    { ...chunk, choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+  ],
+  ['', '[DONE]'],
+]);
 
 describe('buildAdapters base URLs', () => {
   it('sends Anthropic generate and verify to ANTHROPIC_BASE_URL', async () => {
-    const { base, seen } = await stub({ ...anthropicReply, data: [], has_more: false });
+    const { base, seen } = await stub({ data: [], has_more: false }, anthropicStream);
     const config = configSchema.parse({ LOG_LEVEL: 'silent', ANTHROPIC_BASE_URL: base });
     const { anthropic } = buildAdapters(config, silent);
     const auth = { kind: 'api_key', apiKey: 'sk-ant-test' } as const;
@@ -81,7 +136,7 @@ describe('buildAdapters base URLs', () => {
   });
 
   it('sends OpenAI generate and verify to OPENAI_BASE_URL', async () => {
-    const { base, seen } = await stub({ ...openaiReply, object: 'list', data: [] });
+    const { base, seen } = await stub({ object: 'list', data: [] }, openaiStream);
     const config = configSchema.parse({ LOG_LEVEL: 'silent', OPENAI_BASE_URL: base });
     const { openai } = buildAdapters(config, silent);
     const auth = { kind: 'api_key', apiKey: 'sk-oai-test' } as const;

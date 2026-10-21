@@ -65,6 +65,13 @@ describe('configSchema models', () => {
     expect(configSchema.safeParse({ INTENT_JUDGE_MAX_CONCURRENCY: '0' }).success).toBe(false);
   });
 
+  it('defaults the stream idle timeout to 120000 and parses an override', () => {
+    expect(configSchema.parse({}).MODEL_STREAM_IDLE_TIMEOUT_MS).toBe(120000);
+    expect(
+      configSchema.parse({ MODEL_STREAM_IDLE_TIMEOUT_MS: '5000' }).MODEL_STREAM_IDLE_TIMEOUT_MS,
+    ).toBe(5000);
+  });
+
   it('rejects invalid refs and ttl', () => {
     expect(configSchema.safeParse({ MODEL_CHEAP: 'bad:x' }).success).toBe(false);
     expect(configSchema.safeParse({ MODEL_FRONTIER: 'openai:' }).success).toBe(false);

@@ -21,7 +21,7 @@ const PROVIDERS_HREF = `${SETTINGS_PATH}#model-providers`;
 
 /** What a failure card shows under Details. */
 export interface FailureDetails {
-  /** Reason code ('no_worker', 'provider', 'auth', 'unknown' or 'stalled'). */
+  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit' or 'stalled'). */
   reason: OutcomeKind;
   /** ISO time of the failure. */
   at?: string;

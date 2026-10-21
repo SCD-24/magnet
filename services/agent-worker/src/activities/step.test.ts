@@ -344,4 +344,13 @@ describe('runAgentStep failure after execution', () => {
     const err: unknown = await acts.runAgentStep(base).catch((e: unknown) => e);
     expect(err).toMatchObject({ type: 'ToolStepFailedAfterExecution', nonRetryable: true });
   });
+
+  it('fails non-retryably on an empty reply cut off at the output limit', async () => {
+    const cut = { ...textRes(''), stopReason: 'max_tokens' };
+    const h = harness([cut], []);
+    const err: unknown = await h.acts.runAgentStep(base).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: 'ModelOutputLimit', nonRetryable: true });
+    const writes = h.queries.filter((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
+    expect(writes).toHaveLength(0);
+  });
 });

@@ -62,6 +62,7 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `OPENROUTER_BASE_URL` (`https://openrouter.ai/api/v1`).
 - `ANTHROPIC_BASE_URL` (`https://api.anthropic.com`), `OPENAI_BASE_URL` (`https://api.openai.com`): bases for the model catalogue fetch and for Generate / key verification (Anthropic SDK appends `/v1/messages`; OpenAI uses `{OPENAI_BASE_URL}/v1`). Trailing slashes are ignored.
 - `MODEL_CATALOG_TTL_MS` (`3600000`): catalogue cache lifetime.
+- `MODEL_STREAM_IDLE_TIMEOUT_MS` (`120000`): abort a provider stream that sends no event for this long.
 - `MODEL_FRONTIER` (`anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5`): ordered defaults for COORDINATOR.
 - `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5`): ordered defaults for TRIAGE.
 - `MODEL_ALLOWLIST` (empty): comma-separated `provider:model` pairs allowed for explicit selection; class defaults are always allowed.
@@ -100,10 +101,10 @@ Without a peer identity (plaintext gRPC) the check is skipped outside production
 - `user_id`, `agent_id`: ULIDs, else `InvalidArgument`. `user_id` selects whose credentials are used.
 - `task_class`: `COORDINATOR` → frontier list, `TRIAGE` → cheap list; validated when no explicit model is set.
 - `provider`, `model`: optional explicit selection, set together and allowlisted.
-- `context`, `system`, `messages` (role `USER`/`ASSISTANT`, at least one), `max_tokens` (0 → 1024), `tools`.
+- `context`, `system`, `messages` (role `USER`/`ASSISTANT`, at least one), `max_tokens` (0 → the model's published output limit, 8192 when unknown, capped at 65536), `tools`.
 - Response: text, `blocks`, `stop_reason`, `provider` and `model` used, `input_tokens` (including cached), `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cost_usd_micros` and `pricing_known`.
 - Cost: `cost_usd_micros` is the call cost in millionths of a USD, rounded half up, from the catalogue list price (input rate for all input tokens, including cached, unless the catalogue has a cache price). The price comes from the catalogue cache `ListModels` fills, with no extra provider call; on a cache miss or an unpriced model `pricing_known` is false and the cost is 0 (the call still succeeds).
-- Retries up to 2 times on 429/5xx with exponential backoff (500 ms base); 401 refreshes/refetches credentials and retries once. Exhausted 429 → `ResourceExhausted`; a provider 401 (after the one recovery) or 403 → `Unauthenticated` with a fixed message (`model provider rejected the credential`, no key material); other provider failures → `Unavailable`. The agent runtime records `Unauthenticated` as `task.failed` code `auth`.
+- Retries up to 2 times on 429/5xx with exponential backoff (500 ms base); overload, rate-limit and server errors reported mid-stream are retried the same way; a stream that sends nothing for `MODEL_STREAM_IDLE_TIMEOUT_MS` (default 2 min) is aborted, not retried, and fails over to the next model; 401 refreshes/refetches credentials and retries once. Exhausted 429 → `ResourceExhausted`; a provider 401 (after the one recovery) or 403 → `Unauthenticated` with a fixed message (`model provider rejected the credential`, no key material); other provider failures → `Unavailable`. The agent runtime records `Unauthenticated` as `task.failed` code `auth`.
 - Failover: with no explicit pair, when the first class-list candidate fails with `Unavailable` (after its retries) and the list has another connected, usable entry on a different provider, `Generate` tries that one (at most one failover, two candidates in total) and sets `fallback_from` to the failed `provider:model` (empty otherwise). A warn log `{provider, model, fallbackTo}` is written. No failover for rejected credentials (401/403), `ResourceExhausted`, `InvalidArgument`, `PermissionDenied`, or an explicit provider/model pair.
 - Logs carry ids, provider, model and token counts only, never system, context, messages or credentials.
 

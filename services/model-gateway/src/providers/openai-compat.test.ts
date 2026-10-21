@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildOaiParams, createOpenAICompatAdapter, toOaiMessages } from './openai-compat.js';
 import type { OaiParams, OaiReply } from './openai-compat.js';
+import { StreamStalledError } from './stream-idle.js';
 import type { ProviderAuth, ProviderRequest } from './types.js';
 
 const auth: ProviderAuth = { kind: 'api_key', apiKey: 'k' };
@@ -24,13 +25,19 @@ function req(over: Partial<ProviderRequest> = {}): ProviderRequest {
 
 function run(reply: OaiReply, flavour: 'openai' | 'openrouter' = 'openai') {
   const warn = vi.fn();
-  const create = vi.fn<(p: OaiParams) => Promise<OaiReply>>(async () => reply);
+  const stream = vi.fn<
+    (p: OaiParams) => {
+      finalChatCompletion: () => Promise<OaiReply>;
+      on: () => void;
+      abort: () => void;
+    }
+  >(() => ({ finalChatCompletion: async () => reply, on: vi.fn(), abort: vi.fn() }));
   const adapter = createOpenAICompatAdapter({
     flavour,
-    createClient: () => ({ chat: { completions: { create } }, models }),
+    createClient: () => ({ chat: { completions: { stream } }, models }),
     logger: { warn },
   });
-  return { adapter, warn, create };
+  return { adapter, warn, stream };
 }
 
 describe('toOaiMessages', () => {
@@ -82,7 +89,12 @@ describe('buildOaiParams', () => {
       ['system', 'ctx'],
       ['user', 'hi'],
     ]);
-    expect(p).toMatchObject({ max_completion_tokens: 10, prompt_cache_key: 'hash' });
+    expect(p).toMatchObject({
+      max_completion_tokens: 10,
+      prompt_cache_key: 'hash',
+      stream_options: { include_usage: true },
+    });
+    expect(p).not.toHaveProperty('stream');
     expect(p).not.toHaveProperty('max_tokens');
     expect(p.tools).toEqual([
       {
@@ -94,7 +106,11 @@ describe('buildOaiParams', () => {
 
   it('openrouter: max_tokens and session_id fall back to prefixHash', () => {
     const p = buildOaiParams('openrouter', req({ model: 'meta/llama' }));
-    expect(p).toMatchObject({ max_tokens: 10, session_id: 'hash' });
+    expect(p).toMatchObject({
+      max_tokens: 10,
+      session_id: 'hash',
+      stream_options: { include_usage: true },
+    });
     expect(buildOaiParams('openrouter', req({ taskId: 'T' }))).toMatchObject({ session_id: 'T' });
     expect(p.messages[0]?.content).toBe('sys');
   });
@@ -188,12 +204,48 @@ describe('adapter reply mapping', () => {
     const adapter = createOpenAICompatAdapter({
       flavour: 'openai',
       createClient: () => ({
-        chat: { completions: { create: vi.fn().mockRejectedValue(err) } },
+        chat: {
+          completions: {
+            stream: () => ({
+              finalChatCompletion: () => Promise.reject(err),
+              on: vi.fn(),
+              abort: vi.fn(),
+            }),
+          },
+        },
         models,
       }),
       logger: { warn: vi.fn() },
     });
     await expect(adapter.generate(auth, req())).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('aborts a stalled stream and fails with StreamStalledError', async () => {
+    vi.useFakeTimers();
+    const abort = vi.fn();
+    let rejectFinal: (e: unknown) => void = () => undefined;
+    const final = new Promise<OaiReply>((_, rej) => {
+      rejectFinal = rej;
+    });
+    abort.mockImplementation(() => rejectFinal(new Error('aborted')));
+    const adapter = createOpenAICompatAdapter({
+      flavour: 'openai',
+      createClient: () => ({
+        chat: {
+          completions: {
+            stream: () => ({ finalChatCompletion: () => final, on: vi.fn(), abort }),
+          },
+        },
+        models,
+      }),
+      logger: { warn: vi.fn() },
+      idleTimeoutMs: 100,
+    });
+    const result = expect(adapter.generate(auth, req())).rejects.toBeInstanceOf(StreamStalledError);
+    await vi.advanceTimersByTimeAsync(100);
+    await result;
+    expect(abort).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('rejects oauth auth and verifies via models.list', async () => {

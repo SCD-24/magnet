@@ -1,3 +1,5 @@
+import { withStreamStatus } from './stream-error.js';
+import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError, watchIdle } from './stream-idle.js';
 import type {
   NeutralMessage,
   ParamBlock,
@@ -60,7 +62,15 @@ export interface OaiReply {
 
 /** Minimal structural slice of the OpenAI SDK client. */
 export interface OaiClient {
-  chat: { completions: { create(params: OaiParams): Promise<OaiReply> } };
+  chat: {
+    completions: {
+      stream(params: OaiParams): {
+        finalChatCompletion(): Promise<OaiReply>;
+        on(event: string, fn: () => void): unknown;
+        abort(): void;
+      };
+    };
+  };
   models: { list(): Promise<unknown> };
 }
 
@@ -69,6 +79,7 @@ export interface OpenAICompatOptions {
   flavour: Flavour;
   createClient: (apiKey: string) => OaiClient;
   logger: { warn(obj: object, msg: string): void };
+  idleTimeoutMs?: number;
 }
 
 function textOf(blocks: ParamBlock[]): string {
@@ -154,6 +165,7 @@ export function buildOaiParams(flavour: Flavour, req: ProviderRequest): OaiParam
   const params: OaiParams = {
     model: req.model,
     messages: [...systemMessages(req, explicit), ...conversation],
+    stream_options: { include_usage: true },
   };
   if (req.tools.length > 0) params.tools = toolDefs(req);
   if (flavour === 'openai') {
@@ -223,8 +235,17 @@ export function createOpenAICompatAdapter(opts: OpenAICompatOptions): ProviderAd
   return {
     async generate(auth, req) {
       const client = opts.createClient(apiKeyOf(auth));
-      const reply = await client.chat.completions.create(buildOaiParams(opts.flavour, req));
-      return fromOaiReply(reply, opts.logger);
+      const stream = client.chat.completions.stream(buildOaiParams(opts.flavour, req));
+      const idle = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+      const watch = watchIdle(stream, ['connect', 'chunk'], idle);
+      try {
+        return fromOaiReply(await stream.finalChatCompletion(), opts.logger);
+      } catch (err) {
+        if (watch.stalled()) throw new StreamStalledError();
+        throw withStreamStatus(err);
+      } finally {
+        watch.stop();
+      }
     },
     async verify(auth) {
       await opts.createClient(apiKeyOf(auth)).models.list();
