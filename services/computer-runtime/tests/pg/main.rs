@@ -1,0 +1,13 @@
+//! `PgStore` against a real database (skipped without `DATABASE_URL`, which CI sets): row-level
+//! security, optimistic concurrency and the one-event-per-state-change rule.
+//!
+//! One test binary on purpose: tests that sweep every VM exclude the others through a static
+//! lock (`common::pg::sweeping_all_vms`), which only works within one process.
+#[path = "../common/mod.rs"]
+mod common;
+
+mod actions;
+mod control;
+mod desktop;
+mod settings;
+mod vm;

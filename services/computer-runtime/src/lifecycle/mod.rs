@@ -1,0 +1,312 @@
+//! The lifecycle orchestrator: state machine + driver + store + clock.
+//!
+//! Concurrency model: every state change is a compare-and-set on the row's `version`. A
+//! caller that loses the race re-reads and acts on the winner's state, so concurrent callers
+//! never both start (or both wake) one VM.
+//!
+//! Every driver call is bracketed by a claim (`VmRow::pending`): the caller first wins a CAS
+//! that records the operation and a deadline (`claim_timeout`), then calls the driver, then
+//! settles the row (state change and claim release in one CAS). The row keeps its settled
+//! state while the driver runs, so a paused VM being woken still reports paused.
+//!
+//! A live claim excludes other drivers and other writers of the row: `ensure_running` (unless
+//! a start, reset or wake of a VM that is not yet RUNNING is in flight), `sleep`, `reset`,
+//! `ensure_desktop`, `open_stream` and the /shared flag answer `UNAVAILABLE` (`vm_busy`),
+//! activity is not recorded, and the idle loop skips the VM. `reset` re-reads up to
+//! `MAX_ATTEMPTS` times, with a short backoff, first.
+//!
+//! Lease: the claim is a lease. While its driver call runs, the holder renews it every third
+//! of `claim_timeout` (CAS on the version it last wrote). The holder stops at its own
+//! `held_until` (the deadline of the last renewal that landed) less a margin, and at once when
+//! a renewal finds the row moved on: the driver call is dropped, and while the row is still
+//! its own (the version it last wrote, or one carrying a renewal it sent but never saw land)
+//! the VM is failed (`diverged`) and the claim released in one write. So a claim
+//! expires only when its holder is dead, hung, or has itself stopped. Deadline: a driver call
+//! is abandoned after `DEADLINE_LEASES` claim timeouts; the VM is failed (`driver_timeout`)
+//! and the claim released in one write. On every exit of a driver call (success, driver
+//! error, deadline, lease lost) a row one or more versions on that carries a renewal the
+//! holder sent but never saw land is still the holder's: its final write lands on that row.
+//!
+//! An expired claim therefore means its holder is gone or no longer acting. A STARTING VM's start or reset is
+//! taken over (both are idempotent); `reset` may take over any expired claim; `sleep` takes over
+//! an expired claim of its own operation. Everything else (`ensure_running`, `sleep` on another
+//! operation's claim, the idle sweep) fails the VM with reason `timeout`. A STARTING VM without a
+//! claim (an instance from before claims existed) counts as claimed until `claim_timeout` after
+//! it started.
+//!
+//! Diverged: a driver call that succeeded after its lease lapsed finds the row moved on, and
+//! its final write loses. The caller re-reads the row, logs a warning (vm id, op, row state,
+//! pending op), answers `ABORTED`, and, unless the VM is already FAILED or another claim is
+//! live, fails it with reason `diverged`: the machine may not be where the row says, and only
+//! a reset (which rebuilds it from its image from any state) recovers it. No further driver call
+//! is made. A final write that failed while the claim was still ours is retried, so a call
+//! never leaves its claim behind.
+
+// `tonic::Status` is the error type of every gRPC-facing call.
+#![allow(clippy::result_large_err)]
+
+use std::sync::Arc;
+
+use tonic::Status;
+
+use crate::clock::Clock;
+use crate::config::{DEFAULT_DECISION_TTL_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
+use crate::control::{Control, LockStore, MemLockStore};
+use crate::desktop::{DesktopDriver, FakeDesktopDriver, InputError};
+use crate::driver::{DriverError, VmDriver};
+use crate::execute::{ActionRequest, ActionStore, Claim, Input, Outcome};
+use crate::machine::{VmKind, VmState};
+use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
+use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
+
+mod desktop;
+mod fence;
+mod lease;
+mod state;
+
+use desktop::DaemonGate;
+
+/// How many times a call re-reads after losing a race before giving up.
+const MAX_ATTEMPTS: usize = 5;
+/// Event reason of a VM failed because its claim expired.
+pub(crate) const REASON_TIMEOUT: &str = "timeout";
+
+/// Drives VM lifecycle transitions.
+pub struct Lifecycle {
+    pub(crate) store: Arc<dyn VmStore>,
+    pub(crate) driver: Arc<dyn VmDriver>,
+    pub(crate) clock: Arc<dyn Clock>,
+    settings: Arc<dyn SettingsStore>,
+    desktops: Arc<dyn DesktopDriver>,
+    image_version: String,
+    locks: Arc<dyn LockStore>,
+    /// The control lock service; in memory until [`Lifecycle::with_locks`] supplies a store.
+    pub control: Arc<Control>,
+    /// Where executed decisions are recorded; `ExecuteComputerAction` needs it.
+    actions: Option<Arc<dyn ActionStore>>,
+    /// How many seconds an ALLOW decision may be executed after it was made.
+    decision_ttl: i64,
+    /// How many seconds a VM claim lives without renewal (see the lease in the module doc).
+    pub(crate) claim_timeout: i64,
+}
+
+fn driver_status(e: &DriverError) -> Status {
+    tracing::error!(error = %e, "driver failure");
+    Status::unavailable("driver_failed")
+}
+
+fn conflict() -> Status {
+    Status::aborted("concurrent_update")
+}
+
+fn vm_busy() -> Status {
+    Status::unavailable("vm_busy")
+}
+
+impl Lifecycle {
+    /// Creates the orchestrator; new and reset VMs boot from `image_version`.
+    #[must_use]
+    pub fn new(
+        store: Arc<dyn VmStore>,
+        driver: Arc<dyn VmDriver>,
+        clock: Arc<dyn Clock>,
+        image_version: String,
+    ) -> Self {
+        let locks: Arc<dyn LockStore> = Arc::new(MemLockStore::new());
+        let desktops: Arc<dyn DesktopDriver> = Arc::new(FakeDesktopDriver::new());
+        let control = Self::wire(&locks, &clock, &store, &desktops);
+        Self {
+            store,
+            driver,
+            clock,
+            settings: Arc::new(MemSettings::default()),
+            desktops,
+            image_version,
+            locks,
+            control,
+            actions: None,
+            decision_ttl: DEFAULT_DECISION_TTL_SECS,
+            claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
+        }
+    }
+
+    /// Sets how long a VM claim lives without renewal.
+    #[must_use]
+    pub fn with_claim_timeout(mut self, secs: i64) -> Self {
+        self.claim_timeout = secs;
+        self
+    }
+
+    fn claim_until(&self, op: VmOp, now: i64) -> Pending {
+        Pending {
+            op,
+            until: now + self.claim_timeout,
+        }
+    }
+
+    /// Enables `ExecuteComputerAction`, re-checking decisions through `actions`.
+    #[must_use]
+    pub fn with_actions(mut self, actions: Arc<dyn ActionStore>) -> Self {
+        self.actions = Some(actions);
+        self
+    }
+
+    /// Sets how long an ALLOW decision stays executable.
+    #[must_use]
+    pub fn with_decision_ttl(mut self, secs: i64) -> Self {
+        self.decision_ttl = secs;
+        self
+    }
+
+    fn wire(
+        locks: &Arc<dyn LockStore>,
+        clock: &Arc<dyn Clock>,
+        store: &Arc<dyn VmStore>,
+        desktops: &Arc<dyn DesktopDriver>,
+    ) -> Arc<Control> {
+        Arc::new(
+            Control::new(locks.clone(), clock.clone()).with_sink(Arc::new(DaemonGate {
+                store: store.clone(),
+                desktops: desktops.clone(),
+            })),
+        )
+    }
+
+    /// Reads and saves agent computer settings in `settings` (the default is process-local
+    /// memory that treats every agent as owned).
+    #[must_use]
+    pub fn with_settings(mut self, settings: Arc<dyn SettingsStore>) -> Self {
+        self.settings = settings;
+        self
+    }
+
+    /// Persists control locks in `locks` (the default is process-local memory).
+    #[must_use]
+    pub fn with_locks(mut self, locks: Arc<dyn LockStore>) -> Self {
+        self.locks = locks;
+        self.control = Self::wire(&self.locks, &self.clock, &self.store, &self.desktops);
+        self
+    }
+
+    /// Replaces the control service (tests that need other timers).
+    #[must_use]
+    pub fn with_control(mut self, control: Arc<Control>) -> Self {
+        self.control = control;
+        self
+    }
+
+    /// Uses `desktops` to start and stop agent desktops (the default is the in-memory fake).
+    #[must_use]
+    pub fn with_desktops(mut self, desktops: Arc<dyn DesktopDriver>) -> Self {
+        self.desktops = desktops;
+        self.control = Self::wire(&self.locks, &self.clock, &self.store, &self.desktops);
+        self
+    }
+
+    /// The settings of `agent_id`; the defaults (shared VM, version 0) when none were saved.
+    pub async fn settings(&self, user_id: &str, agent_id: &str) -> Result<Settings, Status> {
+        Ok(self.settings.get(user_id, agent_id).await?)
+    }
+
+    /// Saves the settings of `agent_id` and appends one `computer.settings_changed` event.
+    /// `ABORTED` (`version_conflict`) when `change.expected_version` is stale;
+    /// `PERMISSION_DENIED` when `user_id` does not own the agent. `shared_enabled` is honoured
+    /// at once by shared-folder calls and `GetStatus`; the VM row and the desktop mount follow
+    /// at the next wake or `ensure_desktop`.
+    pub async fn update_settings(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        change: &Change,
+    ) -> Result<Settings, Status> {
+        let now = self.clock.now_secs();
+        self.settings
+            .save(user_id, agent_id, change, now)
+            .await?
+            .ok_or_else(version_conflict)
+    }
+
+    /// Where `agent_id`'s desktop lives, from its settings: the user's shared VM unless the
+    /// agent is isolated. A settings read failure fails the call (never a guessed VM).
+    pub async fn place(&self, user_id: &str, agent_id: &str) -> Result<Placement, Status> {
+        let settings = self.settings(user_id, agent_id).await?;
+        Ok(Placement::resolve(user_id, agent_id, settings))
+    }
+
+    /// Whether an isolated VM for `key` mounts /shared, per its agent's settings. Shared VMs
+    /// keep `shared_enabled` false: they always have the folder.
+    async fn wants_shared(&self, key: &VmKey) -> Result<bool, Status> {
+        match (&key.kind, &key.agent_id) {
+            (VmKind::Isolated, Some(agent)) => {
+                Ok(self.settings(&key.user_id, agent).await?.shared_enabled)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether `agent_id` has /shared on `vm` right now: always on a shared VM, else per its
+    /// live `shared_enabled` setting.
+    pub async fn shared_access(&self, vm: &VmRow, agent_id: &str) -> Result<bool, Status> {
+        Ok(shared_access(self.store.as_ref(), vm, agent_id).await?)
+    }
+
+    /// Carries out `input` on the agent's desktop, but only after re-checking the Policy Guard's
+    /// decision: it must be an unexpired ALLOW for exactly this action, not executed before, and
+    /// the user must not hold the input lock. The VM is placed from the agent's settings and
+    /// woken if needed. A refusal executes nothing and is audited; a decision is consumed once
+    /// claimed, even if the desktop then fails. A decision that already executed is not run
+    /// again: the call answers `Outcome::Replayed` with the recorded summary.
+    pub async fn execute_action(
+        &self,
+        req: &ActionRequest,
+        input: &Input,
+    ) -> Result<Outcome, Status> {
+        let actions = self
+            .actions
+            .as_ref()
+            .ok_or_else(|| Status::unavailable("actions_unavailable"))?;
+        let held = self
+            .control
+            .get(&req.user_id, &req.agent_id)
+            .await?
+            .state
+            .blocks_agent();
+        let now = self.clock.now_secs();
+        match actions.claim(req, held, now, self.decision_ttl).await? {
+            Ok(Claim::Run) => {}
+            Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
+            Err(reason) => return Err(reason.status()),
+        }
+        let done = self.perform(req, input).await;
+        let at = self.clock.now_secs();
+        if let Err(e) = actions.finish(req, done.is_ok(), at).await {
+            tracing::error!(error = %e, decision_id = %req.decision_id, "action audit not recorded");
+        }
+        done.map(|()| Outcome::Executed)
+    }
+
+    /// Wakes the agent's VM and desktop, then forwards `input` to the daemon.
+    async fn perform(&self, req: &ActionRequest, input: &Input) -> Result<(), Status> {
+        let place = self.place(&req.user_id, &req.agent_id).await?;
+        let vm = self.ensure_running(&place.key).await?;
+        if vm.state != VmState::Running {
+            return Err(Status::failed_precondition("vm_not_running"));
+        }
+        let (desktop, _) = self.ensure_desktop(&place.key, &req.agent_id).await?;
+        self.store.touch(&vm, self.clock.now_secs()).await?;
+        self.desktops
+            .agent_input(
+                &vm.spec(),
+                &req.agent_id,
+                desktop.display,
+                input.kind,
+                &input.args,
+            )
+            .await
+            .map_err(|e| match e {
+                InputError::HeldByUser => Status::failed_precondition("control_held_by_user"),
+                InputError::Rejected => Status::invalid_argument("input_rejected"),
+                InputError::Driver(e) => driver_status(&e),
+            })
+    }
+}

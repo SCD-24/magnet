@@ -1,9 +1,12 @@
 //! Shared fixtures for the integration tests.
 #![allow(dead_code)]
 
+pub mod pg;
+
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
-use computer_runtime::clock::FakeClock;
+use computer_runtime::clock::{Clock, FakeClock};
 use computer_runtime::driver::FakeDriver;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::VmKind;
@@ -54,6 +57,71 @@ impl Fixture {
         let lifecycle = Arc::new(
             Lifecycle::new(store.clone(), driver.clone(), clock.clone(), IMAGE.into())
                 .with_settings(store.clone()),
+        );
+        Self {
+            store,
+            driver,
+            clock,
+            lifecycle,
+        }
+    }
+}
+
+/// A clock that follows tokio time (paused or real) from `base`, plus whatever `advance` adds.
+/// Lease renewals tick on tokio time, so tests of leases need claim deadlines on the same clock.
+pub struct TokioClock {
+    base: i64,
+    start: tokio::time::Instant,
+    offset: AtomicI64,
+}
+
+impl TokioClock {
+    /// A clock reading `base` now. Must be created inside the runtime under test.
+    pub fn new(base: i64) -> Self {
+        Self {
+            base,
+            start: tokio::time::Instant::now(),
+            offset: AtomicI64::new(0),
+        }
+    }
+
+    /// Jumps the clock forward by `secs` without moving tokio time (a holder that stops
+    /// renewing, as a hung one would).
+    pub fn advance(&self, secs: i64) {
+        self.offset.fetch_add(secs, Ordering::SeqCst);
+    }
+}
+
+impl Clock for TokioClock {
+    fn now_secs(&self) -> i64 {
+        let elapsed = i64::try_from(self.start.elapsed().as_secs()).unwrap_or(i64::MAX);
+        self.base + self.offset.load(Ordering::SeqCst) + elapsed
+    }
+}
+
+/// A lifecycle over in-memory fakes whose clock follows tokio time.
+pub struct TimedFixture {
+    pub store: Arc<MemStore>,
+    pub driver: Arc<FakeDriver>,
+    pub clock: Arc<TokioClock>,
+    pub lifecycle: Arc<Lifecycle>,
+}
+
+impl TimedFixture {
+    pub fn new() -> Self {
+        Self::with_claim_timeout(computer_runtime::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS)
+    }
+
+    /// A fixture whose claims live `secs` seconds.
+    pub fn with_claim_timeout(secs: i64) -> Self {
+        let store = Arc::new(MemStore::new());
+        store.add_agent(USER, AGENT);
+        let driver = Arc::new(FakeDriver::new());
+        let clock = Arc::new(TokioClock::new(T0));
+        let lifecycle = Arc::new(
+            Lifecycle::new(store.clone(), driver.clone(), clock.clone(), IMAGE.into())
+                .with_settings(store.clone())
+                .with_claim_timeout(secs),
         );
         Self {
             store,

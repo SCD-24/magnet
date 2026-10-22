@@ -13,7 +13,8 @@ use async_trait::async_trait;
 use crate::machine::{VmKind, VmState};
 use crate::settings::{apply, Change, Settings, SettingsChange, SettingsStore};
 use crate::store::{
-    DesktopRow, DesktopState, IdleVm, NewVm, StateChange, StoreError, VmKey, VmRow, VmStore,
+    DesktopRow, DesktopState, IdleVm, NewVm, Pending, StateChange, StoreError, VmKey, VmOp, VmRow,
+    VmStore,
 };
 
 #[derive(Default)]
@@ -25,6 +26,96 @@ struct Inner {
     agents: HashSet<(String, String)>,
     settings: HashMap<(String, String), Settings>,
     settings_events: Vec<SettingsChange>,
+    /// Injected failures of the next `claim` and `transition` calls (see [`MemStore::fail_writes`]).
+    claim_faults: Option<(WriteFault, usize)>,
+    transition_faults: Option<(WriteFault, usize)>,
+}
+
+/// A VM write whose failures a test injects with [`MemStore::fail_writes`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Write {
+    /// [`VmStore::claim`].
+    Claim,
+    /// [`VmStore::transition`].
+    Transition,
+}
+
+/// How an injected write failure behaves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteFault {
+    /// The write does not land and the call errs (the database is down).
+    Lost,
+    /// The write lands but the call errs (the commit's reply was lost).
+    Committed,
+    /// The write lands but the call never answers (the connection hung after the commit).
+    Hung,
+}
+
+impl Inner {
+    /// The fault the next `write` must suffer, if one is injected; uses it up.
+    fn take_fault(&mut self, write: Write) -> Option<WriteFault> {
+        let slot = match write {
+            Write::Claim => &mut self.claim_faults,
+            Write::Transition => &mut self.transition_faults,
+        };
+        let (fault, left) = slot.as_mut()?;
+        let fault = *fault;
+        *left -= 1;
+        if *left == 0 {
+            *slot = None;
+        }
+        Some(fault)
+    }
+
+    /// `transition` on the stored row whose version is `row`'s; `None` when there is none.
+    fn transition(
+        &mut self,
+        row: &VmRow,
+        to: VmState,
+        reason: &str,
+        now: i64,
+        active: bool,
+        pending: Option<Pending>,
+    ) -> Option<VmRow> {
+        let stored = self
+            .rows
+            .iter_mut()
+            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)?;
+        let from = stored.state;
+        stored.state = to;
+        stored.state_changed_at = now;
+        stored.version += 1;
+        stored.pending = pending;
+        if active {
+            stored.last_active_at = now;
+        }
+        let updated = stored.clone();
+        self.events.push(StateChange {
+            vm_id: updated.id.clone(),
+            user_id: updated.user_id.clone(),
+            agent_id: updated.agent_id.clone(),
+            from: Some(from),
+            to,
+            reason: reason.to_string(),
+            at: now,
+        });
+        Some(updated)
+    }
+
+    /// `claim` on the stored row whose version is `row`'s; `None` when there is none.
+    fn claim(&mut self, row: &VmRow, pending: Option<Pending>) -> Option<VmRow> {
+        let stored = self
+            .rows
+            .iter_mut()
+            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)?;
+        stored.pending = pending;
+        stored.version += 1;
+        Some(stored.clone())
+    }
+}
+
+fn injected(write: Write) -> StoreError {
+    StoreError::Backend(format!("injected {write:?} failure"))
 }
 
 /// A process-local store.
@@ -69,6 +160,16 @@ impl MemStore {
     #[must_use]
     pub fn desktops(&self) -> Vec<DesktopRow> {
         self.0.lock().unwrap().desktops.clone()
+    }
+
+    /// Makes the next `times` calls of `write` fail with `fault` (test hook; `0` clears it).
+    pub fn fail_writes(&self, write: Write, fault: WriteFault, times: usize) {
+        let mut g = self.0.lock().unwrap();
+        let slot = match write {
+            Write::Claim => &mut g.claim_faults,
+            Write::Transition => &mut g.transition_faults,
+        };
+        *slot = (times > 0).then_some((fault, times));
     }
 
     /// Overwrites a stored VM's `last_active_at` (test setup).
@@ -117,10 +218,15 @@ impl VmStore for MemStore {
             kind: new.key.kind,
             agent_id: new.key.agent_id.clone(),
             state: VmState::Starting,
-            shared_enabled: false,
+            shared_enabled: new.shared_enabled,
             image_version: new.image_version.clone(),
             last_active_at: now,
+            state_changed_at: now,
             version: 1,
+            pending: Some(Pending {
+                op: VmOp::Start,
+                until: new.start_until,
+            }),
         };
         g.events.push(StateChange {
             vm_id: row.id.clone(),
@@ -142,32 +248,41 @@ impl VmStore for MemStore {
         reason: &str,
         now: i64,
         active: bool,
+        pending: Option<Pending>,
     ) -> Result<Option<VmRow>, StoreError> {
-        let mut g = self.0.lock().unwrap();
-        let Some(stored) = g
-            .rows
-            .iter_mut()
-            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)
-        else {
-            return Ok(None);
+        let (fault, landed) = {
+            let mut g = self.0.lock().unwrap();
+            let fault = g.take_fault(Write::Transition);
+            if fault == Some(WriteFault::Lost) {
+                return Err(injected(Write::Transition));
+            }
+            (fault, g.transition(row, to, reason, now, active, pending))
         };
-        let from = stored.state;
-        stored.state = to;
-        stored.version += 1;
-        if active {
-            stored.last_active_at = now;
+        match (fault, landed) {
+            (Some(WriteFault::Hung), _) => std::future::pending().await,
+            (Some(WriteFault::Committed), Some(_)) => Err(injected(Write::Transition)),
+            (_, landed) => Ok(landed),
         }
-        let updated = stored.clone();
-        g.events.push(StateChange {
-            vm_id: updated.id.clone(),
-            user_id: updated.user_id.clone(),
-            agent_id: updated.agent_id.clone(),
-            from: Some(from),
-            to,
-            reason: reason.to_string(),
-            at: now,
-        });
-        Ok(Some(updated))
+    }
+
+    async fn claim(
+        &self,
+        row: &VmRow,
+        pending: Option<Pending>,
+    ) -> Result<Option<VmRow>, StoreError> {
+        let (fault, landed) = {
+            let mut g = self.0.lock().unwrap();
+            let fault = g.take_fault(Write::Claim);
+            if fault == Some(WriteFault::Lost) {
+                return Err(injected(Write::Claim));
+            }
+            (fault, g.claim(row, pending))
+        };
+        match (fault, landed) {
+            (Some(WriteFault::Hung), _) => std::future::pending().await,
+            (Some(WriteFault::Committed), Some(_)) => Err(injected(Write::Claim)),
+            (_, landed) => Ok(landed),
+        }
     }
 
     async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
@@ -180,14 +295,15 @@ impl VmStore for MemStore {
         &self,
         row: &VmRow,
         enabled: bool,
-        _now: i64,
+        now: i64,
     ) -> Result<Option<VmRow>, StoreError> {
         let mut g = self.0.lock().unwrap();
-        let Some(stored) = g
-            .rows
-            .iter_mut()
-            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)
-        else {
+        let Some(stored) = g.rows.iter_mut().find(|r| {
+            r.id == row.id
+                && r.user_id == row.user_id
+                && r.version == row.version
+                && !r.pending.is_some_and(|p| p.live(now))
+        }) else {
             return Ok(None);
         };
         stored.shared_enabled = enabled;
@@ -197,11 +313,27 @@ impl VmStore for MemStore {
 
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {
         for r in &mut self.0.lock().unwrap().rows {
-            if r.id == row.id && r.user_id == row.user_id {
+            if r.id == row.id && r.user_id == row.user_id && r.pending.is_none() {
                 r.last_active_at = now;
+                r.version += 1;
             }
         }
         Ok(())
+    }
+
+    async fn mark_active(&self, row: &VmRow, now: i64) -> Result<Option<VmRow>, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let Some(stored) = g.rows.iter_mut().find(|r| {
+            r.id == row.id
+                && r.user_id == row.user_id
+                && r.version == row.version
+                && r.pending.is_none()
+        }) else {
+            return Ok(None);
+        };
+        stored.last_active_at = now;
+        stored.version += 1;
+        Ok(Some(stored.clone()))
     }
 
     async fn open_desktop(&self, vm: &VmRow, agent_id: &str) -> Result<DesktopRow, StoreError> {
@@ -270,10 +402,37 @@ impl VmStore for MemStore {
         let mut idle: Vec<&VmRow> = g
             .rows
             .iter()
-            .filter(|r| r.state == state && r.last_active_at <= before)
+            .filter(|r| r.state == state && r.idle_since() <= before)
             .collect();
-        idle.sort_by_key(|r| r.last_active_at);
+        idle.sort_by_key(|r| r.idle_since());
         Ok(idle
+            .into_iter()
+            .take(usize::try_from(limit).unwrap_or(0))
+            .map(|r| IdleVm {
+                id: r.id.clone(),
+                user_id: r.user_id.clone(),
+            })
+            .collect())
+    }
+
+    async fn list_stale(
+        &self,
+        now: i64,
+        start_before: i64,
+        limit: i64,
+    ) -> Result<Vec<IdleVm>, StoreError> {
+        let g = self.0.lock().unwrap();
+        let mut stale: Vec<&VmRow> = g
+            .rows
+            .iter()
+            .filter(|r| match r.pending {
+                Some(p) => p.until <= now,
+                None => r.state == VmState::Starting && r.last_active_at <= start_before,
+            })
+            .collect();
+        // Rows without a claim first, then by deadline, as `ORDER BY pending_until NULLS FIRST`.
+        stale.sort_by_key(|r| r.pending.map(|p| p.until));
+        Ok(stale
             .into_iter()
             .take(usize::try_from(limit).unwrap_or(0))
             .map(|r| IdleVm {

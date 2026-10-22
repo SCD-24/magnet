@@ -27,6 +27,7 @@ policy-guard = { path = "../policy-guard" }
 prost.workspace = true
 tower.workspace = true
 service-kit = { workspace = true, features = ["test-certs"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

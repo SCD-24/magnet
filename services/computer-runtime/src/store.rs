@@ -20,6 +20,67 @@ pub struct VmKey {
     pub agent_id: Option<String>,
 }
 
+/// The driver operation a claim brackets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VmOp {
+    /// Creating the VM from its image.
+    Start,
+    /// Rebuilding the VM from its image.
+    Reset,
+    /// Resuming or restoring the VM.
+    Wake,
+    /// Suspending the VM in memory.
+    Pause,
+    /// Snapshotting the VM to disk.
+    Hibernate,
+}
+
+impl VmOp {
+    /// The value stored in `computer.vm.pending_op`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Reset => "reset",
+            Self::Wake => "wake",
+            Self::Pause => "pause",
+            Self::Hibernate => "hibernate",
+        }
+    }
+
+    /// Parses a stored value.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "start" => Self::Start,
+            "reset" => Self::Reset,
+            "wake" => Self::Wake,
+            "pause" => Self::Pause,
+            "hibernate" => Self::Hibernate,
+            _ => return None,
+        })
+    }
+}
+
+/// A claim on a VM: `op` is in flight on the driver until `until` (unix seconds). While a
+/// claim is live no other caller may drive the VM; once `until` passes it is expired and may
+/// be taken over or failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pending {
+    /// The operation in flight.
+    pub op: VmOp,
+    /// Unix seconds at which the claim expires.
+    pub until: i64,
+}
+
+impl Pending {
+    /// Whether the claim is still live at `now`.
+    #[must_use]
+    pub fn live(&self, now: i64) -> bool {
+        self.until > now
+    }
+}
+
 /// A stored VM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VmRow {
@@ -39,8 +100,13 @@ pub struct VmRow {
     pub image_version: String,
     /// Unix seconds of the last activity.
     pub last_active_at: i64,
+    /// Unix seconds of the last state change (for a FAILED VM: when it failed).
+    pub state_changed_at: i64,
     /// Optimistic-concurrency version, bumped by every state change.
     pub version: i32,
+    /// The driver operation in flight, if any. The state stays at its settled value until the
+    /// driver returns.
+    pub pending: Option<Pending>,
 }
 
 impl VmRow {
@@ -53,6 +119,17 @@ impl VmRow {
             kind: self.kind,
             agent_id: self.agent_id.clone(),
             image_version: self.image_version.clone(),
+        }
+    }
+
+    /// Since when the idle loop counts this VM as idle: a FAILED VM from its failure, any other
+    /// from its last activity.
+    #[must_use]
+    pub fn idle_since(&self) -> i64 {
+        if self.state == VmState::Failed {
+            self.state_changed_at
+        } else {
+            self.last_active_at
         }
     }
 }
@@ -129,6 +206,10 @@ pub struct NewVm {
     pub key: VmKey,
     /// Image the VM boots from.
     pub image_version: String,
+    /// Whether the VM mounts the user's /shared folder from the start.
+    pub shared_enabled: bool,
+    /// Unix seconds at which the creation's `Start` claim expires.
+    pub start_until: i64,
 }
 
 /// A VM found idle by the idle scan.
@@ -201,14 +282,15 @@ pub trait VmStore: Send + Sync {
     /// A VM by id, scoped to its user.
     async fn get_by_id(&self, user_id: &str, id: &str) -> Result<Option<VmRow>, StoreError>;
 
-    /// Inserts `new` in `Starting` (`shared_enabled` false). `Ok(None)` when a VM for the key
-    /// already exists (a concurrent caller won). `AgentNotOwned` for an isolated VM whose
+    /// Inserts `new` in `Starting` with `new.shared_enabled` and a `Start` claim until
+    /// `new.start_until`. `Ok(None)` when a VM for the key already exists (a concurrent caller won). `AgentNotOwned` for an isolated VM whose
     /// agent the user does not own.
     async fn create(&self, new: &NewVm, now: i64) -> Result<Option<VmRow>, StoreError>;
 
     /// Moves `row` to `to` if its stored `version` still equals `row.version`, bumping the
-    /// version, refreshing `last_active_at` when `active`, and appending the event.
-    /// `Ok(None)` when another writer got there first.
+    /// version, refreshing `last_active_at` when `active`, setting the claim to `pending`
+    /// (`None` clears it) in the same write, and appending the event. `Ok(None)` when another
+    /// writer got there first.
     async fn transition(
         &self,
         row: &VmRow,
@@ -216,6 +298,16 @@ pub trait VmStore: Send + Sync {
         reason: &str,
         now: i64,
         active: bool,
+        pending: Option<Pending>,
+    ) -> Result<Option<VmRow>, StoreError>;
+
+    /// Sets the claim of `row` to `pending` (`None` releases it) if its stored `version` still
+    /// equals `row.version`, bumping the version. The state is unchanged and no event is
+    /// appended. `Ok(None)` when another writer got there first.
+    async fn claim(
+        &self,
+        row: &VmRow,
+        pending: Option<Pending>,
     ) -> Result<Option<VmRow>, StoreError>;
 
     /// The agent's live `shared_enabled` setting (`computer.agent_settings`, the same reader as
@@ -223,8 +315,9 @@ pub trait VmStore: Send + Sync {
     async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError>;
 
     /// Records on the VM row whether it mounts the user's /shared folder, if its stored
-    /// `version` still equals `row.version`, bumping the version. `Ok(None)` when another writer
-    /// got there first. Appends no event: the VM's state does not change.
+    /// `version` still equals `row.version` and no claim is live at `now`, bumping the version.
+    /// `Ok(None)` when another writer got there first or a driver call holds the VM. Appends no
+    /// event: the VM's state does not change.
     async fn set_shared_enabled(
         &self,
         row: &VmRow,
@@ -232,8 +325,14 @@ pub trait VmStore: Send + Sync {
         now: i64,
     ) -> Result<Option<VmRow>, StoreError>;
 
-    /// Records activity on a VM without changing its state.
+    /// Records activity on a VM without changing its state, bumping its version so a racing
+    /// stale-row writer loses. A no-op while a claim is held (live or expired).
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError>;
+
+    /// Records activity if the stored `version` still equals `row.version` and no claim is
+    /// held, bumping the version. `Ok(None)` when another writer got there first or a claim
+    /// is held.
+    async fn mark_active(&self, row: &VmRow, now: i64) -> Result<Option<VmRow>, StoreError>;
 
     /// Marks `agent_id`'s desktop on `vm` active, creating the row with the lowest free display
     /// (>= 1) on first use; an existing row keeps its display. `AgentNotOwned` when the user
@@ -251,11 +350,22 @@ pub trait VmStore: Send + Sync {
         state: DesktopState,
     ) -> Result<(), StoreError>;
 
-    /// VMs in `state` whose last activity is at or before `before`, oldest first, across users.
+    /// VMs in `state` idle since at or before `before` ([`VmRow::idle_since`]: the failure time
+    /// of a FAILED VM, else the last activity), oldest first, across users.
     async fn list_idle(
         &self,
         state: VmState,
         before: i64,
+        limit: i64,
+    ) -> Result<Vec<IdleVm>, StoreError>;
+
+    /// VMs whose claim expired at or before `now`, or that are `Starting` with no claim (started
+    /// by an instance from before claims existed) and no activity since `start_before`, oldest
+    /// deadline first, across users.
+    async fn list_stale(
+        &self,
+        now: i64,
+        start_before: i64,
         limit: i64,
     ) -> Result<Vec<IdleVm>, StoreError>;
 }

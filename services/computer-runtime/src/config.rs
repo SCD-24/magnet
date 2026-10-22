@@ -29,6 +29,14 @@ pub const DEFAULT_ARCHIVE_AFTER_SECS: i64 = 2_592_000;
 pub const DEFAULT_IDLE_SCAN_INTERVAL_SECS: u64 = 30;
 /// Default server name expected in the VM daemon's certificate.
 pub const DEFAULT_VM_DAEMON_TLS_DOMAIN: &str = "vm-daemon";
+/// Seconds a VM claim lives without renewal before its holder counts as gone (5 minutes).
+pub const DEFAULT_VM_CLAIM_TIMEOUT_SECS: i64 = 300;
+/// Smallest accepted `VM_CLAIM_TIMEOUT_SECS`. A holder stops at least three seconds before its
+/// claim expires (the lease margin: one second for whole-second deadlines plus two for clock
+/// skew and timer lateness) and renews every third of the lease. In whole seconds the renewal
+/// period must be longer than the margin, so a failed renewal is retried before the holder
+/// stops: 12 / 3 = 4 s > 3 s, while 11 / 3 = 3 s is not.
+pub const MIN_VM_CLAIM_TIMEOUT_SECS: i64 = 12;
 /// Image new and reset VMs boot from.
 pub const DEFAULT_IMAGE_VERSION: &str = "base-1";
 
@@ -112,6 +120,9 @@ pub struct Config {
     pub files_agent_quota_bytes: i64,
     /// Seconds an ALLOW decision may be executed after it was made.
     pub decision_ttl_secs: i64,
+    /// Seconds a VM claim lives without renewal (`VM_CLAIM_TIMEOUT_SECS`, at least
+    /// [`MIN_VM_CLAIM_TIMEOUT_SECS`]); a driver call is abandoned after three of them.
+    pub claim_timeout: i64,
 }
 
 impl Config {
@@ -197,6 +208,13 @@ impl Config {
                 "COMPUTER_DECISION_TTL_SECS",
                 DEFAULT_DECISION_TTL_SECS,
             )?,
+            claim_timeout: Some(num(
+                &get,
+                "VM_CLAIM_TIMEOUT_SECS",
+                DEFAULT_VM_CLAIM_TIMEOUT_SECS,
+            )?)
+            .filter(|t| *t >= MIN_VM_CLAIM_TIMEOUT_SECS)
+            .ok_or_else(|| ConfigError("VM_CLAIM_TIMEOUT_SECS".into()))?,
         })
     }
 }
@@ -299,6 +317,32 @@ mod tests {
         ])
         .unwrap_err();
         assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
+    }
+
+    #[test]
+    fn claim_timeout_defaults_to_five_minutes_and_is_configurable_from_twelve_seconds() {
+        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+        assert_eq!(cfg.claim_timeout, 300);
+        let cfg = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("VM_CLAIM_TIMEOUT_SECS", "30"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.claim_timeout, 30);
+        let cfg = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("VM_CLAIM_TIMEOUT_SECS", "12"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.claim_timeout, 12);
+        for short in ["0", "1", "2", "3", "11"] {
+            let err = parse(&[
+                ("DATABASE_URL", "postgres://x"),
+                ("VM_CLAIM_TIMEOUT_SECS", short),
+            ])
+            .unwrap_err();
+            assert_eq!(err.0, "VM_CLAIM_TIMEOUT_SECS");
+        }
     }
 
     #[test]
