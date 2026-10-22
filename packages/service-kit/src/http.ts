@@ -6,6 +6,7 @@ import type { Duplex } from 'node:stream';
 import type { Logger } from './logger.js';
 import type { ApiErrorBody } from '@magnet/api-contract';
 import { socketSpiffeId } from './grpc.js';
+import { assertInsecureDevAuthAllowed, insecureDevAuthEnabled } from './insecure-dev-auth.js';
 
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
@@ -157,7 +158,9 @@ export function httpPeerSpiffeId(req: IncomingMessage): string | undefined {
 
 /**
  * Require the calling peer's SPIFFE ID to be in `allowed` (full SPIFFE IDs, as for gRPC).
- * Without a peer identity this passes outside production and denies in production.
+ * Without a peer identity this is denied unless MAGNET_INSECURE_DEV_AUTH=1 is set.
+ * Note: assertInsecureDevAuthAllowed (refusal when NODE_ENV=production) runs only in startHttpServer,
+ * so other entry points get this fail-closed caller check but not the production refusal.
  * @param req - the request.
  * @param res - the response; a 403 JSON body is written when denied.
  * @param allowed - permitted SPIFFE IDs.
@@ -169,7 +172,7 @@ export function requireHttpCaller(
   allowed: readonly string[],
 ): boolean {
   const peer = httpPeerSpiffeId(req);
-  if (peer === undefined ? process.env.NODE_ENV !== 'production' : allowed.includes(peer)) {
+  if (peer === undefined ? insecureDevAuthEnabled() : allowed.includes(peer)) {
     return true;
   }
   sendError(res, HTTP_FORBIDDEN, 'caller_not_allowed', 'caller not allowed');
@@ -193,6 +196,7 @@ function createHttpServer(options: HttpServerOptions): ReturnType<typeof createS
  */
 export function startHttpServer(options: HttpServerOptions): Promise<HttpServer> {
   const { service, port, host = DEFAULT_HOST, logger, onUpgrade } = options;
+  assertInsecureDevAuthAllowed(logger);
   const server = createHttpServer(options);
   if (onUpgrade) server.on('upgrade', onUpgrade);
   const close = (): Promise<void> =>

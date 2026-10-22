@@ -90,6 +90,15 @@
       "type": "object",
       "properties": { "enabled": { "type": "boolean" } }
     },
+    "insecureDevAuth": {
+      "type": "object",
+      "properties": {
+        "services": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$", "maxLength": 32 }
+        }
+      }
+    },
     "services": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$", "maxLength": 32 },

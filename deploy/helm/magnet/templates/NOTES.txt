@@ -41,10 +41,12 @@ WARNING: OIDC_ISSUER is the in-cluster Keycloak URL. Browser-issued tokens carry
 so they will not validate. Set keycloak.externalUrl, or enable keycloak and the ingress.
 {{- end }}
 
-WARNING (hardening follow-up): the Node services run without NODE_ENV=production and without
-inter-service mTLS in these overlays, so gRPC authorization is fail-open and agent-runtime and
-platform-api run degraded. Production hardening requires wiring mTLS
-(GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*).
+{{- if (default dict .Values.insecureDevAuth).services }}
+
+WARNING (hardening follow-up): gRPC/HTTP caller auth is OFF for {{ join ", " .Values.insecureDevAuth.services }}
+because MAGNET_INSECURE_DEV_AUTH=1 is set (insecureDevAuth.services). Removing it requires wiring
+mTLS (GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*).
+{{- end }}
 
 NOTE: the hook ExternalSecrets {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} and {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} and
 their Secrets (admin and migrator database DSNs) are removed automatically once the pre-install/pre-upgrade

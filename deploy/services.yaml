@@ -86,6 +86,9 @@ services:
         GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
         GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
         GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Plaintext registry AgentAdmin/ChannelLinks fallback (REGISTRY_URL) needs the opt-in; remove
+        # once platform-api uses REGISTRY_MTLS_URL (#422).
+        MAGNET_INSECURE_DEV_AUTH: '1'
       tls:
         prefix: GUARD
         mountPath: /var/run/magnet/tls
@@ -163,6 +166,8 @@ services:
       env:
         SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
         SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
+        # Dev stack serves plain HTTP without mTLS: opt in to unauthenticated callers (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        MAGNET_INSECURE_DEV_AUTH: '1'
       optIn: true
       dependsOn: [event-ingestion, agent-registry]
     dependsOnMigrations: false
@@ -349,6 +354,8 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        MAGNET_INSECURE_DEV_AUTH: '1'
       dependsOn: [postgres]
     dependsOnMigrations: true
     deploy:
@@ -418,6 +425,8 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        MAGNET_INSECURE_DEV_AUTH: '1'
       dependsOn: [postgres]
     dependsOnMigrations: true
     deploy:
@@ -458,6 +467,8 @@ services:
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
         ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
         OPENAI_OAUTH_CLIENT_ID: '${OPENAI_OAUTH_CLIENT_ID:-}'
+        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        MAGNET_INSECURE_DEV_AUTH: '1'
       dependsOn: [vault]
     dependsOnMigrations: false
     deploy:
@@ -490,6 +501,8 @@ services:
     compose:
       env:
         WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
+        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        MAGNET_INSECURE_DEV_AUTH: '1'
       dependsOn: [egress-proxy]
     dependsOnMigrations: false
     deploy:

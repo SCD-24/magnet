@@ -7,6 +7,14 @@ global:
   imagePullPolicy: ''
   imagePullSecrets: []
   requireDigest: false
+insecureDevAuth:
+  services:
+    - 'channel-gateway'
+    - 'agent-registry'
+    - 'memory-engine'
+    - 'model-gateway'
+    - 'connector-runner'
+    - 'platform-api'
 migrations:
   enabled: true
   activeDeadlineSeconds: 900

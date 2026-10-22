@@ -132,6 +132,7 @@ Context: service map. Empty output means: keep the image's USER.
 {{/*
 Container env list. Context: dict "root" $ "name" <service> "svc" <service map>.
 Empty-string env values are not rendered; mTLS and secretFiles env are added when not set explicitly.
+MAGNET_INSECURE_DEV_AUTH=1 is added for services listed in insecureDevAuth.services (unless set in env).
 */}}
 {{- define "magnet.env" -}}
 {{- $root := .root -}}
@@ -153,6 +154,13 @@ Empty-string env values are not rendered; mTLS and secretFiles env are added whe
 - name: {{ $key }}
   value: {{ include "magnet.envValue" (dict "root" $root "key" $key "value" $value) | quote }}
 {{- end }}
+{{- end }}
+{{- /* These services run without inter-service mTLS, so caller auth is explicitly off. Remove a service
+from insecureDevAuth.services once its mTLS is wired (GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*; follow-up #417). */}}
+{{- $insecure := (default dict $root.Values.insecureDevAuth).services | default list }}
+{{- if and (has $name $insecure) (not (hasKey $env "MAGNET_INSECURE_DEV_AUTH")) }}
+- name: MAGNET_INSECURE_DEV_AUTH
+  value: "1"
 {{- end }}
 {{- if $svc.mtls }}
 {{- range $suffix, $file := dict "TLS_CERT" "tls.crt" "TLS_KEY" "tls.key" "TLS_BUNDLE" "bundle.pem" }}

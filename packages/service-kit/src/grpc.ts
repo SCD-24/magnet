@@ -5,6 +5,7 @@ import type { TLSSocket } from 'node:tls';
 import { Code, ConnectError, createContextKey, createContextValues } from '@connectrpc/connect';
 import type { ConnectRouter, ContextValues, HandlerContext } from '@connectrpc/connect';
 import { connectNodeAdapter } from '@connectrpc/connect-node';
+import { assertInsecureDevAuthAllowed, insecureDevAuthEnabled } from './insecure-dev-auth.js';
 import type { Logger } from './logger.js';
 
 const DEFAULT_HOST = '0.0.0.0';
@@ -94,14 +95,16 @@ function peerContext(req: { socket: unknown }): ContextValues {
 
 /**
  * Require the calling peer's SPIFFE ID to be in `allowed`.
- * Without a peer identity this is a no-op outside production and a denial in production.
+ * Without a peer identity this is denied unless MAGNET_INSECURE_DEV_AUTH=1 is set.
+ * Note: assertInsecureDevAuthAllowed (refusal when NODE_ENV=production) runs only in startGrpcServer,
+ * so other entry points get this fail-closed caller check but not the production refusal.
  * @param ctx - handler context.
  * @param allowed - permitted SPIFFE IDs.
  * @throws ConnectError PermissionDenied when the caller is not allowed.
  */
 export function requireCaller(ctx: HandlerContext, allowed: readonly string[]): void {
   const peer = ctx.values.get(peerSpiffeId);
-  if (peer === undefined ? process.env.NODE_ENV !== 'production' : allowed.includes(peer)) return;
+  if (peer === undefined ? insecureDevAuthEnabled() : allowed.includes(peer)) return;
   throw new ConnectError('caller_not_allowed', Code.PermissionDenied);
 }
 
@@ -115,8 +118,8 @@ function createHttp2(options: GrpcServerOptions): Http2Server {
   });
   const { tls } = options;
   if (tls === undefined) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('gRPC server requires TLS when NODE_ENV is production');
+    if (!insecureDevAuthEnabled()) {
+      throw new Error('gRPC server requires TLS unless MAGNET_INSECURE_DEV_AUTH=1 is set');
     }
     return createServer(handler);
   }
@@ -165,12 +168,13 @@ function closerFor(
 
 /**
  * Start a gRPC server (gRPC protocol only) over HTTP/2.
- * Uses mTLS when `tls` is given; plaintext h2c is allowed only outside production.
+ * Uses mTLS when `tls` is given; plaintext h2c needs MAGNET_INSECURE_DEV_AUTH=1.
  * @param options - service name, port (0 for ephemeral), routes, logger and optional TLS.
  * @returns the bound port and a close function.
  */
 export function startGrpcServer(options: GrpcServerOptions): Promise<GrpcServer> {
   const { service, port, host = DEFAULT_HOST, logger } = options;
+  assertInsecureDevAuthAllowed(logger);
   const server = createHttp2(options);
   const close = closerFor(server, service, logger);
   return new Promise((resolve, reject) => {

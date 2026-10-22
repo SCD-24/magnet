@@ -159,6 +159,47 @@ describe('magnet umbrella chart (static checks)', () => {
     expect(ok).toBe(true);
   });
 
+  it('opts exactly the Compose-insecure services into MAGNET_INSECURE_DEV_AUTH via insecureDevAuth.services', () => {
+    const manifest = parse(
+      readFileSync(fileURLToPath(new URL('../deploy/services.yaml', import.meta.url)), 'utf8'),
+    ) as {
+      services: {
+        name: string;
+        env?: Record<string, string>;
+        compose?: { env?: Record<string, string> };
+        deploy: { kubernetes: boolean };
+      }[];
+    };
+    const composeSet = manifest.services
+      .filter((s) => s.deploy.kubernetes && s.compose?.env?.MAGNET_INSECURE_DEV_AUTH === '1')
+      .map((s) => s.name)
+      .sort();
+    expect(composeSet.length).toBeGreaterThan(0);
+    const base = parse(readFileSync(join(chart, '../values.base.yaml'), 'utf8')) as {
+      insecureDevAuth: { services: string[] };
+    };
+    expect([...base.insecureDevAuth.services].sort()).toEqual(composeSet);
+    // Never a services.yaml default: the Helm opt-in must go away once mTLS is wired.
+    for (const s of manifest.services) {
+      expect(s.env ?? {}, s.name).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');
+    }
+    const generated = parse(read('values.yaml')) as {
+      services: Record<string, { env?: Record<string, string>; mtls?: unknown }>;
+    };
+    for (const [name, svc] of Object.entries(generated.services)) {
+      expect(svc.env ?? {}, name).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');
+    }
+    // Opt-in only for services that exist in the chart and have no Helm mTLS wiring.
+    for (const name of base.insecureDevAuth.services) {
+      expect(generated.services, name).toHaveProperty(name);
+      expect(generated.services[name], name).not.toHaveProperty('mtls');
+    }
+    for (const [name, svc] of Object.entries(generated.services)) {
+      if (svc.mtls !== undefined) expect(base.insecureDevAuth.services, name).not.toContain(name);
+    }
+    expect(read('templates/_helpers.tpl')).toContain('MAGNET_INSECURE_DEV_AUTH');
+  });
+
   it('rejects literal values under services.*.secretEnv', () => {
     const schema = JSON.parse(read('values.schema.json')) as object;
     const validate = new Ajv({ strict: false }).compile(schema);

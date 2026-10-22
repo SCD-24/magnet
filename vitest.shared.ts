@@ -46,6 +46,8 @@ export default defineConfig({
   resolve: { conditions: ['development'] },
   test: {
     environment: 'node',
+    // Test servers run plaintext without mTLS; opt in to the dev-only fail-open mode (#418).
+    env: { MAGNET_INSECURE_DEV_AUTH: '1' },
     ...suiteOptions,
     ...reportOptions,
     coverage: {

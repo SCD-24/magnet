@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLogger } from './logger.js';
 import {
   applyCors,
@@ -6,6 +7,7 @@ import {
   readJsonBody,
   sendError,
   sendJson,
+  requireHttpCaller,
   startHttpServer,
 } from './http.js';
 import type { HttpServer } from './http.js';
@@ -19,9 +21,14 @@ const HTTP_TOO_LARGE = 413;
 const HTTP_NO_CONTENT = 204;
 const HTTP_INTERNAL_ERROR = 500;
 
+beforeEach(() => {
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+});
+
 afterEach(async () => {
   await handle?.close();
   handle = undefined;
+  vi.unstubAllEnvs();
 });
 
 async function boot(): Promise<string> {
@@ -44,7 +51,39 @@ async function boot(): Promise<string> {
   return `http://127.0.0.1:${handle.port}`;
 }
 
+describe('requireHttpCaller', () => {
+  const noPeer = { socket: {} } as IncomingMessage;
+  const fakeRes = (): ServerResponse =>
+    ({ writeHead: vi.fn(), end: vi.fn() }) as unknown as ServerResponse;
+
+  it('denies with 403 without a peer when the opt-in is off', () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '');
+    const res = fakeRes();
+    expect(requireHttpCaller(noPeer, res, [])).toBe(false);
+    expect(res.writeHead).toHaveBeenCalledWith(403, expect.anything());
+  });
+
+  it('denies with 403 without a peer in production even with the opt-in', () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+    vi.stubEnv('NODE_ENV', 'production');
+    const res = fakeRes();
+    expect(requireHttpCaller(noPeer, res, [])).toBe(false);
+    expect(res.writeHead).toHaveBeenCalledWith(403, expect.anything());
+  });
+
+  it('allows a missing peer with the opt-in', () => {
+    expect(requireHttpCaller(noPeer, fakeRes(), [])).toBe(true);
+  });
+});
+
 describe('startHttpServer', () => {
+  it('refuses to start with the opt-in in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(() =>
+      startHttpServer({ service: 'demo', port: 0, logger, handler: () => undefined }),
+    ).toThrow(/MAGNET_INSECURE_DEV_AUTH/);
+  });
+
   it('serves /healthz', async () => {
     const res = await fetch(`${await boot()}/healthz`);
     expect(res.status).toBe(HTTP_OK);

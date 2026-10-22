@@ -13,6 +13,9 @@ dependencies gated by `temporal.enabled`, `keycloak.enabled` and `spire.enabled`
 - `values-selfhost.yaml`: in-cluster Temporal and Keycloak, SPIRE on, single replicas.
 - `ci/kind-values.yaml`: CI smoke overlay for kind with locally loaded images.
 
+`insecureDevAuth.services` (in the base values) lists the services that get `MAGNET_INSECURE_DEV_AUTH=1`
+because they run without inter-service mTLS; empty it only once mTLS is wired.
+
 ## Hook order
 
 1. Hook ExternalSecrets (weight -20)

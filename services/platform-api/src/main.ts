@@ -3,6 +3,7 @@ import { createPool } from '@magnet/db';
 import {
   createBearerVerifier,
   createLogger,
+  insecureDevAuthEnabled,
   loadConfig,
   sendError,
   startHttpServer,
@@ -185,9 +186,10 @@ function computerSettings(
 
 /**
  * Optional client settings (guard, workload TLS, registry mTLS, model gateway) from config, plus
- * the dev-only plaintext registry admin fallback (on whenever NODE_ENV is not production).
+ * the dev-only plaintext registry admin fallback (on only with MAGNET_INSECURE_DEV_AUTH=1, and
+ * never when NODE_ENV is production).
  */
-function optionalDeps(
+export function optionalDeps(
   config: Config,
 ): Omit<FullDeps, 'db' | 'issuer' | 'audience' | 'registry' | 'origin'> {
   const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
@@ -198,7 +200,7 @@ function optionalDeps(
   const discoveryUrl = config.OIDC_DISCOVERY_URL;
   const sharedFiles = sharedFilesSettings(config);
   return {
-    devPlaintextRegistryAdmin: process.env.NODE_ENV !== 'production',
+    devPlaintextRegistryAdmin: insecureDevAuthEnabled(),
     ...(url ? { guardUrl: url } : {}),
     ...(tls ? { tls } : {}),
     ...(registryMtls ? { registryMtls } : {}),

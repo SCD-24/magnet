@@ -4,6 +4,8 @@
 # Also renders a long release name and asserts the cleanup hook object names stay within 63 chars, a
 # 53-char release name (default + selfhost values) and asserts every release-prefixed name stays within
 # 63 chars with resolvable Secret references, and release "magnet" and asserts the historical names.
+# Each overlay render must set MAGNET_INSECURE_DEV_AUTH=1 on exactly the Deployments named in the
+# generated values' insecureDevAuth.services (and on no other Deployment).
 # Usage: deploy/ci/render-chart.sh [output-dir]
 # Needs: helm (dependencies built via deploy/ci/helm-deps.sh), kubeconform, node + `pnpm install` (yaml package).
 # Env: HELM, KUBECONFORM (binary names), SKIP_KUBECONFORM=1 to render + grep only.
@@ -59,6 +61,29 @@ for entry in "${overlays[@]}"; do
       "$file"
   fi
   node scripts/check-rendered-secrets.mjs "$file"
+  # MAGNET_INSECURE_DEV_AUTH=1 must be on exactly the insecureDevAuth.services Deployments.
+  node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parse, parseAllDocuments } from 'yaml';
+const values = parse(readFileSync(process.argv[2], 'utf8'));
+const expected = [...(values.insecureDevAuth?.services ?? [])].sort();
+const actual = parseAllDocuments(readFileSync(process.argv[1], 'utf8'))
+  .map((d) => d.toJS())
+  .filter((d) => d?.kind === 'Deployment')
+  .filter((d) =>
+    (d.spec?.template?.spec?.containers ?? []).some((c) =>
+      (c.env ?? []).some((e) => e.name === 'MAGNET_INSECURE_DEV_AUTH' && e.value === '1'),
+    ),
+  )
+  .map((d) => d.metadata.name)
+  .sort();
+if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+  console.log(
+    '::error::MAGNET_INSECURE_DEV_AUTH=1 Deployments [' + actual.join(', ') + '] != expected [' + expected.join(', ') + ']',
+  );
+  process.exit(1);
+}
+" "$file" "${chart}/values.yaml"
   echo "::endgroup::"
 done
 

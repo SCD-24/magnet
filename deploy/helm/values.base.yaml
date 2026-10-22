@@ -16,9 +16,10 @@
 #  - Hook ExternalSecrets (including the Postgres admin credentials) and their Owner Secrets are
 #    deleted by Helm once the pre-install/pre-upgrade hooks succeed; after a failed hook they
 #    remain until the next install/upgrade or a manual delete (see NOTES.txt).
-#  - Node services run without NODE_ENV=production and without inter-service mTLS in these
-#    overlays, so gRPC authorization is fail-open and agent-runtime/platform-api run degraded.
-#    Production hardening needs mTLS wiring (GRPC_TLS_CA/RUNTIME_TLS_*/GUARD_*): follow-up.
+#  - gRPC/HTTP caller auth is off for the services in insecureDevAuth.services because the chart
+#    sets MAGNET_INSECURE_DEV_AUTH=1 on them explicitly; removing it requires the
+#    GRPC_TLS_CA/RUNTIME_TLS_*/GUARD_* mTLS wiring (follow-up). agent-runtime/platform-api also
+#    run degraded without that wiring.
 
 global:
   imageRegistry: ''
@@ -26,6 +27,14 @@ global:
   imagePullPolicy: ''
   imagePullSecrets: []
   requireDigest: false
+
+# These Node services run without inter-service mTLS in the Helm overlays, so gRPC/HTTP caller auth
+# is off because MAGNET_INSECURE_DEV_AUTH=1 is set explicitly (templates/_helpers.tpl magnet.env).
+# Removing it (empty the list) requires GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_* mTLS wiring
+# (follow-up #417).
+insecureDevAuth:
+  services:
+    [channel-gateway, agent-registry, memory-engine, model-gateway, connector-runner, platform-api]
 
 migrations:
   enabled: true

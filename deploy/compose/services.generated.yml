@@ -54,6 +54,7 @@ services:
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
+      MAGNET_INSECURE_DEV_AUTH: '1'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
       OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
@@ -132,6 +133,7 @@ services:
     environment:
       INGESTION_URL: 'http://event-ingestion:4010'
       LOG_LEVEL: 'info'
+      MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4020'
       REGISTRY_URL: 'http://agent-registry:4101'
       SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
@@ -291,6 +293,7 @@ services:
       DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GRPC_PORT: '4101'
       LOG_LEVEL: 'info'
+      MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4060'
     ports:
       - '4060:4060'
@@ -359,6 +362,7 @@ services:
       DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GRPC_PORT: '4103'
       LOG_LEVEL: 'info'
+      MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4080'
     ports:
       - '4080:4080'
@@ -389,6 +393,7 @@ services:
       GRPC_PORT: '4102'
       INTENT_JUDGE_MAX_CONCURRENCY: '8'
       LOG_LEVEL: 'info'
+      MAGNET_INSECURE_DEV_AUTH: '1'
       MODEL_CHEAP: 'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5'
       MODEL_FRONTIER: 'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5'
       OPENAI_OAUTH_CLIENT_ID: '${OPENAI_OAUTH_CLIENT_ID:-}'
@@ -424,6 +429,7 @@ services:
       EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
       GRPC_PORT: '4121'
       LOG_LEVEL: 'info'
+      MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4100'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
