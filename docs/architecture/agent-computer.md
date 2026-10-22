@@ -117,10 +117,10 @@ There is one Linux user per agent (`agent-<agent_id_lowercase>`, uid ≥ 20000),
 - every change goes through one writer that can append the audit event in the same transaction.
 
 **In the VM**, vm-daemon keeps `/shared` in sync with the store (`services/vm-daemon/src/sync.rs`, #183):
-- It pulls `ListSharedChanges` after a persisted cursor (`/var/lib/magnet/shared.cursor`) on start, on wake, and every 30 s, and writes changes to disk as root with group-writable permissions.
+- It pulls `ListSharedChanges` after a persisted cursor (`/var/lib/magnet/shared.cursor`; beside it `shared.index` holds the last-seen server version per path and `shared.diverged` the server versions not applied locally) on start, on wake, and every 30 s, and writes changes to disk as root with group-writable permissions.
 - It watches with fanotify (falling back to inotify), and pushes each closed write, rename or delete to computer-runtime as `PutSharedFile` + `CommitSharedFile`, `MoveSharedFile` or `DeleteSharedFile` (#181). The push is attributed to the agent user that made the change, using the writing process's uid. The daemon's own pull writes are not echoed back as uploads.
 - Content moves through task-scoped presigned URLs via the Egress Proxy (as the overview already requires). There is no direct storage access from the VM.
-- Conflicts resolve as last writer wins on `version`. The losing copy is kept as `name (conflict <agent>).ext`.
+- Conflicts resolve as last writer wins on `version`. The losing local copy is uploaded as `name (conflict <agent>).ext` unless the server refuses it (over quota, name too long, too large, no free name); then the server version is recorded as diverged and the local file is kept unchanged.
 
 **Layout:** a flat user namespace. The UI shows folders; paths are normalised and must not contain `..`, a leading `/` or control characters. Limits: 1,024 bytes per path, 100 MB per file, and a 5 GB quota per user (configurable). There is no per-agent subfolder by default, but agents may create one.
 

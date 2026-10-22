@@ -14,19 +14,25 @@
 //!   already has is not uploaded, and the fanotify source drops the daemon's own events.
 //! - **Conflicts**: the higher server version wins. A local file that diverged from the version
 //!   it was based on is kept next to it as `name (conflict <handle>).ext` and uploaded too.
+//!   A server version that could not be applied locally (a symlink, directory or other
+//!   non-file in the way) is remembered as diverged: a later local write of that path never
+//!   replaces it and is uploaded as the conflict copy instead.
+//!   A conflict copy the server refuses for good (too large, name too long, over quota) or
+//!   with no free name is not made: the local file keeps the local version, the server version
+//!   is remembered as diverged, and the pull goes on.
 //!
 //! Everything touching the network or the kernel is behind a trait ([`SharedApi`],
 //! [`ObjectStore`], [`EventSource`], [`AgentResolver`]), so the logic runs in-process in tests.
 
 #![allow(clippy::single_match_else)]
 
+mod safe_fs;
 pub mod watch;
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::io::ErrorKind;
-use std::os::unix::fs::{chown, MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -40,6 +46,7 @@ use guard_proto::computer::v1::{
 };
 use sha2::{Digest, Sha256};
 use tokio::fs;
+use tokio::io::AsyncWriteExt;
 use tokio::time::{Instant, MissedTickBehavior};
 use tonic::transport::Channel;
 use tonic::Code;
@@ -66,6 +73,8 @@ const PAGE_LIMIT: i32 = 100;
 /// Delay before a failed event is tried again, and how many times.
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 const MAX_ATTEMPTS: u8 = 5;
+/// Conflict copy names tried (`(conflict h)`, `(conflict h 2)`, ...) before giving up.
+const COPY_NAMES: u32 = 8;
 
 /// Sync failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +92,11 @@ pub enum SyncError {
     Io(String),
     /// A server answer or a path violated the contract.
     Protocol(String),
+    /// The file is above [`MAX_FILE_BYTES`], which the server refuses: it is never sent.
+    TooLarge {
+        /// Size in bytes.
+        size: u64,
+    },
 }
 
 impl SyncError {
@@ -121,6 +135,25 @@ impl SyncError {
             }
         )
     }
+
+    /// Whether the write is refused for good, so sending it again cannot succeed: too large,
+    /// an invalid path (`segment_too_long`, `path_too_long`, ...), over quota, or not allowed.
+    /// Every other error (unavailable, deadline, transport, `object_missing`, ...) may pass on
+    /// a later try.
+    #[must_use]
+    pub fn is_refused(&self) -> bool {
+        match self {
+            Self::TooLarge { .. } => true,
+            Self::Rpc { code, .. } => matches!(
+                code,
+                Code::InvalidArgument
+                    | Code::ResourceExhausted
+                    | Code::PermissionDenied
+                    | Code::OutOfRange
+            ),
+            Self::Transfer(_) | Self::Io(_) | Self::Protocol(_) => false,
+        }
+    }
 }
 
 impl fmt::Display for SyncError {
@@ -130,6 +163,7 @@ impl fmt::Display for SyncError {
             Self::Transfer(m) => write!(f, "transfer failed: {m}"),
             Self::Io(m) => write!(f, "io error: {m}"),
             Self::Protocol(m) => write!(f, "protocol error: {m}"),
+            Self::TooLarge { size } => write!(f, "file too large to sync ({size} bytes)"),
         }
     }
 }
@@ -597,7 +631,8 @@ impl Debouncer {
 pub struct SyncConfig {
     /// The synced directory.
     pub root: PathBuf,
-    /// File holding the pull cursor; the version index lives next to it (`.index` extension).
+    /// File holding the pull cursor; the version index lives next to it (`.index` extension),
+    /// and so do the server versions not applied locally (`.diverged` extension).
     pub cursor_path: PathBuf,
     /// The user that owns the VM.
     pub user_id: String,
@@ -633,6 +668,10 @@ impl SyncConfig {
     fn index_path(&self) -> PathBuf {
         self.cursor_path.with_extension("index")
     }
+
+    fn diverged_path(&self) -> PathBuf {
+        self.cursor_path.with_extension("diverged")
+    }
 }
 
 /// What the server holds for a path, as last seen.
@@ -649,6 +688,28 @@ enum Pushed {
     Done,
     Skipped,
     Conflict,
+}
+
+/// Parses a persisted version map: `{path: [version, sha256]}`.
+fn parse_versions(text: &str) -> Option<BTreeMap<String, Known>> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()?
+        .as_object()?
+        .iter()
+        .map(|(path, e)| {
+            let version = i32::try_from(e.get(0)?.as_i64()?).ok()?;
+            let sha256 = e.get(1)?.as_str()?.to_string();
+            Some((path.clone(), Known { version, sha256 }))
+        })
+        .collect()
+}
+
+fn encode_versions(map: &BTreeMap<String, Known>) -> String {
+    let obj: serde_json::Map<String, serde_json::Value> = map
+        .iter()
+        .map(|(p, k)| (p.clone(), serde_json::json!([k.version, k.sha256])))
+        .collect();
+    serde_json::Value::Object(obj).to_string()
 }
 
 /// SHA-256 of `bytes`, lowercase hex.
@@ -714,14 +775,6 @@ fn under(path: &str, dir: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-fn set_perms(path: &Path, mode: u32, gid: Option<u32>) -> Result<(), SyncError> {
-    if gid.is_some() {
-        chown(path, None, gid)?;
-    }
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
-    Ok(())
-}
-
 /// The sync engine.
 pub struct Syncer {
     cfg: SyncConfig,
@@ -730,8 +783,10 @@ pub struct Syncer {
     agents: Arc<dyn AgentResolver>,
     cursor: String,
     known: BTreeMap<String, Known>,
+    /// Server versions the pull could not apply locally (and the cursor moved past): a local
+    /// write of such a path must never replace them.
+    diverged: BTreeMap<String, Known>,
     debouncer: Debouncer,
-    tmp_seq: u64,
 }
 
 impl Syncer {
@@ -751,8 +806,8 @@ impl Syncer {
             agents,
             cursor: String::new(),
             known: BTreeMap::new(),
+            diverged: BTreeMap::new(),
             debouncer,
-            tmp_seq: 0,
         }
     }
 
@@ -768,47 +823,46 @@ impl Syncer {
         self.known.get(path)
     }
 
-    /// Restores the cursor and version index; a missing or corrupt file starts empty.
+    /// Restores the cursor, the version index and the diverged versions; a missing or corrupt
+    /// file starts empty.
     pub async fn load(&mut self) {
         if let Ok(text) = fs::read_to_string(&self.cfg.cursor_path).await {
             self.cursor = text.trim().to_string();
         }
-        let Ok(text) = fs::read_to_string(self.cfg.index_path()).await else {
-            return;
-        };
-        let parsed: Option<BTreeMap<String, Known>> =
-            serde_json::from_str::<serde_json::Value>(&text)
-                .ok()
-                .and_then(|v| {
-                    v.as_object()?
-                        .iter()
-                        .map(|(path, e)| {
-                            let version = i32::try_from(e.get(0)?.as_i64()?).ok()?;
-                            let sha256 = e.get(1)?.as_str()?.to_string();
-                            Some((path.clone(), Known { version, sha256 }))
-                        })
-                        .collect()
-                });
-        match parsed {
-            Some(index) => self.known = index,
-            None => tracing::warn!("shared index is corrupt: starting from an empty one"),
+        if let Ok(text) = fs::read_to_string(self.cfg.index_path()).await {
+            match parse_versions(&text) {
+                Some(index) => self.known = index,
+                None => tracing::warn!("shared index is corrupt: starting from an empty one"),
+            }
+        }
+        if let Ok(text) = fs::read_to_string(self.cfg.diverged_path()).await {
+            match parse_versions(&text) {
+                Some(diverged) => self.diverged = diverged,
+                None => {
+                    tracing::warn!("shared diverged list is corrupt: starting from an empty one");
+                }
+            }
         }
     }
 
+    /// Saves the state; the cursor goes last, so a crash never leaves it past a change whose
+    /// record was not saved.
     async fn persist(&self) -> Result<(), SyncError> {
-        let index: serde_json::Map<String, serde_json::Value> = self
-            .known
-            .iter()
-            .map(|(p, k)| (p.clone(), serde_json::json!([k.version, k.sha256])))
-            .collect();
-        write_atomic(&self.cfg.cursor_path, self.cursor.as_bytes()).await?;
+        write_atomic(
+            &self.cfg.diverged_path(),
+            encode_versions(&self.diverged).as_bytes(),
+        )
+        .await?;
         write_atomic(
             &self.cfg.index_path(),
-            serde_json::Value::Object(index).to_string().as_bytes(),
+            encode_versions(&self.known).as_bytes(),
         )
-        .await
+        .await?;
+        write_atomic(&self.cfg.cursor_path, self.cursor.as_bytes()).await
     }
 
+    /// Lexical check only: `rel` has normal components. It says nothing about symlinks on disk,
+    /// so the result must not be used to open, write, chown or chmod as root (use `safe_fs`).
     fn abs(&self, rel: &str) -> Result<PathBuf, SyncError> {
         let ok = !rel.is_empty()
             && Path::new(rel)
@@ -898,12 +952,22 @@ impl Syncer {
             );
             return Ok(());
         };
+        if self.diverged.contains_key(rel) {
+            // Nothing destructive follows: unsaved content stays in the local file.
+            self.push_diverged(rel, &agent).await?;
+            return Ok(());
+        }
         let expected = Some(self.known.get(rel).map_or(0, |k| k.version));
         if self.push(rel, &agent, expected).await? == Pushed::Conflict {
             // The server holds a newer version than the one this write was based on: pull it.
             // The pull keeps this local version as a conflict copy and uploads that.
             let before = self.known.get(rel).map(|k| k.version);
             self.pull().await?;
+            if self.diverged.contains_key(rel) {
+                // The newer version could not be applied here: it must not be overwritten.
+                self.push_diverged(rel, &agent).await?;
+                return Ok(());
+            }
             if self.known.get(rel).map(|k| k.version) == before {
                 // Nothing newer exists (our view was stale): the write wins.
                 self.push(rel, &agent, None).await?;
@@ -912,38 +976,96 @@ impl Syncer {
         Ok(())
     }
 
-    /// Put, upload, commit. `expected` is the optimistic-concurrency version (`None` writes
-    /// freely).
+    /// Uploads the local `rel`, whose server version this VM never applied. That version wins:
+    /// the local content becomes a conflict copy on the server, unless the server version is
+    /// gone (then the local file is created) or the local file already matches it.
+    /// Returns whether the server now holds the local content (at `rel` or as a conflict copy);
+    /// `false` when it is only on this VM's disk (unreadable, too large, or the copy refused).
+    async fn push_diverged(&mut self, rel: &str, agent: &str) -> Result<bool, SyncError> {
+        let Some(bytes) = self.read_local(rel)? else {
+            return Ok(false);
+        };
+        let sha256 = sha_hex(&bytes);
+        if self.diverged.get(rel).is_some_and(|d| d.sha256 == sha256) {
+            if let Some(d) = self.diverged.remove(rel) {
+                self.known.insert(rel.to_string(), d);
+            }
+            self.persist().await?;
+            return Ok(true);
+        }
+        if self.push_bytes(rel, agent, bytes.clone(), Some(0)).await? == Pushed::Done {
+            self.diverged.remove(rel);
+            self.persist().await?;
+            return Ok(true);
+        }
+        let Some(copy) = self.upload_conflict_copy(rel, agent, bytes).await? else {
+            return Ok(false);
+        };
+        tracing::warn!(
+            path = rel,
+            copy,
+            "server version was never applied here: local version uploaded as a conflict copy"
+        );
+        Ok(true)
+    }
+
+    /// The regular file `rel` as it is on disk, read without following symlinks; `None` when it
+    /// is missing, not a regular file, in an unusable path or too large to sync.
+    fn read_local(&self, rel: &str) -> Result<Option<Vec<u8>>, SyncError> {
+        self.abs(rel)?;
+        let opened = match safe_fs::open_read(&self.cfg.root, rel) {
+            Ok(Some(o)) => o,
+            Ok(None) => return Ok(None),
+            Err(e) if safe_fs::is_unusable_path(&e) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        if !opened.is_file {
+            return Ok(None);
+        }
+        if opened.len > MAX_FILE_BYTES {
+            tracing::warn!(path = rel, size = opened.len, "file too large to sync");
+            return Ok(None);
+        }
+        Ok(Some(opened.read_all()?))
+    }
+
+    /// Put, upload, commit of the local `rel`. `expected` is the optimistic-concurrency version
+    /// (`None` writes freely).
     async fn push(
         &mut self,
         rel: &str,
         agent: &str,
         expected: Option<i32>,
     ) -> Result<Pushed, SyncError> {
-        let abs = self.abs(rel)?;
-        let meta = match fs::symlink_metadata(&abs).await {
-            Ok(m) => m,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Pushed::Skipped),
-            Err(e) => return Err(e.into()),
-        };
-        if !meta.is_file() {
+        let Some(bytes) = self.read_local(rel)? else {
             return Ok(Pushed::Skipped);
-        }
-        if meta.len() > MAX_FILE_BYTES {
-            tracing::warn!(path = rel, size = meta.len(), "file too large to sync");
-            return Ok(Pushed::Skipped);
-        }
-        let bytes = match fs::read(&abs).await {
-            Ok(b) => b,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Pushed::Skipped),
-            Err(e) => return Err(e.into()),
         };
-        let sha256 = sha_hex(&bytes);
-        if self.known.get(rel).is_some_and(|k| k.sha256 == sha256) {
+        if self
+            .known
+            .get(rel)
+            .is_some_and(|k| k.sha256 == sha_hex(&bytes))
+        {
             // The server already holds exactly this content (a pull wrote it, or it was
             // rewritten unchanged): nothing to upload, and no echo of pulled changes.
             return Ok(Pushed::Skipped);
         }
+        self.push_bytes(rel, agent, bytes, expected).await
+    }
+
+    /// Put, upload, commit of `bytes` as the server file `rel`; never `Skipped`. Bytes above
+    /// [`MAX_FILE_BYTES`] are refused before any rpc.
+    async fn push_bytes(
+        &mut self,
+        rel: &str,
+        agent: &str,
+        bytes: Vec<u8>,
+        expected: Option<i32>,
+    ) -> Result<Pushed, SyncError> {
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if size > MAX_FILE_BYTES {
+            return Err(SyncError::TooLarge { size });
+        }
+        let sha256 = sha_hex(&bytes);
         let content_type = content_type_of(rel);
         let size_bytes = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
         let put = PutSharedFileRequest {
@@ -1054,6 +1176,10 @@ impl Syncer {
             };
             match self.api.move_file(req).await {
                 Ok(file) => {
+                    // The server now holds the moved file at `new`, and nothing at `old`: any
+                    // version there this VM never applied is gone.
+                    self.diverged.remove(&old);
+                    self.diverged.remove(&new);
                     self.known.remove(&old);
                     self.known.insert(
                         new,
@@ -1075,8 +1201,22 @@ impl Syncer {
                 }
                 Err(e) if e.is_already_exists() => {
                     // The destination is taken on the server: the renamed file overwrites it
-                    // (last writer wins) and the old name goes.
-                    self.push(&new, &agent, None).await?;
+                    // (last writer wins) and the old name goes; a server version this VM never
+                    // applied is kept, though.
+                    if self.diverged.contains_key(&new) {
+                        if !self.push_diverged(&new, &agent).await? {
+                            // The renamed content is on this VM's disk only: the old name keeps
+                            // it on the server.
+                            tracing::warn!(
+                                from = old,
+                                to = new,
+                                "renamed file not saved on the server: old name kept there"
+                            );
+                            continue;
+                        }
+                    } else {
+                        self.push(&new, &agent, None).await?;
+                    }
                     let del = DeleteSharedFileRequest {
                         user_id: self.cfg.user_id.clone(),
                         vm_id: self.cfg.vm_id.clone(),
@@ -1142,110 +1282,176 @@ impl Syncer {
             return Ok(false);
         };
         let rel = file.path.clone();
-        let abs = match self.abs(&rel) {
-            Ok(a) => a,
-            Err(e) => {
-                tracing::warn!(error = %e, "ignoring change with an unsafe path");
-                return Ok(false);
-            }
-        };
-        let local = match fs::read(&abs).await {
-            Ok(bytes) => Some(sha_hex(&bytes)),
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory) => None,
-            Err(e) => return Err(e.into()),
-        };
+        if let Err(e) = self.abs(&rel) {
+            tracing::warn!(error = %e, "ignoring change with an unsafe path");
+            return Ok(false);
+        }
         let record = Known {
             version: file.version,
             sha256: file.sha256.clone(),
         };
+        let local_file = match safe_fs::read_file(&self.cfg.root, &rel, MAX_FILE_BYTES) {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::FileTooLarge => {
+                // Too large to read or to save as a conflict copy: the local file is left as
+                // it is.
+                return Ok(self.skip_remote(rel, record, "local file too large to sync"));
+            }
+            Err(e)
+                if safe_fs::is_unusable_path(&e)
+                    || e.kind() == ErrorKind::InvalidInput
+                    || e.raw_os_error() == Some(libc::ENXIO) =>
+            {
+                // A symlink, FIFO, socket or device at a synced path: the agent's entry is left
+                // alone and never followed as root, and the pull goes on rather than stalling
+                // on this change forever.
+                return Ok(self.skip_remote(rel, record, "not a regular file in a synced path"));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let local = local_file.as_ref().map(|f| sha_hex(&f.bytes));
         if local.as_deref() == Some(file.sha256.as_str()) {
+            self.diverged.remove(&rel);
             self.known.insert(rel, record);
             return Ok(false);
         }
         if change.download_url.is_empty() {
-            tracing::warn!(path = rel, "change has no download URL: skipped");
-            return Ok(false);
+            return Ok(self.skip_remote(rel, record, "change has no download URL"));
         }
         let bytes = self.store.download(&change.download_url).await?;
         if sha_hex(&bytes) != file.sha256 {
             return Err(SyncError::Transfer(format!("checksum mismatch for {rel}")));
         }
-        if let Some(local_sha) = local {
+        if let (Some(local_sha), Some(local_file)) = (local, local_file) {
             let based_on = self.known.get(&rel).map(|k| k.sha256.as_str());
-            if based_on != Some(local_sha.as_str()) {
-                self.keep_conflict_copy(&rel, &abs).await?;
+            if based_on != Some(local_sha.as_str())
+                && !self
+                    .keep_conflict_copy(&rel, &local_file.bytes, local_file.uid)
+                    .await?
+            {
+                // The diverged local version could not be saved: do not overwrite it.
+                return Ok(self.skip_remote(rel, record, "local conflict copy not kept"));
             }
         }
-        self.write_local(&rel, &bytes).await?;
+        if !self.write_local(&rel, &bytes)? {
+            return Ok(self.skip_remote(rel, record, "local write refused"));
+        }
         self.debouncer.cancel_deleted(&rel);
+        self.diverged.remove(&rel);
         self.known.insert(rel, record);
         Ok(true)
     }
 
-    /// Saves the diverged local version of `rel` as `name (conflict <handle>).ext` and uploads it.
-    async fn keep_conflict_copy(&mut self, rel: &str, abs: &Path) -> Result<(), SyncError> {
-        let bytes = fs::read(abs).await?;
-        let owner = fs::metadata(abs).await.ok().map(|m| m.uid());
-        let agent = self.attribute(owner);
-        let handle = agent
-            .as_deref()
-            .map_or_else(|| "local".to_string(), handle_of);
-        let copy = conflict_name(rel, &handle);
-        self.write_local(&copy, &bytes).await?;
-        match agent {
-            Some(agent) => {
-                self.push(&copy, &agent, None).await?;
+    /// Records that the server version `record` of `rel` was not applied locally, so that a
+    /// later local write cannot overwrite it (the pull cursor moves past it). Returns `false`
+    /// (nothing applied).
+    fn skip_remote(&mut self, rel: String, record: Known, why: &str) -> bool {
+        tracing::warn!(
+            path = rel,
+            version = record.version,
+            why,
+            "local apply skipped: server version kept as diverged"
+        );
+        self.diverged.insert(rel, record);
+        false
+    }
+
+    /// Saves the diverged local version of `rel` as a conflict copy: uploaded under the first
+    /// free conflict name, then written locally under it when that name is usable. Returns
+    /// `false` when it was saved nowhere (the server refuses the copy or no name is free, or no
+    /// agent to upload as and an unusable local name); the local `rel` then still holds it.
+    async fn keep_conflict_copy(
+        &mut self,
+        rel: &str,
+        bytes: &[u8],
+        owner: u32,
+    ) -> Result<bool, SyncError> {
+        let Some(agent) = self.attribute(Some(owner)) else {
+            let copy = conflict_name(rel, "local");
+            let kept = self.write_local(&copy, bytes)?;
+            if kept {
+                tracing::warn!(
+                    path = copy,
+                    "conflict copy kept locally: no agent to upload as"
+                );
             }
-            None => tracing::warn!(
-                path = copy,
-                "conflict copy kept locally: no agent to upload as"
-            ),
+            return Ok(kept);
+        };
+        let Some(copy) = self
+            .upload_conflict_copy(rel, &agent, bytes.to_vec())
+            .await?
+        else {
+            return Ok(false);
+        };
+        // The server holds the copy, so a local name that cannot be written loses nothing.
+        self.write_local(&copy, bytes)?;
+        Ok(true)
+    }
+
+    /// Uploads `bytes` as a conflict copy of `rel`: `name (conflict <handle>).ext`, or the next
+    /// free `name (conflict <handle> <n>).ext`. A copy is only created or replaced at the
+    /// version this VM knows, so no server version it has not seen is overwritten.
+    /// Returns `None` when no copy was uploaded because the server refuses it for good (too
+    /// large, name too long, over quota, ...) or no name is free; an error only when a later
+    /// try may succeed.
+    async fn upload_conflict_copy(
+        &mut self,
+        rel: &str,
+        agent: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Option<String>, SyncError> {
+        let handle = handle_of(agent);
+        let sha256 = sha_hex(&bytes);
+        for n in 1..=COPY_NAMES {
+            let tag = if n == 1 {
+                handle.clone()
+            } else {
+                format!("{handle} {n}")
+            };
+            let copy = conflict_name(rel, &tag);
+            if self.diverged.contains_key(&copy) {
+                continue;
+            }
+            let known = self.known.get(&copy);
+            if known.is_some_and(|k| k.sha256 == sha256) {
+                return Ok(Some(copy));
+            }
+            let expected = Some(known.map_or(0, |k| k.version));
+            match self.push_bytes(&copy, agent, bytes.clone(), expected).await {
+                Ok(Pushed::Done) => return Ok(Some(copy)),
+                Ok(_) => {}
+                Err(e) if e.is_refused() => {
+                    tracing::warn!(path = rel, copy, error = %e, "conflict copy refused");
+                    return Ok(None);
+                }
+                Err(e) => return Err(e),
+            }
         }
-        Ok(())
+        tracing::warn!(path = rel, "no free conflict copy name");
+        Ok(None)
     }
 
     /// Writes `bytes` to `rel` as root, atomically, group-writable.
-    async fn write_local(&mut self, rel: &str, bytes: &[u8]) -> Result<(), SyncError> {
-        let abs = self.abs(rel)?;
-        if let Some(parent) = abs.parent() {
-            self.ensure_dir(parent).await?;
-        }
-        self.tmp_seq += 1;
-        let tmp = abs.with_file_name(format!(".~sync-{}", self.tmp_seq));
-        let result = async {
-            fs::write(&tmp, bytes).await?;
-            set_perms(&tmp, FILE_MODE, self.cfg.gid)?;
-            fs::rename(&tmp, &abs).await?;
-            Ok::<(), SyncError>(())
-        }
-        .await;
-        if result.is_err() {
-            let _ = fs::remove_file(&tmp).await;
-        }
-        result
-    }
-
-    async fn ensure_dir(&self, dir: &Path) -> Result<(), SyncError> {
-        let mut missing = Vec::new();
-        let mut cur = dir.to_path_buf();
-        while cur != self.cfg.root
-            && cur.starts_with(&self.cfg.root)
-            && fs::metadata(&cur).await.is_err()
-        {
-            missing.push(cur.clone());
-            if !cur.pop() {
-                break;
+    /// Returns `false` when the path is unusable (a symlink, a directory or other non-file in
+    /// the way, a name too long) and the write was skipped.
+    fn write_local(&self, rel: &str, bytes: &[u8]) -> Result<bool, SyncError> {
+        self.abs(rel)?;
+        let written = safe_fs::write_file(
+            &self.cfg.root,
+            rel,
+            bytes,
+            FILE_MODE,
+            DIR_MODE,
+            self.cfg.gid,
+        );
+        match written {
+            Ok(()) => Ok(true),
+            Err(e) if safe_fs::is_unusable_path(&e) => {
+                tracing::warn!(path = rel, error = %e, "unusable synced path: local write skipped");
+                Ok(false)
             }
+            Err(e) => Err(e.into()),
         }
-        for d in missing.iter().rev() {
-            match fs::create_dir(d).await {
-                Ok(()) => {}
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e.into()),
-            }
-            set_perms(d, DIR_MODE, self.cfg.gid)?;
-        }
-        Ok(())
     }
 
     // ---- main loop ----------------------------------------------------------------------
@@ -1337,13 +1543,31 @@ pub async fn serve(mut cfg: SyncConfig, channel: Channel, shutdown: impl Future<
     syncer.run(source, shutdown).await;
 }
 
+/// Replaces `path` with `bytes` durably: written to `<path>.tmp`, flushed, renamed over `path`,
+/// then the directory is flushed so the rename survives a crash.
 async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SyncError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).await?;
+    let dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(dir).await?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let replaced = async {
+        let mut file = fs::File::create(&tmp).await?;
+        file.write_all(bytes).await?;
+        file.sync_all().await?;
+        drop(file);
+        fs::rename(&tmp, path).await
     }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, bytes).await?;
-    fs::rename(&tmp, path).await?;
+    .await;
+    if let Err(e) = replaced {
+        // Best effort: the write already failed, and a leftover temp file is only clutter.
+        let _ = fs::remove_file(&tmp).await;
+        return Err(e.into());
+    }
+    fs::File::open(dir).await?.sync_all().await?;
     Ok(())
 }
 

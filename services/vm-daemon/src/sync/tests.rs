@@ -4,6 +4,7 @@
 #![allow(clippy::assert_is_empty, clippy::similar_names)]
 
 use std::collections::{BTreeMap, HashMap};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::sync::Mutex;
 
 use guard_proto::computer::v1::{ListSharedChangesResponse, SharedFileChange};
@@ -29,6 +30,10 @@ struct State {
     objects: HashMap<String, Vec<u8>>,
     calls: Vec<String>,
     seq: u64,
+    /// Total bytes the user may store; `None` is unlimited.
+    quota: Option<i64>,
+    /// An error every `put` answers with (a server outage).
+    put_error: Option<Code>,
 }
 
 /// A Computer Runtime in memory: the five rpcs plus the presigned object store.
@@ -50,6 +55,31 @@ fn check(expected: Option<i32>, current: Option<i32>) -> Result<(), SyncError> {
         (Some(n), Some(c)) if n == c => Ok(()),
         _ => Err(status(Code::Aborted, "version_conflict")),
     }
+}
+
+/// The write checks of the real server (computer-runtime `shared.rs` `validate_write`,
+/// `shared_path.rs`, the store's quota check), with its codes.
+fn validate_write(st: &State, path: &str, size: i64) -> Result<(), SyncError> {
+    if let Some(code) = st.put_error {
+        return Err(status(code, "unavailable"));
+    }
+    if size > 100 * 1024 * 1024 {
+        return Err(status(Code::InvalidArgument, "file_too_large"));
+    }
+    if path.len() > 1024 {
+        return Err(status(Code::InvalidArgument, "path_too_long"));
+    }
+    if path.split('/').any(|s| s.len() > 255) {
+        return Err(status(Code::InvalidArgument, "segment_too_long"));
+    }
+    if let Some(quota) = st.quota {
+        let current = st.files.get(path).map_or(0, |f| f.bytes.len());
+        let used: usize = st.files.values().map(|f| f.bytes.len()).sum();
+        if i64::try_from(used - current).unwrap() + size > quota {
+            return Err(status(Code::ResourceExhausted, "quota_exceeded"));
+        }
+    }
+    Ok(())
 }
 
 fn meta(path: &str, f: &StoredFile) -> SharedFile {
@@ -109,6 +139,7 @@ impl SharedApi for Fake {
     async fn put(&self, req: PutSharedFileRequest) -> Result<PutSharedFileResponse, SyncError> {
         let mut st = self.st.lock().unwrap();
         st.calls.push(format!("put {} {}", req.path, req.agent_id));
+        validate_write(&st, &req.path, req.size_bytes)?;
         check(
             req.expected_version,
             st.files.get(&req.path).map(|f| f.version),
@@ -123,6 +154,7 @@ impl SharedApi for Fake {
         let mut st = self.st.lock().unwrap();
         st.calls
             .push(format!("commit {} {}", req.path, req.agent_id));
+        validate_write(&st, &req.path, req.size_bytes)?;
         check(
             req.expected_version,
             st.files.get(&req.path).map(|f| f.version),
@@ -584,6 +616,419 @@ async fn a_server_path_that_escapes_the_root_is_ignored() {
     assert_eq!(env.syncer.pull().await.unwrap(), 1);
     assert!(!env.dir.path().join("evil.txt").exists());
     assert_eq!(env.read("ok.txt"), "y");
+}
+
+#[tokio::test]
+async fn a_planted_temp_name_symlink_is_never_written_through() {
+    let mut env = env();
+    let outside = env.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let target = outside.join("target");
+    std::fs::write(&target, "orig").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&target, env.path(".~sync-1")).unwrap();
+    env.fake.server_write("a.txt", "remote", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "orig");
+    assert_eq!(std::fs::metadata(&target).unwrap().mode() & 0o777, 0o600);
+    assert_eq!(env.read("a.txt"), "remote");
+    assert!(std::fs::symlink_metadata(env.path(".~sync-1"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
+
+#[tokio::test]
+async fn a_symlinked_file_is_not_read_into_a_conflict_copy() {
+    let mut env = env();
+    env.fake.server_write("report.txt", "v1", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    let secret = env.dir.path().join("outside/secret");
+    std::fs::create_dir_all(secret.parent().unwrap()).unwrap();
+    std::fs::write(&secret, "TOPSECRET").unwrap();
+    std::fs::remove_file(env.path("report.txt")).unwrap();
+    std::os::unix::fs::symlink(&secret, env.path("report.txt")).unwrap();
+    env.fake.server_write("report.txt", "v2", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    for entry in std::fs::read_dir(env.path("")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(!name.contains("(conflict"), "conflict copy {name}");
+    }
+    for p in env.fake.paths() {
+        assert!(!p.contains("(conflict"), "uploaded {p}");
+        assert_ne!(env.fake.content(&p).as_deref(), Some("TOPSECRET"));
+    }
+    assert!(std::fs::symlink_metadata(env.path("report.txt"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(env.syncer.known("report.txt").unwrap().version, 1);
+}
+
+#[tokio::test]
+async fn a_symlinked_directory_does_not_redirect_writes() {
+    let mut env = env();
+    env.fake.server_write("docs/x", "v1", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    let outside = env.dir.path().join("outside/d");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::remove_dir_all(env.path("docs")).unwrap();
+    std::os::unix::fs::symlink(&outside, env.path("docs")).unwrap();
+    env.fake.server_write("docs/y", "remote", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert!(!outside.join("y").exists());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert!(env.syncer.known("docs/y").is_none());
+    assert_eq!(env.read("ok.txt"), "fine");
+}
+
+#[tokio::test]
+async fn a_fifo_at_a_synced_path_is_skipped_without_stalling_the_pull() {
+    let mut env = env();
+    let fifo =
+        std::ffi::CString::new(env.path("pipe").into_os_string().into_encoded_bytes()).unwrap();
+    // SAFETY: `fifo` is a valid NUL-terminated path that outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    env.fake.server_write("pipe", "remote", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert!(env.syncer.known("pipe").is_none());
+    assert_eq!(env.read("ok.txt"), "fine");
+}
+
+#[tokio::test]
+async fn poc_skipped_remote_version_is_silently_overwritten() {
+    let mut env = env();
+    env.write("f.txt", "v1");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    let outside = env.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("t"), "outside").unwrap();
+    std::fs::remove_file(env.path("f.txt")).unwrap();
+    std::os::unix::fs::symlink(outside.join("t"), env.path("f.txt")).unwrap();
+    env.fake.server_write("f.txt", "v2", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    std::fs::remove_file(env.path("f.txt")).unwrap();
+    env.write("f.txt", "mine");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+
+    assert_eq!(
+        env.fake.content("f.txt").as_deref(),
+        Some("v2"),
+        "the version this VM never applied survives"
+    );
+    let copy = format!("f (conflict {}).txt", handle_of(AGENT_A));
+    assert_eq!(env.fake.content(&copy).as_deref(), Some("mine"));
+    assert_eq!(
+        std::fs::read_to_string(outside.join("t")).unwrap(),
+        "outside"
+    );
+}
+
+#[tokio::test]
+async fn a_skipped_remote_version_survives_a_daemon_restart() {
+    let mut env = env();
+    env.write("f.txt", "v1");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    std::fs::remove_file(env.path("f.txt")).unwrap();
+    std::fs::create_dir(env.path("f.txt")).unwrap();
+    env.fake.server_write("f.txt", "v2", AGENT_B);
+    env.syncer.pull().await.unwrap();
+
+    env.syncer = syncer(config(env.dir.path()), &env.fake, Some(AGENT_A));
+    env.syncer.load().await;
+    std::fs::remove_dir(env.path("f.txt")).unwrap();
+    env.write("f.txt", "mine");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    assert_eq!(env.fake.content("f.txt").as_deref(), Some("v2"));
+    let copy = format!("f (conflict {}).txt", handle_of(AGENT_A));
+    assert_eq!(env.fake.content(&copy).as_deref(), Some("mine"));
+}
+
+#[tokio::test]
+async fn a_skipped_remote_version_deleted_since_lets_the_local_file_be_created() {
+    let mut env = env();
+    std::fs::create_dir(env.path("f.txt")).unwrap();
+    env.fake.server_write("f.txt", "remote", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    env.fake.st.lock().unwrap().files.remove("f.txt");
+    std::fs::remove_dir(env.path("f.txt")).unwrap();
+    env.write("f.txt", "mine");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    assert_eq!(env.fake.content("f.txt").as_deref(), Some("mine"));
+    assert_eq!(env.fake.paths(), ["f.txt"], "no conflict copy needed");
+}
+
+#[tokio::test]
+async fn a_blocked_conflict_name_does_not_lose_the_remote_version() {
+    let mut env = env();
+    env.write("f.txt", "v1");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    let copy = format!("f (conflict {}).txt", handle_of(AGENT_A));
+    std::fs::create_dir(env.path(&copy)).unwrap();
+    env.write("f.txt", "mine");
+    env.fake.server_write("f.txt", "v2", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    env.settle(written("f.txt"), Some(UID_A)).await;
+
+    assert_eq!(env.fake.content("f.txt").as_deref(), Some("v2"));
+    assert_eq!(env.fake.content(&copy).as_deref(), Some("mine"));
+    assert_eq!(env.read("f.txt"), "v2");
+    assert!(
+        env.path(&copy).is_dir(),
+        "the agent's directory is left alone"
+    );
+}
+
+#[tokio::test]
+async fn a_directory_at_a_synced_path_is_skipped_without_stalling_the_pull() {
+    let mut env = env();
+    env.fake.server_write("a.txt", "v1", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    std::fs::remove_file(env.path("a.txt")).unwrap();
+    std::fs::create_dir(env.path("a.txt")).unwrap();
+    env.fake.server_write("a.txt", "v2", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert_eq!(env.read("ok.txt"), "fine");
+    assert!(env.path("a.txt").is_dir());
+    assert_eq!(env.syncer.known("a.txt").unwrap().version, 1);
+}
+
+#[tokio::test]
+async fn a_too_long_conflict_name_does_not_stall_the_pull() {
+    let mut env = env();
+    // 250 bytes fit a name; the conflict copy's 268 do not.
+    let name = format!("{}.txt", "n".repeat(246));
+    env.write(&name, "mine");
+    env.fake.server_write(&name, "theirs", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    env.fake.server_write("later.txt", "later", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert_eq!(env.read("ok.txt"), "fine");
+    assert_eq!(env.read("later.txt"), "later");
+    assert_eq!(env.read(&name), "mine", "the local edit is kept in place");
+    assert_eq!(env.syncer.diverged.get(&name).map(|d| d.version), Some(1));
+    assert_eq!(env.fake.content(&name).as_deref(), Some("theirs"));
+}
+
+#[tokio::test]
+async fn a_conflict_copy_too_large_for_the_server_does_not_stall_the_pull() {
+    let mut env = env();
+    env.write("big.bin", "v1");
+    env.settle(written("big.bin"), Some(UID_A)).await;
+    let size = 101 * 1024 * 1024;
+    std::fs::write(env.path("big.bin"), vec![b'x'; size]).unwrap();
+    env.fake.server_write("big.bin", "theirs", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    env.fake.server_write("later.txt", "later", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert_eq!(env.read("ok.txt"), "fine");
+    assert_eq!(env.read("later.txt"), "later");
+    let len = std::fs::metadata(env.path("big.bin")).unwrap().len();
+    assert_eq!(
+        len,
+        u64::try_from(size).unwrap(),
+        "the local edit is kept in place"
+    );
+    assert_eq!(
+        env.syncer.diverged.get("big.bin").map(|d| d.version),
+        Some(2)
+    );
+    assert_eq!(env.fake.content("big.bin").as_deref(), Some("theirs"));
+    assert!(
+        !env.fake.calls().iter().any(|c| c.contains("(conflict")),
+        "an oversized copy is never sent: {:?}",
+        env.fake.calls()
+    );
+}
+
+#[tokio::test]
+async fn no_free_conflict_copy_name_does_not_stall_the_pull() {
+    let mut env = env();
+    env.write("f.txt", "v1");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    let h = handle_of(AGENT_A);
+    for n in 1..=COPY_NAMES {
+        let tag = if n == 1 {
+            h.clone()
+        } else {
+            format!("{h} {n}")
+        };
+        let copy = conflict_name("f.txt", &tag);
+        std::fs::create_dir_all(env.path(&copy)).unwrap();
+        env.fake.server_write(&copy, "x", AGENT_B);
+    }
+    env.syncer.pull().await.unwrap();
+    env.write("f.txt", "mine");
+    env.fake.server_write("f.txt", "v2", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    env.fake.server_write("later.txt", "later", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert_eq!(env.read("ok.txt"), "fine");
+    assert_eq!(env.read("later.txt"), "later");
+    assert_eq!(env.read("f.txt"), "mine");
+    assert_eq!(env.syncer.diverged.get("f.txt").map(|d| d.version), Some(2));
+    assert_eq!(env.fake.content("f.txt").as_deref(), Some("v2"));
+}
+
+#[tokio::test]
+async fn a_conflict_copy_over_quota_does_not_stall_the_pull() {
+    let mut env = env();
+    env.write("f.txt", "v1");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    env.write("f.txt", "a much longer local edit");
+    env.fake.server_write("f.txt", "v2", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.fake.st.lock().unwrap().quota = Some(8);
+    env.syncer.pull().await.unwrap();
+    assert_eq!(env.read("ok.txt"), "fine");
+    assert_eq!(env.read("f.txt"), "a much longer local edit");
+    assert_eq!(env.syncer.diverged.get("f.txt").map(|d| d.version), Some(2));
+}
+
+#[tokio::test]
+async fn a_conflict_copy_hitting_an_outage_stops_the_pull_for_a_retry() {
+    let mut env = env();
+    env.write("f.txt", "v1");
+    env.settle(written("f.txt"), Some(UID_A)).await;
+    let cursor = env.syncer.cursor().to_string();
+    env.write("f.txt", "mine");
+    env.fake.server_write("f.txt", "v2", AGENT_B);
+    env.fake.st.lock().unwrap().put_error = Some(Code::Unavailable);
+    assert!(env.syncer.pull().await.is_err());
+    assert_eq!(env.syncer.cursor(), cursor);
+    assert!(env.syncer.diverged.is_empty());
+    assert_eq!(env.read("f.txt"), "mine");
+
+    env.fake.st.lock().unwrap().put_error = None;
+    env.syncer.pull().await.unwrap();
+    let copy = format!("f (conflict {}).txt", handle_of(AGENT_A));
+    assert_eq!(env.fake.content(&copy).as_deref(), Some("mine"));
+    assert_eq!(env.read("f.txt"), "v2");
+}
+
+#[tokio::test]
+async fn a_move_onto_a_diverged_path_clears_it() {
+    let mut env = env();
+    env.fake.server_write("b.txt", "remote", AGENT_B);
+    std::fs::create_dir(env.path("b.txt")).unwrap();
+    env.syncer.pull().await.unwrap();
+    assert!(env.syncer.diverged.contains_key("b.txt"));
+    env.fake.st.lock().unwrap().files.remove("b.txt");
+    std::fs::remove_dir(env.path("b.txt")).unwrap();
+    env.write("a.txt", "A");
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    std::fs::rename(env.path("a.txt"), env.path("b.txt")).unwrap();
+    env.settle(moved("a.txt", "b.txt"), Some(UID_A)).await;
+    assert!(!env.syncer.diverged.contains_key("b.txt"));
+    env.write("b.txt", "edited");
+    env.settle(written("b.txt"), Some(UID_A)).await;
+    env.syncer.pull().await.unwrap();
+    assert_eq!(env.fake.content("b.txt").as_deref(), Some("edited"));
+    assert_eq!(env.read("b.txt"), "edited");
+    assert_eq!(env.fake.paths(), ["b.txt"], "no conflict copy");
+}
+
+#[tokio::test]
+async fn a_move_onto_a_diverged_path_whose_copy_is_refused_keeps_the_old_name() {
+    let mut env = env();
+    env.fake.server_write("b.txt", "remote", AGENT_B);
+    std::fs::create_dir(env.path("b.txt")).unwrap();
+    env.syncer.pull().await.unwrap();
+    assert!(env.syncer.diverged.contains_key("b.txt"));
+    std::fs::remove_dir(env.path("b.txt")).unwrap();
+    env.write("a.txt", "A");
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    // Room for what is stored (7 bytes), none for a conflict copy of a.txt.
+    env.fake.st.lock().unwrap().quota = Some(7);
+    std::fs::rename(env.path("a.txt"), env.path("b.txt")).unwrap();
+    env.settle(moved("a.txt", "b.txt"), Some(UID_A)).await;
+
+    assert_eq!(
+        env.fake.content("a.txt").as_deref(),
+        Some("A"),
+        "the renamed content stays on the server under its old name"
+    );
+    assert_eq!(env.fake.content("b.txt").as_deref(), Some("remote"));
+    assert!(
+        !env.fake.calls().iter().any(|c| c.starts_with("delete ")),
+        "nothing deleted: {:?}",
+        env.fake.calls()
+    );
+    assert!(env.syncer.known("a.txt").is_some());
+    assert!(env.syncer.diverged.contains_key("b.txt"));
+    assert_eq!(env.read("b.txt"), "A");
+}
+
+#[tokio::test]
+async fn a_huge_local_file_is_not_read_and_the_remote_version_is_kept_as_diverged() {
+    let mut env = env();
+    env.write("big.bin", "v1");
+    env.settle(written("big.bin"), Some(UID_A)).await;
+    let huge = 50 * 1024 * 1024 * 1024;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(env.path("big.bin"))
+        .unwrap()
+        .set_len(huge)
+        .unwrap();
+    env.fake.server_write("big.bin", "theirs", AGENT_B);
+    env.fake.server_write("ok.txt", "fine", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    assert_eq!(env.read("ok.txt"), "fine");
+    assert_eq!(
+        std::fs::metadata(env.path("big.bin")).unwrap().len(),
+        huge,
+        "the local file is left untouched"
+    );
+    assert_eq!(
+        env.syncer.diverged.get("big.bin").map(|d| d.version),
+        Some(2)
+    );
+    assert_eq!(env.fake.content("big.bin").as_deref(), Some("theirs"));
+}
+
+#[tokio::test]
+async fn a_failed_state_write_leaves_no_temp_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("state");
+    std::fs::create_dir_all(target.join("in-the-way")).unwrap();
+    assert!(write_atomic(&target, b"x").await.is_err());
+    assert!(!dir.path().join("state.tmp").exists());
+}
+
+#[tokio::test]
+async fn state_files_are_replaced_without_leftover_temp_files() {
+    let mut env = env();
+    env.fake.server_write("a.txt", "v1", AGENT_B);
+    env.syncer.pull().await.unwrap();
+    let mut names: Vec<_> = std::fs::read_dir(env.dir.path().join("state"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["shared.cursor", "shared.diverged", "shared.index"]);
+}
+
+#[tokio::test]
+async fn a_synced_file_replaced_by_a_symlink_is_not_uploaded_through_it() {
+    let mut env = env();
+    env.write("a.txt", "v1");
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    let secret = env.dir.path().join("outside/secret");
+    std::fs::create_dir_all(secret.parent().unwrap()).unwrap();
+    std::fs::write(&secret, "TOPSECRET").unwrap();
+    std::fs::remove_file(env.path("a.txt")).unwrap();
+    std::os::unix::fs::symlink(&secret, env.path("a.txt")).unwrap();
+    env.fake.clear_calls();
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
+    assert_eq!(env.fake.content("a.txt").as_deref(), Some("v1"));
 }
 
 // ---- conflicts -------------------------------------------------------------------------
