@@ -7,10 +7,13 @@
  * With test-file arguments (repo-relative): runs each owning package's `test` script scoped to
  * its files, so `pnpm test -- path/to/x.test.ts` works. A package whose files include an
  * integration suite runs with VITEST_SUITE=integration and the caller's environment unchanged.
+ * TEST_MAX_WORKERS (a count or a share of the cores, default 25%) caps Jest and Vitest workers;
+ * the unit run also tests one package at a time and caps cargo's build jobs and test threads to it.
  */
 /* global process, URL */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { preferRustup } from './rustup-path.mjs';
 
@@ -34,6 +37,37 @@ function unitEnv() {
   const env = { ...process.env, VITEST_SUITE: 'unit' };
   for (const name of SERVICE_VARS) delete env[name];
   return env;
+}
+
+/** Worker cap: a count or a share of the cores (Jest/Vitest syntax). */
+const MAX_WORKERS = process.env.TEST_MAX_WORKERS || '25%';
+const PERCENT = 100;
+
+/**
+ * Resolve the worker cap to a count of at least 1.
+ * @param {string} cap - a count, or a percentage of the available cores.
+ * @returns {number} worker count.
+ */
+function workerCount(cap) {
+  const value = Number.parseFloat(cap);
+  if (!Number.isFinite(value))
+    throw new Error(`TEST_MAX_WORKERS must be a count or a percentage, got '${cap}'`);
+  const count = cap.endsWith('%')
+    ? Math.floor((availableParallelism() * value) / PERCENT)
+    : Math.floor(value);
+  return Math.max(1, count);
+}
+
+/** The cap as a count, validated before any test runs. */
+const WORKER_COUNT = String(workerCount(MAX_WORKERS));
+
+/**
+ * Cargo variables for the cap, keeping any the caller already set.
+ * @param {NodeJS.ProcessEnv} env - base environment.
+ * @returns {NodeJS.ProcessEnv} environment with CARGO_BUILD_JOBS and RUST_TEST_THREADS.
+ */
+function withCargoCap(env) {
+  return { CARGO_BUILD_JOBS: WORKER_COUNT, RUST_TEST_THREADS: WORKER_COUNT, ...env };
 }
 
 preferRustup();
@@ -124,18 +158,19 @@ function cargoTest(crateDir, file) {
   const target = /^tests\/[^/]+\.rs$/.test(rel)
     ? ['--test', rel.slice(TESTS_PREFIX_LEN, rel.length - RS_SUFFIX_LEN)]
     : [];
-  return run('cargo', ['test', '--manifest-path', join(crateDir, 'Cargo.toml'), ...target], root);
+  const args = ['test', '--manifest-path', join(crateDir, 'Cargo.toml'), ...target];
+  return run('cargo', args, root, withCargoCap(process.env));
 }
 
 /**
- * Whole-repo unit run: `pnpm -r test` (parallel) then cargo, both without services. Names
- * whichever failed as the last stderr line.
+ * Whole-repo unit run: `pnpm -r test` (one package at a time) then cargo, both without services.
+ * Names whichever failed as the last stderr line.
  * @returns {number} exit status.
  */
 function runAll() {
   const env = unitEnv();
-  const pnpmStatus = pnpm(['-r', '--if-present', 'test'], root, env);
-  const cargoStatus = run('cargo', ['test', '--workspace'], root, env);
+  const pnpmStatus = pnpm(['-r', '--if-present', '--workspace-concurrency=1', 'test'], root, env);
+  const cargoStatus = run('cargo', ['test', '--workspace'], root, withCargoCap(env));
   const failed = [pnpmStatus && 'pnpm -r test', cargoStatus && 'cargo'].filter(Boolean);
   if (failed.length > 0) process.stderr.write(`failed: ${failed.join(', ')}\n`);
   return cargoStatus || pnpmStatus;
