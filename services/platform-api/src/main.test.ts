@@ -27,17 +27,20 @@ describe('optionalDeps devPlaintextRegistryAdmin', () => {
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     expect(optionalDeps(config).devPlaintextRegistryAdmin).toBe(true);
+    expect(optionalDeps(config).devPlaintextComputer).toBe(true);
   });
 
   it.each([undefined, ''])('is off when MAGNET_INSECURE_DEV_AUTH is %j', (value) => {
     vi.stubEnv('NODE_ENV', 'test');
     vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', value);
     expect(optionalDeps(config).devPlaintextRegistryAdmin).toBe(false);
+    expect(optionalDeps(config).devPlaintextComputer).toBe(false);
   });
 
   it('is off in production even with the opt-in', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     expect(optionalDeps(config).devPlaintextRegistryAdmin).toBe(false);
+    expect(optionalDeps(config).devPlaintextComputer).toBe(false);
   });
 });

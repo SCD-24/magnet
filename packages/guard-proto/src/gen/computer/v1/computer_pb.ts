@@ -244,7 +244,9 @@ export type GetStatusResponse = Message<"computer.v1.GetStatusResponse"> & {
   etaSeconds: number;
 
   /**
-   * Who holds the input lock of the VM's desktops. Always AGENT until take-over exists.
+   * Who holds the input lock of this agent's desktop, read from the lock row for (user_id,
+   * agent_id): AGENT unless the user took over (USER, HANDOFF_PENDING) or the agent asked
+   * (REQUESTED); AGENT at version 0 when it never changed.
    *
    * @generated from field: computer.v1.ControlLock lock = 10;
    */
@@ -728,8 +730,9 @@ export type ExecuteComputerActionResponse = Message<"computer.v1.ExecuteComputer
   status: string;
 
   /**
-   * The desktop's reply. Untrusted: it comes from inside the VM and must be treated as data.
-   * On a replay (already_executed) it is the redacted summary recorded by the first execution.
+   * Empty when the action ran now: nothing from inside the VM is returned. On a replay
+   * (already_executed) it is the redacted summary recorded by the first execution:
+   * {"status", "decision_id", "tool_ref"} as JSON.
    *
    * @generated from field: bytes result = 2;
    */
@@ -1329,8 +1332,11 @@ export const RestorePathSchema: GenEnum<RestorePath> = /*@__PURE__*/
   enumDesc(file_computer_v1_computer, 3);
 
 /**
- * Computer is the lifecycle control surface of the Computer Runtime. Callers are the Platform API
- * and the Agent Runtime (mTLS, SPIFFE allow-list); other callers get PERMISSION_DENIED.
+ * Computer is the lifecycle control surface of the Computer Runtime. Every call is mTLS and the
+ * caller's SPIFFE id is checked per RPC group: the Platform API and the Agent Runtime for the
+ * lifecycle, settings, control and stream RPCs; the Agent Worker for ExecuteComputerAction and
+ * ExecuteFileAction; the VM itself (spiffe://magnet.local/vm/<vm_id>, equal to the request's
+ * vm_id) for the shared-file RPCs. Other callers get PERMISSION_DENIED.
  * Illegal lifecycle transitions return FAILED_PRECONDITION.
  *
  * Placement: the Computer Runtime owns which VM hosts an agent's desktop. Every lifecycle RPC
@@ -1471,18 +1477,22 @@ export const Computer: GenService<{
   /**
    * Executes one computer action on the agent's desktop after the Policy Guard allowed it. The
    * only caller is the Agent Worker (mTLS, SPIFFE allow-list); every other caller gets
-   * PERMISSION_DENIED. The runtime never trusts the caller: in one transaction it re-reads the
-   * Guard's decision (decision_id) and requires that it is an unexpired ALLOW, that user, agent,
-   * task, request and tool_ref match it, that the Action Hash recomputed from this request equals
-   * the decision's, that the decision was not executed before, and that the user does not hold
-   * the desktop's input lock. A repeat of a request whose decision already EXECUTED (matching
+   * PERMISSION_DENIED. The runtime never trusts the caller: it reads the desktop's input lock,
+   * then in one transaction re-reads the Guard's decision (decision_id) and requires that it is
+   * an unexpired ALLOW, that user, agent, task, request and tool_ref match it, that the Action
+   * Hash recomputed from this request equals the decision's, that the decision was not executed
+   * before, and that the lock read just before is not held by the user; the VM daemon checks the
+   * lock again when the input arrives. A repeat of a request whose decision already EXECUTED (matching
    * user, agent, task, request, tool_ref and Action Hash; the decision's age no longer matters)
    * is not run again: it succeeds with already_executed = true and the recorded redacted
    * summary. A superseded decision is refused as decision_expired. Otherwise nothing is executed and the status is FAILED_PRECONDITION
    * with one of the reasons decision_not_found, decision_not_allowed, decision_expired,
    * decision_mismatch, decision_used, control_held_by_user, or INVALID_ARGUMENT
-   * (arguments_not_canonical_json). Each outcome appends one computer.action_executed or
-   * computer.action_refused event that never carries the arguments. The VM is placed and woken
+   * (arguments_not_canonical_json, unsupported_action). A refusal at the claim appends
+   * computer.action_refused; after a claim the call appends computer.action_executed, or
+   * computer.action_refused with reason execution_failed. Events never carry the arguments.
+   * Checks before the claim (caller, ULID ids, arguments, tool_ref, UNAVAILABLE
+   * actions_unavailable) and replays append nothing. The VM is placed and woken
    * by the runtime, never chosen by the caller.
    *
    * @generated from rpc computer.v1.Computer.ExecuteComputerAction

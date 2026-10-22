@@ -38,7 +38,9 @@ const optionalString = z.preprocess(
  * _SECRET_KEY (all or none; optional _REGION) point at the MinIO bucket behind the shared folder
  * (unset → the /v1/shared-files routes answer 503); SHARED_FILES_QUOTA_BYTES caps a user's total
  * stored bytes (default 5 GiB, beyond it uploads answer 507). COMPUTER_URL (Computer Runtime gRPC;
- * mTLS only for an https:// URL) and COMPUTER_TICKET_SECRET (HMAC key for computer view tickets,
+ * must be https:// with GUARD_TLS_CERT/KEY/CA (mTLS); without mTLS - h2c for http://, server TLS
+ * with no client certificate for https:// without those files - only with
+ * MAGNET_INSECURE_DEV_AUTH=1) and COMPUTER_TICKET_SECRET (HMAC key for computer view tickets,
  * at least 32 characters) are both needed for the /v1/agents/:id/computer routes and
  * /v1/computer/stream; when either is unset they answer 503. WEB_SEARCH_PROVIDER (`brave` or empty)
  * only tells GET /v1/model-providers whether web search is available on this deployment.

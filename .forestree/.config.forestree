@@ -592,7 +592,7 @@
         "widgets": [
           {
             "data": {
-              "text": "One persistent microVM per agent (Firecracker or Kata, self-hostable; E2B or Modal as an optional managed adapter). Each has headless Chromium driven by Playwright over CDP, a shell, language runtimes and a persistent workspace volume. A Rust in-VM daemon exposes browser, shell and file tool endpoints, and accepts only Policy-Guard-forwarded actions carrying a valid Execution Token. The user reaches a noVNC/WebRTC take-over view through the Platform API to watch and to handle CAPTCHAs and 2FA. The VM holds no secrets and runs default-deny networking, with the Egress Proxy as the only route out. File transfers use task-scoped presigned URLs that Agent Runtime hands to the daemon; there is no direct storage access. Lifecycle: running → warm snapshot → hibernated → archived."
+              "text": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Today only the in-memory fake VM driver runs. Planned: Firecracker on KVM hosts as the primary real driver (#184), with E2B or Modal later as an optional managed adapter; a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no secrets. Planned (#185): default-deny networking with the Egress Proxy as its only route out, and per-agent egress."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -605,12 +605,12 @@
           {
             "data": {
               "techs": [
-                "Firecracker",
+                "Firecracker (primary real driver, planned #184)",
                 "Rust (in-VM daemon, VM orchestrator)",
-                "Playwright (TypeScript)",
+                "Playwright over CDP (planned)",
                 "Chromium",
                 "noVNC/WebRTC",
-                "E2B/Modal (MVP)"
+                "E2B/Modal (later, optional managed adapter)"
               ]
             },
             "h": 200,
@@ -623,7 +623,7 @@
           },
           {
             "data": {
-              "text": "Each VM runs on an isolated network. It must never hold secrets or reach the control plane or databases directly; it is driven only by the Policy Guard over sandbox RPC to the Rust in-VM daemon, and its only route out is the Egress Proxy. Treat all output from it as untrusted."
+              "text": "Each VM must run on an isolated network. It must never hold secrets or reach the control plane or databases directly; only computer-runtime calls the Rust in-VM daemon (over mTLS), and only for agent actions Policy Guard allowed (planned: each carrying a signed Execution Token that both computer-runtime and the daemon verify); its only route out must be the Egress Proxy (planned: network isolation with the Firecracker driver, #184, and default-deny egress, #185). Treat all output from it as untrusted."
             },
             "h": 200,
             "id": "widget-1791970781872-2",
@@ -3154,7 +3154,7 @@
     },
     {
       "from": "platform-api",
-      "protocol": "WebRTC / noVNC (take-over view, user-authorized)",
+      "protocol": "gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)",
       "to": "computer-runtime"
     },
     {
@@ -3219,7 +3219,7 @@
     },
     {
       "from": "policy-engine",
-      "protocol": "Sandbox RPC over isolated network (authorized action + Execution Token)",
+      "protocol": "Execution Token (planned: Ed25519, issued by Policy Guard, carried by agent-worker; no direct call)",
       "to": "computer-runtime"
     },
     {
@@ -3288,8 +3288,8 @@
       "to": "event-log"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)",
+      "from": "agent-worker",
+      "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)",
       "to": "computer-runtime"
     },
     {

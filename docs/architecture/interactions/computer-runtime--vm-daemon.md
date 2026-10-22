@@ -18,10 +18,10 @@ mTLS with SPIFFE ids. The daemon admits only computer-runtime's id (`COMPUTER_RU
 
 ## Flow
 
-1. On `EnsureRunning`, computer-runtime calls `EnsureDesktop` for the agent.
-2. When a viewer connects, `OpenStream` from platform-api becomes `StreamDesktop`.
+1. `EnsureRunning` only starts or wakes the VM; it does not call the daemon. computer-runtime calls `EnsureDesktop` from `ensure_desktop` in `lifecycle.rs`, which runs when a viewer opens a stream (`open_stream`) and before an agent action (`perform`).
+2. When a viewer connects, `OpenStream` from platform-api starts the desktop as above, then becomes `StreamDesktop`.
 3. Lock changes from `control.rs` are pushed with `SetControl` (`lifecycle.rs`).
-4. Agent input arrives as `AgentInput`, after a guard allow. Wiring agent input end to end is part of #194.
+4. Agent input arrives as `AgentInput` (`perform` in `lifecycle.rs`), after computer-runtime has re-checked and claimed the guard's allow. A daemon refusal with `control_held_by_user` comes back to agent-worker as `FAILED_PRECONDITION control_held_by_user`.
 
 ## Code
 

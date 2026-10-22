@@ -1,7 +1,46 @@
 # computer-runtime
 
-Rust gRPC service (`magnet.computer.v1.Computer`) that owns Computer VM lifecycle and the
-agent-facing shared-file RPCs.
+Rust gRPC service (`computer.v1.Computer`, `proto/computer/v1/computer.proto`) that owns Computer VM
+lifecycle, the input lock, the desktop stream, action execution and the agent-facing shared-file RPCs.
+Every call is mTLS; the caller's SPIFFE id (`spiffe://magnet.local/<workload>`) is checked per RPC:
+`/platform-api` and `/agent-runtime` for lifecycle, settings, control and stream; `/agent-worker` for
+`ExecuteComputerAction` and `ExecuteFileAction`; `/vm/<vm_id>` for the shared-file RPCs. Anyone else
+gets `PERMISSION_DENIED` (`caller_not_allowed`).
+
+## Lifecycle
+
+`EnsureRunning`, `GetStatus`, `Sleep` and `Reset` take `(user_id, agent_id)`. The state machine is
+STARTING, RUNNING, PAUSED, HIBERNATED, ARCHIVED, FAILED (`machine.rs`; `lifecycle.rs` drives it). The idle loop (`idle.rs`)
+pauses a RUNNING VM after 10 min, hibernates after 2 h and archives after 30 days of idleness. Only the
+in-memory fake VM driver exists; `VM_DRIVER` set to a real driver refuses to start (#184). `GetStatus`
+returns the VM state, restore path, `eta_seconds`, the live `shared_enabled`, and the agent's input lock
+(`lock`, `lock_version`; `AGENT` at version 0 when it never changed).
+
+## Actions
+
+`ExecuteComputerAction` reads the input lock, then re-checks and claims the Policy Guard decision in one
+transaction (unexpired ALLOW, matching ids and tool_ref, recomputed Action Hash, not executed before; a
+user-held lock from the earlier read also refuses), wakes the VM and desktop itself, then forwards the
+input to the VM daemon, which checks the lock again. A refusal at the claim appends
+`computer.action_refused`; after a claim the call appends `computer.action_executed`, or
+`computer.action_refused` with reason `execution_failed` (never the arguments). Checks before the claim
+append nothing: `PERMISSION_DENIED`, a non-ULID id, `arguments_not_canonical_json`,
+`unsupported_action`, `actions_unavailable` and `files_unavailable`. A replay appends nothing either.
+The decision is valid for `COMPUTER_DECISION_TTL_SECS` (default 60). `ExecuteFileAction` is described
+below.
+
+## Control
+
+`GetControl` reads the per-agent input lock (`control.rs`, table `computer.control_lock`).
+`AcquireControl`, `ReleaseControl` and `RequestControl` move it. `AcquireControl` and `ReleaseControl`
+take `expected_version`, and a stale version is `ABORTED` (`lock_conflict`); `RequestControl` takes none.
+A background loop scans every 5 s for expiry and idle warnings.
+
+## Streaming
+
+`OpenStream` is a bidirectional stream relaying the agent desktop's RFB bytes through the VM daemon.
+The first client message names the desktop; later ones carry bytes. Client input is not filtered here;
+the caller (platform-api gateway) does that.
 
 ## Shared-file RPCs (agent writes)
 
@@ -15,10 +54,10 @@ synced (version bumped) when the desktop is ensured or the VM wakes.
 
 | RPC                 | Effect                                                                                                                                                                                                             |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PutSharedFile`     | Validates the path, quota and 100 MiB limit; returns a presigned 5-minute PUT URL (and GET URL if the content already exists).                                                                                     |
+| `PutSharedFile`     | Validates the path, quota and 100 MiB limit; returns a presigned 5-minute PUT URL, `object_key` and `expires_at` (no GET URL); changes nothing in the database.                                                    |
 | `CommitSharedFile`  | After the upload, HEAD-checks the object, upserts the `computer.shared_file` row (`last_actor = agent:<id>`) and appends one `shared_file.written` event. `expected_version` makes a stale write a no-op conflict. |
 | `MoveSharedFile`    | Renames a file; one `shared_file.moved` event.                                                                                                                                                                     |
-| `DeleteSharedFile`  | Soft-deletes a file; one `shared_file.deleted` event.                                                                                                                                                              |
+| `DeleteSharedFile`  | Deletes the file's row (no soft delete); one `shared_file.deleted` event.                                                                                                                                          |
 | `ListSharedChanges` | Files changed since a cursor, with presigned GET URLs.                                                                                                                                                             |
 
 Every mutation is one transaction as the `computer_service` role (row-level security applies) that
@@ -62,13 +101,34 @@ REST settings routes to these RPCs and holds no write grants on `computer.agent_
 
 ## Configuration
 
-| Variable                          | Default    | Purpose                                   |
-| --------------------------------- | ---------- | ----------------------------------------- |
-| `SHARED_FILES_S3_ENDPOINT`        | required   | MinIO/S3 endpoint the runtime reaches     |
-| `SHARED_FILES_S3_PUBLIC_ENDPOINT` | endpoint   | Host used in presigned URLs handed to VMs |
-| `SHARED_FILES_S3_ACCESS_KEY`      | required   | Access key                                |
-| `SHARED_FILES_S3_SECRET_KEY`      | required   | Secret key                                |
-| `SHARED_FILES_S3_BUCKET`          | see config | Bucket                                    |
-| `SHARED_FILES_S3_REGION`          | see config | SigV4 region                              |
-| `SHARED_FILES_QUOTA_BYTES`        | 5 GiB      | Per-user total shared bytes               |
-| `FILES_AGENT_QUOTA_BYTES`         | 100 MiB    | Bytes one agent may keep in its folder    |
+| Variable                          | Default       | Purpose                                                                         |
+| --------------------------------- | ------------- | ------------------------------------------------------------------------------- |
+| `DATABASE_URL`                    | required      | Postgres connection string                                                      |
+| `PORT`                            | 4240          | Health HTTP port                                                                |
+| `GRPC_PORT`                       | 4241          | mTLS gRPC port                                                                  |
+| `LOG_LEVEL`                       | info          | Log level                                                                       |
+| `COMPUTER_TLS_CERT`               | required      | PEM file: this service's SPIFFE certificate                                     |
+| `COMPUTER_TLS_KEY`                | required      | PEM file: private key                                                           |
+| `COMPUTER_TLS_BUNDLE`             | required      | PEM file: trust bundle for peers (also used toward the VM daemon)               |
+| `COMPUTER_DECISION_TTL_SECS`      | 60            | Seconds an ALLOW decision may be executed after it was made                     |
+| `VM_DRIVER`                       | fake          | Hypervisor driver; only `fake` runs, `firecracker` is refused until #184        |
+| `VM_IMAGE_VERSION`                | base-1        | Image new and reset VMs boot from                                               |
+| `VM_DAEMON_URL_TEMPLATE`          | unset         | VM daemon gRPC URL with `{vm_id}`; unset uses in-memory fake desktops           |
+| `VM_DAEMON_TLS_DOMAIN`            | vm-daemon     | Server name the VM daemon's certificate must carry                              |
+| `IDLE_PAUSE_AFTER_SECS`           | 600           | Idle time until RUNNING becomes PAUSED                                          |
+| `IDLE_HIBERNATE_AFTER_SECS`       | 7200          | Idle time until PAUSED becomes HIBERNATED                                       |
+| `IDLE_ARCHIVE_AFTER_SECS`         | 2592000       | Idle time until HIBERNATED becomes ARCHIVED                                     |
+| `IDLE_SCAN_INTERVAL_SECS`         | 30            | Seconds between idle scans                                                      |
+| `SHARED_FILES_S3_ENDPOINT`        | unset         | MinIO/S3 endpoint; endpoint, access key and secret key are all set or all unset |
+| `SHARED_FILES_S3_PUBLIC_ENDPOINT` | endpoint      | Host used in presigned URLs handed to VMs                                       |
+| `SHARED_FILES_S3_ACCESS_KEY`      | unset         | Access key                                                                      |
+| `SHARED_FILES_S3_SECRET_KEY`      | unset         | Secret key                                                                      |
+| `SHARED_FILES_S3_BUCKET`          | magnet-shared | Bucket                                                                          |
+| `SHARED_FILES_S3_REGION`          | us-east-1     | SigV4 region                                                                    |
+| `SHARED_FILES_QUOTA_BYTES`        | 5 GiB         | Per-user total shared bytes                                                     |
+| `FILES_AGENT_QUOTA_BYTES`         | 100 MiB       | Bytes one agent may keep in its folder                                          |
+
+Without the `SHARED_FILES_S3_*` trio, `PutSharedFile`, `CommitSharedFile` and `ListSharedChanges`
+answer `UNAVAILABLE` (`shared_files_unavailable`) after their validation and authorization checks;
+`MoveSharedFile` and `DeleteSharedFile` still change the rows. `COMPUTER_DECISION_TTL_SECS`, the
+`IDLE_*` values and both quotas must be numbers greater than zero, or the service refuses to start. `PORT` and `GRPC_PORT` fall back to their defaults when unparsable.

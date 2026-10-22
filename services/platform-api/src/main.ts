@@ -186,8 +186,8 @@ function computerSettings(
 
 /**
  * Optional client settings (guard, workload TLS, registry mTLS, model gateway) from config, plus
- * the dev-only plaintext registry admin fallback (on only with MAGNET_INSECURE_DEV_AUTH=1, and
- * never when NODE_ENV is production).
+ * the dev-only plaintext registry admin and Computer Runtime fallbacks (on only with
+ * MAGNET_INSECURE_DEV_AUTH=1, and never when NODE_ENV is production).
  */
 export function optionalDeps(
   config: Config,
@@ -201,6 +201,7 @@ export function optionalDeps(
   const sharedFiles = sharedFilesSettings(config);
   return {
     devPlaintextRegistryAdmin: insecureDevAuthEnabled(),
+    devPlaintextComputer: insecureDevAuthEnabled(),
     ...(url ? { guardUrl: url } : {}),
     ...(tls ? { tls } : {}),
     ...(registryMtls ? { registryMtls } : {}),

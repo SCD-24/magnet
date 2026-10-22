@@ -1,0 +1,35 @@
+<!-- generated:start edge:agent-worker→computer-runtime -->
+# Interaction: Agent Instances & Ephemeral Workers → Agent VMs
+
+- **Participants:** `agent-worker` → `computer-runtime`
+- **Transport:** `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)`
+<!-- generated:end edge:agent-worker→computer-runtime -->
+
+## Contract
+
+agent-worker is a gRPC client of `computer.v1.Computer` (`proto/computer/v1/computer.proto`). It calls two RPCs, both only after Policy Guard returned an ALLOW:
+- `ExecuteComputerAction` for `computer@…` tool refs, returning `{status, result, already_executed}`. Nothing from inside the VM comes back: a fresh run returns an empty `result`, and a replay returns the summary computer-runtime recorded, `{status, decision_id, tool_ref}` (`result_summary` in `services/computer-runtime/src/execute.rs`).
+- `ExecuteFileAction` for `files@…` tool refs on the agent's own `agents/<agent_id>/` folder, with the same response shape. A fresh run returns the tool's JSON result, which can carry file content written earlier and is untrusted. Expected failures come back as `{"error": code}` in `result` with status `executed`. A replay returns the same recorded summary as above.
+
+Request fields: `decision_id`, `request_id`, `task_id`, `user_id`, `agent_id`, `tool_ref`, `arguments` (RFC 8785 canonical JSON bytes), `destination`, `credential_handle`. computer-runtime recomputes the Action Hash from them. Errors propagate unchanged, and the caller decides which are retryable. The VM is placed and woken by computer-runtime, never chosen by the caller. agent-runtime has no Computer client.
+
+## Auth
+
+mTLS with SPIFFE ids. computer-runtime admits only `/agent-worker` (`spiffe://magnet.local/agent-worker`, `AGENT_WORKER_WORKLOAD` in `services/computer-runtime/src/config.rs`, `check_executor` in `api.rs`) on these two RPCs; any other caller gets `PERMISSION_DENIED`. The client refuses a non-`https` URL, because plaintext h2c would skip mTLS, and requires cert, key and CA (`buildTransport`).
+
+## Flow
+
+1. agent-worker proposes the action to Policy Guard and gets an ALLOW with a `decision_id`.
+2. `executeComputerAction` or `executeFileAction` sends the request.
+3. computer-runtime first validates the request. These refusals append no audit event: `PERMISSION_DENIED` for any caller but agent-worker; `INVALID_ARGUMENT` for an id that is not a ULID, `arguments_not_canonical_json` or `unsupported_action`; `UNAVAILABLE` with `files_unavailable` (no shared-file store) or `actions_unavailable` (no action store).
+4. For computer actions it reads the input lock. It then re-checks and claims the decision in one transaction (unexpired ALLOW, matching ids and `tool_ref`, Action Hash, not executed before); a user-held lock from that earlier read also refuses. These refusals are `FAILED_PRECONDITION` with `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`, and each appends `computer.action_refused`.
+5. For computer actions it wakes the VM and desktop and forwards the input to the VM daemon. For file actions it works on the shared folder store, with no VM. Failures after the claim include `FAILED_PRECONDITION` `vm_not_running`, `INVALID_ARGUMENT` `input_rejected`, and `FAILED_PRECONDITION` `control_held_by_user` when the VM daemon's own lock check refuses. The decision stays consumed. The call appends `computer.action_executed` on success (for file actions also on an expected `{"error": code}` failure), otherwise `computer.action_refused` with reason `execution_failed`.
+6. A replay of an executed decision answers `already_executed = true` with the recorded summary and appends nothing.
+
+**Planned (D1/D1b), not built:** Policy Guard will issue a signed Ed25519 Execution Token stating the agent, the Action Hash, the destination, the credential handle and an expiry. agent-worker carries it on these calls and computer-runtime verifies it (D1); the VM daemon verifies it again on its own, since it needs only the public keys (D1b). Today the decision re-check is the gate.
+
+## Code
+
+- agent-worker: `services/agent-worker/src/computer/client.ts` (`createComputerClient`, `isComputerTool`, `isFilesTool`)
+- computer-runtime: `services/computer-runtime/src/api.rs` (`check_executor`), `lifecycle.rs`, `files.rs`
+- Design: `docs/architecture/agent-computer.md` §9.

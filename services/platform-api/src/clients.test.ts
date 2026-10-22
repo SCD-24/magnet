@@ -138,6 +138,72 @@ describe('buildClients', () => {
     }
   });
 
+  it('builds the computer client over https with tls', () => {
+    const c = buildClients({ registry: 'http://r', computerUrl: 'https://cr', tls });
+    expect(c.computer).toBeDefined();
+    expect(optsFor('Computer')?.baseUrl).toBe('https://cr');
+    expect(optsFor('Computer')?.tls?.ca?.toString()).toBe('CA');
+  });
+
+  it('refuses a plaintext computer URL without the dev flag', () => {
+    expect(() => buildClients({ registry: 'http://r', computerUrl: 'http://cr', tls })).toThrow(
+      /COMPUTER_URL must be https/,
+    );
+  });
+
+  it('refuses an https computer URL without tls', () => {
+    expect(() => buildClients({ registry: 'http://r', computerUrl: 'https://cr' })).toThrow(
+      /COMPUTER_URL must be https/,
+    );
+  });
+
+  it('builds a plaintext computer client with the dev flag', () => {
+    const c = buildClients({
+      registry: 'http://r',
+      computerUrl: 'http://cr',
+      devPlaintextComputer: true,
+    });
+    expect(c.computer).toBeDefined();
+    expect(optsFor('Computer')).toEqual({ baseUrl: 'http://cr' });
+  });
+
+  it('builds a plaintext computer client for an http URL with tls and the dev flag', () => {
+    const c = buildClients({
+      registry: 'http://r',
+      computerUrl: 'http://cr',
+      tls,
+      devPlaintextComputer: true,
+    });
+    expect(c.computer).toBeDefined();
+    expect(optsFor('Computer')).toEqual({ baseUrl: 'http://cr' });
+  });
+
+  it('keeps mTLS for an https URL with tls and the dev flag', () => {
+    const c = buildClients({
+      registry: 'http://r',
+      computerUrl: 'https://cr',
+      tls,
+      devPlaintextComputer: true,
+    });
+    expect(c.computer).toBeDefined();
+    expect(optsFor('Computer')?.baseUrl).toBe('https://cr');
+    expect(optsFor('Computer')?.tls?.ca?.toString()).toBe('CA');
+  });
+
+  it('builds a computer client without mTLS for an https URL without tls and the dev flag', () => {
+    const c = buildClients({
+      registry: 'http://r',
+      computerUrl: 'https://cr',
+      devPlaintextComputer: true,
+    });
+    expect(c.computer).toBeDefined();
+    expect(optsFor('Computer')).toEqual({ baseUrl: 'https://cr' });
+  });
+
+  it('leaves computer undefined without computerUrl', () => {
+    expect(buildClients({ registry: 'http://r', tls }).computer).toBeUndefined();
+  });
+
   it('reads tls files lazily, only when an mTLS client is built', () => {
     const missing = { cert: join(dir, 'no-c'), key: join(dir, 'no-k'), ca: join(dir, 'no-ca') };
     expect(() => buildClients({ registry: 'http://r', tls: missing })).not.toThrow();

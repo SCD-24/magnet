@@ -27,7 +27,10 @@ export type ClientDeps = {
   registryMtls?: string;
   /** ModelGateway gRPC URL; mTLS is used only for an https:// URL. */
   modelGatewayUrl?: string;
-  /** Computer Runtime gRPC URL; mTLS is used only for an https:// URL. */
+  /**
+   * Computer Runtime gRPC URL; must be https:// with `tls` (mTLS). A client without mTLS is allowed
+   * only with `devPlaintextComputer`.
+   */
   computerUrl?: string;
   /** memory-engine MemoryAdmin gRPC URL; mTLS is used only for an https:// URL. */
   memoryEngineUrl?: string;
@@ -39,6 +42,12 @@ export type ClientDeps = {
    * production.
    */
   devPlaintextRegistryAdmin?: boolean;
+  /**
+   * Dev-only: allow a Computer Runtime client without mTLS on `computerUrl`: h2c for an http://
+   * URL, or server TLS with no client certificate for an https:// URL without `tls`. Otherwise a
+   * non-mTLS computerUrl is a configuration error. Must be false in production.
+   */
+  devPlaintextComputer?: boolean;
 };
 
 type Service = Parameters<typeof createGrpcClient>[0];
@@ -116,6 +125,22 @@ function modelsClient<S extends Service>(service: S, url?: string, tls?: TlsFile
 }
 
 /**
+ * Build the Computer Runtime client: mTLS over https:// is mandatory; without mTLS only in dev.
+ * @param deps - client settings.
+ */
+function computerClient(deps: ClientDeps) {
+  const { computerUrl: url, tls } = deps;
+  if (!url) return undefined;
+  if (new URL(url).protocol === 'https:' && tls) {
+    return createGrpcClient(Computer, { baseUrl: url, tls: readTls(tls) });
+  }
+  if (deps.devPlaintextComputer === true) return createGrpcClient(Computer, { baseUrl: url });
+  throw new Error(
+    'COMPUTER_URL must be https:// with GUARD_TLS_CERT/KEY/CA (mTLS); a client without mTLS is allowed only with MAGNET_INSECURE_DEV_AUTH=1',
+  );
+}
+
+/**
  * Build all outbound gRPC clients.
  * @param deps - client settings.
  */
@@ -127,7 +152,7 @@ export function buildClients(deps: ClientDeps): Clients {
     agentAdmin: registryAdminClient(AgentAdmin, deps),
     models: modelsClient(ModelGateway, deps.modelGatewayUrl, deps.tls),
     providerConnections: modelsClient(ProviderConnections, deps.modelGatewayUrl, deps.tls),
-    computer: modelsClient(Computer, deps.computerUrl, deps.tls),
+    computer: computerClient(deps),
     memoryAdmin: modelsClient(MemoryAdmin, deps.memoryEngineUrl, deps.tls),
     toolAdmin: modelsClient(ToolAdmin, deps.toolRegistryUrl, deps.tls),
   };

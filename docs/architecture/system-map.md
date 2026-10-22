@@ -41,7 +41,6 @@ graph TD
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|Presign (task-scoped URLs handed to the in-VM daemon)| artifact-store
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
-    agent-orchestrator -->|gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)| computer-runtime
     agent-orchestrator -->|Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)| event-log
     agent-orchestrator -->|gRPC (context build)| memory-engine
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
@@ -49,6 +48,7 @@ graph TD
     agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers)| temporal
     agent-orchestrator -->|SPIRE registration API (register / remove agent-instance identities)| workload-identity
     agent-registry -->|SQL| operational-store
+    agent-worker -->|gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)| computer-runtime
     agent-worker -->|SQL append (step events only; role-restricted)| event-log
     agent-worker -->|SQL| interaction-history
     agent-worker -->|gRPC (retrieve / propose memory)| memory-engine
@@ -96,7 +96,7 @@ graph TD
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
     platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)| agent-registry
     platform-api -->|HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)| artifact-store
-    platform-api -->|WebRTC / noVNC (take-over view, user-authorized)| computer-runtime
+    platform-api -->|gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)| computer-runtime
     platform-api -->|SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)| event-log
     platform-api -->|JWKS token validation| identity-provider
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
@@ -106,7 +106,7 @@ graph TD
     platform-api -->|gRPC (tool & MCP registration)| tool-mcp-registry
     policy-engine -->|gRPC (grants & principals)| agent-registry
     policy-engine -->|Sandbox RPC (authorized action + Execution Token)| code-tool-sandbox
-    policy-engine -->|Sandbox RPC over isolated network (authorized action + Execution Token)| computer-runtime
+    policy-engine -->|Execution Token (planned: Ed25519, issued by Policy Guard, carried by agent-worker; no direct call)| computer-runtime
     policy-engine -->|gRPC (authorized action + Execution Token)| connector-runner
     policy-engine -->|Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution| egress-proxy
     policy-engine -->|SQL append (decisions, approval.requested, guard-approved messages & broadcasts)| event-log
@@ -170,7 +170,6 @@ graph TD
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
 - [agent-orchestrator → artifact-store](interactions/agent-orchestrator--artifact-store.md) via `Presign (task-scoped URLs handed to the in-VM daemon)`
 - [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
-- [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (VM lifecycle: EnsureRunning, GetStatus, Sleep, Reset)`
 - [agent-orchestrator → event-log](interactions/agent-orchestrator--event-log.md) via `Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
 - [agent-orchestrator → memory-engine](interactions/agent-orchestrator--memory-engine.md) via `gRPC (context build)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`
@@ -178,6 +177,7 @@ graph TD
 - [agent-orchestrator → temporal](interactions/agent-orchestrator--temporal.md) via `Temporal SDK (workflows, child workflows, timers)`
 - [agent-orchestrator → workload-identity](interactions/agent-orchestrator--workload-identity.md) via `SPIRE registration API (register / remove agent-instance identities)`
 - [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL`
+- [agent-worker → computer-runtime](interactions/agent-worker--computer-runtime.md) via `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)`
 - [agent-worker → event-log](interactions/agent-worker--event-log.md) via `SQL append (step events only; role-restricted)`
 - [agent-worker → interaction-history](interactions/agent-worker--interaction-history.md) via `SQL`
 - [agent-worker → memory-engine](interactions/agent-worker--memory-engine.md) via `gRPC (retrieve / propose memory)`
@@ -225,7 +225,7 @@ graph TD
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
 - [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)`
 - [platform-api → artifact-store](interactions/platform-api--artifact-store.md) via `HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)`
-- [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `WebRTC / noVNC (take-over view, user-authorized)`
+- [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)`
 - [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)`
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
@@ -235,7 +235,7 @@ graph TD
 - [platform-api → tool-mcp-registry](interactions/platform-api--tool-mcp-registry.md) via `gRPC (tool & MCP registration)`
 - [policy-engine → agent-registry](interactions/policy-engine--agent-registry.md) via `gRPC (grants & principals)`
 - [policy-engine → code-tool-sandbox](interactions/policy-engine--code-tool-sandbox.md) via `Sandbox RPC (authorized action + Execution Token)`
-- [policy-engine → computer-runtime](interactions/policy-engine--computer-runtime.md) via `Sandbox RPC over isolated network (authorized action + Execution Token)`
+- [policy-engine → computer-runtime](interactions/policy-engine--computer-runtime.md) via `Execution Token (planned: Ed25519, issued by Policy Guard, carried by agent-worker; no direct call)`
 - [policy-engine → connector-runner](interactions/policy-engine--connector-runner.md) via `gRPC (authorized action + Execution Token)`
 - [policy-engine → egress-proxy](interactions/policy-engine--egress-proxy.md) via `Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution`
 - [policy-engine → event-log](interactions/policy-engine--event-log.md) via `SQL append (decisions, approval.requested, guard-approved messages & broadcasts)`

@@ -6,7 +6,7 @@ Status: accepted (decision by Glenn, Oct 16 2026). Tracks #95. Owner: Magnet Arc
 
 Each user gets **one VM**. Inside it, every agent has its **own desktop, home folder and browser profile**, running as a separate Linux user. All agents on the VM can read and write one **shared folder, `/shared`**. The VM **sleeps when idle** and **wakes on demand** from a snapshot. A sensitive agent can be given **its own isolated VM**, which has no `/shared` unless the user turns it on.
 
-The user watches an agent's desktop in the Computer tab through a **stream gateway in platform-api**. They can **take over** with a control lock that pauses the agent, and hand control back. The browser never connects to the VM directly. The VM holds no secrets, and all traffic out of it goes through the Egress Proxy.
+The user watches an agent's desktop in the Computer tab through a **stream gateway in platform-api**. They can **take over** with a control lock that pauses the agent, and hand control back. The browser never connects to the VM directly. The VM holds no secrets. Routing all traffic out of it through the Egress Proxy is planned (#185).
 
 **Implementation status (Oct 18):**
 
@@ -17,16 +17,16 @@ The user watches an agent's desktop in the Computer tab through a **stream gatew
 | Lifecycle state machine | built (#127) behind a fake driver | `services/computer-runtime/src/lifecycle.rs`, `idle.rs`, `driver.rs`; `0028_computer_vm.sql` |
 | Per-agent desktops | built (#128) | `services/vm-daemon/src/desktop.rs`, `shared.rs` |
 | Live view tickets and gateway | built (#129, #195) | `services/platform-api/src/computer.ts`, `computer-stream.ts`; `0041_computer_live_view.sql` |
-| Control lock | built (#130), including the Policy Guard block. Follow-ups planned in #194 | `services/computer-runtime/src/control.rs`, `services/platform-api/src/computer-control.ts`; `0034_control_lock.sql` |
-| Shared VM by default, per-agent `isolated`/`shared_enabled` | built (#180). Moving placement into computer-runtime is planned in #224 | `computer.agent_settings` (`0037_computer_agent_settings.sql`), `vmKindFor` in `computer.ts` |
+| Control lock | built (#130), including the Policy Guard block. Take-over follow-ups built (#194): lock changes pushed to open streams, input only from the tab that took over, agent input refused by vm-daemon while the user holds the lock | `services/computer-runtime/src/control.rs`, `services/platform-api/src/computer-control.ts`, `computer-control-feed.ts`; `0034_control_lock.sql`, `0046_computer_view_session_input.sql` |
+| Shared VM by default, per-agent `isolated`/`shared_enabled` | built (#180). Placement is resolved inside computer-runtime (#224) | `computer.agent_settings` (`0037_computer_agent_settings.sql`), `Placement::resolve` in `services/computer-runtime/src/settings.rs` |
 | Agent writes to `/shared` | built (#181) | `PutSharedFile` / `CommitSharedFile` / `MoveSharedFile` / `DeleteSharedFile` / `ListSharedChanges` in `proto/computer/v1/computer.proto` |
 | In-VM `/shared` sync | built (#183) | `services/vm-daemon/src/sync.rs` |
 | Computer tab UI | built (#172), view-only live view | `apps/web-app/src/` (Computer tab) |
-| Real VM driver | **planned**: spike #182, then #184 | none |
+| Real VM driver | **planned** (#184): Firecracker on KVM hosts is the primary driver; E2B or Modal may follow as an optional managed adapter. Today only the in-memory fake driver runs; the driver spike (#182) is closed | `services/computer-runtime/src/driver.rs` (fake only) |
 | Per-agent egress and network deny | **planned** (#185) | none |
 | Overview text update | done (#186) | `docs/architecture/overview.md`, `docs/domain/glossary.md`, interaction docs |
 
-This doc replaces the "one persistent microVM per agent" line in `docs/architecture/overview.md` (Agent VMs section) and the glossary. Both generated blocks were updated by hand in #186; `docs/system-level.yml` holds no component text.
+This doc replaces the "one persistent microVM per agent" line in `docs/architecture/overview.md` (Agent VMs section) and the glossary. Both are generated blocks, which the docs generator writes from the architecture canvas; `docs/system-level.yml` holds no component text.
 
 ## 2. Requirements
 
@@ -83,7 +83,7 @@ There is one `computer.vm` row per VM (`kind = shared | isolated`). Each VM is o
 - **failed:** a terminal error. The user sees "offline" and can reset.
 
 **What wakes a VM:**
-- A task that needs a computer tool. The agent-runtime activity calls `EnsureRunning` before forwarding the action.
+- A task that needs a computer tool. The agent worker calls `ExecuteComputerAction`, and computer-runtime wakes the VM and the agent's desktop itself (`ensure_running` and `ensure_desktop` in `services/computer-runtime/src/lifecycle.rs`) before forwarding the action. The caller never calls `EnsureRunning` for this.
 - A user opening the live view.
 - A user taking over.
 
@@ -149,7 +149,7 @@ File content is never put in event payloads, just as `agent.message` text is nev
 
 **Auth:**
 1. The web app calls `POST /v1/agents/{id}/computer/view-ticket` with the user's normal bearer token.
-2. platform-api checks that the agent belongs to the caller (RLS) and asks computer-runtime to `EnsureRunning`. It then returns `{ticket, expires_in: 60}`. The ticket is single use, HMAC-signed, and bound to the user, agent, VM and a random nonce.
+2. platform-api checks that the agent belongs to the caller (`checkOwnership` in `services/platform-api/src/computer.ts`, which asks the registry `Agents.GetAgent` as the caller) and asks computer-runtime to `EnsureRunning`. computer-runtime resolves which VM hosts the agent from `computer.agent_settings`. It then returns `{ticket, expires_in: 60}`. The ticket is single use, HMAC-signed, and bound to the user, agent, VM and a random nonce.
 3. The WebSocket upgrade must present the ticket within 60 s. The gateway checks the signature, expiry and replay (nonce store), and that the ticket's user matches the session cookie or token on the upgrade.
 4. While the user does not hold the control lock, the gateway **drops all client input messages** (keyboard and pointer), so the stream is view-only. This is enforced server-side, not just in the UI.
 
@@ -170,25 +170,28 @@ There is one lock per agent desktop, stored in `computer.control_lock` (`0034_co
                                   └── deny or 5 min timeout ──▶ agent
 ```
 
-- **REST:** `POST /v1/agents/{id}/computer/control` with `{action, expected_version}` (`services/platform-api/src/computer-control.ts`). Every change bumps `version`, and a stale version returns 409.
-- **The agent pauses while the user holds the lock.** The task workflow waits for the `computer.control_released` signal (`services/agent-runtime/src/workflows/control-wait.ts`, `control-subscriber.ts`). Policy Guard also blocks computer tools with `control_held_by_user` while the lock is `user` or `handoff_pending` (§9). vm-daemon refuses `AgentInput` once computer-runtime pushes the lock with `SetControl`; wiring agent input end to end is part of #194.
+- **REST:** `POST /v1/agents/{id}/computer/control` with `{action, lock_version, viewer_id?}` (`services/platform-api/src/computer-control.ts`). Every change bumps the version, and a stale `lock_version` returns 409 `lock_conflict`.
+- **The agent pauses while the user holds the lock.** The task workflow waits for the `computer.control_released` signal (`services/agent-runtime/src/workflows/control-wait.ts`, `control-subscriber.ts`). Policy Guard also blocks computer tools with `control_held_by_user` while the lock is `user` or `handoff_pending` (§9). If the user takes the lock between the Guard's allow and the execution, computer-runtime's `control_held_by_user` refusal parks the action the same way (`awaitControl` in `services/agent-worker/src/activities/tools.ts`). computer-runtime forwards agent input to vm-daemon as `AgentInput` (`perform` in `services/computer-runtime/src/lifecycle.rs`), and vm-daemon refuses it with `control_held_by_user` while the lock pushed with `SetControl` is held by the user.
 - **Audit:** every transition appends one `computer.control_changed` event.
-- **Gaps, planned in #194:**
-  - the stream gateway re-reads the lock on a 3 s poll instead of being pushed changes
-  - a race between two tabs of the same user
-  - vm-daemon refusing agent input as a second check
+- **Live view (#194):** lock changes reach open streams by push, through a Postgres LISTEN/NOTIFY feed (`services/platform-api/src/computer-control-feed.ts`). With the feed wired, the gateway re-checks only every 15 s as a safety net; without a feed it re-reads the lock every 3 s (`COMPUTER_POLL_INTERVAL_MS` in `computer-stream.ts`). A `take_over` that carries the tab's `viewer_id` records that tab as the only input holder (`0046_computer_view_session_input.sql`); a second tab's `take_over` gets 409 and stays view-only.
 
 ## 9. Policy Guard and audit integration
 
-- Computer tool actions (browser, shell, file): agent-runtime asks Policy Guard to decide (allow, deny or approval). Only after an allow does agent-runtime ask computer-runtime to execute, and computer-runtime is the only caller of vm-daemon. **Policy Guard never calls the VM**, the same way the runtime performs storage writes elsewhere only after guard approval. **Built:** for `computer@…` tools, Decide reads `computer.control_lock` (`services/policy-guard/src/store/control.rs`) and blocks at the hard stage with `control_held_by_user` while the user drives, without asking the user (`src/eval/hard.rs`). **Not built yet:** the execute-after-allow call from agent-runtime to computer-runtime (the `Computer` proto has no action rpc today).
+- Computer tool actions (browser, shell, file): the agent worker asks Policy Guard to decide (allow, deny or approval). Only after an allow does the agent worker call computer-runtime (`ExecuteComputerAction` for `computer@…`, `ExecuteFileAction` for `files@…`, via `services/agent-worker/src/computer/client.ts`), and computer-runtime is the only caller of vm-daemon. agent-runtime has no Computer client. **Policy Guard never calls the VM**, the same way the runtime performs storage writes elsewhere only after guard approval.
+- **Built, in Policy Guard:** for `computer@…` tools, Decide reads `computer.control_lock` (`services/policy-guard/src/store/control.rs`) and blocks at the hard stage with `control_held_by_user` while the user drives, without asking the user (`src/eval/hard.rs`).
+- **Built, in computer-runtime:** it never trusts the caller. It first reads the agent's input lock (`execute_action` in `services/computer-runtime/src/lifecycle.rs`). Then, in one transaction, it re-reads the Guard's decision (`decision_id`), requires an unexpired ALLOW (TTL `COMPUTER_DECISION_TTL_SECS`, default 60 s) whose user, agent, task, request and tool_ref match, whose Action Hash equals the one recomputed from the request, and which was not executed before, and claims it. A user-held lock seen in that earlier read also refuses. Refusals are `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`. The lock is not re-read inside the claim transaction; the VM daemon checks it again when the input arrives and refuses with `control_held_by_user`. A replay of an executed decision answers `already_executed` with the recorded summary and appends nothing.
+- **Audit of actions:** a refusal at the claim appends `computer.action_refused` with its reason. After a claim, the call appends `computer.action_executed` (for a file action, also on an expected `{"error": code}` failure), or `computer.action_refused` with reason `execution_failed` when the action could not be carried out (for example `vm_not_running`, `input_rejected` or the daemon's lock refusal). Events never carry the arguments. Checks that run before the claim append nothing: `PERMISSION_DENIED` for a caller other than agent-worker, `INVALID_ARGUMENT` for an id that is not a ULID, `arguments_not_canonical_json` or `unsupported_action`, and `UNAVAILABLE` with `actions_unavailable` or `files_unavailable`.
+- **Planned (D1/D1b), not built:** Policy Guard will issue a signed Ed25519 Execution Token stating the agent, the Action Hash, the destination, the credential handle and an expiry. The agent worker carries it to computer-runtime, which verifies it (D1). The VM daemon verifies it again on its own, since it needs only the public keys (D1b). Today the decision re-check above is the gate.
 - User actions in the live view are **not** proposed to the guard. They are the user acting directly. We record the takeover and hand-back, but not keystrokes.
 - An isolated VM's `shared_enabled` toggle is a user-only setting, written through platform-api and recorded as `computer.settings_changed`.
-- SPIFFE ids: `spiffe://magnet/computer-runtime` for the orchestrator, and `spiffe://magnet/vm/<vm_id>` for each VM's daemon, issued at boot by a SPIRE node attestor tied to the VM id. Only computer-runtime may call vm-daemon (`COMPUTER_RUNTIME_WORKLOAD` in `services/vm-daemon/src/api.rs`).
+- SPIFFE ids are `spiffe://magnet.local/<workload>`. computer-runtime (`services/computer-runtime/src/config.rs`) admits `/platform-api` and `/agent-runtime` on the lifecycle, settings, control and stream RPCs (`ALLOWED_CALLERS`), only `/agent-worker` on `ExecuteComputerAction` and `ExecuteFileAction`, and only `/vm/<vm_id>` (equal to the request's `vm_id`) on the shared-file RPCs. That `spiffe://magnet.local/vm/<vm_id>` id is what computer-runtime admits; attesting it per VM arrives with the real driver (planned, #184): today only the fake driver runs, and SPIRE has only the `join_token` node attestor (`infra/spire/server.conf`, `infra/spire/agent.conf`). Only computer-runtime may call vm-daemon (`COMPUTER_RUNTIME_WORKLOAD` in `services/vm-daemon/src/api.rs`).
 
 ## 10. Egress
 
-- VMs run on an isolated network with default-deny. The only route out is the Egress Proxy (`services/egress-proxy`), as today's overview requires.
-- **Ruling from #191, planned in #185:**
+Everything in this section is planned (#185) and not built.
+
+- VMs run on an isolated network with default-deny, and the only route out is the Egress Proxy (`services/egress-proxy`).
+- **Ruling from #191:**
   - Desktop units must allow `AF_UNIX AF_INET AF_INET6`. Today they set `RestrictAddressFamilies=AF_UNIX` (`services/vm-daemon/src/desktop.rs`), which blocks Chromium entirely.
   - Restrict at the IP layer instead: `IPAddressDeny=any` plus `IPAddressAllow=<egress proxy>`, or the matching nftables rule.
   - Start Chromium with `--proxy-server` pointing at the proxy.
@@ -205,18 +208,34 @@ There is one lock per agent desktop, stored in `computer.control_lock` (`0034_co
 
 ## 12. API and proto surface
 
-**Proto: new package `proto/computer/v1/computer.proto`**, service `Computer`, hosted by the new `services/computer-runtime`. Callers are platform-api and agent-runtime (SPIFFE allow-list):
+**Proto: `proto/computer/v1/computer.proto`**, package `computer.v1`, service `Computer` (18 RPCs), hosted by `services/computer-runtime`. Lifecycle RPCs take `(user_id, agent_id)` only; the `kind` field is reserved, and placement is resolved in computer-runtime from `computer.agent_settings`.
 
 ```
-rpc EnsureRunning(EnsureRunningRequest) returns (ComputerStatus);   // user_id, agent_id → wakes if needed
-rpc GetStatus(GetStatusRequest) returns (ComputerStatus);           // vm state + desktop state + lock
-rpc Sleep(SleepRequest) returns (ComputerStatus);
-rpc Reset(ResetRequest) returns (ComputerStatus);
-rpc AcquireControl(AcquireControlRequest) returns (ControlLock);    // expected_version
-rpc ReleaseControl(ReleaseControlRequest) returns (ControlLock);
-rpc OpenStream(OpenStreamRequest) returns (OpenStreamResponse);     // gateway → upstream address + one-time token
-rpc PutSharedFile / MoveSharedFile / DeleteSharedFile               // vm-daemon pushes (agent attribution)
+// Lifecycle and settings. Caller: platform-api. agent-runtime is also on the SPIFFE allow-list but has no Computer client.
+rpc EnsureRunning(EnsureRunningRequest) returns (EnsureRunningResponse);
+rpc GetComputerSettings(GetComputerSettingsRequest) returns (ComputerSettings);
+rpc UpdateComputerSettings(UpdateComputerSettingsRequest) returns (ComputerSettings);   // expected_version
+rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);   // vm state, eta, shared_enabled, lock, lock_version
+rpc Sleep(SleepRequest) returns (SleepResponse);
+rpc Reset(ResetRequest) returns (ResetResponse);
+// Stream and control. Callers: platform-api (gateway, control routes); same allow-list.
+rpc OpenStream(stream OpenStreamRequest) returns (stream OpenStreamResponse);   // bidi RFB bytes
+rpc GetControl(GetControlRequest) returns (ControlResponse);
+rpc AcquireControl(AcquireControlRequest) returns (ControlResponse);   // expected_version
+rpc ReleaseControl(ReleaseControlRequest) returns (ControlResponse);
+rpc RequestControl(RequestControlRequest) returns (ControlResponse);   // no caller yet
+// Actions. Caller: agent-worker only.
+rpc ExecuteComputerAction(ExecuteComputerActionRequest) returns (ExecuteComputerActionResponse);
+rpc ExecuteFileAction(ExecuteFileActionRequest) returns (ExecuteFileActionResponse);
+// Shared folder. Callers: the VM itself (/vm/<vm_id>), on behalf of an agent.
+rpc PutSharedFile(PutSharedFileRequest) returns (PutSharedFileResponse);   // presigned PUT URL, object_key, expires_at
+rpc CommitSharedFile(CommitSharedFileRequest) returns (SharedFileResponse);
+rpc MoveSharedFile(MoveSharedFileRequest) returns (SharedFileResponse);
+rpc DeleteSharedFile(DeleteSharedFileRequest) returns (DeleteSharedFileResponse);
+rpc ListSharedChanges(ListSharedChangesRequest) returns (ListSharedChangesResponse);
 ```
+
+`OpenStream` is a bidirectional stream: the first client message names the desktop and carries no data, every later one carries RFB bytes. The caller filters client input; the RPC does not.
 
 **REST (platform-api)**, with zod schemas in `packages/api-contract/src/computer.ts` and `packages/api-contract/src/shared-files.ts`:
 
@@ -225,7 +244,7 @@ rpc PutSharedFile / MoveSharedFile / DeleteSharedFile               // vm-daemon
 | GET | `/v1/agents/{id}/computer` | status: `asleep \| waking \| agent \| user \| offline`, `eta_seconds`, lock `version` |
 | POST | `/v1/agents/{id}/computer/view-ticket` | `{ticket, expires_in}` |
 | GET (WS) | `/v1/computer/stream?ticket=` | noVNC RFB stream |
-| POST | `/v1/agents/{id}/computer/control` | `{action, expected_version}` → lock, or 409 |
+| POST | `/v1/agents/{id}/computer/control` | `{action, lock_version, viewer_id?}` → lock, or 409 |
 | GET / PUT | `/v1/agents/{id}/computer/settings` | `{isolated, shared_enabled, expected_version}` (#180) |
 | GET | `/v1/shared-files?prefix=&pageToken=` | list, with `last_actor` |
 | PUT | `/v1/shared-files/{path}` | upload (raw body, `If-Match` version optional) |
@@ -247,18 +266,14 @@ All of these tables have RLS on `app.user_id`.
 
 ## 14. Rollout and task split
 
-- **Done:** #125, #126, #127, #128, #129, #130, #180, #181, #183, #195 (UI: #96, #172).
+- **Done:** #125, #126, #127, #128, #129, #130, #180, #181, #182 (VM driver spike), #183, #186 (overview update), #194 (take-over follow-ups), #195 (UI: #96, #172), QA #190 and #191.
 - **Planned:**
-  - #182 VM driver spike
-  - #184 real VM driver
+  - #184 real VM driver (Firecracker on KVM hosts)
   - #185 per-agent egress and IP-layer deny
-  - #194 take-over follow-ups
-  - #186 overview update
-  - QA: #190, #191
 
 ## 15. Open questions
 
-1. **Where VMs run:** Firecracker, Cloud Hypervisor, libvirt, Kata or a managed adapter. This is being decided by spike #182.
+1. **Where VMs run (resolved):** Firecracker on KVM hosts is the primary real driver (#184, planned). E2B or Modal may be added later as an optional managed adapter.
 2. **Shared logins** (Design's note on Grok): v1 keeps profiles per agent. If we add a shared profile, the panel must list which agents can use it.
 3. **WebRTC timing:** move when we see takeover latency complaints, or when mobile apps need it.
 4. **Quotas:** 5 GB for `/shared` and 4 concurrent desktops are starting numbers, and PM should confirm them.
