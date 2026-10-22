@@ -245,9 +245,21 @@ function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): 
       : state.turns;
   const awaiting = Math.max(0, state.awaiting - 1);
   const tasks = state.tasks.includes(taskId) ? state.tasks : [...state.tasks, taskId];
-  const owners = ownerId ? { ...state.owners, [taskId]: ownerId } : state.owners;
   const clocks = opens ? openClock(state, taskId) : state;
-  return settle({ ...state, ...clocks, awaiting, pending, turns, tasks, owners });
+  const ids = taskIds(state, event.payload, taskId);
+  return settle({ ...state, ...clocks, awaiting, pending, turns, tasks, ...ids });
+}
+
+/** The owner and correlation id a task.created event records for its task. */
+function taskIds(state: ChatState, payload: Record<string, unknown>, taskId: string) {
+  const ownerId = text(payload, 'ownerAgentId');
+  const correlation = text(payload, 'correlationId');
+  return {
+    owners: ownerId ? { ...state.owners, [taskId]: ownerId } : state.owners,
+    correlations: correlation
+      ? { ...state.correlations, [taskId]: correlation }
+      : state.correlations,
+  };
 }
 
 function otherThread(event: ApiEvent, threadId: string): boolean {

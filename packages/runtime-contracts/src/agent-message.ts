@@ -111,6 +111,15 @@ export const agentMessageDroppedPayloadSchema = z.object({
   threadId: ulid.optional(),
   hop: z.number().int().min(0),
   limit: z.number().int().min(0),
+  /**
+   * The agents held by ONE pause row. A hop_limit row names every held agent of the reply
+   * (recipientAgentId is the first); a wake_limit row names only its own recipient
+   * ([recipientAgentId]) because the wake cap is checked per wake, so one reply can leave several
+   * wake_limit rows. Consumers (the web client's merged pause note and the Continue/resume path)
+   * MUST take the UNION of heldAgentIds (plus recipientAgentId) across ALL pause rows of a chain.
+   * Absent on older events.
+   */
+  heldAgentIds: z.array(ulid).min(1).optional(),
   /** The Guard approval a `taint_held` room wake waits on; approving it wakes the recipient. */
   approvalId: ulid.optional(),
 });

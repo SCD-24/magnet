@@ -248,4 +248,19 @@ describe.skipIf(!DATABASE_URL)('agent message caps against postgres', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'records one pause per chain: repeated and concurrent send-stage hop refusals (no messageId) add no row',
+    async () => {
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => send(request(hopTaskId, ulid()))),
+      );
+      for (const res of results) {
+        expect(res.status === 'rejected' ? res.error : '').toContain('hop_limit');
+      }
+      expect(await messageCount(hopTaskId)).toBe(0);
+      expect(await droppedOf(hopTaskId)).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
 });

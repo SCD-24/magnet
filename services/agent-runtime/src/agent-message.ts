@@ -24,7 +24,7 @@ import type { CapLogger } from './agent-message-dropped.js';
 import type { AlertRecorder } from './guard-error.js';
 import { refusal, rejected } from './agent-message-guard.js';
 import type { GuardClient } from './agent-message-guard.js';
-import { NOT_A_MEMBER, planDirect, planRoom } from './agent-message-recipients.js';
+import { NOT_A_MEMBER, planDirect, refuseInRoom } from './agent-message-recipients.js';
 import type { HandleResolver, SendPlan } from './agent-message-recipients.js';
 
 export type { MessageProposal } from './agent-message-guard.js';
@@ -33,8 +33,7 @@ const EVENT_TRUST = 'untrusted';
 const DEFAULT_PRIORITY = 'normal';
 const TOOL_DESCRIPTION =
   "Send a message to another of the user's own agents. The recipient is addressed by handle " +
-  'and handles the message as a separate task; you do not get a reply in this turn. In a room, ' +
-  'set room: true and `to` to address members of the room; only addressed members are woken.';
+  'and handles the message as a separate task; you do not get a reply in this turn.';
 const RLS_VIOLATION = '42501';
 
 /** Dependencies of the sendAgentMessage activity. */
@@ -193,9 +192,8 @@ async function refuseCap(
   scope: Scope,
   cap: Cap,
 ): Promise<SendAgentMessageResult> {
-  const dropped = droppedPayload(w, scope, cap);
-  await recordDropped(client, deps.newId, dropped);
-  logCapped(deps.logger, dropped);
+  const dropped = droppedPayload({ ...w, threadId: lineageOf(w, scope).threadId }, scope, cap);
+  if (await recordDropped(client, deps.newId, dropped)) logCapped(deps.logger, dropped);
   return capRefusal(cap);
 }
 
@@ -254,13 +252,15 @@ async function writeMessages(
 /** Refuse a send whose hop exceeds the limit: an agent.message.dropped event, no message row. */
 async function refuseHop(
   deps: AgentMessageDeps,
-  w: Pick<WriteArgs, 'input' | 'recipientId'>,
+  w: Pick<WriteArgs, 'input' | 'recipientId'> & { threadId?: string | undefined },
   scope: Scope,
   cap: Cap,
 ): Promise<SendAgentMessageResult> {
   const dropped = droppedPayload(w, scope, cap);
-  await withUserContext(deps.pool, w.input.userId, (c) => recordDropped(c, deps.newId, dropped));
-  logCapped(deps.logger, dropped);
+  const inserted = await withUserContext(deps.pool, w.input.userId, (c) =>
+    recordDropped(c, deps.newId, dropped),
+  );
+  if (inserted) logCapped(deps.logger, dropped);
   return capRefusal(cap);
 }
 
@@ -319,7 +319,10 @@ async function sendPlanned(
   const maxHops = (deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
   const hopCap: Cap = { reason: 'hop_limit', limit: maxHops };
   const recipientId = plan.targets[0]?.id ?? '';
-  if (nextHop(scope) > maxHops) return refuseHop(deps, { input, recipientId }, scope, hopCap);
+  if (nextHop(scope) > maxHops) {
+    const threadId = plan.roomId ?? scope.replyThreadId;
+    return refuseHop(deps, { input, recipientId, threadId }, scope, hopCap);
+  }
   const refused = await askGuard(deps, input, msg, plan);
   if (refused !== undefined) return refused;
   const [first, ...rest] = writeArgsOf(deps, input, msg, plan);
@@ -334,8 +337,7 @@ async function sendPlanned(
  * (MESSAGE, arguments carry only a text hash), then on ALLOW write
  * the immutable message row and its untrusted agent.message event in one RLS-scoped
  * transaction. Retries with the same requestId return the first message id and write nothing.
- * A room send (`room: true`, `to`) is made from a task running in that room: one message per
- * addressed member (each its own Guard decision and fan-out count), all in the room's thread.
+ * A send from a room task (or with `room: true`) is refused: rooms hand off by @mention.
  * @param deps - pool, registry, Guard client and id generator.
  */
 export function createSendAgentMessage(
@@ -345,10 +347,9 @@ export function createSendAgentMessage(
     const parsed = agentMessageToolInputSchema.safeParse(input.input);
     if (!parsed.success) return rejected('invalid send_agent_message input');
     const msg = parsed.data;
-    const plan =
-      msg.room === true
-        ? await planRoom(deps, input, msg)
-        : await planDirect(deps.agents, input, msg);
+    const inRoom = await refuseInRoom(deps.pool, input, msg);
+    if (inRoom !== undefined) return inRoom;
+    const plan = await planDirect(deps.agents, input, msg);
     if ('status' in plan) return plan;
     return sendPlanned(deps, input, msg, plan);
   };

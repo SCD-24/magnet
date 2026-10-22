@@ -8,7 +8,7 @@ import {
 } from './failureCopy';
 import { isPauseReason, type Turn } from './chatState';
 import { formatHandle } from './handle';
-import { NO_TARGET_TEXT } from './noteBody';
+import { NO_TARGET_TEXT, noteBody } from './noteBody';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 
 function nameOfAgent(id: string | undefined, agents: Agent[]): string {
@@ -33,7 +33,7 @@ function roomStatus(items: AgentPlaceholder[]): string {
 
 function roomLast(turns: Turn[], agents: Agent[]): string {
   const last = turns[turns.length - 1];
-  if (last?.role === 'note' && isPauseReason(last.reason)) return last.text;
+  if (last?.role === 'note' && isPauseReason(last.reason)) return noteBody(last, agents);
   if (last?.role === 'agent') return `${nameOfAgent(last.agentId, agents)} replied.`;
   if (last?.role === 'failure') {
     return failureCopy(last.code ?? 'unknown', nameOfAgent(last.agentId, agents)).message;

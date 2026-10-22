@@ -45,11 +45,14 @@ function droppedPayload(
   reason: AgentMessageDroppedPayload['reason'],
   limit: number,
 ): AgentMessageDroppedPayload {
+  // The wake cap is checked per wake, so a wake_limit row names only its own recipient.
+  const held = reason === 'wake_limit' ? { heldAgentIds: [payload.recipientAgentId] } : {};
   return {
     ...{ reason, stage: 'delivery', userId: payload.userId, messageId: payload.messageId },
     ...{ senderAgentId: payload.senderAgentId, recipientAgentId: payload.recipientAgentId },
     ...{ senderTaskId: payload.senderTaskId, correlationId: payload.correlationId },
-    ...{ hop: payload.hop, limit },
+    ...{ hop: payload.hop, limit, threadId: payload.threadId },
+    ...held,
   };
 }
 
@@ -84,8 +87,10 @@ async function dropOverHop(
   maxHops: number,
 ): Promise<void> {
   const dropped = droppedPayload(payload, 'hop_limit', maxHops);
-  await withUserContext(deps.pool, row.user_id, (c) => recordDropped(c, deps.newId, dropped));
-  logCapped(deps.logger, dropped);
+  const inserted = await withUserContext(deps.pool, row.user_id, (c) =>
+    recordDropped(c, deps.newId, dropped),
+  );
+  if (inserted) logCapped(deps.logger, dropped);
 }
 
 /** The wake to run; undefined (and logged) when the text or recipient is gone. */

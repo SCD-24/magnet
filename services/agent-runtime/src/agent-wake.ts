@@ -176,7 +176,7 @@ export interface AgentWake {
 export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> {
   const { senderAgentId, hop } = w;
   const what = w.via === 'message' ? 'a message' : 'a mention';
-  await createTaskFromSeed(deps, {
+  return createTaskFromSeed(deps, {
     row: w.row,
     agentId: w.recipientAgentId,
     // Never the text: task rows are readable by roles that must not see it.
@@ -204,6 +204,8 @@ export async function recordWakeHeld(
   deps: RoutingDeps,
   dropped: AgentMessageDroppedPayload,
 ): Promise<void> {
-  await withUserContext(deps.pool, dropped.userId, (c) => recordDropped(c, deps.newId, dropped));
-  logCapped(deps.logger, dropped);
+  const inserted = await withUserContext(deps.pool, dropped.userId, (c) =>
+    recordDropped(c, deps.newId, dropped),
+  );
+  if (inserted) logCapped(deps.logger, dropped);
 }

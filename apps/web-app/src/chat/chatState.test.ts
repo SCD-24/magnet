@@ -358,6 +358,9 @@ describe('chatReducer', () => {
           ...(reason === 'taint_held' || reason === 'guard_denied' || reason === 'guard_unavailable'
             ? { senderAgentId: 'agent-sender', recipientAgentId: 'agent-recipient' }
             : {}),
+          ...(reason === 'hop_limit' || reason === 'wake_limit'
+            ? { droppedAgentIds: ['agent-recipient'], limit: reason === 'hop_limit' ? 3 : 10 }
+            : {}),
           at: '2026-01-02T03:04:05.000Z',
         },
       ]);

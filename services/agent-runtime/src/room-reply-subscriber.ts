@@ -67,6 +67,8 @@ function droppedPayload(
   target: Target,
   why: { reason: AgentMessageDroppedPayload['reason']; limit: number; approvalId?: string },
 ): AgentMessageDroppedPayload {
+  // The wake cap is checked per wake, so a wake_limit row names only its own recipient.
+  const held = why.reason === 'wake_limit' ? { heldAgentIds: [target.agentId] } : {};
   return {
     ...{ reason: why.reason, stage: 'delivery', userId: row.user_id, messageId: row.id },
     ...{ senderAgentId: reply.agentId, recipientAgentId: target.agentId },
@@ -74,6 +76,7 @@ function droppedPayload(
     threadId: reply.threadId,
     ...{ hop: target.hop, limit: why.limit },
     ...(why.approvalId === undefined ? {} : { approvalId: why.approvalId }),
+    ...held,
   };
 }
 
@@ -84,8 +87,14 @@ interface Target {
 }
 
 /** The wake a mention makes for one member. */
-function wakeOf(row: EventRow, reply: Reply, target: Target, maxWakes: number): AgentWake {
+function wakeOf(
+  row: EventRow,
+  reply: Reply,
+  target: Target,
+  opts: { maxWakes: number },
+): AgentWake {
   const { agentId, hop, correlationId } = target;
+  const maxWakes = opts.maxWakes;
   const wakeLimit = { reason: 'wake_limit' as const, limit: maxWakes };
   return {
     ...{ via: 'mention', row, hop, correlationId, recipientAgentId: agentId },
@@ -160,7 +169,8 @@ async function clearedByGuard(
  * Wake one mentioned member, or record (never retry) why not: its hop is over the limit, or the
  * Policy Guard did not clear the wake (a tainted reply is held, ASK). There is no workflow to
  * resume for a room wake; approving a held wake's approval wakes the member through
- * {@link wakeApprovedMention}, still tainted.
+ * {@link wakeApprovedMention}, still tainted. A wake stopped by the per-conversation wake cap is
+ * recorded by the wake itself (agent-wake.ts): one pause row per capped recipient.
  */
 async function wakeMember(
   deps: RoutingDeps,
@@ -176,7 +186,8 @@ async function wakeMember(
     return;
   }
   if (!(await clearedByGuard(deps, row, reply, target, definitionVersion))) return;
-  await wakeAgent(deps, wakeOf(row, reply, target, limits.maxWakesPerCorrelation));
+  const opts = { maxWakes: limits.maxWakesPerCorrelation };
+  await wakeAgent(deps, wakeOf(row, reply, target, opts));
 }
 
 /** The members a room reply @mentions, each with the hop and conversation its wake would carry. */
@@ -204,7 +215,17 @@ async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const found = await mentionedMembers(deps, row);
   if (found === undefined) return;
   const { reply, targets, definitionVersion } = found;
-  await forEachConcurrently(targets, (target) =>
+  const maxHops = (deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
+  // Targets of one reply share a hop: all over the limit means ONE pause record naming every held agent.
+  const over = targets.filter((t) => t.hop > maxHops);
+  const [first] = over;
+  if (first !== undefined) {
+    const hop = { reason: 'hop_limit' as const, limit: maxHops };
+    const held = { heldAgentIds: over.map((t) => t.agentId) };
+    await recordWakeHeld(deps, { ...droppedPayload(row, reply, first, hop), ...held });
+  }
+  const within = targets.filter((t) => t.hop <= maxHops);
+  await forEachConcurrently(within, (target) =>
     wakeMember(deps, row, reply, target, definitionVersion),
   );
 }
@@ -315,7 +336,7 @@ export async function wakeApprovedMention(
     return false;
   }
   const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
-  await wakeAgent(deps, wakeOf(row, reply, target, limits.maxWakesPerCorrelation));
+  await wakeAgent(deps, wakeOf(row, reply, target, { maxWakes: limits.maxWakesPerCorrelation }));
   return true;
 }
 

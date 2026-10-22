@@ -188,10 +188,10 @@ const VARIANTS = [
 
     if (withGuard) {
       it(
-        'wakes a room member through send_agent_message room:true, asking the guard first',
+        'refuses send_agent_message from a room task: nobody is woken, the guard is never asked',
         async () => {
           const { user, a, b, roomId, stream } = await setup();
-          const args = { room: true, to: [b.handle], text: 'please take a look' };
+          const args = { recipient: b.handle, text: 'please take a look' };
           flow.e2e.provider.script(
             'openrouter',
             {
@@ -202,7 +202,6 @@ const VARIANTS = [
               },
             },
             { text: STUB_REPLY },
-            { text: STUB_REPLY },
           );
           await say(user, roomId, `${a.handle} please ask your teammate`);
 
@@ -212,13 +211,11 @@ const VARIANTS = [
             user,
             String(payloadOf(first as StreamFrame)['taskId']),
           );
-          const tasks = await allDone(user, correlationId, 2);
-          expect(tasks.map((t) => [t.owner_agent_id, t.hop])).toEqual([
-            [a.id, 0],
-            [b.id, 1],
-          ]);
-          expect(flow.guard?.callCount).toBe(1);
-          expect(flow.e2e.provider.calls('openrouter', 'generate')).toHaveLength(3);
+          const tasks = await allDone(user, correlationId, 1);
+          expect(tasks.map((t) => [t.owner_agent_id, t.hop])).toEqual([[a.id, 0]]);
+          expect(flow.guard?.callCount).toBe(0);
+          expect(flow.e2e.provider.calls('openrouter', 'generate')).toHaveLength(2);
+          expect(await flow.droppedOf(user, roomId)).toEqual([]);
           stream.close();
         },
         TEST_MS,

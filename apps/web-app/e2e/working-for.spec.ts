@@ -30,8 +30,14 @@ const MESSAGE: AgentMessageFixture = {
 };
 
 const DROP_NOTES = [
-  ['hop_limit', 'Agents paused after 3 handoffs. Reply to continue.'],
-  ['wake_limit', 'Agents paused after 10 agent turns. Reply to continue.'],
+  [
+    'hop_limit',
+    `Paused after 3 agent-to-agent replies so they don't loop. ${RECIPIENT} is waiting. Reply to continue.`,
+  ],
+  [
+    'wake_limit',
+    `Paused after 10 agent turns so they don't loop. ${RECIPIENT} is waiting. Reply to continue.`,
+  ],
   ['fanout_limit', 'Stopped: this task sent too many messages'],
   ['rate_limit', 'Stopped: hourly agent message limit reached'],
 ] as const;

@@ -9,7 +9,6 @@ import type {
 import type pg from 'pg';
 import { rejected } from './agent-message-guard.js';
 import { loadRoom } from './room-routing.js';
-import type { RoomInfo } from './room-routing.js';
 
 /** Error prefix of a room send addressed to (or sent by) an agent that is not in the room. */
 export const NOT_A_MEMBER = 'not_a_member';
@@ -112,63 +111,30 @@ const SELECT_TASK_THREAD = `SELECT e.payload->>'threadId' AS thread_id
   FROM runtime.task t JOIN event_log.event e ON e.id = t.source_event_id
   WHERE t.id = $1 AND t.owner_agent_id = $2`;
 
-/** The room the sender's task runs in; a rejection when the task is unknown or not in a room. */
-async function roomOfTask(
+/** Why a send from a room task is refused: rooms hand off by @mention, not by message. */
+export const NOT_IN_ROOMS =
+  'send_agent_message is not available in rooms; hand off by @mentioning a room member in your reply';
+
+/**
+ * The refusal for a send made from a room task (or addressed to a room: `room: true`); undefined
+ * for a 1:1 task. Nothing is written and nobody is woken.
+ * @param pool - runtime pool.
+ * @param input - the send.
+ * @param msg - the parsed tool input.
+ */
+export async function refuseInRoom(
   pool: pg.Pool,
   input: SendAgentMessageInput,
-): Promise<RoomInfo | SendAgentMessageResult> {
+  msg: AgentMessageToolInput,
+): Promise<SendAgentMessageResult | undefined> {
+  if (msg.room === true) return rejected(NOT_IN_ROOMS);
   const threadId = await withUserContext(pool, input.userId, async (c) => {
     const res = await c.query<{ thread_id: string | null }>(SELECT_TASK_THREAD, [
       ...[input.taskId, input.senderAgentId],
     ]);
     return res.rows[0]?.thread_id ?? undefined;
   });
-  if (threadId === undefined) return rejected('unknown task or in_reply_to message');
+  if (threadId === undefined) return undefined;
   const room = await loadRoom({ pool }, input.userId, threadId);
-  if (room === undefined) return rejected('this task is not running in a room');
-  return room.archived ? rejected('the room is archived') : room;
-}
-
-/** Resolve the `to` handles to distinct agent ids; a rejection for an unknown handle or self. */
-async function resolveTo(
-  agents: HandleResolver,
-  input: SendAgentMessageInput,
-  handles: string[],
-): Promise<string[] | SendAgentMessageResult> {
-  const ids: string[] = [];
-  for (const handle of handles) {
-    const id = await resolveRecipient(agents, input.userId, handle);
-    if (id === undefined) return rejected(`unknown recipient agent: ${handle}`);
-    if (id === input.senderAgentId) return rejected('cannot send a message to yourself');
-    if (!ids.includes(id)) ids.push(id);
-  }
-  return ids;
-}
-
-/**
- * The room plan: one target per addressed agent, all of which (and the sender) must be members
- * of the room the sender's task runs in; or why the send is refused.
- * @param deps - pool and handle resolution.
- * @param input - the send.
- * @param msg - the parsed tool input (`room: true`, `to`).
- */
-export async function planRoom(
-  deps: { pool: pg.Pool; agents: HandleResolver },
-  input: SendAgentMessageInput,
-  msg: AgentMessageToolInput,
-): Promise<SendPlan | SendAgentMessageResult> {
-  const room = await roomOfTask(deps.pool, input);
-  if ('status' in room) return room;
-  const members = new Set(room.members.map((m) => m.agentId));
-  if (!members.has(input.senderAgentId)) {
-    return rejected(`${NOT_A_MEMBER}: the sender is not a member of this room`);
-  }
-  const ids = await resolveTo(deps.agents, input, msg.to ?? []);
-  if ('status' in ids) return ids;
-  const outsider = ids.find((id) => !members.has(id));
-  if (outsider !== undefined) {
-    return rejected(`${NOT_A_MEMBER}: agent ${outsider} is not a member of this room`);
-  }
-  const targets = ids.map((id) => ({ id, requestId: deriveRequestId(input.requestId, id) }));
-  return { targets, roomId: room.id };
+  return room === undefined ? undefined : rejected(NOT_IN_ROOMS);
 }

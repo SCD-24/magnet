@@ -198,6 +198,18 @@ async function activeVersionOf(deps: RoutingDeps, seed: TaskSeed): Promise<numbe
   }
 }
 
+/** Record the task.created event for a freshly inserted task, on the caller's transaction. */
+async function recordTaskCreated(
+  c: pg.PoolClient,
+  deps: RoutingDeps,
+  seed: TaskSeed,
+  taskId: string,
+): Promise<void> {
+  const body = { taskId, ownerAgentId: seed.agentId, threadId: seed.input.threadId };
+  const event = [deps.newId(), taskId, EVENT_TYPES.taskCreated, JSON.stringify(body)];
+  await c.query(INSERT_CREATED_EVENT, [...event, seed.row.user_id]);
+}
+
 /** Insert the task and its task.created event in one transaction so they commit together. */
 async function insertOrFind(
   deps: RoutingDeps,
@@ -210,14 +222,13 @@ async function insertOrFind(
   params.push(seed.requestedBy, seed.hop, seed.correlationId, await activeVersionOf(deps, seed));
   return withUserContext(deps.pool, row.user_id, async (c) => {
     if (await wakeCapped(c, seed)) {
-      if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);
+      const { wakeCap } = seed;
+      if (wakeCap !== undefined) await recordDropped(c, deps.newId, wakeCap.dropped);
       return undefined;
     }
     const res = await c.query<{ id: string }>(INSERT_TASK, params);
     if (res.rows[0] !== undefined) {
-      const body = { taskId: newTaskId, ownerAgentId: agentId, threadId: seed.input.threadId };
-      const event = [deps.newId(), newTaskId, EVENT_TYPES.taskCreated, JSON.stringify(body)];
-      await c.query(INSERT_CREATED_EVENT, [...event, row.user_id]);
+      await recordTaskCreated(c, deps, seed, newTaskId);
       return { taskId: res.rows[0].id, inserted: true };
     }
     const found = await c.query<{ id: string }>(SELECT_TASK, [row.id, agentId]);
@@ -251,7 +262,8 @@ async function startWorkflow(deps: RoutingDeps, input: ChannelTaskInput): Promis
 export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Promise<void> {
   const found = await insertOrFind(deps, seed);
   if (found === undefined) {
-    if (seed.wakeCap !== undefined) logCapped(deps.logger, seed.wakeCap.dropped);
+    const { wakeCap } = seed;
+    if (wakeCap !== undefined) logCapped(deps.logger, wakeCap.dropped);
     return;
   }
   const { taskId, inserted } = found;

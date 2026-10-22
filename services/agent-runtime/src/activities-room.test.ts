@@ -66,7 +66,43 @@ describe('buildContext room members and authors', () => {
       { handle: 'b', title: 'title b', description: 'does b', lead: true },
       { handle: 'c', title: 'title c', description: 'does c' },
     ]);
-    expect(context.teammates?.map((t) => t.handle)).toEqual(['b', 'c', 'z']);
+  });
+
+  it('offers no send_agent_message tool and no teammates in a room (S1, S2)', async () => {
+    const mem = { buildContext: vi.fn().mockResolvedValue({ turns, memoryItems: [] }) };
+    const everyone = [...ids.map(named), named('ID-z')];
+    const a = {
+      getAgent: vi.fn((r: { agentId: string }) => Promise.resolve(named(r.agentId))),
+      listAgents: vi.fn().mockResolvedValue({ agents: everyone }),
+      resolveHandle: vi.fn(),
+    };
+    const acts = createRuntimeActivities({
+      pool: poolWith(replies),
+      memory: mem,
+      agents: a,
+      tools,
+      guard: {} as never,
+    });
+    const out = await acts.buildContext({ userId: USER, agentId: 'ID-a', threadId: TASK });
+    expect(out.tools.map((t) => t.action)).not.toContain('send_agent_message');
+    expect(out.context.messaging).toBe(false);
+    expect(out.context.teammates).toBeUndefined();
+    expect(out.context.self?.handle).toBe('a');
+    expect(out.context.roomMembers).toHaveLength(3);
+  });
+
+  it('keeps the tool and the teammates in a 1:1 thread (S6)', async () => {
+    const { pool } = fakePool();
+    const a = {
+      getAgent: vi.fn().mockResolvedValue({ instructions: 'i', modelClass: 'triage' }),
+      listAgents: vi.fn().mockResolvedValue({ agents: [named('ID-a'), named('ID-b')] }),
+      resolveHandle: vi.fn(),
+    };
+    const acts = createRuntimeActivities({ pool, memory, agents: a, tools, guard: {} as never });
+    const out = await acts.buildContext({ userId: USER, agentId: 'ID-a', threadId: TASK });
+    expect(out.tools.map((t) => t.action)).toContain('send_agent_message');
+    expect(out.context.messaging).toBe(true);
+    expect(out.context.teammates?.map((t) => t.handle)).toEqual(['b']);
   });
 
   it('does not cap the room list at the 20-row teammate limit', async () => {

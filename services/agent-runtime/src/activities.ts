@@ -264,13 +264,14 @@ function rosterOf(
   page: RosterRow[] | undefined,
   agentId: string,
   agent: { handle?: string; name?: string },
+  withTeammates = true,
 ): Pick<RunContext, 'self' | 'teammates'> {
   const me = page?.find((a) => a.id === agentId);
   const handle = bareHandle(me?.handle ?? agent.handle ?? '');
   const title = me?.name ?? agent.name ?? '';
   return {
     ...(handle === '' ? {} : { self: { handle, title: title.slice(0, TITLE_MAX) } }),
-    ...(page === undefined ? {} : { teammates: toTeammates(page, agentId) }),
+    ...(page === undefined || !withTeammates ? {} : { teammates: toTeammates(page, agentId) }),
   };
 }
 
@@ -310,8 +311,9 @@ async function turnsView(
   return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
 }
 
+/** Rooms hand off by @mention: no send_agent_message tool and no teammate roster there. */
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
-  const messaging = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
+  const messagingOn = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
   return async ({ userId, agentId, threadId }) => {
     const req = { userId, agentId, threadId };
     const [thread, agent, page] = await Promise.all([
@@ -320,17 +322,17 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       readRosterPage(deps, userId),
     ]);
     const model = pinnedModel(agent);
-    const found = await contextTools(deps, { userId, agentId }, agent.tools ?? [], messaging);
+    const messaging = messagingOn && thread.room === undefined;
+    const found = await contextTools(deps, req, agent.tools ?? [], messaging);
     return {
       context: {
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
-        ...rosterOf(page, agentId, agent),
+        ...rosterOf(page, agentId, agent, thread.room === undefined),
         ...contextFlags(deps.computerConfigured === true, messaging, found.webSearch),
       },
       ...{ instructions: agent.instructions, modelClass: agent.modelClass },
-      tools: found.tools,
-      definitionVersion: agent.definitionVersion ?? '',
+      ...{ tools: found.tools, definitionVersion: agent.definitionVersion ?? '' },
       ...(model === undefined ? {} : { model }),
     };
   };

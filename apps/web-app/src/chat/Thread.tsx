@@ -246,7 +246,7 @@ function announcement(props: ThreadProps): string {
   const handle = (streaming ?? replyAgent)?.handle;
   const name = handle ? formatHandle(handle) : 'The agent';
   const last = turns[turns.length - 1];
-  if (last?.role === 'note' && isPauseReason(last.reason)) return last.text;
+  if (last?.role === 'note' && isPauseReason(last.reason)) return noteBody(last, props.agents);
   if (streaming && pending) {
     if (pending.phase === 'waiting') return WAITING_TEXT;
     if (pending.phase === 'still') return STILL_WORKING_TEXT;

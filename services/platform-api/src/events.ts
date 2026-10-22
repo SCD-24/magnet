@@ -5,6 +5,9 @@ import type pg from 'pg';
 /** Event type of an agent-to-agent message; its text lives only in runtime.agent_message. */
 const AGENT_MESSAGE_EVENT = 'agent.message';
 
+/** Event type of a refused or dropped agent message; its payload carries ids and counts only. */
+const AGENT_MESSAGE_DROPPED_EVENT = 'agent.message.dropped';
+
 /** One event_log.event row as exposed to clients. */
 export interface EventRow {
   id: string;
@@ -147,10 +150,13 @@ export async function listThreadEvents(
   limit: number,
 ): Promise<ThreadItem[]> {
   const sql = `${JOINED_SELECT}
-    WHERE e.payload->>'threadId' = $1
-      AND (
-        e.type IN ('message.received','agent.reply') OR e.type LIKE 'task.%'
-        OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND m.thread_id = $1)
+    WHERE (
+        (e.payload->>'threadId' = $1 AND (
+          e.type IN ('message.received','agent.reply','${AGENT_MESSAGE_DROPPED_EVENT}')
+          OR e.type LIKE 'task.%'
+          OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND m.thread_id = $1)
+        ))
+        OR (e.type LIKE 'room.%' AND (e.payload->>'roomId' = $1 OR e.payload->>'room_id' = $1))
       )
       AND ($2::text IS NULL OR e.id > $2)
     ORDER BY e.id LIMIT $3`;

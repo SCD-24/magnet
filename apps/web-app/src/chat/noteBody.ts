@@ -1,5 +1,13 @@
 import type { Agent } from '../api';
-import { guardNoteText, isGuardReason, type Turn } from './chatState';
+import {
+  guardNoteText,
+  isGuardReason,
+  isPauseReason,
+  pauseLimit,
+  pauseNoteText,
+  waitingPhrase,
+  type Turn,
+} from './chatState';
 import { formatHandle } from './handle';
 
 export const NO_TARGET_TEXT =
@@ -25,6 +33,18 @@ function agentHandle(id: string, agents: Agent[]): string {
   return agent ? formatHandle(agent.handle) : 'An agent';
 }
 
+function pauseText(turn: Turn, agents: Agent[]): string {
+  const held = turn.droppedAgentIds ?? [];
+  if (held.length === 0) return turn.text;
+  const found = held.flatMap((id) => agents.filter((candidate) => candidate.id === id));
+  const phrase =
+    found.length === held.length
+      ? waitingPhrase(found.map((a) => formatHandle(a.handle)))
+      : waitingPhrase([], held.length);
+  const reason = turn.reason === 'wake_limit' ? 'wake_limit' : 'hop_limit';
+  return pauseNoteText(reason, pauseLimit(reason, turn.limit), phrase);
+}
+
 /**
  * The text of a note row. Guard notes name both agents ("@a's message to @b was held ...");
  * room notes are built from the event; others use the stored copy.
@@ -33,6 +53,7 @@ function agentHandle(id: string, agents: Agent[]): string {
  */
 export function noteBody(turn: Turn, agents: Agent[]): string {
   if (turn.roomEvent) return roomNoteText(turn, agents);
+  if (isPauseReason(turn.reason)) return pauseText(turn, agents);
   if (isGuardReason(turn.reason) && turn.senderAgentId && turn.recipientAgentId) {
     const recipient = agentHandle(turn.recipientAgentId, agents);
     return guardNoteText(turn.reason, agentHandle(turn.senderAgentId, agents), recipient);

@@ -5,6 +5,7 @@ import {
   A,
   APPROVAL,
   B,
+  C,
   CORR,
   NEXT_REPLY,
   RECIPIENT_VERSION,
@@ -56,6 +57,79 @@ describe('room reply mentions', () => {
       ...{ reason: 'hop_limit', stage: 'delivery', threadId: ROOM },
       ...{ senderAgentId: SENDER, recipientAgentId: A, hop: 4, limit: 3 },
     });
+  });
+});
+
+describe('room reply mentions: hop_limit pause note', () => {
+  it('R1 a reply mentioning several members at the limit leaves one pause record naming them all', async () => {
+    const over = await route('hi @a and @b', { parentHop: 3 });
+    expect(droppedReasons(over)).toEqual(['hop_limit']);
+    expect(over.events[0]?.payload).toMatchObject({
+      ...{ recipientAgentId: A, heldAgentIds: [A, B], limit: 3, correlationId: CORR },
+    });
+    expect(over.tasks).toEqual([]);
+  });
+
+  it('R1 a later reply of the same chain at the limit records its own pause naming its held agent', async () => {
+    const over = await route('hi @a', { parentHop: 3, next: 'again @b' });
+    expect(droppedReasons(over)).toEqual(['hop_limit', 'hop_limit']);
+    expect(over.events[0]?.payload).toMatchObject({ recipientAgentId: A, heldAgentIds: [A] });
+    expect(over.events[1]?.payload).toMatchObject({ recipientAgentId: B, heldAgentIds: [B] });
+  });
+
+  it('R1 the same reply drained twice records one pause', async () => {
+    const over = await route('hi @a', { parentHop: 3, drains: 2 });
+    expect(droppedReasons(over)).toEqual(['hop_limit']);
+  });
+});
+
+describe('room reply mentions: wake_limit pause note', () => {
+  const capped = { corrTasks: 10 };
+
+  it('C3 a reply mentioning several members past the wake cap leaves one pause row per held member', async () => {
+    const r = await route('hi @b and @c', capped);
+    expect(droppedReasons(r)).toEqual(['wake_limit', 'wake_limit']);
+    const payloads = r.events.map((e) => e.payload);
+    // Wakes run concurrently: compare order-independently.
+    expect(payloads).toContainEqual(
+      expect.objectContaining({ recipientAgentId: B, heldAgentIds: [B], limit: 10 }),
+    );
+    expect(payloads).toContainEqual(
+      expect.objectContaining({ recipientAgentId: C, heldAgentIds: [C], limit: 10 }),
+    );
+    for (const payload of payloads) expect(payload).toMatchObject({ correlationId: CORR });
+    // A client takes the union of heldAgentIds across the chain's pause rows.
+    const union = payloads.flatMap((p) => p['heldAgentIds'] as string[]);
+    expect([...union].sort()).toEqual([B, C].sort());
+    expect(r.tasks).toEqual([]);
+    expect(r.start).not.toHaveBeenCalled();
+  });
+
+  it('C3 the same reply drained twice still leaves one row per member', async () => {
+    const r = await route('hi @b and @c', { ...capped, drains: 2 });
+    expect(droppedReasons(r)).toEqual(['wake_limit', 'wake_limit']);
+  });
+
+  it('C3 a later reply of the same chain records its own row for its held member', async () => {
+    const r = await route('hi @a', { ...capped, next: 'again @b' });
+    expect(droppedReasons(r)).toEqual(['wake_limit', 'wake_limit']);
+    expect(r.events[0]?.payload).toMatchObject({ recipientAgentId: A, heldAgentIds: [A] });
+    expect(r.events[1]?.payload).toMatchObject({ recipientAgentId: B, heldAgentIds: [B] });
+  });
+});
+
+describe('room reply mentions: concurrent replies', () => {
+  it('H3 two replies in one batch each wake at their own parent hop + 1 and correlation', async () => {
+    const other = '01ARZ3NDEKTSV4RRFFQ69G5FB7';
+    const nextFrom = { taskId: 'T2', agentId: B, parentHop: 2, correlationId: other };
+    const r = await route('over to @a', { parentHop: 0, next: 'and @c', nextFrom });
+    const woken = r.tasks.map((t) => [t.agentId, t.hop, t.correlationId]);
+    expect(woken).toHaveLength(2);
+    expect(woken).toContainEqual([A, 1, CORR]);
+    expect(woken).toContainEqual([C, 3, other]);
+    expect(r.tasks.find((t) => t.agentId === C)?.requestedBy).toBe(`agent:${B}`);
+    expect(r.tasks.find((t) => t.agentId === A)?.requestedBy).toBe(`agent:${SENDER}`);
+    expect(droppedReasons(r)).toEqual([]);
   });
 });
 

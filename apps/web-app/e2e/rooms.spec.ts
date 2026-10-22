@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { AGENT_A_ID } from './mock/ids';
+import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './mock/ids';
 import { expectNoSeriousViolations, signInWithStream, type PushEvent } from './support/a11y';
 
 const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
@@ -106,6 +106,142 @@ test('shows a placeholder per woken agent and replaces each on its own reply', a
   await expect(page.getByRole('img', { name: '@second-bot is thinking…' })).toHaveCount(0);
   await expect(page.getByRole('img', { name: '@triage-bot is thinking…' })).toBeVisible();
 });
+
+const CORRELATION = 'e2e-correlation';
+/** The real hop_limit pause copy; the fan-out zero-count and the pause positives share it. */
+const PAUSE_NOTE = /Paused after \d+ agent-to-agent replies so they don't loop\./;
+
+async function seedThreeAgents(request: APIRequestContext): Promise<void> {
+  const response = await request.post(`${MOCK_URL}/__mock/seed`, { data: { agents: 'three' } });
+  expect(response.ok()).toBe(true);
+}
+
+async function wake(push: PushEvent, task: string, agent: string): Promise<void> {
+  await push({
+    id: `e2e-created-${task}`,
+    type: 'task.created',
+    payload: { taskId: task, threadId: LAUNCH_ID, ownerAgentId: agent, correlationId: CORRELATION },
+  });
+}
+
+async function reply(push: PushEvent, task: string, agent: string, text: string): Promise<void> {
+  await push({
+    id: `e2e-reply-${task}`,
+    type: 'agent.reply',
+    payload: { taskId: task, threadId: LAUNCH_ID, agentId: agent, text },
+  });
+}
+
+test('a fan-out to two agents has both reply with no pause note and no No response card', async ({
+  page,
+  request,
+}) => {
+  await seedThreeAgents(request);
+  const push = await openRoom(page, 'Launch plan');
+  await wake(push, 'e2e-fan-b', AGENT_B_ID);
+  await wake(push, 'e2e-fan-c', AGENT_C_ID);
+  await reply(push, 'e2e-fan-b', AGENT_B_ID, 'b answers');
+  await reply(push, 'e2e-fan-c', AGENT_C_ID, 'c answers');
+  await expect(page.getByText('b answers')).toBeVisible();
+  await expect(page.getByText('c answers')).toBeVisible();
+  await expect(page.getByText(PAUSE_NOTE)).toHaveCount(0);
+  await expect(page.getByText(/No response from/)).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /is thinking…/ })).toHaveCount(0);
+});
+
+const hopDropped = (id: string) => ({
+  id,
+  type: 'agent.message.dropped',
+  payload: {
+    reason: 'hop_limit',
+    threadId: LAUNCH_ID,
+    correlationId: CORRELATION,
+    recipientAgentId: AGENT_C_ID,
+    limit: 3,
+  },
+});
+
+test('a held agent that still has a running task keeps its thinking indicator under one pause note', async ({
+  page,
+  request,
+}) => {
+  await seedThreeAgents(request);
+  const push = await openRoom(page, 'Launch plan');
+  await wake(push, 'e2e-running-c', AGENT_C_ID);
+  await push(hopDropped('e2e-running-dropped-1'));
+  await push(hopDropped('e2e-running-dropped-2'));
+  const note = page.getByRole('listitem').filter({ hasText: PAUSE_NOTE });
+  await expect(note).toHaveCount(1);
+  await expect(page.getByRole('img', { name: '@qa-bot is thinking…' })).toBeVisible();
+  await expect(page.getByText(/No response from/)).toHaveCount(0);
+});
+
+test('S5 a visible @mention handoff chain shows each hop in order, then the exact pause copy', async ({
+  page,
+  request,
+}) => {
+  await seedThreeAgents(request);
+  const push = await openRoom(page, 'Launch plan');
+  const room = page.getByRole('region', { name: 'Room Launch plan' });
+  const hop0 = 'S5 lead hands off to second and qa';
+  const hop1b = 'S5 second hands off to qa';
+  const hop1c = 'S5 qa hands off to second';
+  const hop2b = 'S5 second answers last';
+  const hop2c = 'S5 qa answers last';
+  await wake(push, 'e2e-s5-lead', AGENT_A_ID);
+  await reply(push, 'e2e-s5-lead', AGENT_A_ID, `${hop0} @second-bot @qa-bot`);
+  // Hop 1: both mentioned agents are woken and answer, each handing on to the other.
+  await wake(push, 'e2e-s5-b1', AGENT_B_ID);
+  await wake(push, 'e2e-s5-c1', AGENT_C_ID);
+  await reply(push, 'e2e-s5-b1', AGENT_B_ID, `${hop1b} @qa-bot`);
+  await reply(push, 'e2e-s5-c1', AGENT_C_ID, `${hop1c} @second-bot`);
+  // Hop 2: each handed-to agent answers once more.
+  await wake(push, 'e2e-s5-c2', AGENT_C_ID);
+  await wake(push, 'e2e-s5-b2', AGENT_B_ID);
+  await reply(push, 'e2e-s5-c2', AGENT_C_ID, hop2c);
+  await reply(push, 'e2e-s5-b2', AGENT_B_ID, hop2b);
+  for (const text of [hop0, hop1b, hop1c, hop2b, hop2c]) await expect(room).toContainText(text);
+  const shown = await room.innerText();
+  const at = (text: string) => shown.indexOf(text);
+  expect(at(hop0)).toBeLessThan(Math.min(at(hop1b), at(hop1c)));
+  expect(Math.max(at(hop1b), at(hop1c))).toBeLessThan(Math.min(at(hop2b), at(hop2c)));
+  await expect(page.getByText(PAUSE_NOTE)).toHaveCount(0);
+  await expect(page.getByText(/No response from/)).toHaveCount(0);
+  // The server then holds the next handoff: one exact pause note naming who waits.
+  await push(hopDropped('e2e-s5-dropped'));
+  const note = page.getByRole('listitem').filter({ hasText: PAUSE_NOTE });
+  await expect(note).toHaveCount(1);
+  await expect(note).toHaveText(
+    "Paused after 3 agent-to-agent replies so they don't loop. @qa-bot is waiting. Reply to continue.",
+  );
+  await expect(page.getByText(/No response from/)).toHaveCount(0);
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a hop-limited chain pauses once and holds the last agent (${scheme})`, async ({
+    page,
+    request,
+  }) => {
+    await seedThreeAgents(request);
+    await page.emulateMedia({ colorScheme: scheme });
+    const push = await openRoom(page, 'Launch plan');
+    await wake(push, 'e2e-chain-a', AGENT_A_ID);
+    await wake(push, 'e2e-chain-b', AGENT_B_ID);
+    await reply(push, 'e2e-chain-a', AGENT_A_ID, 'hop one');
+    await reply(push, 'e2e-chain-b', AGENT_B_ID, 'hop two');
+    // A held wake creates no task: the server records the drop only.
+    await push(hopDropped('e2e-dropped-1'));
+    await push(hopDropped('e2e-dropped-2'));
+    const note = page.getByRole('listitem').filter({ hasText: PAUSE_NOTE });
+    await expect(note).toHaveCount(1);
+    await expect(note).toHaveText(
+      "Paused after 3 agent-to-agent replies so they don't loop. @qa-bot is waiting. Reply to continue.",
+    );
+    await expect(page.getByRole('img', { name: '@qa-bot is thinking…' })).toHaveCount(0);
+    await expect(page.getByText(/No response from/)).toHaveCount(0);
+    await expectNoSeriousViolations(page, '.chat');
+  });
+}
 
 test('creates a room from the dialog and opens it', async ({ page }) => {
   await signInWithStream(page);

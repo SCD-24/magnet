@@ -120,6 +120,17 @@ describe('configSchema', () => {
     expect(configSchema.safeParse({ AGENT_MESSAGE_MAX_FANOUT_PER_TASK: '0' }).success).toBe(false);
   });
 
+  it('rejects AGENT_MESSAGE_MAX_HOPS of 0 or an empty string with a clear error', () => {
+    for (const value of ['0', '']) {
+      const res = configSchema.safeParse({ AGENT_MESSAGE_MAX_HOPS: value });
+      expect(res.success).toBe(false);
+      const issue = res.success ? undefined : res.error.issues[0];
+      expect(issue?.path).toEqual(['AGENT_MESSAGE_MAX_HOPS']);
+      expect(issue?.message).toContain('AGENT_MESSAGE_MAX_HOPS');
+    }
+    expect(configSchema.parse({ AGENT_MESSAGE_MAX_HOPS: '1' }).AGENT_MESSAGE_MAX_HOPS).toBe(1);
+  });
+
   it('defaults the room wake cap to 3 and reads it from the environment', () => {
     expect(configSchema.parse({}).ROOM_MAX_WAKES_PER_MESSAGE).toBe(3);
     expect(configSchema.parse({ ROOM_MAX_WAKES_PER_MESSAGE: '5' }).ROOM_MAX_WAKES_PER_MESSAGE).toBe(

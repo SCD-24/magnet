@@ -19,10 +19,55 @@ export type GuardReason = 'taint_held' | 'guard_denied' | 'guard_unavailable';
 export const DEFAULT_HOP_LIMIT = 3;
 export const DEFAULT_WAKE_LIMIT = 10;
 
+/**
+ * The limit a pause note names: the event's limit when it is a positive integer, else the
+ * reason's default (a note never says "after 0").
+ * @param reason - hop_limit or wake_limit.
+ * @param limit - the event's limit, when it carries one.
+ */
+export function pauseLimit(reason: 'hop_limit' | 'wake_limit', limit?: number): number {
+  if (limit !== undefined && Number.isInteger(limit) && limit > 0) return limit;
+  return reason === 'hop_limit' ? DEFAULT_HOP_LIMIT : DEFAULT_WAKE_LIMIT;
+}
+
+/**
+ * Who is waiting after a pause: named handles, or a count when a name is unknown.
+ * @param handles - formatted handles of the held agents.
+ * @param unknown - how many held agents could not be named; when above 0 the count form is used.
+ */
+export function waitingPhrase(handles: string[], unknown = 0): string {
+  if (unknown > 0) {
+    return unknown === 1 ? '1 agent is waiting.' : `${String(unknown)} agents are waiting.`;
+  }
+  if (handles.length === 1) return `${handles[0] ?? ''} is waiting.`;
+  const last = handles[handles.length - 1] ?? '';
+  return `${handles.slice(0, -1).join(', ')} and ${last} are waiting.`;
+}
+
+/**
+ * Copy of a pause note.
+ * @param reason - why the room paused: agent-to-agent replies (hop_limit) or agent turns (wake_limit).
+ * @param limit - the limit after which the room paused; when not a positive integer the reason's default is used.
+ * @param waiting - optional "who is waiting" sentence.
+ */
+export function pauseNoteText(
+  reason: 'hop_limit' | 'wake_limit',
+  limit: number,
+  waiting?: string,
+): string {
+  const n = String(pauseLimit(reason, limit));
+  const who = waiting ? ` ${waiting}` : '';
+  const first =
+    reason === 'wake_limit'
+      ? `Paused after ${n} agent turns so they don't loop.`
+      : `Paused after ${n} agent-to-agent replies so they don't loop.`;
+  return `${first}${who} Reply to continue.`;
+}
+
 /** Copy of the note each drop reason shows in the sender's thread (default limits). */
 export const DROP_NOTE_TEXT: Record<DropReason, string> = {
-  hop_limit: `Agents paused after ${String(DEFAULT_HOP_LIMIT)} handoffs. Reply to continue.`,
-  wake_limit: `Agents paused after ${String(DEFAULT_WAKE_LIMIT)} agent turns. Reply to continue.`,
+  hop_limit: pauseNoteText('hop_limit', DEFAULT_HOP_LIMIT),
+  wake_limit: pauseNoteText('wake_limit', DEFAULT_WAKE_LIMIT),
   fanout_limit: 'Stopped: this task sent too many messages',
   rate_limit: 'Stopped: hourly agent message limit reached',
   taint_held: 'A message to another agent was held because it was based on web content.',
@@ -68,12 +113,8 @@ export function isPauseReason(reason: string | undefined): boolean {
  * @param limit - the event's limit, when it carries one (names N in the pause notes).
  */
 export function dropNoteText(reason: DropReason, limit?: number): string {
-  const n = limit !== undefined && Number.isInteger(limit) && limit > 0 ? limit : undefined;
-  if (reason === 'hop_limit') {
-    return `Agents paused after ${String(n ?? DEFAULT_HOP_LIMIT)} handoffs. Reply to continue.`;
-  }
-  if (reason === 'wake_limit') {
-    return `Agents paused after ${String(n ?? DEFAULT_WAKE_LIMIT)} agent turns. Reply to continue.`;
+  if (reason === 'hop_limit' || reason === 'wake_limit') {
+    return pauseNoteText(reason, pauseLimit(reason, limit));
   }
   return DROP_NOTE_TEXT[reason];
 }
@@ -138,9 +179,9 @@ export interface Turn {
   reason?: string;
   /** Room 'note' turns: the event type, which selects the wording. */
   roomEvent?: 'room.wake_capped' | 'room.mention_ignored' | 'room.no_target';
-  /** room.wake_capped notes: members that were addressed but not woken. */
+  /** room.wake_capped notes: members addressed but not woken; pause notes: agents held. */
   droppedAgentIds?: string[];
-  /** room.wake_capped notes: how many members one message may wake. */
+  /** room.wake_capped notes: how many members one message may wake; pause notes: the limit named. */
   limit?: number;
   /** room.mention_ignored notes: the mentioned handle that is not a member. */
   handle?: string;
@@ -171,6 +212,8 @@ export interface ChatState {
   abandoned: number;
   /** Owner agent of each task created in this thread, by task id (task.created ownerAgentId). */
   owners: Record<string, string>;
+  /** Correlation id of each task created with one (task.created correlationId), by task id. */
+  correlations: Record<string, string>;
   /** Where each pending task stands, by task id: every woken agent of a room has its own clock. */
   taskPhase: Record<string, PendingPhase>;
   /** Bumped by every event of a pending task; that task's timer restarts when it changes. */
@@ -215,6 +258,7 @@ export const initialChatState: ChatState = {
   retries: {},
   abandoned: 0,
   owners: {},
+  correlations: {},
   taskPhase: {},
   taskActivity: {},
 };

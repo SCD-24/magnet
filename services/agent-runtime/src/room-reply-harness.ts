@@ -18,11 +18,12 @@ export const A = '01ARZ3NDEKTSV4RRFFQ69G5FB2';
 export const B = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 export const APPROVAL = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
 export const NEXT_REPLY = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
+export const C = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 /** The recipient's active definition version; each woken task is pinned to it (#350). */
 export const RECIPIENT_VERSION = 4;
 const logger = createLogger('test', 'silent');
 
-const HANDLES: Record<string, string> = { a: A, b: B, sender: SENDER, outsider: 'Z' };
+const HANDLES: Record<string, string> = { a: A, b: B, c: C, sender: SENDER, outsider: 'Z' };
 
 interface Seen {
   tasks: {
@@ -56,6 +57,10 @@ export interface RouteOpts {
   drains?: number;
   /** A further reply after the first, in the same batch. */
   next?: string;
+  /** The further reply comes from this task and agent, whose own parent task has this hop. */
+  nextFrom?: { taskId: string; agentId: string; parentHop: number; correlationId?: string };
+  /** Tasks the conversation already has (the wake cap counts them). */
+  corrTasks?: number;
   /** Per-event retry cap, the clock it reads, and failing inserts of dropped notes. */
   wakeRetry?: { maxAttempts: number; maxAgeMs: number };
   now?: () => number;
@@ -69,7 +74,10 @@ export async function route(text: string, opts: RouteOpts = {}) {
   const payload = opts.taint === undefined ? base : { ...base, taint: opts.taint };
   const rows = [{ id: REPLY, user_id: USER, payload }];
   if (opts.next !== undefined) {
-    rows.push({ id: NEXT_REPLY, user_id: USER, payload: { ...payload, text: opts.next } });
+    const from = opts.nextFrom;
+    const who = from === undefined ? {} : { taskId: from.taskId, agentId: from.agentId };
+    const next = { ...payload, ...who, text: opts.next };
+    rows.push({ id: NEXT_REPLY, user_id: USER, payload: next });
   }
   const run = (sql: string, params: unknown[] = []): Promise<unknown> => {
     if (sql.includes('ON CONFLICT (name) DO NOTHING')) seen.seeded += 1;
@@ -78,7 +86,7 @@ export async function route(text: string, opts: RouteOpts = {}) {
       seen.cursor.push(String(params[1]));
     }
     if (sql.includes('FROM runtime.room_member')) {
-      const ids = [SENDER, A, B];
+      const ids = [SENDER, A, B, C];
       return Promise.resolve({ rows: ids.map((agent_id) => ({ agent_id, wake: 'mention' })) });
     }
     if (sql.includes('FROM runtime.room WHERE')) {
@@ -86,7 +94,15 @@ export async function route(text: string, opts: RouteOpts = {}) {
       const rows = opts.room === false ? [] : [{ lead_agent_id: null, archived_at: null }];
       return Promise.resolve({ rows });
     }
+    if (sql.includes('count(*)') && sql.includes('FROM runtime.task')) {
+      return Promise.resolve({ rows: [{ n: opts.corrTasks ?? 0 }] });
+    }
     if (sql.includes('FROM runtime.task') && sql.includes('hop, correlation_id')) {
+      const from = opts.nextFrom;
+      if (from !== undefined && from.taskId === params[0] && from.agentId === params[1]) {
+        const row = { hop: from.parentHop, correlation_id: from.correlationId ?? CORR };
+        return Promise.resolve({ rows: [row] });
+      }
       return Promise.resolve({ rows: [{ hop: opts.parentHop ?? 0, correlation_id: CORR }] });
     }
     if (sql.startsWith('SELECT 1 FROM runtime.task')) {
@@ -112,10 +128,22 @@ export async function route(text: string, opts: RouteOpts = {}) {
     }
     if (sql.startsWith('INSERT INTO event_log.event') && params[3] === 'agent.message.dropped') {
       if (opts.recordFails === true) return Promise.reject(new Error('db down'));
-      seen.events.push({
-        type: 'agent.message.dropped',
-        payload: JSON.parse(params[4] as string) as Record<string, unknown>,
-      });
+      const body = JSON.parse(params[4] as string) as Record<string, unknown>;
+      if (sql.includes('ON CONFLICT')) {
+        // The pause unique index: one row per (threadId, correlationId, reason, messageId, recipient).
+        const key = (p: Record<string, unknown>) =>
+          [
+            ...[p['threadId'] ?? '', p['correlationId'], p['reason']],
+            ...[p['messageId'] ?? '', p['recipientAgentId'] ?? ''],
+          ].join('|');
+        const dup = seen.events.some(
+          (e) => e.type === 'agent.message.dropped' && key(e.payload) === key(body),
+        );
+        if (dup) {
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        }
+      }
+      seen.events.push({ type: 'agent.message.dropped', payload: body });
     }
     if (sql.startsWith('INSERT INTO runtime.task')) {
       seen.tasks.push({

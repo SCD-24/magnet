@@ -84,7 +84,7 @@ export const configSchema = z
     AGENT_MESSAGE_MAX_HOPS: z.coerce
       .number()
       .int()
-      .min(0)
+      .min(1, 'AGENT_MESSAGE_MAX_HOPS must be an integer >= 1 (unset it for the default)')
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxHops),
     /** Max recipient tasks woken per conversation by agent messages. */
     AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION: z.coerce

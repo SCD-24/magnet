@@ -6,6 +6,7 @@
  * the DB CI job.
  */
 import { withUserContext } from '@magnet/db';
+import { monotonicFactory } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRoomsHarness } from './rooms-harness.js';
 import type { RoomsHarness } from './rooms-harness.js';
@@ -20,6 +21,8 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const MISSING = '01J0000000000000000000ZZZZ';
+// Monotonic so back-to-back events within one millisecond still sort in insertion order.
+const ulid = monotonicFactory();
 
 interface Member {
   room_id: string;
@@ -226,6 +229,44 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
     expect(event).toMatchObject({ type: 'agent_message', text: 'hello room' });
     const other = await h.call('GET', `/v1/threads/${room.id}/events`, 'b');
     expect(((await other.json()) as { events: unknown[] }).events).toEqual([]);
+  });
+
+  it('serves dropped, room.* and task close events of the thread only', async () => {
+    const room = await create();
+    const other = await create();
+    const seed = async (
+      userId: string,
+      type: string,
+      payload: Record<string, unknown>,
+    ): Promise<string> => {
+      const id = ulid();
+      await withUserContext(h.admin, userId, (c) =>
+        c.query(
+          `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, $2, $3, now(), $4, 'agent-runtime', 'system')`,
+          [id, type, JSON.stringify(payload), userId],
+        ),
+      );
+      return id;
+    };
+    const dropped = await seed(h.userA, 'agent.message.dropped', { threadId: room.id, hop: 1 });
+    const noTarget = await seed(h.userA, 'room.no_target', { roomId: room.id, eventId: ulid() });
+    const closes = [
+      await seed(h.userA, 'task.completed', { taskId: ulid(), threadId: room.id }),
+      await seed(h.userA, 'task.failed', { taskId: ulid(), threadId: room.id }),
+      await seed(h.userA, 'task.cancelled', { taskId: ulid(), threadId: room.id }),
+    ];
+    const elsewhere = [
+      await seed(h.userA, 'agent.message.dropped', { threadId: other.id }),
+      await seed(h.userA, 'room.no_target', { roomId: other.id, eventId: ulid() }),
+      await seed(h.userA, 'task.failed', { taskId: ulid(), threadId: other.id }),
+    ];
+    const res = await h.call('GET', `/v1/threads/${room.id}/events`, 'a');
+    const ids = ((await res.json()) as { events: { id: string }[] }).events.map((e) => e.id);
+    expect(ids).toEqual([dropped, noTarget, ...closes]);
+    for (const id of elsewhere) expect(ids).not.toContain(id);
+    const b = await h.call('GET', `/v1/threads/${room.id}/events`, 'b');
+    expect(((await b.json()) as { events: unknown[] }).events).toEqual([]);
   });
 
   describe('DELETE /v1/rooms/:id (permanent)', () => {

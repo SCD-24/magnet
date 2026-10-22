@@ -39,7 +39,7 @@ export function capRefusal(cap: Cap): SendAgentMessageResult {
 
 /** The agent.message.dropped payload for a send refused at a cap (ids and counts only). */
 export function droppedPayload(
-  w: { input: SendAgentMessageInput; recipientId: string },
+  w: { input: SendAgentMessageInput; recipientId: string; threadId?: string | undefined },
   scope: HopScope,
   cap: Cap,
 ): AgentMessageDroppedPayload {

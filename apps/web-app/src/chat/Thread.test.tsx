@@ -263,7 +263,7 @@ describe('Thread', () => {
       const after = { id: 't2', role: 'user', text: 'later' } as Turn;
       render(<Thread turns={[TURN, note, after]} agents={[]} />);
       const items = screen.getAllByRole('listitem').map((li) => li.textContent);
-      expect(items.findIndex((t) => t?.includes('Agents paused'))).toBe(1);
+      expect(items.findIndex((t) => t?.includes('Paused after'))).toBe(1);
       expect(items).toHaveLength(3);
     });
 
