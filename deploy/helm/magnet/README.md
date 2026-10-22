@@ -14,7 +14,10 @@ dependencies gated by `temporal.enabled`, `keycloak.enabled` and `spire.enabled`
 - `ci/kind-values.yaml`: CI smoke overlay for kind with locally loaded images.
 
 `insecureDevAuth.services` (in the base values) lists the services that get `MAGNET_INSECURE_DEV_AUTH=1`
-because they run without inter-service mTLS; empty it only once mTLS is wired.
+because they run without inter-service mTLS; empty it only once mTLS is wired. Production
+(`global.requireDigest=true`, e.g. `values-saas.yaml`) rejects it: the SaaS overlay sets the list to `[]`, so
+until mTLS is wired (#417) those services' plaintext gRPC servers fail to start (crash-looping the SaaS
+release) and their remaining endpoints deny callers without a peer identity.
 
 ## Hook order
 

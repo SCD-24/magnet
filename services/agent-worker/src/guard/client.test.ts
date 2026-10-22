@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
@@ -18,7 +18,12 @@ let server: GrpcServer | undefined;
 let seen: ActionRequest | undefined;
 const tmpDirs: string[] = [];
 
+beforeEach(() => {
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+});
+
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const d of tmpDirs.splice(0)) rmSync(d, { recursive: true, force: true });
   await server?.close();
   server = undefined;

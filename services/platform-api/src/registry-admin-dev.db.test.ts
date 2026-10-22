@@ -10,7 +10,7 @@ import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { registerAdmin } from '../../agent-registry/src/admin.js';
 import { registerAgents } from '../../agent-registry/src/agents.js';
 import { buildClients } from './clients.js';
@@ -45,6 +45,7 @@ describe.skipIf(!hasDb)('model save via dev plaintext AgentAdmin (requires DATAB
     });
 
   beforeAll(async () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
     pool.on('connect', (c) => {
       void c.query('SET ROLE registry_service');
@@ -88,6 +89,7 @@ describe.skipIf(!hasDb)('model save via dev plaintext AgentAdmin (requires DATAB
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await platform?.close();
     await registry?.close();
     await pool?.end();

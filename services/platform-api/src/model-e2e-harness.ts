@@ -24,6 +24,7 @@ import {
   ProviderConnections,
   UserDirectory,
 } from '@magnet/guard-proto';
+import { vi } from 'vitest';
 import { registerAdmin } from '../../agent-registry/src/admin.js';
 import { registerAgents } from '../../agent-registry/src/agents.js';
 import { registerUsers } from '../../agent-registry/src/users.js';
@@ -194,6 +195,8 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
   const workerPool = rolePool(url, 'agent_worker_writer');
   const apiPool = rolePool(url, TEST_API_ROLE);
   const [vault, provider] = await Promise.all([startStubVault(), startStubProvider()]);
+  // Plaintext gRPC servers without peer identity: dev-only opt-in until stop().
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
   const registry = await startGrpcServer({
     service: 'agent-registry-e2e',
     port: 0,
@@ -366,6 +369,7 @@ function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {
       await Promise.all([p.vault.close(), p.provider.close()]);
       await Promise.all([loginPool, p.registryPool, p.workerPool, p.apiPool].map((x) => x.end()));
       p.guard.restore();
+      vi.unstubAllEnvs();
       e2e.assertNoOutbound();
     },
   };

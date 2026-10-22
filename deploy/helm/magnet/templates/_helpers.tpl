@@ -158,6 +158,11 @@ MAGNET_INSECURE_DEV_AUTH=1 is added for services listed in insecureDevAuth.servi
 {{- /* These services run without inter-service mTLS, so caller auth is explicitly off. Remove a service
 from insecureDevAuth.services once its mTLS is wired (GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*; follow-up #417). */}}
 {{- $insecure := (default dict $root.Values.insecureDevAuth).services | default list }}
+{{- if $root.Values.global.requireDigest }}
+{{- if or (has $name $insecure) (and (hasKey $env "MAGNET_INSECURE_DEV_AUTH") (eq (toString (get $env "MAGNET_INSECURE_DEV_AUTH")) "1")) }}
+{{- fail (printf "MAGNET_INSECURE_DEV_AUTH is not allowed for %s when global.requireDigest=true (production); wire mTLS (#417) and remove it from insecureDevAuth.services" $name) }}
+{{- end }}
+{{- end }}
 {{- if and (has $name $insecure) (not (hasKey $env "MAGNET_INSECURE_DEV_AUTH")) }}
 - name: MAGNET_INSECURE_DEV_AUTH
   value: "1"

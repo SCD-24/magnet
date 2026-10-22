@@ -14,7 +14,7 @@ import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { registerAdmin } from '../../agent-registry/src/admin.js';
 import { registerChannelLinks } from '../../agent-registry/src/channel-links.js';
 import { createRoutes } from './routes.js';
@@ -79,6 +79,7 @@ describe.skipIf(!hasDb)(
       });
 
     beforeAll(async () => {
+      vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
       pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
       // Pin every connection to the non-bypass service role so RLS binds even when the
       // migrator role used by CI is a superuser.
@@ -136,6 +137,7 @@ describe.skipIf(!hasDb)(
     });
 
     afterAll(async () => {
+      vi.unstubAllEnvs();
       await platform?.close();
       await registry?.close();
       await pool?.end();

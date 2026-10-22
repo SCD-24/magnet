@@ -87,6 +87,7 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
     ConnectError.from(await p.then(() => undefined).catch((e: unknown) => e));
 
   beforeAll(async () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
     // Pin every connection to the non-bypass service role so RLS binds even when the
     // migrator role used by CI is a superuser.
@@ -146,6 +147,7 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await platform?.close();
     await registry?.close();
     await pool?.end();

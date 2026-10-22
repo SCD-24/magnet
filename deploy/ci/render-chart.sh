@@ -5,7 +5,8 @@
 # 53-char release name (default + selfhost values) and asserts every release-prefixed name stays within
 # 63 chars with resolvable Secret references, and release "magnet" and asserts the historical names.
 # Each overlay render must set MAGNET_INSECURE_DEV_AUTH=1 on exactly the Deployments named in the
-# generated values' insecureDevAuth.services (and on no other Deployment).
+# overlay's insecureDevAuth.services when the overlay sets it, else the generated values' list (and on no
+# other Deployment). The saas overlay (requireDigest) must also refuse any opt-in at render time.
 # Usage: deploy/ci/render-chart.sh [output-dir]
 # Needs: helm (dependencies built via deploy/ci/helm-deps.sh), kubeconform, node + `pnpm install` (yaml package).
 # Env: HELM, KUBECONFORM (binary names), SKIP_KUBECONFORM=1 to render + grep only.
@@ -66,7 +67,8 @@ for entry in "${overlays[@]}"; do
 import { readFileSync } from 'node:fs';
 import { parse, parseAllDocuments } from 'yaml';
 const values = parse(readFileSync(process.argv[2], 'utf8'));
-const expected = [...(values.insecureDevAuth?.services ?? [])].sort();
+const overlay = process.argv[3] ? parse(readFileSync(process.argv[3], 'utf8')) : {};
+const expected = [...(overlay?.insecureDevAuth?.services ?? values.insecureDevAuth?.services ?? [])].sort();
 const actual = parseAllDocuments(readFileSync(process.argv[1], 'utf8'))
   .map((d) => d.toJS())
   .filter((d) => d?.kind === 'Deployment')
@@ -83,9 +85,23 @@ if (JSON.stringify(actual) !== JSON.stringify(expected)) {
   );
   process.exit(1);
 }
-" "$file" "${chart}/values.yaml"
+" "$file" "${chart}/values.yaml" "$([[ "$extra" == -f\ * ]] && echo "${extra#-f }" || true)"
   echo "::endgroup::"
 done
+
+# Production (requireDigest) must refuse MAGNET_INSECURE_DEV_AUTH: opting a service in must fail the render.
+echo "::group::render saas-insecure-dev-auth-rejected"
+err="$out/saas-insecure.err"
+if "$helm_bin" template magnet "$chart" --namespace magnet -f "${chart}/values-saas.yaml" "${digest_args[@]}" \
+  --set 'insecureDevAuth.services={platform-api}' >/dev/null 2>"$err"; then
+  echo "::error::values-saas.yaml render with insecureDevAuth.services={platform-api} succeeded; requireDigest must reject it"
+  exit 1
+fi
+if ! grep -q requireDigest "$err"; then
+  echo "::error::saas insecureDevAuth render failed, but not because of requireDigest: $(cat "$err")"
+  exit 1
+fi
+echo "::endgroup::"
 
 # Long release names: the cleanup hook object names must stay within 63 chars and stay consistent.
 # 50 chars is within Helm's 53-char release name limit.

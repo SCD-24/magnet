@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Principals } from '@magnet/guard-proto';
 import { createLogger } from './logger.js';
 import { startGrpcServer } from './grpc.js';
@@ -8,9 +8,14 @@ import { createGrpcClient } from './grpc-client.js';
 let handle: GrpcServer | undefined;
 const logger = createLogger('demo', 'info', { write: () => undefined });
 
+beforeEach(() => {
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+});
+
 afterEach(async () => {
   await handle?.close();
   handle = undefined;
+  vi.unstubAllEnvs();
 });
 
 describe('createGrpcClient', () => {

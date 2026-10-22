@@ -3,7 +3,7 @@ import { withUserContext } from '@magnet/db';
 import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
 import { RiskClass } from '@magnet/guard-proto';
 import pg from 'pg';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { newUlid } from './admin-common.js';
 import { createDescribeTools } from './tool-catalog.js';
 import { createGetToolRisk } from './tool-risk.js';
@@ -34,7 +34,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const admin = createToolsAdmin(pool, logger);
     const users = [newUlid(), newUlid()] as const;
 
+    beforeAll(() => {
+      vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+    });
+
     afterAll(async () => {
+      vi.unstubAllEnvs();
       await pool.end();
     });
 

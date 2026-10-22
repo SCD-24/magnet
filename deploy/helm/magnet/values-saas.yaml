@@ -29,6 +29,13 @@ cleanup:
 spire:
   enabled: true
 
+# Production never runs with caller auth off (global.requireDigest rejects MAGNET_INSECURE_DEV_AUTH).
+# Until mTLS is wired (#417), services previously listed here whose gRPC server has no TLS fail to start
+# (startGrpcServer requires TLS without the flag), so SaaS deploys break (helm upgrade --wait times out),
+# and the rest deny callers without a peer identity. This is a deliberate, user-accepted consequence.
+insecureDevAuth:
+  services: []
+
 services:
   platform-api:
     # Safe to run >1 replica: live-view tickets (single use) and the per-desktop viewer cap are

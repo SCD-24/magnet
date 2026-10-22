@@ -1,6 +1,6 @@
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
 import { createAdminHandlers } from './admin.js';
 import {
@@ -36,6 +36,14 @@ const OTHER = '01HZX'.padEnd(24, '0') + 'BB';
 
 const ctx = { values: createContextValues() } as unknown as HandlerContext;
 const sentinel = new Error('connect called');
+
+// The handlers are called without a peer identity: opt in to the dev-only mode.
+beforeEach(() => {
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function stubPool(): { pool: pg.Pool; connect: ReturnType<typeof vi.fn> } {
   const connect = vi.fn().mockRejectedValue(sentinel);

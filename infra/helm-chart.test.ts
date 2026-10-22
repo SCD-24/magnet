@@ -200,6 +200,16 @@ describe('magnet umbrella chart (static checks)', () => {
     expect(read('templates/_helpers.tpl')).toContain('MAGNET_INSECURE_DEV_AUTH');
   });
 
+  it('production overlay has no insecureDevAuth services and the chart rejects them under requireDigest', () => {
+    const saas = parse(read('values-saas.yaml')) as { insecureDevAuth?: { services?: string[] } };
+    expect(saas.insecureDevAuth?.services).toEqual([]);
+    const helpers = read('templates/_helpers.tpl');
+    expect(helpers).toContain('$root.Values.global.requireDigest');
+    expect(helpers).toContain(
+      'MAGNET_INSECURE_DEV_AUTH is not allowed for %s when global.requireDigest=true (production)',
+    );
+  });
+
   it('rejects literal values under services.*.secretEnv', () => {
     const schema = JSON.parse(read('values.schema.json')) as object;
     const validate = new Ajv({ strict: false }).compile(schema);

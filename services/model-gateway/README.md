@@ -94,7 +94,7 @@ Callers are authorized by the mTLS peer SPIFFE ID (`MODEL_GATEWAY_CALLERS` in `s
 | `ListModels`   | `platform-api`                               |
 | `ResolveModel` | `platform-api`                               |
 
-Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSECURE_DEV_AUTH=1` is set (dev Compose, tests and, until mTLS is wired (#422), Helm); otherwise the server requires mTLS. agent-worker presents its client certificate via `MODEL_GATEWAY_TLS_CERT`/`KEY`/`CA`.
+Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSECURE_DEV_AUTH=1` is set (dev Compose, tests and, until mTLS is wired (#422), non-production Helm overlays); otherwise the server requires mTLS. agent-worker presents its client certificate via `MODEL_GATEWAY_TLS_CERT`/`KEY`/`CA`.
 
 `Generate(GenerateRequest) -> GenerateResponse`
 

@@ -15,7 +15,7 @@ import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { registerAdmin } from '../../agent-registry/src/admin.js';
 import { registerAgents } from '../../agent-registry/src/agents.js';
 import { ensureFirstAgent } from './agent-bootstrap.js';
@@ -69,6 +69,7 @@ describe.skipIf(!hasDb)('first-agent bootstrap against Postgres (requires DATABA
   const deps = () => ({ pool: apiPool, agents, agentAdmin: admin });
 
   beforeAll(async () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     registryPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
     registryPool.on('connect', (c) => void c.query('SET ROLE registry_service'));
     apiPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -127,6 +128,7 @@ describe.skipIf(!hasDb)('first-agent bootstrap against Postgres (requires DATABA
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await platform?.close();
     await registry?.close();
     await Promise.all([registryPool?.end(), apiPool?.end()]);

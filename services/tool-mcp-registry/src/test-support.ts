@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
+import { afterAll, beforeAll, vi } from 'vitest';
 import type { McpToolInfo } from './mcp-introspector.js';
 import type { createDescribeTools } from './tool-catalog.js';
 
@@ -9,6 +10,14 @@ import type { createDescribeTools } from './tool-catalog.js';
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const ULID_TAIL = 25;
+
+// The admin/catalog handlers run here with a no-peer context: opt in to the dev-only mode.
+beforeAll(() => {
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 export const logger = { info: () => undefined };
 export const ctx = { values: createContextValues() } as unknown as HandlerContext;

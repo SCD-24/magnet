@@ -9,6 +9,7 @@ import { createPool } from '@magnet/db';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
 import type { BearerVerifier, GrpcServer, HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
+import { vi } from 'vitest';
 import { createMessagesHandler } from '../../event-ingestion/src/messages.js';
 import { registerContext } from '../../memory-engine/src/context.js';
 import { e2eVerifier } from '../../platform-api/src/model-e2e-harness.js';
@@ -65,6 +66,11 @@ export async function startEdge(
     poolFor(urls.eventIngestion),
     poolFor(urls.memoryEngine),
   ];
+  // Plaintext gRPC listener without a peer identity: dev-only opt-in for the edge's lifetime.
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+  closers.push(async () => {
+    vi.unstubAllEnvs();
+  });
   const memory = await startGrpcServer({
     service: 'memory-engine-e2e',
     port: 0,

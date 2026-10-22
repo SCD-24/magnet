@@ -45,7 +45,8 @@ so they will not validate. Set keycloak.externalUrl, or enable keycloak and the 
 
 WARNING (hardening follow-up): gRPC/HTTP caller auth is OFF for {{ join ", " .Values.insecureDevAuth.services }}
 because MAGNET_INSECURE_DEV_AUTH=1 is set (insecureDevAuth.services). Removing it requires wiring
-mTLS (GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*).
+mTLS (GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*). This is non-production only: with global.requireDigest=true
+the render fails if any service uses MAGNET_INSECURE_DEV_AUTH.
 {{- end }}
 
 NOTE: the hook ExternalSecrets {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} and {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} and

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import { listenEphemeral } from '@magnet/service-kit/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema, DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_OPENAI_BASE_URL } from './config.js';
 import { buildAdapters, start } from './main.js';
 import type { ProviderRequest } from './providers/types.js';
@@ -15,6 +15,7 @@ interface Seen {
 const closers: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(closers.splice(0).map((close) => close()));
 });
 
@@ -190,6 +191,7 @@ describe('model-gateway', () => {
   });
 
   it('builds deps and starts gRPC when Vault is configured (no operator keys)', async () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1'); // plaintext gRPC (no TLS)
     const config = configSchema.parse({
       PORT: '0',
       GRPC_PORT: '0',

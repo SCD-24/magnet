@@ -127,6 +127,7 @@ describe('ModelGateway caller allowlist', () => {
   it('allows a plaintext (no peer) call outside production', async () => {
     const { h } = setup();
     vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     await expect(h.listModels(listReq, ctxFor(undefined))).resolves.toBeDefined();
     await expect(h.generate(genReq(), ctxFor(undefined))).resolves.toBeDefined();
   });

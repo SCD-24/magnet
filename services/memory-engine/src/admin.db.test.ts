@@ -12,7 +12,7 @@ import { createLogger, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MAX_PRIVATE_ITEMS, registerAdmin } from './admin.js';
 import { registerContext } from './context.js';
 
@@ -58,6 +58,7 @@ describe.skipIf(databaseUrl === undefined)('MemoryAdmin (requires DATABASE_URL)'
     );
 
   beforeAll(async () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     await migrate(databaseUrl ?? '');
     seed = createPool(databaseUrl ?? '');
     writer = createPool(databaseUrl ?? '');
@@ -80,6 +81,7 @@ describe.skipIf(databaseUrl === undefined)('MemoryAdmin (requires DATABASE_URL)'
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await server.close();
     for (const user of [userA, userB]) {
       await withUserContext(seed, user, (c) =>

@@ -22,6 +22,7 @@ import {
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import { vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { registerAgents } from '../../agent-registry/src/agents.js';
 import type { TicketClaims } from './computer.js';
@@ -270,6 +271,8 @@ export async function startComputerSettingsHarness(
   const pairV = await insertAgentPair(admin, userV);
 
   const state = createStubState();
+  // Plaintext gRPC stubs without peer identity: dev-only opt-in until close().
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
   const computerServer = await startGrpcServer({
     ...{ service: 'computer-stub', port: 0, host: '127.0.0.1', logger },
     routes: computerRoutes(state),
@@ -369,6 +372,7 @@ export async function startComputerSettingsHarness(
       await server.close();
       await Promise.all([registry.close(), computerServer.close()]);
       await Promise.all(pools.map((p) => p.end()));
+      vi.unstubAllEnvs();
     },
   };
 }

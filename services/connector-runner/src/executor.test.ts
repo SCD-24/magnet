@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connect as h2connect } from 'node:http2';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
@@ -22,11 +22,16 @@ let closeHttp: (() => Promise<void>) | undefined;
 const lines: string[] = [];
 const logger = createLogger('t', 'debug', { write: (s: string) => void lines.push(s) });
 
+beforeEach(() => {
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+});
+
 afterEach(async () => {
   await grpc?.close();
   await closeHttp?.();
   grpc = undefined;
   closeHttp = undefined;
+  vi.unstubAllEnvs();
 });
 
 async function clientFor(connectors: Map<string, Connector>) {

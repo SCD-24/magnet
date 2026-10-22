@@ -4,6 +4,7 @@ import { createGrpcTransport } from '@connectrpc/connect-node';
 import type { DescService } from '@bufbuild/protobuf';
 import { createLogger, peerSpiffeId, spiffeId, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
+import { vi } from 'vitest';
 
 // Shared by the unit (*.test.ts) and database (*.db.test.ts) suites of this package.
 
@@ -38,6 +39,8 @@ export async function startTestClient<S extends DescService>(
   service: S,
   routes: Routes,
 ): Promise<{ server: GrpcServer; client: Client<S> }> {
+  // Plaintext test server without a peer identity: opt in to the dev-only mode (callers' afterEach/teardown may unstub).
+  vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
   const server = await startGrpcServer({
     service: 'agent-registry-test',
     port: 0,

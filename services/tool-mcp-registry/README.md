@@ -4,7 +4,7 @@
 
 ## gRPC
 
-Callers are checked by SPIFFE ID (`requireCaller`); peer auth and TLS are enforced unless `MAGNET_INSECURE_DEV_AUTH=1` is set (dev Compose, tests and, until mTLS is wired (#422), Helm).
+Callers are checked by SPIFFE ID (`requireCaller`); peer auth and TLS are enforced unless `MAGNET_INSECURE_DEV_AUTH=1` is set (dev Compose, tests and, until mTLS is wired (#422), non-production Helm overlays).
 
 ### `registry.v1.ToolAdmin` (platform-api unless noted)
 
