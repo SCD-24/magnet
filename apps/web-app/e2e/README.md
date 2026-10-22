@@ -7,6 +7,35 @@ Both are started by `e2e/playwright.config.ts`.
 pnpm --filter @magnet/web-app test:e2e
 ```
 
+## Running sharded
+
+```sh
+E2E_SHARDS=4 pnpm --filter @magnet/web-app test:e2e:shards
+pnpm --filter @magnet/web-app test:e2e:shards e2e/smoke.spec.ts   # extra args go to Playwright
+```
+
+`e2e/run-shards.js` runs the behavioural (`chromium`) specs as `E2E_SHARDS` (default 2, must be a
+positive integer) concurrent Playwright processes (`--shard=i/N`). Run `i` (shards `0..N-1`, then the
+visual run at the index after the last shard) gets its own mock port `E2E_PORT_BASE+2i` and web port
+`E2E_PORT_BASE+2i+1` (`E2E_PORT_BASE` defaults to 4010), output folder (`E2E_OUTPUT_DIR`, under
+`test-results/`) and Vite dependency cache (`E2E_VITE_CACHE_DIR`, under `node_modules/.vite-e2e/`),
+so runs never share a server or write to the same files. Use one distinct base per concurrent gate,
+for example 4010 and 4110. The runner sets `E2E_REUSE_SERVER=0`, so a taken port fails instead of
+reusing a stale server. Once the shards finish, the four `visual-*` projects run alone, because
+screenshots are timing sensitive. Output lines are prefixed `[shard-N]` / `[visual]`.
+
+Before running, each run is listed with `playwright test --list`. The blob reports are merged into
+one `playwright-report/` and a single `E2E totals:` line (order: passed, failed, skipped, flaky).
+The exit code is non-zero if any run exited non-zero, a run that listed tests produced no blob,
+nothing ran, or the merged total differs from the listed total; a filter that matches nothing (a
+typo) fails before any browser starts. Only arguments ending in `.spec.ts` or containing `/` count
+as file filters; when filters are given, the visual run is skipped unless one contains `visual`.
+`--project` is owned by the runner and any you pass is ignored with a warning.
+
+`E2E_WORKERS>1` is rejected (specs share one mock server per run); shard instead. The gate's E2E
+step uses `pnpm --filter @magnet/web-app test:e2e:shards`. Plain `test:e2e` behaves as before when
+none of these variables are set.
+
 ## Visual snapshots
 
 `visual.spec.ts` captures the core screens with `toHaveScreenshot`: main, thread (pending

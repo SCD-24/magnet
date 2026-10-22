@@ -180,7 +180,9 @@ function firstRunTests(): void {
     const errors = collectPageErrors(page);
     const app = await openReplyApp(page);
     await page.getByRole('button', { name: 'What can you help me with?' }).click();
-    await page.getByRole('textbox', { name: 'Message' }).press('Enter');
+    const composer = page.getByRole('textbox', { name: 'Message' });
+    await expect(composer).toHaveValue('What can you help me with?');
+    await composer.press('Enter');
     await expect(page.locator('.turn-user')).toHaveCount(1);
     app.reply(
       'reply-1',

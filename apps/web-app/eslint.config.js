@@ -7,6 +7,11 @@ export default [
   ...rootConfig,
   { ignores: ['jest.config.cjs', 'public/**', 'playwright-report/**', 'test-results/**'] },
   {
+    // Node-run script (no TypeScript parser globals): `pnpm test:e2e:shards`.
+    files: ['e2e/run-shards.js'],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+  },
+  {
     files: ['**/*.tsx'],
     plugins: { react, 'react-hooks': reactHooks, 'jsx-a11y': jsxA11y },
     languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },

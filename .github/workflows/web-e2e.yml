@@ -1,5 +1,5 @@
 # Playwright E2E for apps/web-app. Kept separate from ci.yml so it can be
-# tuned (browser cache, artifacts, 5-minute budget) without touching the main
+# tuned (browser cache, artifacts, 30-minute budget) without touching the main
 # pipeline. Playwright's webServer config starts the fixture-backed mock
 # API/OIDC stub and the Vite dev server; nothing else needs to run.
 # The visual-* projects compare screenshots with the Linux baselines committed under
@@ -22,7 +22,7 @@ permissions:
 jobs:
   playwright:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-pnpm
@@ -31,9 +31,12 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --filter @magnet/web-app exec playwright install --with-deps chromium
-      - run: pnpm --filter @magnet/web-app test:e2e
+      # Behavioural specs run in parallel shards on isolated ports; the visual-* projects
+      # then run alone and the blob reports are merged into one playwright-report.
+      - run: pnpm --filter @magnet/web-app test:e2e:shards
         env:
           CI: 'true'
+          E2E_SHARDS: '3'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

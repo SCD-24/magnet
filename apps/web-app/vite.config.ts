@@ -17,7 +17,11 @@ if (process.env.E2E_RFB_STUB === '1') aliases['@novnc/novnc'] = RFB_STUB;
 /** noVNC 1.7 uses top-level await, so the build targets browsers that support it. */
 const BUILD_TARGETS = ['chrome89', 'edge89', 'firefox89', 'safari15'];
 
+/** Lets concurrent E2E shards keep separate dependency caches (see e2e/run-shards.js). */
+const CACHE_DIR = process.env.E2E_VITE_CACHE_DIR;
+
 export default defineConfig({
+  ...(CACHE_DIR ? { cacheDir: CACHE_DIR } : {}),
   server: { port: DEV_PORT },
   build: { target: BUILD_TARGETS },
   resolve: { alias: aliases },

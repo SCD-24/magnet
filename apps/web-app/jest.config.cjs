@@ -38,7 +38,7 @@ module.exports = {
   // Per-test budget: multi-step App flows exceed the 5s default under full-suite CPU load.
   testTimeout: 20000,
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
-  testMatch: ['<rootDir>/src/**/*.test.{ts,tsx}'],
+  testMatch: ['<rootDir>/src/**/*.test.{ts,tsx}', '<rootDir>/e2e/run-shards.test.ts'],
   // The contract's dist/ is not built; load its browser-safe source entry directly.
   // Its index.ts imports './model-selection.js', so strip relative .js suffixes.
   moduleNameMapper: {
