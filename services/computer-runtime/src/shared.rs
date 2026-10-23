@@ -1,7 +1,8 @@
 //! Shared-folder writes by an agent running in a VM: validation, authorization, presigned
 //! upload/download URLs and the persistence seam (`SharedStore`, implemented by `PgStore`).
 //!
-//! File bytes live in S3/MinIO under `shared/<user_id>/<sha256>` (content addressed); only the
+//! File bytes live in S3/MinIO under `shared/<user_id>/<agent_id>/<sha256>` (content addressed
+//! per uploading agent; an upload link accepts only the declared hash and length); only the
 //! metadata row (`computer.shared_file`) and one untrusted `shared_file.*` audit event per
 //! change are written here.
 
@@ -15,7 +16,7 @@ use std::sync::Arc;
 
 use crate::clock::Clock;
 use crate::config::MAX_SHARED_FILE_BYTES;
-use crate::presign::{object_key, EXPIRES_SECS};
+use crate::presign::{is_sha256, object_key, EXPIRES_SECS};
 use crate::shared_path;
 use crate::store::{shared_access, DesktopState, VmStore};
 
@@ -43,7 +44,7 @@ pub const EVENT_DELETED: &str = "shared_file.deleted";
 pub struct Upload {
     /// Where to PUT the bytes.
     pub url: String,
-    /// `shared/<user_id>/<sha256>`
+    /// `shared/<user_id>/<agent_id>/<sha256>`
     pub object_key: String,
     /// Unix seconds at which `url` stops working.
     pub expires_at: i64,
@@ -67,10 +68,6 @@ pub struct SharedFiles {
     objects: Option<Arc<dyn ObjectStore>>,
     clock: Arc<dyn Clock>,
     quota: i64,
-}
-
-fn is_sha256(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn content_type_of(raw: &str) -> Result<String, SharedError> {
@@ -169,9 +166,12 @@ impl SharedFiles {
             .check_write(&c.user_id, &file.path, size_bytes, expected, self.quota)
             .await?;
         let now = self.clock.now_secs();
-        let key = object_key(&c.user_id, sha256);
+        let key = object_key(&c.user_id, &c.agent_id, sha256);
+        let url = objects
+            .put_url(&key, sha256, size_bytes, now)
+            .map_err(SharedError::Backend)?;
         Ok(Upload {
-            url: objects.put_url(&key, now),
+            url,
             object_key: key,
             expires_at: now + EXPIRES_SECS,
         })
@@ -191,7 +191,7 @@ impl SharedFiles {
         let expected = expected_of(expected_version)?;
         self.authorize(c).await?;
         let objects = self.objects()?;
-        let key = object_key(&c.user_id, sha256);
+        let key = object_key(&c.user_id, &c.agent_id, sha256);
         match objects.size(&key, self.clock.now_secs()).await {
             Ok(Some(n)) if n == size_bytes => {}
             Ok(_) => return Err(SharedError::ObjectMissing),

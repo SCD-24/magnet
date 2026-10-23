@@ -26,9 +26,11 @@ struct Inner {
     agents: HashSet<(String, String)>,
     settings: HashMap<(String, String), Settings>,
     settings_events: Vec<SettingsChange>,
-    /// Injected failures of the next `claim` and `transition` calls (see [`MemStore::fail_writes`]).
+    /// Injected failures of the next `claim`, `transition` and `touch` calls (see
+    /// [`MemStore::fail_writes`]).
     claim_faults: Option<(WriteFault, usize)>,
     transition_faults: Option<(WriteFault, usize)>,
+    touch_faults: Option<(WriteFault, usize)>,
 }
 
 /// A VM write whose failures a test injects with [`MemStore::fail_writes`].
@@ -38,6 +40,8 @@ pub enum Write {
     Claim,
     /// [`VmStore::transition`].
     Transition,
+    /// [`VmStore::touch`].
+    Touch,
 }
 
 /// How an injected write failure behaves.
@@ -57,6 +61,7 @@ impl Inner {
         let slot = match write {
             Write::Claim => &mut self.claim_faults,
             Write::Transition => &mut self.transition_faults,
+            Write::Touch => &mut self.touch_faults,
         };
         let (fault, left) = slot.as_mut()?;
         let fault = *fault;
@@ -168,6 +173,7 @@ impl MemStore {
         let slot = match write {
             Write::Claim => &mut g.claim_faults,
             Write::Transition => &mut g.transition_faults,
+            Write::Touch => &mut g.touch_faults,
         };
         *slot = (times > 0).then_some((fault, times));
     }
@@ -312,13 +318,25 @@ impl VmStore for MemStore {
     }
 
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {
-        for r in &mut self.0.lock().unwrap().rows {
-            if r.id == row.id && r.user_id == row.user_id && r.pending.is_none() {
-                r.last_active_at = now;
-                r.version += 1;
+        let fault = {
+            let mut g = self.0.lock().unwrap();
+            let fault = g.take_fault(Write::Touch);
+            if fault == Some(WriteFault::Lost) {
+                return Err(injected(Write::Touch));
             }
+            for r in &mut g.rows {
+                if r.id == row.id && r.user_id == row.user_id && r.pending.is_none() {
+                    r.last_active_at = now;
+                    r.version += 1;
+                }
+            }
+            fault
+        };
+        match fault {
+            Some(WriteFault::Hung) => std::future::pending().await,
+            Some(WriteFault::Committed) => Err(injected(Write::Touch)),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     async fn mark_active(&self, row: &VmRow, now: i64) -> Result<Option<VmRow>, StoreError> {

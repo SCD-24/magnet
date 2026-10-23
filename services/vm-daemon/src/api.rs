@@ -155,7 +155,7 @@ impl Desktop for DesktopService {
             .vnc_socket(&first.agent_id)
             .map_err(|e| status_of(&e))?;
         let io = stream::connect(&path).await?;
-        Ok(Response::new(stream::relay(io, inbound)))
+        Ok(Response::new(stream::relay_from(io, first, inbound)))
     }
 }
 

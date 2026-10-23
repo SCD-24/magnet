@@ -28,6 +28,8 @@ struct StoredFile {
 struct State {
     files: BTreeMap<String, StoredFile>,
     objects: HashMap<String, Vec<u8>>,
+    /// Every upload as (`x-amz-content-sha256` sent, body).
+    uploads: Vec<(String, Vec<u8>)>,
     calls: Vec<String>,
     seq: u64,
     /// Total bytes the user may store; `None` is unlimited.
@@ -112,6 +114,10 @@ impl Fake {
                 seq,
             },
         );
+    }
+
+    fn uploads(&self) -> Vec<(String, Vec<u8>)> {
+        self.st.lock().unwrap().uploads.clone()
     }
 
     fn calls(&self) -> Vec<String> {
@@ -236,8 +242,16 @@ impl SharedApi for Fake {
 
 #[async_trait]
 impl ObjectStore for Fake {
-    async fn upload(&self, url: &str, body: Vec<u8>, _content_type: &str) -> Result<(), SyncError> {
-        self.st.lock().unwrap().objects.insert(url.into(), body);
+    async fn upload(
+        &self,
+        url: &str,
+        body: Vec<u8>,
+        sha256: &str,
+        _content_type: &str,
+    ) -> Result<(), SyncError> {
+        let mut st = self.st.lock().unwrap();
+        st.uploads.push((sha256.into(), body.clone()));
+        st.objects.insert(url.into(), body);
         Ok(())
     }
 
@@ -373,6 +387,17 @@ async fn a_write_is_uploaded_as_the_agent_that_wrote_it() {
     );
     assert_eq!(env.fake.content("notes.txt").as_deref(), Some("hello"));
     assert_eq!(env.syncer.known("notes.txt").unwrap().version, 1);
+}
+
+#[tokio::test]
+async fn an_upload_carries_the_sha256_of_its_body() {
+    let mut env = env();
+    env.write("notes.txt", "hello");
+    env.settle(written("notes.txt"), Some(UID_B)).await;
+    let uploads = env.fake.uploads();
+    assert_eq!(uploads.len(), 1);
+    assert_eq!(uploads[0].1, b"hello");
+    assert_eq!(uploads[0].0, sha_hex(b"hello"));
 }
 
 #[tokio::test]

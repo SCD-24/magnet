@@ -5,6 +5,8 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
+use crate::config::MAX_SHARED_FILE_BYTES;
+
 /// Lifetime of every presigned URL (5 minutes).
 pub const EXPIRES_SECS: i64 = 300;
 
@@ -40,10 +42,41 @@ pub struct Presigner {
     secret_key: String,
 }
 
-/// Object key of a user's content-addressed shared file.
+/// Object key of a content-addressed shared file uploaded by `agent_id` for `user_id`.
 #[must_use]
-pub fn object_key(user_id: &str, sha256: &str) -> String {
-    format!("shared/{user_id}/{sha256}")
+pub fn object_key(user_id: &str, agent_id: &str, sha256: &str) -> String {
+    format!("shared/{user_id}/{agent_id}/{sha256}")
+}
+
+/// Why an upload could not be signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignError {
+    /// The content hash is not 64 lowercase hex characters.
+    InvalidSha256,
+    /// The length is negative or above [`MAX_SHARED_FILE_BYTES`].
+    InvalidSize,
+}
+
+impl std::fmt::Display for SignError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidSha256 => "invalid_sha256",
+            Self::InvalidSize => "invalid_size",
+        })
+    }
+}
+
+impl std::error::Error for SignError {}
+
+/// The one body a signed upload accepts.
+struct Body<'a> {
+    sha256: &'a str,
+    size_bytes: i64,
+}
+
+/// Whether `s` is a SHA-256 digest in lowercase hex.
+pub(crate) fn is_sha256(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn hmac(key: &[u8], data: &[u8]) -> [u8; 32] {
@@ -142,17 +175,48 @@ impl Presigner {
         })
     }
 
+    fn path_of(&self, key: &str) -> String {
+        format!("/{}/{}", encode(&self.bucket, false), encode(key, true))
+    }
+
     /// Presigned URL for `method` on `key`, valid [`EXPIRES_SECS`] from `now`.
     #[must_use]
     pub fn url(&self, method: &str, key: &str, now: i64) -> String {
-        let path = format!("/{}/{}", encode(&self.bucket, false), encode(key, true));
-        self.sign(method, &self.authority, &path, now, EXPIRES_SECS)
+        self.sign(
+            method,
+            &self.authority,
+            &self.path_of(key),
+            now,
+            EXPIRES_SECS,
+            None,
+        )
     }
 
-    /// Presigned PUT URL for `key`.
-    #[must_use]
-    pub fn put_url(&self, key: &str, now: i64) -> String {
-        self.url("PUT", key, now)
+    /// Presigned PUT URL for `key` that accepts only a body of exactly `size_bytes` bytes whose
+    /// SHA-256 is `sha256`: `content-length`, `host` and `x-amz-content-sha256` are signed and
+    /// the payload hash is `sha256`, so the uploader must send both headers with these values.
+    pub fn put_url(
+        &self,
+        key: &str,
+        sha256: &str,
+        size_bytes: i64,
+        now: i64,
+    ) -> Result<String, SignError> {
+        if !is_sha256(sha256) {
+            return Err(SignError::InvalidSha256);
+        }
+        if !(0..=MAX_SHARED_FILE_BYTES).contains(&size_bytes) {
+            return Err(SignError::InvalidSize);
+        }
+        let body = Body { sha256, size_bytes };
+        Ok(self.sign(
+            "PUT",
+            &self.authority,
+            &self.path_of(key),
+            now,
+            EXPIRES_SECS,
+            Some(&body),
+        ))
     }
 
     /// Presigned GET URL for `key`.
@@ -168,18 +232,41 @@ impl Presigner {
     }
 
     /// Signs `method` on an already-encoded `path` of `authority` (the part the AWS test
-    /// vectors pin down).
-    fn sign(&self, method: &str, authority: &str, path: &str, now: i64, expires: i64) -> String {
+    /// vectors pin down). Without `body` only `host` is signed and the payload is unsigned.
+    fn sign(
+        &self,
+        method: &str,
+        authority: &str,
+        path: &str,
+        now: i64,
+        expires: i64,
+        body: Option<&Body<'_>>,
+    ) -> String {
         let (date, stamp) = amz_dates(now);
         let scope = format!("{date}/{}/{SERVICE}/aws4_request", self.region);
         let credential = format!("{}/{scope}", self.access_key);
+        let (headers, signed, payload) = match body {
+            None => (
+                format!("host:{authority}\n"),
+                "host",
+                "UNSIGNED-PAYLOAD".to_string(),
+            ),
+            Some(b) => (
+                format!(
+                    "content-length:{}\nhost:{authority}\nx-amz-content-sha256:{}\n",
+                    b.size_bytes, b.sha256
+                ),
+                "content-length;host;x-amz-content-sha256",
+                b.sha256.to_string(),
+            ),
+        };
         let query = format!(
             "X-Amz-Algorithm={ALGORITHM}&X-Amz-Credential={}&X-Amz-Date={stamp}\
-             &X-Amz-Expires={expires}&X-Amz-SignedHeaders=host",
-            encode(&credential, false)
+             &X-Amz-Expires={expires}&X-Amz-SignedHeaders={}",
+            encode(&credential, false),
+            encode(signed, false)
         );
-        let canonical =
-            format!("{method}\n{path}\n{query}\nhost:{authority}\n\nhost\nUNSIGNED-PAYLOAD");
+        let canonical = format!("{method}\n{path}\n{query}\n{headers}\n{signed}\n{payload}");
         let to_sign = format!(
             "{ALGORITHM}\n{stamp}\n{scope}\n{}",
             hex::encode(Sha256::digest(canonical.as_bytes()))
@@ -201,99 +288,4 @@ impl Presigner {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // The AWS documentation's presigned-GET example (Signature V4, query string auth).
-    fn aws_example() -> Presigner {
-        Presigner::new(
-            "https://examplebucket.s3.amazonaws.com",
-            "examplebucket",
-            "us-east-1",
-            "AKIAIOSFODNN7EXAMPLE",
-            "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn matches_the_aws_documentation_vector() {
-        // 2013-05-24T00:00:00Z
-        let url = aws_example().sign(
-            "GET",
-            "examplebucket.s3.amazonaws.com",
-            "/test.txt",
-            1_369_353_600,
-            86_400,
-        );
-        assert_eq!(
-            url,
-            "https://examplebucket.s3.amazonaws.com/test.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256\
-             &X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request\
-             &X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host\
-             &X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404"
-        );
-    }
-
-    #[test]
-    fn hmac_matches_rfc_4231_case_2() {
-        assert_eq!(
-            hex::encode(hmac(b"Jefe", b"what do ya want for nothing?")),
-            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
-        );
-    }
-
-    #[test]
-    fn dates_format_as_amz() {
-        assert_eq!(
-            amz_dates(1_369_353_600),
-            ("20130524".into(), "20130524T000000Z".into())
-        );
-        assert_eq!(
-            amz_dates(1_709_251_199),
-            ("20240229".into(), "20240229T235959Z".into())
-        );
-        assert_eq!(amz_dates(0).1, "19700101T000000Z");
-    }
-
-    #[test]
-    fn put_urls_are_path_style_five_minutes_and_scoped_to_the_key() {
-        let p = Presigner::new(
-            "http://minio:9000/",
-            "magnet-shared",
-            "us-east-1",
-            "ak",
-            "sk",
-        )
-        .unwrap();
-        let key = object_key("01ARZ3NDEKTSV4RRFFQ69G5FAV", &"ab".repeat(32));
-        let url = p.put_url(&key, 1_700_000_000);
-        assert!(url.starts_with(&format!(
-            "http://minio:9000/magnet-shared/shared/01ARZ3NDEKTSV4RRFFQ69G5FAV/{}?",
-            "ab".repeat(32)
-        )));
-        assert!(url.contains("X-Amz-Expires=300"));
-        assert!(url.contains("X-Amz-Date=20231114T221320Z"));
-        assert!(url.contains("X-Amz-SignedHeaders=host"));
-        // Same inputs, same URL; another method or key changes the signature.
-        assert_eq!(url, p.put_url(&key, 1_700_000_000));
-        let sig = |u: &str| u.rsplit_once("X-Amz-Signature=").unwrap().1.to_string();
-        assert_eq!(sig(&url).len(), 64);
-        assert_ne!(sig(&url), sig(&p.get_url(&key, 1_700_000_000)));
-        assert_ne!(sig(&url), sig(&p.put_url("shared/other/x", 1_700_000_000)));
-        assert_ne!(sig(&url), sig(&p.put_url(&key, 1_700_000_001)));
-    }
-
-    #[test]
-    fn keys_are_percent_encoded_per_segment() {
-        assert_eq!(encode("a b/ü~.-_", true), "a%20b/%C3%BC~.-_");
-        assert_eq!(encode("a/b", false), "a%2Fb");
-    }
-
-    #[test]
-    fn malformed_endpoints_are_refused() {
-        for bad in ["minio:9000", "ftp://minio", "http://", "http://minio/x"] {
-            assert!(Presigner::new(bad, "b", "r", "a", "s").is_none(), "{bad}");
-        }
-    }
-}
+mod tests;

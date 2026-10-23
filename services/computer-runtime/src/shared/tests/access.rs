@@ -78,21 +78,33 @@ async fn changes_page_with_download_urls_inside_the_users_prefix() {
         .commit(&f.caller, "a", SHA, 1, "", None)
         .await
         .unwrap();
-    f.store.0.lock().unwrap().push(SharedFile {
-        id: "z".into(),
-        path: "evil".into(),
-        object_key: "shared/other/x".into(),
+    let row = |id: &str, object_key: String, updated_at_micros| SharedFile {
+        id: id.into(),
+        path: id.into(),
+        object_key,
         size_bytes: 1,
         content_type: DEFAULT_CONTENT_TYPE.into(),
         sha256: SHA.into(),
         version: 1,
         updated_by: "platform-api".into(),
-        updated_at_micros: 2,
-    });
+        updated_at_micros,
+    };
+    // A row written before keys carried the agent keeps its stored key and its URL.
+    f.store.0.lock().unwrap().extend([
+        row("y", format!("shared/{USER}/{SHA}"), 2),
+        row("z", "shared/other/x".into(), 3),
+    ]);
     let page = f.svc.changes(&f.caller, "", 0).await.unwrap();
     let urls: Vec<_> = page.files.iter().map(|(_, u)| u.as_str()).collect();
-    assert_eq!(urls, [format!("get:shared/{USER}/{SHA}:1000").as_str(), ""]);
-    assert_eq!(page.next_cursor, "2.z");
+    assert_eq!(
+        urls,
+        [
+            format!("get:shared/{USER}/{AGENT}/{SHA}:1000").as_str(),
+            format!("get:shared/{USER}/{SHA}:1000").as_str(),
+            ""
+        ]
+    );
+    assert_eq!(page.next_cursor, "3.z");
     assert_eq!(page.expires_at, 1_300);
 }
 

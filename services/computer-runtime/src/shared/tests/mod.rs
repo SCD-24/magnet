@@ -56,7 +56,7 @@ impl SharedStore for Mem {
         let row = SharedFile {
             id: format!("id{}", files.len()),
             path: file.path.clone(),
-            object_key: object_key(&c.user_id, &file.sha256),
+            object_key: object_key(&c.user_id, &c.agent_id, &file.sha256),
             size_bytes: file.size_bytes,
             content_type: file.content_type.clone(),
             sha256: file.sha256.clone(),
@@ -87,18 +87,21 @@ impl SharedStore for Mem {
     }
 }
 
+/// Only [`AGENT`] has uploaded: every object under its prefix has this size, no other exists.
 struct Objects(Option<i64>);
 
 #[async_trait]
 impl ObjectStore for Objects {
-    fn put_url(&self, key: &str, now: i64) -> String {
-        format!("put:{key}:{now}")
+    fn put_url(&self, key: &str, sha256: &str, size: i64, now: i64) -> Result<String, String> {
+        Ok(format!("put:{key}:{sha256}:{size}:{now}"))
     }
     fn get_url(&self, key: &str, now: i64) -> String {
         format!("get:{key}:{now}")
     }
-    async fn size(&self, _: &str, _: i64) -> Result<Option<i64>, String> {
-        Ok(self.0)
+    async fn size(&self, key: &str, _: i64) -> Result<Option<i64>, String> {
+        Ok(self
+            .0
+            .filter(|_| key.starts_with(&format!("shared/{USER}/{AGENT}/"))))
     }
 }
 
@@ -175,8 +178,11 @@ async fn put_presigns_an_upload_and_changes_nothing() {
         .put(&f.caller, "a/b.txt", SHA, 10, "", None)
         .await
         .unwrap();
-    assert_eq!(up.object_key, format!("shared/{USER}/{SHA}"));
-    assert_eq!(up.url, format!("put:shared/{USER}/{SHA}:1000"));
+    assert_eq!(up.object_key, format!("shared/{USER}/{AGENT}/{SHA}"));
+    assert_eq!(
+        up.url,
+        format!("put:shared/{USER}/{AGENT}/{SHA}:{SHA}:10:1000")
+    );
     assert_eq!(up.expires_at, 1_300);
     assert!(f.store.0.lock().unwrap().is_empty());
 }
@@ -216,6 +222,43 @@ async fn commit_needs_the_uploaded_object_of_the_declared_size() {
             .unwrap_err();
         assert_eq!(err, SharedError::VersionConflict);
     }
+}
+
+#[tokio::test]
+async fn commit_finds_only_the_calling_agents_upload() {
+    let f = fixture(VmKind::Shared, Some(10), 100).await;
+    let other = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
+    f.vms.add_agent(USER, other);
+    let vm = f
+        .vms
+        .get_by_id(USER, &f.caller.vm_id)
+        .await
+        .unwrap()
+        .unwrap();
+    f.vms.open_desktop(&vm, other).await.unwrap();
+    let theirs = Caller {
+        agent_id: other.into(),
+        ..f.caller.clone()
+    };
+    // The same bytes uploaded by AGENT live under AGENT's key, not the other agent's.
+    let up = f
+        .svc
+        .put(&theirs, "a.txt", SHA, 10, "", None)
+        .await
+        .unwrap();
+    assert_eq!(up.object_key, format!("shared/{USER}/{other}/{SHA}"));
+    let err = f
+        .svc
+        .commit(&theirs, "a.txt", SHA, 10, "", None)
+        .await
+        .unwrap_err();
+    assert_eq!(err, SharedError::ObjectMissing);
+    let file = f
+        .svc
+        .commit(&f.caller, "a.txt", SHA, 10, "", None)
+        .await
+        .unwrap();
+    assert_eq!(file.object_key, format!("shared/{USER}/{AGENT}/{SHA}"));
 }
 
 #[tokio::test]

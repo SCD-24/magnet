@@ -26,6 +26,7 @@
 
 #![allow(clippy::single_match_else)]
 
+mod objects;
 mod safe_fs;
 pub mod watch;
 
@@ -53,6 +54,8 @@ use tonic::Code;
 
 use crate::desktop::{agent_id_of_user, MAX_AGENT_UID, MIN_AGENT_UID};
 use crate::shared::SHARED_PATH;
+
+pub use objects::{HttpObjectStore, ObjectStore};
 
 /// Default location of the persisted pull cursor.
 pub const DEFAULT_CURSOR_PATH: &str = "/var/lib/magnet/shared.cursor";
@@ -266,71 +269,6 @@ impl SharedApi for GrpcShared {
             .list_shared_changes(req)
             .await?
             .into_inner())
-    }
-}
-
-/// Moves file bytes to and from presigned URLs.
-#[async_trait]
-pub trait ObjectStore: Send + Sync {
-    /// `PUT`s `body` to `url`.
-    async fn upload(&self, url: &str, body: Vec<u8>, content_type: &str) -> Result<(), SyncError>;
-    /// `GET`s `url`.
-    async fn download(&self, url: &str) -> Result<Vec<u8>, SyncError>;
-}
-
-/// [`ObjectStore`] over HTTP(S).
-#[derive(Debug, Clone, Default)]
-pub struct HttpObjectStore {
-    client: reqwest::Client,
-}
-
-impl HttpObjectStore {
-    /// A store with a fresh HTTP client.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-fn transfer(e: &reqwest::Error) -> SyncError {
-    SyncError::Transfer(e.to_string())
-}
-
-#[async_trait]
-impl ObjectStore for HttpObjectStore {
-    async fn upload(&self, url: &str, body: Vec<u8>, content_type: &str) -> Result<(), SyncError> {
-        let res = self
-            .client
-            .put(url)
-            .header(reqwest::header::CONTENT_TYPE, content_type)
-            .body(body)
-            .send()
-            .await
-            .map_err(|e| transfer(&e))?;
-        if res.status().is_success() {
-            Ok(())
-        } else {
-            Err(SyncError::Transfer(format!(
-                "PUT answered {}",
-                res.status()
-            )))
-        }
-    }
-
-    async fn download(&self, url: &str) -> Result<Vec<u8>, SyncError> {
-        let res = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| transfer(&e))?;
-        if !res.status().is_success() {
-            return Err(SyncError::Transfer(format!(
-                "GET answered {}",
-                res.status()
-            )));
-        }
-        Ok(res.bytes().await.map_err(|e| transfer(&e))?.to_vec())
     }
 }
 
@@ -1083,7 +1021,7 @@ impl Syncer {
             other => other?,
         };
         self.store
-            .upload(&target.upload_url, bytes, content_type)
+            .upload(&target.upload_url, bytes, &sha256, content_type)
             .await?;
         let commit = CommitSharedFileRequest {
             user_id: self.cfg.user_id.clone(),

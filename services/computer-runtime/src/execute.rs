@@ -3,12 +3,11 @@
 //! check (decision validation, tool-to-input mapping), the store seam that records each executed
 //! decision, and the in-memory store used by tests.
 
-// Test double: its mutex locks only panic if poisoned.
-#![allow(clippy::missing_panics_doc)]
+mod mem;
+#[cfg(test)]
+mod tests;
 
-use std::collections::HashMap;
 use std::fmt;
-use std::sync::Mutex;
 
 use action_hash::{action_hash_value, HashInput, KIND_TOOL_CALL};
 use async_trait::async_trait;
@@ -16,6 +15,8 @@ use serde_json::{json, Value};
 use tonic::Status;
 
 use crate::store::StoreError;
+
+pub use mem::{MemActions, MemEvent};
 
 /// Event appended when an action was carried out.
 pub const EVENT_EXECUTED: &str = "computer.action_executed";
@@ -27,8 +28,15 @@ pub const STATUS_STARTED: &str = "started";
 pub const STATUS_EXECUTED: &str = "executed";
 /// `computer.action_execution.status` when carrying the action out failed.
 pub const STATUS_FAILED: &str = "failed";
+/// `computer.action_execution.status` when a temporary failure gave the claim back: the same
+/// request may claim the decision again.
+pub const STATUS_RELEASED: &str = "released";
 /// Refusal reason recorded when the decision was valid but the desktop could not carry it out.
 pub const REASON_EXECUTION_FAILED: &str = "execution_failed";
+/// Refusal reason recorded when a temporary failure released the claim before anything ran.
+pub const REASON_EXECUTION_RETRYABLE: &str = "execution_retryable";
+/// How many times [`finish_durably`] tries to record the end of an execution.
+const FINISH_ATTEMPTS: usize = 3;
 /// Prefix of the tool references this runtime executes.
 const TOOL_PREFIX: &str = "computer@1:";
 
@@ -270,7 +278,9 @@ pub trait ActionStore: Send + Sync {
     /// concurrent claims of one decision exactly one returns `Ok(Ok(Claim::Run))`. A decision that
     /// was already executed to completion, asked again by the very request it was made for,
     /// returns `Claim::Executed` with the recorded summary whatever its age or the input lock,
-    /// and appends nothing.
+    /// and appends nothing. Any other execution row of that request's decision refuses it as
+    /// `DecisionUsed` whatever its age, except a `released` one: that decision is judged like a
+    /// fresh one.
     async fn claim(
         &self,
         req: &ActionRequest,
@@ -281,9 +291,66 @@ pub trait ActionStore: Send + Sync {
     ) -> Result<Result<Claim, Reason>, StoreError>;
 
     /// Records the end of a claimed execution: `computer.action_executed` when `executed`,
-    /// otherwise `computer.action_refused` with reason `execution_failed`.
+    /// otherwise `computer.action_refused` with reason `execution_failed`. Only a `started` row
+    /// ends; on any other row (a retry after a lost reply) nothing changes or is appended.
     async fn finish(&self, req: &ActionRequest, executed: bool, now: i64)
         -> Result<(), StoreError>;
+
+    /// Gives back the claim of an execution that failed temporarily before anything ran. Only a
+    /// `started` row is released, appending `computer.action_refused` with reason
+    /// `execution_retryable` in the same transaction; any other row is left as it is and nothing
+    /// is appended. A released decision can be claimed again by the same request (with the
+    /// usual [`check`]).
+    async fn release(&self, req: &ActionRequest, now: i64) -> Result<(), StoreError>;
+}
+
+/// Records the end of a claimed execution, retrying `finish` at once up to `FINISH_ATTEMPTS`
+/// times. When none lands, the failure is logged and the call answers `INTERNAL`
+/// (`audit_not_recorded`): an execution whose audit is missing never reports success.
+#[allow(clippy::result_large_err)]
+pub async fn finish_durably(
+    store: &dyn ActionStore,
+    req: &ActionRequest,
+    executed: bool,
+    now: i64,
+) -> Result<(), Status> {
+    let mut last = None;
+    for _ in 0..FINISH_ATTEMPTS {
+        match store.finish(req, executed, now).await {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+    }
+    if let Some(e) = last {
+        tracing::error!(
+            error = %e,
+            decision_id = %req.decision_id,
+            attempts = FINISH_ATTEMPTS,
+            "action execution end not recorded"
+        );
+    }
+    Err(Status::internal("audit_not_recorded"))
+}
+
+/// Releases the claim of `req` after a temporary failure, retrying `release` at once up to
+/// `FINISH_ATTEMPTS` times. When none lands, the failure is logged only: the caller still
+/// answers the original failure, and the decision stays claimed.
+pub async fn release_claim(store: &dyn ActionStore, req: &ActionRequest, now: i64) {
+    let mut last = None;
+    for _ in 0..FINISH_ATTEMPTS {
+        match store.release(req, now).await {
+            Ok(()) => return,
+            Err(e) => last = Some(e),
+        }
+    }
+    if let Some(e) = last {
+        tracing::error!(
+            error = %e,
+            decision_id = %req.decision_id,
+            attempts = FINISH_ATTEMPTS,
+            "action claim not released"
+        );
+    }
 }
 
 /// The audit payload of `req`: identifiers only, never the arguments.
@@ -301,289 +368,4 @@ pub fn event_payload(req: &ActionRequest, reason: Option<&str>) -> Value {
         p["reason"] = json!(r);
     }
     p
-}
-
-/// A recorded audit event of the in-memory store.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MemEvent {
-    /// Owning user.
-    pub user_id: String,
-    /// Event type.
-    pub event_type: &'static str,
-    /// Event payload.
-    pub payload: Value,
-    /// Unix seconds the event occurred.
-    pub at: i64,
-}
-
-#[derive(Default)]
-struct Inner {
-    decisions: HashMap<(String, String), Decision>,
-    /// decision id -> (status, summary of an executed action)
-    executions: HashMap<String, (String, Option<String>)>,
-    events: Vec<MemEvent>,
-}
-
-impl Inner {
-    fn decision(&self, req: &ActionRequest) -> Option<Decision> {
-        self.decisions
-            .get(&(req.user_id.clone(), req.decision_id.clone()))
-            .cloned()
-    }
-
-    fn replay(&self, req: &ActionRequest) -> Option<String> {
-        match self.executions.get(&req.decision_id) {
-            Some((status, Some(summary)))
-                if status == STATUS_EXECUTED && replayable(self.decision(req).as_ref(), req) =>
-            {
-                Some(summary.clone())
-            }
-            _ => None,
-        }
-    }
-}
-
-/// A process-local [`ActionStore`] with the same rules as the Postgres one.
-#[derive(Default)]
-pub struct MemActions(Mutex<Inner>);
-
-impl MemActions {
-    /// An empty store.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Adds the decision `id` of `decision.user_id`.
-    pub fn add_decision(&self, id: &str, decision: Decision) {
-        self.0
-            .lock()
-            .unwrap()
-            .decisions
-            .insert((decision.user_id.clone(), id.to_string()), decision);
-    }
-
-    /// Every audit event so far, in order.
-    #[must_use]
-    pub fn events(&self) -> Vec<MemEvent> {
-        self.0.lock().unwrap().events.clone()
-    }
-
-    /// The recorded status of an executed decision.
-    #[must_use]
-    pub fn status_of(&self, decision_id: &str) -> Option<String> {
-        self.0
-            .lock()
-            .unwrap()
-            .executions
-            .get(decision_id)
-            .map(|(s, _)| s.clone())
-    }
-
-    /// The summary recorded for an executed decision.
-    #[must_use]
-    pub fn summary_of(&self, decision_id: &str) -> Option<String> {
-        self.0
-            .lock()
-            .unwrap()
-            .executions
-            .get(decision_id)
-            .and_then(|(_, s)| s.clone())
-    }
-}
-
-#[async_trait]
-impl ActionStore for MemActions {
-    async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
-        Ok(self.0.lock().unwrap().replay(req))
-    }
-
-    async fn claim(
-        &self,
-        req: &ActionRequest,
-        held_by_user: bool,
-        arrived: i64,
-        now: i64,
-        ttl: i64,
-    ) -> Result<Result<Claim, Reason>, StoreError> {
-        let mut g = self.0.lock().unwrap();
-        if let Some(summary) = g.replay(req) {
-            return Ok(Ok(Claim::Executed(summary)));
-        }
-        let found = g.decision(req);
-        // A decision that already has an execution row is used, whatever its age.
-        let used = replayable(found.as_ref(), req) && g.executions.contains_key(&req.decision_id);
-        let verdict = if used {
-            Err(Reason::DecisionUsed)
-        } else {
-            check(found.as_ref(), req, arrived, ttl).and(if held_by_user {
-                Err(Reason::ControlHeldByUser)
-            } else {
-                Ok(Claim::Run)
-            })
-        };
-        match verdict {
-            Ok(_) => {
-                g.executions
-                    .insert(req.decision_id.clone(), (STATUS_STARTED.to_string(), None));
-            }
-            Err(r) => g.events.push(MemEvent {
-                user_id: req.user_id.clone(),
-                event_type: EVENT_REFUSED,
-                payload: event_payload(req, Some(r.as_str())),
-                at: now,
-            }),
-        }
-        Ok(verdict)
-    }
-
-    async fn finish(
-        &self,
-        req: &ActionRequest,
-        executed: bool,
-        now: i64,
-    ) -> Result<(), StoreError> {
-        let mut g = self.0.lock().unwrap();
-        let (status, event_type, reason) = if executed {
-            (STATUS_EXECUTED, EVENT_EXECUTED, None)
-        } else {
-            (STATUS_FAILED, EVENT_REFUSED, Some(REASON_EXECUTION_FAILED))
-        };
-        let summary = executed.then(|| result_summary(req));
-        g.executions
-            .insert(req.decision_id.clone(), (status.to_string(), summary));
-        g.events.push(MemEvent {
-            user_id: req.user_id.clone(),
-            event_type,
-            payload: event_payload(req, reason),
-            at: now,
-        });
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn req() -> ActionRequest {
-        ActionRequest {
-            decision_id: "D".into(),
-            request_id: "R".into(),
-            task_id: "T".into(),
-            user_id: "U".into(),
-            agent_id: "A".into(),
-            tool_ref: "computer@1:click".into(),
-            action_hash: [7; 32],
-        }
-    }
-
-    fn decision() -> Decision {
-        Decision {
-            user_id: "U".into(),
-            agent_id: "A".into(),
-            task_id: "T".into(),
-            request_id: Some("R".into()),
-            tool_ref: Some("computer@1:click".into()),
-            action_hash: vec![7; 32],
-            allowed: true,
-            superseded: false,
-            decided_at: 100,
-        }
-    }
-
-    #[test]
-    fn a_matching_fresh_allow_decision_is_accepted() {
-        assert_eq!(check(Some(&decision()), &req(), 110, 60), Ok(()));
-        assert_eq!(check(Some(&decision()), &req(), 160, 60), Ok(()));
-    }
-
-    #[test]
-    fn every_defect_has_its_own_reason() {
-        let r = req();
-        assert_eq!(check(None, &r, 110, 60), Err(Reason::DecisionNotFound));
-        let mut d = decision();
-        d.allowed = false;
-        assert_eq!(
-            check(Some(&d), &r, 110, 60),
-            Err(Reason::DecisionNotAllowed)
-        );
-        assert_eq!(
-            check(Some(&decision()), &r, 161, 60),
-            Err(Reason::DecisionExpired)
-        );
-        let mut d = decision();
-        d.superseded = true;
-        assert_eq!(check(Some(&d), &r, 110, 60), Err(Reason::DecisionExpired));
-        let mutations: [fn(&mut Decision); 6] = [
-            |d| d.agent_id = "X".into(),
-            |d| d.task_id = "X".into(),
-            |d| d.request_id = Some("X".into()),
-            |d| d.request_id = None,
-            |d| d.tool_ref = Some("computer@1:type".into()),
-            |d| d.action_hash = vec![8; 32],
-        ];
-        for m in mutations {
-            let mut d = decision();
-            m(&mut d);
-            assert_eq!(check(Some(&d), &r, 110, 60), Err(Reason::DecisionMismatch));
-        }
-        let mut d = decision();
-        d.user_id = "V".into();
-        assert_eq!(check(Some(&d), &r, 110, 60), Err(Reason::DecisionNotFound));
-    }
-
-    #[test]
-    fn tools_map_to_desktop_inputs() {
-        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        assert_eq!(
-            input_of("computer@1:move", &v(r#"{"x":10,"y":20}"#)),
-            Some(Input {
-                kind: "move",
-                args: vec!["10".into(), "20".into()]
-            })
-        );
-        assert_eq!(
-            input_of("computer@1:click", &v(r#"{"button":"1"}"#)).map(|i| i.kind),
-            Some("click")
-        );
-        assert_eq!(
-            input_of("computer@1:type", &v(r#"{"text":"hi"}"#)).map(|i| i.args),
-            Some(vec!["hi".to_string()])
-        );
-        assert_eq!(
-            input_of("computer@1:key", &v(r#"{"combo":"ctrl+l"}"#))
-                .unwrap()
-                .kind,
-            "key"
-        );
-        assert_eq!(
-            input_of("computer@1:scroll", &v(r#"{"direction":"up"}"#))
-                .unwrap()
-                .kind,
-            "scroll"
-        );
-    }
-
-    #[test]
-    fn unsupported_or_malformed_inputs_map_to_nothing() {
-        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        assert_eq!(input_of("computer@1:format", &v("{}")), None);
-        assert_eq!(input_of("computer@2:click", &v(r#"{"button":"1"}"#)), None);
-        assert_eq!(input_of("shell@1:click", &v(r#"{"button":"1"}"#)), None);
-        assert_eq!(input_of("computer@1:click", &v("{}")), None);
-        assert_eq!(
-            input_of("computer@1:click", &v(r#"{"button":"1","extra":1}"#)),
-            None
-        );
-        assert_eq!(input_of("computer@1:click", &v(r#"{"button":1.5}"#)), None);
-        assert_eq!(input_of("computer@1:click", &v("[1]")), None);
-    }
-
-    #[test]
-    fn audit_payloads_never_carry_arguments() {
-        let p = event_payload(&req(), Some("decision_used"));
-        assert!(p.get("arguments").is_none());
-        assert_eq!(p["reason"], "decision_used");
-    }
 }

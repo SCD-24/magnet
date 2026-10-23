@@ -65,24 +65,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("SHARED_FILES_S3_* not set: the shared-file RPCs answer UNAVAILABLE");
         None
     };
-    let files = Arc::new(FileActions::new(
-        pg.clone(),
-        pg.clone(),
-        objects.clone(),
-        Arc::new(SystemClock),
-        cfg.decision_ttl_secs,
-        FileLimits {
-            agent_quota: cfg.files_agent_quota_bytes,
-            user_quota: cfg.shared_quota_bytes,
-        },
-    ));
-    let shared = Arc::new(SharedFiles::new(
-        pg.clone(),
-        pg.clone(),
-        objects,
-        Arc::new(SystemClock),
-        cfg.shared_quota_bytes,
-    ));
     let lifecycle = Arc::new(
         Lifecycle::new(
             pg.clone(),
@@ -95,8 +77,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_actions(pg.clone())
         .with_decision_ttl(cfg.decision_ttl_secs)
         .with_claim_timeout(cfg.claim_timeout)
-        .with_locks(pg),
+        .with_locks(pg.clone()),
     );
+    let files = Arc::new(FileActions::new(
+        pg.clone(),
+        pg.clone(),
+        objects.clone(),
+        lifecycle.control.clone(),
+        Arc::new(SystemClock),
+        cfg.decision_ttl_secs,
+        FileLimits {
+            agent_quota: cfg.files_agent_quota_bytes,
+            user_quota: cfg.shared_quota_bytes,
+        },
+    ));
+    let shared = Arc::new(SharedFiles::new(
+        pg.clone(),
+        pg,
+        objects,
+        Arc::new(SystemClock),
+        cfg.shared_quota_bytes,
+    ));
     tokio::spawn(run_idle_loop(
         lifecycle.clone(),
         cfg.idle,

@@ -1,6 +1,7 @@
 //! The object store holding file bytes, and its S3/MinIO implementation.
 
 use async_trait::async_trait;
+use sha2::{Digest, Sha256};
 
 use crate::presign::{Presigner, S3Config};
 
@@ -8,14 +9,17 @@ use crate::presign::{Presigner, S3Config};
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
     /// Presigned PUT URL for `key`, valid [`EXPIRES_SECS`](crate::presign::EXPIRES_SECS) from
-    /// `now`.
-    fn put_url(&self, key: &str, now: i64) -> String;
+    /// `now`, that accepts only a body of `size_bytes` bytes whose SHA-256 is `sha256` (sent as
+    /// `Content-Length` and `x-amz-content-sha256`). Fails on a malformed hash or length.
+    fn put_url(&self, key: &str, sha256: &str, size_bytes: i64, now: i64)
+        -> Result<String, String>;
     /// Presigned GET URL for `key`.
     fn get_url(&self, key: &str, now: i64) -> String;
     /// Size of the object at `key`, `None` when it does not exist.
     async fn size(&self, key: &str, now: i64) -> Result<Option<i64>, String>;
 
-    /// Stores `bytes` at `key` from this process (over an internal presigned URL).
+    /// Stores `bytes` at `key` from this process (over an internal presigned URL signed for their
+    /// hash and length).
     async fn put_object(
         &self,
         _key: &str,
@@ -87,8 +91,16 @@ impl S3Objects {
 
 #[async_trait]
 impl ObjectStore for S3Objects {
-    fn put_url(&self, key: &str, now: i64) -> String {
-        self.public.put_url(key, now)
+    fn put_url(
+        &self,
+        key: &str,
+        sha256: &str,
+        size_bytes: i64,
+        now: i64,
+    ) -> Result<String, String> {
+        self.public
+            .put_url(key, sha256, size_bytes, now)
+            .map_err(|e| e.to_string())
     }
 
     fn get_url(&self, key: &str, now: i64) -> String {
@@ -120,11 +132,20 @@ impl ObjectStore for S3Objects {
         content_type: &str,
         now: i64,
     ) -> Result<(), String> {
+        let sha256 = hex::encode(Sha256::digest(&bytes));
+        let size_bytes = i64::try_from(bytes.len()).map_err(|e| e.to_string())?;
+        let url = self
+            .internal
+            .put_url(key, &sha256, size_bytes, now)
+            .map_err(|e| e.to_string())?;
+        // Set explicitly: reqwest omits `Content-Length` for an empty body, but it is signed.
         let res = self
             .client
-            .put(self.internal.put_url(key, now))
+            .put(url)
             .timeout(OBJECT_TIMEOUT)
             .header(reqwest::header::CONTENT_TYPE, content_type)
+            .header(reqwest::header::CONTENT_LENGTH, size_bytes)
+            .header("x-amz-content-sha256", sha256)
             .body(bytes)
             .send()
             .await
@@ -175,6 +196,85 @@ impl ObjectStore for S3Objects {
         match res.status() {
             s if s.is_success() || s == reqwest::StatusCode::NOT_FOUND => Ok(()),
             s => Err(format!("object store answered {s}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    /// Answers one request with 200 and returns its head (lowercased) and body.
+    async fn capture_one(listener: TcpListener) -> (String, Vec<u8>) {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let head_end = loop {
+            let n = sock.read(&mut chunk).await.unwrap();
+            assert!(n > 0, "request ended before its head");
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break i + 4;
+            }
+        };
+        let head = String::from_utf8(buf[..head_end].to_vec())
+            .unwrap()
+            .to_lowercase();
+        let len: usize = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length: "))
+            .map_or(0, |v| v.trim().parse().unwrap());
+        while buf.len() < head_end + len {
+            let n = sock.read(&mut chunk).await.unwrap();
+            assert!(n > 0, "request ended before its body");
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        (head, buf[head_end..].to_vec())
+    }
+
+    #[tokio::test]
+    async fn server_side_puts_send_the_signed_hash_and_length() {
+        for body in [b"hello".to_vec(), Vec::new()] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("http://{}", listener.local_addr().unwrap());
+            let objects = S3Objects::new(&S3Config {
+                endpoint,
+                public_endpoint: None,
+                bucket: "b".into(),
+                region: "us-east-1".into(),
+                access_key: "ak".into(),
+                secret_key: "sk".into(),
+            })
+            .unwrap();
+            let server = tokio::spawn(capture_one(listener));
+            objects
+                .put_object("k", body.clone(), "text/plain", 1_700_000_000)
+                .await
+                .unwrap();
+            let (head, sent) = server.await.unwrap();
+            let sha = hex::encode(Sha256::digest(&body));
+            assert!(head.starts_with("put /b/k?"), "{head}");
+            assert!(
+                head.contains("x-amz-signedheaders=content-length%3bhost%3bx-amz-content-sha256"),
+                "{head}"
+            );
+            assert!(
+                head.contains(&format!("\r\nx-amz-content-sha256: {sha}\r\n")),
+                "{head}"
+            );
+            assert!(
+                head.contains(&format!("\r\ncontent-length: {}\r\n", body.len())),
+                "{head}"
+            );
+            assert_eq!(head.matches("content-length:").count(), 1, "{head}");
+            assert!(!head.contains("transfer-encoding"), "{head}");
+            assert_eq!(sent, body);
         }
     }
 }

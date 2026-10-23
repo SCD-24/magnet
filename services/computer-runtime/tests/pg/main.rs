@@ -6,6 +6,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod action_release;
 mod actions;
 mod control;
 mod desktop;

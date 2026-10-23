@@ -1,0 +1,199 @@
+//! Parsing of `files@1` calls and scoping of their paths to the agent's folder.
+
+use serde_json::{Map, Value};
+
+use super::{MAX_READ_CHARS, PATH_OUTSIDE, TOOL_PREFIX};
+use crate::shared_path::{self, PathError};
+
+/// A parsed `files@1` call. Paths are still relative to the agent's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// `files@1:read`
+    Read {
+        /// Relative path.
+        path: String,
+        /// First character to return.
+        offset: usize,
+        /// Most characters to return.
+        max_chars: usize,
+    },
+    /// `files@1:list`
+    List {
+        /// Relative path prefix; empty lists the whole folder.
+        prefix: String,
+        /// Relative path after which the page starts.
+        cursor: Option<String>,
+    },
+    /// `files@1:write`
+    Write {
+        /// Relative path.
+        path: String,
+        /// New UTF-8 content.
+        content: String,
+        /// Version the file must have (0: must not exist).
+        expected_version: Option<i32>,
+    },
+    /// `files@1:delete`
+    Delete {
+        /// Relative path.
+        path: String,
+        /// Version the file must have.
+        expected_version: Option<i32>,
+    },
+}
+
+/// `None` when the key is absent or null, `Some(None)` is never produced: a present value of the
+/// wrong type makes the whole parse fail.
+#[allow(clippy::option_option)]
+fn opt<T>(
+    obj: &Map<String, Value>,
+    key: &str,
+    f: impl Fn(&Value) -> Option<T>,
+) -> Option<Option<T>> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Some(None),
+        Some(v) => f(v).map(Some),
+    }
+}
+
+fn string(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_string)
+}
+
+fn count(v: &Value) -> Option<usize> {
+    v.as_u64().and_then(|n| usize::try_from(n).ok())
+}
+
+fn version(v: &Value) -> Option<i32> {
+    v.as_u64().and_then(|n| i32::try_from(n).ok())
+}
+
+/// Maps a pinned `files@1:*` tool reference and its arguments to an action. `None` for anything
+/// this module cannot perform: an unknown tool, a missing or mistyped argument, an extra key.
+#[must_use]
+pub fn action_of(tool_ref: &str, arguments: &Value) -> Option<Action> {
+    let name = tool_ref.strip_prefix(TOOL_PREFIX)?;
+    let obj = arguments.as_object()?;
+    let allowed: &[&str] = match name {
+        "read" => &["path", "offset", "max_chars"],
+        "list" => &["prefix", "cursor"],
+        "write" => &["path", "content", "expected_version"],
+        "delete" => &["path", "expected_version"],
+        _ => return None,
+    };
+    if obj.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return None;
+    }
+    let path = || opt(obj, "path", string).flatten();
+    Some(match name {
+        "read" => Action::Read {
+            path: path()?,
+            offset: opt(obj, "offset", count)?.unwrap_or(0),
+            max_chars: opt(obj, "max_chars", count)?
+                .unwrap_or(MAX_READ_CHARS)
+                .clamp(1, MAX_READ_CHARS),
+        },
+        "list" => Action::List {
+            prefix: opt(obj, "prefix", string)?.unwrap_or_default(),
+            cursor: opt(obj, "cursor", string)?,
+        },
+        "write" => Action::Write {
+            path: path()?,
+            content: opt(obj, "content", string).flatten()?,
+            expected_version: opt(obj, "expected_version", version)?,
+        },
+        _ => Action::Delete {
+            path: path()?,
+            expected_version: opt(obj, "expected_version", version)?,
+        },
+    })
+}
+
+/// The agent's folder inside the shared folder, with a trailing slash.
+#[must_use]
+pub fn folder_of(agent_id: &str) -> String {
+    format!("agents/{agent_id}/")
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| char::from(c).to_digit(16);
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(u8::try_from(h * 16 + l).unwrap_or(0));
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn leaves_folder(s: &str) -> bool {
+    s.starts_with('/') || s.contains(['\0', '\\']) || s.split('/').any(|p| p == ".." || p == ".")
+}
+
+/// Whether `rel` (or any percent-decoding of it) climbs out of the folder it is relative to.
+fn escapes(rel: &str) -> bool {
+    let mut cur = rel.to_string();
+    for _ in 0..4 {
+        if leaves_folder(&cur) {
+            return true;
+        }
+        let next = percent_decode(&cur);
+        if next == cur {
+            return false;
+        }
+        cur = next;
+    }
+    true
+}
+
+fn path_code(e: PathError) -> &'static str {
+    match e {
+        PathError::Absolute
+        | PathError::DotSegment
+        | PathError::Backslash
+        | PathError::ControlCharacter => PATH_OUTSIDE,
+        _ => "invalid_path",
+    }
+}
+
+/// The stored path of `rel` inside `agent_id`'s folder: `agents/<agent_id>/<rel>`, or the
+/// expected-failure code when `rel` is malformed or leaves the folder.
+pub(super) fn scope(agent_id: &str, rel: &str) -> Result<String, &'static str> {
+    if agent_id.is_empty() || agent_id.contains(['/', '\\', '\0']) || escapes(rel) {
+        return Err(PATH_OUTSIDE);
+    }
+    let rel = shared_path::normalize(rel).map_err(path_code)?;
+    let full = format!("{}{rel}", folder_of(agent_id));
+    shared_path::normalize(&full).map_err(|_| "invalid_path")?;
+    Ok(full)
+}
+
+/// The stored path prefix of a list `prefix`; may be empty or end with `/`.
+pub(super) fn scope_prefix(agent_id: &str, prefix: &str) -> Result<String, &'static str> {
+    let folder = folder_of(agent_id);
+    if prefix.is_empty() {
+        return Ok(folder);
+    }
+    let stem = prefix.strip_suffix('/').unwrap_or(prefix);
+    let full = scope(agent_id, stem)?;
+    Ok(if prefix.ends_with('/') {
+        format!("{full}/")
+    } else {
+        full
+    })
+}
+
+/// The path of a stored `path` relative to the agent's folder.
+pub(super) fn rel_of(agent_id: &str, path: &str) -> String {
+    path.strip_prefix(&folder_of(agent_id))
+        .unwrap_or(path)
+        .to_string()
+}

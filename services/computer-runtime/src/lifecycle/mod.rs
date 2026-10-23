@@ -48,7 +48,8 @@
 //! be RUNNING before it reads the input lock and claims the decision. A VM still not RUNNING
 //! then answers `UNAVAILABLE` (`vm_not_ready`) and the decision stays unused and unaudited.
 //! The claim, the action and its audit run on their own task too, so a dropped caller never
-//! leaves a claimed decision without its audit.
+//! leaves a claimed decision without its audit: a failure before the input is sent releases
+//! the claim, anything after it is recorded durably.
 
 // `tonic::Status` is the error type of every gRPC-facing call.
 #![allow(clippy::result_large_err)]
@@ -61,8 +62,10 @@ use crate::clock::Clock;
 use crate::config::{DEFAULT_DECISION_TTL_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
 use crate::control::{Control, LockStore, MemLockStore};
 use crate::desktop::{DesktopDriver, FakeDesktopDriver, InputError};
-use crate::driver::{DriverError, VmDriver};
-use crate::execute::{ActionRequest, ActionStore, Claim, Input, Outcome};
+use crate::driver::{DriverError, VmDriver, VmSpec};
+use crate::execute::{
+    finish_durably, release_claim, ActionRequest, ActionStore, Claim, Input, Outcome,
+};
 use crate::machine::{VmKind, VmState};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
@@ -79,6 +82,8 @@ use desktop::DaemonGate;
 const MAX_ATTEMPTS: usize = 5;
 /// Event reason of a VM failed because its claim expired.
 pub(crate) const REASON_TIMEOUT: &str = "timeout";
+/// Error of an action whose VM is not running after preparation; it consumes the decision.
+const VM_NOT_RUNNING: &str = "vm_not_running";
 
 /// Drives VM lifecycle transitions.
 pub struct Lifecycle {
@@ -271,8 +276,11 @@ impl Lifecycle {
     /// input lock is read and the decision claimed: a VM not RUNNING within `claim_timeout`
     /// answers `UNAVAILABLE` (`vm_not_ready`) and leaves the decision unused and unaudited. The
     /// decision's age is judged when the call arrives, so a slow wake never expires it. A
-    /// refusal executes nothing and is audited; a decision is consumed once claimed, even if
-    /// the desktop then fails.
+    /// refusal executes nothing and is audited. A failure while preparing the desktop, before
+    /// the input is sent, releases the claim, so the same request may retry; a VM that is not
+    /// running (`vm_not_running`), and every failure of sending the input, consumes the
+    /// decision. The end of an execution is recorded durably: when it cannot be, the call
+    /// answers `INTERNAL` (`audit_not_recorded`) instead of success.
     pub async fn execute_action(
         self: &Arc<Self>,
         req: &ActionRequest,
@@ -308,7 +316,9 @@ impl Lifecycle {
     }
 
     /// Claims the decision of `req` (judged at `arrived`), then carries `input` out and records
-    /// how that ended. Runs on its own task: once claimed, a decision always gets its audit.
+    /// how that ended: a preparation failure other than `vm_not_running` releases the claim,
+    /// any other end is finished durably. Runs on its own task: once claimed, a decision always
+    /// gets its audit.
     async fn claim_and_perform(
         &self,
         actions: &dyn ActionStore,
@@ -327,31 +337,41 @@ impl Lifecycle {
             Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
             Err(reason) => return Err(reason.status()),
         }
-        let done = self.perform(req, key, input).await;
-        let at = self.clock.now_secs();
-        if let Err(e) = actions.finish(req, done.is_ok(), at).await {
-            tracing::error!(error = %e, decision_id = %req.decision_id, "action audit not recorded");
-        }
-        done.map(|()| Outcome::Executed)
+        let done = match self.prepare(req, key).await {
+            Ok((vm, display)) => self.send(&vm, display, req, input).await,
+            Err(e) if e.message() != VM_NOT_RUNNING => {
+                release_claim(actions, req, self.clock.now_secs()).await;
+                return Err(e);
+            }
+            Err(e) => Err(e),
+        };
+        let audit = finish_durably(actions, req, done.is_ok(), self.clock.now_secs()).await;
+        done?;
+        audit.map(|()| Outcome::Executed)
     }
 
-    /// Confirms the VM at `key` is running (the claim came after `wait_running`), brings up the
-    /// agent's desktop, then forwards `input` to the daemon.
-    async fn perform(&self, req: &ActionRequest, key: &VmKey, input: &Input) -> Result<(), Status> {
+    /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up
+    /// the agent's desktop; returns the VM and the desktop's display.
+    async fn prepare(&self, req: &ActionRequest, key: &VmKey) -> Result<(VmSpec, i32), Status> {
         let vm = self.ensure_running(key).await?;
         if vm.state != VmState::Running {
-            return Err(Status::failed_precondition("vm_not_running"));
+            return Err(Status::failed_precondition(VM_NOT_RUNNING));
         }
         let (desktop, _) = self.ensure_desktop(key, &req.agent_id).await?;
         self.store.touch(&vm, self.clock.now_secs()).await?;
+        Ok((vm.spec(), desktop.display))
+    }
+
+    /// Forwards `input` to the daemon of a prepared desktop.
+    async fn send(
+        &self,
+        vm: &VmSpec,
+        display: i32,
+        req: &ActionRequest,
+        input: &Input,
+    ) -> Result<(), Status> {
         self.desktops
-            .agent_input(
-                &vm.spec(),
-                &req.agent_id,
-                desktop.display,
-                input.kind,
-                &input.args,
-            )
+            .agent_input(vm, &req.agent_id, display, input.kind, &input.args)
             .await
             .map_err(|e| match e {
                 InputError::HeldByUser => Status::failed_precondition("control_held_by_user"),

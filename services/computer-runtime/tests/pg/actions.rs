@@ -13,7 +13,13 @@ use crate::common::scoped;
 
 /// Seeds an `outcome` decision for `user`'s `agent` with the Action Hash of a click, decided
 /// `age` seconds before the test clock; returns the request that executes it.
-async fn seed_decision(e: &Env, user: &str, agent: &str, outcome: &str, age: i64) -> ActionRequest {
+pub(crate) async fn seed_decision(
+    e: &Env,
+    user: &str,
+    agent: &str,
+    outcome: &str,
+    age: i64,
+) -> ActionRequest {
     let (decision, request, task) = (ulid(), ulid(), ulid());
     let tool = "computer@1:click";
     let hash = hash_of(
@@ -57,13 +63,17 @@ async fn seed_decision(e: &Env, user: &str, agent: &str, outcome: &str, age: i64
     }
 }
 
-fn click() -> computer_runtime::execute::Input {
+pub(crate) fn click() -> computer_runtime::execute::Input {
     input_of("computer@1:click", &serde_json::json!({ "button": "1" })).unwrap()
 }
 
 /// `(type, reason)` of the action audit events of `agent`, with the payload checked to carry no
 /// arguments.
-async fn action_events(pool: &PgPool, user: &str, agent: &str) -> Vec<(String, Option<String>)> {
+pub(crate) async fn action_events(
+    pool: &PgPool,
+    user: &str,
+    agent: &str,
+) -> Vec<(String, Option<String>)> {
     let rows: Vec<(String, serde_json::Value)> = read_events(
         pool,
         user,
@@ -82,7 +92,7 @@ async fn action_events(pool: &PgPool, user: &str, agent: &str) -> Vec<(String, O
 }
 
 /// Status of the execution of `decision`, read as `computer_service` scoped to `user`.
-async fn execution_status(pool: &PgPool, user: &str, decision: &str) -> Option<String> {
+pub(crate) async fn execution_status(pool: &PgPool, user: &str, decision: &str) -> Option<String> {
     let mut tx = scoped(pool, "computer_service", user).await;
     let status = sqlx::query_scalar(
         "SELECT status FROM computer.action_execution WHERE decision_id = $1::text",

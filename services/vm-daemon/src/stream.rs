@@ -32,8 +32,18 @@ pub async fn connect(path: &str) -> Result<UnixStream, Status> {
     })
 }
 
+/// Like [`relay`], but the first message (which named the agent) is pumped too: its data is not dropped.
+pub fn relay_from<S, I>(io: S, first: StreamDesktopRequest, inbound: I) -> Outbound
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+    I: Stream<Item = Result<StreamDesktopRequest, Status>> + Send + Unpin + 'static,
+{
+    relay(io, tokio_stream::once(Ok(first)).chain(inbound))
+}
+
 /// Pumps `inbound` data chunks into `io` and everything `io` yields into the returned stream,
 /// until either side ends. Closing `io` ends the returned stream; the caller going away closes `io`.
+/// An inbound error or a socket read/write error is logged and delivered as the last `Err` item.
 pub fn relay<S, I>(io: S, mut inbound: I) -> Outbound
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
@@ -41,11 +51,25 @@ where
 {
     let (mut reader, mut writer) = tokio::io::split(io);
     let (tx, rx) = mpsc::channel(BUFFER);
+    let write_tx = tx.clone();
     tokio::spawn(async move {
-        while let Some(Ok(m)) = inbound.next().await {
-            if !m.data.is_empty() && writer.write_all(&m.data).await.is_err() {
-                break;
-            }
+        while let Some(item) = inbound.next().await {
+            let failure = match item {
+                Ok(m) if m.data.is_empty() => continue,
+                Ok(m) => match writer.write_all(&m.data).await {
+                    Ok(()) => continue,
+                    Err(e) => {
+                        tracing::error!(error = %e, "cannot write to the desktop socket");
+                        Status::internal("desktop_stream_failed")
+                    }
+                },
+                Err(status) => {
+                    tracing::warn!(code = ?status.code(), message = status.message(), "desktop stream aborted by the caller");
+                    status
+                }
+            };
+            let _ = write_tx.send(Err(failure)).await;
+            break;
         }
         let _ = writer.shutdown().await;
     });
@@ -53,7 +77,14 @@ where
         let mut buf = vec![0_u8; READ_CHUNK];
         loop {
             match reader.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
+                Ok(0) => break,
+                Err(e) => {
+                    tracing::error!(error = %e, "cannot read from the desktop socket");
+                    let _ = tx
+                        .send(Err(Status::internal("desktop_stream_failed")))
+                        .await;
+                    break;
+                }
                 Ok(n) => {
                     let data = buf[..n].to_vec();
                     if tx.send(Ok(StreamDesktopResponse { data })).await.is_err() {
@@ -91,6 +122,77 @@ mod tests {
         assert_eq!(got, b"hello world");
         drop(theirs);
         assert!(out.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn first_message_data_reaches_the_socket() {
+        let (ours, mut theirs) = tokio::io::duplex(1024);
+        let inbound = tokio_stream::iter([Ok::<_, Status>(chunk(b" world"))]);
+        let out = relay_from(ours, chunk(b"hello"), inbound);
+        let mut got = vec![0_u8; 11];
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            theirs.read_exact(&mut got),
+        )
+        .await
+        .expect("the first message's data never reached the socket")
+        .unwrap();
+        assert_eq!(got, b"hello world");
+        drop((out, theirs));
+    }
+
+    #[tokio::test]
+    async fn an_inbound_error_ends_the_stream_with_an_err_item() {
+        let (ours, theirs) = tokio::io::duplex(1024);
+        let inbound = tokio_stream::iter([Err::<StreamDesktopRequest, _>(Status::aborted("gone"))]);
+        let mut out = relay(ours, inbound);
+        drop(theirs);
+        let err = out.next().await.unwrap().unwrap_err();
+        assert_eq!(err.code(), tonic::Code::Aborted);
+        assert!(out.next().await.is_none());
+    }
+
+    struct BrokenRead;
+
+    impl AsyncRead for BrokenRead {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Err(std::io::Error::other("reset")))
+        }
+    }
+
+    impl AsyncWrite for BrokenRead {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_socket_read_error_yields_an_err_item() {
+        let inbound = tokio_stream::empty::<Result<StreamDesktopRequest, Status>>();
+        let mut out = relay(BrokenRead, inbound);
+        let err = out.next().await.unwrap().unwrap_err();
+        assert_eq!(err.code(), tonic::Code::Internal);
+        assert_eq!(err.message(), "desktop_stream_failed");
     }
 
     #[tokio::test]

@@ -821,14 +821,14 @@ export const PutSharedFileRequestSchema: GenMessage<PutSharedFileRequest> = /*@_
  */
 export type PutSharedFileResponse = Message<"computer.v1.PutSharedFileResponse"> & {
   /**
-   * Presigned PUT URL for object_key.
+   * Presigned PUT URL for object_key; accepts only the declared sha256 and size_bytes.
    *
    * @generated from field: string upload_url = 1;
    */
   uploadUrl: string;
 
   /**
-   * shared/<user_id>/<sha256>
+   * shared/<user_id>/<agent_id>/<sha256>
    *
    * @generated from field: string object_key = 2;
    */
@@ -1490,7 +1490,13 @@ export const Computer: GenService<{
    * decision_mismatch, decision_used, control_held_by_user, or INVALID_ARGUMENT
    * (arguments_not_canonical_json, unsupported_action). A refusal at the claim appends
    * computer.action_refused; after a claim the call appends computer.action_executed, or
-   * computer.action_refused with reason execution_failed. Events never carry the arguments.
+   * computer.action_refused with reason execution_failed (the decision is used up). A failure
+   * while placing, waking or preparing the desktop, before the input is sent (except
+   * FAILED_PRECONDITION vm_not_running), instead releases the claim: the execution's status
+   * becomes released, computer.action_refused with reason execution_retryable is appended, and
+   * the same request may be executed again. When the end of an execution cannot be recorded,
+   * the call answers INTERNAL audit_not_recorded instead of success. Events never carry the
+   * arguments.
    * Checks before the claim (caller, ULID ids, arguments, tool_ref, UNAVAILABLE
    * actions_unavailable) and replays append nothing. The VM is placed and woken
    * by the runtime, never chosen by the caller.
@@ -1508,11 +1514,16 @@ export const Computer: GenService<{
    * (SPIFFE spiffe://magnet.local/agent-worker) may call it; every other caller is
    * PERMISSION_DENIED. The decision is re-checked and claimed exactly as for ExecuteComputerAction
    * (same refusal reasons, same computer.action_executed / computer.action_refused events, same
-   * already_executed replay), except that the input lock does not apply. Expected failures
-   * (not_found, version_conflict, quota_exceeded, too_large, not_text,
-   * path_outside_agent_folder) are returned as {"error": code} in result with status "executed"
-   * so the model can act on them. UNAVAILABLE ("files_unavailable") when no object store is
-   * configured.
+   * already_executed replay, same control_held_by_user refusal while the user holds the input
+   * lock; a pending request for control does not block). Expected failures (not_found,
+   * version_conflict, quota_exceeded, too_large, not_text, path_outside_agent_folder) are
+   * returned as {"error": code} in result with status "executed" so the model can act on them.
+   * A backend failure before anything is persisted (a read, a list, or storing the new object)
+   * releases the claim (execution_retryable; the same request may retry). A failure of the write
+   * or delete transaction (its commit may have landed) or a missing object fails the call and
+   * consumes the decision (execution_failed). When the end of an execution cannot be recorded,
+   * the call answers INTERNAL audit_not_recorded. UNAVAILABLE ("files_unavailable") when no
+   * object store is configured.
    *
    * @generated from rpc computer.v1.Computer.ExecuteFileAction
    */
@@ -1530,7 +1541,10 @@ export const Computer: GenService<{
    * one untrusted shared_file.* event whose source is agent:<agent_id>.
    *
    * Validates the write (path, size, quota, expected_version) and returns a presigned PUT URL
-   * (valid 5 minutes) for the object shared/<user_id>/<sha256>. Changes nothing in the database.
+   * (valid 5 minutes) for the object shared/<user_id>/<agent_id>/<sha256>. The URL signs
+   * content-length, host and x-amz-content-sha256 with the declared sha256 as payload hash, so
+   * the upload must send exactly size_bytes bytes with header x-amz-content-sha256: <sha256>.
+   * Changes nothing in the database.
    *
    * @generated from rpc computer.v1.Computer.PutSharedFile
    */

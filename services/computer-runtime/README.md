@@ -23,7 +23,10 @@ transaction (unexpired ALLOW, matching ids and tool_ref, recomputed Action Hash,
 user-held lock from the earlier read also refuses), wakes the VM and desktop itself, then forwards the
 input to the VM daemon, which checks the lock again. A refusal at the claim appends
 `computer.action_refused`; after a claim the call appends `computer.action_executed`, or
-`computer.action_refused` with reason `execution_failed` (never the arguments). Checks before the claim
+`computer.action_refused` with reason `execution_failed` (never the arguments). A temporary failure
+(`UNAVAILABLE`) while waking the VM or desktop, before the input is sent, instead releases the claim
+with reason `execution_retryable`, so the same request may retry. When the end of an execution cannot
+be recorded, the call answers `INTERNAL` (`audit_not_recorded`), never success. Checks before the claim
 append nothing: `PERMISSION_DENIED`, a non-ULID id, `arguments_not_canonical_json`,
 `unsupported_action`, `actions_unavailable` and `files_unavailable`. A replay appends nothing either.
 The decision is valid for `COMPUTER_DECISION_TTL_SECS` (default 60). `ExecuteFileAction` is described
@@ -65,14 +68,17 @@ updates the row and appends a single event with source `agent:<agent_id>` and tr
 A per-user advisory lock serialises quota checks. Path rules mirror `packages/db/src/shared-path.ts`;
 both suites read `packages/db/src/shared-path-vectors.json`.
 
-Object keys are `shared/<user_id>/<sha256>`; presigned URLs are computed offline (SigV4).
+Object keys are `shared/<user_id>/<agent_id>/<sha256>`; presigned URLs are computed offline (SigV4).
+Upload URLs sign `content-length;host;x-amz-content-sha256` with the declared hash as payload hash,
+so the store accepts only that exact body.
 
 ## Agent file tool (`ExecuteFileAction`, issue #331)
 
 `ExecuteFileAction` runs the `files@1` tool (`read`, `list`, `write`, `delete`) on the agent's own
 folder `agents/<agent_id>/` of the user's shared folder. Only the agent worker may call it. The
 decision is re-checked exactly as for `ExecuteComputerAction` (same refusal reasons, claim and
-audit events), but no VM and no input lock are needed. Paths are relative to the agent's folder;
+audit events, and the same refusal while the user holds the input lock), but no VM is needed.
+Paths are relative to the agent's folder;
 anything that leaves it (`..`, absolute, encoded or backslash forms, another agent's folder) is
 the expected failure `path_outside_agent_folder`.
 
@@ -82,6 +88,7 @@ the expected failure `path_outside_agent_folder`.
   the platform API's `putSharedFile` and the VM write RPCs, so concurrent writers never exceed them.
 - Expected failures (`not_found`, `version_conflict`, `quota_exceeded`, `too_large`, `not_text`,
   `path_outside_agent_folder`) come back as `{"error": code}` results; the decision is consumed.
+  A backend failure releases the claim instead, so the same request may retry.
 - Every change appends `shared_file.created`, `.updated` or `.deleted` with source `agent:<id>`,
   trust `untrusted` and a payload of `{path, version, size_bytes, sha256}` (never content).
 - Content is stored through internal presigned PUT/GET URLs. Without `SHARED_FILES_S3_*` the RPC

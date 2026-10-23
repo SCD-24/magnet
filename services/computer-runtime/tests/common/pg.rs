@@ -34,7 +34,8 @@ pub fn ulid() -> String {
 }
 
 /// A connected test environment: `admin` for seeding and inspection, `lifecycle` over a
-/// `PgStore` as `computer_service`, with its fake `driver` and `clock`.
+/// `PgStore` as `computer_service` (also `store`, for calling it directly), with its fake
+/// `driver` and `clock`.
 pub struct Env {
     pub admin: PgPool,
     pub store: PgStore,

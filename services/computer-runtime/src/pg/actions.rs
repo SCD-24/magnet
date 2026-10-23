@@ -6,8 +6,8 @@ use sqlx::Row;
 
 use crate::execute::{
     check, event_payload, replayable, result_summary, ActionRequest, ActionStore, Claim, Decision,
-    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, STATUS_EXECUTED, STATUS_FAILED,
-    STATUS_STARTED,
+    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
+    STATUS_EXECUTED, STATUS_FAILED, STATUS_RELEASED, STATUS_STARTED,
 };
 use crate::store::StoreError;
 
@@ -90,11 +90,14 @@ async fn replay_summary(
     Ok(done.flatten())
 }
 
+/// Whether `req`'s decision has an execution row that holds it: any status but `released`.
 async fn execution_exists(tx: &mut Tx, req: &ActionRequest) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM computer.action_execution WHERE decision_id = $1::text)",
+        "SELECT EXISTS (SELECT 1 FROM computer.action_execution \
+         WHERE decision_id = $1::text AND status <> $2)",
     )
     .bind(&req.decision_id)
+    .bind(STATUS_RELEASED)
     .fetch_one(&mut **tx)
     .await
 }
@@ -129,7 +132,8 @@ impl ActionStore for PgStore {
             tx.commit().await.map_err(|e| backend(&e))?;
             return Ok(Ok(Claim::Executed(summary)));
         }
-        // A decision that already has an execution row is used, whatever its age.
+        // A decision that already has an execution row is used, whatever its age; a released
+        // row holds nothing, so that decision is judged like a fresh one.
         let used = replayable(found.as_ref(), req)
             && execution_exists(&mut tx, req)
                 .await
@@ -144,15 +148,19 @@ impl ActionStore for PgStore {
         }
         if verdict.is_ok() {
             // The primary key arbitrates concurrent claims: the loser waits for the winner's
-            // commit and then inserts nothing.
+            // commit and then inserts nothing. A released row is taken over the same way: the
+            // conflicting update locks it, and a loser re-checks the winner's `started`.
             let inserted = sqlx::query(
                 "INSERT INTO computer.action_execution (decision_id, user_id, agent_id, status) \
-                 VALUES ($1::text, $2::text, $3::text, $4) ON CONFLICT (decision_id) DO NOTHING",
+                 VALUES ($1::text, $2::text, $3::text, $4) ON CONFLICT (decision_id) DO UPDATE \
+                 SET status = $4, executed_at = now(), finished_at = NULL \
+                 WHERE computer.action_execution.status = $5",
             )
             .bind(&req.decision_id)
             .bind(&req.user_id)
             .bind(&req.agent_id)
             .bind(STATUS_STARTED)
+            .bind(STATUS_RELEASED)
             .execute(&mut *tx)
             .await
             .map_err(|e| backend(&e))?;
@@ -181,20 +189,50 @@ impl ActionStore for PgStore {
         } else {
             (STATUS_FAILED, EVENT_REFUSED, Some(REASON_EXECUTION_FAILED))
         };
-        sqlx::query(
+        // Only a `started` row ends: a retry after a commit whose reply was lost appends nothing.
+        let finished = sqlx::query(
             "UPDATE computer.action_execution SET status = $2, result_summary = $3, \
-             finished_at = to_timestamp($4::bigint) WHERE decision_id = $1::text",
+             finished_at = to_timestamp($4::bigint) WHERE decision_id = $1::text AND status = $5",
         )
         .bind(&req.decision_id)
         .bind(status)
         .bind(executed.then(|| result_summary(req)))
         .bind(now)
+        .bind(STATUS_STARTED)
         .execute(&mut *tx)
         .await
         .map_err(|e| backend(&e))?;
-        insert_action_event(&mut tx, req, event_type, reason, now)
+        if finished.rows_affected() == 1 {
+            insert_action_event(&mut tx, req, event_type, reason, now)
+                .await
+                .map_err(|e| backend(&e))?;
+        }
+        tx.commit().await.map_err(|e| backend(&e))
+    }
+
+    async fn release(&self, req: &ActionRequest, now: i64) -> Result<(), StoreError> {
+        let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
+        let released = sqlx::query(
+            "UPDATE computer.action_execution SET status = $2 \
+             WHERE decision_id = $1::text AND status = $3",
+        )
+        .bind(&req.decision_id)
+        .bind(STATUS_RELEASED)
+        .bind(STATUS_STARTED)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        if released.rows_affected() == 1 {
+            insert_action_event(
+                &mut tx,
+                req,
+                EVENT_REFUSED,
+                Some(REASON_EXECUTION_RETRYABLE),
+                now,
+            )
             .await
             .map_err(|e| backend(&e))?;
+        }
         tx.commit().await.map_err(|e| backend(&e))
     }
 }

@@ -1,0 +1,197 @@
+use super::*;
+
+#[tokio::test]
+async fn paths_outside_the_agent_folder_are_expected_failures() {
+    let e = env();
+    let bad = [
+        "../x",
+        "/etc/passwd",
+        "a/../../b",
+        "%2e%2e/x",
+        "%252e%252e/x",
+        "a/%2E%2e/b",
+        "a\0b",
+        "a\\b",
+        "..",
+        ".",
+        "a/./b",
+        "../01ARZ3NDEKTSV4RRFFQ69G5FAX/secret.txt",
+        "a/../../../etc",
+    ];
+    for tool in ["read", "write", "delete"] {
+        for p in bad {
+            let args = if tool == "write" {
+                json!({"path": p, "content": "x"})
+            } else {
+                json!({"path": p})
+            };
+            let got = e.call(tool, args).await;
+            assert_eq!(got["error"], PATH_OUTSIDE, "{tool} {p:?}");
+        }
+    }
+    assert_eq!(e.files.files_of(USER).len(), 0);
+    assert!(e.objects.is_empty());
+}
+
+#[tokio::test]
+async fn a_sibling_agents_files_are_unreachable() {
+    let e = env();
+    e.objects.insert("k", b"secret", "text/plain");
+    e.files
+        .insert(USER, &format!("agents/{OTHER_AGENT}/secret.txt"), "k", 6);
+    let read = e
+        .call(
+            "read",
+            json!({"path": format!("../{OTHER_AGENT}/secret.txt")}),
+        )
+        .await;
+    assert_eq!(read["error"], PATH_OUTSIDE);
+    let read = e
+        .call(
+            "read",
+            json!({"path": format!("agents/{OTHER_AGENT}/secret.txt")}),
+        )
+        .await;
+    assert_eq!(read["error"], "not_found");
+    let del = e
+        .call(
+            "delete",
+            json!({"path": format!("../{OTHER_AGENT}/secret.txt")}),
+        )
+        .await;
+    assert_eq!(del["error"], PATH_OUTSIDE);
+    assert_eq!(e.files.files_of(USER).len(), 1);
+}
+
+#[tokio::test]
+async fn a_write_over_256_kib_is_too_large() {
+    let e = env();
+    let ok = e
+        .call(
+            "write",
+            json!({"path": "a.txt", "content": "a".repeat(MAX_WRITE_BYTES)}),
+        )
+        .await;
+    assert_eq!(ok["size_bytes"], 262_144);
+    let big = e
+        .call(
+            "write",
+            json!({"path": "b.txt", "content": "a".repeat(MAX_WRITE_BYTES + 1)}),
+        )
+        .await;
+    assert_eq!(big["error"], "too_large");
+    assert_eq!(e.files.files_of(USER).len(), 1);
+    assert_eq!(e.objects.len(), 1);
+}
+
+#[tokio::test]
+async fn the_write_that_crosses_the_agent_quota_stores_nothing() {
+    let e = env_with(1000);
+    e.call(
+        "write",
+        json!({"path": "a.txt", "content": "a".repeat(600)}),
+    )
+    .await;
+    let over = e
+        .call(
+            "write",
+            json!({"path": "b.txt", "content": "b".repeat(401)}),
+        )
+        .await;
+    assert_eq!(over["error"], "quota_exceeded");
+    assert_eq!(e.files.files_of(USER).len(), 1);
+    assert_eq!(e.objects.len(), 1, "the new object is removed again");
+    // Replacing a file counts only the difference; exactly at the quota passes.
+    let fit = e
+        .call(
+            "write",
+            json!({"path": "b.txt", "content": "b".repeat(400)}),
+        )
+        .await;
+    assert_eq!(fit["version"], 1);
+    let swap = e
+        .call(
+            "write",
+            json!({"path": "a.txt", "content": "c".repeat(600)}),
+        )
+        .await;
+    assert_eq!(swap["version"], 2);
+    // Another writer's files outside the folder do not count against the agent.
+    e.files.insert(USER, "elsewhere.bin", "k", 5000);
+    let still = e
+        .call(
+            "write",
+            json!({"path": "a.txt", "content": "d".repeat(600)}),
+        )
+        .await;
+    assert_eq!(still["version"], 3);
+}
+
+#[tokio::test]
+async fn the_user_quota_applies_across_the_whole_shared_folder() {
+    let actions = Arc::new(MemActions::new());
+    let files = Arc::new(MemFiles::new());
+    let objects = Arc::new(MemObjects::new());
+    files.insert(USER, "big.bin", "k", 990);
+    let control = control();
+    let svc = FileActions::new(
+        actions.clone(),
+        files.clone(),
+        Some(objects),
+        control.clone(),
+        Arc::new(FakeClock::new(T0)),
+        60,
+        FileLimits {
+            agent_quota: i64::MAX,
+            user_quota: 1000,
+        },
+    );
+    let e = Env {
+        svc,
+        actions,
+        files,
+        objects: Arc::new(MemObjects::new()),
+        control,
+        n: Mutex::new(0),
+    };
+    let over = e
+        .call("write", json!({"path": "a.txt", "content": "a".repeat(11)}))
+        .await;
+    assert_eq!(over["error"], "quota_exceeded");
+    let fit = e
+        .call("write", json!({"path": "a.txt", "content": "a".repeat(10)}))
+        .await;
+    assert_eq!(fit["version"], 1);
+}
+
+#[tokio::test]
+async fn a_stale_expected_version_is_a_version_conflict() {
+    let e = env();
+    let stale = e
+        .call(
+            "write",
+            json!({"path": "a.txt", "content": "x", "expected_version": 3}),
+        )
+        .await;
+    assert_eq!(stale["error"], "version_conflict");
+    let create = e
+        .call(
+            "write",
+            json!({"path": "a.txt", "content": "x", "expected_version": 0}),
+        )
+        .await;
+    assert_eq!(create["version"], 1);
+    let again = e
+        .call(
+            "write",
+            json!({"path": "a.txt", "content": "y", "expected_version": 0}),
+        )
+        .await;
+    assert_eq!(again["error"], "version_conflict");
+    let del = e
+        .call("delete", json!({"path": "a.txt", "expected_version": 7}))
+        .await;
+    assert_eq!(del["error"], "version_conflict");
+    assert_eq!(e.files.files_of(USER).len(), 1);
+    assert_eq!(e.objects.len(), 1);
+}

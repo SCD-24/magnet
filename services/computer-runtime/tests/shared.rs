@@ -27,8 +27,8 @@ struct Present(i64);
 
 #[async_trait]
 impl ObjectStore for Present {
-    fn put_url(&self, key: &str, _: i64) -> String {
-        format!("put:{key}")
+    fn put_url(&self, key: &str, sha256: &str, size: i64, _: i64) -> Result<String, String> {
+        Ok(format!("put:{key}:{sha256}:{size}"))
     }
     fn get_url(&self, key: &str, _: i64) -> String {
         format!("get:{key}")
@@ -171,7 +171,9 @@ async fn commit_replace_move_and_delete_keep_versions_and_audit_every_change() {
         .put(&c, "docs/a.txt", &sha(1), 10, "text/plain", Some(0))
         .await
         .unwrap();
-    assert_eq!(up.object_key, format!("shared/{}/{}", c.user_id, sha(1)));
+    let key = format!("shared/{}/{}/{}", c.user_id, c.agent_id, sha(1));
+    assert_eq!(up.object_key, key);
+    assert_eq!(up.url, format!("put:{key}:{}:10", sha(1)));
     assert_eq!(svc.changes(&c, "", 0).await.unwrap().files.len(), 0);
 
     let f = svc
@@ -179,6 +181,7 @@ async fn commit_replace_move_and_delete_keep_versions_and_audit_every_change() {
         .await
         .unwrap();
     assert_eq!((f.version, f.updated_by.as_str()), (1, actor.as_str()));
+    assert_eq!(f.object_key, key);
     let err = svc
         .commit(&c, "docs/a.txt", &sha(2), 10, "", Some(0))
         .await
@@ -318,7 +321,7 @@ async fn changes_page_oldest_first_and_stay_inside_the_users_rows() {
     assert_eq!(paths(&first), ["b", "c"]);
     assert_eq!(
         first.files[0].1,
-        format!("get:shared/{}/{}", c.user_id, sha(1))
+        format!("get:shared/{}/{}/{}", c.user_id, c.agent_id, sha(1))
     );
     let second = svc.changes(&c, &first.next_cursor, 2).await.unwrap();
     assert_eq!(paths(&second), ["a"]);

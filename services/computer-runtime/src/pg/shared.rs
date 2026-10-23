@@ -161,7 +161,7 @@ impl SharedStore for PgStore {
             file.size_bytes,
             quota,
         )?;
-        let key = object_key(user, &file.sha256);
+        let key = object_key(user, &caller.agent_id, &file.sha256);
         let row = if current.is_some() {
             let sql = format!(
                 "UPDATE computer.shared_file SET object_key = $3, size_bytes = $4::bigint::int, \
