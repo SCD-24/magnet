@@ -7,6 +7,7 @@ import type { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import { ulid } from 'ulid';
 import type { LiveViewStore } from './computer-view-store.js';
 import { COMPUTER_RPC_TIMEOUT_MS, awaitRunning } from './computer-wake.js';
@@ -33,6 +34,8 @@ export interface ComputerDeps {
   sleep?: ((ms: number) => Promise<void>) | undefined;
   /** Shared live-view state, where a take_over records the viewer that holds input. */
   liveView?: LiveViewStore | undefined;
+  /** Receives warnings the routes cannot answer with (e.g. a failed rollback). */
+  logger?: Logger | undefined;
 }
 
 /** What a view ticket binds: the user, the agent and its VM, a nonce and an expiry. */

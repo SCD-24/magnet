@@ -41,7 +41,7 @@ impl Call<'_> {
             return Err(Status::invalid_argument("request_id_conflict"));
         }
         if prior.outcome != "ask" {
-            return Ok(from_row(&prior, ""));
+            return self.with_action_token(from_row(&prior, ""), prior.decided_at);
         }
         let found = self
             .d

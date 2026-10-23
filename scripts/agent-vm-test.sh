@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Real-container tests of the agent VM image (#191): builds deploy/docker/agent-vm.Dockerfile, boots
-# it as privileged systemd containers, and runs services/vm-daemon/tests/image.rs against the
+# it as privileged systemd containers, and runs services/vm-daemon/tests/image*.rs against the
 # daemon's mTLS Desktop gRPC API (port 4231) and `exec` into the containers.
 #
 #   scripts/agent-vm-test.sh                         # docker
@@ -21,7 +21,14 @@
 #   FLIP      an isolated VM whose agent toggles `shared_enabled`.
 # Each VM gets a throwaway CA, a vm-daemon server certificate and a computer-runtime client
 # certificate (spiffe://magnet.local/computer-runtime), plus a certificate of the wrong workload and
-# one from a foreign CA, to prove the daemon refuses them. Everything is removed on exit.
+# one from a foreign CA, to prove the daemon refuses them.
+#
+# The daemon trusts only key sets signed by the key-set root key whose public half is baked into the
+# image. The script generates a throwaway root, bind-mounts its public hex over
+# /usr/local/share/magnet/keyset-root.pub (read-only) in every VM, so an image built with any
+# KEYSET_ROOT_PUBKEY (or none) is tested against it, and hands the seed (hex) to the test binary
+# as AGENT_VM_TEST_KEYSET_ROOT_SEED, which signs the key sets the tests publish. The root key, its
+# public file and the seed live only under the work dir. Everything is removed on exit.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -101,6 +108,15 @@ LOG_LEVEL=debug
 EOF
 chmod -R a+rX "$vm_etc"
 
+# --- throwaway key-set root --------------------------------------------------------------------
+# Public key = last 32 bytes of the DER SubjectPublicKeyInfo, seed = last 32 bytes of the PKCS#8 DER.
+openssl genpkey -algorithm ed25519 -out "$work/keyset-root.pem" 2>/dev/null
+openssl pkey -in "$work/keyset-root.pem" -pubout -outform DER 2>/dev/null | tail -c 32 \
+  | od -An -tx1 -v | tr -d ' \n' >"$work/keyset-root.pub"
+root_seed=$(openssl pkey -in "$work/keyset-root.pem" -outform DER 2>/dev/null | tail -c 32 \
+  | od -An -tx1 -v | tr -d ' \n')
+chmod a+r "$work/keyset-root.pub"
+
 # --- boot the VMs ----------------------------------------------------------------------------
 host_port() { # container container-port -> host port
   "${engine[@]}" port "$1" "$2/tcp" | head -n1 | sed 's/.*://'
@@ -114,6 +130,7 @@ for role in "${roles[@]}"; do
   "${engine[@]}" run -d --name "$name" --privileged --cgroupns=host \
     -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
     -v "$vm_etc:/etc/magnet:ro" \
+    -v "$work/keyset-root.pub:/usr/local/share/magnet/keyset-root.pub:ro" \
     -p 127.0.0.1::4230 -p 127.0.0.1::4231 "$image" >/dev/null
   health=$(host_port "$name" 4230)
   grpc=$(host_port "$name" 4231)
@@ -127,13 +144,14 @@ for role in "${roles[@]}"; do
 done
 
 # --- run the Rust suite ----------------------------------------------------------------------
-echo "==> running services/vm-daemon/tests/image.rs" >&2
+echo "==> running services/vm-daemon/tests/image*.rs" >&2
 args=()
 if [ -n "${AGENT_VM_TEST_ARGS:-}" ]; then read -r -a args <<<"$AGENT_VM_TEST_ARGS"; fi
 env "${test_env[@]}" \
   AGENT_VM_IMAGE="$image" \
   AGENT_VM_ENGINE="${engine[*]}" \
   AGENT_VM_TLS_DOMAIN=localhost \
+  AGENT_VM_TEST_KEYSET_ROOT_SEED="$root_seed" \
   AGENT_VM_TEST_TLS_CERT="$tls/computer-runtime.pem" \
   AGENT_VM_TEST_TLS_KEY="$tls/computer-runtime.key" \
   AGENT_VM_TEST_TLS_BUNDLE="$tls/ca.pem" \
@@ -143,4 +161,4 @@ env "${test_env[@]}" \
   AGENT_VM_ROGUE_TLS_CERT="$tls/rogue.pem" \
   AGENT_VM_ROGUE_TLS_KEY="$tls/rogue.key" \
   AGENT_VM_ROGUE_TLS_BUNDLE="$tls/ca.pem" \
-  cargo test -p vm-daemon --test image --locked -- --test-threads=4 "${args[@]}"
+  cargo test -p vm-daemon --test image --test image_input --test image_shared --test image_lifecycle --locked -- --test-threads=4 "${args[@]}"

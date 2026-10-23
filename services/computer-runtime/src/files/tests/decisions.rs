@@ -73,19 +73,20 @@ async fn a_refused_decision_executes_nothing_and_is_audited() {
     assert_eq!(err.message(), "decision_not_found");
     assert_eq!(e.files.files_of(USER).len(), 0);
     assert_eq!(e.actions.events()[0].event_type, EVENT_REFUSED);
-    // A decision made for other arguments does not authorize this write.
+    // A token that had expired when the call arrived does not authorize this write.
     let mut req = e.request("write", &args);
-    req.action_hash = hash_of(
-        USER,
-        AGENT,
-        TASK,
-        &req.tool_ref,
-        "internal:files",
-        "",
-        &json!({"path": "b"}),
-    );
+    req.token_expired = true;
     let err = e.svc.execute(&req, &action).await.unwrap_err();
-    assert_eq!(err.message(), "decision_mismatch");
+    assert_eq!(err.message(), "decision_expired");
+    assert_eq!(e.files.files_of(USER).len(), 0);
+    assert_eq!(e.actions.status_of(&req.decision_id), None);
+    let reasons: Vec<_> = e
+        .actions
+        .events()
+        .iter()
+        .map(|ev| ev.payload["reason"].clone())
+        .collect();
+    assert_eq!(reasons, ["decision_not_found", "decision_expired"]);
 }
 
 #[tokio::test]
@@ -97,7 +98,6 @@ async fn without_an_object_store_the_call_is_unavailable_and_claims_nothing() {
         None,
         control(),
         Arc::new(FakeClock::new(T0)),
-        60,
         FileLimits {
             agent_quota: 1,
             user_quota: 1,
@@ -111,6 +111,11 @@ async fn without_an_object_store_the_call_is_unavailable_and_claims_nothing() {
         agent_id: AGENT.into(),
         tool_ref: "files@1:list".into(),
         action_hash: [0; 32],
+        token_expired: false,
+        execution_token: String::new(),
+        arguments: br#"{"prefix":""}"#.to_vec(),
+        destination: "internal:files".into(),
+        credential_handle: String::new(),
     };
     let action = Action::List {
         prefix: String::new(),

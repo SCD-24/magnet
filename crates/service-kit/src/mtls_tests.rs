@@ -9,7 +9,8 @@ use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer
 use guard_proto::guard::v1::{
     ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest,
     ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
-    DecideChannelApprovalRequest, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
+    DecideChannelApprovalRequest, IssueControlTokenRequest, IssueControlTokenResponse,
+    ListAgentApprovalsRequest, ListAgentApprovalsResponse,
 };
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
@@ -62,6 +63,12 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<ListAgentApprovalsRequest>,
     ) -> Result<Response<ListAgentApprovalsResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+    async fn issue_control_token(
+        &self,
+        _: Request<IssueControlTokenRequest>,
+    ) -> Result<Response<IssueControlTokenResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
 }

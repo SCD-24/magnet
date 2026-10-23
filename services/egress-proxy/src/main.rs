@@ -4,10 +4,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use egress_proxy::credentials::{CredentialStore, NoCredentials, VaultStore};
-use egress_proxy::keys::{KeyPublisher, KeyState};
 use egress_proxy::proxy::{self, ProxyConfig, ProxyState, ALLOWLIST_ENV, DEFAULT_PROXY_PORT};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
+use token_verify::keys::{KeyPublisher, KeyState};
 use tokio::net::TcpListener;
 
 /// Service name reported by the health endpoint.
@@ -52,7 +52,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let grpc = tonic::transport::Server::builder()
         .tls_config(tls.server_tls())?
-        .add_service(KeyDistributionServer::new(KeyPublisher::new(state)))
+        .add_service(KeyDistributionServer::new(KeyPublisher::new(
+            state,
+            "/policy-guard",
+        )))
         .serve_with_shutdown(grpc_addr, shutdown());
     grpc.await?;
     health.await??;

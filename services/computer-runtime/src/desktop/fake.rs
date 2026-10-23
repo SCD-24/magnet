@@ -1,0 +1,236 @@
+//! `FakeDesktopDriver`: the in-memory test double of the VM daemon's desktops.
+
+// Test double: its mutex locks only panic if poisoned.
+#![allow(clippy::missing_panics_doc)]
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use tokio::sync::mpsc;
+
+use super::{
+    AgentInput, DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, InputError, ToDesktop,
+    FAKE_RFB_BANNER, STREAM_BUFFER,
+};
+use crate::driver::{DriverError, VmSpec};
+
+/// One recorded desktop driver call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopCall {
+    /// `ensure` or `stop`.
+    pub op: &'static str,
+    /// The VM the call was for.
+    pub vm_id: String,
+    /// The agent the call was for.
+    pub agent_id: String,
+    /// The `shared_enabled` an `ensure` was given; false for `stop`.
+    pub shared_enabled: bool,
+    /// The display an `ensure` was given; 0 for `stop`.
+    pub display: i32,
+    /// The flag a `set_control` was given; false otherwise.
+    pub held_by_user: bool,
+}
+
+/// A desktop driver that records calls and can be told to fail.
+#[derive(Debug, Default)]
+pub struct FakeDesktopDriver {
+    calls: Mutex<Vec<DesktopCall>>,
+    failing: Mutex<HashSet<&'static str>>,
+    received: Arc<Mutex<Vec<u8>>>,
+    inputs: Mutex<Vec<FakeInput>>,
+    held_by_user: Mutex<bool>,
+    input_delay: Mutex<Duration>,
+}
+
+/// One input the fake desktop was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeInput {
+    /// The VM the input was for.
+    pub vm_id: String,
+    /// The agent whose desktop got it.
+    pub agent_id: String,
+    /// The desktop's display number.
+    pub display: i32,
+    /// `move`, `click`, `scroll`, `type` or `key`.
+    pub kind: String,
+    /// The kind's arguments.
+    pub args: Vec<String>,
+    /// The action token it came with.
+    pub execution_token: String,
+    /// The tool reference it came with.
+    pub tool_ref: String,
+    /// The argument bytes it came with.
+    pub arguments: Vec<u8>,
+}
+
+impl FakeDesktopDriver {
+    /// A driver whose operations all succeed.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Makes every `op` call fail until `succeed_on` is called for it.
+    pub fn fail_on(&self, op: &'static str) {
+        self.failing.lock().unwrap().insert(op);
+    }
+
+    /// Stops failing `op`.
+    pub fn succeed_on(&self, op: &'static str) {
+        self.failing.lock().unwrap().remove(op);
+    }
+
+    /// Every call so far, in order.
+    #[must_use]
+    pub fn calls(&self) -> Vec<DesktopCall> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    /// Every input the fake desktop carried out, in order.
+    #[must_use]
+    pub fn inputs(&self) -> Vec<FakeInput> {
+        self.inputs.lock().unwrap().clone()
+    }
+
+    /// Makes the fake daemon refuse agent input (as while the user holds the lock) or not.
+    pub fn hold_for_user(&self, held: bool) {
+        *self.held_by_user.lock().unwrap() = held;
+    }
+
+    /// Makes every later `agent_input` take `delay` before it acts.
+    pub fn set_input_delay(&self, delay: Duration) {
+        *self.input_delay.lock().unwrap() = delay;
+    }
+
+    /// Every byte the streams opened so far delivered to the fake desktop.
+    #[must_use]
+    pub fn received(&self) -> Vec<u8> {
+        self.received.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: DesktopCall) -> Result<(), DriverError> {
+        let op = call.op;
+        self.calls.lock().unwrap().push(call);
+        if self.failing.lock().unwrap().contains(op) {
+            return Err(DriverError::new(format!("{op} failed")));
+        }
+        Ok(())
+    }
+}
+
+/// The user the fake reports for an agent, mirroring the daemon's naming.
+#[must_use]
+pub fn fake_user(agent_id: &str) -> String {
+    format!("agent-{}", agent_id.to_ascii_lowercase())
+}
+
+#[async_trait]
+impl DesktopDriver for FakeDesktopDriver {
+    async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError> {
+        let delay = *self.input_delay.lock().unwrap();
+        tokio::time::sleep(delay).await;
+        self.record(DesktopCall {
+            op: "agent_input",
+            vm_id: vm.id.clone(),
+            agent_id: input.agent_id.clone(),
+            shared_enabled: false,
+            display: input.display,
+            held_by_user: false,
+        })
+        .map_err(InputError::Driver)?;
+        if *self.held_by_user.lock().unwrap() {
+            return Err(InputError::HeldByUser);
+        }
+        self.inputs.lock().unwrap().push(FakeInput {
+            vm_id: vm.id.clone(),
+            agent_id: input.agent_id.clone(),
+            display: input.display,
+            kind: input.kind.clone(),
+            args: input.args.clone(),
+            execution_token: input.execution_token.clone(),
+            tool_ref: input.tool_ref.clone(),
+            arguments: input.arguments.clone(),
+        });
+        Ok(())
+    }
+
+    async fn ensure(
+        &self,
+        vm: &VmSpec,
+        desktop: &DesktopSpec,
+    ) -> Result<DesktopHandle, DriverError> {
+        self.record(DesktopCall {
+            op: "ensure",
+            vm_id: vm.id.clone(),
+            agent_id: desktop.agent_id.clone(),
+            shared_enabled: desktop.shared_enabled,
+            display: desktop.display,
+            held_by_user: false,
+        })?;
+        let user = fake_user(&desktop.agent_id);
+        Ok(DesktopHandle {
+            vnc_socket: format!("/run/magnet/{user}/vnc.sock"),
+            user,
+            display: desktop.display,
+        })
+    }
+
+    async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError> {
+        self.record(DesktopCall {
+            op: "stop",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user: false,
+        })
+    }
+
+    async fn set_control(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        held_by_user: bool,
+    ) -> Result<(), DriverError> {
+        self.record(DesktopCall {
+            op: "set_control",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user,
+        })
+    }
+
+    /// The fake desktop sends [`FAKE_RFB_BANNER`] and records every byte it is given; it
+    /// ignores control tokens.
+    async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
+        self.record(DesktopCall {
+            op: "open_stream",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user: false,
+        })?;
+        let (to_desktop, mut to_rx) = mpsc::channel::<ToDesktop>(STREAM_BUFFER);
+        let (from_tx, from_desktop) = mpsc::channel(STREAM_BUFFER);
+        let received = self.received.clone();
+        tokio::spawn(async move {
+            if from_tx.send(FAKE_RFB_BANNER.to_vec()).await.is_err() {
+                return;
+            }
+            while let Some(item) = to_rx.recv().await {
+                if let ToDesktop::Data(data) = item {
+                    received.lock().unwrap().extend_from_slice(&data);
+                }
+            }
+        });
+        Ok(DesktopStream {
+            to_desktop,
+            from_desktop,
+        })
+    }
+}

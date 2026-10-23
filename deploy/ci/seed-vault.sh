@@ -101,8 +101,9 @@ gen_tls() { # service name -> tls.crt, tls.key, bundle.pem under $work
 }
 
 declare -A tls_done
-gen_ed25519() { # PKCS#8 Ed25519 key (format read by services/policy-guard/src/token/keys.rs)
-  [ -f "$work/ed25519.pem" ] || openssl genpkey -algorithm ed25519 -out "$work/ed25519.pem"
+gen_ed25519() { # <path> <key>: PKCS#8 Ed25519 key (format read by services/policy-guard/src/token/keys.rs), one per path/key
+  pem_file="$work/ed25519-${1//\//-}-${2}.pem"
+  [ -f "$pem_file" ] || openssl genpkey -algorithm ed25519 -out "$pem_file"
 }
 
 # --- plan: <path>\t<key>\t<kind> rows derived from the manifest and chart values ------------
@@ -163,9 +164,9 @@ while IFS=$'\t' read -r path key kind; do
       put "$path" bundle.pem "$(cat "$work/ca.crt")"
       ;;
     ed25519-pem)
-      gen_ed25519
-      mask "$(grep -v -- '-----' "$work/ed25519.pem")"
-      put "$path" "$key" "$(cat "$work/ed25519.pem")"
+      gen_ed25519 "$path" "$key"
+      mask "$(grep -v -- '-----' "$pem_file")"
+      put "$path" "$key" "$(cat "$pem_file")"
       ;;
     ed25519-meta)
       now=$(date +%s)

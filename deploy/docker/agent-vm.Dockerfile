@@ -12,6 +12,15 @@
 #   - VNC is unix-socket only (no TCP port is exposed or opened);
 #   - /shared is created by the vm-daemon at runtime, never baked in, so an isolated VM without
 #     shared access has no such directory.
+#
+# Key-set root: the vm-daemon trusts only execution-token key sets signed by the Policy Guard's
+# key-set root key. Its PUBLIC half (the raw 32-byte Ed25519 key as 64 hex chars) is baked in at
+# /usr/local/share/magnet/keyset-root.pub from build arg KEYSET_ROOT_PUBKEY. Derive it from the
+# root private key (root.pem, PKCS#8 Ed25519) with:
+#   openssl pkey -in root.pem -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \n'
+# An empty arg builds an image without the file: it accepts no key set and so refuses every
+# AgentInput (fail closed). Rotating the root needs a rebuild. The private key never enters the
+# image, and nothing here is written under /etc/magnet (the provisioner owns that directory).
 ARG RUST_IMAGE=rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
 ARG VM_BASE_IMAGE=debian:bookworm-slim
 
@@ -23,6 +32,7 @@ RUN cargo build --release --locked -p vm-daemon
 
 FROM ${VM_BASE_IMAGE}
 ARG GIT_SHA=unknown
+ARG KEYSET_ROOT_PUBKEY=
 LABEL org.opencontainers.image.source="https://github.com/SCD-24/magnet" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.title="magnet-agent-vm"
@@ -35,6 +45,15 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system shared \
  && mkdir -p /usr/local/libexec/magnet /run/magnet
+
+RUN install -d -m 0755 /usr/local/share/magnet \
+ && if [ -n "$KEYSET_ROOT_PUBKEY" ]; then \
+      printf '%s' "$KEYSET_ROOT_PUBKEY" | grep -Eqx '[0-9a-fA-F]{64}' \
+        || { echo 'KEYSET_ROOT_PUBKEY must be exactly 64 hex characters' >&2; exit 1; }; \
+      printf '%s\n' "$KEYSET_ROOT_PUBKEY" > /usr/local/share/magnet/keyset-root.pub \
+      && chown root:root /usr/local/share/magnet/keyset-root.pub \
+      && chmod 0444 /usr/local/share/magnet/keyset-root.pub; \
+    fi
 
 COPY --from=build /src/target/release/vm-daemon /usr/local/bin/vm-daemon
 COPY agent-vm/desktop-session.sh /usr/local/libexec/magnet/desktop-session

@@ -12,6 +12,7 @@ mod quota;
 
 use std::sync::Arc;
 
+use common::actions::{signed_request, Call};
 use common::pg::{read_events, ulid};
 use common::scoped;
 use computer_runtime::clock::{Clock, FakeClock};
@@ -81,7 +82,6 @@ impl Env {
             Some(self.objects.clone()),
             self.control.clone(),
             self.clock.clone(),
-            60,
             FileLimits {
                 agent_quota,
                 user_quota,
@@ -114,15 +114,18 @@ impl Env {
         .await
         .unwrap();
         tx.commit().await.unwrap();
-        ActionRequest {
+        signed_request(&Call {
             decision_id: decision,
             request_id: request,
             task_id: task,
             user_id: user.into(),
             agent_id: agent.into(),
             tool_ref: tool.into(),
-            action_hash: hash,
-        }
+            destination: String::new(),
+            credential_handle: String::new(),
+            arguments: args.clone(),
+            iat: self.clock.now_secs() - 5,
+        })
     }
 
     /// Runs `tool` with `args` through a fresh allow decision.

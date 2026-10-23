@@ -9,109 +9,43 @@ fn req() -> ActionRequest {
         agent_id: "A".into(),
         tool_ref: "computer@1:click".into(),
         action_hash: [7; 32],
+        token_expired: false,
+        execution_token: "v4.public.secret-token".into(),
+        arguments: br#"{"button":"1"}"#.to_vec(),
+        destination: String::new(),
+        credential_handle: String::new(),
     }
 }
 
 fn decision() -> Decision {
-    Decision {
-        user_id: "U".into(),
-        agent_id: "A".into(),
-        task_id: "T".into(),
-        request_id: Some("R".into()),
-        tool_ref: Some("computer@1:click".into()),
-        action_hash: vec![7; 32],
-        allowed: true,
-        superseded: false,
-        decided_at: 100,
+    Decision { superseded: false }
+}
+
+fn expired() -> ActionRequest {
+    ActionRequest {
+        token_expired: true,
+        ..req()
     }
 }
 
 #[test]
-fn a_matching_fresh_allow_decision_is_accepted() {
-    assert_eq!(check(Some(&decision()), &req(), 110, 60), Ok(()));
-    assert_eq!(check(Some(&decision()), &req(), 160, 60), Ok(()));
+fn a_live_decision_under_a_fresh_token_is_accepted() {
+    assert_eq!(check(Some(&decision()), &req()), Ok(()));
 }
 
 #[test]
-fn every_defect_has_its_own_reason() {
-    let r = req();
-    assert_eq!(check(None, &r, 110, 60), Err(Reason::DecisionNotFound));
-    let mut d = decision();
-    d.allowed = false;
+fn a_missing_or_superseded_decision_or_an_expired_token_is_refused() {
+    assert_eq!(check(None, &req()), Err(Reason::DecisionNotFound));
+    assert_eq!(check(None, &expired()), Err(Reason::DecisionNotFound));
+    let superseded = Decision { superseded: true };
     assert_eq!(
-        check(Some(&d), &r, 110, 60),
-        Err(Reason::DecisionNotAllowed)
-    );
-    assert_eq!(
-        check(Some(&decision()), &r, 161, 60),
+        check(Some(&superseded), &req()),
         Err(Reason::DecisionExpired)
     );
-    let mut d = decision();
-    d.superseded = true;
-    assert_eq!(check(Some(&d), &r, 110, 60), Err(Reason::DecisionExpired));
-    let mutations: [fn(&mut Decision); 6] = [
-        |d| d.agent_id = "X".into(),
-        |d| d.task_id = "X".into(),
-        |d| d.request_id = Some("X".into()),
-        |d| d.request_id = None,
-        |d| d.tool_ref = Some("computer@1:type".into()),
-        |d| d.action_hash = vec![8; 32],
-    ];
-    for m in mutations {
-        let mut d = decision();
-        m(&mut d);
-        assert_eq!(check(Some(&d), &r, 110, 60), Err(Reason::DecisionMismatch));
-    }
-    let mut d = decision();
-    d.user_id = "V".into();
-    assert_eq!(check(Some(&d), &r, 110, 60), Err(Reason::DecisionNotFound));
-}
-
-#[test]
-fn tools_map_to_desktop_inputs() {
-    let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
     assert_eq!(
-        input_of("computer@1:move", &v(r#"{"x":10,"y":20}"#)),
-        Some(Input {
-            kind: "move",
-            args: vec!["10".into(), "20".into()]
-        })
+        check(Some(&decision()), &expired()),
+        Err(Reason::DecisionExpired)
     );
-    assert_eq!(
-        input_of("computer@1:click", &v(r#"{"button":"1"}"#)).map(|i| i.kind),
-        Some("click")
-    );
-    assert_eq!(
-        input_of("computer@1:type", &v(r#"{"text":"hi"}"#)).map(|i| i.args),
-        Some(vec!["hi".to_string()])
-    );
-    assert_eq!(
-        input_of("computer@1:key", &v(r#"{"combo":"ctrl+l"}"#))
-            .unwrap()
-            .kind,
-        "key"
-    );
-    assert_eq!(
-        input_of("computer@1:scroll", &v(r#"{"direction":"up"}"#))
-            .unwrap()
-            .kind,
-        "scroll"
-    );
-}
-
-#[test]
-fn unsupported_or_malformed_inputs_map_to_nothing() {
-    let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-    assert_eq!(input_of("computer@1:format", &v("{}")), None);
-    assert_eq!(input_of("computer@2:click", &v(r#"{"button":"1"}"#)), None);
-    assert_eq!(input_of("shell@1:click", &v(r#"{"button":"1"}"#)), None);
-    assert_eq!(input_of("computer@1:click", &v("{}")), None);
-    assert_eq!(
-        input_of("computer@1:click", &v(r#"{"button":"1","extra":1}"#)),
-        None
-    );
-    assert_eq!(input_of("computer@1:click", &v(r#"{"button":1.5}"#)), None);
-    assert_eq!(input_of("computer@1:click", &v("[1]")), None);
 }
 
 #[test]
@@ -121,10 +55,31 @@ fn audit_payloads_never_carry_arguments() {
     assert_eq!(p["reason"], "decision_used");
 }
 
+#[test]
+fn the_token_is_never_in_a_payload_a_summary_or_debug_output() {
+    let r = req();
+    for text in [
+        event_payload(&r, Some("decision_used")).to_string(),
+        result_summary(&r),
+        format!("{r:?}"),
+    ] {
+        assert!(!text.contains("secret-token"), "token leaked: {text}");
+        assert!(!text.contains("button"), "arguments leaked: {text}");
+    }
+}
+
 fn store() -> MemActions {
     let s = MemActions::new();
-    s.add_decision("D", decision());
+    s.add_decision("U", "D", decision());
     s
+}
+
+/// Claims `req()` at `at`; the claim id of the run it must start.
+async fn claimed(s: &MemActions, at: i64) -> String {
+    match s.claim(&req(), false, at).await.unwrap() {
+        Ok(Claim::Run(id)) => id,
+        other => panic!("expected a run, got {other:?}"),
+    }
 }
 
 fn reasons(s: &MemActions) -> Vec<String> {
@@ -137,23 +92,18 @@ fn reasons(s: &MemActions) -> Vec<String> {
 #[tokio::test]
 async fn a_released_claim_can_be_claimed_again_and_runs_once() {
     let s = store();
-    assert_eq!(
-        s.claim(&req(), false, 110, 110, 60).await.unwrap(),
-        Ok(Claim::Run)
-    );
-    s.release(&req(), 110).await.unwrap();
+    let first = claimed(&s, 110).await;
+    s.release(&req(), &first, 110).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_RELEASED));
     assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE]);
+    let second = claimed(&s, 111).await;
+    assert_ne!(first, second);
     assert_eq!(
-        s.claim(&req(), false, 111, 111, 60).await.unwrap(),
-        Ok(Claim::Run)
-    );
-    assert_eq!(
-        s.claim(&req(), false, 111, 111, 60).await.unwrap(),
+        s.claim(&req(), false, 111).await.unwrap(),
         Err(Reason::DecisionUsed)
     );
-    s.finish(&req(), true, 112).await.unwrap();
-    s.release(&req(), 113).await.unwrap();
+    s.finish(&req(), &second, true, 112).await.unwrap();
+    s.release(&req(), &second, 113).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(
         reasons(&s),
@@ -162,21 +112,39 @@ async fn a_released_claim_can_be_claimed_again_and_runs_once() {
 }
 
 #[tokio::test]
-async fn a_released_claim_past_the_ttl_is_expired_but_a_started_one_is_used() {
+async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
     let s = store();
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
-    s.release(&req(), 110).await.unwrap();
+    let first = claimed(&s, 110).await;
+    s.release(&req(), &first, 110).await.unwrap();
+    let second = claimed(&s, 111).await;
+    // The first claim's release and finish, retried after their replies were lost.
+    s.release(&req(), &first, 111).await.unwrap();
+    s.finish(&req(), &first, true, 111).await.unwrap();
+    s.finish(&req(), &first, false, 111).await.unwrap();
+    assert_eq!(s.status_of("D").as_deref(), Some(STATUS_STARTED));
+    assert_eq!(s.executed(&req()).await.unwrap(), None);
+    assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE]);
+    s.finish(&req(), &second, true, 112).await.unwrap();
+    assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
+    assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE, "-"]);
+}
+
+#[tokio::test]
+async fn a_released_claim_under_an_expired_token_is_expired_but_a_started_one_is_used() {
+    let s = store();
+    let first = claimed(&s, 110).await;
+    s.release(&req(), &first, 110).await.unwrap();
     assert_eq!(
-        s.claim(&req(), false, 161, 161, 60).await.unwrap(),
+        s.claim(&expired(), false, 161).await.unwrap(),
         Err(Reason::DecisionExpired)
     );
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_RELEASED));
+    assert!(matches!(
+        s.claim(&req(), false, 170).await.unwrap(),
+        Ok(Claim::Run(_))
+    ));
     assert_eq!(
-        s.claim(&req(), false, 160, 170, 60).await.unwrap(),
-        Ok(Claim::Run)
-    );
-    assert_eq!(
-        s.claim(&req(), false, 161, 161, 60).await.unwrap(),
+        s.claim(&expired(), false, 171).await.unwrap(),
         Err(Reason::DecisionUsed)
     );
     assert_eq!(
@@ -190,20 +158,61 @@ async fn a_released_claim_past_the_ttl_is_expired_but_a_started_one_is_used() {
 }
 
 #[tokio::test]
+async fn a_superseded_decision_is_expired_and_another_users_is_not_found() {
+    let s = MemActions::new();
+    s.add_decision("U", "D", Decision { superseded: true });
+    assert_eq!(
+        s.claim(&req(), false, 110).await.unwrap(),
+        Err(Reason::DecisionExpired)
+    );
+    let s = MemActions::new();
+    s.add_decision("V", "D", decision());
+    assert_eq!(
+        s.claim(&req(), false, 110).await.unwrap(),
+        Err(Reason::DecisionNotFound)
+    );
+    assert_eq!(s.status_of("D"), None);
+    assert_eq!(reasons(&s), ["decision_not_found"]);
+}
+
+#[tokio::test]
+async fn an_expired_token_is_refused_and_audited_unless_the_decision_was_executed() {
+    let expired = expired();
+    let s = store();
+    assert_eq!(
+        s.claim(&expired, false, 110).await.unwrap(),
+        Err(Reason::DecisionExpired)
+    );
+    assert_eq!(s.status_of("D"), None);
+    assert_eq!(reasons(&s), ["decision_expired"]);
+
+    let s = store();
+    let id = claimed(&s, 110).await;
+    s.finish(&req(), &id, true, 111).await.unwrap();
+    let summary = result_summary(&req());
+    assert_eq!(s.executed(&expired).await.unwrap(), Some(summary.clone()));
+    assert_eq!(
+        s.claim(&expired, false, 112).await.unwrap(),
+        Ok(Claim::Executed(summary))
+    );
+    assert_eq!(reasons(&s), ["-"]);
+}
+
+#[tokio::test]
 async fn only_an_executed_row_is_answered_by_executed() {
     let s = store();
     assert_eq!(s.executed(&req()).await.unwrap(), None);
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
+    let id = claimed(&s, 110).await;
     assert_eq!(s.executed(&req()).await.unwrap(), None);
-    s.release(&req(), 110).await.unwrap();
+    s.release(&req(), &id, 110).await.unwrap();
     assert_eq!(s.executed(&req()).await.unwrap(), None);
-    s.claim(&req(), false, 111, 111, 60).await.unwrap().unwrap();
-    s.finish(&req(), false, 112).await.unwrap();
+    let id = claimed(&s, 111).await;
+    s.finish(&req(), &id, false, 112).await.unwrap();
     assert_eq!(s.executed(&req()).await.unwrap(), None);
 
     let s = store();
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
-    s.finish(&req(), true, 111).await.unwrap();
+    let id = claimed(&s, 110).await;
+    s.finish(&req(), &id, true, 111).await.unwrap();
     assert_eq!(
         s.executed(&req()).await.unwrap(),
         Some(result_summary(&req()))
@@ -213,16 +222,18 @@ async fn only_an_executed_row_is_answered_by_executed() {
 #[tokio::test]
 async fn finish_is_retried_and_an_unrecorded_end_is_an_error() {
     let s = store();
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
+    let id = claimed(&s, 110).await;
     s.fail_finish(FINISH_ATTEMPTS - 1);
-    finish_durably(&s, &req(), true, 111).await.unwrap();
+    finish_durably(&s, &req(), &id, true, 111).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(s.events().len(), 1);
 
     let s = store();
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
+    let id = claimed(&s, 110).await;
     s.fail_finish(FINISH_ATTEMPTS);
-    let err = finish_durably(&s, &req(), true, 111).await.unwrap_err();
+    let err = finish_durably(&s, &req(), &id, true, 111)
+        .await
+        .unwrap_err();
     assert_eq!(err.code(), tonic::Code::Internal);
     assert_eq!(err.message(), "audit_not_recorded");
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_STARTED));
@@ -232,9 +243,9 @@ async fn finish_is_retried_and_an_unrecorded_end_is_an_error() {
 #[tokio::test]
 async fn finish_on_an_ended_row_changes_and_appends_nothing() {
     let s = store();
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
-    s.finish(&req(), true, 111).await.unwrap();
-    s.finish(&req(), false, 112).await.unwrap();
+    let id = claimed(&s, 110).await;
+    s.finish(&req(), &id, true, 111).await.unwrap();
+    s.finish(&req(), &id, false, 112).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(s.events().len(), 1);
 }
@@ -242,16 +253,16 @@ async fn finish_on_an_ended_row_changes_and_appends_nothing() {
 #[tokio::test]
 async fn release_is_retried() {
     let s = store();
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
+    let id = claimed(&s, 110).await;
     s.fail_release(1);
-    release_claim(&s, &req(), 111).await;
+    release_claim(&s, &req(), &id, 111).await;
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_RELEASED));
     assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE]);
 
     let s = store();
-    s.claim(&req(), false, 110, 110, 60).await.unwrap().unwrap();
+    let id = claimed(&s, 110).await;
     s.fail_release(FINISH_ATTEMPTS);
-    release_claim(&s, &req(), 111).await;
+    release_claim(&s, &req(), &id, 111).await;
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_STARTED));
     assert_eq!(s.events().len(), 0);
 }

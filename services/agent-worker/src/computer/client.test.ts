@@ -14,6 +14,7 @@ const input: ExecuteInput = {
   arguments: { x: 1 },
   destination: 'vm',
   credentialHandle: 'cred',
+  executionToken: 'tok',
 };
 
 /** A client whose runtime always succeeds, recording each call's deadline. */
@@ -43,6 +44,28 @@ function expectDeadline(timeouts: (number | undefined)[], ms: number) {
   expect(timeouts[0]).toBeGreaterThan(ms - 1000);
   expect(timeouts[0]).toBeLessThanOrEqual(ms);
 }
+
+describe('computer client wire request', () => {
+  it('sends the execution token on both RPCs', async () => {
+    const seen: string[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(Computer, {
+        executeComputerAction: (req) => {
+          seen.push(`computer:${req.executionToken}`);
+          return { status: 'ok' };
+        },
+        executeFileAction: (req) => {
+          seen.push(`files:${req.executionToken}`);
+          return { status: 'ok' };
+        },
+      });
+    });
+    const client = createComputerClient({ url: 'unused', transport });
+    await client.executeComputerAction(input);
+    await client.executeFileAction(input);
+    expect(seen).toEqual(['computer:tok', 'files:tok']);
+  });
+});
 
 describe('computer client deadlines', () => {
   it('sends the default, configured and file deadlines', async () => {

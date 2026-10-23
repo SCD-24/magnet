@@ -27,9 +27,12 @@ pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
 pub const DEFAULT_STEP_UP_MAX_AGE_SECS: i64 = 300;
 /// Default per-request deadline for the intent judge, in milliseconds.
 pub const DEFAULT_INTENT_JUDGE_TIMEOUT_MS: u64 = 5_000;
-/// Default seconds a computer ALLOW stays executable. Must match the Computer Runtime's
-/// `COMPUTER_DECISION_TTL_SECS` default, which both services read from the same variable.
+/// Default seconds a computer ALLOW stays executable. Only the guard reads
+/// `COMPUTER_DECISION_TTL_SECS`; the Computer Runtime enforces the signed token's own expiry.
 pub const DEFAULT_COMPUTER_DECISION_TTL_SECS: i64 = 60;
+/// Lifetime of a control token in seconds; Platform API renews it every 20 s while the user's
+/// take-over lasts.
+pub const CONTROL_TOKEN_TTL_SECS: u64 = 60;
 /// Interval between periodic key pushes.
 pub const KEY_PUSH_INTERVAL: Duration = Duration::from_secs(60);
 /// First retry delay after a failed key push.
@@ -68,8 +71,14 @@ pub struct Config {
     pub intent_judge_timeout: Duration,
     /// Egress proxy `KeyDistribution` gRPC URL.
     pub egress_keys_url: String,
+    /// Computer Runtime `KeyDistribution` gRPC URL (`COMPUTER_KEYS_URL`); unset or empty means
+    /// the guard pushes no keys to the runtime, which then refuses computer and file actions.
+    pub computer_keys_url: Option<String>,
     /// Directory holding signing key PEMs and sidecar json files.
     pub signing_key_dir: PathBuf,
+    /// Directory holding the key-set root key `root.pem` (`GUARD_KEYSET_ROOT_KEY_DIR`); unset or
+    /// empty means key sets are pushed unsigned, which VM daemons refuse.
+    pub keyset_root_key_dir: Option<PathBuf>,
     /// Expected OIDC `iss`.
     pub oidc_issuer: String,
     /// Expected OIDC `aud`.
@@ -84,8 +93,7 @@ pub struct Config {
     pub temporal_address: String,
     /// Temporal namespace.
     pub temporal_namespace: String,
-    /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`, shared with the
-    /// Computer Runtime): an older, never-executed ALLOW is superseded by a fresh proposal.
+    /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`): an older, never-executed ALLOW is superseded by a fresh proposal.
     pub computer_decision_ttl_secs: i64,
 }
 
@@ -117,11 +125,15 @@ impl Config {
             Some(v) => v
                 .parse::<i64>()
                 .ok()
-                .filter(|s| *s > 0)
+                .filter(|s| {
+                    u64::try_from(*s)
+                        .is_ok_and(|s| (1..=exec_token::MAX_ACTION_TOKEN_TTL_SECS).contains(&s))
+                })
                 .ok_or_else(|| ConfigError("COMPUTER_DECISION_TTL_SECS".to_string()))?,
             None => DEFAULT_COMPUTER_DECISION_TTL_SECS,
         };
         Ok(Self {
+            computer_keys_url: get("COMPUTER_KEYS_URL").filter(|v| !v.is_empty()),
             database_url: req("DATABASE_URL")?,
             user_directory_url: req("USER_DIRECTORY_URL")?,
             principals_url: req("PRINCIPALS_URL")?,
@@ -131,6 +143,9 @@ impl Config {
             intent_judge_timeout: Duration::from_millis(judge_ms),
             egress_keys_url: req("EGRESS_KEYS_URL")?,
             signing_key_dir: PathBuf::from(req("GUARD_SIGNING_KEY_DIR")?),
+            keyset_root_key_dir: get("GUARD_KEYSET_ROOT_KEY_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
             oidc_issuer: req("OIDC_ISSUER")?,
             oidc_audience: req("OIDC_AUDIENCE")?,
             oidc_jwks_url: get("OIDC_JWKS_URL"),
@@ -193,6 +208,48 @@ mod tests {
             let err = parse(&env(&[("COMPUTER_DECISION_TTL_SECS", bad)])).unwrap_err();
             assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
         }
+    }
+
+    #[test]
+    fn computer_decision_ttl_is_bounded_by_the_action_token_ceiling() {
+        let max = exec_token::MAX_ACTION_TOKEN_TTL_SECS.to_string();
+        let ok = parse(&env(&[("COMPUTER_DECISION_TTL_SECS", &max)])).unwrap();
+        assert_eq!(ok.computer_decision_ttl_secs, 300);
+        let over = (exec_token::MAX_ACTION_TOKEN_TTL_SECS + 1).to_string();
+        let err = parse(&env(&[("COMPUTER_DECISION_TTL_SECS", &over)])).unwrap_err();
+        assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
+    }
+
+    #[test]
+    fn computer_keys_url_is_optional() {
+        assert_eq!(parse(&env(&[])).unwrap().computer_keys_url, None);
+        let empty = parse(&env(&[("COMPUTER_KEYS_URL", "")])).unwrap();
+        assert_eq!(empty.computer_keys_url, None);
+        let set = parse(&env(&[(
+            "COMPUTER_KEYS_URL",
+            "https://computer-runtime:4241",
+        )]))
+        .unwrap();
+        assert_eq!(
+            set.computer_keys_url.as_deref(),
+            Some("https://computer-runtime:4241")
+        );
+    }
+
+    #[test]
+    fn keyset_root_key_dir_is_optional() {
+        assert_eq!(parse(&env(&[])).unwrap().keyset_root_key_dir, None);
+        let empty = parse(&env(&[("GUARD_KEYSET_ROOT_KEY_DIR", "")])).unwrap();
+        assert_eq!(empty.keyset_root_key_dir, None);
+        let set = parse(&env(&[(
+            "GUARD_KEYSET_ROOT_KEY_DIR",
+            "/var/run/magnet/guard-root-key",
+        )]))
+        .unwrap();
+        assert_eq!(
+            set.keyset_root_key_dir,
+            Some(PathBuf::from("/var/run/magnet/guard-root-key"))
+        );
     }
 
     #[test]

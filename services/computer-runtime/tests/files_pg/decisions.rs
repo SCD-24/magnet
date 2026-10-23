@@ -57,3 +57,35 @@ async fn a_user_hold_refuses_file_actions_and_writes_nothing() {
     assert_eq!(refused[0].0, "computer.action_refused");
     assert_eq!(refused[0].1["reason"], "control_held_by_user");
 }
+
+#[tokio::test]
+async fn an_expired_token_refuses_file_actions_and_is_audited() {
+    let Some(e) = env().await else { return };
+    let (user, agents) = seed(&e.admin, 1).await;
+    let agent = &agents[0];
+    let svc = e.actions(1_000_000, 1_000_000);
+    let args = json!({ "path": "a.md", "content": "x" });
+    let tool = "files@1:write";
+    let expired = ActionRequest {
+        token_expired: true,
+        ..e.decision(&user, agent, tool, &args).await
+    };
+    let err = svc
+        .execute(&expired, &action_of(tool, &args).unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(err.message(), "decision_expired");
+    assert_eq!(e.used(&user).await, 0);
+    assert_eq!(e.objects.len(), 0, "nothing was uploaded");
+    let refused: Vec<(String, Value)> = read_events(
+        &e.admin,
+        &user,
+        "SELECT type, payload FROM event_log.event WHERE agent_id = $1::text \
+         AND type IN ('computer.action_executed', 'computer.action_refused')",
+        agent,
+    )
+    .await;
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].1["reason"], "decision_expired");
+}

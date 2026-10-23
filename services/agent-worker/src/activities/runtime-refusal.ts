@@ -9,12 +9,16 @@ export const REFUSAL_CODES = new Set([
   Code.NotFound,
 ]);
 
+const TOKEN_HINT =
+  'the approval for this action could not be verified; nothing ran; propose the action again';
+
 /** What the model is told for each reason the runtime refuses an action (nothing ran). */
 const REFUSAL_HINTS: Record<string, string> = {
   decision_not_found: 'the approval for this action was not found; propose the action again',
-  decision_not_allowed: 'the action was not allowed',
   decision_expired: 'the approval for this action expired; propose the action again',
-  decision_mismatch: 'the action differs from the one that was approved',
+  token_missing: TOKEN_HINT,
+  token_invalid: TOKEN_HINT,
+  token_mismatch: TOKEN_HINT,
   decision_used: 'this action is already being carried out',
   [CONTROL_HELD_REASON]: 'the user is controlling the desktop',
 };

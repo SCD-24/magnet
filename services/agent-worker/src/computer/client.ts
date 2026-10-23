@@ -51,6 +51,8 @@ export interface ExecuteInput {
   arguments: unknown;
   destination: string;
   credentialHandle: string;
+  /** Bearer credential from the Guard's ALLOW; the runtime verifies it. Never log it. */
+  executionToken: string;
 }
 
 /** What the desktop answered. `result` is untrusted: it comes from inside the VM. */
@@ -110,6 +112,7 @@ function requestFields(input: ExecuteInput) {
     arguments: canonicalize(input.arguments),
     destination: input.destination,
     credentialHandle: input.credentialHandle,
+    executionToken: input.executionToken,
   };
 }
 

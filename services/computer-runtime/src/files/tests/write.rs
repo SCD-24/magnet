@@ -140,7 +140,6 @@ async fn the_user_quota_applies_across_the_whole_shared_folder() {
         Some(objects),
         control.clone(),
         Arc::new(FakeClock::new(T0)),
-        60,
         FileLimits {
             agent_quota: i64::MAX,
             user_quota: 1000,

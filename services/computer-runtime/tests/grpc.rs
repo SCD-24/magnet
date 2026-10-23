@@ -1,80 +1,20 @@
 //! The `Computer` service over a real mTLS gRPC channel (in-memory store and driver).
 mod common;
 
-use common::{Fixture, AGENT, USER};
-use computer_runtime::api::ComputerService;
+use common::grpc::{serve, status, AGENT2, OTHER_AGENT, OTHER_USER};
+use common::{AGENT, USER};
 use computer_runtime::machine::VmKind as RowKind;
-use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
-    ComputerSettings, EnsureRunningRequest, ExecuteComputerActionRequest, ExecuteFileActionRequest,
-    GetComputerSettingsRequest, GetStatusRequest, ResetRequest, RestorePath, SleepRequest,
-    UpdateComputerSettingsRequest, VmKind, VmState,
+    ComputerSettings, EnsureRunningRequest, GetComputerSettingsRequest, ResetRequest, RestorePath,
+    SleepRequest, UpdateComputerSettingsRequest, VmKind, VmState,
 };
-use service_kit::mtls::MtlsConfig;
-use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
-use tokio_stream::wrappers::TcpListenerStream;
-use tonic::transport::{Channel, Endpoint, Server};
 use tonic::Code;
 
-/// A second agent of `USER`.
-const AGENT2: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
-/// Another user, and an agent that user owns.
-const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
-const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
 /// An agent nobody owns.
 const STRANGER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
-fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
-    let svid = ca.issue(uri);
-    MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
-}
-
-struct Env {
-    ca: TestCa,
-    port: u16,
-    fixture: Fixture,
-}
-
-async fn serve() -> Env {
-    let ca = TestCa::new();
-    let fixture = Fixture::new();
-    fixture.store.add_agent(USER, AGENT2);
-    fixture.store.add_agent(OTHER_USER, OTHER_AGENT);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let server = Server::builder()
-        .tls_config(cfg(&ca, "spiffe://magnet.local/computer-runtime").server_tls())
-        .unwrap()
-        .add_service(ComputerService::new(fixture.lifecycle.clone()).into_server())
-        .serve_with_incoming(TcpListenerStream::new(listener));
-    tokio::spawn(server);
-    Env { ca, port, fixture }
-}
-
-impl Env {
-    fn client(&self, uri: &str) -> ComputerClient<Channel> {
-        let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{}", self.port))
-            .unwrap()
-            .tls_config(cfg(&self.ca, uri).client_tls(TEST_DNS_NAME))
-            .unwrap()
-            .connect_lazy();
-        ComputerClient::new(channel)
-    }
-
-    fn api(&self) -> ComputerClient<Channel> {
-        self.client("spiffe://magnet.local/platform-api")
-    }
-}
-
 fn ensure(user: &str, agent: &str) -> EnsureRunningRequest {
     EnsureRunningRequest {
-        user_id: user.into(),
-        agent_id: agent.into(),
-    }
-}
-
-fn status(user: &str, agent: &str) -> GetStatusRequest {
-    GetStatusRequest {
         user_id: user.into(),
         agent_id: agent.into(),
     }
@@ -422,120 +362,4 @@ async fn callers_cannot_override_or_borrow_placement() {
         (rows[0].user_id.as_str(), rows[0].kind),
         (USER, RowKind::Shared)
     );
-}
-
-fn execute(user: &str, agent: &str) -> ExecuteComputerActionRequest {
-    ExecuteComputerActionRequest {
-        decision_id: "01ARZ3NDEKTSV4RRFFQ69G5FC0".into(),
-        request_id: "01ARZ3NDEKTSV4RRFFQ69G5FC1".into(),
-        task_id: "01ARZ3NDEKTSV4RRFFQ69G5FC2".into(),
-        user_id: user.into(),
-        agent_id: agent.into(),
-        tool_ref: "computer@1:click".into(),
-        arguments: br#"{"button":"1"}"#.to_vec(),
-        destination: String::new(),
-        credential_handle: String::new(),
-    }
-}
-
-#[tokio::test]
-async fn only_the_agent_worker_may_execute_actions() {
-    let env = serve().await;
-    for caller in [
-        "spiffe://magnet.local/platform-api",
-        "spiffe://magnet.local/agent-runtime",
-        "spiffe://magnet.local/policy-guard",
-    ] {
-        let err = env
-            .client(caller)
-            .execute_computer_action(execute(USER, AGENT))
-            .await
-            .unwrap_err();
-        assert_eq!(err.code(), Code::PermissionDenied, "{caller}");
-    }
-    // The agent worker passes the caller check (this fixture has no action store configured).
-    let err = env
-        .client("spiffe://magnet.local/agent-worker")
-        .execute_computer_action(execute(USER, AGENT))
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), Code::Unavailable);
-    // ...and may call nothing else.
-    let err = env
-        .client("spiffe://magnet.local/agent-worker")
-        .get_status(status(USER, AGENT))
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), Code::PermissionDenied);
-}
-
-fn execute_file(user: &str, agent: &str) -> ExecuteFileActionRequest {
-    ExecuteFileActionRequest {
-        decision_id: "01ARZ3NDEKTSV4RRFFQ69G5FC0".into(),
-        request_id: "01ARZ3NDEKTSV4RRFFQ69G5FC1".into(),
-        task_id: "01ARZ3NDEKTSV4RRFFQ69G5FC2".into(),
-        user_id: user.into(),
-        agent_id: agent.into(),
-        tool_ref: "files@1:read".into(),
-        arguments: br#"{"path":"notes.md"}"#.to_vec(),
-        destination: "internal:files".into(),
-        credential_handle: String::new(),
-    }
-}
-
-#[tokio::test]
-async fn only_the_agent_worker_may_execute_file_actions() {
-    let env = serve().await;
-    for caller in [
-        "spiffe://magnet.local/platform-api",
-        "spiffe://magnet.local/agent-runtime",
-        "spiffe://magnet.local/policy-guard",
-        "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAW",
-    ] {
-        let err = env
-            .client(caller)
-            .execute_file_action(execute_file(USER, AGENT))
-            .await
-            .unwrap_err();
-        assert_eq!(err.code(), Code::PermissionDenied, "{caller}");
-    }
-    // The agent worker passes the caller check (this fixture has no file store configured).
-    let mut worker = env.client("spiffe://magnet.local/agent-worker");
-    let err = worker
-        .execute_file_action(execute_file(USER, AGENT))
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), Code::Unavailable);
-    assert_eq!(err.message(), "files_unavailable");
-    // Malformed requests are rejected before any lookup; computer tools are not file tools.
-    let mut bad = execute_file(USER, AGENT);
-    bad.decision_id = "nope".into();
-    let err = worker.execute_file_action(bad).await.unwrap_err();
-    assert_eq!(err.code(), Code::InvalidArgument);
-    let mut bad = execute_file(USER, AGENT);
-    bad.tool_ref = "computer@1:click".into();
-    let err = worker.execute_file_action(bad).await.unwrap_err();
-    assert_eq!(err.code(), Code::InvalidArgument);
-    let mut bad = execute_file(USER, AGENT);
-    bad.arguments = br#"{"path":"a","mode":"w"}"#.to_vec();
-    let err = worker.execute_file_action(bad).await.unwrap_err();
-    assert_eq!(err.code(), Code::InvalidArgument);
-}
-
-#[tokio::test]
-async fn malformed_execute_requests_are_rejected_before_any_lookup() {
-    let env = serve().await;
-    let mut worker = env.client("spiffe://magnet.local/agent-worker");
-    let mut bad = execute(USER, AGENT);
-    bad.decision_id = "nope".into();
-    let err = worker.execute_computer_action(bad).await.unwrap_err();
-    assert_eq!(err.code(), Code::InvalidArgument);
-    let mut bad = execute(USER, AGENT);
-    bad.arguments = br#"{ "button": "1" }"#.to_vec();
-    let err = worker.execute_computer_action(bad).await.unwrap_err();
-    assert_eq!(err.code(), Code::InvalidArgument);
-    let mut bad = execute(USER, AGENT);
-    bad.tool_ref = "computer@1:format_disk".into();
-    let err = worker.execute_computer_action(bad).await.unwrap_err();
-    assert_eq!(err.code(), Code::InvalidArgument);
 }

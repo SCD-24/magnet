@@ -127,9 +127,11 @@ async function ownsAgent(
 }
 
 /**
- * Record which viewer (tab) now holds input, so only its stream forwards it. Runs after the lock
- * moved: a take_over whose record fails gives the lock straight back rather than leaving a user
- * hold that no stream may use.
+ * Record which viewer (tab) now holds input, so only its stream forwards it, and open the
+ * take-over grant that lets that stream obtain control tokens. Runs after the lock moved: a
+ * take_over whose record fails gives the lock straight back rather than leaving a user hold that
+ * no stream may use. The grant is opened before the holder is announced, so the holder's stream
+ * finds it on its first renewal.
  */
 async function recordHolder(
   deps: ComputerDeps,
@@ -144,14 +146,23 @@ async function recordHolder(
     return;
   }
   try {
+    await liveView.openGrant(ids.userId, ids.agentId);
     await liveView.claimInput(ids.userId, ids.agentId, body.viewer_id);
   } catch (err) {
+    await liveView.endGrant(ids.userId, ids.agentId).catch((e: unknown) => warnEndGrant(deps, e));
     const expectedVersion = next.lockVersion;
     await computer
       ?.releaseControl({ ...ids, expectedVersion }, { timeoutMs: COMPUTER_RPC_TIMEOUT_MS })
       .catch(noop);
     throw err;
   }
+}
+
+function warnEndGrant(deps: ComputerDeps, err: unknown): void {
+  deps.logger?.warn(
+    { event: 'computer_control.end_grant_failed', err: String(err) },
+    'ending the take-over grant failed',
+  );
 }
 
 /**
@@ -161,6 +172,26 @@ async function recordHolder(
  */
 export function withLiveView<T extends ComputerDeps & { pool: pg.Pool }>(deps: T): T {
   return { ...deps, liveView: createPgLiveViewStore(deps.pool) };
+}
+
+/**
+ * End the take-over grant, then release the lock. The grant goes first and whatever the runtime
+ * answers (fail closed): from here on no stream may obtain a control token. A grant that could
+ * not be ended fails the hand back as unavailable before the lock moves, so success is never
+ * reported while the grant survives.
+ */
+async function handBack(
+  deps: ComputerDeps,
+  computer: Client<typeof Computer>,
+  req: { userId: string; agentId: string; expectedVersion: number },
+): Promise<RuntimeLock> {
+  try {
+    await deps.liveView?.endGrant(req.userId, req.agentId);
+  } catch (err) {
+    warnEndGrant(deps, err);
+    throw new ConnectError('control grant store unavailable', Code.Unavailable);
+  }
+  return computer.releaseControl(req, { timeoutMs: COMPUTER_RPC_TIMEOUT_MS });
 }
 
 async function applyControl(
@@ -178,10 +209,7 @@ async function applyControl(
             { ...ids, expectedVersion },
             { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
           )
-        : await computer.releaseControl(
-            { ...ids, expectedVersion },
-            { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
-          );
+        : await handBack(deps, computer, { ...ids, expectedVersion });
     await recordHolder(deps, ids, body, next);
     sendJson(res, HTTP_OK, toControlResponse(next));
   } catch (err) {

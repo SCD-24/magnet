@@ -5,6 +5,11 @@ use sqlx::Row;
 
 use super::{Store, Tx};
 
+/// Takes the transaction-scoped advisory lock of one decision (`$1` = decision id). The guard's
+/// supersede and the Computer Runtime's claim both run it first, so they serialize per decision.
+pub const DECISION_LOCK_SQL: &str =
+    "SELECT pg_advisory_xact_lock(hashtextextended('policy_decision:' || $1::text, 0))";
+
 /// A decision to persist.
 #[derive(Debug, Clone, Copy)]
 pub struct NewDecision<'a> {
@@ -45,12 +50,17 @@ pub struct DecisionRow {
     pub reason: String,
     /// Whole seconds since the decision was recorded.
     pub age_secs: i64,
+    /// When the decision was recorded, unix seconds (database clock).
+    pub decided_at: i64,
 }
 
 impl Store {
-    /// Marks the ALLOW `decision_id` superseded when it is older than `ttl_secs` and the
-    /// Computer Runtime never executed it; true when this call superseded it. A single
-    /// conditional UPDATE, so concurrent callers supersede it at most once.
+    /// Marks the ALLOW `decision_id` superseded when it is older than `ttl_secs` and nothing ran
+    /// under it; true when this call superseded it. A released execution means the Computer
+    /// Runtime gave the decision back without running it, so it does not block the supersede. The
+    /// decision's advisory lock is taken first: it serializes with the Computer Runtime's claim,
+    /// which takes the same lock, so whichever runs second sees the other's committed write. A
+    /// single conditional UPDATE, so concurrent callers supersede it at most once.
     pub async fn supersede_expired_allow(
         &self,
         user_id: &str,
@@ -58,11 +68,16 @@ impl Store {
         ttl_secs: i64,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
+        sqlx::query(DECISION_LOCK_SQL)
+            .bind(decision_id)
+            .execute(&mut *tx)
+            .await?;
         let done = sqlx::query(
             "UPDATE policy.policy_decision d SET superseded_at = clock_timestamp() \
              WHERE d.id = $1::text AND d.outcome = 'allow' AND d.superseded_at IS NULL \
              AND d.decided_at < clock_timestamp() - ($2::bigint * interval '1 second') \
-             AND NOT EXISTS (SELECT 1 FROM computer.action_execution e WHERE e.decision_id = d.id)",
+             AND NOT EXISTS (SELECT 1 FROM computer.action_execution e \
+             WHERE e.decision_id = d.id AND e.status <> 'released')",
         )
         .bind(decision_id)
         .bind(ttl_secs)
@@ -112,7 +127,8 @@ pub async fn latest_decision_in(
 ) -> Result<Option<DecisionRow>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT id::text AS id, action_hash, outcome, stage, reason, \
-         floor(extract(epoch FROM clock_timestamp() - decided_at))::bigint AS age_secs \
+         floor(extract(epoch FROM clock_timestamp() - decided_at))::bigint AS age_secs, \
+         extract(epoch FROM decided_at)::bigint AS decided_at \
          FROM policy.policy_decision WHERE request_id = $1::text AND superseded_at IS NULL \
          ORDER BY decided_at DESC, id DESC LIMIT 1",
     )
@@ -127,6 +143,7 @@ pub async fn latest_decision_in(
             stage: r.try_get("stage")?,
             reason: r.try_get("reason")?,
             age_secs: r.try_get("age_secs")?,
+            decided_at: r.try_get("decided_at")?,
         })
     })
     .transpose()
@@ -141,13 +158,13 @@ pub async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<(), sqlx::Err
     Ok(())
 }
 
-/// Inserts a decision row.
-pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query(
+/// Inserts a decision row; returns its `decided_at` in unix seconds (database clock).
+pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<i64, sqlx::Error> {
+    let (decided_at,): (i64,) = sqlx::query_as(
         "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
          outcome, stage, reason, decided_at, request_id, tool_ref) \
          VALUES ($1::text, $2::text, $3::text, $4::text, $5, $6, $7, $8, clock_timestamp(), \
-         $9::text, $10)",
+         $9::text, $10) RETURNING extract(epoch FROM decided_at)::bigint",
     )
     .bind(d.id)
     .bind(d.user_id)
@@ -159,9 +176,9 @@ pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<(), sql
     .bind(d.reason)
     .bind(d.request_id)
     .bind(d.tool_ref)
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
-    Ok(())
+    Ok(decided_at)
 }
 
 /// Appends a system-trust event written by the guard.

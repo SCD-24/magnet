@@ -19,6 +19,7 @@ guard-proto.workspace = true
 prost-types.workspace = true
 service-kit.workspace = true
 tokio.workspace = true
+token-verify.workspace = true
 tonic.workspace = true
 tracing.workspace = true
 

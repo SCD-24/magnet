@@ -20,6 +20,11 @@ service PolicyGuard {
   // ListAgentApprovals lists the calling user's approvals for one agent, oldest first, with
   // an optional status filter and keyset pagination.
   rpc ListAgentApprovals(ListAgentApprovalsRequest) returns (ListAgentApprovalsResponse);
+  // IssueControlToken mints a short-lived control token (aud vm-daemon-control) that lets the
+  // calling user's viewer input reach the agent's desktop while the user holds the input lock.
+  // Platform API only, after the user's explicit take-over; the user is taken from the relayed
+  // OIDC token and must own the agent.
+  rpc IssueControlToken(IssueControlTokenRequest) returns (IssueControlTokenResponse);
 }
 
 // ActionKind is the kind of action proposed.
@@ -109,6 +114,9 @@ message ActionOutcome {
   string approval_id = 5;
   // UNTRUSTED executor result; must be treated as untrusted data.
   bytes result = 6;
+  // Set only on ALLOW of a runtime-executed tool (computer@, files@). A bearer credential: never
+  // log or persist it.
+  string execution_token = 7;
 }
 
 // DecideApprovalRequest carries a user decision.
@@ -188,4 +196,20 @@ message ListAgentApprovalsResponse {
   repeated AgentApproval approvals = 1;
   // Empty when there are no more pages.
   string next_page_token = 2;
+}
+
+// IssueControlTokenRequest asks for a control token for one agent's desktop.
+message IssueControlTokenRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+}
+
+// IssueControlTokenResponse carries the control token.
+message IssueControlTokenResponse {
+  // PASETO v4.public control token. A bearer credential: never log or persist it.
+  string control_token = 1;
+  // When the token expires.
+  google.protobuf.Timestamp expires_at = 2;
 }

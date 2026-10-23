@@ -68,6 +68,7 @@ fn open(agent: &str) -> OpenStreamRequest {
         user_id: USER.into(),
         agent_id: agent.into(),
         data: Vec::new(),
+        control_token: String::new(),
     }
 }
 

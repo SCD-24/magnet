@@ -10,12 +10,7 @@ import {
   parseEnv,
   validateEnv,
 } from '../scripts/dev-all-env.mjs';
-import {
-  buildServiceList,
-  createLinePrefixer,
-  missingInfra,
-  parseServiceLines,
-} from '../scripts/dev-all-services.mjs';
+import { buildServiceList } from '../scripts/dev-all-services.mjs';
 
 interface Service {
   name: string;
@@ -254,6 +249,9 @@ describe('buildServiceList over the real manifest', () => {
     const { env } = forService('policy-guard', localDotenv({ MAGNET_TLS_DIR: '/srv/tls' }));
     expect(env.GUARD_TLS_CERT).toBe(join(defaultTlsBase, 'policy-guard', 'tls.crt'));
     expect(env.GUARD_SIGNING_KEY_DIR).toBe(join(defaultTlsBase, 'policy-guard', 'guard-keys'));
+    expect(env.GUARD_KEYSET_ROOT_KEY_DIR).toBe(
+      join(defaultTlsBase, 'policy-guard', 'guard-root-key'),
+    );
     const guard = buildServiceList(manifest, localDotenv(), { composeDir, tlsDir: '/x/tls' });
     expect(guard.find((s) => s.name === 'policy-guard')?.env.GUARD_TLS_CERT).toBe(
       join('/x/tls', 'policy-guard', 'tls.crt'),
@@ -341,60 +339,5 @@ describe('buildServiceList precedence (fixture manifest)', () => {
 
   it('lets a same-name .env value beat the derived port', () => {
     expect(run({ PORT: '9999', C_SRC: 'c' })?.env.PORT).toBe('9999');
-  });
-});
-
-describe('missingInfra', () => {
-  it('returns [] when nothing is missing', () => {
-    expect(missingInfra(['postgres', 'vault'], ['vault', 'postgres', 'extra'])).toEqual([]);
-  });
-
-  it('returns the missing names in expected order', () => {
-    expect(missingInfra(['postgres', 'vault', 'temporal'], ['vault'])).toEqual([
-      'postgres',
-      'temporal',
-    ]);
-    expect(missingInfra(['b', 'a'], [])).toEqual(['b', 'a']);
-  });
-});
-
-describe('parseServiceLines', () => {
-  it('trims and drops blank lines', () => {
-    const lines = parseServiceLines('postgres\n  vault \n\ntemporal\n');
-    expect(lines).toEqual(['postgres', 'vault', 'temporal']);
-    expect(parseServiceLines('')).toEqual([]);
-  });
-});
-
-describe('createLinePrefixer', () => {
-  const setup = () => {
-    const lines: string[] = [];
-    return { lines, prefixer: createLinePrefixer('[svc]', (line) => lines.push(line)) };
-  };
-
-  it('buffers lines split across chunks', () => {
-    const { lines, prefixer } = setup();
-    prefixer.push('ab');
-    expect(lines).toEqual([]);
-    prefixer.push('c\nde');
-    expect(lines).toEqual(['[svc] abc']);
-    prefixer.push('f\ng\n');
-    expect(lines).toEqual(['[svc] abc', '[svc] def', '[svc] g']);
-  });
-
-  it('strips \\r from CRLF lines', () => {
-    const { lines, prefixer } = setup();
-    prefixer.push('x\r\ny\r\n');
-    expect(lines).toEqual(['[svc] x', '[svc] y']);
-  });
-
-  it('flushes a trailing partial line once; an empty flush is a no-op', () => {
-    const { lines, prefixer } = setup();
-    prefixer.flush();
-    expect(lines).toEqual([]);
-    prefixer.push('tail\r');
-    prefixer.flush();
-    prefixer.flush();
-    expect(lines).toEqual(['[svc] tail']);
   });
 });

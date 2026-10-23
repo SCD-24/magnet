@@ -55,7 +55,22 @@ export interface LiveViewStore {
    * @returns whether the viewer now holds input.
    */
   adoptInput(userId: string, agentId: string, sessionId: string): Promise<boolean>;
+  /**
+   * Record that the owner explicitly took over the agent's desktop: the grant lives for
+   * {@link CONTROL_GRANT_SECONDS} unless the input holder's stream renews it.
+   */
+  openGrant(userId: string, agentId: string): Promise<void>;
+  /**
+   * Extend an unexpired grant by {@link CONTROL_GRANT_SECONDS}; a lapsed or ended one stays lapsed.
+   * @returns whether a live grant was extended (only then may a control token be minted).
+   */
+  renewGrant(userId: string, agentId: string): Promise<boolean>;
+  /** Delete the agent's grant (hand back). */
+  endGrant(userId: string, agentId: string): Promise<void>;
 }
+
+/** Lifetime of a take-over grant from its last renewal: the 60 s viewer-gone grace plus one renewal interval. */
+export const CONTROL_GRANT_SECONDS = 80;
 
 /** Postgres NOTIFY channel announcing that the input holder of a desktop changed. */
 export const INPUT_CHANNEL = 'computer_input';
@@ -108,6 +123,13 @@ const ADOPT_SQL = `UPDATE computer.view_session s SET holds_input = true
     WHERE o.agent_id = $2 AND o.holds_input AND o.session_id <> $1
       AND o.last_seen_at > now() - make_interval(secs => $3::double precision))`;
 const NOTIFY_SQL = 'SELECT pg_notify($1, $2)';
+const OPEN_GRANT_SQL = `INSERT INTO computer.control_grant (agent_id, user_id, renew_until)
+  VALUES ($1::text, $2::text, now() + interval '${String(CONTROL_GRANT_SECONDS)} seconds')
+  ON CONFLICT (agent_id) DO UPDATE SET user_id = EXCLUDED.user_id, renew_until = EXCLUDED.renew_until`;
+const RENEW_GRANT_SQL = `UPDATE computer.control_grant
+  SET renew_until = now() + interval '${String(CONTROL_GRANT_SECONDS)} seconds'
+  WHERE agent_id = $1 AND renew_until >= now() RETURNING 1`;
+const END_GRANT_SQL = 'DELETE FROM computer.control_grant WHERE agent_id = $1';
 
 const MS_PER_SECOND = 1000;
 
@@ -167,10 +189,28 @@ function inputOps(pool: pg.Pool, liveSeconds: number): InputOps {
   };
 }
 
+type GrantOps = Pick<LiveViewStore, 'openGrant' | 'renewGrant' | 'endGrant'>;
+
+/** The take-over grant operations of the Postgres store. */
+function grantOps(pool: pg.Pool): GrantOps {
+  const run = (userId: string, sql: string, params: unknown[]): Promise<number | null> =>
+    withUserContext(pool, userId, async (c) => (await c.query(sql, params)).rowCount);
+  return {
+    openGrant: async (userId, agentId) => {
+      await run(userId, OPEN_GRANT_SQL, [agentId, userId]);
+    },
+    renewGrant: async (userId, agentId) => (await run(userId, RENEW_GRANT_SQL, [agentId])) === 1,
+    endGrant: async (userId, agentId) => {
+      await run(userId, END_GRANT_SQL, [agentId]);
+    },
+  };
+}
+
 /**
  * A {@link LiveViewStore} in Postgres, so replicas of Platform API share it. Every statement runs
  * in a tenant transaction (`app.user_id`), so row-level security applies.
- * @param pool - pool whose role may write `computer.view_*` (platform_api_computer).
+ * @param pool - pool whose role may write `computer.view_*` and `computer.control_grant`
+ *   (platform_api_computer).
  * @param options - overrides for tests.
  */
 export function createPgLiveViewStore(
@@ -190,5 +230,6 @@ export function createPgLiveViewStore(
       await run(userId, CLOSE_SQL, [sessionId]);
     },
     ...inputOps(pool, liveSeconds),
+    ...grantOps(pool),
   };
 }

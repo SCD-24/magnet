@@ -27,8 +27,8 @@ use crate::addr::{
 };
 use crate::credentials::{parse_cred_pins, CredError, Credential, CredentialStore};
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
-use crate::keys::KeyState;
 use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
+use token_verify::keys::KeyState;
 
 /// Default proxy listen port (`PORT_PROXY`).
 pub const DEFAULT_PROXY_PORT: u16 = 4212;

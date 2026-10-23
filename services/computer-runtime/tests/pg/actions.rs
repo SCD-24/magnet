@@ -8,6 +8,7 @@ use computer_runtime::execute::{
 use sqlx::postgres::PgPool;
 use tonic::Code;
 
+use crate::common::actions::{signed_request, Call};
 use crate::common::pg::{env, read_events, seed, ulid, vms_undisturbed, Env};
 use crate::common::scoped;
 
@@ -52,15 +53,18 @@ pub(crate) async fn seed_decision(
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    ActionRequest {
+    signed_request(&Call {
         decision_id: decision,
         request_id: request,
         task_id: task,
         user_id: user.into(),
         agent_id: agent.into(),
         tool_ref: tool.into(),
-        action_hash: hash,
-    }
+        destination: String::new(),
+        credential_handle: String::new(),
+        arguments: serde_json::json!({ "button": "1" }),
+        iat: e.clock.now_secs() - age,
+    })
 }
 
 pub(crate) fn click() -> computer_runtime::execute::Input {
@@ -118,36 +122,27 @@ async fn an_allow_decision_executes_once_and_replays_are_answered_from_the_recor
             .as_deref(),
         Some("executed")
     );
-    // A different action hash for the same decision is a mismatch, not a replay.
-    let mut forged = req.clone();
-    forged.action_hash = [9; 32];
-    let err = e
-        .lifecycle
-        .execute_action(&forged, &click())
-        .await
-        .unwrap_err();
-    assert_eq!(err.message(), "decision_mismatch");
-    // Asked again, even long after the decision expired: answered, not run, nothing appended
-    // beyond the mismatch refusal above.
+    // Asked again, even under an expired token: answered, not run, nothing appended.
     e.clock.advance(3600);
-    match e.lifecycle.execute_action(&req, &click()).await.unwrap() {
+    let expired = ActionRequest {
+        token_expired: true,
+        ..req.clone()
+    };
+    match e
+        .lifecycle
+        .execute_action(&expired, &click())
+        .await
+        .unwrap()
+    {
         Outcome::Replayed(summary) => {
             assert!(summary.contains("computer@1:click"));
             assert!(!summary.contains("button"));
         }
         Outcome::Executed => panic!("a replay must not execute again"),
     }
-    let mut events = action_events(&e.admin, &user, &agent).await;
-    events.sort();
     assert_eq!(
-        events,
-        [
-            ("computer.action_executed".to_string(), None),
-            (
-                "computer.action_refused".to_string(),
-                Some("decision_mismatch".to_string())
-            ),
-        ]
+        action_events(&e.admin, &user, &agent).await,
+        [("computer.action_executed".to_string(), None)]
     );
 }
 
@@ -178,39 +173,31 @@ async fn a_superseded_decision_is_refused_as_expired() {
 }
 
 #[tokio::test]
-async fn a_claimed_decision_still_in_flight_is_used_not_expired_once_it_ages_past_the_ttl() {
+async fn a_claimed_decision_still_in_flight_is_used_not_expired_once_its_token_expired() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
     let (other, other_agent) = seed(&e.admin).await;
     let req = seed_decision(&e, &user, &agent, "allow", 0).await;
     let now = e.clock.now_secs();
-    assert_eq!(
-        e.store.claim(&req, false, now, now, 60).await.unwrap(),
-        Ok(Claim::Run)
-    );
+    assert!(matches!(
+        e.store.claim(&req, false, now).await.unwrap(),
+        Ok(Claim::Run(_))
+    ));
     let later = now + 61;
+    let expired = ActionRequest {
+        token_expired: true,
+        ..req.clone()
+    };
     assert_eq!(
-        e.store.claim(&req, false, later, later, 60).await.unwrap(),
+        e.store.claim(&expired, false, later).await.unwrap(),
         Err(Reason::DecisionUsed)
-    );
-    let mut forged = req.clone();
-    forged.action_hash = [9; 32];
-    assert_eq!(
-        e.store
-            .claim(&forged, false, later, later, 60)
-            .await
-            .unwrap(),
-        Err(Reason::DecisionExpired)
     );
     let mut theirs = req.clone();
     theirs.user_id = other;
     theirs.agent_id = other_agent;
     assert_eq!(
-        e.store
-            .claim(&theirs, false, later, later, 60)
-            .await
-            .unwrap(),
+        e.store.claim(&theirs, false, later).await.unwrap(),
         Err(Reason::DecisionNotFound)
     );
 }
@@ -254,18 +241,17 @@ async fn concurrent_executions_of_one_decision_have_one_winner() {
 }
 
 #[tokio::test]
-async fn stale_non_allow_and_forged_requests_are_refused_and_audited() {
+async fn expired_and_unknown_requests_are_refused_and_audited() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
-    let stale = seed_decision(&e, &user, &agent, "allow", 120).await;
-    let asked = seed_decision(&e, &user, &agent, "ask", 0).await;
-    let mut forged = seed_decision(&e, &user, &agent, "allow", 0).await;
-    forged.action_hash = [9; 32];
+    let mut stale = seed_decision(&e, &user, &agent, "allow", 120).await;
+    stale.token_expired = true;
+    let mut unknown = seed_decision(&e, &user, &agent, "allow", 0).await;
+    unknown.decision_id = ulid();
     for (req, reason) in [
         (&stale, "decision_expired"),
-        (&asked, "decision_not_allowed"),
-        (&forged, "decision_mismatch"),
+        (&unknown, "decision_not_found"),
     ] {
         let err = e.lifecycle.execute_action(req, &click()).await.unwrap_err();
         assert_eq!(err.code(), Code::FailedPrecondition);
@@ -275,12 +261,13 @@ async fn stale_non_allow_and_forged_requests_are_refused_and_audited() {
             None
         );
     }
-    let reasons: Vec<_> = action_events(&e.admin, &user, &agent)
+    let mut reasons: Vec<_> = action_events(&e.admin, &user, &agent)
         .await
         .into_iter()
         .map(|(_, r)| r.unwrap())
         .collect();
-    assert_eq!(reasons.len(), 3);
+    reasons.sort();
+    assert_eq!(reasons, ["decision_expired", "decision_not_found"]);
 }
 
 #[tokio::test]
@@ -329,7 +316,7 @@ async fn another_users_decision_is_invisible_and_a_user_hold_blocks_execution() 
 }
 
 #[tokio::test]
-async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_matching_decision() {
+async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_decision() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
@@ -337,18 +324,14 @@ async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_ma
     let req = seed_decision(&e, &user, &agent, "allow", 5).await;
     assert_eq!(e.store.executed(&req).await.unwrap(), None);
     let now = e.clock.now_secs();
-    assert_eq!(
-        e.store.claim(&req, false, now, now, 60).await.unwrap(),
-        Ok(Claim::Run)
-    );
+    let Ok(Claim::Run(id)) = e.store.claim(&req, false, now).await.unwrap() else {
+        panic!("expected a run");
+    };
     // Claimed but not finished: nothing to replay yet.
     assert_eq!(e.store.executed(&req).await.unwrap(), None);
-    e.store.finish(&req, true, now).await.unwrap();
+    e.store.finish(&req, &id, true, now).await.unwrap();
     let summary = e.store.executed(&req).await.unwrap().unwrap();
     assert!(summary.contains("computer@1:click"));
-    let mut forged = req.clone();
-    forged.action_hash = [9; 32];
-    assert_eq!(e.store.executed(&forged).await.unwrap(), None);
     // Another user cannot see the decision or its execution.
     let mut theirs = req.clone();
     theirs.user_id = other;

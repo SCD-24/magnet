@@ -16,6 +16,9 @@ use crate::keys::{KeyPublisher, KeyState};
 
 const GUARD_URI: &str = "spiffe://magnet.local/policy-guard";
 const AGENT_URI: &str = "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const GUARD_WORKLOAD: &str = "/policy-guard";
+const RUNTIME_WORKLOAD: &str = "/service/computer-runtime";
+const RUNTIME_URI: &str = "spiffe://magnet.local/service/computer-runtime";
 const PROXY_URI: &str = "spiffe://magnet.local/service/egress-proxy";
 
 fn now() -> i64 {
@@ -33,13 +36,20 @@ fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
 }
 
 async fn start(ca: &TestCa) -> (u16, Arc<KeyState>) {
+    start_for(ca, GUARD_WORKLOAD).await
+}
+
+async fn start_for(ca: &TestCa, allowed: &'static str) -> (u16, Arc<KeyState>) {
     let state = Arc::new(KeyState::new());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = Server::builder()
         .tls_config(cfg(ca, PROXY_URI).server_tls())
         .unwrap()
-        .add_service(KeyDistributionServer::new(KeyPublisher::new(state.clone())))
+        .add_service(KeyDistributionServer::new(KeyPublisher::new(
+            state.clone(),
+            allowed,
+        )))
         .serve_with_incoming(TcpListenerStream::new(listener));
     tokio::spawn(server);
     (port, state)
@@ -71,7 +81,10 @@ fn pk(kid: &str, key: &SigningKey, not_after: i64) -> PublicKey {
 }
 
 fn set(keys: Vec<PublicKey>) -> KeySet {
-    KeySet { keys }
+    KeySet {
+        keys,
+        ..Default::default()
+    }
 }
 
 fn token(key: &SigningKey) -> String {
@@ -106,6 +119,7 @@ async fn guard_publishes_ok() {
     let ca = TestCa::new();
     let (port, state) = start(&ca).await;
     assert!(state.snapshot().is_empty());
+    assert!(state.is_empty());
     let key = SigningKey::generate("k1");
     let req = set(vec![pk("k1", &key, now() + 600)]);
     let mut c = client(&ca, GUARD_URI, port);
@@ -169,4 +183,87 @@ async fn duplicate_kid_rejected() {
     let mut c = client(&ca, GUARD_URI, port);
     let err = c.publish_keys(req).await.unwrap_err();
     assert_eq!(err.code(), tonic::Code::InvalidArgument);
+}
+
+#[tokio::test]
+async fn empty_kid_rejected() {
+    let ca = TestCa::new();
+    let (port, state) = start(&ca).await;
+    let a = SigningKey::generate("a");
+    let mut c = client(&ca, GUARD_URI, port);
+    let err = c
+        .publish_keys(set(vec![pk("", &a, now() + 600)]))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert!(state.is_empty());
+}
+
+#[tokio::test]
+async fn short_key_rejected() {
+    let ca = TestCa::new();
+    let (port, state) = start(&ca).await;
+    let a = SigningKey::generate("a");
+    let mut bad = pk("a", &a, now() + 600);
+    bad.ed25519.truncate(31);
+    let mut c = client(&ca, GUARD_URI, port);
+    let err = c.publish_keys(set(vec![bad])).await.unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert!(state.is_empty());
+}
+
+#[tokio::test]
+async fn only_the_configured_workload_may_publish() {
+    let ca = TestCa::new();
+    let (port, state) = start_for(&ca, RUNTIME_WORKLOAD).await;
+    let a = SigningKey::generate("a");
+    let req = set(vec![pk("a", &a, now() + 600)]);
+    let err = client(&ca, GUARD_URI, port)
+        .publish_keys(req.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::PermissionDenied);
+    assert!(state.is_empty());
+    let res = client(&ca, RUNTIME_URI, port)
+        .publish_keys(req)
+        .await
+        .unwrap();
+    assert_eq!(res.into_inner().accepted, 1);
+    assert!(!state.is_empty());
+}
+
+#[tokio::test]
+async fn published_round_trips_unexpired_keys_and_is_replaced() {
+    let ca = TestCa::new();
+    let (port, state) = start(&ca).await;
+    assert_eq!(state.published(), set(vec![]));
+    let (a, b) = (SigningKey::generate("a"), SigningKey::generate("b"));
+    let (live, dead) = (pk("a", &a, now() + 600), pk("b", &b, now() - 1));
+    let mut c = client(&ca, GUARD_URI, port);
+    let signed = KeySet {
+        signed_key_set: "v4.public.opaque-not-verified".into(),
+        ..set(vec![live.clone(), dead])
+    };
+    c.publish_keys(signed.clone()).await.unwrap();
+    let expect = KeySet {
+        keys: vec![live],
+        ..signed
+    };
+    assert_eq!(state.published(), expect);
+    let next = pk("b", &b, now() + 600);
+    c.publish_keys(set(vec![next.clone()])).await.unwrap();
+    assert_eq!(state.published(), set(vec![next]));
+}
+
+#[tokio::test]
+async fn rejected_publish_keeps_published_set() {
+    let ca = TestCa::new();
+    let (port, state) = start(&ca).await;
+    let a = SigningKey::generate("a");
+    let live = pk("a", &a, now() + 600);
+    let mut c = client(&ca, GUARD_URI, port);
+    c.publish_keys(set(vec![live.clone()])).await.unwrap();
+    let dup = set(vec![live.clone(), live.clone()]);
+    c.publish_keys(dup).await.unwrap_err();
+    assert_eq!(state.published(), set(vec![live]));
 }

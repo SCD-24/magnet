@@ -3,14 +3,17 @@
 // `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
+mod action_token;
 mod approval;
 mod batch;
 mod channel_approval;
+mod control_token;
 mod convert;
 mod decide;
 mod list_approvals;
 mod propose;
 mod record;
+mod record_ask;
 mod resume;
 
 use std::sync::Arc;
@@ -19,8 +22,8 @@ use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer
 use guard_proto::guard::v1::{
     ActionBatch, ActionBatchOutcome, ActionKind, ActionOutcome, ActionRequest,
     ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
-    DecideApprovalResponse, DecideChannelApprovalRequest, ListAgentApprovalsRequest,
-    ListAgentApprovalsResponse,
+    DecideApprovalResponse, DecideChannelApprovalRequest, IssueControlTokenRequest,
+    IssueControlTokenResponse, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Response, Status};
@@ -28,6 +31,7 @@ use tonic::{Request, Response, Status};
 pub use approval::{convert as convert_approval_to_rule, decide as decide_approval};
 pub use batch::handle as propose_actions;
 pub use channel_approval::{decide as decide_channel_approval, AttemptLimiter};
+pub use control_token::handle as issue_control_token;
 pub use list_approvals::handle as list_agent_approvals;
 pub use propose::handle as propose_action;
 
@@ -189,6 +193,15 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<ListAgentApprovalsResponse>, Status> {
         require_platform_api(&request)?;
         let out = list_approvals::handle(&self.deps, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn issue_control_token(
+        &self,
+        request: Request<IssueControlTokenRequest>,
+    ) -> Result<Response<IssueControlTokenResponse>, Status> {
+        require_platform_api(&request)?;
+        let out = control_token::handle(&self.deps, request.into_inner()).await?;
         Ok(Response::new(out))
     }
 }

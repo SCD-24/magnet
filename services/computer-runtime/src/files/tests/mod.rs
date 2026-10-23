@@ -43,7 +43,6 @@ fn env_with(agent_quota: i64) -> Env {
         Some(objects.clone()),
         control.clone(),
         Arc::new(FakeClock::new(T0)),
-        60,
         FileLimits {
             agent_quota,
             user_quota: i64::MAX,
@@ -74,27 +73,20 @@ impl Env {
         let action_hash = hash_of(USER, AGENT, TASK, &tool_ref, "internal:files", "", args);
         let req = ActionRequest {
             decision_id: decision_id.clone(),
-            request_id: request_id.clone(),
+            request_id,
             task_id: TASK.into(),
             user_id: USER.into(),
             agent_id: AGENT.into(),
             tool_ref: tool_ref.clone(),
             action_hash,
+            token_expired: false,
+            execution_token: String::new(),
+            arguments: action_hash::canonicalize(args),
+            destination: "internal:files".into(),
+            credential_handle: String::new(),
         };
-        self.actions.add_decision(
-            &decision_id,
-            Decision {
-                user_id: USER.into(),
-                agent_id: AGENT.into(),
-                task_id: TASK.into(),
-                request_id: Some(request_id),
-                tool_ref: Some(tool_ref),
-                action_hash: action_hash.to_vec(),
-                allowed: true,
-                superseded: false,
-                decided_at: T0,
-            },
-        );
+        self.actions
+            .add_decision(USER, &decision_id, Decision { superseded: false });
         req
     }
 

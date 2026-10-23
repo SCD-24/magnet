@@ -133,6 +133,19 @@ describe('docker-compose.yml', () => {
     expect(helm.services['agent-runtime']?.env.MODEL_GATEWAY_URL).toBeTruthy();
   });
 
+  it('points the Helm policy-guard at computer-runtime whenever computer-runtime is enabled', () => {
+    const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
+      services: Record<string, { enabled: boolean; env: Record<string, string> }>;
+    };
+    expect(helm.services['computer-runtime']?.enabled).toBe(true);
+    expect(helm.services['policy-guard']?.env.COMPUTER_KEYS_URL).toBe(
+      'https://computer-runtime:4241',
+    );
+    // Compose keeps computer-runtime opt-in, so the guard gets no URL there.
+    const guard = Object.fromEntries(envEntries(generated['policy-guard'] as Service));
+    expect(guard).not.toHaveProperty('COMPUTER_KEYS_URL');
+  });
+
   it('runs tool-mcp-registry in the default stack with its own DB role and mTLS server (#335)', () => {
     const registry = generated['tool-mcp-registry'] as Service & {
       depends_on?: Record<string, { condition: string }>;

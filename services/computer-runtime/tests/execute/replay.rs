@@ -55,19 +55,23 @@ async fn a_replay_still_succeeds_after_the_decision_expired_or_the_user_took_ove
         run_outcome(&e, &request()).await.unwrap(),
         Outcome::Replayed(_)
     ));
+    // ...and after its action token expired.
+    let expired = ActionRequest {
+        token_expired: true,
+        ..request()
+    };
+    assert!(matches!(
+        run_outcome(&e, &expired).await.unwrap(),
+        Outcome::Replayed(_)
+    ));
     assert_eq!(e.desktops.inputs().len(), 1);
+    assert_eq!(refusal(&e).len(), 0);
 }
 
 #[tokio::test]
-async fn a_mismatching_replay_is_refused_not_answered() {
+async fn another_users_replay_is_refused_not_answered() {
     let e = env();
     run(&e, &request()).await.unwrap();
-    let mut r = request();
-    r.action_hash = hash(USER, TOOL, &json!({ "button": "3" }));
-    assert_eq!(
-        run(&e, &r).await.unwrap_err().message(),
-        "decision_mismatch"
-    );
     let mut r = request();
     r.user_id = OTHER_USER.into();
     assert_eq!(
@@ -80,13 +84,8 @@ async fn a_mismatching_replay_is_refused_not_answered() {
 #[tokio::test]
 async fn a_superseded_decision_is_refused_as_expired() {
     let e = env();
-    e.actions.add_decision(
-        DECISION,
-        Decision {
-            superseded: true,
-            ..decision()
-        },
-    );
+    e.actions
+        .add_decision(USER, DECISION, Decision { superseded: true });
     assert_eq!(
         run(&e, &request()).await.unwrap_err().message(),
         "decision_expired"

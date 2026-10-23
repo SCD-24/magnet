@@ -13,7 +13,7 @@ use serde_json::Value;
 /// A key must be valid for this long before it signs, so verifiers have it first.
 pub const ROTATION_LEAD_SECS: u64 = 120;
 /// DER prefix of a PKCS#8 Ed25519 private key (followed by the 32-byte seed).
-const PKCS8_ED25519_PREFIX: [u8; 16] = [
+pub(super) const PKCS8_ED25519_PREFIX: [u8; 16] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ];
 /// Length of an Ed25519 seed.
@@ -49,7 +49,7 @@ pub struct Keyring {
     keys: Vec<LoadedKey>,
 }
 
-fn parse_pem(pem: &str) -> Result<[u8; SEED_LEN], KeyError> {
+pub(super) fn parse_pem(pem: &str) -> Result<[u8; SEED_LEN], KeyError> {
     let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
     let der = STANDARD
         .decode(body.trim())
@@ -70,7 +70,7 @@ fn window(path: &Path) -> Result<(u64, u64), KeyError> {
 }
 
 #[cfg(unix)]
-fn check_private(path: &Path) -> Result<(), KeyError> {
+pub(super) fn check_private(path: &Path) -> Result<(), KeyError> {
     use std::os::unix::fs::PermissionsExt;
     let meta = std::fs::metadata(path).map_err(|e| KeyError(format!("{}: {e}", path.display())))?;
     let mode = meta.permissions().mode();
@@ -85,7 +85,7 @@ fn check_private(path: &Path) -> Result<(), KeyError> {
 }
 
 #[cfg(not(unix))]
-fn check_private(_: &Path) -> Result<(), KeyError> {
+pub(super) fn check_private(_: &Path) -> Result<(), KeyError> {
     Ok(())
 }
 
@@ -139,6 +139,17 @@ impl Keyring {
             .max_by_key(|k| k.not_before)
     }
 
+    /// The newest key whose `not_before` is at least [`ROTATION_LEAD_SECS`] old and which
+    /// stays valid until `until`.
+    #[must_use]
+    pub fn active_until(&self, now: u64, until: u64) -> Option<&LoadedKey> {
+        let cutoff = now.saturating_sub(ROTATION_LEAD_SECS);
+        self.keys
+            .iter()
+            .filter(|k| k.not_before <= cutoff && k.not_after >= until)
+            .max_by_key(|k| k.not_before)
+    }
+
     /// The full set of unexpired public keys, including keys not yet active.
     #[must_use]
     pub fn key_set(&self, now: u64) -> KeySet {
@@ -157,7 +168,10 @@ impl Keyring {
                 not_after: Some(ts(k.not_after)),
             })
             .collect();
-        KeySet { keys }
+        KeySet {
+            keys,
+            ..Default::default()
+        }
     }
 }
 
@@ -231,6 +245,24 @@ mod tests {
         assert!(short.active(now).is_none());
         let enough = Keyring::new(vec![key("k", 1, 0, now + MAX_TOKEN_TTL_SECS)]);
         assert!(enough.active(now).is_some());
+    }
+
+    #[test]
+    fn active_until_needs_a_key_valid_until_the_given_instant() {
+        let ring = Keyring::new(vec![key("long", 1, 0, 5000), key("short", 2, 500, 2000)]);
+        assert_eq!(ring.active_until(1000, 2000).unwrap().signing.kid, "short");
+        assert_eq!(ring.active_until(1000, 2001).unwrap().signing.kid, "long");
+        assert!(ring.active_until(1000, 5001).is_none());
+    }
+
+    #[test]
+    fn active_until_respects_the_rotation_lead() {
+        let ring = Keyring::new(vec![key("old", 1, 0, 10_000), key("new", 2, 950, 20_000)]);
+        assert_eq!(ring.active_until(1000, 1500).unwrap().signing.kid, "old");
+        assert_eq!(ring.active_until(1070, 1500).unwrap().signing.kid, "new");
+        assert!(Keyring::new(vec![key("new", 2, 950, 20_000)])
+            .active_until(1000, 1500)
+            .is_none());
     }
 
     fn pem_text(seed: u8) -> String {

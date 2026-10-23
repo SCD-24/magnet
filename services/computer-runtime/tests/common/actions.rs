@@ -1,5 +1,6 @@
 //! Fixtures for `Lifecycle::execute_action`: one ALLOW decision for a click, a fake desktop,
-//! in-memory action and lock stores.
+//! in-memory action and lock stores, and the test Policy Guard key that signs every request's
+//! action token.
 
 use std::sync::Arc;
 
@@ -13,7 +14,10 @@ use computer_runtime::execute::{
 };
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::memory::MemStore;
+use exec_token::{mint_action, ActionClaims, KeySet, SigningKey, AUDIENCE_AGENT_COMPUTER};
+use guard_proto::guard::v1::KeySet as ProtoKeySet;
 use serde_json::{json, Value};
+use token_verify::keys::KeyState;
 
 use super::{Fixture, TimedFixture, AGENT, IMAGE, T0, USER};
 
@@ -22,6 +26,10 @@ pub const REQUEST: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC1";
 pub const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC2";
 pub const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC3";
 pub const TOOL: &str = "computer@1:click";
+/// Key id of the test Policy Guard signing key.
+pub const TOKEN_KID: &str = "test-guard";
+/// Lifetime of the tokens [`Call::token`] mints.
+pub const TOKEN_TTL: i64 = 60;
 
 /// A lifecycle that executes actions, over the stores, driver and clock of `f`.
 pub struct Env<F> {
@@ -36,34 +44,117 @@ pub fn args() -> Value {
     json!({ "button": "1" })
 }
 
-pub fn hash(user: &str, tool: &str, arguments: &Value) -> [u8; 32] {
-    hash_of(user, AGENT, TASK, tool, "", "", arguments)
+/// The live ALLOW decision `DECISION` of `USER`, which `request()` names.
+pub fn decision() -> Decision {
+    Decision { superseded: false }
 }
 
-/// The ALLOW decision `DECISION` for `request()`.
-pub fn decision() -> Decision {
-    Decision {
-        user_id: USER.into(),
-        agent_id: AGENT.into(),
-        task_id: TASK.into(),
-        request_id: Some(REQUEST.into()),
-        tool_ref: Some(TOOL.into()),
-        action_hash: hash(USER, TOOL, &args()).to_vec(),
-        allowed: true,
-        superseded: false,
-        decided_at: T0,
+/// The click `DECISION` allows, as `request()` sends it.
+pub fn request() -> ActionRequest {
+    signed_request(&Call::click())
+}
+
+/// The test Policy Guard signing key.
+pub fn token_key() -> SigningKey {
+    SigningKey::from_secret_bytes(TOKEN_KID, &[9u8; 32]).unwrap()
+}
+
+/// A key state holding the public half of [`token_key`], valid at any time.
+pub fn token_keys() -> Arc<KeyState> {
+    let mut set = KeySet::new();
+    assert!(set.insert(TOKEN_KID, &token_key().public_key_bytes(), 0, u64::MAX));
+    let state = KeyState::new();
+    state.replace(set, ProtoKeySet::default());
+    Arc::new(state)
+}
+
+/// Everything an action token binds, and when it was minted.
+#[derive(Debug, Clone)]
+pub struct Call {
+    pub decision_id: String,
+    pub request_id: String,
+    pub task_id: String,
+    pub user_id: String,
+    pub agent_id: String,
+    pub tool_ref: String,
+    pub destination: String,
+    pub credential_handle: String,
+    pub arguments: Value,
+    /// Unix seconds the token was minted; it expires `TOKEN_TTL` later.
+    pub iat: i64,
+}
+
+impl Call {
+    /// The click of `USER`'s `AGENT` that `DECISION` allows, minted at `T0`.
+    pub fn click() -> Self {
+        Self {
+            decision_id: DECISION.into(),
+            request_id: REQUEST.into(),
+            task_id: TASK.into(),
+            user_id: USER.into(),
+            agent_id: AGENT.into(),
+            tool_ref: TOOL.into(),
+            destination: String::new(),
+            credential_handle: String::new(),
+            arguments: args(),
+            iat: T0,
+        }
+    }
+
+    /// The Action Hash of this call.
+    pub fn hash(&self) -> [u8; 32] {
+        hash_of(
+            &self.user_id,
+            &self.agent_id,
+            &self.task_id,
+            &self.tool_ref,
+            &self.destination,
+            &self.credential_handle,
+            &self.arguments,
+        )
+    }
+
+    /// An action token for exactly this call, signed by [`token_key`].
+    pub fn token(&self) -> String {
+        self.token_signed_by(&token_key())
+    }
+
+    /// An action token for exactly this call, signed by `key`.
+    pub fn token_signed_by(&self, key: &SigningKey) -> String {
+        let iat = u64::try_from(self.iat).unwrap();
+        let claims = ActionClaims {
+            jti: format!("jti-{}", self.decision_id),
+            iss: "policy-guard".into(),
+            aud: AUDIENCE_AGENT_COMPUTER.into(),
+            sub: self.agent_id.clone(),
+            uid: self.user_id.clone(),
+            tid: self.task_id.clone(),
+            rid: self.request_id.clone(),
+            did: self.decision_id.clone(),
+            tool: self.tool_ref.clone(),
+            ah: hex::encode(self.hash()),
+            iat,
+            exp: iat + u64::try_from(TOKEN_TTL).unwrap(),
+        };
+        mint_action(key, &claims).unwrap()
     }
 }
 
-pub fn request() -> ActionRequest {
+/// The request the runtime builds for `call` once its (valid, unexpired) token was verified.
+pub fn signed_request(call: &Call) -> ActionRequest {
     ActionRequest {
-        decision_id: DECISION.into(),
-        request_id: REQUEST.into(),
-        task_id: TASK.into(),
-        user_id: USER.into(),
-        agent_id: AGENT.into(),
-        tool_ref: TOOL.into(),
-        action_hash: hash(USER, TOOL, &args()),
+        decision_id: call.decision_id.clone(),
+        request_id: call.request_id.clone(),
+        task_id: call.task_id.clone(),
+        user_id: call.user_id.clone(),
+        agent_id: call.agent_id.clone(),
+        tool_ref: call.tool_ref.clone(),
+        action_hash: call.hash(),
+        token_expired: false,
+        execution_token: call.token(),
+        arguments: action_hash::canonicalize(&call.arguments),
+        destination: call.destination.clone(),
+        credential_handle: call.credential_handle.clone(),
     }
 }
 
@@ -92,14 +183,13 @@ fn build<F>(
     let actions = Arc::new(MemActions::new());
     let locks = Arc::new(MemLockStore::new());
     locks.add_agent(USER, AGENT);
-    actions.add_decision(DECISION, decision());
+    actions.add_decision(USER, DECISION, decision());
     let lifecycle = Arc::new(
         Lifecycle::new(store.clone(), driver.clone(), clock, IMAGE.into())
             .with_settings(store.clone())
             .with_desktops(desktops.clone())
             .with_locks(locks.clone() as Arc<dyn LockStore>)
             .with_actions(actions.clone() as Arc<dyn ActionStore>)
-            .with_decision_ttl(60)
             .with_claim_timeout(claim_timeout),
     );
     Env {

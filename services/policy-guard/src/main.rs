@@ -12,7 +12,7 @@ use policy_guard::config::{
 };
 use policy_guard::oidc::{JwksVerifier, OidcConfig, StepUp};
 use policy_guard::store::Store;
-use policy_guard::token::{run_push_loop, Keyring, SharedKeyring};
+use policy_guard::token::{load_root_key, run_push_loop, Keyring, SharedKeyring};
 use service_kit::mtls::MtlsConfig;
 
 /// Service name reported by the health endpoint.
@@ -34,6 +34,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
     warn_if_plaintext("INTENT_JUDGE_URL", &cfg.intent_judge_url);
     let keyring = SharedKeyring::new(Keyring::load_dir(&cfg.signing_key_dir)?);
+    let keyset_root = if let Some(dir) = &cfg.keyset_root_key_dir {
+        Some(Arc::new(load_root_key(dir)?))
+    } else {
+        tracing::warn!(
+            "GUARD_KEYSET_ROOT_KEY_DIR is unset; key sets are pushed unsigned and VM daemons will refuse them"
+        );
+        None
+    };
 
     let deps = Arc::new(Deps {
         store: Store::connect(&cfg.database_url).await?,
@@ -64,12 +72,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let keys_client = Arc::new(GrpcClients::connect(&cfg.egress_keys_url, &tls)?);
     tokio::spawn(run_push_loop(
+        "egress-proxy",
         keys_client,
-        keyring,
+        keyring.clone(),
+        keyset_root.clone(),
         cfg.signing_key_dir.clone(),
         KEY_PUSH_INTERVAL,
         (KEY_PUSH_BACKOFF_MIN, KEY_PUSH_BACKOFF_MAX),
     ));
+    if let Some(url) = &cfg.computer_keys_url {
+        tokio::spawn(run_push_loop(
+            "computer-runtime",
+            Arc::new(GrpcClients::connect(url, &tls)?),
+            keyring,
+            keyset_root,
+            cfg.signing_key_dir.clone(),
+            KEY_PUSH_INTERVAL,
+            (KEY_PUSH_BACKOFF_MIN, KEY_PUSH_BACKOFF_MAX),
+        ));
+    } else {
+        tracing::warn!(
+            "COMPUTER_KEYS_URL is unset; computer-runtime gets no keys and refuses computer and file actions"
+        );
+    }
 
     let health = tokio::spawn(service_kit::serve(
         SocketAddr::from(([0, 0, 0, 0], port)),

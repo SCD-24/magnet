@@ -1,17 +1,23 @@
 //! `ActionStore` over `computer.action_execution` and `policy.policy_decision`.
 
 use async_trait::async_trait;
-use sqlx::postgres::PgRow;
-use sqlx::Row;
 
 use crate::execute::{
-    check, event_payload, replayable, result_summary, ActionRequest, ActionStore, Claim, Decision,
-    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
+    check, event_payload, result_summary, ActionRequest, ActionStore, Claim, Decision, Reason,
+    EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
     STATUS_EXECUTED, STATUS_FAILED, STATUS_RELEASED, STATUS_STARTED,
 };
 use crate::store::StoreError;
 
 use super::{backend, PgStore, Tx, EVENT_SOURCE};
+
+/// Takes the transaction-scoped advisory lock of one decision (`$1` = decision id). It is the
+/// first statement of every claim, and the Policy Guard's supersede of an expired ALLOW takes the
+/// same lock first: the two serialize per decision, and at read committed whichever runs second
+/// sees the other's committed write (the claim sees `superseded_at`, the supersede sees the
+/// `started` row). It must stay identical to `policy_guard::store::DECISION_LOCK_SQL`.
+pub const DECISION_LOCK_SQL: &str =
+    "SELECT pg_advisory_xact_lock(hashtextextended('policy_decision:' || $1::text, 0))";
 
 /// Appends one computer action audit event inside `tx`. The payload carries identifiers only.
 async fn insert_action_event(
@@ -38,47 +44,20 @@ async fn insert_action_event(
     Ok(())
 }
 
-fn decision_of(r: &PgRow) -> Result<Decision, sqlx::Error> {
-    let outcome: String = r.try_get("outcome")?;
-    Ok(Decision {
-        user_id: r.try_get("user_id")?,
-        agent_id: r.try_get("agent_id")?,
-        task_id: r.try_get("task_id")?,
-        request_id: r.try_get("request_id")?,
-        tool_ref: r.try_get("tool_ref")?,
-        action_hash: r.try_get("action_hash")?,
-        allowed: outcome == "allow",
-        superseded: r.try_get("superseded")?,
-        decided_at: r.try_get("decided")?,
-    })
-}
-
-/// The decision `req` names, as visible to `req.user_id` inside `tx`.
+/// The decision `req` names, as visible to `req.user_id` inside `tx`: only whether it was
+/// superseded, since the verified action token already binds `req` to it.
 async fn read_decision(tx: &mut Tx, req: &ActionRequest) -> Result<Option<Decision>, sqlx::Error> {
-    sqlx::query(
-        "SELECT user_id::text AS user_id, agent_id::text AS agent_id, \
-         task_id::text AS task_id, request_id::text AS request_id, tool_ref, action_hash, \
-         outcome, superseded_at IS NOT NULL AS superseded, \
-         extract(epoch FROM decided_at)::bigint AS decided \
-         FROM policy.policy_decision WHERE id = $1::text",
+    let superseded: Option<bool> = sqlx::query_scalar(
+        "SELECT superseded_at IS NOT NULL FROM policy.policy_decision WHERE id = $1::text",
     )
     .bind(&req.decision_id)
     .fetch_optional(&mut **tx)
-    .await?
-    .map(|r| decision_of(&r))
-    .transpose()
+    .await?;
+    Ok(superseded.map(|superseded| Decision { superseded }))
 }
 
-/// The recorded summary of `req`'s decision when it was executed to completion and `found` (the
-/// decision read in `tx`) is the one `req` was made for.
-async fn replay_summary(
-    tx: &mut Tx,
-    req: &ActionRequest,
-    found: Option<&Decision>,
-) -> Result<Option<String>, sqlx::Error> {
-    if !replayable(found, req) {
-        return Ok(None);
-    }
+/// The recorded summary of `req`'s decision when it was executed to completion.
+async fn replay_summary(tx: &mut Tx, req: &ActionRequest) -> Result<Option<String>, sqlx::Error> {
     let done: Option<Option<String>> = sqlx::query_scalar(
         "SELECT result_summary FROM computer.action_execution \
          WHERE decision_id = $1::text AND status = $2",
@@ -106,8 +85,7 @@ async fn execution_exists(tx: &mut Tx, req: &ActionRequest) -> Result<bool, sqlx
 impl ActionStore for PgStore {
     async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
-        let found = read_decision(&mut tx, req).await.map_err(|e| backend(&e))?;
-        let summary = replay_summary(&mut tx, req, found.as_ref())
+        let summary = replay_summary(&mut tx, req)
             .await
             .map_err(|e| backend(&e))?;
         tx.commit().await.map_err(|e| backend(&e))?;
@@ -118,42 +96,50 @@ impl ActionStore for PgStore {
         &self,
         req: &ActionRequest,
         held_by_user: bool,
-        arrived: i64,
         now: i64,
-        ttl: i64,
     ) -> Result<Result<Claim, Reason>, StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
-        let found = read_decision(&mut tx, req).await.map_err(|e| backend(&e))?;
-        // A decision executed to completion is answered from the record, whatever its age.
-        if let Some(summary) = replay_summary(&mut tx, req, found.as_ref())
+        // First statement: serializes with the guard's supersede of this decision.
+        sqlx::query(DECISION_LOCK_SQL)
+            .bind(&req.decision_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        // A decision executed to completion is answered from the record, whatever the token's
+        // expiry.
+        if let Some(summary) = replay_summary(&mut tx, req)
             .await
             .map_err(|e| backend(&e))?
         {
             tx.commit().await.map_err(|e| backend(&e))?;
             return Ok(Ok(Claim::Executed(summary)));
         }
-        // A decision that already has an execution row is used, whatever its age; a released
-        // row holds nothing, so that decision is judged like a fresh one.
-        let used = replayable(found.as_ref(), req)
+        let found = read_decision(&mut tx, req).await.map_err(|e| backend(&e))?;
+        // A decision that already has an execution row is used, whatever the token's expiry; a
+        // released row holds nothing, so that decision is judged like a fresh one.
+        let used = found.is_some()
             && execution_exists(&mut tx, req)
                 .await
                 .map_err(|e| backend(&e))?;
         let mut verdict = if used {
             Err(Reason::DecisionUsed)
         } else {
-            check(found.as_ref(), req, arrived, ttl)
+            check(found.as_ref(), req)
         };
         if verdict.is_ok() && held_by_user {
             verdict = Err(Reason::ControlHeldByUser);
         }
+        let claim_id = ulid::Ulid::new().to_string();
         if verdict.is_ok() {
             // The primary key arbitrates concurrent claims: the loser waits for the winner's
             // commit and then inserts nothing. A released row is taken over the same way: the
-            // conflicting update locks it, and a loser re-checks the winner's `started`.
+            // conflicting update locks it, and a loser re-checks the winner's `started`. Either
+            // way the row gets a fresh claim id, so the previous claim can no longer end it.
             let inserted = sqlx::query(
-                "INSERT INTO computer.action_execution (decision_id, user_id, agent_id, status) \
-                 VALUES ($1::text, $2::text, $3::text, $4) ON CONFLICT (decision_id) DO UPDATE \
-                 SET status = $4, executed_at = now(), finished_at = NULL \
+                "INSERT INTO computer.action_execution \
+                 (decision_id, user_id, agent_id, status, claim_id) \
+                 VALUES ($1::text, $2::text, $3::text, $4, $6) ON CONFLICT (decision_id) DO UPDATE \
+                 SET status = $4, claim_id = $6, executed_at = now(), finished_at = NULL \
                  WHERE computer.action_execution.status = $5",
             )
             .bind(&req.decision_id)
@@ -161,6 +147,7 @@ impl ActionStore for PgStore {
             .bind(&req.agent_id)
             .bind(STATUS_STARTED)
             .bind(STATUS_RELEASED)
+            .bind(&claim_id)
             .execute(&mut *tx)
             .await
             .map_err(|e| backend(&e))?;
@@ -174,12 +161,13 @@ impl ActionStore for PgStore {
                 .map_err(|e| backend(&e))?;
         }
         tx.commit().await.map_err(|e| backend(&e))?;
-        Ok(verdict.map(|()| Claim::Run))
+        Ok(verdict.map(|()| Claim::Run(claim_id)))
     }
 
     async fn finish(
         &self,
         req: &ActionRequest,
+        claim_id: &str,
         executed: bool,
         now: i64,
     ) -> Result<(), StoreError> {
@@ -189,16 +177,19 @@ impl ActionStore for PgStore {
         } else {
             (STATUS_FAILED, EVENT_REFUSED, Some(REASON_EXECUTION_FAILED))
         };
-        // Only a `started` row ends: a retry after a commit whose reply was lost appends nothing.
+        // Only a `started` row of this claim ends: a retry after a commit whose reply was lost
+        // appends nothing, and neither ends a later claim of the same decision.
         let finished = sqlx::query(
             "UPDATE computer.action_execution SET status = $2, result_summary = $3, \
-             finished_at = to_timestamp($4::bigint) WHERE decision_id = $1::text AND status = $5",
+             finished_at = to_timestamp($4::bigint) \
+             WHERE decision_id = $1::text AND status = $5 AND claim_id = $6",
         )
         .bind(&req.decision_id)
         .bind(status)
         .bind(executed.then(|| result_summary(req)))
         .bind(now)
         .bind(STATUS_STARTED)
+        .bind(claim_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| backend(&e))?;
@@ -210,15 +201,21 @@ impl ActionStore for PgStore {
         tx.commit().await.map_err(|e| backend(&e))
     }
 
-    async fn release(&self, req: &ActionRequest, now: i64) -> Result<(), StoreError> {
+    async fn release(
+        &self,
+        req: &ActionRequest,
+        claim_id: &str,
+        now: i64,
+    ) -> Result<(), StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
         let released = sqlx::query(
             "UPDATE computer.action_execution SET status = $2 \
-             WHERE decision_id = $1::text AND status = $3",
+             WHERE decision_id = $1::text AND status = $3 AND claim_id = $4",
         )
         .bind(&req.decision_id)
         .bind(STATUS_RELEASED)
         .bind(STATUS_STARTED)
+        .bind(claim_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| backend(&e))?;

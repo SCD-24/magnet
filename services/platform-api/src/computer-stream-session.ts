@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ComputerStreamClose } from '@magnet/api-contract';
 import { ControlLock, VmState } from '@magnet/guard-proto';
-import type { Agents, Computer } from '@magnet/guard-proto';
+import type { Agents, Computer, PolicyGuard } from '@magnet/guard-proto';
 import type { createLogger } from '@magnet/service-kit';
 import { WebSocket } from 'ws';
 import type { RawData } from 'ws';
@@ -19,6 +19,8 @@ const MAX_TIMER_MS = 2_147_483_647;
 const CLOSE_UNSUPPORTED = 1003;
 const CLOSE_PROTOCOL = 1002;
 const noop = (): void => undefined;
+/** How often the input holder renews its take-over grant and fetches a fresh control token. */
+export const CONTROL_RENEW_MS = 20_000;
 
 /** A viewer that passed every check. */
 export interface Admitted {
@@ -26,9 +28,11 @@ export interface Admitted {
   lock: ControlLock;
   /** Epoch seconds at which the viewer's access token expires. */
   tokenExpiresAt: number | undefined;
+  /** The viewer's raw access token, relayed to Policy Guard for control tokens. Never log it. */
+  bearer: string;
 }
 
-type Upstream = { userId?: string; agentId?: string; data?: Uint8Array };
+type Upstream = { userId?: string; agentId?: string; data?: Uint8Array; controlToken?: string };
 
 function toBuffer(data: RawData): Buffer {
   if (Array.isArray(data)) return Buffer.concat(data);
@@ -55,6 +59,8 @@ export interface SessionCtx {
   maxViewers: number;
   /** Pushes lock and input-holder changes; without it only the periodic re-check sees them. */
   feed?: ControlFeed | undefined;
+  /** Mints the control tokens the VM daemon needs for viewer input; without it none is sent. */
+  guard?: Client<typeof PolicyGuard> | undefined;
 }
 
 /** Whether a lock state is a user hold (a hold in its viewer-gone grace still counts). */
@@ -78,6 +84,11 @@ export class Session {
   private stale = false;
   private ended = false;
   private unsubscribe: (() => void) | undefined;
+  /** The grant renewal timer, set while this viewer may type and its grant has not lapsed. */
+  private renewal: NodeJS.Timeout | undefined;
+  private renewing = false;
+  /** Whether this session already warned that it may type but cannot mint control tokens. */
+  private warnedUnconfigured = false;
 
   constructor(
     private readonly ws: WebSocket,
@@ -113,6 +124,7 @@ export class Session {
     if (this.ended) return;
     this.ended = true;
     for (const t of this.timers) clearTimeout(t);
+    this.stopRenewal();
     this.unsubscribe?.();
     this.queue.close();
     this.abort.abort();
@@ -153,6 +165,7 @@ export class Session {
       this.generation += 1;
       this.holder = false;
       this.lock = signal.to === 'requested' ? ControlLock.REQUESTED : ControlLock.AGENT;
+      this.syncGrant();
     }
     void this.refreshControl(false);
   }
@@ -187,6 +200,7 @@ export class Session {
       if (seen !== this.generation) return void (this.stale = true);
       this.lock = lock;
       this.holder = holder;
+      this.syncGrant();
     } catch (err) {
       this.ctx.logger.warn(
         { event: 'computer_stream.control_refresh_failed', err: String(err) },
@@ -201,6 +215,79 @@ export class Session {
     const { store } = this.ctx;
     if (adopt && (await store.adoptInput(userId, agentId, this.id))) return true;
     return store.holdsInput(userId, this.id);
+  }
+
+  /**
+   * Renew the take-over grant while this viewer may type: at once when it becomes the holder, then
+   * every {@link CONTROL_RENEW_MS}. Stops when it may no longer type. Without a guard client no
+   * token can be minted, so the daemon drops the input; that is warned once per session.
+   */
+  private syncGrant(): void {
+    if (this.ended) return;
+    if (!this.mayType()) return this.stopRenewal();
+    if (this.ctx.guard === undefined) return this.warnUnconfigured();
+    if (this.renewal !== undefined) return;
+    this.renewal = setInterval(() => void this.renew(), CONTROL_RENEW_MS);
+    void this.renew();
+  }
+
+  private warnUnconfigured(): void {
+    if (this.warnedUnconfigured) return;
+    this.warnedUnconfigured = true;
+    this.ctx.logger.warn(
+      { event: 'computer_stream.control_token_unconfigured' },
+      'viewer may type but no Policy Guard client is configured; input will be dropped',
+    );
+  }
+
+  private stopRenewal(): void {
+    clearInterval(this.renewal);
+    this.renewal = undefined;
+  }
+
+  /**
+   * Extend the grant and, only if it was still live, send a fresh control token upstream. A
+   * lapsed grant stops the renewal: only a new take over opens one again. Failures keep the
+   * stream open; the next renewal retries.
+   */
+  private async renew(): Promise<void> {
+    if (this.renewing) return;
+    this.renewing = true;
+    try {
+      if (await this.renewGrant()) await this.sendControlToken();
+    } finally {
+      this.renewing = false;
+    }
+  }
+
+  private async renewGrant(): Promise<boolean> {
+    const { u: userId, a: agentId } = this.adm.claims;
+    try {
+      if (await this.ctx.store.renewGrant(userId, agentId)) return !this.ended && this.mayType();
+      this.stopRenewal();
+    } catch (err) {
+      this.ctx.logger.warn(
+        { event: 'computer_stream.control_grant_failed', err: String(err) },
+        'control grant renewal failed',
+      );
+    }
+    return false;
+  }
+
+  private async sendControlToken(): Promise<void> {
+    const { guard, logger } = this.ctx;
+    try {
+      const minted = await guard?.issueControlToken(
+        { userOidcToken: this.adm.bearer, agentId: this.adm.claims.a },
+        { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
+      );
+      if (minted !== undefined && !this.ended)
+        this.queue.push({ controlToken: minted.controlToken });
+    } catch (err) {
+      // The code only: neither the bearer nor any token belongs in the log.
+      const code = err instanceof ConnectError ? Code[err.code] : 'internal';
+      logger.warn({ event: 'computer_stream.control_token_failed', code }, 'control token failed');
+    }
   }
 
   private async pump(): Promise<void> {
@@ -259,6 +346,7 @@ export class Session {
       if (seen === this.generation) {
         this.lock = st.lock;
         this.holder = holder;
+        this.syncGrant();
       }
     } catch (err) {
       if (err instanceof ConnectError && err.code === Code.NotFound) {

@@ -106,4 +106,10 @@ export const allow = (text: string): OutcomeInit => ({
   outcome: Outcome.ALLOW,
   result: new TextEncoder().encode(text),
 });
+/** A real ALLOW for a runtime tool: the Guard also returns a decision id and an execution token. */
+export const decided = (text: string): OutcomeInit => ({
+  ...allow(text),
+  decisionId: 'dec1',
+  executionToken: 'tok1',
+});
 export const ask = (approvalId: string): OutcomeInit => ({ outcome: Outcome.ASK, approvalId });

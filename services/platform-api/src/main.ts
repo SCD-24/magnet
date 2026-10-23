@@ -77,6 +77,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
     computerTicketSecret: deps.computerTicketSecret,
     computerVmsAvailable: deps.computerVmsAvailable,
     webSearchProvider: deps.webSearchProvider,
+    logger,
     ...clients,
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
@@ -95,10 +96,10 @@ function buildStream(a: {
   clients: ReturnType<typeof buildClients>;
 }): Stream {
   const { logger, verifier, pool, clients } = a;
-  const { userDirectory, agents, computer } = clients;
+  const { userDirectory, agents, computer, guard } = clients;
   const events = createStream({ verifier, userDirectory, pool, logger, databaseUrl: a.deps.db });
   const desktop = createComputerStream({
-    ...{ verifier, userDirectory, logger, agents, computer },
+    ...{ verifier, userDirectory, logger, agents, computer, guard },
     ticketSecret: a.deps.computerTicketSecret,
     pool,
     databaseUrl: a.deps.db,

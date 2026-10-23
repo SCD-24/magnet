@@ -22,6 +22,8 @@ pub enum DesktopError {
     Policy(String),
     /// The user holds the input lock, so the agent's input is refused.
     ControlHeldByUser,
+    /// The display is not the one of the agent's running desktop, or belongs to another agent.
+    DisplayMismatch,
 }
 
 impl fmt::Display for DesktopError {
@@ -32,6 +34,7 @@ impl fmt::Display for DesktopError {
             Self::CommandFailed { cmd, status } => write!(f, "`{cmd}` exited with {status}"),
             Self::Policy(m) => write!(f, "policy violation: {m}"),
             Self::ControlHeldByUser => f.write_str("control_held_by_user"),
+            Self::DisplayMismatch => f.write_str("display_mismatch"),
         }
     }
 }

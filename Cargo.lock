@@ -286,6 +286,7 @@ dependencies = [
  "sha2",
  "sqlx",
  "tempfile",
+ "token-verify",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -459,6 +460,7 @@ dependencies = [
  "serde",
  "serde_json",
  "service-kit",
+ "token-verify",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -1503,7 +1505,6 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
- "egress-proxy",
  "exec-token",
  "futures-util",
  "guard-proto",
@@ -1518,6 +1519,7 @@ dependencies = [
  "serde_json",
  "service-kit",
  "sqlx",
+ "token-verify",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -2670,6 +2672,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
+name = "token-verify"
+version = "0.0.0"
+dependencies = [
+ "action-hash",
+ "exec-token",
+ "guard-proto",
+ "hex",
+ "prost-types",
+ "serde_json",
+ "service-kit",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tracing",
+]
+
+[[package]]
 name = "tokio"
 version = "1.53.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3014,8 +3033,10 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vm-daemon"
 version = "0.0.0"
 dependencies = [
+ "action-hash",
  "async-trait",
  "axum",
+ "exec-token",
  "guard-proto",
  "hex",
  "libc",
@@ -3024,6 +3045,7 @@ dependencies = [
  "service-kit",
  "sha2",
  "tempfile",
+ "token-verify",
  "tokio",
  "tokio-stream",
  "tonic",

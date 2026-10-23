@@ -117,6 +117,7 @@ describe('tlsTargets (real manifest)', () => {
     expect(guard.files).toEqual(['tls.crt', 'tls.key', 'bundle.pem']);
     expect(guard.secretDirs).toEqual([
       { dir: 'guard-keys', keys: ['current.pem', 'current.json'] },
+      { dir: 'guard-root-key', keys: ['root.pem'] },
     ]);
   });
 
@@ -185,11 +186,12 @@ describe('ensureDevTls (spy exec)', () => {
     expect(exts).toHaveLength(targets.length);
 
     const pems = calls.filter((c) => c[1] === 'genpkey');
-    expect(pems).toHaveLength(1);
-    expect(pems[0]).toContain('ed25519');
-    expect(pems[0][pems[0].indexOf('-out') + 1]).toBe(
+    expect(pems).toHaveLength(2);
+    for (const pem of pems) expect(pem).toContain('ed25519');
+    expect(pems.map((p) => p[p.indexOf('-out') + 1]).sort()).toEqual([
       join(dir, 'policy-guard', 'guard-keys', 'current.pem'),
-    );
+      join(dir, 'policy-guard', 'guard-root-key', 'root.pem'),
+    ]);
     const json = JSON.parse(
       readFileSync(join(dir, 'policy-guard', 'guard-keys', 'current.json'), 'utf8'),
     ) as { not_before: number; not_after: number };
@@ -268,12 +270,17 @@ describe.skipIf(!hasOpenssl)('ensureDevTls (real openssl)', () => {
     const privates = [
       ...listFiles(dir).filter((rel) => rel.endsWith('.key')),
       join('policy-guard', 'guard-keys', 'current.pem'),
+      join('policy-guard', 'guard-root-key', 'root.pem'),
     ];
     expect(privates.length).toBeGreaterThan(1);
     for (const rel of privates) expect(statSync(join(dir, rel)).mode & 0o077).toBe(0);
 
     const pem = join(dir, 'policy-guard', 'guard-keys', 'current.pem');
     expect(openssl('pkey', '-in', pem, '-noout', '-text').stdout).toMatch(/ed25519/i);
+
+    const rootPem = join(dir, 'policy-guard', 'guard-root-key', 'root.pem');
+    expect(openssl('pkey', '-in', rootPem, '-noout', '-text').stdout).toMatch(/ed25519/i);
+    expect(readFileSync(rootPem, 'utf8')).not.toBe(readFileSync(pem, 'utf8'));
 
     const window = JSON.parse(
       readFileSync(join(dir, 'policy-guard', 'guard-keys', 'current.json'), 'utf8'),

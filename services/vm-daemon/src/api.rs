@@ -13,12 +13,16 @@ use guard_proto::vmdaemon::v1::{
     StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
+use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
+use crate::control::{self, StreamGrant};
 use crate::desktop::{DesktopManager, DesktopRequest};
 use crate::error::DesktopError;
+use crate::keys::{unix_now, TrustedKeys};
 use crate::shared::VmKind;
 use crate::stream;
+use crate::token::{self, Ledger};
 
 /// Workload path of the Computer Runtime, the only permitted caller.
 pub const COMPUTER_RUNTIME_WORKLOAD: &str = "/computer-runtime";
@@ -28,13 +32,20 @@ pub const TLS_ENV_PREFIX: &str = "VM_DAEMON";
 /// The `Desktop` service.
 pub struct DesktopService {
     manager: Arc<DesktopManager>,
+    keys: Arc<TrustedKeys>,
+    ledger: Arc<Ledger>,
 }
 
 impl DesktopService {
-    /// Creates the service.
+    /// Creates the service. `AgentInput` is authorized by action tokens verified against `keys`,
+    /// each decision at most once per `ledger`.
     #[must_use]
-    pub fn new(manager: Arc<DesktopManager>) -> Self {
-        Self { manager }
+    pub fn new(manager: Arc<DesktopManager>, keys: Arc<TrustedKeys>, ledger: Arc<Ledger>) -> Self {
+        Self {
+            manager,
+            keys,
+            ledger,
+        }
     }
 
     /// Wraps the service for a tonic server.
@@ -62,6 +73,8 @@ fn status_of(e: &DesktopError) -> Status {
         Status::invalid_argument(m.clone())
     } else if matches!(e, DesktopError::ControlHeldByUser) {
         Status::failed_precondition("control_held_by_user")
+    } else if matches!(e, DesktopError::DisplayMismatch) {
+        Status::failed_precondition("display_mismatch")
     } else {
         tracing::error!(error = %e, "desktop provisioning failed");
         Status::internal("desktop_failed")
@@ -131,6 +144,8 @@ impl Desktop for DesktopService {
     ) -> Result<Response<AgentInputResponse>, Status> {
         authorize(&request)?;
         let r = request.into_inner();
+        let now = unix_now();
+        token::authorize(&self.keys.snapshot(now), &self.ledger, &r, now)?;
         self.manager
             .agent_input(&r.agent_id, r.display, &r.kind, &r.args)
             .await
@@ -155,7 +170,15 @@ impl Desktop for DesktopService {
             .vnc_socket(&first.agent_id)
             .map_err(|e| status_of(&e))?;
         let io = stream::connect(&path).await?;
-        Ok(Response::new(stream::relay_from(io, first, inbound)))
+        // The viewer's input reaches the desktop only while the user holds the agent's lock and
+        // this stream holds a valid control token for the agent.
+        let (manager, agent_id) = (self.manager.clone(), first.agent_id.clone());
+        let grant = Arc::new(StreamGrant::new(&agent_id));
+        let inbound = tokio_stream::once(Ok(first)).chain(inbound);
+        let inbound = control::accepting(inbound, grant.clone(), self.keys.clone());
+        let allow_input =
+            move || manager.is_held_by_user(&agent_id).unwrap_or(false) && grant.allows(unix_now());
+        Ok(Response::new(stream::relay(io, inbound, allow_input)))
     }
 }
 
@@ -183,5 +206,184 @@ mod tests {
         assert!(vm_kind(0).is_err());
         assert!(vm_kind(99).is_err());
         assert_eq!(vm_kind(PbKind::Shared as i32).unwrap(), VmKind::Shared);
+    }
+
+    mod agent_input {
+        use action_hash::{action_hash_value, HashInput, KIND_TOOL_CALL};
+        use exec_token::{
+            mint_action, mint_key_set, ActionClaims, KeySetClaims, SigningKey,
+            AUDIENCE_AGENT_COMPUTER, AUDIENCE_KEY_SET,
+        };
+        use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
+        use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+        use tokio_stream::wrappers::TcpListenerStream;
+        use tonic::transport::{Channel, Endpoint, Server};
+
+        use super::*;
+        use crate::desktop::DesktopConfig;
+        use crate::host::FakeHost;
+        use crate::keys_tests::{cfg, published, root};
+
+        const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+        const TOOL: &str = "computer@1:click";
+
+        fn trusted(guard: &SigningKey, now: u64) -> Arc<TrustedKeys> {
+            let root = root();
+            let keys = Arc::new(TrustedKeys::new(Some(root.public_key_bytes())));
+            let claims = KeySetClaims {
+                iss: "policy-guard".into(),
+                aud: AUDIENCE_KEY_SET.into(),
+                iat: now,
+                exp: now + 600,
+                keys: vec![published(guard, now + 3600)],
+            };
+            keys.accept(&mint_key_set(&root, &claims).unwrap(), now)
+                .unwrap();
+            keys
+        }
+
+        fn token(guard: &SigningKey, now: u64) -> String {
+            let input = HashInput {
+                user_id: "user",
+                agent_id: AGENT,
+                task_id: "task",
+                kind: KIND_TOOL_CALL,
+                tool_ref: TOOL,
+                destination: "desktop",
+                credential_handle: "",
+            };
+            let arguments = serde_json::json!({ "button": "1" });
+            let claims = ActionClaims {
+                jti: "j1".into(),
+                iss: "policy-guard".into(),
+                aud: AUDIENCE_AGENT_COMPUTER.into(),
+                sub: AGENT.into(),
+                uid: "user".into(),
+                tid: "task".into(),
+                rid: "req".into(),
+                did: "dec".into(),
+                tool: TOOL.into(),
+                ah: hex::encode(action_hash_value(&input, &arguments)),
+                iat: now,
+                exp: now + 120,
+            };
+            mint_action(guard, &claims).unwrap()
+        }
+
+        fn request(token: String) -> AgentInputRequest {
+            AgentInputRequest {
+                agent_id: AGENT.into(),
+                display: 3,
+                kind: "click".into(),
+                args: vec!["1".into()],
+                execution_token: token,
+                tool_ref: TOOL.into(),
+                arguments: br#"{"button":"1"}"#.to_vec(),
+                destination: "desktop".into(),
+                credential_handle: String::new(),
+            }
+        }
+
+        async fn serve(ca: &TestCa, host: &Arc<FakeHost>, keys: Arc<TrustedKeys>) -> u16 {
+            let manager = Arc::new(DesktopManager::new(host.clone(), DesktopConfig::default()));
+            let service = DesktopService::new(manager, keys, Arc::new(Ledger::new()));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = Server::builder()
+                .tls_config(cfg(ca, "spiffe://magnet.local/vm-daemon").server_tls())
+                .unwrap()
+                .add_service(service.into_server())
+                .serve_with_incoming(TcpListenerStream::new(listener));
+            tokio::spawn(server);
+            port
+        }
+
+        fn client(ca: &TestCa, port: u16) -> DesktopClient<Channel> {
+            let uri = "spiffe://magnet.local/computer-runtime";
+            let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
+                .unwrap()
+                .tls_config(cfg(ca, uri).client_tls(TEST_DNS_NAME))
+                .unwrap()
+                .connect_lazy();
+            DesktopClient::new(channel)
+        }
+
+        /// Starts `AGENT`'s desktop on display 3; returns the number of host lines so far.
+        async fn ensure(c: &mut DesktopClient<Channel>, host: &FakeHost) -> usize {
+            host.reply("id -u", 0, "20001\n");
+            host.reply("systemctl is-active", 3, "");
+            c.ensure_desktop(EnsureDesktopRequest {
+                agent_id: AGENT.into(),
+                kind: PbKind::Shared as i32,
+                shared_enabled: false,
+                display: 3,
+            })
+            .await
+            .unwrap();
+            host.lines().len()
+        }
+
+        async fn refusal(c: &mut DesktopClient<Channel>, r: AgentInputRequest) -> String {
+            let status = c.agent_input(r).await.unwrap_err();
+            assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+            status.message().to_string()
+        }
+
+        #[tokio::test]
+        async fn input_reaches_the_host_only_with_a_valid_unused_token() {
+            let (ca, host, guard) = (
+                TestCa::new(),
+                Arc::new(FakeHost::new()),
+                SigningKey::generate("g1"),
+            );
+            let now = unix_now();
+            let port = serve(&ca, &host, trusted(&guard, now)).await;
+            let mut c = client(&ca, port);
+            let before = ensure(&mut c, &host).await;
+            assert_eq!(
+                refusal(&mut c, request(String::new())).await,
+                "token_missing"
+            );
+            let mut wrong = request(token(&guard, now));
+            wrong.args = vec!["3".into()];
+            assert_eq!(refusal(&mut c, wrong).await, "token_mismatch");
+            assert_eq!(host.lines().len(), before);
+            c.agent_input(request(token(&guard, now))).await.unwrap();
+            assert_eq!(host.lines().len(), before + 1);
+            let again = request(token(&guard, now));
+            assert_eq!(refusal(&mut c, again).await, "token_replayed");
+            assert_eq!(host.lines().len(), before + 1);
+        }
+
+        #[tokio::test]
+        async fn input_naming_another_display_is_refused_display_mismatch() {
+            let (ca, host, guard) = (
+                TestCa::new(),
+                Arc::new(FakeHost::new()),
+                SigningKey::generate("g1"),
+            );
+            let now = unix_now();
+            let port = serve(&ca, &host, trusted(&guard, now)).await;
+            let mut c = client(&ca, port);
+            let before = ensure(&mut c, &host).await;
+            let mut other = request(token(&guard, now));
+            other.display = 4;
+            assert_eq!(refusal(&mut c, other).await, "display_mismatch");
+            assert_eq!(host.lines().len(), before);
+        }
+
+        #[tokio::test]
+        async fn without_trusted_keys_no_input_reaches_the_host() {
+            let (ca, host, guard) = (
+                TestCa::new(),
+                Arc::new(FakeHost::new()),
+                SigningKey::generate("g1"),
+            );
+            let port = serve(&ca, &host, Arc::new(TrustedKeys::new(None))).await;
+            let mut c = client(&ca, port);
+            let r = request(token(&guard, unix_now()));
+            assert_eq!(refusal(&mut c, r).await, "token_invalid");
+            assert_eq!(host.lines(), Vec::<String>::new());
+        }
     }
 }

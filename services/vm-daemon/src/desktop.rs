@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use tokio::sync::Mutex;
 
+use crate::displays::{self, Displays};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
 use crate::shared::{self, run_ok, VmKind};
@@ -26,6 +27,8 @@ const ULID_LEN: usize = 26;
 const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// Highest X display number accepted.
 const MAX_DISPLAY: i32 = 9_999;
+/// Exit status of `systemctl stop` for a unit that is not loaded.
+const SYSTEMCTL_NOT_LOADED: i32 = 5;
 
 /// Paths and limits of the desktops; the defaults match the VM image.
 #[derive(Debug, Clone)]
@@ -85,13 +88,16 @@ pub struct DesktopInfo {
 pub struct DesktopManager {
     host: Arc<dyn Host>,
     cfg: DesktopConfig,
-    // Serialises mutations: useradd, group edits and unit starts must not interleave.
-    lock: Mutex<()>,
+    // Serialises mutations: useradd, group edits and unit starts must not interleave. Holds
+    // whether `displays` was rebuilt from the running units (they outlive a daemon restart).
+    lock: Mutex<bool>,
     /// Agents (lowercase ids) whose input lock the user holds; their `AgentInput` is refused.
     held_by_user: StdMutex<HashSet<String>>,
+    /// Display of each agent's running desktop; `AgentInput` must name it.
+    displays: Displays,
 }
 
-fn is_ulid(s: &str) -> bool {
+pub(crate) fn is_ulid(s: &str) -> bool {
     s.len() == ULID_LEN
         && s.chars().all(|c| ULID_ALPHABET.contains(c))
         && s.starts_with(|c: char| ('0'..='7').contains(&c))
@@ -174,8 +180,9 @@ impl DesktopManager {
         Self {
             host,
             cfg,
-            lock: Mutex::new(()),
+            lock: Mutex::new(false),
             held_by_user: StdMutex::new(HashSet::new()),
+            displays: Displays::default(),
         }
     }
 
@@ -204,10 +211,13 @@ impl DesktopManager {
     }
 
     /// Performs one agent input action through `xdotool` as the agent's user. Refused with
-    /// [`DesktopError::ControlHeldByUser`], before anything runs, while the user holds the lock.
+    /// [`DesktopError::ControlHeldByUser`], before anything runs, while the user holds the lock,
+    /// and with [`DesktopError::DisplayMismatch`] unless `display` is the one [`Self::ensure`]
+    /// recorded for the agent's running desktop.
     ///
     /// # Errors
-    /// On an invalid agent, display or action, or while the user holds control.
+    /// On an invalid agent, display or action, a display that is not the agent's, or while the
+    /// user holds control.
     ///
     /// # Panics
     /// If the control-state mutex is poisoned.
@@ -225,6 +235,10 @@ impl DesktopManager {
             )));
         }
         let xdo_args = xdotool_args(kind, args)?;
+        if self.displays.of(&id) != Some(display) {
+            tracing::warn!(user = %user_name(&id), "display_mismatch: agent input refused");
+            return Err(DesktopError::DisplayMismatch);
+        }
         if self.held_by_user.lock().unwrap().contains(&id) {
             tracing::warn!(
                 user = %user_name(&id),
@@ -263,7 +277,11 @@ impl DesktopManager {
         Ok(self.socket(&user_name(&id)))
     }
 
-    /// Makes the agent's desktop exist and run. Idempotent: a running desktop is left alone.
+    /// Makes the agent's desktop exist and run. Idempotent: a running desktop is left alone and
+    /// keeps the display it started on (read from its unit when the daemon restarted under it).
+    /// A display another agent's desktop runs on is refused ([`DesktopError::DisplayMismatch`]);
+    /// the first call after a daemon start reads every running desktop's display from systemd,
+    /// and fails (nothing started) when it cannot.
     pub async fn ensure(&self, req: &DesktopRequest) -> Result<DesktopInfo, DesktopError> {
         let id = validate_agent(&req.agent_id)?;
         if !(1..=MAX_DISPLAY).contains(&req.display) {
@@ -274,31 +292,70 @@ impl DesktopManager {
         let user = user_name(&id);
         let host = self.host.as_ref();
         let shared = shared::allowed(req.kind, req.shared_enabled);
-        let _guard = self.lock.lock().await;
+        let mut rebuilt = self.lock.lock().await;
+        if !*rebuilt {
+            for (agent, display) in displays::running(host, &self.cfg.session_bin).await? {
+                self.displays.record(&agent, display);
+            }
+            *rebuilt = true;
+        }
+        if self.displays.taken_by_other(req.display, &id) {
+            tracing::warn!(user = %user, "display_mismatch: the display is another agent's");
+            return Err(DesktopError::DisplayMismatch);
+        }
 
         shared::provision(host, shared).await?;
         self.ensure_user(&user).await?;
         self.ensure_dirs(&user).await?;
         shared::set_membership(host, &user, shared).await?;
-        self.start(&id, &user, req.display, shared).await?;
+        let display = if self.start(&id, &user, req.display, shared).await? {
+            req.display
+        } else {
+            self.running_display(&id).await?
+        };
+        self.displays.record(&id, display);
 
         Ok(DesktopInfo {
             vnc_socket: self.socket(&user),
             user,
-            display: req.display,
+            display,
         })
     }
 
+    /// The display of the agent's already running desktop: the recorded one, else (the daemon
+    /// restarted under it) the one in its unit's command line.
+    async fn running_display(&self, id: &str) -> Result<i32, DesktopError> {
+        if let Some(display) = self.displays.of(id) {
+            return Ok(display);
+        }
+        let unit = service_name(id);
+        let show = ["show", "--property=ExecStart", "--value", &unit];
+        let out = self.host.run(&Cmd::new("systemctl", show)).await?;
+        match displays::from_exec_start(&out.stdout, &self.cfg.session_bin) {
+            Some(display) if out.ok() && self.displays.owner(display).is_none() => Ok(display),
+            _ => Err(DesktopError::Policy(
+                "cannot tell the display of the running desktop".into(),
+            )),
+        }
+    }
+
     /// Stops the agent's desktop and removes its VNC socket; the user and home stay.
-    /// Idempotent: a desktop that is not running is already stopped.
+    /// Idempotent: a desktop that is not running is already stopped. The desktop keeps its
+    /// display binding unless the stop succeeded.
     pub async fn stop(&self, agent_id: &str) -> Result<(), DesktopError> {
         let id = validate_agent(agent_id)?;
         let user = user_name(&id);
         let _guard = self.lock.lock().await;
-        // Not loaded or already dead is the goal state, so the exit status is ignored.
-        self.host
-            .run(&Cmd::new("systemctl", ["stop", &service_name(&id)]))
-            .await?;
+        let stop = Cmd::new("systemctl", ["stop", &service_name(&id)]);
+        let out = self.host.run(&stop).await?;
+        // Not loaded is the goal state too.
+        if !out.ok() && out.status != SYSTEMCTL_NOT_LOADED {
+            return Err(DesktopError::CommandFailed {
+                cmd: stop.line(),
+                status: out.status,
+            });
+        }
+        self.displays.forget(&id);
         run_ok(
             self.host.as_ref(),
             &Cmd::new("rm", ["--force", &self.socket(&user)]),
@@ -404,26 +461,28 @@ impl DesktopManager {
         .await
     }
 
-    /// Starts the sandboxed Xvfb + x11vnc service in the agent's slice unless it already runs.
+    /// Starts the sandboxed Xvfb + x11vnc service in the agent's slice unless it already runs;
+    /// returns whether it started it.
     async fn start(
         &self,
         id: &str,
         user: &str,
         display: i32,
         shared: bool,
-    ) -> Result<(), DesktopError> {
+    ) -> Result<bool, DesktopError> {
         let host = self.host.as_ref();
         let unit = service_name(id);
         let active = host
             .run(&Cmd::new("systemctl", ["is-active", "--quiet", &unit]))
             .await?;
         if active.ok() {
-            return Ok(());
+            return Ok(false);
         }
         let socket = self.socket(user);
         // A stale socket from a crashed session would make x11vnc fail to bind.
         run_ok(host, &Cmd::new("rm", ["--force", &socket])).await?;
-        run_ok(host, &self.systemd_run(id, user, display, shared)).await
+        run_ok(host, &self.systemd_run(id, user, display, shared)).await?;
+        Ok(true)
     }
 
     /// The `systemd-run` invocation that starts the desktop. Public for the tests that pin
@@ -672,6 +731,9 @@ mod tests {
     async fn ensure_is_idempotent_for_a_running_desktop() {
         let host = healthy_host();
         host.reply("systemctl is-active", 0, "");
+        let bin = DesktopConfig::default().session_bin;
+        let shown = format!("{{ path={bin} ; argv[]={bin} 3 /run/s ; pid=1 }}\n");
+        host.reply("systemctl show --property=ExecStart", 0, &shown);
         manager(&host)
             .ensure(&req(VmKind::Isolated, false))
             .await
@@ -693,15 +755,22 @@ mod tests {
         );
     }
 
+    /// A manager with `AGENT`'s desktop started on display 3, and the number of host lines so far.
+    async fn running(host: &Arc<FakeHost>) -> (DesktopManager, usize) {
+        let m = manager(host);
+        m.ensure(&req(VmKind::Isolated, false)).await.unwrap();
+        (m, host.lines().len())
+    }
+
     #[tokio::test]
     async fn agent_input_runs_xdotool_as_the_agent_user_on_its_display() {
         let host = healthy_host();
-        manager(&host)
-            .agent_input(AGENT, 3, "click", &["1".to_string()])
+        let (m, before) = running(&host).await;
+        m.agent_input(AGENT, 3, "click", &["1".to_string()])
             .await
             .unwrap();
         assert_eq!(
-            host.lines(),
+            host.lines()[before..],
             [format!(
                 "runuser -u {USER} -- env DISPLAY=:3 xdotool click 1"
             )]
@@ -709,9 +778,201 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn agent_input_is_refused_unless_it_names_the_display_of_the_agents_desktop() {
+        let host = healthy_host();
+        let click = ["1".to_string()];
+        let err = manager(&host).agent_input(AGENT, 3, "click", &click).await;
+        assert_eq!(err, Err(DesktopError::DisplayMismatch), "no desktop yet");
+        let (m, before) = running(&host).await;
+        let err = m.agent_input(AGENT, 4, "click", &click).await;
+        assert_eq!(err, Err(DesktopError::DisplayMismatch));
+        assert_eq!(host.lines().len(), before);
+
+        let other = DesktopRequest {
+            agent_id: "01ARZ3NDEKTSV4RRFFQ69G5FAX".into(),
+            ..req(VmKind::Shared, false)
+        };
+        assert_eq!(m.ensure(&other).await, Err(DesktopError::DisplayMismatch));
+        let err = m.agent_input(&other.agent_id, 3, "click", &click).await;
+        assert_eq!(err, Err(DesktopError::DisplayMismatch));
+
+        host.reply("systemctl is-active", 0, "");
+        let moved = DesktopRequest {
+            display: 5,
+            ..req(VmKind::Isolated, false)
+        };
+        assert_eq!(
+            m.ensure(&moved).await.unwrap().display,
+            3,
+            "a running desktop keeps its display"
+        );
+        let err = m.agent_input(AGENT, 5, "click", &click).await;
+        assert_eq!(err, Err(DesktopError::DisplayMismatch));
+
+        m.stop(AGENT).await.unwrap();
+        let err = m.agent_input(AGENT, 3, "click", &click).await;
+        assert_eq!(
+            err,
+            Err(DesktopError::DisplayMismatch),
+            "a stopped desktop has no display"
+        );
+    }
+
+    #[tokio::test]
+    async fn after_a_daemon_restart_the_display_is_read_from_the_running_unit() {
+        let host = healthy_host();
+        host.reply("systemctl is-active", 0, "");
+        let bin = DesktopConfig::default().session_bin;
+        let shown = format!("{{ path={bin} ; argv[]={bin} 7 /run/s ; pid=1 }}\n");
+        host.reply("systemctl show --property=ExecStart", 0, &shown);
+        let m = manager(&host);
+        assert_eq!(
+            m.ensure(&req(VmKind::Isolated, false))
+                .await
+                .unwrap()
+                .display,
+            7
+        );
+        let click = ["1".to_string()];
+        let err = m.agent_input(AGENT, 3, "click", &click).await;
+        assert_eq!(
+            err,
+            Err(DesktopError::DisplayMismatch),
+            "the requested display"
+        );
+        m.agent_input(AGENT, 7, "click", &click).await.unwrap();
+
+        host.reply(
+            "systemctl show --property=ExecStart",
+            0,
+            "{ argv[]=/bin/sh 7 ; }",
+        );
+        let fresh = manager(&host);
+        let err = fresh
+            .ensure(&req(VmKind::Isolated, false))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, DesktopError::Policy(_)), "{err}");
+        let err = fresh.agent_input(AGENT, 3, "click", &click).await;
+        assert_eq!(err, Err(DesktopError::DisplayMismatch));
+    }
+
+    const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+    const OTHER_UNIT: &str = "magnet-desktop-01arz3ndektsv4rrffq69g5fax.service";
+
+    /// A host where `OTHER`'s desktop unit runs on display 5, left over from before a restart.
+    fn host_with_other_on_5() -> Arc<FakeHost> {
+        let host = healthy_host();
+        let bin = DesktopConfig::default().session_bin;
+        let listed = format!("{OTHER_UNIT} loaded active running {OTHER_UNIT}\n");
+        host.reply("systemctl list-units", 0, &listed);
+        let shown = format!("{{ path={bin} ; argv[]={bin} 5 /run/s ; pid=1 }}\n");
+        let show = format!("systemctl show --property=ExecStart --value {OTHER_UNIT}");
+        host.reply(&show, 0, &shown);
+        host
+    }
+
+    fn on_display(display: i32) -> DesktopRequest {
+        DesktopRequest {
+            display,
+            ..req(VmKind::Shared, false)
+        }
+    }
+
+    fn started(host: &FakeHost) -> bool {
+        host.lines().iter().any(|l| l.starts_with("systemd-run"))
+    }
+
+    #[tokio::test]
+    async fn after_a_daemon_restart_another_agents_running_display_is_refused() {
+        let host = host_with_other_on_5();
+        let m = manager(&host);
+        assert_eq!(
+            m.ensure(&on_display(5)).await,
+            Err(DesktopError::DisplayMismatch)
+        );
+        assert!(!started(&host), "nothing is started on the other's display");
+        let click = ["1".to_string()];
+        let err = m.agent_input(AGENT, 5, "click", &click).await;
+        assert_eq!(err, Err(DesktopError::DisplayMismatch));
+        m.agent_input(OTHER, 5, "click", &click).await.unwrap();
+        assert_eq!(m.ensure(&on_display(3)).await.unwrap().display, 3);
+    }
+
+    /// Scripts the host so that reading the running desktops fails one way.
+    type Breaker = fn(&FakeHost);
+
+    fn list_units(host: &FakeHost, status: i32, listed: &str) {
+        host.reply("systemctl list-units", status, listed);
+    }
+
+    fn show_other(host: &FakeHost, status: i32, shown: &str) {
+        let show = format!("systemctl show --property=ExecStart --value {OTHER_UNIT}");
+        host.reply(&show, status, shown);
+    }
+
+    /// Also lists `AGENT`'s unit, started on display 5 like `OTHER`'s.
+    fn agent_also_on_5(host: &FakeHost) {
+        let unit = format!("magnet-desktop-{}.service", AGENT.to_ascii_lowercase());
+        list_units(host, 0, &format!("{OTHER_UNIT} loaded\n{unit} loaded\n"));
+        let bin = DesktopConfig::default().session_bin;
+        let shown = format!("{{ path={bin} ; argv[]={bin} 5 /run/s ; pid=1 }}\n");
+        host.reply(
+            &format!("systemctl show --property=ExecStart --value {unit}"),
+            0,
+            &shown,
+        );
+    }
+
+    #[tokio::test]
+    async fn ensure_fails_closed_when_the_running_desktops_cannot_be_read() {
+        let unreadable: [(&str, Breaker); 5] = [
+            ("list-units fails", |h| list_units(h, 1, "")),
+            ("unexpected unit", |h| {
+                list_units(h, 0, "magnet-desktop-x.service loaded\n");
+            }),
+            ("show fails", |h| show_other(h, 1, "")),
+            ("no display", |h| show_other(h, 0, "{ argv[]=/bin/sh 5 ; }")),
+            ("two units on one display", agent_also_on_5),
+        ];
+        for (case, break_it) in unreadable {
+            let host = host_with_other_on_5();
+            break_it(&host);
+            let err = manager(&host).ensure(&on_display(5)).await.unwrap_err();
+            assert!(matches!(err, DesktopError::Policy(_)), "{case}: {err}");
+            assert!(!started(&host), "{case}");
+        }
+
+        let host = host_with_other_on_5();
+        host.reply("systemctl list-units", 1, "");
+        let m = manager(&host);
+        assert!(m.ensure(&on_display(5)).await.is_err());
+        host.reply("systemctl list-units", 0, &format!("{OTHER_UNIT} loaded\n"));
+        assert_eq!(
+            m.ensure(&on_display(5)).await,
+            Err(DesktopError::DisplayMismatch),
+            "a failed read is retried on the next ensure"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_stop_keeps_the_display_binding() {
+        let host = healthy_host();
+        let (m, _) = running(&host).await;
+        host.reply("systemctl stop", 1, "");
+        assert!(matches!(
+            m.stop(AGENT).await,
+            Err(DesktopError::CommandFailed { status: 1, .. })
+        ));
+        m.agent_input(AGENT, 3, "click", &["1".to_string()])
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn agent_input_is_refused_while_the_user_holds_the_lock_and_runs_nothing() {
         let host = healthy_host();
-        let m = manager(&host);
+        let (m, before) = running(&host).await;
         m.set_control(AGENT, true).unwrap();
         assert!(m.is_held_by_user(AGENT).unwrap());
         let err = m
@@ -719,20 +980,27 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err, DesktopError::ControlHeldByUser);
-        assert_eq!(host.lines().len(), 0);
+        assert_eq!(host.lines().len(), before);
         m.set_control(AGENT, false).unwrap();
         m.agent_input(AGENT, 3, "type", &["hello".to_string()])
             .await
             .unwrap();
-        assert_eq!(host.lines().len(), 1);
+        assert_eq!(host.lines().len(), before + 1);
     }
 
     #[tokio::test]
     async fn the_gate_is_per_agent() {
         let host = healthy_host();
-        let m = manager(&host);
+        let (m, _) = running(&host).await;
         m.set_control(AGENT, true).unwrap();
         let other = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+        m.ensure(&DesktopRequest {
+            agent_id: other.into(),
+            display: 4,
+            ..req(VmKind::Shared, false)
+        })
+        .await
+        .unwrap();
         assert!(!m.is_held_by_user(other).unwrap());
         m.agent_input(other, 4, "key", &["ctrl+l".to_string()])
             .await

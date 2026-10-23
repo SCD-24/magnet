@@ -1,12 +1,20 @@
 //! `ProposeAction` idempotency on (`task_id`, `request_id`) for computer actions: replay, supersede
-//! of an expired never-executed ALLOW, and the approval a superseded ALLOW consumed.
+//! of an expired never-executed or released ALLOW, its lock against the Computer Runtime's claim,
+//! and the approval a superseded ALLOW consumed.
 //! DB-gated on `DATABASE_URL`, fake clients.
 mod common;
+
+use std::time::Duration;
 
 use common::{connect, Harness, Seed};
 use guard_proto::guard::v1::{ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_action;
-use policy_guard::store::Store;
+use policy_guard::store::{Store, DECISION_LOCK_SQL};
+
+/// Decision TTL the supersede is called with directly (the decisions are aged past it).
+const TTL_SECS: i64 = 60;
+/// How long the supersede must still be waiting on the held lock.
+const STILL_WAITING: Duration = Duration::from_millis(300);
 
 async fn setup(mode: GrantMode) -> Option<(Seed, Harness, ActionRequest)> {
     let pool = connect().await?;
@@ -17,9 +25,7 @@ async fn setup(mode: GrantMode) -> Option<(Seed, Harness, ActionRequest)> {
         .lock()
         .unwrap()
         .push(("computer".into(), mode));
-    let mut req = seed.request();
-    req.tool_ref = "computer@1:click".into();
-    req.arguments = br#"{"x":1,"y":2}"#.to_vec();
+    let req = seed.computer_request();
     Some((seed, h, req))
 }
 
@@ -37,18 +43,28 @@ async fn age_decisions(seed: &Seed, request_id: &str, secs: f64) {
     tx.commit().await.unwrap();
 }
 
-async fn mark_executed(seed: &Seed, decision_id: &str) {
-    let mut tx = seed.tx().await;
+async fn insert_execution(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    seed: &Seed,
+    decision_id: &str,
+    status: &str,
+) {
     sqlx::query(
         "INSERT INTO computer.action_execution (decision_id, user_id, agent_id, status) \
-         VALUES ($1::text, $2::text, $3::text, 'executed')",
+         VALUES ($1::text, $2::text, $3::text, $4)",
     )
     .bind(decision_id)
     .bind(&seed.user)
     .bind(&seed.agent)
-    .execute(&mut *tx)
+    .bind(status)
+    .execute(&mut **tx)
     .await
     .unwrap();
+}
+
+async fn record_execution(seed: &Seed, decision_id: &str, status: &str) {
+    let mut tx = seed.tx().await;
+    insert_execution(&mut tx, seed, decision_id, status).await;
     tx.commit().await.unwrap();
 }
 
@@ -67,16 +83,6 @@ async fn allows(seed: &Seed, request_id: &str) -> (i64, i64) {
     row
 }
 
-async fn cleanup(seed: &Seed) {
-    let mut tx = seed.tx().await;
-    sqlx::query("DELETE FROM computer.action_execution")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    seed.cleanup().await;
-}
-
 #[tokio::test]
 async fn unexpired_allow_is_replayed_without_a_new_row() {
     let Some((seed, h, req)) = setup(GrantMode::Allow).await else {
@@ -91,7 +97,7 @@ async fn unexpired_allow_is_replayed_without_a_new_row() {
     assert_eq!(again.outcome(), Outcome::Allow);
     assert_eq!(again.decision_id, first.decision_id);
     assert_eq!(allows(&seed, &req.request_id).await, (1, 1));
-    cleanup(&seed).await;
+    seed.cleanup_with_executions().await;
 }
 
 #[tokio::test]
@@ -115,26 +121,83 @@ async fn expired_never_executed_allow_is_superseded_under_the_same_request_id() 
         .unwrap();
     assert_eq!(replay.decision_id, fresh.decision_id);
     assert_eq!(allows(&seed, &req.request_id).await, (2, 1));
-    cleanup(&seed).await;
+    seed.cleanup_with_executions().await;
 }
 
 #[tokio::test]
-async fn expired_but_executed_allow_is_replayed_not_superseded() {
+async fn expired_released_allow_is_superseded_under_the_same_request_id() {
     let Some((seed, h, req)) = setup(GrantMode::Allow).await else {
         return;
     };
     let first = propose_action(&h.deps, &seed.agent, req.clone())
         .await
         .unwrap();
-    mark_executed(&seed, &first.decision_id).await;
+    record_execution(&seed, &first.decision_id, "released").await;
     age_decisions(&seed, &req.request_id, 120.0).await;
-    let again = propose_action(&h.deps, &seed.agent, req.clone())
+    let fresh = propose_action(&h.deps, &seed.agent, req.clone())
         .await
         .unwrap();
-    assert_eq!(again.outcome(), Outcome::Allow);
-    assert_eq!(again.decision_id, first.decision_id);
+    assert_eq!(fresh.outcome(), Outcome::Allow);
+    assert_ne!(fresh.decision_id, first.decision_id);
+    assert_eq!(allows(&seed, &req.request_id).await, (2, 1));
+    seed.cleanup_with_executions().await;
+}
+
+#[tokio::test]
+async fn expired_but_executed_allow_is_replayed_not_superseded() {
+    for status in ["started", "executed", "failed"] {
+        let Some((seed, h, req)) = setup(GrantMode::Allow).await else {
+            return;
+        };
+        let first = propose_action(&h.deps, &seed.agent, req.clone())
+            .await
+            .unwrap();
+        record_execution(&seed, &first.decision_id, status).await;
+        age_decisions(&seed, &req.request_id, 120.0).await;
+        let again = propose_action(&h.deps, &seed.agent, req.clone())
+            .await
+            .unwrap();
+        assert_eq!(again.outcome(), Outcome::Allow, "{status}");
+        assert_eq!(again.decision_id, first.decision_id, "{status}");
+        assert_eq!(allows(&seed, &req.request_id).await, (1, 1), "{status}");
+        seed.cleanup_with_executions().await;
+    }
+}
+
+#[tokio::test]
+async fn supersede_waits_for_the_claim_lock_and_sees_the_claimed_execution() {
+    let Some((seed, h, req)) = setup(GrantMode::Allow).await else {
+        return;
+    };
+    let first = propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    age_decisions(&seed, &req.request_id, 120.0).await;
+    // The Computer Runtime's claim: the decision's lock, then the execution row.
+    let mut claim = seed.tx().await;
+    sqlx::query(DECISION_LOCK_SQL)
+        .bind(&first.decision_id)
+        .execute(&mut *claim)
+        .await
+        .unwrap();
+    let store = Store::from_pool(seed.pool.clone());
+    let (user, decision) = (seed.user.clone(), first.decision_id.clone());
+    let mut supersede = tokio::spawn(async move {
+        store
+            .supersede_expired_allow(&user, &decision, TTL_SECS)
+            .await
+    });
+    assert!(
+        tokio::time::timeout(STILL_WAITING, &mut supersede)
+            .await
+            .is_err(),
+        "supersede must wait for the claim's lock"
+    );
+    insert_execution(&mut claim, &seed, &first.decision_id, "started").await;
+    claim.commit().await.unwrap();
+    assert!(!supersede.await.unwrap().unwrap());
     assert_eq!(allows(&seed, &req.request_id).await, (1, 1));
-    cleanup(&seed).await;
+    seed.cleanup_with_executions().await;
 }
 
 #[tokio::test]
@@ -154,7 +217,7 @@ async fn concurrent_retries_after_expiry_share_one_fresh_decision() {
     assert_eq!(a.outcome(), Outcome::Allow);
     assert_eq!(a.decision_id, b.decision_id);
     assert_eq!(allows(&seed, &req.request_id).await, (2, 1));
-    cleanup(&seed).await;
+    seed.cleanup_with_executions().await;
 }
 
 #[tokio::test]
@@ -174,7 +237,7 @@ async fn different_action_under_the_same_request_id_is_a_conflict_even_after_exp
     assert_eq!(err.code(), tonic::Code::InvalidArgument);
     assert_eq!(err.message(), "request_id_conflict");
     assert_eq!(allows(&seed, &req.request_id).await, (1, 1));
-    cleanup(&seed).await;
+    seed.cleanup_with_executions().await;
 }
 
 #[tokio::test]
@@ -199,5 +262,5 @@ async fn approval_consumed_by_the_superseded_allow_carries_over() {
     assert_ne!(fresh.decision_id, allowed.decision_id);
     assert_eq!(seed.count_rows("policy.approval").await, 1);
     assert_eq!(allows(&seed, &req.request_id).await, (2, 1));
-    cleanup(&seed).await;
+    seed.cleanup_with_executions().await;
 }

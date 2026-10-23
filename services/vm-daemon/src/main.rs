@@ -1,15 +1,20 @@
-//! VM daemon binary: health endpoint and, when mTLS material is configured, the `Desktop` gRPC
-//! server. Without `VM_DAEMON_TLS_*` the gRPC surface is not exposed at all (fail closed).
+//! VM daemon binary: health endpoint and, when mTLS material is configured, the `Desktop` and
+//! `KeyDistribution` gRPC server. Without `VM_DAEMON_TLS_*` the gRPC surface is not exposed at
+//! all (fail closed).
 
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 
+use exec_token::ED25519_PUBLIC_KEY_LEN;
 use service_kit::mtls::MtlsConfig;
 use tonic::transport::Channel;
 use vm_daemon::api::{DesktopService, TLS_ENV_PREFIX};
 use vm_daemon::desktop::{DesktopConfig, DesktopManager};
 use vm_daemon::host::SystemHost;
+use vm_daemon::keys::{load_root, RootedKeyPublisher, TrustedKeys, KEY_SET_ROOT_PATH};
 use vm_daemon::sync::{self, SyncConfig};
+use vm_daemon::token::Ledger;
 
 /// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "vm-daemon";
@@ -46,9 +51,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(SystemHost),
             DesktopConfig::default(),
         ));
+        let keys = Arc::new(TrustedKeys::new(trusted_root()));
+        let desktop = DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new()));
         tonic::transport::Server::builder()
             .tls_config(tls.server_tls())?
-            .add_service(DesktopService::new(manager).into_server())
+            .add_service(desktop.into_server())
+            .add_service(RootedKeyPublisher::new(keys).into_server())
             .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), shutdown())
             .await?;
     } else {
@@ -56,6 +64,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     health.await??;
     Ok(())
+}
+
+/// The key-set root key baked into the image; `None` (every agent input refused) when missing.
+fn trusted_root() -> Option<[u8; ED25519_PUBLIC_KEY_LEN]> {
+    load_root(Path::new(KEY_SET_ROOT_PATH))
+        .inspect_err(|e| {
+            tracing::error!(error = %e, "no key-set root key: every AgentInput will be refused");
+        })
+        .ok()
 }
 
 /// Settings of the `/shared` sync from the environment, `None` when it is not configured:

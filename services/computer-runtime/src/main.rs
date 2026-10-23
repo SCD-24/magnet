@@ -14,7 +14,9 @@ use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::pg::PgStore;
 use computer_runtime::shared::{ObjectStore, S3Objects, SharedFiles};
+use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
+use token_verify::keys::{KeyPublisher, KeyState};
 
 /// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "computer-runtime";
@@ -24,6 +26,8 @@ const DEFAULT_PORT: u16 = 4240;
 const DEFAULT_GRPC_PORT: u16 = 4241;
 /// How often locks are scanned for expiry and idle warnings.
 const CONTROL_SCAN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+/// The only workload that may publish execution-token keys.
+const GUARD_WORKLOAD: &str = "/policy-guard";
 /// Default log level.
 const DEFAULT_LOG_LEVEL: &str = "info";
 
@@ -37,11 +41,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
 
     let driver = start_driver(&cfg.vm_driver).await?;
+    let keys = Arc::new(KeyState::new());
     let desktops: Arc<dyn DesktopDriver> = if let Some(url) = &cfg.vm_daemon_url_template {
         Arc::new(GrpcDesktopDriver::new(
             tls.clone(),
             url.clone(),
             cfg.vm_daemon_tls_domain.clone(),
+            keys.clone(),
         ))
     } else {
         tracing::warn!("VM_DAEMON_URL_TEMPLATE not set: using the in-memory fake desktops");
@@ -66,7 +72,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_desktops(desktops)
         .with_settings(pg.clone())
         .with_actions(pg.clone())
-        .with_decision_ttl(cfg.decision_ttl_secs)
         .with_claim_timeout(cfg.claim_timeout)
         .with_locks(pg.clone()),
     );
@@ -76,7 +81,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         objects.clone(),
         lifecycle.control.clone(),
         Arc::new(SystemClock),
-        cfg.decision_ttl_secs,
         FileLimits {
             agent_quota: cfg.files_agent_quota_bytes,
             user_quota: cfg.shared_quota_bytes,
@@ -110,8 +114,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ComputerService::new(lifecycle)
                 .with_shared(shared)
                 .with_files(files)
+                .with_keys(keys.clone())
                 .into_server(),
         )
+        .add_service(KeyDistributionServer::new(KeyPublisher::new(
+            keys,
+            GUARD_WORKLOAD,
+        )))
         .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), shutdown());
     grpc.await?;
     health.await??;

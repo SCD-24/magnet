@@ -79,24 +79,6 @@ fn defaults_apply_when_optional_vars_are_unset() {
 }
 
 #[test]
-fn decision_ttl_defaults_to_a_minute_and_is_configurable() {
-    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-    assert_eq!(cfg.decision_ttl_secs, 60);
-    let cfg = parse(&[
-        ("DATABASE_URL", "postgres://x"),
-        ("COMPUTER_DECISION_TTL_SECS", "5"),
-    ])
-    .unwrap();
-    assert_eq!(cfg.decision_ttl_secs, 5);
-    let err = parse(&[
-        ("DATABASE_URL", "postgres://x"),
-        ("COMPUTER_DECISION_TTL_SECS", "0"),
-    ])
-    .unwrap_err();
-    assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
-}
-
-#[test]
 fn claim_timeout_defaults_to_five_minutes_and_is_configurable_from_twelve_seconds() {
     let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
     assert_eq!(cfg.claim_timeout, 300);

@@ -19,9 +19,17 @@ Stable `FailedPrecondition` messages: `approval_expired`, `already_decided`, `ac
 
 Required: `DATABASE_URL`, `PRINCIPALS_URL`, `TOOL_RISK_URL`, `EXECUTOR_URL`, `INTENT_JUDGE_URL`, `EGRESS_KEYS_URL`, `GUARD_SIGNING_KEY_DIR`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `USER_DIRECTORY_URL`, `TEMPORAL_ADDRESS` (`host:port`, e.g. `localhost:7233`), `TEMPORAL_NAMESPACE`, plus the `GUARD_TLS_*` mTLS material.
 
-Optional: `OIDC_JWKS_URL` (override; by default the JWKS is discovered from `${OIDC_ISSUER}/.well-known/openid-configuration`), `STEP_UP_ACR` (default `stepup`, the Keycloak LoA 2 acr in `infra/keycloak/magnet-realm.json`), `STEP_UP_MAX_AGE_SECS` (default `300`), `INTENT_JUDGE_TIMEOUT_MS` (default `5000`; per-request judge deadline, a miss answers ASK), `PORT`, `GRPC_PORT`, `LOG_LEVEL`.
+Optional: `OIDC_JWKS_URL` (override; by default the JWKS is discovered from `${OIDC_ISSUER}/.well-known/openid-configuration`), `STEP_UP_ACR` (default `stepup`, the Keycloak LoA 2 acr in `infra/keycloak/magnet-realm.json`), `STEP_UP_MAX_AGE_SECS` (default `300`), `INTENT_JUDGE_TIMEOUT_MS` (default `5000`; per-request judge deadline, a miss answers ASK), `COMPUTER_KEYS_URL` (Computer Runtime gRPC `KeyDistribution` URL, e.g. `https://computer-runtime:4241`; unset or empty means no keys are pushed there, so computer and file actions are refused), `COMPUTER_DECISION_TTL_SECS` (default `60`, at most `300`), `PORT`, `GRPC_PORT`, `LOG_LEVEL`.
 
-User tokens are never logged.
+Key-set root key: `GUARD_KEYSET_ROOT_KEY_DIR` (optional) is a directory holding `root.pem`, a PKCS#8 Ed25519 private key with mode `0600` (group/other access stops startup). It is a separate secret from `GUARD_SIGNING_KEY_DIR`. The guard signs every key set it pushes with it (`signed_key_set`, audience `vm-daemon-keys`, valid for one hour, re-signed on every push), so VM daemons trust the set even though Computer Runtime relays it. When unset, the guard warns once at startup and pushes unsigned key sets, which VM daemons refuse. The VM image's `KEYSET_ROOT_PUBKEY` build arg is the raw public key in hex:
+
+```sh
+openssl pkey -in root.pem -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \n'
+```
+
+Rotating the root key needs a new VM image.
+
+User tokens, private keys and signed key sets are never logged.
 
 ## Tests
 

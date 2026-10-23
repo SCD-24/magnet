@@ -543,7 +543,12 @@ services:
       # https is required: tonic only uses TLS for https URLs and egress-proxy 4211 is TLS-only.
       # The egress-proxy cert must cover the host name `egress-proxy`.
       EGRESS_KEYS_URL: https://egress-proxy:4211
+      # computer-runtime's gRPC port (TLS-only); the guard pushes its execution-token keys there.
+      # Without it computer and file actions are refused. Compose leaves it empty (compose.env),
+      # where computer-runtime is opt-in.
+      COMPUTER_KEYS_URL: https://computer-runtime:4241
       GUARD_SIGNING_KEY_DIR: /var/run/magnet/guard-keys
+      GUARD_KEYSET_ROOT_KEY_DIR: /var/run/magnet/guard-root-key
       GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
       GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
       GUARD_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
@@ -563,12 +568,19 @@ services:
         mountPath: /var/run/magnet/guard-keys
         path: magnet/policy-guard/signing-keys
         keys: [current.pem, current.json]
+      # Ed25519 root of trust for VM daemons; its public key is baked into the agent VM image
+      # (KEYSET_ROOT_PUBKEY); kept apart from the rotating signing keys.
+      - env: GUARD_KEYSET_ROOT_KEY_DIR
+        mountPath: /var/run/magnet/guard-root-key
+        path: magnet/policy-guard/keyset-root-key
+        keys: [root.pem]
     compose:
       env:
         DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+        COMPUTER_KEYS_URL: ''
       dependsOn: [postgres, temporal, keycloak]
     dependsOnMigrations: true
     deploy:

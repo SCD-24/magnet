@@ -102,6 +102,7 @@ pub fn action_outcome(
         reason: reason.to_string(),
         approval_id: approval_id.to_string(),
         result: Vec::new(),
+        execution_token: String::new(),
     }
 }
 

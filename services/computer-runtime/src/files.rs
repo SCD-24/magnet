@@ -118,7 +118,6 @@ pub struct FileActions {
     objects: Option<Arc<dyn ObjectStore>>,
     control: Arc<Control>,
     clock: Arc<dyn Clock>,
-    decision_ttl: i64,
     limits: FileLimits,
 }
 
@@ -132,7 +131,6 @@ impl FileActions {
         objects: Option<Arc<dyn ObjectStore>>,
         control: Arc<Control>,
         clock: Arc<dyn Clock>,
-        decision_ttl: i64,
         limits: FileLimits,
     ) -> Self {
         Self {
@@ -141,13 +139,12 @@ impl FileActions {
             objects,
             control,
             clock,
-            decision_ttl,
             limits,
         }
     }
 
-    /// Carries out `action` for `req.agent_id`, but only after re-checking the Policy Guard's
-    /// decision: an unexpired ALLOW for exactly this action, not executed before, and the user
+    /// Carries out `action` for `req.agent_id`, but only under an action token verified on
+    /// arrival that had not expired, for a decision neither superseded nor executed before, and the user
     /// must not hold the input lock (a pending request does not block). A refusal
     /// executes nothing and is audited. A backend failure before anything was persisted (a read,
     /// a list, or storing the new object) releases the claim, so the same request may retry. A
@@ -173,30 +170,39 @@ impl FileActions {
             .state
             .blocks_agent();
         let now = self.clock.now_secs();
-        match self
-            .actions
-            .claim(req, held, now, now, self.decision_ttl)
-            .await?
-        {
-            Ok(Claim::Run) => {}
+        let claim_id = match self.actions.claim(req, held, now).await? {
+            Ok(Claim::Run(claim_id)) => claim_id,
             Ok(Claim::Executed(summary)) => return Ok(FileOutcome::Replayed(summary)),
             Err(reason) => return Err(reason.status()),
-        }
+        };
         let result = match self.perform(objects.as_ref(), req, action).await {
             Ok(v) => v,
             Err(Fail::Expected(code)) => json!({ "error": code }),
             Err(Fail::Backend(e)) => {
-                release_claim(self.actions.as_ref(), req, self.clock.now_secs()).await;
+                release_claim(self.actions.as_ref(), req, &claim_id, self.clock.now_secs()).await;
                 return Err(e.into());
             }
             Err(Fail::Consumed(e)) => {
                 // A missing audit is logged by `finish_durably`; the call answers the failure.
-                let _ =
-                    finish_durably(self.actions.as_ref(), req, false, self.clock.now_secs()).await;
+                let _ = finish_durably(
+                    self.actions.as_ref(),
+                    req,
+                    &claim_id,
+                    false,
+                    self.clock.now_secs(),
+                )
+                .await;
                 return Err(e.into());
             }
         };
-        finish_durably(self.actions.as_ref(), req, true, self.clock.now_secs()).await?;
+        finish_durably(
+            self.actions.as_ref(),
+            req,
+            &claim_id,
+            true,
+            self.clock.now_secs(),
+        )
+        .await?;
         Ok(FileOutcome::Result(result))
     }
 

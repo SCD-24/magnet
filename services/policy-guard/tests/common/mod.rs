@@ -699,6 +699,25 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
+    /// A `TOOL_CALL` request for the `computer` tool with a fresh request id.
+    pub fn computer_request(&self) -> ActionRequest {
+        let mut req = self.request();
+        req.tool_ref = "computer@1:click".into();
+        req.arguments = br#"{"x":1,"y":2}"#.to_vec();
+        req
+    }
+
+    /// `cleanup`, plus the Computer Runtime's execution rows.
+    pub async fn cleanup_with_executions(&self) {
+        let mut tx = self.tx().await;
+        sqlx::query("DELETE FROM computer.action_execution")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        self.cleanup().await;
+    }
+
     /// A `MESSAGE` request to `agent:<recipient_id>` carrying only the text hash.
     pub fn message_request(&self, recipient_id: &str) -> ActionRequest {
         let arguments = format!(

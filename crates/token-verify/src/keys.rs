@@ -13,15 +13,18 @@ use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublicKey, PublishKeysRespon
 use service_kit::mtls::peer_spiffe_id;
 use tonic::{Request, Response, Status};
 
-/// Workload path of the only identity allowed to publish keys.
-pub const GUARD_WORKLOAD: &str = "/policy-guard";
+#[derive(Default)]
+struct Current {
+    verify: Arc<KeySet>,
+    published: ProtoKeySet,
+}
 
-/// Current key set shared between the gRPC publisher and request verification.
+/// Current key set shared between the gRPC publisher and token verification.
 ///
 /// Starts empty, which means "no valid keys" and fails closed.
 #[derive(Default)]
 pub struct KeyState {
-    inner: RwLock<Arc<KeySet>>,
+    inner: RwLock<Current>,
 }
 
 impl KeyState {
@@ -37,28 +40,54 @@ impl KeyState {
     /// Panics if the lock is poisoned.
     #[must_use]
     pub fn snapshot(&self) -> Arc<KeySet> {
-        self.inner.read().expect("key lock").clone()
+        self.inner.read().expect("key lock").verify.clone()
+    }
+
+    /// The accepted keys (expired ones already dropped) with the request's `signed_key_set` exactly
+    /// as received, for relaying unchanged to another holder.
+    ///
+    /// # Panics
+    /// Panics if the lock is poisoned.
+    #[must_use]
+    pub fn published(&self) -> ProtoKeySet {
+        self.inner.read().expect("key lock").published.clone()
+    }
+
+    /// True when no valid key is held.
+    ///
+    /// # Panics
+    /// Panics if the lock is poisoned.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.inner.read().expect("key lock").verify.is_empty()
     }
 
     /// Atomically replaces the whole key set.
     ///
     /// # Panics
     /// Panics if the lock is poisoned.
-    pub fn replace(&self, set: KeySet) {
-        *self.inner.write().expect("key lock") = Arc::new(set);
+    pub fn replace(&self, set: KeySet, published: ProtoKeySet) {
+        *self.inner.write().expect("key lock") = Current {
+            verify: Arc::new(set),
+            published,
+        };
     }
 }
 
 /// `KeyDistribution` implementation backed by a [`KeyState`].
 pub struct KeyPublisher {
     state: Arc<KeyState>,
+    allowed_workload: &'static str,
 }
 
 impl KeyPublisher {
-    /// Creates a publisher updating `state`.
+    /// Creates a publisher updating `state`, accepting only the peer workload `allowed_workload`.
     #[must_use]
-    pub fn new(state: Arc<KeyState>) -> Self {
-        Self { state }
+    pub fn new(state: Arc<KeyState>, allowed_workload: &'static str) -> Self {
+        Self {
+            state,
+            allowed_workload,
+        }
     }
 }
 
@@ -103,16 +132,20 @@ fn add_key(
     Ok(true)
 }
 
-fn build_set(keys: &[PublicKey], now: u64) -> Result<(KeySet, u32), Status> {
+fn build_set(request: &ProtoKeySet, now: u64) -> Result<(KeySet, ProtoKeySet), Status> {
     let mut set = KeySet::new();
     let mut seen = HashSet::new();
-    let mut accepted = 0u32;
-    for key in keys {
+    let mut accepted = Vec::new();
+    for key in &request.keys {
         if add_key(&mut set, &mut seen, key, now)? {
-            accepted += 1;
+            accepted.push(key.clone());
         }
     }
-    Ok((set, accepted))
+    let published = ProtoKeySet {
+        keys: accepted,
+        signed_key_set: request.signed_key_set.clone(),
+    };
+    Ok((set, published))
 }
 
 #[tonic::async_trait]
@@ -122,12 +155,16 @@ impl KeyDistribution for KeyPublisher {
         request: Request<ProtoKeySet>,
     ) -> Result<Response<PublishKeysResponse>, Status> {
         let peer = peer_spiffe_id(&request)?;
-        if peer.workload() != GUARD_WORKLOAD {
+        if peer.workload() != self.allowed_workload {
             tracing::warn!(peer = peer.workload(), "non-guard PublishKeys");
-            return Err(Status::permission_denied("only policy-guard may publish"));
+            return Err(Status::permission_denied(format!(
+                "only {} may publish",
+                self.allowed_workload.trim_start_matches('/')
+            )));
         }
-        let (set, accepted) = build_set(&request.get_ref().keys, unix_now())?;
-        self.state.replace(set);
+        let (set, published) = build_set(request.get_ref(), unix_now())?;
+        let accepted = u32::try_from(published.keys.len()).unwrap_or(u32::MAX);
+        self.state.replace(set, published);
         tracing::info!(accepted, "execution-token key set replaced");
         Ok(Response::new(PublishKeysResponse { accepted }))
     }

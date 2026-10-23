@@ -468,6 +468,7 @@ services:
       EGRESS_KEYS_URL: 'https://egress-proxy:4211'
       EXECUTOR_URL: 'http://connector-runner:4121'
       GRPC_PORT: '4201'
+      GUARD_KEYSET_ROOT_KEY_DIR: '/var/run/magnet/guard-root-key'
       GUARD_SIGNING_KEY_DIR: '/var/run/magnet/guard-keys'
       GUARD_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -489,6 +490,7 @@ services:
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard/guard-keys:/var/run/magnet/guard-keys:ro'
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard/guard-root-key:/var/run/magnet/guard-root-key:ro'
   egress-proxy:
     image: 'ghcr.io/scd-24/magnet-egress-proxy:${MAGNET_IMAGE_TAG:-dev}'
     build:

@@ -68,7 +68,6 @@ pub async fn env_with(wrap: impl FnOnce(Arc<FakeDriver>) -> Arc<dyn VmDriver>) -
         )
         .with_settings(Arc::new(store.clone()))
         .with_actions(Arc::new(store.clone()))
-        .with_decision_ttl(60)
         .with_locks(Arc::new(store.clone())),
     );
     Some(Env {

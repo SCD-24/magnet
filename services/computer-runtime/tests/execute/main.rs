@@ -12,7 +12,7 @@ mod replay;
 use std::sync::Arc;
 
 use common::actions::{
-    args, decision, env, hash, refusal, request, run, run_outcome, DECISION, OTHER_USER, TOOL,
+    args, decision, env, refusal, request, run, run_outcome, DECISION, OTHER_USER, TOOL,
 };
 use common::{isolated, shared, Fixture, AGENT, USER};
 use computer_runtime::clock::Clock;
@@ -22,5 +22,4 @@ use computer_runtime::execute::{
 };
 use computer_runtime::memory::{Write, WriteFault};
 use computer_runtime::settings::Change;
-use serde_json::json;
 use tonic::Code;

@@ -135,6 +135,14 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(text).not.toMatch(/^(?:VOLUME|COPY)\b[^\n]*\/shared\b/m);
   });
 
+  it('bakes only the key-set root PUBLIC key, never under /etc/magnet', () => {
+    expect(text).toMatch(/^ARG KEYSET_ROOT_PUBKEY=$/m);
+    expect(text).toContain('/usr/local/share/magnet/keyset-root.pub');
+    expect(text).toMatch(/\[0-9a-fA-F\]\{64\}/);
+    expect(text).not.toMatch(/\/etc\/magnet[^\n]*(?:keyset-root|root\.pem)/);
+    expect(text).not.toMatch(/^COPY\b[^\n]*\.pem/m);
+  });
+
   it('exposes no VNC port', () => {
     const exposed = lines.filter((line) => line.startsWith('EXPOSE')).join(' ');
     expect(exposed).not.toMatch(/\b59\d\d\b/);
@@ -363,7 +371,9 @@ describe('agent-vm-image workflow job (#191)', () => {
     const script = read('scripts/agent-vm-test.sh');
     expect(script).toContain('CONTAINER_ENGINE');
     expect(script).toContain('--privileged');
-    expect(script).toContain('tests/image.rs');
+    expect(script).toContain(
+      '--test image --test image_input --test image_shared --test image_lifecycle',
+    );
     expect(statSync(`${root}scripts/agent-vm-test.sh`).mode & 0o111).not.toBe(0);
   });
 });

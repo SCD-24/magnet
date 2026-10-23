@@ -13,6 +13,8 @@ mod settings;
 mod shared;
 mod vm;
 
+pub use actions::DECISION_LOCK_SQL;
+
 /// Maximum pool connections.
 const MAX_CONNECTIONS: u32 = 8;
 /// Postgres `insufficient_privilege` SQLSTATE, raised by a violated row-level-security check.

@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
 import type { AgentTool } from '@magnet/runtime-contracts';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
-import { allow, ask, base, harness, textRes, useRes, ID } from './step-harness.js';
+import { ask, base, decided, harness, textRes, useRes, ID } from './step-harness.js';
 
 const filesTool: AgentTool = {
   modelName: 'files_write',
@@ -40,8 +40,6 @@ function fake(result: string | ConnectError) {
   return { client, files, computer };
 }
 
-const decided = (text: string) => ({ ...allow(text), decisionId: 'dec1' });
-
 function toolResult(h: ReturnType<typeof harness>) {
   return h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
     content: string;
@@ -67,6 +65,7 @@ describe('files tool execution after ALLOW', () => {
         arguments: { a: 1 },
         destination: 'internal:files',
         credentialHandle: '',
+        executionToken: 'tok1',
       },
     ]);
     const v = toolResult(h);
@@ -105,7 +104,7 @@ describe('files tool execution after ALLOW', () => {
 
   it('maps each runtime refusal to its own tool error', async () => {
     const seen = new Set<string>();
-    for (const reason of ['decision_not_found', 'decision_not_allowed', 'decision_mismatch']) {
+    for (const reason of ['decision_not_found', 'decision_used']) {
       const { client } = fake(new ConnectError(reason, Code.FailedPrecondition));
       const h = harness([useRes('files_write'), textRes('done')], [decided('g')], client);
       await h.acts.runAgentStep(input);
@@ -114,7 +113,22 @@ describe('files tool execution after ALLOW', () => {
       expect(v.content).toContain(`files action refused: ${reason}`);
       seen.add(v.content);
     }
-    expect(seen.size).toBe(3);
+    expect(seen.size).toBe(2);
+  });
+
+  it('turns a token refusal into a tool error without re-proposing or showing the token', async () => {
+    for (const reason of ['token_missing', 'token_invalid', 'token_mismatch']) {
+      const { client, files } = fake(new ConnectError(reason, Code.FailedPrecondition));
+      const h = harness([useRes('files_write'), textRes('done')], [decided('g')], client);
+      await h.acts.runAgentStep(input);
+      const v = toolResult(h);
+      expect(v.isError).toBe(true);
+      expect(v.content).toContain(`files action refused: ${reason}`);
+      expect(v.content).toContain('nothing ran');
+      expect(v.content).not.toContain('tok1');
+      expect(h.proposed).toHaveLength(1);
+      expect(files).toHaveLength(1);
+    }
   });
 
   it('re-proposes an expired decision once under the same request id, then executes', async () => {
@@ -137,13 +151,14 @@ describe('files tool execution after ALLOW', () => {
     };
     const h = harness(
       [useRes('files_write'), textRes('done')],
-      [decided('first'), { ...decided('second'), decisionId: 'dec2' }],
+      [decided('first'), { ...decided('second'), decisionId: 'dec2', executionToken: 'tok2' }],
       client,
     );
     await h.acts.runAgentStep(input);
     expect(h.proposed).toHaveLength(2);
     expect(h.proposed[1]?.requestId).toBe(h.proposed[0]?.requestId);
     expect(calls.map((c) => c.decisionId)).toEqual(['dec1', 'dec2']);
+    expect(calls.map((c) => c.executionToken)).toEqual(['tok1', 'tok2']);
     expect(toolResult(h).isError).toBe(false);
   });
 

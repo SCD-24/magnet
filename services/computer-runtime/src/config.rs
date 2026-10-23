@@ -14,8 +14,6 @@ pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
 pub const AGENT_RUNTIME_WORKLOAD: &str = "/agent-runtime";
 /// Workload path of the Agent Worker, allowed to call `ExecuteComputerAction` only.
 pub const AGENT_WORKER_WORKLOAD: &str = "/agent-worker";
-/// Seconds an ALLOW decision may be executed after it was made.
-pub const DEFAULT_DECISION_TTL_SECS: i64 = 60;
 /// Workloads allowed to call `Computer`; every other peer gets `PERMISSION_DENIED`.
 pub const ALLOWED_CALLERS: [&str; 2] = [PLATFORM_API_WORKLOAD, AGENT_RUNTIME_WORKLOAD];
 
@@ -127,8 +125,6 @@ pub struct Config {
     pub shared_quota_bytes: i64,
     /// Most bytes one agent may keep under `agents/<agent_id>/` (the `files@1` tool).
     pub files_agent_quota_bytes: i64,
-    /// Seconds an ALLOW decision may be executed after it was made.
-    pub decision_ttl_secs: i64,
     /// Seconds a VM claim lives without renewal (`VM_CLAIM_TIMEOUT_SECS`, at least
     /// [`MIN_VM_CLAIM_TIMEOUT_SECS`]); a driver call is abandoned after three of them.
     pub claim_timeout: i64,
@@ -212,11 +208,6 @@ impl Config {
                 &get,
                 "FILES_AGENT_QUOTA_BYTES",
                 DEFAULT_FILES_AGENT_QUOTA_BYTES,
-            )?,
-            decision_ttl_secs: num(
-                &get,
-                "COMPUTER_DECISION_TTL_SECS",
-                DEFAULT_DECISION_TTL_SECS,
             )?,
             claim_timeout: Some(num(
                 &get,

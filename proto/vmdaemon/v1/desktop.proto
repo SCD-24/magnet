@@ -15,15 +15,22 @@ service Desktop {
   // Stops the agent's desktop processes and removes its VNC socket. The user and home are kept.
   rpc StopDesktop(StopDesktopRequest) returns (StopDesktopResponse);
   // Relays bytes to and from the agent's VNC unix socket. The first client message carries only
-  // agent_id; later ones carry data. NOT_FOUND when the desktop is not running.
+  // agent_id; later ones carry data. Any message may carry a control token. Viewer input reaches
+  // the socket only while SetControl says the user holds the lock AND the stream holds an
+  // unexpired control token for the agent; otherwise it is dropped and the stream stays open.
+  // NOT_FOUND when the desktop is not running.
   rpc StreamDesktop(stream StreamDesktopRequest) returns (stream StreamDesktopResponse);
   // Tells the daemon who holds the agent's input lock. While held_by_user, AgentInput is refused.
-  // The Computer Runtime pushes every lock change; a daemon that never heard about an agent
-  // lets the agent drive. Idempotent.
+  // held_by_user is needed but not enough for viewer input on StreamDesktop, which also needs a
+  // valid control token on that stream. The Computer Runtime pushes every lock change; a daemon
+  // that never heard about an agent lets the agent drive. Idempotent.
   rpc SetControl(SetControlRequest) returns (SetControlResponse);
   // Performs one agent input action (mouse or keyboard) on the agent's desktop through xdotool,
   // as the agent's Linux user. FAILED_PRECONDITION "control_held_by_user" while the user holds
-  // the input lock; nothing is sent to the desktop then.
+  // the input lock; nothing is sent to the desktop then. The daemon verifies execution_token
+  // itself against the key set it trusts: FAILED_PRECONDITION token_missing, token_invalid,
+  // token_mismatch, token_expired, token_replayed. kind and args must equal the input derived
+  // from tool_ref + arguments.
   rpc AgentInput(AgentInputRequest) returns (AgentInputResponse);
 }
 
@@ -57,6 +64,9 @@ message StreamDesktopRequest {
   string agent_id = 1;
   // Later messages: bytes for the VNC socket.
   bytes data = 2;
+  // Any message: a control token (PASETO v4.public, aud vm-daemon-control, sub = agent_id) minted
+  // by Policy Guard. Applied before this message's data. A bearer credential: never log it.
+  string control_token = 3;
 }
 
 message StreamDesktopResponse {
@@ -78,6 +88,15 @@ message AgentInputRequest {
   // One of: move (x y), click (button), scroll (up|down), type (text), key (combo).
   string kind = 3;
   repeated string args = 4;
+  // The Policy Guard's action token for exactly this input.
+  string execution_token = 5;
+  // Pinned tool reference, e.g. "computer@1:click".
+  string tool_ref = 6;
+  // The arguments exactly as proposed: RFC 8785 (JCS) canonical JSON bytes.
+  bytes arguments = 7;
+  // Destination and credential handle as proposed; part of the Action Hash.
+  string destination = 8;
+  string credential_handle = 9;
 }
 
 message AgentInputResponse {}

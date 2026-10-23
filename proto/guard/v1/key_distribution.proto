@@ -4,15 +4,21 @@ package guard.v1;
 
 import "google/protobuf/timestamp.proto";
 
-// KeyDistribution is hosted by the Egress Proxy; the guard pushes keys.
+// KeyDistribution is hosted by the Egress Proxy and the Computer Runtime (publisher: policy-guard)
+// and the VM daemon (publisher: computer-runtime; the daemon ignores `keys` and accepts only
+// `signed_key_set`, verified against the key-set root key baked into the VM image).
 service KeyDistribution {
-  // PublishKeys replaces the proxy's execution-token public key set.
+  // PublishKeys replaces the receiver's execution-token public key set.
   rpc PublishKeys(KeySet) returns (PublishKeysResponse);
 }
 
 // KeySet is the full set of valid public keys.
 message KeySet {
   repeated PublicKey keys = 1;
+  // PASETO v4.public token signed by the Policy Guard's key-set root key (exec_token::mint_key_set:
+  // the same keys plus iat/exp, audience vm-daemon-keys). Empty when the guard has no root key.
+  // Relayed unchanged by the Computer Runtime; the egress proxy and the Computer Runtime ignore it.
+  string signed_key_set = 2;
 }
 
 // PublicKey is an Ed25519 verification key.

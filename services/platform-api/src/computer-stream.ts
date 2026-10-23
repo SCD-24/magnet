@@ -9,7 +9,7 @@ import {
 } from '@magnet/api-contract';
 import type { ControlLock } from '@magnet/guard-proto';
 import { VmState } from '@magnet/guard-proto';
-import type { Agents, Computer, UserDirectory } from '@magnet/guard-proto';
+import type { Agents, Computer, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
 import { AuthError } from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -44,6 +44,11 @@ export interface ComputerStreamDeps {
   agents: Client<typeof Agents>;
   /** Computer Runtime client; absent when COMPUTER_URL is unset (upgrades answer 503). */
   computer?: Client<typeof Computer> | undefined;
+  /**
+   * Policy Guard client that mints the control tokens the holder's stream relays to the VM daemon;
+   * without it no token is sent, so the daemon drops viewer input (fail closed).
+   */
+  guard?: Client<typeof PolicyGuard> | undefined;
   /** HMAC key of view tickets; absent when COMPUTER_TICKET_SECRET is unset (upgrades answer 503). */
   ticketSecret?: string | undefined;
   /**
@@ -195,15 +200,17 @@ class ComputerStreamHub implements Stream {
     const claims = this.checkTicket(new URL(req.url ?? '/', BASE), secret, who.userId);
     const lock = await this.checkDesktop(computer, claims);
     await this.consume(this.store, claims);
-    return { claims, lock, tokenExpiresAt: who.expiresAt };
+    return { claims, lock, tokenExpiresAt: who.expiresAt, bearer: who.bearer };
   }
 
   private async authenticate(req: IncomingMessage) {
     try {
-      const id = await this.deps.verifier.verify(authorizationOf(req));
+      const authorization = authorizationOf(req);
+      const id = await this.deps.verifier.verify(authorization);
       const { issuer, subject, preferredUsername } = id;
       const user = await this.deps.userDirectory.ensureUser({ issuer, subject, preferredUsername });
-      return { userId: user.userId, expiresAt: id.expiresAt };
+      const bearer = (authorization ?? '').replace(/^Bearer\s+/i, '');
+      return { userId: user.userId, expiresAt: id.expiresAt, bearer };
     } catch (err) {
       if (err instanceof AuthError) throw new Rejection(HTTP_UNAUTHORIZED, 'unauthorized');
       throw upstream(err, 'registry_unavailable');
@@ -314,6 +321,7 @@ class ComputerStreamHub implements Stream {
         this.deps.pollIntervalMs ??
         (this.feed === undefined ? COMPUTER_POLL_INTERVAL_MS : COMPUTER_SAFETY_POLL_INTERVAL_MS),
       feed: this.feed,
+      guard: this.deps.guard,
       heartbeatMs: this.deps.heartbeatMs ?? VIEW_HEARTBEAT_MS,
       maxViewers: this.deps.maxViewers ?? COMPUTER_MAX_VIEWERS,
     };

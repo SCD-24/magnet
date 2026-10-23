@@ -20,7 +20,7 @@ async fn placement_follows_the_agents_settings() {
         .await
         .unwrap();
     let second = "01ARZ3NDEKTSV4RRFFQ69G5FCE";
-    e.actions.add_decision(second, decision());
+    e.actions.add_decision(USER, second, decision());
     let mut r = request();
     r.decision_id = second.into();
     run(&e, &r).await.unwrap();

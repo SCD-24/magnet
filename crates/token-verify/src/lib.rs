@@ -1,0 +1,10 @@
+//! Verification of Policy Guard execution tokens and the key receiver shared by the services that check them.
+
+pub mod action;
+pub mod input;
+pub mod keys;
+
+#[cfg(test)]
+mod action_tests;
+#[cfg(test)]
+mod keys_tests;

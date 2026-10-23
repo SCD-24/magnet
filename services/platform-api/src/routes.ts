@@ -8,6 +8,7 @@ import {
   sendError,
   sendJson,
 } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import type {
   AgentAdmin,
   Agents,
@@ -97,6 +98,8 @@ export interface RoutesDeps {
   sharedFiles?: SharedFilesService | undefined;
   /** Deadline for the /v1/me ListConnections call; defaults to `ME_PROVIDERS_TIMEOUT_MS`. */
   providersTimeoutMs?: number | undefined;
+  /** Receives warnings the routes cannot answer with. */
+  logger?: Logger | undefined;
 }
 
 interface Caller {

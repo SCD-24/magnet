@@ -224,6 +224,7 @@ function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
     arguments: a.call.input,
     destination: a.tool.destination,
     credentialHandle: a.tool.credentialHandle,
+    executionToken: a.out.executionToken,
   };
 }
 

@@ -5,6 +5,7 @@ members = [
   "crates/service-kit",
   "crates/exec-token",
   "crates/action-hash",
+  "crates/token-verify",
   "services/policy-guard",
   "services/egress-proxy",
   "services/oauth-broker",
@@ -48,6 +49,7 @@ guard-proto = { path = "crates/guard-proto" }
 service-kit = { path = "crates/service-kit" }
 exec-token = { path = "crates/exec-token" }
 action-hash = { path = "crates/action-hash" }
+token-verify = { path = "crates/token-verify" }
 
 [workspace.lints.rust]
 missing_docs = "warn"

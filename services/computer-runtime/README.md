@@ -7,6 +7,10 @@ Every call is mTLS; the caller's SPIFFE id (`spiffe://magnet.local/<workload>`) 
 `ExecuteComputerAction` and `ExecuteFileAction`; `/vm/<vm_id>` for the shared-file RPCs. Anyone else
 gets `PERMISSION_DENIED` (`caller_not_allowed`).
 
+The runtime also hosts `guard.v1.KeyDistribution` on the same listener. The Policy Guard pushes its
+public execution-token keys there (`COMPUTER_KEYS_URL` on the guard side); any other caller gets
+`PERMISSION_DENIED`. The key set starts empty, which fails closed.
+
 ## Lifecycle
 
 `EnsureRunning`, `GetStatus`, `Sleep` and `Reset` take `(user_id, agent_id)`. The state machine is
@@ -141,9 +145,16 @@ Each case uses fresh state and archive directories under `TMPDIR`, one vCPU and 
 
 ## Actions
 
-`ExecuteComputerAction` reads the input lock, then re-checks and claims the Policy Guard decision in one
-transaction (unexpired ALLOW, matching ids and tool_ref, recomputed Action Hash, not executed before; a
-user-held lock from the earlier read also refuses), wakes the VM and desktop itself, then forwards the
+`ExecuteComputerAction` first verifies the Policy Guard's action token against the keys the guard
+published (`UNAVAILABLE` `token_keys_unavailable` while there are none): it must be signed for exactly
+this user, agent, task, request, decision, tool_ref and recomputed Action Hash (`token_missing`,
+`token_invalid`, `token_mismatch`), and its expiry is judged when the call arrives. It then reads the
+input lock and claims the decision in one transaction that first takes the decision's advisory lock,
+the same one the guard's supersede of an expired ALLOW takes, so the two never interleave. The claim
+reads only whether the decision exists for the user (`decision_not_found`) and was superseded, and the
+execution ledger: a superseded decision or an expired token is `decision_expired`, a decision with a
+started, executed or failed execution is `decision_used` (a released one is judged like a fresh one),
+and a user-held lock from the earlier read refuses too. It wakes the VM and desktop itself, then forwards the
 input to the VM daemon, which checks the lock again. A refusal at the claim appends
 `computer.action_refused`; after a claim the call appends `computer.action_executed`, or
 `computer.action_refused` with reason `execution_failed` (never the arguments). A temporary failure
@@ -151,9 +162,9 @@ input to the VM daemon, which checks the lock again. A refusal at the claim appe
 with reason `execution_retryable`, so the same request may retry. When the end of an execution cannot
 be recorded, the call answers `INTERNAL` (`audit_not_recorded`), never success. Checks before the claim
 append nothing: `PERMISSION_DENIED`, a non-ULID id, `arguments_not_canonical_json`,
-`unsupported_action`, `actions_unavailable` and `files_unavailable`. A replay appends nothing either.
-The decision is valid for `COMPUTER_DECISION_TTL_SECS` (default 60). `ExecuteFileAction` is described
-below.
+`unsupported_action`, the `token_*` refusals, `actions_unavailable` and `files_unavailable`. A replay
+of an executed decision is answered from the record whatever the token's expiry, and appends nothing
+either. The token is never logged or stored. `ExecuteFileAction` is described below.
 
 ## Control
 
@@ -240,7 +251,6 @@ REST settings routes to these RPCs and holds no write grants on `computer.agent_
 | `COMPUTER_TLS_CERT`               | required      | PEM file: this service's SPIFFE certificate                                     |
 | `COMPUTER_TLS_KEY`                | required      | PEM file: private key                                                           |
 | `COMPUTER_TLS_BUNDLE`             | required      | PEM file: trust bundle for peers (also used toward the VM daemon)               |
-| `COMPUTER_DECISION_TTL_SECS`      | 60            | Seconds an ALLOW decision may be executed after it was made                     |
 | `VM_DRIVER`                       | fake          | VM driver: `fake` or `firecracker`; empty is `fake`, anything else is refused   |
 | `VM_IMAGE_VERSION`                | base-1        | Image new and reset VMs boot from                                               |
 | `VM_DAEMON_URL_TEMPLATE`          | unset         | VM daemon gRPC URL with `{vm_id}`; unset uses in-memory fake desktops           |
@@ -272,7 +282,7 @@ REST settings routes to these RPCs and holds no write grants on `computer.agent_
 
 Without the `SHARED_FILES_S3_*` trio, `PutSharedFile`, `CommitSharedFile` and `ListSharedChanges`
 answer `UNAVAILABLE` (`shared_files_unavailable`) after their validation and authorization checks;
-`MoveSharedFile` and `DeleteSharedFile` still change the rows. `COMPUTER_DECISION_TTL_SECS`, the
+`MoveSharedFile` and `DeleteSharedFile` still change the rows. The
 `IDLE_*` values and both quotas must be numbers greater than zero, or the service refuses to start. `PORT` and `GRPC_PORT` fall back to their defaults when unparsable.
 
 `VM_DRIVER` accepts `fake`, `firecracker` or empty (`fake`); any other value refuses to start. The

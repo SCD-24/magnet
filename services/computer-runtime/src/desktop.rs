@@ -1,26 +1,28 @@
 //! The seam to the in-VM daemon's per-agent desktops. `GrpcDesktopDriver` calls the VM
 //! daemon's mTLS `Desktop` service; `FakeDesktopDriver` is the in-memory test double.
 
-// Test double: its mutex locks only panic if poisoned.
-#![allow(clippy::missing_panics_doc)]
+mod fake;
 
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, EnsureDesktopRequest, SetControlRequest, StopDesktopRequest,
     StreamDesktopRequest,
 };
 use service_kit::mtls::MtlsConfig;
+use token_verify::keys::KeyState;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::StreamExt;
-use tonic::transport::Endpoint;
+use tonic::transport::{Channel, Endpoint};
 
 use crate::driver::{DriverError, VmSpec};
+
+pub use fake::{fake_user, DesktopCall, FakeDesktopDriver, FakeInput};
 
 /// How long connecting to a VM daemon may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -33,6 +35,10 @@ pub const FAKE_RFB_BANNER: &[u8] = b"RFB 003.008\n";
 
 /// The daemon's refusal message while the user holds the agent's input lock.
 const HELD_BY_USER: &str = "control_held_by_user";
+/// The daemon's refusal message when the input names a display that is not the agent's desktop.
+const DISPLAY_MISMATCH: &str = "display_mismatch";
+/// Prefix of the daemon's refusal messages for the action token.
+const TOKEN_REFUSAL_PREFIX: &str = "token_";
 
 /// Why the daemon did not carry out an agent input.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,18 +47,77 @@ pub enum InputError {
     HeldByUser,
     /// The daemon rejected the input as malformed.
     Rejected,
+    /// The daemon refused the action token (`FAILED_PRECONDITION` `token_*`).
+    TokenRefused,
+    /// The display is not the one of the agent's running desktop (`FAILED_PRECONDITION`
+    /// `display_mismatch`); nothing was sent to the desktop.
+    DisplayMismatch,
     /// The daemon could not be reached or failed.
     Driver(DriverError),
+}
+
+/// What the viewer sends toward an agent's desktop, in order.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ToDesktop {
+    /// Bytes for the VNC socket.
+    Data(Vec<u8>),
+    /// The Policy Guard's control token, which lets the daemon pass this stream's input while
+    /// the user holds the lock. Never inspected or logged here.
+    ControlToken(String),
+}
+
+impl std::fmt::Debug for ToDesktop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Data(data) => f.debug_tuple("Data").field(&data.len()).finish(),
+            Self::ControlToken(_) => f.write_str("ControlToken(..)"),
+        }
+    }
 }
 
 /// A byte relay to one agent's VNC socket. Dropping `to_desktop` closes the desktop side;
 /// `from_desktop` ends when the desktop closes.
 #[derive(Debug)]
 pub struct DesktopStream {
-    /// Bytes for the desktop.
-    pub to_desktop: mpsc::Sender<Vec<u8>>,
+    /// Bytes and control tokens for the desktop.
+    pub to_desktop: mpsc::Sender<ToDesktop>,
     /// Bytes from the desktop.
     pub from_desktop: mpsc::Receiver<Vec<u8>>,
+}
+
+/// One input for an agent's desktop, with the authorization the daemon re-checks: the Policy
+/// Guard's action token and the Action Hash inputs it binds.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AgentInput {
+    /// The agent (ULID).
+    pub agent_id: String,
+    /// X display number of the agent's desktop.
+    pub display: i32,
+    /// `move`, `click`, `scroll`, `type` or `key`.
+    pub kind: String,
+    /// The kind's arguments, as the daemon defines them.
+    pub args: Vec<String>,
+    /// The Policy Guard's action token for exactly this input. Never logged.
+    pub execution_token: String,
+    /// Pinned tool reference.
+    pub tool_ref: String,
+    /// The canonical argument bytes as proposed. Never logged.
+    pub arguments: Vec<u8>,
+    /// Destination as proposed.
+    pub destination: String,
+    /// Credential handle as proposed.
+    pub credential_handle: String,
+}
+
+impl std::fmt::Debug for AgentInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentInput")
+            .field("agent_id", &self.agent_id)
+            .field("display", &self.display)
+            .field("kind", &self.kind)
+            .field("tool_ref", &self.tool_ref)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What the daemon must bring up for one agent.
@@ -88,7 +153,8 @@ pub trait DesktopDriver: Send + Sync {
     ) -> Result<DesktopHandle, DriverError>;
     /// Stops the agent's desktop; its user and home stay.
     async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError>;
-    /// Opens a byte relay to the agent's running desktop (its VNC socket).
+    /// Opens a byte relay to the agent's running desktop (its VNC socket), forwarding control
+    /// tokens in order with the bytes.
     async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError>;
     /// Tells the daemon whether the user holds the agent's input lock, so it refuses the
     /// agent's input meanwhile.
@@ -98,16 +164,8 @@ pub trait DesktopDriver: Send + Sync {
         agent_id: &str,
         held_by_user: bool,
     ) -> Result<(), DriverError>;
-    /// Performs one input action (`kind` with `args`, as the daemon defines them) on the agent's
-    /// desktop `display`.
-    async fn agent_input(
-        &self,
-        vm: &VmSpec,
-        agent_id: &str,
-        display: i32,
-        kind: &str,
-        args: &[String],
-    ) -> Result<(), InputError>;
+    /// Performs one input action on the agent's desktop, once the daemon has checked its token.
+    async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError>;
 }
 
 /// Talks to the VM daemon of each VM over mTLS.
@@ -115,55 +173,105 @@ pub struct GrpcDesktopDriver {
     tls: MtlsConfig,
     url_template: String,
     tls_domain: String,
+    keys: Arc<KeyState>,
 }
 
 impl GrpcDesktopDriver {
     /// `url_template` is the daemon's gRPC URL with `{vm_id}` standing for the VM id;
-    /// `tls_domain` is the server name its certificate must carry.
+    /// `tls_domain` is the server name its certificate must carry. Each input is preceded by a
+    /// push of `keys` (the key set the Policy Guard published to this runtime), and so are each
+    /// desktop stream and each control token on it.
     #[must_use]
-    pub fn new(tls: MtlsConfig, url_template: String, tls_domain: String) -> Self {
+    pub fn new(
+        tls: MtlsConfig,
+        url_template: String,
+        tls_domain: String,
+        keys: Arc<KeyState>,
+    ) -> Self {
         Self {
             tls,
             url_template,
             tls_domain,
+            keys,
         }
     }
 
-    async fn client(
-        &self,
-        vm: &VmSpec,
-    ) -> Result<DesktopClient<tonic::transport::Channel>, DriverError> {
+    async fn channel(&self, vm: &VmSpec) -> Result<Channel, DriverError> {
         let fail = |e: &dyn std::fmt::Display| DriverError::new(format!("vm-daemon: {e}"));
         let url = self.url_template.replace(VM_ID_PLACEHOLDER, &vm.id);
-        let channel = Endpoint::from_shared(url)
+        Endpoint::from_shared(url)
             .map_err(|e| fail(&e))?
             .tls_config(self.tls.client_tls(&self.tls_domain))
             .map_err(|e| fail(&e))?
             .connect_timeout(CONNECT_TIMEOUT)
             .connect()
             .await
-            .map_err(|e| fail(&e))?;
-        Ok(DesktopClient::new(channel))
+            .map_err(|e| fail(&e))
+    }
+
+    async fn client(&self, vm: &VmSpec) -> Result<DesktopClient<Channel>, DriverError> {
+        Ok(DesktopClient::new(self.channel(vm).await?))
+    }
+
+    async fn publish_keys(&self, channel: Channel) {
+        publish_keys(&self.keys, channel).await;
+    }
+}
+
+/// Relays the runtime's key set (its `signed_key_set` unchanged) to the daemon. A refusal is
+/// only logged: the daemon then checks the token with the keys it already trusts.
+async fn publish_keys(keys: &KeyState, channel: Channel) {
+    if let Err(s) = KeyDistributionClient::new(channel)
+        .publish_keys(keys.published())
+        .await
+    {
+        tracing::warn!(code = ?s.code(), message = s.message(), "vm-daemon refused the key set");
+    }
+}
+
+/// Forwards the viewer's side of a desktop stream to the daemon until `to_rx` closes or the
+/// stream does, re-pushing the key set before each control token so the token's key is known.
+async fn pump_to_daemon(
+    keys: Arc<KeyState>,
+    channel: Channel,
+    mut to_rx: mpsc::Receiver<ToDesktop>,
+    out: mpsc::Sender<StreamDesktopRequest>,
+) {
+    while let Some(item) = to_rx.recv().await {
+        let (data, control_token) = match item {
+            ToDesktop::Data(data) => (data, String::new()),
+            ToDesktop::ControlToken(token) => {
+                publish_keys(&keys, channel.clone()).await;
+                (Vec::new(), token)
+            }
+        };
+        let req = StreamDesktopRequest {
+            agent_id: String::new(),
+            data,
+            control_token,
+        };
+        if out.send(req).await.is_err() {
+            break;
+        }
     }
 }
 
 #[async_trait]
 impl DesktopDriver for GrpcDesktopDriver {
-    async fn agent_input(
-        &self,
-        vm: &VmSpec,
-        agent_id: &str,
-        display: i32,
-        kind: &str,
-        args: &[String],
-    ) -> Result<(), InputError> {
-        let mut client = self.client(vm).await.map_err(InputError::Driver)?;
-        let res = client
+    async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError> {
+        let channel = self.channel(vm).await.map_err(InputError::Driver)?;
+        self.publish_keys(channel.clone()).await;
+        let res = DesktopClient::new(channel)
             .agent_input(AgentInputRequest {
-                agent_id: agent_id.to_string(),
-                display,
-                kind: kind.to_string(),
-                args: args.to_vec(),
+                agent_id: input.agent_id.clone(),
+                display: input.display,
+                kind: input.kind.clone(),
+                args: input.args.clone(),
+                execution_token: input.execution_token.clone(),
+                tool_ref: input.tool_ref.clone(),
+                arguments: input.arguments.clone(),
+                destination: input.destination.clone(),
+                credential_handle: input.credential_handle.clone(),
             })
             .await;
         match res {
@@ -172,6 +280,20 @@ impl DesktopDriver for GrpcDesktopDriver {
                 if s.code() == tonic::Code::FailedPrecondition && s.message() == HELD_BY_USER =>
             {
                 Err(InputError::HeldByUser)
+            }
+            Err(s)
+                if s.code() == tonic::Code::FailedPrecondition
+                    && s.message() == DISPLAY_MISMATCH =>
+            {
+                tracing::warn!("vm-daemon refused the input: display_mismatch");
+                Err(InputError::DisplayMismatch)
+            }
+            Err(s)
+                if s.code() == tonic::Code::FailedPrecondition
+                    && s.message().starts_with(TOKEN_REFUSAL_PREFIX) =>
+            {
+                tracing::warn!(reason = s.message(), "vm-daemon refused the action token");
+                Err(InputError::TokenRefused)
             }
             Err(s) if s.code() == tonic::Code::InvalidArgument => Err(InputError::Rejected),
             Err(s) => Err(InputError::Driver(DriverError::new(format!(
@@ -234,19 +356,23 @@ impl DesktopDriver for GrpcDesktopDriver {
     }
 
     async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
-        let mut client = self.client(vm).await?;
-        let (to_desktop, to_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
+        let channel = self.channel(vm).await?;
+        self.publish_keys(channel.clone()).await;
+        let (to_desktop, to_rx) = mpsc::channel::<ToDesktop>(STREAM_BUFFER);
+        let (out_tx, out_rx) = mpsc::channel(STREAM_BUFFER);
         let first = StreamDesktopRequest {
             agent_id: agent_id.to_string(),
             data: Vec::new(),
+            control_token: String::new(),
         };
-        let outbound = tokio_stream::once(first).chain(ReceiverStream::new(to_rx).map(|data| {
-            StreamDesktopRequest {
-                agent_id: String::new(),
-                data,
-            }
-        }));
-        let mut inbound = client
+        let outbound = tokio_stream::once(first).chain(ReceiverStream::new(out_rx));
+        tokio::spawn(pump_to_daemon(
+            self.keys.clone(),
+            channel.clone(),
+            to_rx,
+            out_tx,
+        ));
+        let mut inbound = DesktopClient::new(channel)
             .stream_desktop(outbound)
             .await
             .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?
@@ -257,220 +383,6 @@ impl DesktopDriver for GrpcDesktopDriver {
                 if from_tx.send(m.data).await.is_err() {
                     break;
                 }
-            }
-        });
-        Ok(DesktopStream {
-            to_desktop,
-            from_desktop,
-        })
-    }
-}
-
-/// One recorded desktop driver call.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesktopCall {
-    /// `ensure` or `stop`.
-    pub op: &'static str,
-    /// The VM the call was for.
-    pub vm_id: String,
-    /// The agent the call was for.
-    pub agent_id: String,
-    /// The `shared_enabled` an `ensure` was given; false for `stop`.
-    pub shared_enabled: bool,
-    /// The display an `ensure` was given; 0 for `stop`.
-    pub display: i32,
-    /// The flag a `set_control` was given; false otherwise.
-    pub held_by_user: bool,
-}
-
-/// A desktop driver that records calls and can be told to fail.
-#[derive(Debug, Default)]
-pub struct FakeDesktopDriver {
-    calls: Mutex<Vec<DesktopCall>>,
-    failing: Mutex<HashSet<&'static str>>,
-    received: Arc<Mutex<Vec<u8>>>,
-    inputs: Mutex<Vec<FakeInput>>,
-    held_by_user: Mutex<bool>,
-    input_delay: Mutex<Duration>,
-}
-
-/// One input the fake desktop was given.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FakeInput {
-    /// The VM the input was for.
-    pub vm_id: String,
-    /// The agent whose desktop got it.
-    pub agent_id: String,
-    /// The desktop's display number.
-    pub display: i32,
-    /// `move`, `click`, `scroll`, `type` or `key`.
-    pub kind: String,
-    /// The kind's arguments.
-    pub args: Vec<String>,
-}
-
-impl FakeDesktopDriver {
-    /// A driver whose operations all succeed.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Makes every `op` call fail until `succeed_on` is called for it.
-    pub fn fail_on(&self, op: &'static str) {
-        self.failing.lock().unwrap().insert(op);
-    }
-
-    /// Stops failing `op`.
-    pub fn succeed_on(&self, op: &'static str) {
-        self.failing.lock().unwrap().remove(op);
-    }
-
-    /// Every call so far, in order.
-    #[must_use]
-    pub fn calls(&self) -> Vec<DesktopCall> {
-        self.calls.lock().unwrap().clone()
-    }
-
-    /// Every input the fake desktop carried out, in order.
-    #[must_use]
-    pub fn inputs(&self) -> Vec<FakeInput> {
-        self.inputs.lock().unwrap().clone()
-    }
-
-    /// Makes the fake daemon refuse agent input (as while the user holds the lock) or not.
-    pub fn hold_for_user(&self, held: bool) {
-        *self.held_by_user.lock().unwrap() = held;
-    }
-
-    /// Makes every later `agent_input` take `delay` before it acts.
-    pub fn set_input_delay(&self, delay: Duration) {
-        *self.input_delay.lock().unwrap() = delay;
-    }
-
-    /// Every byte the streams opened so far delivered to the fake desktop.
-    #[must_use]
-    pub fn received(&self) -> Vec<u8> {
-        self.received.lock().unwrap().clone()
-    }
-
-    fn record(&self, call: DesktopCall) -> Result<(), DriverError> {
-        let op = call.op;
-        self.calls.lock().unwrap().push(call);
-        if self.failing.lock().unwrap().contains(op) {
-            return Err(DriverError::new(format!("{op} failed")));
-        }
-        Ok(())
-    }
-}
-
-/// The user the fake reports for an agent, mirroring the daemon's naming.
-#[must_use]
-pub fn fake_user(agent_id: &str) -> String {
-    format!("agent-{}", agent_id.to_ascii_lowercase())
-}
-
-#[async_trait]
-impl DesktopDriver for FakeDesktopDriver {
-    async fn agent_input(
-        &self,
-        vm: &VmSpec,
-        agent_id: &str,
-        display: i32,
-        kind: &str,
-        args: &[String],
-    ) -> Result<(), InputError> {
-        let delay = *self.input_delay.lock().unwrap();
-        tokio::time::sleep(delay).await;
-        self.record(DesktopCall {
-            op: "agent_input",
-            vm_id: vm.id.clone(),
-            agent_id: agent_id.to_string(),
-            shared_enabled: false,
-            display,
-            held_by_user: false,
-        })
-        .map_err(InputError::Driver)?;
-        if *self.held_by_user.lock().unwrap() {
-            return Err(InputError::HeldByUser);
-        }
-        self.inputs.lock().unwrap().push(FakeInput {
-            vm_id: vm.id.clone(),
-            agent_id: agent_id.to_string(),
-            display,
-            kind: kind.to_string(),
-            args: args.to_vec(),
-        });
-        Ok(())
-    }
-
-    async fn ensure(
-        &self,
-        vm: &VmSpec,
-        desktop: &DesktopSpec,
-    ) -> Result<DesktopHandle, DriverError> {
-        self.record(DesktopCall {
-            op: "ensure",
-            vm_id: vm.id.clone(),
-            agent_id: desktop.agent_id.clone(),
-            shared_enabled: desktop.shared_enabled,
-            display: desktop.display,
-            held_by_user: false,
-        })?;
-        let user = fake_user(&desktop.agent_id);
-        Ok(DesktopHandle {
-            vnc_socket: format!("/run/magnet/{user}/vnc.sock"),
-            user,
-            display: desktop.display,
-        })
-    }
-
-    async fn stop(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError> {
-        self.record(DesktopCall {
-            op: "stop",
-            vm_id: vm.id.clone(),
-            agent_id: agent_id.to_string(),
-            shared_enabled: false,
-            display: 0,
-            held_by_user: false,
-        })
-    }
-
-    async fn set_control(
-        &self,
-        vm: &VmSpec,
-        agent_id: &str,
-        held_by_user: bool,
-    ) -> Result<(), DriverError> {
-        self.record(DesktopCall {
-            op: "set_control",
-            vm_id: vm.id.clone(),
-            agent_id: agent_id.to_string(),
-            shared_enabled: false,
-            display: 0,
-            held_by_user,
-        })
-    }
-
-    /// The fake desktop sends [`FAKE_RFB_BANNER`] and records every byte it is given.
-    async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
-        self.record(DesktopCall {
-            op: "open_stream",
-            vm_id: vm.id.clone(),
-            agent_id: agent_id.to_string(),
-            shared_enabled: false,
-            display: 0,
-            held_by_user: false,
-        })?;
-        let (to_desktop, mut to_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
-        let (from_tx, from_desktop) = mpsc::channel(STREAM_BUFFER);
-        let received = self.received.clone();
-        tokio::spawn(async move {
-            if from_tx.send(FAKE_RFB_BANNER.to_vec()).await.is_err() {
-                return;
-            }
-            while let Some(data) = to_rx.recv().await {
-                received.lock().unwrap().extend_from_slice(&data);
             }
         });
         Ok(DesktopStream {

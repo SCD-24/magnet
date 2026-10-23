@@ -10,8 +10,8 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use super::{
-    check, event_payload, replayable, result_summary, ActionRequest, ActionStore, Claim, Decision,
-    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
+    check, event_payload, result_summary, ActionRequest, ActionStore, Claim, Decision, Reason,
+    EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
     STATUS_EXECUTED, STATUS_FAILED, STATUS_RELEASED, STATUS_STARTED,
 };
 use crate::store::StoreError;
@@ -29,11 +29,20 @@ pub struct MemEvent {
     pub at: i64,
 }
 
+/// One execution row: its owner, its status, the claim that holds it and the summary of an
+/// executed action.
+struct Execution {
+    user_id: String,
+    status: String,
+    claim_id: String,
+    summary: Option<String>,
+}
+
 #[derive(Default)]
 struct Inner {
     decisions: HashMap<(String, String), Decision>,
-    /// decision id -> (status, summary of an executed action)
-    executions: HashMap<String, (String, Option<String>)>,
+    /// decision id -> execution row
+    executions: HashMap<String, Execution>,
     events: Vec<MemEvent>,
     /// How many of the next `finish` calls fail.
     fail_finish: usize,
@@ -48,22 +57,30 @@ impl Inner {
             .cloned()
     }
 
+    /// The execution row of `req`'s decision, as visible to `req.user_id`.
+    fn execution(&self, req: &ActionRequest) -> Option<&Execution> {
+        self.executions
+            .get(&req.decision_id)
+            .filter(|e| e.user_id == req.user_id)
+    }
+
     fn replay(&self, req: &ActionRequest) -> Option<String> {
-        match self.executions.get(&req.decision_id) {
-            Some((status, Some(summary)))
-                if status == STATUS_EXECUTED && replayable(self.decision(req).as_ref(), req) =>
-            {
-                Some(summary.clone())
-            }
-            _ => None,
-        }
+        self.execution(req)
+            .filter(|e| e.status == STATUS_EXECUTED)
+            .and_then(|e| e.summary.clone())
     }
 
     /// Whether the decision of `req` has an execution row that holds it: any but `released`.
     fn held(&self, req: &ActionRequest) -> bool {
-        self.executions
-            .get(&req.decision_id)
-            .is_some_and(|(s, _)| s != STATUS_RELEASED)
+        self.execution(req)
+            .is_some_and(|e| e.status != STATUS_RELEASED)
+    }
+
+    /// The `started` row of `req`'s decision when `claim_id` holds it.
+    fn started_by(&mut self, req: &ActionRequest, claim_id: &str) -> Option<&mut Execution> {
+        self.executions.get_mut(&req.decision_id).filter(|e| {
+            e.user_id == req.user_id && e.status == STATUS_STARTED && e.claim_id == claim_id
+        })
     }
 }
 
@@ -78,13 +95,13 @@ impl MemActions {
         Self::default()
     }
 
-    /// Adds the decision `id` of `decision.user_id`.
-    pub fn add_decision(&self, id: &str, decision: Decision) {
+    /// Adds the decision `id` of `user_id`.
+    pub fn add_decision(&self, user_id: &str, id: &str, decision: Decision) {
         self.0
             .lock()
             .unwrap()
             .decisions
-            .insert((decision.user_id.clone(), id.to_string()), decision);
+            .insert((user_id.to_string(), id.to_string()), decision);
     }
 
     /// Every audit event so far, in order.
@@ -101,7 +118,7 @@ impl MemActions {
             .unwrap()
             .executions
             .get(decision_id)
-            .map(|(s, _)| s.clone())
+            .map(|e| e.status.clone())
     }
 
     /// The summary recorded for an executed decision.
@@ -112,7 +129,7 @@ impl MemActions {
             .unwrap()
             .executions
             .get(decision_id)
-            .and_then(|(_, s)| s.clone())
+            .and_then(|e| e.summary.clone())
     }
 
     /// Makes the next `times` `finish` calls fail without recording anything.
@@ -136,32 +153,38 @@ impl ActionStore for MemActions {
         &self,
         req: &ActionRequest,
         held_by_user: bool,
-        arrived: i64,
         now: i64,
-        ttl: i64,
     ) -> Result<Result<Claim, Reason>, StoreError> {
         let mut g = self.0.lock().unwrap();
         if let Some(summary) = g.replay(req) {
             return Ok(Ok(Claim::Executed(summary)));
         }
         let found = g.decision(req);
-        // A decision that already has an execution row is used, whatever its age; a released
-        // row holds nothing, so that decision is judged like a fresh one.
-        let used = replayable(found.as_ref(), req) && g.held(req);
+        // A decision that already has an execution row is used, whatever the token's expiry; a
+        // released row holds nothing, so that decision is judged like a fresh one.
+        let used = found.is_some() && g.held(req);
         let verdict = if used {
             Err(Reason::DecisionUsed)
         } else {
-            check(found.as_ref(), req, arrived, ttl).and(if held_by_user {
+            check(found.as_ref(), req).and(if held_by_user {
                 Err(Reason::ControlHeldByUser)
             } else {
-                Ok(Claim::Run)
+                Ok(Claim::Run(ulid::Ulid::new().to_string()))
             })
         };
-        match verdict {
-            Ok(_) => {
-                g.executions
-                    .insert(req.decision_id.clone(), (STATUS_STARTED.to_string(), None));
+        match &verdict {
+            Ok(Claim::Run(claim_id)) => {
+                g.executions.insert(
+                    req.decision_id.clone(),
+                    Execution {
+                        user_id: req.user_id.clone(),
+                        status: STATUS_STARTED.to_string(),
+                        claim_id: claim_id.clone(),
+                        summary: None,
+                    },
+                );
             }
+            Ok(Claim::Executed(_)) => {}
             Err(r) => g.events.push(MemEvent {
                 user_id: req.user_id.clone(),
                 event_type: EVENT_REFUSED,
@@ -175,6 +198,7 @@ impl ActionStore for MemActions {
     async fn finish(
         &self,
         req: &ActionRequest,
+        claim_id: &str,
         executed: bool,
         now: i64,
     ) -> Result<(), StoreError> {
@@ -188,13 +212,11 @@ impl ActionStore for MemActions {
         } else {
             (STATUS_FAILED, EVENT_REFUSED, Some(REASON_EXECUTION_FAILED))
         };
-        let Some(row) = g.executions.get_mut(&req.decision_id) else {
+        let Some(row) = g.started_by(req, claim_id) else {
             return Ok(());
         };
-        if row.0 != STATUS_STARTED {
-            return Ok(());
-        }
-        *row = (status.to_string(), executed.then(|| result_summary(req)));
+        row.status = status.to_string();
+        row.summary = executed.then(|| result_summary(req));
         g.events.push(MemEvent {
             user_id: req.user_id.clone(),
             event_type,
@@ -204,19 +226,21 @@ impl ActionStore for MemActions {
         Ok(())
     }
 
-    async fn release(&self, req: &ActionRequest, now: i64) -> Result<(), StoreError> {
+    async fn release(
+        &self,
+        req: &ActionRequest,
+        claim_id: &str,
+        now: i64,
+    ) -> Result<(), StoreError> {
         let mut g = self.0.lock().unwrap();
         if g.fail_release > 0 {
             g.fail_release -= 1;
             return Err(StoreError::Backend("release failed".into()));
         }
-        let Some(row) = g.executions.get_mut(&req.decision_id) else {
+        let Some(row) = g.started_by(req, claim_id) else {
             return Ok(());
         };
-        if row.0 != STATUS_STARTED {
-            return Ok(());
-        }
-        row.0 = STATUS_RELEASED.to_string();
+        row.status = STATUS_RELEASED.to_string();
         g.events.push(MemEvent {
             user_id: req.user_id.clone(),
             event_type: EVENT_REFUSED,

@@ -10,9 +10,44 @@ The VM daemon runs inside each Agent VM and is the in-VM control point through w
 
 `/shared` is `root:shared`, mode `2770`, with a default ACL of `g::rwX`. Agents with sharing enabled (or any agent while the VM is not isolated) join the `shared` group. When the VM is isolated and `shared_enabled` is false, the agent is not in the group and has no access to `/shared`. A `/shared` that still holds files is never deleted: the daemon only removes an empty one (`rmdir`), so a non-empty directory is left in place and `EnsureDesktop` still succeeds; the agent leaves the group and, after its desktop restarts, cannot reach it.
 
+## Key trust
+
+The Computer Runtime relays the Policy Guard's execution-token keys over `guard.v1.KeyDistribution` (same mTLS port, callable only by `computer-runtime`), but the daemon does not trust the runtime with them. It reads only `signed_key_set`, a key set signed by the key-set root key, and ignores the unsigned `keys` field. The root public key is baked into the image at `/usr/local/share/magnet/keyset-root.pub` (`KEY_SET_ROOT_PATH`, 64 hex chars) by the `KEYSET_ROOT_PUBKEY` build arg of `deploy/docker/agent-vm.Dockerfile`. The path is fixed: no env var or `/etc/magnet` setting changes it, so rotating the root needs a new image.
+
+The daemon starts with no keys. A refused set keeps the keys already trusted. Refusals are `FAILED_PRECONDITION` with these messages:
+
+- `key_set_root_missing`: the image has no (valid) root key file. The daemon still starts, but accepts no key set, so every `AgentInput` is refused.
+- `key_set_unsigned`: `signed_key_set` is empty.
+- `key_set_invalid`: bad signature (e.g. another root), wrong audience or shape, or a malformed key.
+- `key_set_expired`: past its `exp`.
+
+A valid set with an older `iat` than the one held is ignored (`accepted = 0`, the newer keys stay), so a replayed old set cannot roll keys back. A validly signed empty set revokes every key. The held set is used only until its `exp` plus 5 s clock skew: after that no key is trusted (inputs fail `token_invalid`) until a fresh signed set arrives.
+
+## Agent input
+
+`Desktop.AgentInput` needs the Policy Guard's action token for exactly this input, verified against the root-trusted keys. The token must be signed by a trusted key and bound to the agent, tool, destination, credential handle and canonical (RFC 8785) arguments, and `kind`/`args` must equal the input derived from `tool_ref` and `arguments`. Each decision runs at most once per daemon lifetime. A token is accepted up to 420 s past its `exp` (`DAEMON_EXPIRY_GRACE_SECS`, the agent-worker action deadline). Refusals are `FAILED_PRECONDITION`, checked before the input reaches the desktop:
+
+- `token_invalid`: no trusted keys, or the token does not verify.
+- `token_missing`: no token.
+- `token_mismatch`: non-canonical arguments, or the token or `kind`/`args` belong to another input.
+- `token_expired`: past `exp` plus the grace.
+- `token_replayed`: the decision already ran.
+
+After the token, the input must name the display `EnsureDesktop` started the agent's desktop on (read back from the desktop's unit after a daemon restart); another display, or an agent without a running desktop, is `FAILED_PRECONDITION` `display_mismatch`. `EnsureDesktop` refuses a display already recorded for another agent the same way. While the user holds the agent's lock (`SetControl`), input is `FAILED_PRECONDITION` `control_held_by_user`.
+
+### Live-view stream
+
+`Desktop.StreamDesktop` relays the viewer's RFB (RFC 6143) stream to the agent's VNC socket, and x11vnc there accepts input. So the daemon parses the client-to-server stream (handshake: `ProtocolVersion` 3.7 or 3.8, security type None or VNC auth, `ClientInit`; then each message by its fixed or length-prefixed size) and forwards input messages (`KeyEvent`, `PointerEvent`, `ClientCutText`, `SetDesktopSize`, xvp, QEMU extended key) only while the user holds the agent's lock (`SetControl`) and the stream holds a valid control token for the agent. Both are read at each input message, so a `SetControl` takes effect on the next one. Without both they are dropped and the viewer still receives the screen; every other message passes byte-exact. An unsupported version, security type or unknown message type closes the stream with `INVALID_ARGUMENT` `desktop_stream_protocol`. The filter (`src/rfb.rs`) mirrors `services/platform-api/src/rfb-filter.ts`; logs never carry stream contents.
+
+The Policy Guard mints a control token (audience `vm-daemon-control`, at most 60 s) only after the user's explicit take-over, and the runtime forwards it on the stream as `control_token`, which any message may carry. Each stream keeps its own grant: a token must verify against the root-trusted keys and name the stream's agent (`sub`, ASCII case-insensitive), and is accepted before the data of the message carrying it is filtered. Input then passes until the latest accepted `exp` plus 5 s clock skew; an older token never shortens it, and a token on one stream opens no other. `SetControl` alone no longer lets input through. A refused token does not end the stream: input stays blocked and a `warn` names `control_token_invalid` (no trusted keys, or the token does not verify), `control_token_expired` or `control_token_mismatch` (another agent).
+
+Logs name the refusal and the SHA-256 of the token id, never the token or key material.
+
 ## Container tests
 
-`tests/image.rs` drives the real agent VM image (systemd, Xvfb, x11vnc, Chromium, this daemon) through its mTLS gRPC API and `exec`. Run it with `scripts/agent-vm-test.sh` (`CONTAINER_ENGINE='sudo podman'` for rootful podman); without `AGENT_VM_IMAGE` the tests skip. CI runs it as the `agent-vm-image` job of `.github/workflows/infra.yml`.
+`tests/image*.rs` (shared helpers in `tests/image_common/`) drive the real agent VM image (systemd, Xvfb, x11vnc, Chromium, this daemon) through its mTLS gRPC API and `exec`. Run it with `scripts/agent-vm-test.sh` (`CONTAINER_ENGINE='sudo podman'` for rootful podman); without `AGENT_VM_IMAGE` the tests skip. CI runs it as the `agent-vm-image` job of `.github/workflows/infra.yml`.
+
+The daemon trusts only key sets signed by the key-set root key whose public half is baked into the image (`/usr/local/share/magnet/keyset-root.pub`, build arg `KEYSET_ROOT_PUBKEY`). The script generates a throwaway root under its work dir, bind-mounts the public hex read-only over that path in every VM (so any image, built with or without the arg, is tested against it), and passes the seed as `AGENT_VM_TEST_KEYSET_ROOT_SEED` so the tests can sign key sets and mint action tokens (`tests/image_input/keys.rs`). They cover an unsigned set (`key_set_unsigned`), a set signed by another root (`key_set_invalid`), a correctly signed set, `token_missing` and `token_replayed`. The key material exists only in the work dir and is removed on exit.
 
 ## /shared sync
 

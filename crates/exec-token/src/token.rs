@@ -90,8 +90,14 @@ fn kid_from_footer(footer: &[u8]) -> Result<String, TokenError> {
         .ok_or(TokenError::Invalid)
 }
 
-/// Verifies a token against the key set at `now` (unix seconds).
-pub fn verify(token: &str, keys: &KeySet, now: u64) -> Result<Claims, TokenError> {
+/// Checks structure, `kid`, key window (widened by `leeway`) and signature,
+/// and returns the signed payload. Shared by `verify` and `verify_action`.
+pub(crate) fn open_payload(
+    token: &str,
+    keys: &KeySet,
+    now: u64,
+    leeway: u64,
+) -> Result<String, TokenError> {
     let untrusted =
         UntrustedToken::<Public, V4>::try_from(token).map_err(|_| TokenError::Invalid)?;
     let footer = untrusted.untrusted_footer().to_vec();
@@ -99,13 +105,19 @@ pub fn verify(token: &str, keys: &KeySet, now: u64) -> Result<Claims, TokenError
         .keys
         .get(&kid_from_footer(&footer)?)
         .ok_or(TokenError::Invalid)?;
-    if now < entry.not_before || now > entry.not_after {
+    if now.saturating_add(leeway) < entry.not_before || now > entry.not_after.saturating_add(leeway)
+    {
         return Err(TokenError::Invalid);
     }
     let trusted = PublicToken::verify(&entry.key, &untrusted, Some(&footer), None)
         .map_err(|_| TokenError::Invalid)?;
-    let claims: Claims =
-        serde_json::from_str(trusted.payload()).map_err(|_| TokenError::Invalid)?;
+    Ok(trusted.payload().to_string())
+}
+
+/// Verifies a token against the key set at `now` (unix seconds).
+pub fn verify(token: &str, keys: &KeySet, now: u64) -> Result<Claims, TokenError> {
+    let payload = open_payload(token, keys, now, 0)?;
+    let claims: Claims = serde_json::from_str(&payload).map_err(|_| TokenError::Invalid)?;
     if claims.aud != AUDIENCE_EGRESS_PROXY {
         return Err(TokenError::Invalid);
     }

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/key_distribution.proto.
  */
 export const file_guard_v1_key_distribution: GenFile = /*@__PURE__*/
-  fileDesc("Ch9ndWFyZC92MS9rZXlfZGlzdHJpYnV0aW9uLnByb3RvEghndWFyZC52MSIrCgZLZXlTZXQSIQoEa2V5cxgBIAMoCzITLmd1YXJkLnYxLlB1YmxpY0tleSKIAQoJUHVibGljS2V5EgsKA2tpZBgBIAEoCRIPCgdlZDI1NTE5GAIgASgMEi4KCm5vdF9iZWZvcmUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi0KCW5vdF9hZnRlchgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiJwoTUHVibGlzaEtleXNSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoDTJRCg9LZXlEaXN0cmlidXRpb24SPgoLUHVibGlzaEtleXMSEC5ndWFyZC52MS5LZXlTZXQaHS5ndWFyZC52MS5QdWJsaXNoS2V5c1Jlc3BvbnNlYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Ch9ndWFyZC92MS9rZXlfZGlzdHJpYnV0aW9uLnByb3RvEghndWFyZC52MSJDCgZLZXlTZXQSIQoEa2V5cxgBIAMoCzITLmd1YXJkLnYxLlB1YmxpY0tleRIWCg5zaWduZWRfa2V5X3NldBgCIAEoCSKIAQoJUHVibGljS2V5EgsKA2tpZBgBIAEoCRIPCgdlZDI1NTE5GAIgASgMEi4KCm5vdF9iZWZvcmUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi0KCW5vdF9hZnRlchgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiJwoTUHVibGlzaEtleXNSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoDTJRCg9LZXlEaXN0cmlidXRpb24SPgoLUHVibGlzaEtleXMSEC5ndWFyZC52MS5LZXlTZXQaHS5ndWFyZC52MS5QdWJsaXNoS2V5c1Jlc3BvbnNlYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * KeySet is the full set of valid public keys.
@@ -24,6 +24,15 @@ export type KeySet = Message<"guard.v1.KeySet"> & {
    * @generated from field: repeated guard.v1.PublicKey keys = 1;
    */
   keys: PublicKey[];
+
+  /**
+   * PASETO v4.public token signed by the Policy Guard's key-set root key (exec_token::mint_key_set:
+   * the same keys plus iat/exp, audience vm-daemon-keys). Empty when the guard has no root key.
+   * Relayed unchanged by the Computer Runtime; the egress proxy and the Computer Runtime ignore it.
+   *
+   * @generated from field: string signed_key_set = 2;
+   */
+  signedKeySet: string;
 };
 
 /**
@@ -89,13 +98,15 @@ export const PublishKeysResponseSchema: GenMessage<PublishKeysResponse> = /*@__P
   messageDesc(file_guard_v1_key_distribution, 2);
 
 /**
- * KeyDistribution is hosted by the Egress Proxy; the guard pushes keys.
+ * KeyDistribution is hosted by the Egress Proxy and the Computer Runtime (publisher: policy-guard)
+ * and the VM daemon (publisher: computer-runtime; the daemon ignores `keys` and accepts only
+ * `signed_key_set`, verified against the key-set root key baked into the VM image).
  *
  * @generated from service guard.v1.KeyDistribution
  */
 export const KeyDistribution: GenService<{
   /**
-   * PublishKeys replaces the proxy's execution-token public key set.
+   * PublishKeys replaces the receiver's execution-token public key set.
    *
    * @generated from rpc guard.v1.KeyDistribution.PublishKeys
    */

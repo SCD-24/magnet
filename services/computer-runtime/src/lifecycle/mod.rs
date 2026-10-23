@@ -59,9 +59,9 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
-use crate::config::{DEFAULT_DECISION_TTL_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
+use crate::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS;
 use crate::control::{Control, LockStore, MemLockStore};
-use crate::desktop::{DesktopDriver, FakeDesktopDriver, InputError};
+use crate::desktop::{AgentInput, DesktopDriver, FakeDesktopDriver, InputError};
 use crate::driver::{DriverError, VmDriver, VmSpec};
 use crate::execute::{
     finish_durably, release_claim, ActionRequest, ActionStore, Claim, Input, Outcome,
@@ -98,8 +98,6 @@ pub struct Lifecycle {
     pub control: Arc<Control>,
     /// Where executed decisions are recorded; `ExecuteComputerAction` needs it.
     actions: Option<Arc<dyn ActionStore>>,
-    /// How many seconds an ALLOW decision may be executed after it was made.
-    decision_ttl: i64,
     /// How many seconds a VM claim lives without renewal (see the lease in the module doc).
     pub(crate) claim_timeout: i64,
 }
@@ -143,7 +141,6 @@ impl Lifecycle {
             locks,
             control,
             actions: None,
-            decision_ttl: DEFAULT_DECISION_TTL_SECS,
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
         }
     }
@@ -166,13 +163,6 @@ impl Lifecycle {
     #[must_use]
     pub fn with_actions(mut self, actions: Arc<dyn ActionStore>) -> Self {
         self.actions = Some(actions);
-        self
-    }
-
-    /// Sets how long an ALLOW decision stays executable.
-    #[must_use]
-    pub fn with_decision_ttl(mut self, secs: i64) -> Self {
-        self.decision_ttl = secs;
         self
     }
 
@@ -286,7 +276,6 @@ impl Lifecycle {
         req: &ActionRequest,
         input: &Input,
     ) -> Result<Outcome, Status> {
-        let arrived = self.clock.now_secs();
         let actions = self
             .actions
             .clone()
@@ -305,7 +294,7 @@ impl Lifecycle {
         let this = Arc::clone(self);
         let (req, input) = (req.clone(), input.clone());
         tokio::spawn(async move {
-            this.claim_and_perform(actions.as_ref(), &req, held, arrived, &place.key, &input)
+            this.claim_and_perform(actions.as_ref(), &req, held, &place.key, &input)
                 .await
         })
         .await
@@ -315,7 +304,7 @@ impl Lifecycle {
         })?
     }
 
-    /// Claims the decision of `req` (judged at `arrived`), then carries `input` out and records
+    /// Claims the decision of `req`, then carries `input` out and records
     /// how that ended: a preparation failure other than `vm_not_running` releases the claim,
     /// any other end is finished durably. Runs on its own task: once claimed, a decision always
     /// gets its audit.
@@ -324,28 +313,25 @@ impl Lifecycle {
         actions: &dyn ActionStore,
         req: &ActionRequest,
         held: bool,
-        arrived: i64,
         key: &VmKey,
         input: &Input,
     ) -> Result<Outcome, Status> {
         let now = self.clock.now_secs();
-        match actions
-            .claim(req, held, arrived, now, self.decision_ttl)
-            .await?
-        {
-            Ok(Claim::Run) => {}
+        let claim_id = match actions.claim(req, held, now).await? {
+            Ok(Claim::Run(claim_id)) => claim_id,
             Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
             Err(reason) => return Err(reason.status()),
-        }
+        };
         let done = match self.prepare(req, key).await {
             Ok((vm, display)) => self.send(&vm, display, req, input).await,
             Err(e) if e.message() != VM_NOT_RUNNING => {
-                release_claim(actions, req, self.clock.now_secs()).await;
+                release_claim(actions, req, &claim_id, self.clock.now_secs()).await;
                 return Err(e);
             }
             Err(e) => Err(e),
         };
-        let audit = finish_durably(actions, req, done.is_ok(), self.clock.now_secs()).await;
+        let audit =
+            finish_durably(actions, req, &claim_id, done.is_ok(), self.clock.now_secs()).await;
         done?;
         audit.map(|()| Outcome::Executed)
     }
@@ -362,7 +348,8 @@ impl Lifecycle {
         Ok((vm.spec(), desktop.display))
     }
 
-    /// Forwards `input` to the daemon of a prepared desktop.
+    /// Forwards `input` to the daemon of a prepared desktop, with `req`'s action token and the
+    /// Action Hash inputs the daemon checks it against.
     async fn send(
         &self,
         vm: &VmSpec,
@@ -370,12 +357,25 @@ impl Lifecycle {
         req: &ActionRequest,
         input: &Input,
     ) -> Result<(), Status> {
+        let input = AgentInput {
+            agent_id: req.agent_id.clone(),
+            display,
+            kind: input.kind.to_string(),
+            args: input.args.clone(),
+            execution_token: req.execution_token.clone(),
+            tool_ref: req.tool_ref.clone(),
+            arguments: req.arguments.clone(),
+            destination: req.destination.clone(),
+            credential_handle: req.credential_handle.clone(),
+        };
         self.desktops
-            .agent_input(vm, &req.agent_id, display, input.kind, &input.args)
+            .agent_input(vm, &input)
             .await
             .map_err(|e| match e {
                 InputError::HeldByUser => Status::failed_precondition("control_held_by_user"),
                 InputError::Rejected => Status::invalid_argument("input_rejected"),
+                InputError::TokenRefused => Status::failed_precondition("vm_token_refused"),
+                InputError::DisplayMismatch => Status::failed_precondition("vm_display_mismatch"),
                 InputError::Driver(e) => driver_status(&e),
             })
     }
