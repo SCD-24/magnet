@@ -6,14 +6,27 @@
 
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::mem::MaybeUninit;
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path};
 
-/// Attempts at picking an unused temp name before giving up.
-const TMP_ATTEMPTS: usize = 8;
+use sha2::{Digest, Sha256};
+
+use crate::desktop::{MAX_AGENT_UID, MIN_AGENT_UID};
+
+mod list;
+mod remove;
+#[cfg(test)]
+mod tests;
+mod write;
+
+pub use self::{
+    list::{list_files, Entry},
+    remove::remove_file_if,
+    write::{is_changed, rename_noreplace, write_file_if, Expect},
+};
 
 /// A file read through the safe walk.
 #[derive(Debug)]
@@ -62,9 +75,23 @@ impl std::fmt::Display for NotOurDir {
 
 impl std::error::Error for NotOurDir {}
 
+/// A regular file with more than one name that no agent owns: possibly an agent's hardlink to a
+/// file it may not read.
+#[derive(Debug)]
+struct SharedLink;
+
+impl std::fmt::Display for SharedLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("file has several links and no agent owns it")
+    }
+}
+
+impl std::error::Error for SharedLink {}
+
 /// Whether `e` means the path itself cannot be used, so retrying will not help: a symlink in it
 /// (`ELOOP`), a file standing in for a directory (`ENOTDIR`), a directory standing in for a file
-/// (`EISDIR`), a name too long for the filesystem, or a directory swapped in by someone else.
+/// (`EISDIR`), a name too long for the filesystem, a directory swapped in by someone else, or a
+/// hardlink no agent owns.
 #[must_use]
 pub fn is_unusable_path(e: &io::Error) -> bool {
     matches!(
@@ -72,7 +99,7 @@ pub fn is_unusable_path(e: &io::Error) -> bool {
         Some(libc::ELOOP | libc::ENOTDIR | libc::EISDIR | libc::ENAMETOOLONG)
     ) || e
         .get_ref()
-        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<NotOurDir>)
+        .is_some_and(|inner| inner.is::<NotOurDir>() || inner.is::<SharedLink>())
 }
 
 fn cstr(name: &OsStr) -> io::Result<CString> {
@@ -117,6 +144,23 @@ fn fstat(fd: RawFd) -> io::Result<libc::stat> {
     Ok(unsafe { st.assume_init() })
 }
 
+/// `fstatat` of `name` in `dir`, not following a symlink.
+fn fstatat(dir: RawFd, name: &CStr) -> io::Result<libc::stat> {
+    let mut st = MaybeUninit::<libc::stat>::zeroed();
+    // SAFETY: `name` is a valid NUL-terminated string, `st` points to writable memory of the
+    // right size and `dir` is live.
+    check(unsafe {
+        libc::fstatat(
+            dir,
+            name.as_ptr(),
+            st.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    })?;
+    // SAFETY: fstatat succeeded, so it initialised the struct.
+    Ok(unsafe { st.assume_init() })
+}
+
 fn geteuid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
@@ -126,6 +170,14 @@ fn geteuid() -> u32 {
 /// from a setgid parent).
 fn is_fresh_own_dir(st: &libc::stat, euid: u32) -> bool {
     st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_uid == euid && st.st_mode & 0o777 == 0o700
+}
+
+/// Whether `st` is a regular file with several names whose owner is not an agent: reading it
+/// as root could hand an agent the content of a file it may only link to, not read.
+fn is_shared_link(st: &libc::stat) -> bool {
+    st.st_mode & libc::S_IFMT == libc::S_IFREG
+        && st.st_nlink > 1
+        && !(MIN_AGENT_UID..=MAX_AGENT_UID).contains(&st.st_uid)
 }
 
 fn fchown_group(fd: RawFd, gid: Option<u32>) -> io::Result<()> {
@@ -183,6 +235,14 @@ fn split(rel: &str) -> io::Result<Vec<&OsStr>> {
 const DIR_FLAGS: libc::c_int =
     libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 
+fn dup(fd: RawFd) -> io::Result<OwnedFd> {
+    // SAFETY: `fd` is live; dup gives an fd we own.
+    let dup = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+    check(dup)?;
+    // SAFETY: `dup` is a fresh fd from fcntl.
+    Ok(unsafe { OwnedFd::from_raw_fd(dup) })
+}
+
 /// Opens the parent directory of the last component, component by component without following
 /// symlinks. With `create` (mode, gid) missing directories are made.
 fn open_parent(
@@ -190,11 +250,7 @@ fn open_parent(
     comps: &[&OsStr],
     create: Option<(u32, Option<u32>)>,
 ) -> io::Result<OwnedFd> {
-    // SAFETY: `root` is live; dup gives an fd we own.
-    let dup = unsafe { libc::fcntl(root, libc::F_DUPFD_CLOEXEC, 0) };
-    check(dup)?;
-    // SAFETY: `dup` is a fresh fd from fcntl.
-    let mut cur = unsafe { OwnedFd::from_raw_fd(dup) };
+    let mut cur = dup(root)?;
     for name in &comps[..comps.len() - 1] {
         let c = cstr(name)?;
         let next = match openat(cur.as_raw_fd(), &c, DIR_FLAGS, 0) {
@@ -240,6 +296,9 @@ fn open_read_inner(root: &Path, rel: &str) -> io::Result<Opened> {
         0,
     )?;
     let st = fstat(fd.as_raw_fd())?;
+    if is_shared_link(&st) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, SharedLink));
+    }
     let fmt = st.st_mode & libc::S_IFMT;
     Ok(Opened {
         file: File::from(fd),
@@ -298,124 +357,32 @@ pub fn read_file(root: &Path, rel: &str, max_len: u64) -> io::Result<Option<File
     Ok(Some(FileRead { bytes, uid }))
 }
 
-fn tmp_name() -> io::Result<CString> {
-    let mut buf = [0u8; 16];
-    let mut filled = 0;
-    while filled < buf.len() {
-        // SAFETY: the pointer and length describe the unfilled tail of `buf`.
-        let n =
-            unsafe { libc::getrandom(buf[filled..].as_mut_ptr().cast(), buf.len() - filled, 0) };
-        if n < 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() == Some(libc::EINTR) {
-                continue;
-            }
-            return Err(e);
+/// The SHA-256 (lowercase hex) of the regular file `name` in `dir`, opened without following a
+/// symlink, with the stat of the inode hashed. `Ok(None)` when the name is missing, a symlink or
+/// not a regular file.
+fn hash_at(dir: RawFd, name: &CStr) -> io::Result<Option<(String, libc::stat)>> {
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+    let fd = match openat(dir, name, flags, 0) {
+        Ok(fd) => fd,
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ELOOP) => {
+            return Ok(None)
         }
-        filled += usize::try_from(n).unwrap_or(0);
+        Err(e) => return Err(e),
+    };
+    let st = fstat(fd.as_raw_fd())?;
+    if st.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Ok(None);
     }
-    cstr(OsStr::new(&format!(".~sync-{}", hex::encode(buf))))
-}
-
-fn fill_and_rename(
-    pfd: RawFd,
-    fd: OwnedFd,
-    tmp: &CStr,
-    last: &CStr,
-    bytes: &[u8],
-    file_mode: u32,
-    gid: Option<u32>,
-) -> io::Result<()> {
     let mut file = File::from(fd);
-    file.write_all(bytes)?;
-    fchown_group(file.as_raw_fd(), gid)?;
-    fchmod(file.as_raw_fd(), file_mode)?;
-    drop(file);
-    // SAFETY: both names are valid strings and `pfd` is a live dir fd.
-    check(unsafe { libc::renameat(pfd, tmp.as_ptr(), pfd, last.as_ptr()) })
-}
-
-/// Writes `bytes` to `rel` under `root` atomically (temp file plus rename), creating missing
-/// directories with `dir_mode`, and giving files `file_mode`. With `gid` the group is set.
-///
-/// # Errors
-/// As [`open_read`], plus any write error.
-pub fn write_file(
-    root: &Path,
-    rel: &str,
-    bytes: &[u8],
-    file_mode: u32,
-    dir_mode: u32,
-    gid: Option<u32>,
-) -> io::Result<()> {
-    let comps = split(rel)?;
-    let root_fd = open_root(root)?;
-    let parent = open_parent(root_fd.as_raw_fd(), &comps, Some((dir_mode, gid)))?;
-    let last = cstr(comps[comps.len() - 1])?;
-    let pfd = parent.as_fd().as_raw_fd();
-    let mut attempt = 0;
-    let (tmp, fd) = loop {
-        let tmp = tmp_name()?;
-        let flags =
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-        match openat(pfd, &tmp, flags, 0o600) {
-            Ok(fd) => break (tmp, fd),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt + 1 < TMP_ATTEMPTS => {
-                attempt += 1;
-            }
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 8 * 1024];
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
-    };
-    let result = fill_and_rename(pfd, fd, &tmp, &last, bytes, file_mode, gid);
-    if result.is_err() {
-        // SAFETY: valid string and live dir fd; best-effort cleanup.
-        unsafe { libc::unlinkat(pfd, tmp.as_ptr(), 0) };
     }
-    result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn stat(mode: u32, uid: u32) -> libc::stat {
-        // SAFETY: an all-zero stat is a valid value of the plain C struct.
-        let mut st: libc::stat = unsafe { MaybeUninit::zeroed().assume_init() };
-        st.st_mode = mode;
-        st.st_uid = uid;
-        st
-    }
-
-    #[test]
-    fn only_a_fresh_directory_of_this_user_counts_as_made_here() {
-        assert!(is_fresh_own_dir(&stat(libc::S_IFDIR | 0o700, 0), 0));
-        assert!(
-            !is_fresh_own_dir(&stat(libc::S_IFDIR | 0o700, 20_001), 0),
-            "agent's"
-        );
-        assert!(
-            is_fresh_own_dir(&stat(libc::S_IFDIR | 0o2700, 0), 0),
-            "setgid parent"
-        );
-        assert!(
-            !is_fresh_own_dir(&stat(libc::S_IFDIR | 0o2770, 0), 0),
-            "pre-existing"
-        );
-        assert!(!is_fresh_own_dir(&stat(libc::S_IFREG | 0o700, 0), 0));
-    }
-
-    #[test]
-    fn a_swapped_directory_is_an_unusable_path() {
-        let e = io::Error::new(io::ErrorKind::PermissionDenied, NotOurDir);
-        assert!(is_unusable_path(&e));
-        assert!(is_unusable_path(&io::Error::from_raw_os_error(
-            libc::EISDIR
-        )));
-        assert!(!is_unusable_path(&io::Error::from_raw_os_error(
-            libc::EACCES
-        )));
-        assert!(!is_unusable_path(&io::Error::from_raw_os_error(
-            libc::ENOSPC
-        )));
-    }
+    Ok(Some((hex::encode(hasher.finalize()), st)))
 }

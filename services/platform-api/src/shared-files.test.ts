@@ -3,7 +3,7 @@ import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from './routes.js';
 import type { SharedFilesService } from './shared-files.js';
 import {
@@ -15,6 +15,19 @@ import {
   toSharedFileJson,
 } from './shared-files-http.js';
 import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
+
+const storage = vi.hoisted(() => ({
+  put: vi.fn(),
+  usage: vi.fn(() => Promise.resolve(0)),
+  get: vi.fn(() => Promise.resolve(null)),
+}));
+
+vi.mock('@magnet/db', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  putSharedFileDetailed: storage.put,
+  sharedFilesUsage: storage.usage,
+  getSharedFile: storage.get,
+}));
 
 const USER_A = ulid();
 const MIB = 1024 * 1024;
@@ -225,5 +238,38 @@ describe('shared-files request validation', () => {
   it('does not route other methods', async () => {
     const res = await raw(server.port, 'PATCH', '/v1/shared-files/a.txt');
     expect(res.status).toBe(404);
+  });
+});
+
+describe('shared-files upload status', () => {
+  let server: HttpServer;
+  beforeAll(async () => {
+    server = await serve({ ...fake, quotaBytes: MIB });
+  });
+  afterAll(async () => {
+    await server.close();
+  });
+
+  it('answers 200 for a replace even when created_at equals updated_at to the millisecond', async () => {
+    const at = new Date(1000);
+    const file = {
+      id: 'i',
+      userId: USER_A,
+      path: 'a.txt',
+      objectKey: 'k',
+      sizeBytes: 1,
+      contentType: 'text/plain',
+      sha256: 'a'.repeat(64),
+      version: 4,
+      createdAt: at,
+      updatedAt: at,
+      updatedBy: 'platform-api',
+    };
+    storage.put.mockResolvedValueOnce({ file, created: false });
+    const replaced = await raw(server.port, 'PUT', '/v1/shared-files/a.txt', {}, 'x');
+    expect(replaced.status).toBe(200);
+    storage.put.mockResolvedValueOnce({ file, created: true });
+    const created = await raw(server.port, 'PUT', '/v1/shared-files/a.txt', {}, 'x');
+    expect(created.status).toBe(201);
   });
 });

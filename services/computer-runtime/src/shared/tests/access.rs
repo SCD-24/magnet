@@ -71,8 +71,10 @@ async fn a_shared_vm_is_always_allowed_whatever_the_setting_says() {
     assert!(f.svc.put(&f.caller, "a", SHA, 1, "", None).await.is_ok());
 }
 
+const ULID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+
 #[tokio::test]
-async fn changes_page_with_download_urls_inside_the_users_prefix() {
+async fn changes_page_with_download_urls_for_the_users_own_keys() {
     let f = fixture(VmKind::Shared, Some(1), 100).await;
     f.svc
         .commit(&f.caller, "a", SHA, 1, "", None)
@@ -90,10 +92,15 @@ async fn changes_page_with_download_urls_inside_the_users_prefix() {
         updated_at_micros,
     };
     // A row written before keys carried the agent keeps its stored key and its URL.
-    f.store.0.lock().unwrap().extend([
+    for r in [
         row("y", format!("shared/{USER}/{SHA}"), 2),
         row("z", "shared/other/x".into(), 3),
-    ]);
+        row("u", format!("{USER}/{ULID}"), 4),
+        row("v", format!("{USER}x/{ULID}"), 5),
+        row("w", format!("other/{ULID}"), 6),
+    ] {
+        f.store.record(r, false);
+    }
     let page = f.svc.changes(&f.caller, "", 0).await.unwrap();
     let urls: Vec<_> = page.files.iter().map(|(_, u)| u.as_str()).collect();
     assert_eq!(
@@ -101,11 +108,117 @@ async fn changes_page_with_download_urls_inside_the_users_prefix() {
         [
             format!("get:shared/{USER}/{AGENT}/{SHA}:1000").as_str(),
             format!("get:shared/{USER}/{SHA}:1000").as_str(),
+            "",
+            format!("get:{USER}/{ULID}:1000").as_str(),
+            "",
             ""
         ]
     );
-    assert_eq!(page.next_cursor, "3.z");
+    assert_eq!(page.next_cursor, "s6");
     assert_eq!(page.expires_at, 1_300);
+}
+
+/// `(path, deleted, url)` of each change in the feed after `cursor`.
+async fn feed(f: &Fixture, cursor: &str) -> Vec<(String, bool, String)> {
+    let page = f.svc.changes(&f.caller, cursor, 0).await.unwrap();
+    page.files
+        .into_iter()
+        .map(|(c, url)| (c.file.path, c.deleted, url))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_delete_is_listed_once_as_a_tombstone_without_a_url() {
+    let f = fixture(VmKind::Shared, Some(1), 100).await;
+    f.svc
+        .commit(&f.caller, "a", SHA, 1, "", None)
+        .await
+        .unwrap();
+    let before = f.svc.changes(&f.caller, "", 0).await.unwrap().next_cursor;
+    f.svc.delete(&f.caller, "a", Some(1)).await.unwrap();
+    let page = f.svc.changes(&f.caller, &before, 0).await.unwrap();
+    let [(gone, url)] = &page.files[..] else {
+        panic!("{:?}", page.files)
+    };
+    assert!(gone.deleted && url.is_empty());
+    assert_eq!(
+        (
+            gone.file.path.as_str(),
+            gone.file.version,
+            gone.file.sha256.as_str()
+        ),
+        ("a", 1, SHA)
+    );
+    assert_eq!(feed(&f, "").await, [("a".into(), true, String::new())]);
+}
+
+#[tokio::test]
+async fn a_move_lists_the_new_path_then_a_tombstone_for_the_old() {
+    let f = fixture(VmKind::Shared, Some(1), 100).await;
+    f.svc
+        .commit(&f.caller, "a", SHA, 1, "", None)
+        .await
+        .unwrap();
+    let before = f.svc.changes(&f.caller, "", 0).await.unwrap().next_cursor;
+    f.svc.rename(&f.caller, "a", "b", Some(1)).await.unwrap();
+    let url = format!("get:shared/{USER}/{AGENT}/{SHA}:1000");
+    assert_eq!(
+        feed(&f, &before).await,
+        [("b".into(), false, url), ("a".into(), true, String::new())]
+    );
+}
+
+#[tokio::test]
+async fn writing_a_path_again_drops_its_tombstone() {
+    let f = fixture(VmKind::Shared, Some(1), 100).await;
+    f.svc
+        .commit(&f.caller, "a", SHA, 1, "", None)
+        .await
+        .unwrap();
+    f.svc.delete(&f.caller, "a", None).await.unwrap();
+    let again = f
+        .svc
+        .commit(&f.caller, "a", SHA, 1, "", Some(0))
+        .await
+        .unwrap();
+    assert_eq!(again.version, 2);
+    let url = format!("get:shared/{USER}/{AGENT}/{SHA}:1000");
+    assert_eq!(feed(&f, "").await, [("a".into(), false, url)]);
+}
+
+#[tokio::test]
+async fn a_move_onto_a_deleted_path_continues_past_its_version() {
+    let f = fixture(VmKind::Shared, Some(1), 100).await;
+    for p in ["a", "b", "b"] {
+        f.svc.commit(&f.caller, p, SHA, 1, "", None).await.unwrap();
+    }
+    f.svc.delete(&f.caller, "b", None).await.unwrap();
+    let moved = f.svc.rename(&f.caller, "a", "b", Some(1)).await.unwrap();
+    assert_eq!(moved.version, 3);
+}
+
+#[tokio::test]
+async fn cursors_page_in_order_and_a_legacy_cursor_restarts() {
+    let f = fixture(VmKind::Shared, Some(1), 100).await;
+    for p in ["a", "b", "c"] {
+        f.svc.commit(&f.caller, p, SHA, 1, "", None).await.unwrap();
+    }
+    let first = f.svc.changes(&f.caller, "", 2).await.unwrap();
+    assert_eq!(first.next_cursor, "s2");
+    let rest = f.svc.changes(&f.caller, "s2", 2).await.unwrap();
+    assert_eq!(rest.files.len(), 1);
+    assert_eq!(
+        (
+            rest.files[0].0.file.path.as_str(),
+            rest.next_cursor.as_str()
+        ),
+        ("c", "s3")
+    );
+    let end = f.svc.changes(&f.caller, "s3", 0).await.unwrap();
+    assert_eq!((end.files.len(), end.next_cursor.as_str()), (0, "s3"));
+    // A cursor from a runtime that ordered by update time lists everything again.
+    let legacy = f.svc.changes(&f.caller, "2.z", 0).await.unwrap();
+    assert_eq!((legacy.files.len(), legacy.next_cursor.as_str()), (3, "s3"));
 }
 
 #[tokio::test]
@@ -130,10 +243,12 @@ async fn without_an_object_store_every_call_is_unavailable() {
 fn cursors_round_trip() {
     assert_eq!(Cursor::parse("").unwrap(), Cursor::default());
     assert_eq!(Cursor::default().to_string(), "");
-    let c = Cursor::parse("17.01ARZ").unwrap();
-    assert_eq!((c.micros, c.id.as_str()), (17, "01ARZ"));
-    assert_eq!(c.to_string(), "17.01ARZ");
-    for bad in ["x", "1.", ".a", "-1.a", "a.b"] {
+    assert_eq!(Cursor::parse("s0").unwrap(), Cursor::default());
+    let c = Cursor::parse("s17").unwrap();
+    assert_eq!(c.seq, 17);
+    assert_eq!(c.to_string(), "s17");
+    assert_eq!(Cursor::parse("17.01ARZ").unwrap(), Cursor::default());
+    for bad in ["x", "s", "s-1", "s+1", "s1x", "1.", ".a", "-1.a", "a.b"] {
         assert!(Cursor::parse(bad).is_err(), "{bad}");
     }
 }

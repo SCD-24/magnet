@@ -1,5 +1,7 @@
 //! The object store seam: moves file bytes to and from presigned URLs.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 
 use super::SyncError;
@@ -20,17 +22,46 @@ pub trait ObjectStore: Send + Sync {
     async fn download(&self, url: &str) -> Result<Vec<u8>, SyncError>;
 }
 
+/// Longest wait for a TCP connection to the object store.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest wait for the next bytes of a transfer, so a stalled peer fails the call.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// Longest a whole transfer may take.
+const TOTAL_TIMEOUT: Duration = Duration::from_mins(15);
+
 /// [`ObjectStore`] over HTTP(S).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct HttpObjectStore {
     client: reqwest::Client,
+    total: Duration,
 }
 
 impl HttpObjectStore {
-    /// A store with a fresh HTTP client.
+    /// A store whose client gives up on a stalled connect, read or transfer.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self::with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT, TOTAL_TIMEOUT)
+    }
+
+    /// A store with the given connect, per-read and whole-request timeouts.
+    ///
+    /// # Panics
+    /// When the TLS backend cannot initialise, as `reqwest::Client::new` does.
+    #[must_use]
+    pub fn with_timeouts(connect: Duration, read: Duration, total: Duration) -> Self {
+        let client = reqwest::Client::builder()
+            .connect_timeout(connect)
+            .read_timeout(read)
+            .timeout(total)
+            .build()
+            .expect("the HTTP client builds");
+        Self { client, total }
+    }
+}
+
+impl Default for HttpObjectStore {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -72,14 +103,14 @@ impl ObjectStore for HttpObjectStore {
         if res.status().is_success() {
             Ok(())
         } else {
-            Err(SyncError::Transfer(format!(
-                "PUT answered {}",
-                res.status()
-            )))
+            Err(SyncError::Store {
+                status: res.status().as_u16(),
+            })
         }
     }
 
     async fn download(&self, url: &str) -> Result<Vec<u8>, SyncError> {
+        let started = std::time::Instant::now();
         let res = self
             .client
             .get(url)
@@ -87,12 +118,20 @@ impl ObjectStore for HttpObjectStore {
             .await
             .map_err(|e| transfer(&e))?;
         if !res.status().is_success() {
-            return Err(SyncError::Transfer(format!(
-                "GET answered {}",
-                res.status()
-            )));
+            return Err(SyncError::Store {
+                status: res.status().as_u16(),
+            });
         }
-        Ok(res.bytes().await.map_err(|e| transfer(&e))?.to_vec())
+        let body = res.bytes().await.map_err(|e| {
+            // The store answered, so a body still arriving at the whole-transfer limit is
+            // this object's failure (too large for the link), not an outage.
+            if e.is_timeout() && started.elapsed() >= self.total {
+                SyncError::TransferTimedOut(e.to_string())
+            } else {
+                transfer(&e)
+            }
+        })?;
+        Ok(body.to_vec())
     }
 }
 
@@ -177,5 +216,65 @@ mod tests {
             assert!(head.contains("\r\ncontent-length: 5\r\n"), "{head}");
             assert_eq!(sent, b"hello");
         }
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_accepts_and_never_answers_fails_the_transfer() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/b/k", listener.local_addr().unwrap());
+        let held = tokio::spawn(async move {
+            let mut socks = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                socks.push(sock);
+            }
+        });
+        let store = HttpObjectStore::with_timeouts(
+            Duration::from_millis(200),
+            Duration::from_millis(200),
+            Duration::from_secs(5),
+        );
+        let guard = Duration::from_secs(2);
+        let up = tokio::time::timeout(
+            guard,
+            store.upload(&url, b"x".to_vec(), "sha", "text/plain"),
+        )
+        .await
+        .expect("upload hung past the guard");
+        assert!(matches!(up, Err(SyncError::Transfer(_))), "{up:?}");
+        let down = tokio::time::timeout(guard, store.download(&url))
+            .await
+            .expect("download hung past the guard");
+        assert!(matches!(down, Err(SyncError::Transfer(_))), "{down:?}");
+        held.abort();
+    }
+
+    #[tokio::test]
+    async fn a_body_still_arriving_at_the_transfer_limit_is_a_failure_of_that_object() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/b/k", listener.local_addr().unwrap());
+        let held = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut head = [0u8; 4096];
+            let _ = sock.read(&mut head).await.unwrap();
+            sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\npart")
+                .await
+                .unwrap();
+            // The rest of the body never comes; the socket stays open.
+            std::future::pending::<()>().await;
+        });
+        let store = HttpObjectStore::with_timeouts(
+            Duration::from_secs(5),
+            Duration::from_secs(5),
+            Duration::from_millis(300),
+        );
+        let down = tokio::time::timeout(Duration::from_secs(3), store.download(&url))
+            .await
+            .expect("download hung past the guard");
+        assert!(
+            matches!(down, Err(SyncError::TransferTimedOut(_))),
+            "{down:?}"
+        );
+        assert!(!down.unwrap_err().is_transient());
+        held.abort();
     }
 }

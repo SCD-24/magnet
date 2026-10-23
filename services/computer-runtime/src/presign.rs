@@ -48,6 +48,26 @@ pub fn object_key(user_id: &str, agent_id: &str, sha256: &str) -> String {
     format!("shared/{user_id}/{agent_id}/{sha256}")
 }
 
+/// Whether `key` is a content-addressed object (`shared/<user>/<agent>/<64 lowercase hex>`),
+/// which other rows and uploaders may share and so is never discarded inline.
+#[must_use]
+pub fn is_content_addressed(key: &str) -> bool {
+    let mut parts = key.split('/');
+    let (Some("shared"), Some(user), Some(agent), Some(sha), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return false;
+    };
+    !user.is_empty()
+        && !agent.is_empty()
+        && sha.len() == 64
+        && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Why an upload could not be signed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignError {

@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use serde_json::json;
 
 use crate::files::{FileStore, FileWrite, Removed, Written, EVENT_CREATED, EVENT_UPDATED};
+use crate::presign::is_content_addressed;
 use crate::shared::{check_version, Caller, SharedError, SharedFile, EVENT_DELETED};
 
 use super::shared::{
@@ -22,6 +23,19 @@ async fn object_in_use(tx: &mut Tx, user_id: &str, key: &str) -> Result<bool, sq
     .bind(key)
     .fetch_one(&mut **tx)
     .await
+}
+
+/// The object to delete once `key` is no longer the stored file's: never a content-addressed one,
+/// which an upload can still reference without a row, and none another row still uses.
+async fn discard_of(tx: &mut Tx, user_id: &str, key: &str) -> Result<Option<String>, SharedError> {
+    if is_content_addressed(key)
+        || object_in_use(tx, user_id, key)
+            .await
+            .map_err(|e| shared_err(&e))?
+    {
+        return Ok(None);
+    }
+    Ok(Some(key.to_string()))
 }
 
 fn file_event_payload(f: &SharedFile) -> serde_json::Value {
@@ -147,14 +161,8 @@ impl FileStore for PgStore {
             .await
             .map_err(|e| shared_err(&e))?;
         let discard = match &current {
-            Some(old)
-                if !object_in_use(&mut tx, user, &old.object_key)
-                    .await
-                    .map_err(|e| shared_err(&e))? =>
-            {
-                Some(old.object_key.clone())
-            }
-            _ => None,
+            Some(old) => discard_of(&mut tx, user, &old.object_key).await?,
+            None => None,
         };
         tx.commit().await.map_err(|e| shared_err(&e))?;
         Ok(Written {
@@ -187,14 +195,7 @@ impl FileStore for PgStore {
         insert_shared_event(&mut tx, agent, EVENT_DELETED, file_event_payload(&current))
             .await
             .map_err(|e| shared_err(&e))?;
-        let discard = if object_in_use(&mut tx, user, &current.object_key)
-            .await
-            .map_err(|e| shared_err(&e))?
-        {
-            None
-        } else {
-            Some(current.object_key.clone())
-        };
+        let discard = discard_of(&mut tx, user, &current.object_key).await?;
         tx.commit().await.map_err(|e| shared_err(&e))?;
         Ok(Removed {
             file: current,

@@ -162,3 +162,20 @@ fn malformed_endpoints_are_refused() {
         assert!(Presigner::new(bad, "b", "r", "a", "s").is_none(), "{bad}");
     }
 }
+
+#[test]
+fn content_addressed_keys_are_told_from_the_other_shapes() {
+    let sha = "ab".repeat(32);
+    assert!(is_content_addressed(&object_key("u1", "a1", &sha)));
+    for other in [
+        "u1/01HZ".to_string(),
+        "shared/u1/01HZ".to_string(),
+        format!("shared/u1/a1/{}", "AB".repeat(32)),
+        format!("shared/u1/a1/{}", "ab".repeat(31)),
+        format!("shared/u1/a1/{sha}/x"),
+        format!("other/u1/a1/{sha}"),
+        format!("shared//a1/{sha}"),
+    ] {
+        assert!(!is_content_addressed(&other), "{other}");
+    }
+}

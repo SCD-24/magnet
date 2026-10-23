@@ -13,14 +13,15 @@ import {
   checkVersion,
   discard,
   identity,
+  isDiscardable,
   lockByPath,
+  lockUser,
   rethrowUnique,
   toFile,
   type Row,
   type SharedFile,
   type SharedFileActor,
   type SharedFilesDeps,
-  type SharedObjectStore,
 } from './shared-files-core.js';
 import { normalizeSharedPath } from './shared-path.js';
 import { withUserContext } from './with-user-context.js';
@@ -102,7 +103,7 @@ async function writeRow(
   }
 }
 
-/** Serialise the tenant's quota check + write, then refuse a write that would exceed it. */
+/** Refuse a write that would exceed the quota; the caller holds the tenant lock. */
 async function enforceQuota(
   client: pg.PoolClient,
   plan: PutPlan,
@@ -110,9 +111,6 @@ async function enforceQuota(
 ): Promise<void> {
   const { quotaBytes, userId, body } = plan.input;
   if (quotaBytes === undefined) return;
-  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-    `shared_file_quota:${userId}`,
-  ]);
   const res = await client.query<{ used: string }>(USAGE_EXCLUDING_SQL, [
     userId,
     current?.id ?? null,
@@ -122,21 +120,28 @@ async function enforceQuota(
   }
 }
 
+/** Outcome of {@link putSharedFileDetailed}. */
+export interface PutSharedFileResult {
+  file: SharedFile;
+  /** True when this write inserted the row; false when it replaced an existing file. */
+  created: boolean;
+}
+
 async function putInTx(
   client: pg.PoolClient,
-  store: SharedObjectStore,
   plan: PutPlan,
   state: PutState,
-): Promise<SharedFile> {
+): Promise<PutSharedFileResult> {
   const { input, path } = plan;
+  await lockUser(client, input.userId);
   const current = await lockByPath(client, input.userId, path);
   checkVersion(path, current, input.expectedVersion);
-  await store.put(plan.objectKey, input.body, plan.contentType);
-  state.uploaded = true;
   await enforceQuota(client, plan, current);
   const saved = toFile(await writeRow(client, current, plan));
-  if (current) state.superseded = current.objectKey;
-  const type = saved.version === 1 ? 'shared_file.created' : 'shared_file.updated';
+  if (current && (await isDiscardable(client, input.userId, current.objectKey))) {
+    state.superseded = current.objectKey;
+  }
+  const type = current ? 'shared_file.updated' : 'shared_file.created';
   await audit(client, input.userId, input.actor, type, {
     path,
     version: saved.version,
@@ -144,7 +149,7 @@ async function putInTx(
     sha256: saved.sha256,
     content_type: saved.contentType,
   });
-  return saved;
+  return { file: saved, created: current === null };
 }
 
 function buildPlan(input: PutSharedFileInput): PutPlan {
@@ -164,30 +169,46 @@ function buildPlan(input: PutSharedFileInput): PutPlan {
 
 /**
  * Create or replace the file at `path`. The bytes are written under a fresh object key before the
- * row changes, so a failed transaction never damages the current version; the superseded (or, on
- * failure, the new) object is removed afterwards.
+ * transaction opens, so a failed transaction never damages the current version and the tenant lock
+ * is never held across an upload. On failure the new object is removed; after commit the superseded
+ * object is removed only when it is not content-addressed and no other row references it.
+ * @param deps - pool and object store.
+ * @param input - what to write and who writes it.
+ * @returns the stored file and whether this write created it.
+ * @throws SharedPathError, SharedFileTooLargeError, SharedFileConflictError,
+ * SharedFileQuotaExceededError.
+ */
+export async function putSharedFileDetailed(
+  deps: SharedFilesDeps,
+  input: PutSharedFileInput,
+): Promise<PutSharedFileResult> {
+  const plan = buildPlan(input);
+  const state: PutState = { uploaded: false, superseded: null };
+  try {
+    await deps.store.put(plan.objectKey, input.body, plan.contentType);
+    state.uploaded = true;
+    const result = await withUserContext(deps.pool, input.userId, (client) =>
+      putInTx(client, plan, state),
+    );
+    if (state.superseded !== null) await discard(deps, state.superseded);
+    return result;
+  } catch (error) {
+    if (state.uploaded) await discard(deps, plan.objectKey);
+    throw error;
+  }
+}
+
+/**
+ * {@link putSharedFileDetailed}, returning only the stored file.
  * @param deps - pool and object store.
  * @param input - what to write and who writes it.
  * @returns the stored file.
- * @throws SharedPathError, SharedFileTooLargeError, SharedFileConflictError,
- * SharedFileQuotaExceededError.
  */
 export async function putSharedFile(
   deps: SharedFilesDeps,
   input: PutSharedFileInput,
 ): Promise<SharedFile> {
-  const plan = buildPlan(input);
-  const state: PutState = { uploaded: false, superseded: null };
-  try {
-    const file = await withUserContext(deps.pool, input.userId, (client) =>
-      putInTx(client, deps.store, plan, state),
-    );
-    if (state.superseded !== null) await discard(deps, state.superseded);
-    return file;
-  } catch (error) {
-    if (state.uploaded) await discard(deps, plan.objectKey);
-    throw error;
-  }
+  return (await putSharedFileDetailed(deps, input)).file;
 }
 
 /** Input of {@link moveSharedFile}. */
@@ -206,6 +227,7 @@ async function moveInTx(
   from: string,
   to: string,
 ): Promise<SharedFile> {
+  await lockUser(client, input.userId);
   const current = await lockByPath(client, input.userId, from);
   if (!current) throw new SharedFileNotFoundError(from);
   checkVersion(from, current, input.expectedVersion);
@@ -256,22 +278,25 @@ async function deleteInTx(
   client: pg.PoolClient,
   input: DeleteSharedFileInput,
   path: string,
-): Promise<SharedFile> {
+): Promise<{ deleted: SharedFile; discardable: boolean }> {
+  await lockUser(client, input.userId);
   const current = await lockByPath(client, input.userId, path);
   if (!current) throw new SharedFileNotFoundError(path);
   checkVersion(path, current, input.expectedVersion);
   await client.query('DELETE FROM computer.shared_file WHERE id = $1', [current.id]);
+  const discardable = await isDiscardable(client, input.userId, current.objectKey);
   await audit(client, input.userId, input.actor, 'shared_file.deleted', {
     path,
     version: current.version,
     size_bytes: current.sizeBytes,
     sha256: current.sha256,
   });
-  return current;
+  return { deleted: current, discardable };
 }
 
 /**
- * Delete a file: the row goes in the transaction, the object right after it commits.
+ * Delete a file: the row goes in the transaction, the object right after it commits unless it is
+ * content-addressed or another row still references it.
  * @param deps - pool and object store.
  * @param input - path and actor.
  * @returns the deleted file.
@@ -283,10 +308,10 @@ export async function deleteSharedFile(
 ): Promise<SharedFile> {
   const path = normalizeSharedPath(input.path);
   identity(input.actor);
-  const deleted = await withUserContext(deps.pool, input.userId, (client) =>
+  const { deleted, discardable } = await withUserContext(deps.pool, input.userId, (client) =>
     deleteInTx(client, input, path),
   );
-  await discard(deps, deleted.objectKey);
+  if (discardable) await discard(deps, deleted.objectKey);
   return deleted;
 }
 

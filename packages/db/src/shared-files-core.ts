@@ -18,6 +18,8 @@ export const SHARED_BUCKET = 'magnet-shared';
 
 const PG_UNIQUE_VIOLATION = '23505';
 const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+/** Key of an object a VM commits by content (services/computer-runtime/src/presign.rs). */
+const CONTENT_ADDRESSED_KEY_RE = /^shared\/[^/]+\/[^/]+\/[0-9a-f]{64}$/;
 
 /** Byte storage behind the shared folder (the `magnet-shared` bucket in production). */
 export interface SharedObjectStore {
@@ -179,6 +181,58 @@ export async function audit(
     who.trust,
   ];
   await client.query(EVENT_SQL, params);
+}
+
+/**
+ * Take the tenant's shared-folder lock for the rest of the transaction. Every writer (and the
+ * shared_file triggers) takes it before any row lock, so writers of one tenant cannot deadlock.
+ * @param client - scoped transaction client.
+ * @param userId - tenant.
+ */
+export async function lockUser(client: pg.PoolClient, userId: string): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `shared_file_quota:${userId}`,
+  ]);
+}
+
+/**
+ * Whether `key` names a content-addressed object. Rows of identical bytes share such an object,
+ * and a VM may reference it without the tenant lock, so it is never deleted inline.
+ * @param key - object key.
+ * @returns true for `shared/<user>/<agent>/<sha256>`.
+ */
+const isContentAddressedKey = (key: string): boolean => CONTENT_ADDRESSED_KEY_RE.test(key);
+
+/**
+ * Whether any of the tenant's rows still points at `key`.
+ * @param client - scoped transaction client.
+ * @param userId - tenant.
+ * @param key - object key.
+ * @returns true when the object is still referenced.
+ */
+async function objectInUse(client: pg.PoolClient, userId: string, key: string): Promise<boolean> {
+  const res = await client.query<{ used: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM computer.shared_file WHERE user_id = $1 AND object_key = $2)
+       AS used`,
+    [userId, key],
+  );
+  return res.rows[0]?.used ?? true;
+}
+
+/**
+ * Whether the object of a changed or deleted row may be removed: it is not content-addressed and
+ * no row references it any more. Call under {@link lockUser}, after the row change.
+ * @param client - scoped transaction client.
+ * @param userId - tenant.
+ * @param key - the old object key.
+ * @returns true when the caller should discard `key` after commit.
+ */
+export async function isDiscardable(
+  client: pg.PoolClient,
+  userId: string,
+  key: string,
+): Promise<boolean> {
+  return !isContentAddressedKey(key) && !(await objectInUse(client, userId, key));
 }
 
 /**

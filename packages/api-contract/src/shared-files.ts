@@ -13,7 +13,10 @@ export const SharedFileActor = z.object({
 /** Inferred type of {@link SharedFileActor}. */
 export type SharedFileActor = z.infer<typeof SharedFileActor>;
 
-/** One file of the shared folder as the API returns it. `version` starts at 1 and counts changes. */
+/**
+ * One file of the shared folder as the API returns it. `version` starts at 1 and counts changes; a
+ * path created again after a delete continues after the deleted file's version.
+ */
 export const SharedFile = z.object({
   path: z.string().min(1).max(PATH_MAX),
   size: z.number().int().min(0),

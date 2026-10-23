@@ -9,6 +9,7 @@ import {
   listSharedFiles,
   moveSharedFile,
   putSharedFile,
+  putSharedFileDetailed,
   type SharedObjectStore,
 } from './shared-files.js';
 import { SharedPathError } from './shared-path.js';
@@ -91,11 +92,12 @@ describe('putSharedFile', () => {
       if (sql.startsWith('INSERT INTO computer.shared_file')) return [existing(1)];
       return undefined;
     });
-    const file = await putSharedFile(
+    const { file, created } = await putSharedFileDetailed(
       { pool, store },
       { userId: A, path: 'docs/a.txt', body, contentType: 'text/plain', actor: { kind: 'user' } },
     );
     expect(file.version).toBe(1);
+    expect(created).toBe(true);
     expect(store.put).toHaveBeenCalledTimes(1);
     expect(store.put.mock.calls[0]?.[0]).toMatch(new RegExp(`^${A}/`));
     expect(store.delete).not.toHaveBeenCalled();
@@ -109,9 +111,10 @@ describe('putSharedFile', () => {
     const { pool, log } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [existing(1)];
       if (sql.startsWith('UPDATE computer.shared_file')) return [existing(2)];
+      if (sql.includes('SELECT EXISTS')) return [{ used: false }];
       return undefined;
     });
-    const file = await putSharedFile(
+    const { file, created } = await putSharedFileDetailed(
       { pool, store },
       {
         userId: A,
@@ -122,6 +125,7 @@ describe('putSharedFile', () => {
       },
     );
     expect(file.version).toBe(2);
+    expect(created).toBe(false);
     const [event] = events(log);
     expect(event?.[0]).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
     expect(event?.[1]).toBe(agent);
@@ -130,7 +134,7 @@ describe('putSharedFile', () => {
     expect(store.delete).toHaveBeenCalledWith(`${A}/old`);
   });
 
-  it('refuses a stale expectedVersion without uploading or auditing', async () => {
+  it('refuses a stale expectedVersion without auditing and removes the upload', async () => {
     const { pool, log } = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(3)] : []));
     await expect(
       putSharedFile(
@@ -142,7 +146,8 @@ describe('putSharedFile', () => {
       actualVersion: 3,
       path: 'docs/a.txt',
     });
-    expect(store.put).not.toHaveBeenCalled();
+    expect(store.delete).toHaveBeenCalledWith(store.put.mock.calls[0]?.[0]);
+    expect(store.delete).not.toHaveBeenCalledWith(`${A}/old`);
     expect(events(log)).toEqual([]);
     expect(log.at(-1)?.sql).toBe('ROLLBACK');
   });
@@ -207,6 +212,7 @@ describe('putSharedFile', () => {
     const { pool } = scriptedPool((sql) => {
       if (sql.includes('FOR UPDATE')) return [existing(1)];
       if (sql.startsWith('UPDATE computer.shared_file')) return [existing(2)];
+      if (sql.includes('SELECT EXISTS')) return [{ used: false }];
       return undefined;
     });
     await expect(
@@ -285,7 +291,10 @@ describe('moveSharedFile', () => {
 
 describe('deleteSharedFile', () => {
   it('deletes the row, audits, then removes the object after commit', async () => {
-    const { pool, log } = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(2)] : []));
+    const { pool, log } = scriptedPool((sql) => {
+      if (sql.includes('FOR UPDATE')) return [existing(2)];
+      return sql.includes('SELECT EXISTS') ? [{ used: false }] : [];
+    });
     const gone = await deleteSharedFile(
       { pool, store },
       { userId: A, path: 'docs/a.txt', actor: { kind: 'user' }, expectedVersion: 2 },

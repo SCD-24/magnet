@@ -195,3 +195,15 @@ async fn a_stale_expected_version_is_a_version_conflict() {
     assert_eq!(e.files.files_of(USER).len(), 1);
     assert_eq!(e.objects.len(), 1);
 }
+
+#[tokio::test]
+async fn a_deleted_path_written_again_continues_past_its_version() {
+    let e = env();
+    e.call("write", json!({"path": "a.txt", "content": "x"}))
+        .await;
+    e.call("delete", json!({"path": "a.txt"})).await;
+    let again = e
+        .call("write", json!({"path": "a.txt", "content": "y"}))
+        .await;
+    assert_eq!(again["version"], 2);
+}

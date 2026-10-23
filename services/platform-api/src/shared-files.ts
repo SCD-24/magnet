@@ -7,8 +7,9 @@ import {
   getSharedFile,
   listSharedFiles,
   moveSharedFile,
-  putSharedFile,
+  putSharedFileDetailed,
   sharedFilesUsage,
+  type PutSharedFileResult,
   type SharedFile,
   type SharedFilesStore,
 } from '@magnet/db';
@@ -124,13 +125,13 @@ async function store(
   body: Buffer,
   req: IncomingMessage,
   res: ServerResponse,
-): Promise<SharedFile | undefined> {
+): Promise<PutSharedFileResult | undefined> {
   if (await overQuota(svc, userId, path, body.length)) {
     fail(res, HTTP_INSUFFICIENT_STORAGE, 'quota_exceeded', 'storage quota exceeded');
     return undefined;
   }
   const expected = writePrecondition(req);
-  return putSharedFile(svc, {
+  return putSharedFileDetailed(svc, {
     ...{ userId, path, body, contentType: contentType(req), actor: USER },
     quotaBytes: svc.quotaBytes,
     ...(typeof expected === 'number' ? { expectedVersion: expected } : {}),
@@ -151,10 +152,11 @@ async function upload(
   const body = await readBody(req, res);
   if (body === undefined) return;
   try {
-    const saved = await store(svc, userId, path, body, req, res);
-    if (saved === undefined) return;
-    res.setHeader('etag', `"${saved.version}"`);
-    sendJson(res, saved.version === 1 ? HTTP_CREATED : HTTP_OK, toSharedFileJson(saved));
+    const result = await store(svc, userId, path, body, req, res);
+    if (result === undefined) return;
+    const { file, created } = result;
+    res.setHeader('etag', `"${file.version}"`);
+    sendJson(res, created ? HTTP_CREATED : HTTP_OK, toSharedFileJson(file));
   } catch (err) {
     // A conflict on an unconditional write is a lost create race: "exists", not a stale version.
     sendDbError(res, err, expected === undefined ? path : undefined);

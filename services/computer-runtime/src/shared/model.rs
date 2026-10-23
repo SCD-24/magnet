@@ -61,48 +61,52 @@ pub struct NewFile {
     pub content_type: String,
 }
 
-/// Position in the change feed: `(updated_at_micros, id)`; the default starts at the beginning.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// One entry of the change feed: a live file, or the tombstone of a deleted or moved-away path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// The file; for a tombstone only `path`, `version`, `sha256` and `updated_at_micros` (the
+    /// deletion time) are set.
+    pub file: SharedFile,
+    /// The path was deleted or moved away.
+    pub deleted: bool,
+    /// Commit-ordered position in the user's feed.
+    pub seq: i64,
+}
+
+/// Position in the change feed: the last seen `seq`; the default starts at the beginning.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cursor {
-    /// Unix microseconds of the last seen change.
-    pub micros: i64,
-    /// Row id of the last seen change.
-    pub id: String,
+    /// Feed position of the last seen change.
+    pub seq: i64,
 }
 
 impl Cursor {
-    /// Parses `<micros>.<id>`; empty is the beginning.
+    /// Parses `s<seq>`; empty, and the `<micros>.<id>` form of older runtimes, are the beginning.
     pub fn parse(s: &str) -> Result<Self, SharedError> {
-        if s.is_empty() {
+        if s.is_empty() || is_legacy(s) {
             return Ok(Self::default());
         }
-        s.split_once('.')
-            .and_then(|(m, id)| {
-                let micros = m.parse::<i64>().ok().filter(|m| *m >= 0)?;
-                (!id.is_empty() && id.len() <= 64).then(|| Self {
-                    micros,
-                    id: id.to_string(),
-                })
-            })
+        s.strip_prefix('s')
+            .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|n| n.parse::<i64>().ok())
+            .map(|seq| Self { seq })
             .ok_or(SharedError::Invalid("bad_cursor"))
     }
+}
 
-    /// The cursor just after `file`.
-    #[must_use]
-    pub fn after(file: &SharedFile) -> Self {
-        Self {
-            micros: file.updated_at_micros,
-            id: file.id.clone(),
-        }
-    }
+/// `<micros>.<id>`: the cursor of a runtime that ordered the feed by update time.
+fn is_legacy(s: &str) -> bool {
+    s.split_once('.').is_some_and(|(m, id)| {
+        m.parse::<i64>().is_ok_and(|m| m >= 0) && !id.is_empty() && id.len() <= 64
+    })
 }
 
 impl fmt::Display for Cursor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.id.is_empty() {
+        if self.seq == 0 {
             Ok(())
         } else {
-            write!(f, "{}.{}", self.micros, self.id)
+            write!(f, "s{}", self.seq)
         }
     }
 }
@@ -148,13 +152,13 @@ pub trait SharedStore: Send + Sync {
         expected_version: Option<i32>,
     ) -> Result<SharedFile, SharedError>;
 
-    /// Up to `limit` files changed after `after`, oldest first.
+    /// Up to `limit` changes after `after`, in commit order.
     async fn changes(
         &self,
         user_id: &str,
         after: &Cursor,
         limit: i64,
-    ) -> Result<Vec<SharedFile>, SharedError>;
+    ) -> Result<Vec<Change>, SharedError>;
 }
 
 /// Checks `expected` against the current version of a file (`None`: absent).

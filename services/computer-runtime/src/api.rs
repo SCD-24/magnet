@@ -535,9 +535,10 @@ impl Computer for ComputerService {
             changes: page
                 .files
                 .iter()
-                .map(|(f, url)| SharedFileChange {
-                    file: Some(pb_file(f)),
+                .map(|(c, url)| SharedFileChange {
+                    file: Some(pb_file(&c.file)),
                     download_url: url.clone(),
+                    deleted: c.deleted,
                 })
                 .collect(),
             next_cursor: page.next_cursor,

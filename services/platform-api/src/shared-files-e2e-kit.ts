@@ -251,9 +251,12 @@ export async function startPair(
 export async function resetPair(pair: S3Harness[], puts: string[]): Promise<void> {
   puts.length = 0;
   for (const x of pair) {
-    await x.admin.query('DELETE FROM computer.shared_file WHERE user_id = ANY($1)', [
-      [x.userA, x.userB],
-    ]);
+    for (const user of [x.userA, x.userB]) {
+      await withUserContext(x.admin, user, async (c) => {
+        await c.query('DELETE FROM computer.shared_file WHERE user_id = $1', [user]);
+        await c.query('DELETE FROM computer.shared_file_tombstone WHERE user_id = $1', [user]);
+      });
+    }
     Object.assign(x.faults, { failPut: false, failGet: false, failDelete: false });
     x.faults.afterPut = (key) => Promise.resolve(void puts.push(key));
     x.orphans.length = 0;

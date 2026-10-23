@@ -15,8 +15,53 @@ const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
+/// Live files and tombstones, at most one entry per path, each with its feed `seq`.
 #[derive(Default)]
-struct Mem(Mutex<Vec<SharedFile>>);
+struct Mem(Mutex<Vec<super::Change>>);
+
+impl Mem {
+    /// Appends `file` at the next `seq`, replacing whatever entry its path had.
+    fn record(&self, file: SharedFile, deleted: bool) {
+        let mut all = self.0.lock().unwrap();
+        let seq = all.iter().map(|c| c.seq).max().unwrap_or(0) + 1;
+        all.retain(|c| c.file.path != file.path);
+        all.push(super::Change { file, deleted, seq });
+    }
+
+    fn live(&self, path: &str) -> Option<SharedFile> {
+        let all = self.0.lock().unwrap();
+        all.iter()
+            .find(|c| !c.deleted && c.file.path == path)
+            .map(|c| c.file.clone())
+    }
+
+    /// The version a write at `path` gets: `base`, or past the tombstone left there, as in
+    /// Postgres (migration 0059).
+    fn next_version(&self, path: &str, base: i32) -> i32 {
+        let all = self.0.lock().unwrap();
+        let tombstone = all
+            .iter()
+            .find(|c| c.deleted && c.file.path == path)
+            .map_or(0, |c| c.file.version + 1);
+        base.max(tombstone)
+    }
+
+    /// Replaces the live file at `file.path` by its tombstone.
+    fn bury(&self, file: &SharedFile) {
+        let tombstone = SharedFile {
+            id: String::new(),
+            path: file.path.clone(),
+            object_key: String::new(),
+            size_bytes: 0,
+            content_type: DEFAULT_CONTENT_TYPE.into(),
+            sha256: file.sha256.clone(),
+            version: file.version,
+            updated_by: String::new(),
+            updated_at_micros: 1,
+        };
+        self.record(tombstone, true);
+    }
+}
 
 #[async_trait]
 impl SharedStore for Mem {
@@ -28,7 +73,8 @@ impl SharedStore for Mem {
         expected: Option<i32>,
         quota: i64,
     ) -> Result<(), SharedError> {
-        let files = self.0.lock().unwrap();
+        let all = self.0.lock().unwrap();
+        let files: Vec<_> = all.iter().filter(|c| !c.deleted).map(|c| &c.file).collect();
         let cur = files.iter().find(|f| f.path == path);
         check_version(expected, cur.map(|f| f.version))?;
         let used: i64 = files.iter().map(|f| f.size_bytes).sum();
@@ -47,14 +93,10 @@ impl SharedStore for Mem {
     ) -> Result<SharedFile, SharedError> {
         self.check_write(&c.user_id, &file.path, file.size_bytes, expected, quota)
             .await?;
-        let mut files = self.0.lock().unwrap();
-        let version = files
-            .iter()
-            .find(|f| f.path == file.path)
-            .map_or(1, |f| f.version + 1);
-        files.retain(|f| f.path != file.path);
+        let base = self.live(&file.path).map_or(1, |f| f.version + 1);
+        let version = self.next_version(&file.path, base);
         let row = SharedFile {
-            id: format!("id{}", files.len()),
+            id: format!("id{}", self.0.lock().unwrap().len()),
             path: file.path.clone(),
             object_key: object_key(&c.user_id, &c.agent_id, &file.sha256),
             size_bytes: file.size_bytes,
@@ -64,26 +106,63 @@ impl SharedStore for Mem {
             updated_by: c.actor(),
             updated_at_micros: 1,
         };
-        files.push(row.clone());
+        self.record(row.clone(), false);
         Ok(row)
     }
 
     async fn rename(
         &self,
-        _: &Caller,
-        _: &str,
-        _: &str,
-        _: Option<i32>,
+        c: &Caller,
+        from: &str,
+        to: &str,
+        expected: Option<i32>,
     ) -> Result<SharedFile, SharedError> {
-        Err(SharedError::NotFound)
+        let source = self.live(from).ok_or(SharedError::NotFound)?;
+        check_version(expected, Some(source.version))?;
+        if self.live(to).is_some() {
+            return Err(SharedError::Exists);
+        }
+        let row = SharedFile {
+            path: to.into(),
+            version: self.next_version(to, source.version + 1),
+            updated_by: c.actor(),
+            ..source.clone()
+        };
+        // As in Postgres: the moved row is stamped first, then the old path's tombstone.
+        self.record(row.clone(), false);
+        self.bury(&source);
+        Ok(row)
     }
 
-    async fn remove(&self, _: &Caller, _: &str, _: Option<i32>) -> Result<SharedFile, SharedError> {
-        Err(SharedError::NotFound)
+    async fn remove(
+        &self,
+        _: &Caller,
+        path: &str,
+        expected: Option<i32>,
+    ) -> Result<SharedFile, SharedError> {
+        let current = self.live(path).ok_or(SharedError::NotFound)?;
+        check_version(expected, Some(current.version))?;
+        self.bury(&current);
+        Ok(current)
     }
 
-    async fn changes(&self, _: &str, _: &Cursor, _: i64) -> Result<Vec<SharedFile>, SharedError> {
-        Ok(self.0.lock().unwrap().clone())
+    async fn changes(
+        &self,
+        _: &str,
+        after: &Cursor,
+        limit: i64,
+    ) -> Result<Vec<super::Change>, SharedError> {
+        let mut page: Vec<_> = self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.seq > after.seq)
+            .cloned()
+            .collect();
+        page.sort_by_key(|c| c.seq);
+        page.truncate(usize::try_from(limit).unwrap_or(0));
+        Ok(page)
     }
 }
 

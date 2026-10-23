@@ -9,7 +9,7 @@ use tonic::transport::Channel;
 use vm_daemon::api::{DesktopService, TLS_ENV_PREFIX};
 use vm_daemon::desktop::{DesktopConfig, DesktopManager};
 use vm_daemon::host::SystemHost;
-use vm_daemon::sync::SyncConfig;
+use vm_daemon::sync::{self, SyncConfig};
 
 /// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "vm-daemon";
@@ -77,9 +77,7 @@ fn sync_from_env(
     cfg.default_agent = std::env::var("VM_DAEMON_SYNC_AGENT_ID").ok();
     let domain = std::env::var("VM_DAEMON_SYNC_TLS_DOMAIN")
         .unwrap_or_else(|_| DEFAULT_SYNC_TLS_DOMAIN.to_string());
-    let channel = Channel::from_shared(url)?
-        .tls_config(tls.client_tls(&domain))?
-        .connect_lazy();
+    let channel = sync::endpoint(url, tls.client_tls(&domain))?.connect_lazy();
     Ok(Some((cfg, channel)))
 }
 

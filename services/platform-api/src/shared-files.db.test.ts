@@ -147,6 +147,15 @@ describe.skipIf(databaseUrl === undefined)('shared files API (requires DATABASE_
     expect((await call('DELETE', '/v1/shared-files/q/one.bin')).status).toBe(204);
   });
 
+  it('answers 201 when a deleted path is uploaded again, past the deleted version', async () => {
+    expect((await call('PUT', '/v1/shared-files/r/again.txt', { body: 'x' })).status).toBe(201);
+    expect((await call('DELETE', '/v1/shared-files/r/again.txt')).status).toBe(204);
+    const again = await call('PUT', '/v1/shared-files/r/again.txt', { body: 'y' });
+    expect(again.status).toBe(201);
+    expect(again.headers.get('etag')).toBe('"2"');
+    expect((await call('DELETE', '/v1/shared-files/r/again.txt')).status).toBe(204);
+  });
+
   it('pages lists with an opaque token', async () => {
     for (const name of ['p/1', 'p/2', 'p/3']) {
       await call('PUT', `/v1/shared-files/${name}`, { body: 'x' });

@@ -7,8 +7,8 @@ use sqlx::Row;
 
 use crate::presign::object_key;
 use crate::shared::{
-    check_version, Caller, Cursor, NewFile, SharedError, SharedFile, SharedStore, EVENT_DELETED,
-    EVENT_MOVED, EVENT_WRITTEN,
+    check_version, Caller, Change, Cursor, NewFile, SharedError, SharedFile, SharedStore,
+    DEFAULT_CONTENT_TYPE, EVENT_DELETED, EVENT_MOVED, EVENT_WRITTEN,
 };
 
 use super::{code_of, PgStore, Tx, UNIQUE_VIOLATION};
@@ -32,6 +32,14 @@ pub(super) fn file_of(r: &PgRow) -> Result<SharedFile, sqlx::Error> {
         version: r.try_get("version")?,
         updated_by: r.try_get("updated_by")?,
         updated_at_micros: r.try_get("micros")?,
+    })
+}
+
+fn change_of(r: &PgRow) -> Result<Change, sqlx::Error> {
+    Ok(Change {
+        file: file_of(r)?,
+        deleted: r.try_get("deleted")?,
+        seq: r.try_get("change_seq")?,
     })
 }
 
@@ -306,25 +314,29 @@ impl SharedStore for PgStore {
         user_id: &str,
         after: &Cursor,
         limit: i64,
-    ) -> Result<Vec<SharedFile>, SharedError> {
+    ) -> Result<Vec<Change>, SharedError> {
         let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
         let sql = format!(
-            "SELECT {FILE_COLUMNS} FROM computer.shared_file WHERE user_id = $1::text \
-             AND ((extract(epoch FROM updated_at) * 1000000)::bigint, id::text COLLATE \"C\") \
-                 > ($2::bigint, $3::text COLLATE \"C\") \
-             ORDER BY micros, id::text COLLATE \"C\" LIMIT $4"
+            "SELECT {FILE_COLUMNS}, change_seq, false AS deleted FROM computer.shared_file \
+             WHERE user_id = $1::text AND change_seq > $2::bigint \
+             UNION ALL \
+             SELECT ''::text, path, ''::text, 0, $4::text, sha256, version, ''::text, \
+                 (extract(epoch FROM deleted_at) * 1000000)::bigint, change_seq, true \
+             FROM computer.shared_file_tombstone \
+             WHERE user_id = $1::text AND change_seq > $2::bigint \
+             ORDER BY change_seq LIMIT $3"
         );
         let rows = sqlx::query(&sql)
             .bind(user_id)
-            .bind(after.micros)
-            .bind(&after.id)
+            .bind(after.seq)
             .bind(limit)
+            .bind(DEFAULT_CONTENT_TYPE)
             .fetch_all(&mut *tx)
             .await
             .map_err(|e| shared_err(&e))?;
         tx.rollback().await.map_err(|e| shared_err(&e))?;
         rows.iter()
-            .map(file_of)
+            .map(change_of)
             .collect::<Result<_, _>>()
             .map_err(|e| shared_err(&e))
     }

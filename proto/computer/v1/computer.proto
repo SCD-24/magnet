@@ -123,8 +123,9 @@ service Computer {
   // Deletes a file; appends one shared_file.deleted event. NOT_FOUND when missing, ABORTED
   // ("version_conflict") when expected_version is stale.
   rpc DeleteSharedFile(DeleteSharedFileRequest) returns (DeleteSharedFileResponse);
-  // Files changed after a cursor (by update time, oldest first), each with a presigned GET URL
-  // (valid 5 minutes). Deletions leave no row and are not listed.
+  // Changes after a cursor in commit order, oldest first; a written or moved file carries a
+  // presigned GET URL (valid 5 minutes). A delete, and the old path of a move, is listed once as
+  // deleted = true and dropped when the path is written again.
   rpc ListSharedChanges(ListSharedChangesRequest) returns (ListSharedChangesResponse);
 }
 
@@ -431,7 +432,8 @@ message ListSharedChangesRequest {
   string user_id = 1;
   string vm_id = 2;
   string agent_id = 3;
-  // Opaque cursor from a previous response's next_cursor; empty lists from the beginning.
+  // Opaque cursor from a previous response's next_cursor; empty lists from the beginning. A
+  // cursor from an older runtime restarts from the beginning.
   string cursor = 4;
   // Page size, 1..500; 0 means 100.
   int32 limit = 5;
@@ -461,13 +463,18 @@ message DeleteSharedFileResponse {
 
 message SharedFileChange {
   SharedFile file = 1;
-  // Presigned GET URL; empty when the object key is outside the user's prefix.
+  // Presigned GET URL; empty when the object key is outside the user's prefix or the file is
+  // deleted.
   string download_url = 2;
+  // The path was deleted or moved away: file holds the removed path, its last version and
+  // sha256; download_url is empty.
+  bool deleted = 3;
 }
 
 message ListSharedChangesResponse {
   repeated SharedFileChange changes = 1;
-  // Cursor for the next page; equals the request cursor when changes is empty.
+  // Cursor for the next page; equals the request cursor when changes is empty (empty for a
+  // cursor from an older runtime).
   string next_cursor = 2;
   // Unix seconds at which the download URLs stop working.
   int64 expires_at = 3;

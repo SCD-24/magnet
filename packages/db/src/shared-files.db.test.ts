@@ -6,7 +6,6 @@ import {
   listSharedFiles,
   moveSharedFile,
   putSharedFile,
-  type SharedObjectStore,
 } from './shared-files.js';
 import { withUserContext } from './with-user-context.js';
 import {
@@ -20,6 +19,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  memoryStore,
   randomUlid,
 } from './__fixtures__/db.js';
 
@@ -156,22 +156,6 @@ describe.skipIf(!dbUrl)('shared files (0026, integration)', () => {
   });
 });
 
-/** In-memory object store recording what is currently held. */
-function memoryStore(): SharedObjectStore & { objects: Map<string, Uint8Array> } {
-  const objects = new Map<string, Uint8Array>();
-  return {
-    objects,
-    put: (key, body) => {
-      objects.set(key, body);
-      return Promise.resolve();
-    },
-    delete: (key) => {
-      objects.delete(key);
-      return Promise.resolve();
-    },
-  };
-}
-
 describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
   let admin: pg.Pool;
   let userPool: pg.Pool;
@@ -294,6 +278,47 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
       'shared_file.deleted',
     ]);
     expect(audit.every((e) => e.source === 'platform-api' && e.trust === 'user')).toBe(true);
+  });
+
+  it('never reuses a version at a path that is re-created or moved onto', async () => {
+    const user = randomUlid();
+    const deps = { pool: userPool, store: memoryStore() };
+    const actor = { kind: 'user' } as const;
+    const put = (path: string, expectedVersion: number) =>
+      putSharedFile(deps, { userId: user, path, body: new Uint8Array(1), actor, expectedVersion });
+    const stale = { name: 'SharedFileConflictError' };
+
+    await put('data.csv', 0);
+    await put('data.csv', 1);
+    await deleteSharedFile(deps, { userId: user, path: 'data.csv', actor, expectedVersion: 2 });
+    expect(await put('data.csv', 0)).toMatchObject({ version: 3 });
+    // A writer that last saw the deleted file is refused, not handed the new one.
+    await expect(put('data.csv', 2)).rejects.toMatchObject({ ...stale, actualVersion: 3 });
+    await expect(put('data.csv', 1)).rejects.toMatchObject(stale);
+
+    await deleteSharedFile(deps, { userId: user, path: 'data.csv', actor, expectedVersion: 3 });
+    await put('new.csv', 0);
+    const moved = await moveSharedFile(deps, {
+      userId: user,
+      from: 'new.csv',
+      to: 'data.csv',
+      actor,
+      expectedVersion: 1,
+    });
+    expect(moved).toMatchObject({ path: 'data.csv', version: 4 });
+    await expect(
+      deleteSharedFile(deps, { userId: user, path: 'data.csv', actor, expectedVersion: 3 }),
+    ).rejects.toMatchObject(stale);
+
+    expect((await auditOf(user)).map((e) => e.type)).toEqual([
+      'shared_file.created',
+      'shared_file.updated',
+      'shared_file.deleted',
+      'shared_file.created',
+      'shared_file.deleted',
+      'shared_file.created',
+      'shared_file.moved',
+    ]);
   });
 
   it('isolates tenants through the API', async () => {

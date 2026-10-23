@@ -132,7 +132,7 @@ describe.skipIf(!configured)('shared folder limits and failures (Postgres + MinI
   });
 
   it('leaves no orphan when the database write fails after the upload', async () => {
-    // The row appears between the upload and the insert: the unique index refuses the write.
+    // The row appears after the upload, before the write: the create-only write is refused.
     h.faults.afterPut = async (key) => {
       puts.push(key);
       // A competing writer: the same service role and tenant context the API's own writes use.
@@ -144,14 +144,40 @@ describe.skipIf(!configured)('shared folder limits and failures (Postgres + MinI
         ),
       );
     };
-    const res = await put(h, 'fail/db.txt', 'late');
-    expect(res.status).toBe(HTTP.conflict);
+    const res = await put(h, 'fail/db.txt', 'late', { 'if-none-match': '*' });
+    expect(res.status).toBe(HTTP.preconditionFailed);
     expect(puts).toHaveLength(1);
     expect(await head(h, puts[0] ?? '')).toBe(HTTP.notFound);
     expect(h.orphans).toEqual([]);
     await withUserContext(h.files, h.userA, (c) =>
       c.query('DELETE FROM computer.shared_file WHERE user_id = $1', [h.userA]),
     );
+  });
+
+  it('removes the uploaded object when the transaction fails on a database error', async () => {
+    // The user-role pool may not write an agent's audit event: the transaction aborts after the upload.
+    const keys: string[] = [];
+    const store = {
+      put: (key: string, body: Uint8Array, type: string) => {
+        keys.push(key);
+        return h.store.put(key, body, type);
+      },
+      delete: (key: string) => h.store.delete(key),
+    };
+    await expect(
+      putSharedFile(
+        { pool: h.files, store },
+        {
+          userId: h.userA,
+          path: 'fail/audit.txt',
+          body: Buffer.from('x'),
+          actor: { kind: 'agent', agentId: ulid() },
+        },
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+    expect(keys).toHaveLength(1);
+    expect(await head(h, keys[0] ?? '')).toBe(HTTP.notFound);
+    expect(await rows(h, h.userA, 'fail/audit.txt')).toEqual([]);
   });
 
   it('answers a clean JSON error when the object is missing or the store fails', async () => {

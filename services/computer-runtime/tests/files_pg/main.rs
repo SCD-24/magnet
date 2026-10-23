@@ -7,6 +7,7 @@ mod common;
 
 mod audit;
 mod decisions;
+mod discard;
 mod quota;
 
 use std::sync::Arc;

@@ -30,6 +30,8 @@ pub struct MemFileEvent {
 #[derive(Default)]
 struct MemFilesInner {
     files: Vec<(String, SharedFile)>,
+    /// Version of the last file deleted at each (user, path); a re-created path continues past it.
+    deleted: HashMap<(String, String), i32>,
     events: Vec<MemFileEvent>,
     clock: i64,
     /// How many of the next `write` and `remove` calls land and then fail (a lost commit reply).
@@ -188,6 +190,10 @@ impl FileStore for MemFiles {
             f.updated_at_micros = micros;
             (f.clone(), false, Some(old_key))
         } else {
+            let version = g
+                .deleted
+                .remove(&(user.to_string(), w.path.clone()))
+                .map_or(1, |v| v + 1);
             let row = SharedFile {
                 id: format!("file{}", g.files.len()),
                 path: w.path.clone(),
@@ -195,7 +201,7 @@ impl FileStore for MemFiles {
                 size_bytes: w.size_bytes,
                 content_type: w.content_type.clone(),
                 sha256: w.sha256.clone(),
-                version: 1,
+                version,
                 updated_by: agent.actor(),
                 updated_at_micros: micros,
             };
@@ -239,6 +245,8 @@ impl FileStore for MemFiles {
             .ok_or(SharedError::NotFound)?;
         check_version(expected_version, Some(g.files[at].1.version))?;
         let (_, file) = g.files.remove(at);
+        g.deleted
+            .insert((user.to_string(), file.path.clone()), file.version);
         let event = event_of(agent, EVENT_DELETED, &file);
         g.events.push(event);
         let discard = (!g

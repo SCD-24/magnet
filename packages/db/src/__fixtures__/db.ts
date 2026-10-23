@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { expect } from 'vitest';
 import { migrate } from '../migrate.js';
+import type { SharedObjectStore } from '../shared-files-core.js';
 
 /** Shared helpers for the DB-gated migration tests. */
 export const dbUrl = process.env['DATABASE_URL'] ?? '';
@@ -88,3 +89,19 @@ export const SCHED_EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, 
 export const TRIGGER_SQL = `INSERT INTO scheduling."trigger" (id, user_id, agent_id, definition_version, kind, spec)
   VALUES ($1, $2, $3, 1, 'schedule', '{}')`;
 export const NO_TENANT = '';
+
+/** In-memory shared-folder object store recording what is currently held. */
+export function memoryStore(): SharedObjectStore & { objects: Map<string, Uint8Array> } {
+  const objects = new Map<string, Uint8Array>();
+  return {
+    objects,
+    put: (key, body) => {
+      objects.set(key, body);
+      return Promise.resolve();
+    },
+    delete: (key) => {
+      objects.delete(key);
+      return Promise.resolve();
+    },
+  };
+}

@@ -21,7 +21,7 @@ use crate::shared_path;
 use crate::store::{shared_access, DesktopState, VmStore};
 
 pub use error::SharedError;
-pub use model::{check_version, Caller, Cursor, NewFile, SharedFile, SharedStore};
+pub use model::{check_version, Caller, Change, Cursor, NewFile, SharedFile, SharedStore};
 pub use objects::{ObjectStore, S3Objects};
 
 /// Content type when a write names none.
@@ -53,8 +53,9 @@ pub struct Upload {
 /// A page of the change feed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changes {
-    /// Changed files with their download URL (empty when the key is outside the user's prefix).
-    pub files: Vec<(SharedFile, String)>,
+    /// Changes with their download URL (empty for a tombstone or a key outside the user's
+    /// prefix).
+    pub files: Vec<(Change, String)>,
     /// Cursor to continue from.
     pub next_cursor: String,
     /// Unix seconds at which the URLs stop working.
@@ -230,7 +231,7 @@ impl SharedFiles {
         self.store.remove(c, &path, expected).await
     }
 
-    /// Files changed after `cursor`, with download URLs.
+    /// Changes after `cursor` in commit order, with download URLs for live files.
     pub async fn changes(
         &self,
         c: &Caller,
@@ -252,17 +253,22 @@ impl SharedFiles {
             .await?;
         let next_cursor = rows
             .last()
-            .map_or_else(|| after.to_string(), |f| Cursor::after(f).to_string());
-        let prefix = format!("shared/{}/", c.user_id);
+            .map_or(after, |c| Cursor { seq: c.seq })
+            .to_string();
+        let shared_prefix = format!("shared/{}/", c.user_id);
+        let upload_prefix = format!("{}/", c.user_id);
         let files = rows
             .into_iter()
-            .map(|f| {
-                let url = if f.object_key.starts_with(&prefix) {
-                    objects.get_url(&f.object_key, now)
+            .map(|c| {
+                let key = &c.file.object_key;
+                let url = if !c.deleted
+                    && (key.starts_with(&shared_prefix) || key.starts_with(&upload_prefix))
+                {
+                    objects.get_url(key, now)
                 } else {
                     String::new()
                 };
-                (f, url)
+                (c, url)
             })
             .collect();
         Ok(Changes {
