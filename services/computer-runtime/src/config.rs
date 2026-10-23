@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use crate::driver::VmDriverKind;
+use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::presign::S3Config;
 
 /// Env prefix for `COMPUTER_TLS_*` mTLS material.
@@ -94,6 +94,15 @@ impl Default for IdleTimers {
     }
 }
 
+/// Which hypervisor backs the VM driver, from `VM_DRIVER`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DriverConfig {
+    /// The in-memory fake; no real VMs are started. `FIRECRACKER_*` are ignored.
+    Fake,
+    /// Firecracker microVMs, configured by `FIRECRACKER_*`.
+    Firecracker(FirecrackerConfig),
+}
+
 /// Service configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -106,7 +115,7 @@ pub struct Config {
     /// Image VMs boot from.
     pub image_version: String,
     /// Hypervisor driver (`VM_DRIVER`, default `fake`).
-    pub vm_driver: VmDriverKind,
+    pub vm_driver: DriverConfig,
     /// gRPC URL of a VM's daemon with `{vm_id}` standing for the VM id; `None` disables real
     /// desktops (the in-memory fake is used).
     pub vm_daemon_url_template: Option<String>,
@@ -187,11 +196,12 @@ impl Config {
             )?),
             image_version: get("VM_IMAGE_VERSION")
                 .unwrap_or_else(|| DEFAULT_IMAGE_VERSION.to_string()),
-            vm_driver: match get("VM_DRIVER").filter(|v| !v.is_empty()) {
-                None => VmDriverKind::Fake,
-                Some(v) => {
-                    VmDriverKind::parse(&v).ok_or_else(|| ConfigError("VM_DRIVER".into()))?
+            vm_driver: match get("VM_DRIVER").filter(|v| !v.is_empty()).as_deref() {
+                None | Some("fake") => DriverConfig::Fake,
+                Some("firecracker") => {
+                    DriverConfig::Firecracker(FirecrackerConfig::from_lookup(&get)?)
                 }
+                Some(_) => return Err(ConfigError("VM_DRIVER".into())),
             },
             vm_daemon_url_template: get("VM_DAEMON_URL_TEMPLATE").filter(|v| !v.is_empty()),
             vm_daemon_tls_domain: get("VM_DAEMON_TLS_DOMAIN")
@@ -220,169 +230,4 @@ impl Config {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use super::*;
-
-    fn parse(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
-        let vars: HashMap<String, String> = pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect();
-        Config::from_lookup(|k| vars.get(k).cloned())
-    }
-
-    #[test]
-    fn vm_daemon_settings_are_optional_with_a_default_tls_domain() {
-        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-        assert_eq!(cfg.vm_daemon_url_template, None);
-        assert_eq!(cfg.vm_daemon_tls_domain, DEFAULT_VM_DAEMON_TLS_DOMAIN);
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("VM_DAEMON_URL_TEMPLATE", "https://{vm_id}.vm:4231"),
-        ])
-        .unwrap();
-        assert_eq!(
-            cfg.vm_daemon_url_template.as_deref(),
-            Some("https://{vm_id}.vm:4231")
-        );
-    }
-
-    #[test]
-    fn shared_object_store_is_all_or_none() {
-        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-        assert_eq!(cfg.shared_s3, None);
-        assert_eq!(cfg.shared_quota_bytes, DEFAULT_SHARED_QUOTA_BYTES);
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),
-            ("SHARED_FILES_S3_ACCESS_KEY", "ak"),
-            ("SHARED_FILES_S3_SECRET_KEY", "sk"),
-            ("SHARED_FILES_QUOTA_BYTES", "1000"),
-        ])
-        .unwrap();
-        let s3 = cfg.shared_s3.unwrap();
-        assert_eq!(s3.bucket, DEFAULT_SHARED_BUCKET);
-        assert_eq!(s3.region, DEFAULT_SHARED_REGION);
-        assert_eq!(s3.public_endpoint, None);
-        assert_eq!(cfg.shared_quota_bytes, 1000);
-        let err = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),
-        ])
-        .unwrap_err();
-        assert_eq!(err.0, "SHARED_FILES_S3_ENDPOINT");
-    }
-
-    #[test]
-    fn the_agent_folder_quota_defaults_to_100_mib_and_is_configurable() {
-        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-        assert_eq!(cfg.files_agent_quota_bytes, 100 * 1024 * 1024);
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("FILES_AGENT_QUOTA_BYTES", "1000"),
-        ])
-        .unwrap();
-        assert_eq!(cfg.files_agent_quota_bytes, 1000);
-        assert!(parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("FILES_AGENT_QUOTA_BYTES", "0"),
-        ])
-        .is_err());
-    }
-
-    #[test]
-    fn defaults_apply_when_optional_vars_are_unset() {
-        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-        assert_eq!(cfg.idle, IdleTimers::default());
-        assert_eq!(cfg.idle.pause_after, 600);
-        assert_eq!(cfg.idle.hibernate_after, 7_200);
-        assert_eq!(cfg.image_version, DEFAULT_IMAGE_VERSION);
-    }
-
-    #[test]
-    fn decision_ttl_defaults_to_a_minute_and_is_configurable() {
-        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-        assert_eq!(cfg.decision_ttl_secs, 60);
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("COMPUTER_DECISION_TTL_SECS", "5"),
-        ])
-        .unwrap();
-        assert_eq!(cfg.decision_ttl_secs, 5);
-        let err = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("COMPUTER_DECISION_TTL_SECS", "0"),
-        ])
-        .unwrap_err();
-        assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
-    }
-
-    #[test]
-    fn claim_timeout_defaults_to_five_minutes_and_is_configurable_from_twelve_seconds() {
-        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-        assert_eq!(cfg.claim_timeout, 300);
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("VM_CLAIM_TIMEOUT_SECS", "30"),
-        ])
-        .unwrap();
-        assert_eq!(cfg.claim_timeout, 30);
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("VM_CLAIM_TIMEOUT_SECS", "12"),
-        ])
-        .unwrap();
-        assert_eq!(cfg.claim_timeout, 12);
-        for short in ["0", "1", "2", "3", "11"] {
-            let err = parse(&[
-                ("DATABASE_URL", "postgres://x"),
-                ("VM_CLAIM_TIMEOUT_SECS", short),
-            ])
-            .unwrap_err();
-            assert_eq!(err.0, "VM_CLAIM_TIMEOUT_SECS");
-        }
-    }
-
-    #[test]
-    fn vm_driver_defaults_to_the_fake_and_rejects_unknown_values() {
-        let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
-        assert_eq!(cfg.vm_driver, VmDriverKind::Fake);
-        let cfg = parse(&[("DATABASE_URL", "postgres://x"), ("VM_DRIVER", "")]).unwrap();
-        assert_eq!(cfg.vm_driver, VmDriverKind::Fake);
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("VM_DRIVER", "firecracker"),
-        ])
-        .unwrap();
-        assert_eq!(cfg.vm_driver, VmDriverKind::Firecracker);
-        let err = parse(&[("DATABASE_URL", "postgres://x"), ("VM_DRIVER", "kata")]).unwrap_err();
-        assert_eq!(err.0, "VM_DRIVER");
-    }
-
-    #[test]
-    fn timers_are_configurable() {
-        let cfg = parse(&[
-            ("DATABASE_URL", "postgres://x"),
-            ("IDLE_PAUSE_AFTER_SECS", "5"),
-            ("IDLE_HIBERNATE_AFTER_SECS", "60"),
-            ("IDLE_ARCHIVE_AFTER_SECS", "900"),
-            ("IDLE_SCAN_INTERVAL_SECS", "1"),
-        ])
-        .unwrap();
-        assert_eq!(cfg.idle.pause_after, 5);
-        assert_eq!(cfg.idle.hibernate_after, 60);
-        assert_eq!(cfg.idle.archive_after, 900);
-        assert_eq!(cfg.idle_scan_interval, Duration::from_secs(1));
-    }
-
-    #[test]
-    fn missing_or_malformed_values_are_errors() {
-        assert_eq!(parse(&[]).unwrap_err().0, "DATABASE_URL");
-        for bad in ["soon", "0", "-3"] {
-            let err = parse(&[("DATABASE_URL", "x"), ("IDLE_PAUSE_AFTER_SECS", bad)]).unwrap_err();
-            assert_eq!(err.0, "IDLE_PAUSE_AFTER_SECS");
-        }
-    }
-}
+mod tests;

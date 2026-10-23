@@ -9,6 +9,7 @@ action-hash.workspace = true
 async-trait.workspace = true
 guard-proto.workspace = true
 hex.workspace = true
+libc.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -25,9 +26,20 @@ unicode-normalization = "0.1"
 exec-token.workspace = true
 policy-guard = { path = "../policy-guard" }
 prost.workspace = true
+tempfile.workspace = true
 tower.workspace = true
 service-kit = { workspace = true, features = ["test-certs"] }
 tokio = { workspace = true, features = ["test-util"] }
+
+[features]
+# Builds tests/driver_firecracker.rs, the driver contract against real Firecracker VMs (needs
+# KVM and an image; see that file for its FIRECRACKER_IT_* variables).
+firecracker-it = []
+
+[[test]]
+name = "driver_firecracker"
+path = "tests/driver_firecracker.rs"
+required-features = ["firecracker-it"]
 
 [lints]
 workspace = true

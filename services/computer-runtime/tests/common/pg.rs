@@ -56,7 +56,8 @@ pub async fn env() -> Option<Env> {
 pub async fn env_with(wrap: impl FnOnce(Arc<FakeDriver>) -> Arc<dyn VmDriver>) -> Option<Env> {
     let (admin, store) = connect().await?;
     let driver = Arc::new(FakeDriver::new());
-    // Real wall-clock base, so VMs left by other runs never look idle to this run.
+    // Real wall-clock base, so VMs left by other runs look idle to this run only once they are
+    // older than the idle timeout; tests that sweep must expect the sweep to drive them too.
     let clock = Arc::new(FakeClock::new(wall_now().max(T0)));
     let lifecycle = Arc::new(
         Lifecycle::new(

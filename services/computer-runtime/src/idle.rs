@@ -14,9 +14,8 @@ impl Lifecycle {
     /// One idle scan. First fails VMs whose claim expired (reason `timeout`); then each VM
     /// moves at most one step per scan (stages run last-to-first), and every step appends
     /// exactly one `computer.state_changed` event. Rows holding a claim are left alone. A
-    /// FAILED VM is retired `archive_after` its failure. Retiring has no driver operation: a
-    /// failed VM's machine stays as it was until a stop operation arrives with the real driver
-    /// (#184). Returns the steps taken.
+    /// FAILED VM is retired `archive_after` its failure: retiring stops its VMM and archives
+    /// its workspace volume (and any snapshot) to cold storage. Returns the steps taken.
     pub async fn idle_tick(&self, timers: &IdleTimers) -> usize {
         let failed = self.fail_stale_claims().await;
         let mut steps = failed.len();

@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use tonic::Status;
 
-use crate::driver::DriverError;
+use crate::driver::DriverErrorKind;
 use crate::machine::{next, Transition, VmKind, VmState};
-use crate::store::{NewVm, Pending, VmKey, VmOp, VmRow};
+use crate::store::{NewVm, VmKey, VmOp, VmRow};
 
 use super::fence::Settle;
 use super::lease::{Fault, Leased};
@@ -16,13 +16,15 @@ use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS, REASON_TI
 const RESET_BACKOFF: Duration = Duration::from_millis(200);
 
 impl Lifecycle {
-    /// Creates the VM if there is none, or wakes it from PAUSED or HIBERNATED. Idempotent
-    /// while STARTING or RUNNING; FAILED and ARCHIVED VMs must be reset. A STARTING VM whose
-    /// claim expired is re-driven here; a live wake or start claim returns the row as is (never
-    /// RUNNING: the row keeps its settled state until the call settles), any other live claim
-    /// answers `UNAVAILABLE` (`vm_busy`), and any other expired claim fails the VM (`timeout`).
-    /// A STARTING VM without a claim (started by an instance from before claims existed) counts
-    /// as claimed until `claim_timeout` after it started.
+    /// Creates the VM if there is none, or wakes it from PAUSED, HIBERNATED or ARCHIVED (a
+    /// cold-storage restore). Idempotent while STARTING or RUNNING; only a FAILED VM must be
+    /// reset. A STARTING VM whose claim expired is re-driven here; a live wake or start claim
+    /// returns the row as is (never RUNNING: the row keeps its settled state until the call
+    /// settles), any other live claim answers `UNAVAILABLE` (`vm_busy`), and any other expired
+    /// claim fails the VM (`timeout`; an ARCHIVED VM, which cannot fail, has it released and
+    /// is woken). A STARTING VM without a claim (started by an instance from before claims
+    /// existed) counts as claimed until `claim_timeout` after it started. A wake from ARCHIVED
+    /// that finds nothing in cold storage answers `FAILED_PRECONDITION` (`vm_archive_missing`).
     pub async fn ensure_running(&self, key: &VmKey) -> Result<VmRow, Status> {
         let wants_shared = self.wants_shared(key).await?;
         for _ in 0..MAX_ATTEMPTS {
@@ -84,11 +86,19 @@ impl Lifecycle {
                     return Ok(row);
                 }
                 (state, Some(_)) => {
-                    // An expired claim on a settled row: the driver call is lost.
-                    let to = next(Some(state), Transition::Fail)?;
-                    self.store
-                        .transition(&row, to, REASON_TIMEOUT, now, false, None)
-                        .await?;
+                    // An expired claim on a settled row: the driver call is lost. A VM that
+                    // cannot fail (ARCHIVED) only has the claim released, as the idle sweep does.
+                    match next(Some(state), Transition::Fail) {
+                        Ok(to) => {
+                            self.store
+                                .transition(&row, to, REASON_TIMEOUT, now, false, None)
+                                .await?;
+                        }
+                        Err(_) if state == VmState::Archived => {
+                            self.store.claim(&row, None).await?;
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
                 }
                 (_, None) => {
                     next(Some(row.state), Transition::Wake)?;
@@ -101,8 +111,9 @@ impl Lifecycle {
         Err(conflict())
     }
 
-    /// Wakes a PAUSED or HIBERNATED `row` with no claim: claims the wake, drives the machine,
-    /// then settles RUNNING. `Ok(None)` when another caller won the claim race.
+    /// Wakes a PAUSED, HIBERNATED or ARCHIVED `row` with no claim: claims the wake, drives the
+    /// machine (resume, restore, or restore from cold storage), then settles RUNNING.
+    /// `Ok(None)` when another caller won the claim race.
     async fn wake(&self, mut row: VmRow, wants_shared: bool) -> Result<Option<VmRow>, Status> {
         // Settings changed since the last wake take effect now.
         self.apply_shared(&mut row, wants_shared).await?;
@@ -119,13 +130,19 @@ impl Lifecycle {
             row: claimed,
             unseen,
             done,
-        } = if claimed.state == VmState::Paused {
-            self.leased(claimed, self.driver.resume(&spec)).await
-        } else {
-            self.leased(claimed, self.driver.restore(&spec)).await
+        } = match claimed.state {
+            VmState::Paused => self.leased(claimed, self.driver.resume(&spec)).await,
+            VmState::Archived => {
+                self.leased(claimed, self.driver.restore_archived(&spec))
+                    .await
+            }
+            _ => self.leased(claimed, self.driver.restore(&spec)).await,
         };
         match done {
             Ok(()) => {}
+            Err(Fault::Driver(e)) if e.kind() == DriverErrorKind::NothingArchived => {
+                return Err(self.archive_missing(&claimed, &e, &unseen).await)
+            }
             Err(Fault::Driver(e)) => return Err(self.mark_failed(&claimed, &e, &unseen).await),
             Err(Fault::Timeout) => return Err(self.abandon(&claimed, VmOp::Wake, &unseen).await),
             Err(Fault::LeaseLost) => {
@@ -189,10 +206,12 @@ impl Lifecycle {
             .ok_or_else(|| Status::not_found("vm_not_found"))
     }
 
-    /// Puts the VM to sleep one step: RUNNING to PAUSED, or PAUSED to HIBERNATED. A live claim
-    /// answers `UNAVAILABLE` (`vm_busy`). An expired claim of the same operation is taken over
-    /// (pause and hibernate are idempotent); an expired claim of another operation means that
-    /// call is lost, so the VM is failed (`timeout`) as `ensure_running` does.
+    /// Puts the VM to sleep one step: RUNNING to PAUSED, or PAUSED to HIBERNATED. It never
+    /// archives: HIBERNATED answers `FAILED_PRECONDITION`, and only the idle loop archives,
+    /// because an archived wake is a slow cold-storage fetch the caller did not ask for. A live
+    /// claim answers `UNAVAILABLE` (`vm_busy`). An expired claim of the same operation is taken
+    /// over (pause and hibernate are idempotent); an expired claim of another operation means
+    /// that call is lost, so the VM is failed (`timeout`) as `ensure_running` does.
     pub async fn sleep(&self, key: &VmKey) -> Result<VmRow, Status> {
         let row = self.status(key).await?;
         let now = self.clock.now_secs();
@@ -254,18 +273,19 @@ impl Lifecycle {
         Err(if busy { vm_busy() } else { conflict() })
     }
 
-    /// Applies a sleep-direction edge (`Pause`, `Hibernate`, `Archive` or `Retire`). `Pause` and
-    /// `Hibernate` claim the row first (`ABORTED` when the row moved since `row` was read), run
-    /// the driver, then settle the state and release the claim in one write. A driver failure
-    /// releases the claim and leaves the state unchanged; a call past its deadline fails the VM
-    /// (`driver_timeout`), and one whose lease could not be held fails it (`diverged`). `Archive` and `Retire` have no driver operation and are a plain
-    /// transition.
+    /// Applies a sleep-direction edge (`Pause`, `Hibernate`, `Archive` or `Retire`): claims the
+    /// row first (`ABORTED` when the row moved since `row` was read), runs the driver (`Archive`
+    /// archives; `Retire` stops the VMM, then archives), then settles the state and releases
+    /// the claim in one write. A driver failure releases the claim and leaves the state
+    /// unchanged; a call past its deadline fails the VM (`driver_timeout`), and one whose lease
+    /// could not be held fails it (`diverged`). From FAILED those two only release the claim.
     pub async fn advance(&self, row: &VmRow, t: Transition) -> Result<VmRow, Status> {
         let to = next(Some(row.state), t)?;
         let now = self.clock.now_secs();
         let op = match t {
             Transition::Pause => VmOp::Pause,
             Transition::Hibernate => VmOp::Hibernate,
+            Transition::Archive | Transition::Retire => VmOp::Archive,
             _ => {
                 return self
                     .store
@@ -286,10 +306,17 @@ impl Lifecycle {
             row: claimed,
             unseen,
             done,
-        } = if op == VmOp::Pause {
-            self.leased(claimed, self.driver.pause(&spec)).await
-        } else {
-            self.leased(claimed, self.driver.hibernate(&spec)).await
+        } = match t {
+            Transition::Pause => self.leased(claimed, self.driver.pause(&spec)).await,
+            Transition::Hibernate => self.leased(claimed, self.driver.hibernate(&spec)).await,
+            Transition::Retire => {
+                let retire = async {
+                    self.driver.stop(&spec).await?;
+                    self.driver.archive(&spec).await
+                };
+                self.leased(claimed, retire).await
+            }
+            _ => self.leased(claimed, self.driver.archive(&spec)).await,
         };
         if let Err(fault) = done {
             let e = match fault {
@@ -342,42 +369,5 @@ impl Lifecycle {
         self.settle(&starting, op, settle, &unseen)
             .await?
             .ok_or_else(conflict)
-    }
-
-    /// Records a driver failure as FAILED (best effort) and returns the status to report. A
-    /// later version carrying one of the renewals `sent` by this holder that it never saw land
-    /// is still ours, and is failed instead.
-    async fn mark_failed(&self, row: &VmRow, cause: &DriverError, sent: &[Pending]) -> Status {
-        let status = driver_status(cause);
-        let Ok(to) = next(Some(row.state), Transition::Fail) else {
-            return status;
-        };
-        let mut row = row.clone();
-        for _ in 0..MAX_ATTEMPTS {
-            let now = self.clock.now_secs();
-            match self
-                .store
-                .transition(&row, to, Transition::Fail.as_str(), now, false, None)
-                .await
-            {
-                Ok(Some(_)) => return status,
-                Ok(None) => match self.adopt(&row, sent).await {
-                    Ok(Some(current)) => row = current,
-                    Ok(None) => {
-                        tracing::warn!(vm_id = %row.id, "vm failure not recorded: row moved on");
-                        return status;
-                    }
-                    Err(e) => {
-                        tracing::error!(error = %e, vm_id = %row.id, "could not record vm failure");
-                        return status;
-                    }
-                },
-                Err(e) => {
-                    tracing::error!(error = %e, vm_id = %row.id, "could not record vm failure");
-                    return status;
-                }
-            }
-        }
-        status
     }
 }

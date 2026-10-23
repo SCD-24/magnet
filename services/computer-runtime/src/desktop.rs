@@ -133,7 +133,7 @@ impl GrpcDesktopDriver {
         &self,
         vm: &VmSpec,
     ) -> Result<DesktopClient<tonic::transport::Channel>, DriverError> {
-        let fail = |e: &dyn std::fmt::Display| DriverError(format!("vm-daemon: {e}"));
+        let fail = |e: &dyn std::fmt::Display| DriverError::new(format!("vm-daemon: {e}"));
         let url = self.url_template.replace(VM_ID_PLACEHOLDER, &vm.id);
         let channel = Endpoint::from_shared(url)
             .map_err(|e| fail(&e))?
@@ -174,7 +174,7 @@ impl DesktopDriver for GrpcDesktopDriver {
                 Err(InputError::HeldByUser)
             }
             Err(s) if s.code() == tonic::Code::InvalidArgument => Err(InputError::Rejected),
-            Err(s) => Err(InputError::Driver(DriverError(format!(
+            Err(s) => Err(InputError::Driver(DriverError::new(format!(
                 "vm-daemon: {}",
                 s.code()
             )))),
@@ -194,7 +194,7 @@ impl DesktopDriver for GrpcDesktopDriver {
                 held_by_user,
             })
             .await
-            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?;
+            .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?;
         Ok(())
     }
 
@@ -213,7 +213,7 @@ impl DesktopDriver for GrpcDesktopDriver {
                 display: desktop.display,
             })
             .await
-            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?
+            .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?
             .into_inner();
         Ok(DesktopHandle {
             user: res.user,
@@ -229,7 +229,7 @@ impl DesktopDriver for GrpcDesktopDriver {
                 agent_id: agent_id.to_string(),
             })
             .await
-            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?;
+            .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?;
         Ok(())
     }
 
@@ -249,7 +249,7 @@ impl DesktopDriver for GrpcDesktopDriver {
         let mut inbound = client
             .stream_desktop(outbound)
             .await
-            .map_err(|s| DriverError(format!("vm-daemon: {}", s.code())))?
+            .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?
             .into_inner();
         let (from_tx, from_desktop) = mpsc::channel(STREAM_BUFFER);
         tokio::spawn(async move {
@@ -358,7 +358,7 @@ impl FakeDesktopDriver {
         let op = call.op;
         self.calls.lock().unwrap().push(call);
         if self.failing.lock().unwrap().contains(op) {
-            return Err(DriverError(format!("{op} failed")));
+            return Err(DriverError::new(format!("{op} failed")));
         }
         Ok(())
     }

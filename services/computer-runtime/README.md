@@ -10,11 +10,134 @@ gets `PERMISSION_DENIED` (`caller_not_allowed`).
 ## Lifecycle
 
 `EnsureRunning`, `GetStatus`, `Sleep` and `Reset` take `(user_id, agent_id)`. The state machine is
-STARTING, RUNNING, PAUSED, HIBERNATED, ARCHIVED, FAILED (`machine.rs`; `lifecycle.rs` drives it). The idle loop (`idle.rs`)
-pauses a RUNNING VM after 10 min, hibernates after 2 h and archives after 30 days of idleness. Only the
-in-memory fake VM driver exists; `VM_DRIVER` set to a real driver refuses to start (#184). `GetStatus`
-returns the VM state, restore path, `eta_seconds`, the live `shared_enabled`, and the agent's input lock
-(`lock`, `lock_version`; `AGENT` at version 0 when it never changed).
+STARTING, RUNNING, PAUSED, HIBERNATED, ARCHIVED, FAILED (`machine.rs`; `lifecycle/*` drives it:
+`state.rs` holds start, wake, sleep and reset). The idle loop (`idle.rs`) pauses a RUNNING VM after
+10 min, hibernates after 2 h and archives after 30 days of idleness. It also retires a FAILED VM
+`archive_after` after its failure: retiring stops the VMM, then archives the workspace volume (and
+any snapshot) to cold storage, leaving the VM ARCHIVED.
+
+`EnsureRunning` wakes an ARCHIVED VM through the driver's `restore_archived`: the volume (and
+snapshot, if one was archived) comes back from cold storage, then the VM restores the snapshot or,
+without one, cold-boots from the image with the restored volume. `GetStatus` reports the restore
+path `COLD` for it. `Reset` from ARCHIVED stays legal and keeps the workspace volume. A wake from
+ARCHIVED that fails, passes its deadline or loses its lease leaves the VM ARCHIVED (its volume is
+still in cold storage) and releases the claim. An ARCHIVED VM with nothing in cold storage (one
+archived without a driver call, by an older release) answers `FAILED_PRECONDITION`
+(`vm_archive_missing`) and stays ARCHIVED; `Reset` brings it back.
+
+`Sleep` never archives. It moves one step, RUNNING to PAUSED or PAUSED to HIBERNATED, and answers
+`FAILED_PRECONDITION` from HIBERNATED. Only the idle loop archives, because an archived wake is a
+slow cold-storage fetch that the caller of `Sleep` did not ask for.
+
+`GetStatus` returns the VM state, restore path, `eta_seconds`, the live `shared_enabled`, and the
+agent's input lock (`lock`, `lock_version`; `AGENT` at version 0 when it never changed).
+
+## VM driver
+
+`VM_DRIVER` selects the driver (`driver/`). `fake` is the default: an in-memory driver for tests and
+local development that starts no VM. `firecracker` runs real microVMs and is configured by the
+`FIRECRACKER_*` variables below (ignored when the driver is `fake`). The driver is built at startup:
+a host that fails its checks (binaries not executable, `/dev/kvm` not usable read-write, image or
+archive directory missing, cold-tier marker missing) stops the service.
+
+The Firecracker driver (`driver/firecracker/`):
+
+- **Jailer.** With `FIRECRACKER_JAILER_BIN`, each Firecracker process runs under the jailer
+  (chroot, dropped to `FIRECRACKER_JAILER_UID`/`_GID`). Without it, Firecracker runs plain.
+- **Per-VM layout.** Everything a VM owns on the host is under
+  `<FIRECRACKER_STATE_DIR>/<firecracker binary name>/<vm_id>/root`, which is also the jailer's
+  chroot root, so file paths are identical across boots and restores. It holds `rootfs.ext4` (a
+  per-boot copy of the image rootfs), `vmlinux`, `workspace.ext4` and `volume-id` (the workspace
+  volume), `snapshot/{vmstate,mem}`, and `run/` (API socket, vsock socket, pidfile, log). Images
+  are read from `<FIRECRACKER_IMAGE_DIR>/<image_version>/{rootfs.ext4,vmlinux}`.
+- **Workspace volume.** Each VM has one persistent sparse ext4 volume of `FIRECRACKER_WORKSPACE_GIB`,
+  created on the first start (with the host's `mkfs.ext4`) and attached as the second drive (`/dev/vdb`, mounted at `/home`).
+  It survives pause, hibernate, restore, reset and archive.
+- **Snapshots.** Hibernate pauses the VM, writes a full snapshot (`vmstate` and `mem`) into
+  `snapshot/`, then kills the VMM and releases its network. Restore loads the snapshot, moves it to
+  `snapshot.consumed/` before the call returns (if that fails, the new VMM is killed), and deletes
+  it once the VM runs; a consumed snapshot is never restored, reported or archived again. Reset kills the VMM, drops the snapshot and the rootfs copy, and boots from
+  the image again, keeping the workspace volume.
+- **Archive directory.** `FIRECRACKER_ARCHIVE_DIR` is a directory on a cold-tier volume, outside
+  `FIRECRACKER_STATE_DIR`. Archive requires that no VMM runs. It copies the workspace volume, the
+  volume id and any snapshot (with the rootfs copy it runs on) into a temporary directory
+  `<archive_dir>/<vm_id>.tmp-<ulid>/`, fsyncs them, writes `manifest.json` last, renames the
+  directory to `<archive_dir>/<vm_id>/`, and only then deletes the local copies. An archive is
+  complete only once its manifest exists. Restore copies the files back, verifies them against the
+  manifest, and deletes the archive only after the VM is up. While a local workspace volume
+  exists it is authoritative, so a leftover archive never overwrites it. Cold storage is a plain
+  directory; tiering to object storage is not built.
+- **Cold-tier marker.** The operator creates an empty file `.magnet-cold-tier` once in
+  `FIRECRACKER_ARCHIVE_DIR` on the mounted cold-tier volume; the runtime never creates it.
+  Startup fails without it, and every operation that reads or writes the archive directory
+  (archive, restore from archive, deleting an archive, and a boot deciding whether to fetch the
+  volume back or create a new one) fails with `cold tier unavailable` instead; a start or reset of
+  a VM with a local volume does not need it. So an unmounted
+  mountpoint never reads as "nothing archived": no empty volume is created in place of an
+  archived one, and no archive is written over.
+- **Network hook.** With `FIRECRACKER_NETWORK` true (the default; needs the jailer), each VM gets
+  its own network namespace `mgn-<vm_id lowercased>` holding one tap device `tap0`, attached to the
+  guest as `eth0` with a MAC derived from the VM id. The hook sets up no addresses, routes or
+  egress rules yet (Set 8), so the guest has no usable network. The namespace and tap are deleted
+  when the VMM is stopped or killed.
+- **Abandoned calls and errors.** Every operation holds a guard on its VM. If the call is
+  abandoned (its future is dropped, for example when the lease deadline passes or the claim is
+  lost), the guard kills the VMM the call was driving (without waiting) and removes its partial
+  files. It keeps that VMM's pidfile, sockets and network, since the VMM may still be exiting: the
+  next operation on the VM kills and waits for it, then releases them. A call that returns an ordinary error leaves a running VM as it was: `pause`,
+  `resume` and a failed `hibernate` snapshot keep the VMM running or paused, and `archive` and
+  `restore_archived` keep the local files and remove only their partial copies. Only a VMM that
+  `start`, `restore`, `reset` or `restore_archived` spawned but could not bring up is killed on
+  error, so the VM ends with no VMM, as before the call. A restore loads the snapshot paused,
+  moves it aside and only then resumes the guest, so no step after the guest runs can fail it;
+  a failed resume leaves the VM without a VMM or snapshot, its volume as hibernated, for a
+  cold boot (reset). Once the guest runs, the VMM is registered before any cleanup (deleting the consumed snapshot or the archive copy); a cleanup
+  that fails then is logged and the call succeeds. Operations on one VM never overlap.
+- **Adoption on restart.** At startup the driver walks the state directory. The pidfile is
+  writable by the jailed VMM and pids are reused, so its pid counts as the VM's VMM only if
+  `/proc/<pid>/root` resolves to the VM's chroot root, compared by device and inode (jailed; the
+  jailer pivots into its own mount namespace, so the link reads as `/` from the host) or its command line passes the VM's own
+  API socket to `--api-sock` (unjailed). Such a VMM that answers its API as running or paused
+  is adopted and keeps running, bound to its start time (`/proc/<pid>/stat` field 22); one that
+  does not answer is killed. A pidfile naming any other process is not trusted: that process is
+  never signalled and the VMM counts as gone. Before every signal to an adopted VMM the root (or
+  command line) and start time are checked again; on a mismatch it is not signalled and counts
+  as gone. Unless adopted, the VM's sockets, pidfile and network are removed. A VMM found
+  paused beside a restorable snapshot never ran from it and is killed, the VM staying
+  hibernated. Reading `/proc/<pid>/root` of the jailed VMM needs ptrace access: run the runtime
+  with `CAP_SYS_PTRACE` (or as real root). Without it, or on any `/proc` error other than "no
+  such process", the pidfile's process cannot be identified: it is not adopted, signalled or
+  cleaned up after, and the VM's `start`, `restore`, `reset`, `restore_archived` and `stop`
+  fail until it is gone.
+- **Vsock.** A vsock device is configured on each VM but the runtime does not use it yet.
+
+Build the image with `scripts/agent-vm-image.sh`. It derives the rootfs from
+`deploy/docker/agent-vm.Dockerfile` (unchanged), fetches the checksum-pinned guest kernel and
+Firecracker v1.17.0 with the jailer, and writes `$OUT/<VM_IMAGE_VERSION>/{rootfs.ext4,vmlinux,
+manifest.json}` and `$OUT/bin/{firecracker,jailer}`. Set `FIRECRACKER_IMAGE_DIR=$OUT` and
+`VM_IMAGE_VERSION=<VM_IMAGE_VERSION>` to use it. Inputs, outputs and host prerequisites are in
+`deploy/agent-vm/firecracker/README.md`.
+
+The driver contract suite runs against the fake in `tests/driver_fake.rs`. The same suite runs
+against real Firecracker VMs in `tests/driver_firecracker.rs`, which is built only with the
+`firecracker-it` feature and fails (never skips) when `/dev/kvm` or the image is missing:
+
+```sh
+FIRECRACKER_IT_BIN=/path/firecracker FIRECRACKER_IT_IMAGE_DIR=$OUT FIRECRACKER_IT_IMAGE=v1 \
+  cargo test -p computer-runtime --features firecracker-it --test driver_firecracker
+```
+
+| Variable                                                 | Meaning                                                                           |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `FIRECRACKER_IT_BIN`                                     | Required: absolute path of `firecracker`                                          |
+| `FIRECRACKER_IT_IMAGE_DIR`                               | Required: directory holding `<image>/vmlinux` and `<image>/rootfs.ext4`           |
+| `FIRECRACKER_IT_IMAGE`                                   | Required: image version the VMs boot                                              |
+| `FIRECRACKER_IT_JAILER`                                  | Optional: absolute path of `jailer`; set runs jailed with networking (needs root) |
+| `FIRECRACKER_IT_JAILER_UID`, `FIRECRACKER_IT_JAILER_GID` | Required with the jailer: uid and gid Firecracker drops to                        |
+| `FIRECRACKER_IT_MEM_MIB`                                 | Optional, 256: guest memory per VM                                                |
+| `FIRECRACKER_IT_BOOT_ARGS`                               | Optional: kernel command line, default the driver's                               |
+
+Each case uses fresh state and archive directories under `TMPDIR`, one vCPU and a 1 GiB volume.
 
 ## Actions
 
@@ -118,10 +241,22 @@ REST settings routes to these RPCs and holds no write grants on `computer.agent_
 | `COMPUTER_TLS_KEY`                | required      | PEM file: private key                                                           |
 | `COMPUTER_TLS_BUNDLE`             | required      | PEM file: trust bundle for peers (also used toward the VM daemon)               |
 | `COMPUTER_DECISION_TTL_SECS`      | 60            | Seconds an ALLOW decision may be executed after it was made                     |
-| `VM_DRIVER`                       | fake          | Hypervisor driver; only `fake` runs, `firecracker` is refused until #184        |
+| `VM_DRIVER`                       | fake          | VM driver: `fake` or `firecracker`; empty is `fake`, anything else is refused   |
 | `VM_IMAGE_VERSION`                | base-1        | Image new and reset VMs boot from                                               |
 | `VM_DAEMON_URL_TEMPLATE`          | unset         | VM daemon gRPC URL with `{vm_id}`; unset uses in-memory fake desktops           |
 | `VM_DAEMON_TLS_DOMAIN`            | vm-daemon     | Server name the VM daemon's certificate must carry                              |
+| `FIRECRACKER_BIN`                 | required*     | Absolute path of the `firecracker` binary; must be executable                   |
+| `FIRECRACKER_JAILER_BIN`          | unset         | Absolute path of `jailer`; unset runs Firecracker unjailed                      |
+| `FIRECRACKER_JAILER_UID`          | unset         | Uid Firecracker drops to; a number, required with the jailer                    |
+| `FIRECRACKER_JAILER_GID`          | unset         | Gid Firecracker drops to; a number, required with the jailer                    |
+| `FIRECRACKER_STATE_DIR`           | required*     | Absolute per-VM state directory; created at startup                             |
+| `FIRECRACKER_IMAGE_DIR`           | required*     | Absolute directory of `<version>/{rootfs.ext4,vmlinux}`; must exist             |
+| `FIRECRACKER_ARCHIVE_DIR`         | required*     | Absolute cold-storage dir outside the state dir; holds `.magnet-cold-tier`      |
+| `FIRECRACKER_NETWORK`             | true          | `true` or `false`; per-VM netns and tap, `true` needs the jailer                |
+| `FIRECRACKER_VCPUS`               | 2             | Guest vCPUs, 1 to 32                                                            |
+| `FIRECRACKER_MEM_MIB`             | 2048          | Guest memory in MiB, at least 128                                               |
+| `FIRECRACKER_WORKSPACE_GIB`       | 10            | Workspace volume size in GiB, greater than zero                                 |
+| `FIRECRACKER_BOOT_ARGS`           | see note      | Kernel command line; the default has no `root=`, Firecracker adds it            |
 | `IDLE_PAUSE_AFTER_SECS`           | 600           | Idle time until RUNNING becomes PAUSED                                          |
 | `IDLE_HIBERNATE_AFTER_SECS`       | 7200          | Idle time until PAUSED becomes HIBERNATED                                       |
 | `IDLE_ARCHIVE_AFTER_SECS`         | 2592000       | Idle time until HIBERNATED becomes ARCHIVED                                     |
@@ -139,3 +274,12 @@ Without the `SHARED_FILES_S3_*` trio, `PutSharedFile`, `CommitSharedFile` and `L
 answer `UNAVAILABLE` (`shared_files_unavailable`) after their validation and authorization checks;
 `MoveSharedFile` and `DeleteSharedFile` still change the rows. `COMPUTER_DECISION_TTL_SECS`, the
 `IDLE_*` values and both quotas must be numbers greater than zero, or the service refuses to start. `PORT` and `GRPC_PORT` fall back to their defaults when unparsable.
+
+`VM_DRIVER` accepts `fake`, `firecracker` or empty (`fake`); any other value refuses to start. The
+`FIRECRACKER_*` variables are read only when `VM_DRIVER=firecracker`; `*` marks the ones that are
+then required. The three directories and `FIRECRACKER_BIN` and `FIRECRACKER_JAILER_BIN` must be
+absolute paths without `.` or `..`; `FIRECRACKER_ARCHIVE_DIR` must not be inside
+`FIRECRACKER_STATE_DIR`. `FIRECRACKER_JAILER_UID` and `_GID` must both be set with the jailer and
+are refused without it. `FIRECRACKER_NETWORK=true` without `FIRECRACKER_JAILER_BIN` refuses to
+start. An empty `FIRECRACKER_*` value counts as unset. The default `FIRECRACKER_BOOT_ARGS` is
+`console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init`.

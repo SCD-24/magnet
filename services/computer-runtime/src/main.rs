@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use computer_runtime::api::ComputerService;
 use computer_runtime::clock::SystemClock;
-use computer_runtime::config::{Config, TLS_ENV_PREFIX};
+use computer_runtime::config::{Config, DriverConfig, TLS_ENV_PREFIX};
 use computer_runtime::control::run_control_loop;
 use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDriver};
-use computer_runtime::driver::FakeDriver;
+use computer_runtime::driver::{build, DriverError, VmDriver};
 use computer_runtime::files::{FileActions, FileLimits};
 use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::Lifecycle;
@@ -36,16 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::from_env()?;
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
 
-    // Only the in-memory fake exists yet (real drivers: #184). Refuse a configured real driver
-    // rather than silently running the fake in its place.
-    if !cfg.vm_driver.is_implemented() {
-        return Err(format!(
-            "VM_DRIVER={} is not implemented yet (#184); unset it or use fake",
-            cfg.vm_driver.as_str()
-        )
-        .into());
-    }
-    tracing::warn!("using the in-memory fake VM driver; no real VMs are started");
+    let driver = start_driver(&cfg.vm_driver).await?;
     let desktops: Arc<dyn DesktopDriver> = if let Some(url) = &cfg.vm_daemon_url_template {
         Arc::new(GrpcDesktopDriver::new(
             tls.clone(),
@@ -68,7 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lifecycle = Arc::new(
         Lifecycle::new(
             pg.clone(),
-            Arc::new(FakeDriver::new()),
+            driver,
             Arc::new(SystemClock),
             cfg.image_version.clone(),
         )
@@ -125,6 +116,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     grpc.await?;
     health.await??;
     Ok(())
+}
+
+/// Builds the configured VM driver and logs which one runs.
+async fn start_driver(cfg: &DriverConfig) -> Result<Arc<dyn VmDriver>, DriverError> {
+    let driver = match build(cfg).await {
+        Ok(driver) => driver,
+        Err(e) => {
+            tracing::error!(error = %e, "cannot start the VM driver");
+            return Err(e);
+        }
+    };
+    match cfg {
+        DriverConfig::Fake => {
+            tracing::warn!("using the in-memory fake VM driver; no real VMs are started");
+        }
+        DriverConfig::Firecracker(fc) => tracing::info!(
+            state_dir = %fc.state_dir.display(),
+            archive_dir = %fc.archive_dir.display(),
+            "using the Firecracker VM driver"
+        ),
+    }
+    Ok(driver)
 }
 
 async fn shutdown() {

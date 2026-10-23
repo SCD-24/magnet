@@ -1,0 +1,158 @@
+//! Bringing a VMM up for [`FirecrackerDriver`]'s operations: a cold boot from the image, or a
+//! snapshot restore in which every step that can fail happens before the guest runs.
+
+use std::path::PathBuf;
+
+use super::api::ApiClient;
+use super::layout::{self, VmLayout};
+use super::{archive, files, net, process};
+use super::{FirecrackerDriver, OpGuard, API_TIMEOUT};
+use crate::driver::{DriverError, VmSpec};
+
+/// Guest vsock context id.
+const GUEST_CID: u32 = 3;
+
+impl FirecrackerDriver {
+    /// Cold boot into `guard`: fetches the volume back from `manifest` if it is only in cold
+    /// storage, drops any (now stale) snapshot, ensures the volume, copies kernel and rootfs
+    /// from the image, then launches and configures the VMM.
+    pub(super) async fn boot(
+        &self,
+        guard: &mut OpGuard,
+        layout: &VmLayout,
+        vm: &VmSpec,
+        manifest: Option<&archive::Manifest>,
+    ) -> Result<(), DriverError> {
+        files::mkdir(layout.root())?;
+        if let Some(m) = manifest.filter(|_| !layout.workspace().exists()) {
+            archive::fetch(&self.cfg, layout, m, false, guard).await?;
+        }
+        files::remove(&layout.snapshot_dir()).await?;
+        self.ensure_volume(guard, layout).await?;
+        let image = [
+            (
+                layout::image_kernel(&self.cfg, &vm.image_version)?,
+                layout.kernel(),
+            ),
+            (
+                layout::image_rootfs(&self.cfg, &vm.image_version)?,
+                layout.rootfs(),
+            ),
+        ];
+        for (src, dst) in &image {
+            files::remove(dst).await?;
+            files::sparse_copy(src, dst).await?;
+        }
+        for path in [layout.kernel(), layout.rootfs(), layout.workspace()] {
+            files::own(&self.cfg, &path)?;
+        }
+        self.network_up(layout).await?;
+        process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
+        self.configure(&vmm_api(guard)?, layout).await
+    }
+
+    /// Creates the sparse workspace volume (staged as `workspace.ext4.tmp`) and its id when
+    /// missing.
+    async fn ensure_volume(
+        &self,
+        guard: &mut OpGuard,
+        layout: &VmLayout,
+    ) -> Result<(), DriverError> {
+        let volume = layout.workspace();
+        if !volume.exists() {
+            let tmp: PathBuf = volume.with_extension("ext4.tmp");
+            files::remove(&tmp).await?;
+            guard.track_temp(tmp.clone());
+            files::create_volume(&tmp, u64::from(self.cfg.workspace_gib) << 30).await?;
+            files::sync(vec![tmp.clone()]).await?;
+            files::rename(&tmp, &volume)?;
+            files::remove(&layout.volume_id()).await?;
+        }
+        if !layout.volume_id().exists() {
+            let id = ulid::Ulid::new().to_string();
+            files::write_synced(&layout.volume_id(), id.as_bytes()).await?;
+        }
+        files::sync(vec![layout.root().to_path_buf()]).await
+    }
+
+    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`), `eth0` when networking, vsock,
+    /// then `InstanceStart`.
+    async fn configure(&self, api: &ApiClient, layout: &VmLayout) -> Result<(), DriverError> {
+        let cfg = &self.cfg;
+        api.machine_config(cfg.vcpus, cfg.mem_mib).await?;
+        api.boot_source(&layout.api_path(&layout.kernel())?, &cfg.boot_args)
+            .await?;
+        api.drive("rootfs", &layout.api_path(&layout.rootfs())?, true)
+            .await?;
+        api.drive("workspace", &layout.api_path(&layout.workspace())?, false)
+            .await?;
+        if cfg.network {
+            let mac = net::guest_mac(layout.vm_id());
+            api.network_interface(net::TAP, &mac).await?;
+        }
+        api.vsock(GUEST_CID, &layout.api_path(&layout.vsock_socket())?)
+            .await?;
+        api.instance_start().await
+    }
+
+    /// Restores the local snapshot into `guard` so that every step that can fail happens
+    /// before the guest runs: deletes a leftover [`VmLayout::snapshot_consumed`] before any VMM
+    /// exists, launches one, loads the snapshot paused, moves it to the consumed name (synced),
+    /// and only then resumes the guest, so a snapshot is never loaded again over a volume a
+    /// guest wrote. On `Err` the still-armed guard kills the VMM: before the move the guest
+    /// never ran and the snapshot is still restorable; after it (a failed sync or resume) the
+    /// guest never ran either, the volume is as hibernated, and only a cold boot is left. The
+    /// caller deletes the consumed snapshot once the VMM is registered.
+    pub(super) async fn load_snapshot(
+        &self,
+        guard: &mut OpGuard,
+        layout: &VmLayout,
+    ) -> Result<(), DriverError> {
+        let consumed = layout.snapshot_consumed();
+        files::remove(&consumed).await?;
+        self.network_up(layout).await?;
+        process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
+        let vmstate = layout.api_path(&layout.snapshot_vmstate())?;
+        let mem = layout.api_path(&layout.snapshot_mem())?;
+        let api = vmm_api(guard)?;
+        api.snapshot_load(&vmstate, &mem, false).await?;
+        files::rename(&layout.snapshot_dir(), &consumed)?;
+        files::sync(vec![layout.root().to_path_buf()]).await?;
+        api.set_paused(false).await
+    }
+
+    /// Cleanup once the guest runs and its VMM is registered: deletes the consumed snapshot
+    /// (`snapshot`) and the archive copy (`archived`). Failures are logged, never returned, so
+    /// they cannot touch the running VMM; a leftover consumed snapshot is never loaded,
+    /// observed or archived, and the next restore deletes it before launching (failing, with
+    /// no VMM, while it cannot), and a leftover archive is replaced by the next archive (a
+    /// local volume is never older).
+    pub(super) async fn tidy(&self, layout: &VmLayout, snapshot: bool, archived: bool) {
+        let vm_id = layout.vm_id();
+        if snapshot {
+            if let Err(e) = files::remove(&layout.snapshot_consumed()).await {
+                tracing::warn!(vm_id, error = %e, "deleting the restored snapshot failed");
+            }
+        }
+        if archived {
+            if let Err(e) = archive::discard(&self.cfg, vm_id).await {
+                tracing::warn!(vm_id, error = %e, "deleting the archive copy failed");
+            }
+        }
+    }
+
+    async fn network_up(&self, layout: &VmLayout) -> Result<(), DriverError> {
+        if !self.cfg.network {
+            return Ok(());
+        }
+        let uid = self.cfg.jailer.as_ref().map_or(0, |j| j.uid);
+        net::up(layout.vm_id(), uid).await
+    }
+}
+
+fn vmm_api(guard: &mut OpGuard) -> Result<ApiClient, DriverError> {
+    guard
+        .vmm_mut()
+        .map(|v| v.api().clone())
+        .ok_or_else(|| DriverError::new("no vmm launched"))
+}

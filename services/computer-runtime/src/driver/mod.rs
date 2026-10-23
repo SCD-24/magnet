@@ -1,0 +1,165 @@
+//! The hypervisor seam. [`firecracker::FirecrackerDriver`] runs real VMs; `FakeDriver` is the
+//! in-memory implementation used by unit and integration tests.
+
+use std::fmt;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+use crate::config::DriverConfig;
+use crate::machine::VmKind;
+
+mod fake;
+pub mod firecracker;
+
+pub use fake::{DriverCall, FakeDriver};
+
+/// What the driver needs to know about a VM.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmSpec {
+    /// VM id (ULID).
+    pub id: String,
+    /// Owning user.
+    pub user_id: String,
+    /// Shared or isolated.
+    pub kind: VmKind,
+    /// Owning agent of an isolated VM.
+    pub agent_id: Option<String>,
+    /// Image the VM boots from.
+    pub image_version: String,
+}
+
+/// Builds the driver `cfg` selects. The Firecracker driver checks the host and adopts running
+/// VMs first, so a misconfigured host fails here.
+pub async fn build(cfg: &DriverConfig) -> Result<Arc<dyn VmDriver>, DriverError> {
+    Ok(match cfg {
+        DriverConfig::Fake => Arc::new(FakeDriver::new()),
+        DriverConfig::Firecracker(fc) => {
+            Arc::new(firecracker::FirecrackerDriver::new(fc.clone()).await?)
+        }
+    })
+}
+
+/// What a driver failure means for the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriverErrorKind {
+    /// The operation failed; retrying may succeed.
+    Failed,
+    /// `restore_archived` found nothing in cold storage (and no VMM): only a reset, which
+    /// rebuilds the VM from its image, brings it back.
+    NothingArchived,
+}
+
+/// A driver operation failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriverError {
+    message: String,
+    kind: DriverErrorKind,
+}
+
+impl DriverError {
+    /// A plain failure ([`DriverErrorKind::Failed`]).
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: DriverErrorKind::Failed,
+        }
+    }
+
+    /// `restore_archived` with nothing archived ([`DriverErrorKind::NothingArchived`]).
+    #[must_use]
+    pub fn nothing_archived(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: DriverErrorKind::NothingArchived,
+        }
+    }
+
+    /// What the failure means for the caller.
+    #[must_use]
+    pub fn kind(&self) -> DriverErrorKind {
+        self.kind
+    }
+
+    /// The failure, for logs.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for DriverError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "driver error: {}", self.message)
+    }
+}
+
+impl std::error::Error for DriverError {}
+
+/// Controls the machine behind a VM row. Operations must be idempotent.
+///
+/// A VM owns a persistent workspace volume that outlives its VMM (the hypervisor process):
+/// every operation keeps it, and only `archive` moves it, to cold storage.
+#[async_trait]
+pub trait VmDriver: Send + Sync {
+    /// Boots the VM from its image with its workspace volume, creating the volume on the first
+    /// start.
+    async fn start(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Suspends a running VM in memory.
+    async fn pause(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Resumes a paused VM.
+    async fn resume(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Snapshots a paused VM to disk and releases its memory. Deletes nothing but the in-memory
+    /// VM: the snapshot and the workspace volume stay on disk.
+    async fn hibernate(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Restores a hibernated VM from its snapshot. The snapshot is consumed: it is deleted once
+    /// the restore succeeded.
+    async fn restore(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Rebuilds the VM from its image, keeping the workspace volume (fetched back from cold
+    /// storage if the VM was archived) and dropping any snapshot. The per-user home disk
+    /// (`/shared`) lives on the platform side.
+    async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Kills the VMM and releases its runtime resources (network namespace, tap), keeping the
+    /// workspace volume and any snapshot. `Ok` when nothing runs.
+    async fn stop(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Moves the snapshot (if any) and the workspace volume to cold storage. Requires that no
+    /// VMM runs.
+    async fn archive(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Brings an archived VM back from cold storage, then restores its snapshot if one was
+    /// archived, else cold-boots from the image with the restored volume. Ends running. Fails
+    /// with [`DriverErrorKind::NothingArchived`] when there is no archive and no VMM.
+    async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError>;
+}
+
+/// The hypervisor process behind a VM, as the driver sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VmmState {
+    /// No VMM runs.
+    #[default]
+    None,
+    /// The VMM runs the guest.
+    Running,
+    /// The VMM holds the guest suspended in memory.
+    Paused,
+}
+
+/// What a driver currently holds for one VM.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Observed {
+    /// The VMM, if any.
+    pub vmm: VmmState,
+    /// A local snapshot exists.
+    pub snapshot: bool,
+    /// The workspace volume (and snapshot, if any) is in cold storage.
+    pub archived: bool,
+    /// Identity of the workspace volume, once one was created.
+    pub volume_id: Option<String>,
+}
+
+/// Reads back a driver's view of a VM, for tests and diagnostics.
+#[async_trait]
+pub trait Observe: Send + Sync {
+    /// What the driver holds for `vm`; a VM it never saw observes as [`Observed::default`].
+    async fn observe(&self, vm: &VmSpec) -> Result<Observed, DriverError>;
+}

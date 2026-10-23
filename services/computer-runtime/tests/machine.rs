@@ -37,9 +37,10 @@ fn paused_to_hibernated_on_idle() {
 }
 
 #[test]
-fn paused_and_hibernated_wake_to_running() {
+fn paused_hibernated_and_archived_wake_to_running() {
     assert_eq!(next(Some(Paused), Transition::Wake), Ok(Running));
     assert_eq!(next(Some(Hibernated), Transition::Wake), Ok(Running));
+    assert_eq!(next(Some(Archived), Transition::Wake), Ok(Running));
 }
 
 #[test]
@@ -76,6 +77,7 @@ fn every_other_edge_is_illegal() {
         (Some(Paused), Transition::Hibernate),
         (Some(Paused), Transition::Wake),
         (Some(Hibernated), Transition::Wake),
+        (Some(Archived), Transition::Wake),
         (Some(Starting), Transition::Fail),
         (Some(Running), Transition::Fail),
         (Some(Paused), Transition::Fail),

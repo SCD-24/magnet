@@ -33,6 +33,8 @@ pub enum VmOp {
     Pause,
     /// Snapshotting the VM to disk.
     Hibernate,
+    /// Moving the snapshot and workspace volume to cold storage (archive or retire).
+    Archive,
 }
 
 impl VmOp {
@@ -45,6 +47,7 @@ impl VmOp {
             Self::Wake => "wake",
             Self::Pause => "pause",
             Self::Hibernate => "hibernate",
+            Self::Archive => "archive",
         }
     }
 
@@ -57,6 +60,7 @@ impl VmOp {
             "wake" => Self::Wake,
             "pause" => Self::Pause,
             "hibernate" => Self::Hibernate,
+            "archive" => Self::Archive,
             _ => return None,
         })
     }
@@ -368,4 +372,25 @@ pub trait VmStore: Send + Sync {
         start_before: i64,
         limit: i64,
     ) -> Result<Vec<IdleVm>, StoreError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VmOp;
+
+    #[test]
+    fn every_op_round_trips_through_its_stored_value() {
+        for op in [
+            VmOp::Start,
+            VmOp::Reset,
+            VmOp::Wake,
+            VmOp::Pause,
+            VmOp::Hibernate,
+            VmOp::Archive,
+        ] {
+            assert_eq!(VmOp::parse(op.as_str()), Some(op));
+        }
+        assert_eq!(VmOp::Archive.as_str(), "archive");
+        assert_eq!(VmOp::parse("bogus"), None);
+    }
 }

@@ -5,7 +5,8 @@
 //!                        |   \______________/   |
 //!                        v   (wake)             |
 //!                      failed          hibernated -> running (restore)
-//! failed -> archived (retire: left alone for a long time; no driver op)
+//! archived -> running (wake: restore from cold storage)
+//! failed -> archived (retire: left alone for a long time; stops the VMM, archives the volume)
 //! any -> starting (reset, keeps /shared)
 //! ```
 
@@ -139,7 +140,7 @@ pub enum Transition {
     Pause,
     /// paused -> hibernated (idle).
     Hibernate,
-    /// paused|hibernated -> running.
+    /// paused|hibernated|archived -> running (archived restores from cold storage).
     Wake,
     /// starting|running|paused|hibernated -> failed.
     Fail,
@@ -147,7 +148,7 @@ pub enum Transition {
     Reset,
     /// hibernated -> archived (idle for a long time).
     Archive,
-    /// failed -> archived (a failed VM left alone for a long time; no driver op).
+    /// failed -> archived (a failed VM left alone for a long time; stops the VMM, then archives).
     Retire,
 }
 
@@ -202,9 +203,8 @@ pub fn next(from: Option<VmState>, t: Transition) -> Result<VmState, IllegalTran
     use VmState::{Archived, Failed, Hibernated, Paused, Running, Starting};
     let to = match (from, t) {
         (None, Transition::Create) | (Some(_), Transition::Reset) => Starting,
-        (Some(Starting), Transition::Started) | (Some(Paused | Hibernated), Transition::Wake) => {
-            Running
-        }
+        (Some(Starting), Transition::Started)
+        | (Some(Paused | Hibernated | Archived), Transition::Wake) => Running,
         (Some(Running), Transition::Pause) => Paused,
         (Some(Paused), Transition::Hibernate) => Hibernated,
         (Some(Starting | Running | Paused | Hibernated), Transition::Fail) => Failed,

@@ -1,0 +1,209 @@
+use std::collections::HashMap;
+
+use super::*;
+
+fn parse(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
+    let vars: HashMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    Config::from_lookup(|k| vars.get(k).cloned())
+}
+
+#[test]
+fn vm_daemon_settings_are_optional_with_a_default_tls_domain() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.vm_daemon_url_template, None);
+    assert_eq!(cfg.vm_daemon_tls_domain, DEFAULT_VM_DAEMON_TLS_DOMAIN);
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("VM_DAEMON_URL_TEMPLATE", "https://{vm_id}.vm:4231"),
+    ])
+    .unwrap();
+    assert_eq!(
+        cfg.vm_daemon_url_template.as_deref(),
+        Some("https://{vm_id}.vm:4231")
+    );
+}
+
+#[test]
+fn shared_object_store_is_all_or_none() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.shared_s3, None);
+    assert_eq!(cfg.shared_quota_bytes, DEFAULT_SHARED_QUOTA_BYTES);
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),
+        ("SHARED_FILES_S3_ACCESS_KEY", "ak"),
+        ("SHARED_FILES_S3_SECRET_KEY", "sk"),
+        ("SHARED_FILES_QUOTA_BYTES", "1000"),
+    ])
+    .unwrap();
+    let s3 = cfg.shared_s3.unwrap();
+    assert_eq!(s3.bucket, DEFAULT_SHARED_BUCKET);
+    assert_eq!(s3.region, DEFAULT_SHARED_REGION);
+    assert_eq!(s3.public_endpoint, None);
+    assert_eq!(cfg.shared_quota_bytes, 1000);
+    let err = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),
+    ])
+    .unwrap_err();
+    assert_eq!(err.0, "SHARED_FILES_S3_ENDPOINT");
+}
+
+#[test]
+fn the_agent_folder_quota_defaults_to_100_mib_and_is_configurable() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.files_agent_quota_bytes, 100 * 1024 * 1024);
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("FILES_AGENT_QUOTA_BYTES", "1000"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.files_agent_quota_bytes, 1000);
+    assert!(parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("FILES_AGENT_QUOTA_BYTES", "0"),
+    ])
+    .is_err());
+}
+
+#[test]
+fn defaults_apply_when_optional_vars_are_unset() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.idle, IdleTimers::default());
+    assert_eq!(cfg.idle.pause_after, 600);
+    assert_eq!(cfg.idle.hibernate_after, 7_200);
+    assert_eq!(cfg.image_version, DEFAULT_IMAGE_VERSION);
+}
+
+#[test]
+fn decision_ttl_defaults_to_a_minute_and_is_configurable() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.decision_ttl_secs, 60);
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("COMPUTER_DECISION_TTL_SECS", "5"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.decision_ttl_secs, 5);
+    let err = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("COMPUTER_DECISION_TTL_SECS", "0"),
+    ])
+    .unwrap_err();
+    assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
+}
+
+#[test]
+fn claim_timeout_defaults_to_five_minutes_and_is_configurable_from_twelve_seconds() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.claim_timeout, 300);
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("VM_CLAIM_TIMEOUT_SECS", "30"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.claim_timeout, 30);
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("VM_CLAIM_TIMEOUT_SECS", "12"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.claim_timeout, 12);
+    for short in ["0", "1", "2", "3", "11"] {
+        let err = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("VM_CLAIM_TIMEOUT_SECS", short),
+        ])
+        .unwrap_err();
+        assert_eq!(err.0, "VM_CLAIM_TIMEOUT_SECS");
+    }
+}
+
+#[test]
+fn vm_driver_defaults_to_the_fake_and_rejects_unknown_values() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.vm_driver, DriverConfig::Fake);
+    let cfg = parse(&[("DATABASE_URL", "postgres://x"), ("VM_DRIVER", "")]).unwrap();
+    assert_eq!(cfg.vm_driver, DriverConfig::Fake);
+    let cfg = parse(&[("DATABASE_URL", "postgres://x"), ("VM_DRIVER", "fake")]).unwrap();
+    assert_eq!(cfg.vm_driver, DriverConfig::Fake);
+    for bad in ["kata", "cloud-hypervisor", "Firecracker"] {
+        let err = parse(&[("DATABASE_URL", "postgres://x"), ("VM_DRIVER", bad)]).unwrap_err();
+        assert_eq!(err.0, "VM_DRIVER");
+    }
+}
+
+#[test]
+fn the_fake_ignores_firecracker_vars() {
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("FIRECRACKER_VCPUS", "not-a-number"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.vm_driver, DriverConfig::Fake);
+}
+
+const FIRECRACKER_VARS: [(&str, &str); 6] = [
+    ("DATABASE_URL", "postgres://x"),
+    ("VM_DRIVER", "firecracker"),
+    ("FIRECRACKER_BIN", "/usr/bin/firecracker"),
+    ("FIRECRACKER_STATE_DIR", "/var/lib/fc"),
+    ("FIRECRACKER_IMAGE_DIR", "/var/lib/fc-images"),
+    ("FIRECRACKER_NETWORK", "false"),
+];
+
+#[test]
+fn firecracker_requires_its_vars() {
+    let mut vars = FIRECRACKER_VARS.to_vec();
+    vars.push(("FIRECRACKER_ARCHIVE_DIR", "/var/lib/fc-archive"));
+    let cfg = parse(&vars).unwrap();
+    let DriverConfig::Firecracker(fc) = cfg.vm_driver else {
+        panic!("expected the firecracker driver");
+    };
+    assert_eq!(
+        fc.archive_dir,
+        std::path::PathBuf::from("/var/lib/fc-archive")
+    );
+    let err = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("VM_DRIVER", "firecracker"),
+    ])
+    .unwrap_err();
+    assert!(err.0.starts_with("FIRECRACKER_"), "{}", err.0);
+}
+
+#[test]
+fn a_firecracker_validation_error_names_its_key() {
+    let mut vars = FIRECRACKER_VARS.to_vec();
+    vars.push(("FIRECRACKER_ARCHIVE_DIR", "/var/lib/fc-archive"));
+    vars.push(("FIRECRACKER_VCPUS", "0"));
+    assert_eq!(parse(&vars).unwrap_err().0, "FIRECRACKER_VCPUS");
+}
+
+#[test]
+fn timers_are_configurable() {
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("IDLE_PAUSE_AFTER_SECS", "5"),
+        ("IDLE_HIBERNATE_AFTER_SECS", "60"),
+        ("IDLE_ARCHIVE_AFTER_SECS", "900"),
+        ("IDLE_SCAN_INTERVAL_SECS", "1"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.idle.pause_after, 5);
+    assert_eq!(cfg.idle.hibernate_after, 60);
+    assert_eq!(cfg.idle.archive_after, 900);
+    assert_eq!(cfg.idle_scan_interval, Duration::from_secs(1));
+}
+
+#[test]
+fn missing_or_malformed_values_are_errors() {
+    assert_eq!(parse(&[]).unwrap_err().0, "DATABASE_URL");
+    for bad in ["soon", "0", "-3"] {
+        let err = parse(&[("DATABASE_URL", "x"), ("IDLE_PAUSE_AFTER_SECS", bad)]).unwrap_err();
+        assert_eq!(err.0, "IDLE_PAUSE_AFTER_SECS");
+    }
+}

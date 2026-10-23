@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod actions;
+pub mod driver_contract;
 pub mod pg;
 
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -51,9 +52,18 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Self {
+        Self::with_driver(FakeDriver::new())
+    }
+
+    /// A fixture over [`FakeDriver::strict`]: calls whose precondition is not met fail.
+    pub fn strict() -> Self {
+        Self::with_driver(FakeDriver::strict())
+    }
+
+    fn with_driver(driver: FakeDriver) -> Self {
         let store = Arc::new(MemStore::new());
         store.add_agent(USER, AGENT);
-        let driver = Arc::new(FakeDriver::new());
+        let driver = Arc::new(driver);
         let clock = Arc::new(FakeClock::new(T0));
         let lifecycle = Arc::new(
             Lifecycle::new(store.clone(), driver.clone(), clock.clone(), IMAGE.into())

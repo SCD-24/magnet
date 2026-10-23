@@ -5,10 +5,11 @@
 
 use tonic::Status;
 
+use crate::driver::DriverError;
 use crate::machine::{next, Transition, VmState};
 use crate::store::{Pending, StoreError, VmOp, VmRow};
 
-use super::{conflict, Lifecycle, MAX_ATTEMPTS};
+use super::{conflict, driver_status, Lifecycle, MAX_ATTEMPTS};
 
 /// Event reason of a VM failed because a driver call passed its deadline.
 pub(crate) const REASON_DRIVER_TIMEOUT: &str = "driver_timeout";
@@ -17,6 +18,8 @@ pub(crate) const REASON_DRIVER_TIMEOUT: &str = "driver_timeout";
 pub(crate) const REASON_DIVERGED: &str = "diverged";
 /// Status message of a driver call stopped because its holder could no longer hold the lease.
 pub(crate) const LEASE_LOST: &str = "lease_lost";
+/// Status message of a wake from ARCHIVED that found nothing in cold storage: reset the VM.
+pub(crate) const ARCHIVE_MISSING: &str = "vm_archive_missing";
 
 /// The final write of a driver call that succeeded: the state reached, the event reason, and
 /// whether it counts as activity.
@@ -28,6 +31,65 @@ pub(super) struct Settle {
 }
 
 impl Lifecycle {
+    /// Records a driver failure as FAILED (best effort) and returns the status to report. A
+    /// later version carrying one of the renewals `sent` by this holder that it never saw land
+    /// is still ours, and is failed instead. From a state with no FAILED edge (ARCHIVED: the
+    /// volume is still in cold storage) the state is kept and only the claim is released.
+    pub(super) async fn mark_failed(
+        &self,
+        row: &VmRow,
+        cause: &DriverError,
+        sent: &[Pending],
+    ) -> Status {
+        let status = driver_status(cause);
+        let Ok(to) = next(Some(row.state), Transition::Fail) else {
+            self.release_logged(row, sent).await;
+            return status;
+        };
+        let mut row = row.clone();
+        for _ in 0..MAX_ATTEMPTS {
+            let now = self.clock.now_secs();
+            match self
+                .store
+                .transition(&row, to, Transition::Fail.as_str(), now, false, None)
+                .await
+            {
+                Ok(Some(_)) => return status,
+                Ok(None) => match self.adopt(&row, sent).await {
+                    Ok(Some(current)) => row = current,
+                    Ok(None) => {
+                        tracing::warn!(vm_id = %row.id, "vm failure not recorded: row moved on");
+                        return status;
+                    }
+                    Err(e) => {
+                        tracing::error!(error = %e, vm_id = %row.id, "could not record vm failure");
+                        return status;
+                    }
+                },
+                Err(e) => {
+                    tracing::error!(error = %e, vm_id = %row.id, "could not record vm failure");
+                    return status;
+                }
+            }
+        }
+        status
+    }
+
+    /// A wake from ARCHIVED found nothing in cold storage (an archive made without a driver
+    /// call, by an older release): releases the claim, keeps the VM ARCHIVED and answers
+    /// `FAILED_PRECONDITION` (`vm_archive_missing`), so the caller resets it. Never boots a
+    /// fresh volume in its place.
+    pub(super) async fn archive_missing(
+        &self,
+        ours: &VmRow,
+        cause: &DriverError,
+        sent: &[Pending],
+    ) -> Status {
+        tracing::warn!(vm_id = %ours.id, error = %cause, "archived vm has nothing in cold storage; reset required");
+        self.release_logged(ours, sent).await;
+        Status::failed_precondition(ARCHIVE_MISSING)
+    }
+
     /// Settles `ours`, whose `op` just succeeded on the driver: moves it to `s.to` and releases
     /// the claim in one write. A later version carrying one of the renewals `sent` by this
     /// holder that it never saw land is still ours, and is settled instead. `Ok(Some)` when
@@ -47,9 +109,9 @@ impl Lifecycle {
     /// releases the claim in one write, on a later version instead when it carries one of the
     /// renewals `sent` by this holder that it never saw land. Returns the status to report.
     ///
-    /// The abandoned call is only dropped here. A real driver (#184) must kill the VMM process
-    /// on abandon: an effect that lands after abandonment cannot be fenced without driver-side
-    /// support.
+    /// The abandoned call is only dropped here. The driver must kill the VMM process when its
+    /// call is dropped (the Firecracker driver does, through its `OpGuard`): an effect that
+    /// lands after abandonment cannot be fenced without driver-side support.
     pub(super) async fn abandon(&self, ours: &VmRow, op: VmOp, sent: &[Pending]) -> Status {
         tracing::error!(vm_id = %ours.id, op = op.as_str(), "vm driver call passed its deadline: abandoned");
         let status = Status::unavailable(REASON_DRIVER_TIMEOUT);
@@ -83,8 +145,7 @@ impl Lifecycle {
     /// could take its claim over, so the newer row is left as it is. Answers `ABORTED`
     /// (`lease_lost`).
     ///
-    /// As with `abandon`, a real driver (#184) must stop the VMM operation when the call is
-    /// dropped.
+    /// As with `abandon`, the driver must stop the VMM operation when the call is dropped.
     pub(super) async fn lease_lost(&self, ours: &VmRow, op: VmOp, sent: &[Pending]) -> Status {
         let status = Status::aborted(LEASE_LOST);
         let Ok(to) = next(Some(ours.state), Transition::Fail) else {
@@ -201,6 +262,16 @@ impl Lifecycle {
             }
         }
         Ok(None)
+    }
+
+    /// [`Self::release`], logging instead of returning a failure: for a caller that already
+    /// has the status to report.
+    pub(super) async fn release_logged(&self, ours: &VmRow, sent: &[Pending]) {
+        match self.release(ours, sent).await {
+            Ok(Some(_)) => {}
+            Ok(None) => tracing::warn!(vm_id = %ours.id, "claim not released: row moved on"),
+            Err(e) => tracing::error!(error = %e, vm_id = %ours.id, "claim not released"),
+        }
     }
 
     /// Re-reads `ours` after a write on it missed, and returns the row when it is still ours:

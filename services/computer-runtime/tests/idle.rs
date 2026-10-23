@@ -86,7 +86,27 @@ async fn hibernated_vm_is_archived_after_thirty_days() {
     f.clock.advance(1);
     assert_eq!(f.lifecycle.idle_tick(&TIMERS).await, 1);
     assert_eq!(f.store.rows()[0].state, VmState::Archived);
+    assert_eq!(f.store.rows()[0].pending, None);
     assert_eq!(reasons(&f).last().map(String::as_str), Some("archive"));
+    assert_eq!(f.driver.count("archive"), 1);
+}
+
+#[tokio::test]
+async fn a_failing_archive_leaves_the_vm_hibernated_without_a_claim() {
+    let f = Fixture::new();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    let events = f.store.events().len();
+    f.clock.advance(TIMERS.archive_after);
+    f.driver.fail_on("archive");
+    assert_eq!(f.lifecycle.idle_tick(&TIMERS).await, 0);
+    let row = f.store.rows().remove(0);
+    assert_eq!((row.state, row.pending), (VmState::Hibernated, None));
+    assert_eq!(f.store.events().len(), events);
+    f.driver.succeed_on("archive");
+    assert_eq!(f.lifecycle.idle_tick(&TIMERS).await, 1);
+    assert_eq!(f.store.rows()[0].state, VmState::Archived);
 }
 
 #[tokio::test]
@@ -100,8 +120,10 @@ async fn a_failed_vm_is_retired_after_the_archive_timer_from_its_failure() {
     f.clock.advance(1);
     assert_eq!(f.lifecycle.idle_tick(&TIMERS).await, 1);
     assert_eq!(f.store.rows()[0].state, VmState::Archived);
+    assert_eq!(f.store.rows()[0].pending, None);
     assert_eq!(reasons(&f).last().map(String::as_str), Some("retire"));
-    assert_eq!(f.driver.calls().len(), 1);
+    // Retiring stops the failed VM's VMM, then archives its volume.
+    assert_eq!(ops(&f), ["start", "stop", "archive"]);
 }
 
 #[tokio::test]
@@ -292,6 +314,15 @@ impl VmDriver for HangingDriver {
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.reset(vm).await
+    }
+    async fn stop(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.inner.stop(vm).await
+    }
+    async fn archive(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.inner.archive(vm).await
+    }
+    async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.inner.restore_archived(vm).await
     }
 }
 
