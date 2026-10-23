@@ -27,7 +27,18 @@ export interface ComputerClientOptions {
   url: string;
   tls?: ComputerTls;
   transport?: Transport;
+  /** Deadline for one computer action; must exceed computer-runtime VM_CLAIM_TIMEOUT_SECS by at least 60 s. */
+  actionTimeoutMs?: number;
 }
+
+/**
+ * Default deadline for a computer action: the runtime's 300 s VM wait plus 120 s for the claim,
+ * the desktop, the input and the audit.
+ */
+const DEFAULT_ACTION_TIMEOUT_MS = 420_000;
+
+/** Deadline for a files action; no VM is involved. */
+const FILE_ACTION_TIMEOUT_MS = 60_000;
 
 /** An ALLOWed computer action to carry out. */
 export interface ExecuteInput {
@@ -102,26 +113,28 @@ function requestFields(input: ExecuteInput) {
   };
 }
 
+function toResult(res: ExecuteResult): ExecuteResult {
+  return { status: res.status, result: res.result, alreadyExecuted: res.alreadyExecuted };
+}
+
 /**
- * Create a Computer Runtime client. Errors propagate unchanged; the caller decides which are
- * retryable. Arguments are sent as RFC 8785 bytes so the runtime recomputes the Action Hash.
+ * Create a Computer Runtime client. Each call carries a deadline. Errors propagate unchanged; the
+ * caller decides which are retryable. Arguments are sent as RFC 8785 bytes so the runtime
+ * recomputes the Action Hash.
  * @param options - Computer URL and mTLS material (or an injected transport).
  * @returns a client exposing executeComputerAction and executeFileAction.
  */
 export function createComputerClient(options: ComputerClientOptions): ComputerClient {
   const rpc = createClient(Computer, buildTransport(options));
+  const timeoutMs = options.actionTimeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
   return {
     executeComputerAction: async (input) => {
-      const res = await rpc.executeComputerAction(
-        create(ExecuteComputerActionRequestSchema, requestFields(input)),
-      );
-      return { status: res.status, result: res.result, alreadyExecuted: res.alreadyExecuted };
+      const request = create(ExecuteComputerActionRequestSchema, requestFields(input));
+      return toResult(await rpc.executeComputerAction(request, { timeoutMs }));
     },
     executeFileAction: async (input) => {
-      const res = await rpc.executeFileAction(
-        create(ExecuteFileActionRequestSchema, requestFields(input)),
-      );
-      return { status: res.status, result: res.result, alreadyExecuted: res.alreadyExecuted };
+      const request = create(ExecuteFileActionRequestSchema, requestFields(input));
+      return toResult(await rpc.executeFileAction(request, { timeoutMs: FILE_ACTION_TIMEOUT_MS }));
     },
   };
 }

@@ -37,6 +37,7 @@ pub fn ulid() -> String {
 /// `PgStore` as `computer_service`, with its fake `driver` and `clock`.
 pub struct Env {
     pub admin: PgPool,
+    pub store: PgStore,
     pub lifecycle: Arc<Lifecycle>,
     pub driver: Arc<FakeDriver>,
     pub clock: Arc<FakeClock>,
@@ -66,10 +67,11 @@ pub async fn env_with(wrap: impl FnOnce(Arc<FakeDriver>) -> Arc<dyn VmDriver>) -
         .with_settings(Arc::new(store.clone()))
         .with_actions(Arc::new(store.clone()))
         .with_decision_ttl(60)
-        .with_locks(Arc::new(store)),
+        .with_locks(Arc::new(store.clone())),
     );
     Some(Env {
         admin,
+        store,
         lifecycle,
         driver,
         clock,

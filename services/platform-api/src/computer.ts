@@ -9,6 +9,8 @@ import type { Agents, Computer } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
 import { ulid } from 'ulid';
 import type { LiveViewStore } from './computer-view-store.js';
+import { COMPUTER_RPC_TIMEOUT_MS, awaitRunning } from './computer-wake.js';
+import type { WakeClock } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of an agent's computer status (GET); capture 1 is the agent id. */
@@ -27,6 +29,8 @@ export interface ComputerDeps {
   computerVmsAvailable?: boolean | undefined;
   /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
+  /** Pause while the VM wakes (tests). */
+  sleep?: ((ms: number) => Promise<void>) | undefined;
   /** Shared live-view state, where a take_over records the viewer that holds input. */
   liveView?: LiveViewStore | undefined;
 }
@@ -177,12 +181,15 @@ export async function getDesktopStatus(
   userId: string,
   agentId: string,
 ): Promise<DesktopStatus> {
-  const vm = await computer.getStatus({ userId, agentId });
+  const vm = await computer.getStatus({ userId, agentId }, { timeoutMs: COMPUTER_RPC_TIMEOUT_MS });
   const { vmId, state, etaSeconds } = vm;
   if (vm.kind !== VmKind.SHARED) {
     return { vmId, state, etaSeconds, lock: vm.lock, lockVersion: vm.lockVersion };
   }
-  const control = await computer.getControl({ userId, agentId });
+  const control = await computer.getControl(
+    { userId, agentId },
+    { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
+  );
   return { vmId, state, etaSeconds, lock: control.lock, lockVersion: control.lockVersion };
 }
 
@@ -266,13 +273,13 @@ function failTicket(err: unknown, res: ServerResponse): void {
 async function issueTicket(
   computer: Client<typeof Computer>,
   secret: string,
-  now: number,
+  clock: WakeClock,
   ids: { userId: string; agentId: string },
   res: ServerResponse,
 ): Promise<void> {
   try {
-    const vm = await computer.ensureRunning(ids);
-    const exp = Math.floor(now / MS_PER_SECOND) + COMPUTER_VIEW_TICKET_TTL_SECONDS;
+    const vm = await awaitRunning(computer, ids, clock);
+    const exp = Math.floor(clock.now() / MS_PER_SECOND) + COMPUTER_VIEW_TICKET_TTL_SECONDS;
     const n = randomBytes(NONCE_BYTES).toString('base64url');
     const viewerId = ulid();
     const claims = { u: ids.userId, a: ids.agentId, vm: vm.vmId, n, exp, s: viewerId };
@@ -350,8 +357,8 @@ export async function handleComputer(
   }
   if (await refuseNonOwner(deps, userId, agentId, res)) return;
   if (method === 'POST') {
-    const now = (deps.now ?? Date.now)();
-    return issueTicket(computer, secret, now, { userId, agentId }, res);
+    const clock = { now: deps.now ?? Date.now, sleep: deps.sleep };
+    return issueTicket(computer, secret, clock, { userId, agentId }, res);
   }
   sendJson(res, HTTP_OK, await readStatus(computer, userId, agentId));
 }

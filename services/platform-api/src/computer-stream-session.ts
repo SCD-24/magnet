@@ -11,6 +11,7 @@ import type { TicketClaims } from './computer.js';
 import { AsyncQueue } from './async-queue.js';
 import type { ControlFeed, ControlSignal } from './computer-control-feed.js';
 import type { LiveViewStore } from './computer-view-store.js';
+import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import { RfbInputFilter } from './rfb-filter.js';
 
 const MS_PER_SECOND = 1000;
@@ -178,7 +179,10 @@ export class Session {
     const { u: userId, a: agentId } = this.adm.claims;
     const seen = this.generation;
     try {
-      const { lock } = await this.ctx.computer.getControl({ userId, agentId });
+      const { lock } = await this.ctx.computer.getControl(
+        { userId, agentId },
+        { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
+      );
       const holder = userHolds(lock) && (await this.readHolder(adopt));
       if (seen !== this.generation) return void (this.stale = true);
       this.lock = lock;
@@ -201,6 +205,7 @@ export class Session {
 
   private async pump(): Promise<void> {
     try {
+      // No deadline: a live view stream is open-ended and ends by abort or the VM sleeping.
       const frames = this.ctx.computer.openStream(this.queue, { signal: this.abort.signal });
       for await (const frame of frames) {
         if (this.ws.readyState === WebSocket.OPEN) this.ws.send(frame.data);

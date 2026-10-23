@@ -7,6 +7,9 @@ import type { Computer } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
+import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
+
+const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
 /** Path of an agent's computer settings (GET, PUT); capture 1 is the agent id. */
 export const COMPUTER_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
@@ -73,17 +76,20 @@ async function save(
   res: ServerResponse,
 ): Promise<void> {
   try {
-    const saved = await computer.updateComputerSettings({
-      ...ids,
-      isolated: input.isolated,
-      sharedEnabled: input.shared_enabled,
-      expectedVersion: input.expected_version,
-    });
+    const saved = await computer.updateComputerSettings(
+      {
+        ...ids,
+        isolated: input.isolated,
+        sharedEnabled: input.shared_enabled,
+        expectedVersion: input.expected_version,
+      },
+      RPC,
+    );
     const body: ComputerSettingsSaved = { ...toSettings(saved), applies_on_next_wake: true };
     sendJson(res, HTTP_OK, body);
   } catch (err) {
     if (!(err instanceof ConnectError && err.code === Code.Aborted)) throw err;
-    const settings = toSettings(await computer.getComputerSettings(ids));
+    const settings = toSettings(await computer.getComputerSettings(ids, RPC));
     const message = 'the settings changed; reload them';
     sendError(res, HTTP_CONFLICT, 'version_conflict', message, { settings });
   }
@@ -97,6 +103,13 @@ async function put(
 ): Promise<void> {
   const input = await parsePut(req, res);
   if (input !== undefined) await save(computer, ids, input, res);
+}
+
+async function readSettings(
+  computer: Client<typeof Computer>,
+  ids: { userId: string; agentId: string },
+): Promise<ComputerSettings> {
+  return toSettings(await computer.getComputerSettings(ids, RPC));
 }
 
 /** Answer a runtime failure: the owner was checked first, so a refusal means the agent is gone. */
@@ -138,7 +151,7 @@ export async function handleComputerSettings(
   if (!answerOwnership(await checkOwnership(deps.agents, userId, agentId), res)) return;
   try {
     if (req.method === 'PUT') return await put(computer, { userId, agentId }, req, res);
-    sendJson(res, HTTP_OK, toSettings(await computer.getComputerSettings({ userId, agentId })));
+    sendJson(res, HTTP_OK, await readSettings(computer, { userId, agentId }));
   } catch (err) {
     failSettings(err, res);
   }

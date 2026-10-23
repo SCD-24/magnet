@@ -48,6 +48,9 @@ function computerClient(config: Config): { computerClient?: ComputerClient } {
     computerClient: createComputerClient({
       url,
       tls: { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) },
+      ...(config.COMPUTER_ACTION_TIMEOUT_MS !== undefined && {
+        actionTimeoutMs: config.COMPUTER_ACTION_TIMEOUT_MS,
+      }),
     }),
   };
 }

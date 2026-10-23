@@ -1,6 +1,7 @@
 //! Shared fixtures for the integration tests.
 #![allow(dead_code)]
 
+pub mod actions;
 pub mod pg;
 
 use std::sync::atomic::{AtomicI64, Ordering};

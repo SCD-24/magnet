@@ -5,8 +5,8 @@ use sqlx::postgres::PgRow;
 use sqlx::Row;
 
 use crate::execute::{
-    check, event_payload, result_summary, ActionRequest, ActionStore, Claim, Decision, Reason,
-    EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, STATUS_EXECUTED, STATUS_FAILED,
+    check, event_payload, replayable, result_summary, ActionRequest, ActionStore, Claim, Decision,
+    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, STATUS_EXECUTED, STATUS_FAILED,
     STATUS_STARTED,
 };
 use crate::store::StoreError;
@@ -53,47 +53,92 @@ fn decision_of(r: &PgRow) -> Result<Decision, sqlx::Error> {
     })
 }
 
+/// The decision `req` names, as visible to `req.user_id` inside `tx`.
+async fn read_decision(tx: &mut Tx, req: &ActionRequest) -> Result<Option<Decision>, sqlx::Error> {
+    sqlx::query(
+        "SELECT user_id::text AS user_id, agent_id::text AS agent_id, \
+         task_id::text AS task_id, request_id::text AS request_id, tool_ref, action_hash, \
+         outcome, superseded_at IS NOT NULL AS superseded, \
+         extract(epoch FROM decided_at)::bigint AS decided \
+         FROM policy.policy_decision WHERE id = $1::text",
+    )
+    .bind(&req.decision_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(|r| decision_of(&r))
+    .transpose()
+}
+
+/// The recorded summary of `req`'s decision when it was executed to completion and `found` (the
+/// decision read in `tx`) is the one `req` was made for.
+async fn replay_summary(
+    tx: &mut Tx,
+    req: &ActionRequest,
+    found: Option<&Decision>,
+) -> Result<Option<String>, sqlx::Error> {
+    if !replayable(found, req) {
+        return Ok(None);
+    }
+    let done: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT result_summary FROM computer.action_execution \
+         WHERE decision_id = $1::text AND status = $2",
+    )
+    .bind(&req.decision_id)
+    .bind(STATUS_EXECUTED)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(done.flatten())
+}
+
+async fn execution_exists(tx: &mut Tx, req: &ActionRequest) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM computer.action_execution WHERE decision_id = $1::text)",
+    )
+    .bind(&req.decision_id)
+    .fetch_one(&mut **tx)
+    .await
+}
+
 #[async_trait]
 impl ActionStore for PgStore {
+    async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
+        let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
+        let found = read_decision(&mut tx, req).await.map_err(|e| backend(&e))?;
+        let summary = replay_summary(&mut tx, req, found.as_ref())
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(summary)
+    }
+
     async fn claim(
         &self,
         req: &ActionRequest,
         held_by_user: bool,
+        arrived: i64,
         now: i64,
         ttl: i64,
     ) -> Result<Result<Claim, Reason>, StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
-        let found = sqlx::query(
-            "SELECT user_id::text AS user_id, agent_id::text AS agent_id, \
-             task_id::text AS task_id, request_id::text AS request_id, tool_ref, action_hash, \
-             outcome, superseded_at IS NOT NULL AS superseded, \
-             extract(epoch FROM decided_at)::bigint AS decided \
-             FROM policy.policy_decision WHERE id = $1::text",
-        )
-        .bind(&req.decision_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| backend(&e))?
-        .map(|r| decision_of(&r))
-        .transpose()
-        .map_err(|e| backend(&e))?;
+        let found = read_decision(&mut tx, req).await.map_err(|e| backend(&e))?;
         // A decision executed to completion is answered from the record, whatever its age.
-        if check(found.as_ref(), req, now, i64::MAX).is_ok() {
-            let done: Option<Option<String>> = sqlx::query_scalar(
-                "SELECT result_summary FROM computer.action_execution \
-                 WHERE decision_id = $1::text AND status = $2",
-            )
-            .bind(&req.decision_id)
-            .bind(STATUS_EXECUTED)
-            .fetch_optional(&mut *tx)
+        if let Some(summary) = replay_summary(&mut tx, req, found.as_ref())
             .await
-            .map_err(|e| backend(&e))?;
-            if let Some(Some(summary)) = done {
-                tx.commit().await.map_err(|e| backend(&e))?;
-                return Ok(Ok(Claim::Executed(summary)));
-            }
+            .map_err(|e| backend(&e))?
+        {
+            tx.commit().await.map_err(|e| backend(&e))?;
+            return Ok(Ok(Claim::Executed(summary)));
         }
-        let mut verdict = check(found.as_ref(), req, now, ttl);
+        // A decision that already has an execution row is used, whatever its age.
+        let used = replayable(found.as_ref(), req)
+            && execution_exists(&mut tx, req)
+                .await
+                .map_err(|e| backend(&e))?;
+        let mut verdict = if used {
+            Err(Reason::DecisionUsed)
+        } else {
+            check(found.as_ref(), req, arrived, ttl)
+        };
         if verdict.is_ok() && held_by_user {
             verdict = Err(Reason::ControlHeldByUser);
         }

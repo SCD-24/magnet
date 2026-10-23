@@ -38,7 +38,6 @@ fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
 struct Chain {
     seed: Seed,
     guard: Harness,
-    vms: Arc<FakeDriver>,
     desktops: Arc<FakeDesktopDriver>,
     ca: TestCa,
     port: u16,
@@ -240,12 +239,11 @@ async fn chain(mode: GrantMode, ttl: i64) -> Option<Chain> {
         .await
         .unwrap();
     let store = PgStore::from_pool(service);
-    let vms = Arc::new(FakeDriver::new());
     let desktops = Arc::new(FakeDesktopDriver::new());
     let lifecycle = Arc::new(
         Lifecycle::new(
             Arc::new(store.clone()),
-            vms.clone(),
+            Arc::new(FakeDriver::new()),
             Arc::new(SystemClock),
             "img-1".into(),
         )
@@ -268,7 +266,6 @@ async fn chain(mode: GrantMode, ttl: i64) -> Option<Chain> {
     Some(Chain {
         seed,
         guard,
-        vms,
         desktops,
         ca,
         port,
@@ -320,10 +317,13 @@ async fn a_claim_still_in_flight_is_refused_as_decision_used() {
     let Some(c) = chain(GrantMode::Allow, 60).await else {
         return;
     };
+    // An earlier action boots the VM, so both calls below claim at once.
+    let warm = c.click();
+    c.execute(&c.allowed(&warm).await, &warm).await.unwrap();
     let req = c.click();
     let decision = c.allowed(&req).await;
-    // The first call boots the VM, which keeps its claim open while the second one arrives.
-    c.vms.set_delay(Duration::from_millis(400));
+    // The winner's input keeps its claim open while the other call claims.
+    c.desktops.set_input_delay(Duration::from_millis(400));
     let (a, b) = tokio::join!(c.execute(&decision, &req), c.execute(&decision, &req));
     let mut results = [a, b];
     results.sort_by_key(Result::is_ok);
@@ -332,7 +332,7 @@ async fn a_claim_still_in_flight_is_refused_as_decision_used() {
     let refused = refused.unwrap_err();
     assert_eq!(refused.code(), Code::FailedPrecondition);
     assert_eq!(refused.message(), "decision_used");
-    assert_eq!(c.desktops.inputs().len(), 1);
+    assert_eq!(c.desktops.inputs().len(), 2);
     c.cleanup().await;
 }
 

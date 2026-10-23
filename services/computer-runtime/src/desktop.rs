@@ -291,6 +291,7 @@ pub struct FakeDesktopDriver {
     received: Arc<Mutex<Vec<u8>>>,
     inputs: Mutex<Vec<FakeInput>>,
     held_by_user: Mutex<bool>,
+    input_delay: Mutex<Duration>,
 }
 
 /// One input the fake desktop was given.
@@ -342,6 +343,11 @@ impl FakeDesktopDriver {
         *self.held_by_user.lock().unwrap() = held;
     }
 
+    /// Makes every later `agent_input` take `delay` before it acts.
+    pub fn set_input_delay(&self, delay: Duration) {
+        *self.input_delay.lock().unwrap() = delay;
+    }
+
     /// Every byte the streams opened so far delivered to the fake desktop.
     #[must_use]
     pub fn received(&self) -> Vec<u8> {
@@ -374,6 +380,8 @@ impl DesktopDriver for FakeDesktopDriver {
         kind: &str,
         args: &[String],
     ) -> Result<(), InputError> {
+        let delay = *self.input_delay.lock().unwrap();
+        tokio::time::sleep(delay).await;
         self.record(DesktopCall {
             op: "agent_input",
             vm_id: vm.id.clone(),

@@ -264,7 +264,7 @@ impl Computer for ComputerService {
         let r = request.into_inner();
         ids(&r.user_id, &r.agent_id)?;
         let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
-        let row = self.lifecycle.ensure_running(&place.key).await?;
+        let row = self.lifecycle.wake_detached(place.key).await?;
         Ok(Response::new(EnsureRunningResponse {
             eta_seconds: eta_seconds(&row),
             state: row.state.to_proto() as i32,

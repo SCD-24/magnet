@@ -2,7 +2,9 @@
 
 use computer_runtime::clock::Clock;
 use computer_runtime::control::Action;
-use computer_runtime::execute::{hash_of, input_of, ActionRequest, Outcome};
+use computer_runtime::execute::{
+    hash_of, input_of, ActionRequest, ActionStore, Claim, Outcome, Reason,
+};
 use sqlx::postgres::PgPool;
 use tonic::Code;
 
@@ -166,6 +168,44 @@ async fn a_superseded_decision_is_refused_as_expired() {
 }
 
 #[tokio::test]
+async fn a_claimed_decision_still_in_flight_is_used_not_expired_once_it_ages_past_the_ttl() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let (other, other_agent) = seed(&e.admin).await;
+    let req = seed_decision(&e, &user, &agent, "allow", 0).await;
+    let now = e.clock.now_secs();
+    assert_eq!(
+        e.store.claim(&req, false, now, now, 60).await.unwrap(),
+        Ok(Claim::Run)
+    );
+    let later = now + 61;
+    assert_eq!(
+        e.store.claim(&req, false, later, later, 60).await.unwrap(),
+        Err(Reason::DecisionUsed)
+    );
+    let mut forged = req.clone();
+    forged.action_hash = [9; 32];
+    assert_eq!(
+        e.store
+            .claim(&forged, false, later, later, 60)
+            .await
+            .unwrap(),
+        Err(Reason::DecisionExpired)
+    );
+    let mut theirs = req.clone();
+    theirs.user_id = other;
+    theirs.agent_id = other_agent;
+    assert_eq!(
+        e.store
+            .claim(&theirs, false, later, later, 60)
+            .await
+            .unwrap(),
+        Err(Reason::DecisionNotFound)
+    );
+}
+
+#[tokio::test]
 async fn concurrent_executions_of_one_decision_have_one_winner() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
@@ -276,4 +316,37 @@ async fn another_users_decision_is_invisible_and_a_user_hold_blocks_execution() 
         .await
         .unwrap();
     e.lifecycle.execute_action(&mine, &click()).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_matching_decision() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let (other, other_agent) = seed(&e.admin).await;
+    let req = seed_decision(&e, &user, &agent, "allow", 5).await;
+    assert_eq!(e.store.executed(&req).await.unwrap(), None);
+    let now = e.clock.now_secs();
+    assert_eq!(
+        e.store.claim(&req, false, now, now, 60).await.unwrap(),
+        Ok(Claim::Run)
+    );
+    // Claimed but not finished: nothing to replay yet.
+    assert_eq!(e.store.executed(&req).await.unwrap(), None);
+    e.store.finish(&req, true, now).await.unwrap();
+    let summary = e.store.executed(&req).await.unwrap().unwrap();
+    assert!(summary.contains("computer@1:click"));
+    let mut forged = req.clone();
+    forged.action_hash = [9; 32];
+    assert_eq!(e.store.executed(&forged).await.unwrap(), None);
+    // Another user cannot see the decision or its execution.
+    let mut theirs = req.clone();
+    theirs.user_id = other;
+    theirs.agent_id = other_agent;
+    assert_eq!(e.store.executed(&theirs).await.unwrap(), None);
+    // The lookup appends nothing: only the executed event of the finish above.
+    assert_eq!(
+        action_events(&e.admin, &user, &agent).await,
+        [("computer.action_executed".to_string(), None)]
+    );
 }

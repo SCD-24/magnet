@@ -5,114 +5,18 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{isolated, shared, Fixture, AGENT, T0, USER};
-use computer_runtime::control::{Action, ControlState, LockStore, MemLockStore};
-use computer_runtime::desktop::FakeDesktopDriver;
-use computer_runtime::execute::{
-    hash_of, input_of, ActionRequest, ActionStore, Decision, MemActions, Outcome, EVENT_EXECUTED,
-    EVENT_REFUSED,
+use common::actions::{
+    args, decision, env, hash, refusal, request, run, run_outcome, DECISION, OTHER_USER, TOOL,
 };
-use computer_runtime::lifecycle::Lifecycle;
+use common::{isolated, shared, Fixture, AGENT, USER};
+use computer_runtime::clock::Clock;
+use computer_runtime::control::{Action, ControlState};
+use computer_runtime::execute::{
+    input_of, ActionRequest, ActionStore, Claim, Decision, Outcome, Reason, EVENT_EXECUTED,
+};
 use computer_runtime::settings::Change;
-use serde_json::{json, Value};
+use serde_json::json;
 use tonic::Code;
-
-const DECISION: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC0";
-const REQUEST: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC1";
-const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC2";
-const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC3";
-const TOOL: &str = "computer@1:click";
-
-struct Env {
-    f: Fixture,
-    desktops: Arc<FakeDesktopDriver>,
-    actions: Arc<MemActions>,
-    locks: Arc<MemLockStore>,
-    lifecycle: Arc<Lifecycle>,
-}
-
-fn args() -> Value {
-    json!({ "button": "1" })
-}
-
-fn hash(user: &str, tool: &str, arguments: &Value) -> [u8; 32] {
-    hash_of(user, AGENT, TASK, tool, "", "", arguments)
-}
-
-fn decision() -> Decision {
-    Decision {
-        user_id: USER.into(),
-        agent_id: AGENT.into(),
-        task_id: TASK.into(),
-        request_id: Some(REQUEST.into()),
-        tool_ref: Some(TOOL.into()),
-        action_hash: hash(USER, TOOL, &args()).to_vec(),
-        allowed: true,
-        superseded: false,
-        decided_at: T0,
-    }
-}
-
-fn request() -> ActionRequest {
-    ActionRequest {
-        decision_id: DECISION.into(),
-        request_id: REQUEST.into(),
-        task_id: TASK.into(),
-        user_id: USER.into(),
-        agent_id: AGENT.into(),
-        tool_ref: TOOL.into(),
-        action_hash: hash(USER, TOOL, &args()),
-    }
-}
-
-fn env() -> Env {
-    let f = Fixture::new();
-    let desktops = Arc::new(FakeDesktopDriver::new());
-    let actions = Arc::new(MemActions::new());
-    let locks = Arc::new(MemLockStore::new());
-    locks.add_agent(USER, AGENT);
-    actions.add_decision(DECISION, decision());
-    let lifecycle = Arc::new(
-        Lifecycle::new(
-            f.store.clone(),
-            f.driver.clone(),
-            f.clock.clone(),
-            common::IMAGE.into(),
-        )
-        .with_settings(f.store.clone())
-        .with_desktops(desktops.clone())
-        .with_locks(locks.clone() as Arc<dyn LockStore>)
-        .with_actions(actions.clone() as Arc<dyn ActionStore>)
-        .with_decision_ttl(60),
-    );
-    Env {
-        f,
-        desktops,
-        actions,
-        locks,
-        lifecycle,
-    }
-}
-
-#[allow(clippy::result_large_err)]
-async fn run_outcome(e: &Env, req: &ActionRequest) -> Result<Outcome, tonic::Status> {
-    let input = input_of(TOOL, &args()).unwrap();
-    e.lifecycle.execute_action(req, &input).await
-}
-
-#[allow(clippy::result_large_err)]
-async fn run(e: &Env, req: &ActionRequest) -> Result<(), tonic::Status> {
-    run_outcome(e, req).await.map(|_| ())
-}
-
-fn refusal(e: &Env) -> Vec<String> {
-    e.actions
-        .events()
-        .iter()
-        .filter(|ev| ev.event_type == EVENT_REFUSED)
-        .map(|ev| ev.payload["reason"].as_str().unwrap().to_string())
-        .collect()
-}
 
 #[tokio::test]
 async fn an_allowed_decision_executes_once_and_is_audited_without_arguments() {
@@ -277,6 +181,32 @@ async fn an_expired_decision_is_refused() {
 }
 
 #[tokio::test]
+async fn a_claimed_decision_still_in_flight_is_used_not_expired_once_it_ages_past_the_ttl() {
+    let e = env();
+    let (req, ttl) = (request(), 60);
+    let now = e.f.clock.now_secs();
+    assert_eq!(
+        e.actions.claim(&req, false, now, now, ttl).await.unwrap(),
+        Ok(Claim::Run)
+    );
+    e.f.clock.advance(ttl + 1);
+    let now = e.f.clock.now_secs();
+    assert_eq!(
+        e.actions.claim(&req, false, now, now, ttl).await.unwrap(),
+        Err(Reason::DecisionUsed)
+    );
+    let mut forged = req.clone();
+    forged.action_hash = [9; 32];
+    assert_eq!(
+        e.actions
+            .claim(&forged, false, now, now, ttl)
+            .await
+            .unwrap(),
+        Err(Reason::DecisionExpired)
+    );
+}
+
+#[tokio::test]
 async fn a_decision_at_the_age_limit_still_executes() {
     let e = env();
     e.f.clock.advance(60);
@@ -395,15 +325,6 @@ async fn placement_follows_the_agents_settings() {
     let iso_vm = e.lifecycle.status(&isolated(USER, AGENT)).await.unwrap();
     assert_ne!(iso_vm.id, shared_vm.id);
     assert_eq!(e.desktops.inputs()[1].vm_id, iso_vm.id);
-}
-
-#[tokio::test]
-async fn a_sleeping_computer_is_woken_before_the_action() {
-    let e = env();
-    e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
-    e.lifecycle.sleep(&shared(USER)).await.unwrap();
-    run(&e, &request()).await.unwrap();
-    assert_eq!(e.desktops.inputs().len(), 1);
 }
 
 #[tokio::test]

@@ -445,7 +445,7 @@ impl FileActions {
         let now = self.clock.now_secs();
         match self
             .actions
-            .claim(req, false, now, self.decision_ttl)
+            .claim(req, false, now, now, self.decision_ttl)
             .await?
         {
             Ok(Claim::Run) => {}

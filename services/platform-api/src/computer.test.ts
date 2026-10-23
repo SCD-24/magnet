@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { Client } from '@connectrpc/connect';
+import type { CallOptions, Client } from '@connectrpc/connect';
 import { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
@@ -28,19 +28,22 @@ const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const TTL = 60;
+const WAKE_BUDGET_MS = 120_000;
 
 const claims = { u: USER, a: AGENT, vm: 'vm1', n: 'nonce', exp: NOW_S + TTL };
 
 interface Fakes {
   getAgent: () => Promise<unknown>;
   getStatus: () => Promise<unknown>;
-  ensureRunning: () => Promise<unknown>;
+  ensureRunning: (opts?: CallOptions) => Promise<unknown>;
 }
 
 /** Every lifecycle request the fake runtime received. */
 let requests: Record<string, unknown>[] = [];
+let statusOptions: (CallOptions | undefined)[] = [];
 
 let fakes: Fakes;
+let clock = NOW_MS;
 let configured = true;
 let vmsAvailable: boolean | undefined;
 let stopServer: () => Promise<void>;
@@ -59,19 +62,24 @@ beforeAll(async () => {
   const server = createServer((req, res) => {
     const deps: ComputerDeps = {
       agents: { getAgent: () => fakes.getAgent() } as unknown as Client<typeof Agents>,
-      now: () => NOW_MS,
+      now: () => clock,
+      sleep: (ms: number) => {
+        clock += ms;
+        return Promise.resolve();
+      },
       computerVmsAvailable: vmsAvailable,
       ...(configured
         ? {
             computer: {
-              getStatus: (req: Record<string, unknown>) => {
+              getStatus: (req: Record<string, unknown>, opts?: CallOptions) => {
                 requests.push(req);
+                statusOptions.push(opts);
                 return fakes.getStatus();
               },
               getControl: () => Promise.resolve({ lock: ControlLock.AGENT, lockVersion: 3 }),
-              ensureRunning: (req: Record<string, unknown>) => {
+              ensureRunning: (req: Record<string, unknown>, opts?: CallOptions) => {
                 requests.push(req);
-                return fakes.ensureRunning();
+                return fakes.ensureRunning(opts);
               },
             } as unknown as Client<typeof Computer>,
             computerTicketSecret: SECRET,
@@ -95,10 +103,12 @@ function reset(): void {
   configured = true;
   vmsAvailable = undefined;
   requests = [];
+  statusOptions = [];
+  clock = NOW_MS;
   fakes = {
     getAgent: () => Promise.resolve({}),
     getStatus: () => Promise.resolve(running),
-    ensureRunning: () => Promise.resolve({ vmId: 'vm1' }),
+    ensureRunning: () => Promise.resolve({ vmId: 'vm1', state: VmState.RUNNING }),
   };
 }
 
@@ -148,7 +158,7 @@ describe('VM placement', () => {
   it("binds the ticket to the agent's shared VM without ever asking for an isolated one", async () => {
     reset();
     fakes.getStatus = () => Promise.resolve({ ...running, vmId: 'shared-vm', kind: VmKind.SHARED });
-    fakes.ensureRunning = () => Promise.resolve({ vmId: 'shared-vm' });
+    fakes.ensureRunning = () => Promise.resolve({ vmId: 'shared-vm', state: VmState.RUNNING });
     const res = await call('POST', `/v1/agents/${AGENT}/computer/view-ticket`);
     expect(res.status).toBe(HTTP_OK);
     const ticket = ComputerViewTicket.parse(await res.json());
@@ -169,6 +179,61 @@ describe('VM placement', () => {
       Promise.resolve({ ...running, kind: VmKind.ISOLATED, lock: ControlLock.USER });
     const res = await call('GET', `/v1/agents/${AGENT}/computer`);
     expect(ComputerStatus.parse(await res.json()).state).toBe('user');
+  });
+});
+
+describe('waking before the ticket', () => {
+  const path = `/v1/agents/${AGENT}/computer/view-ticket`;
+  const starting = { vmId: 'vm1', state: VmState.STARTING };
+  const up = { vmId: 'vm1', state: VmState.RUNNING };
+
+  it('counts the 60 s from after the VM is RUNNING', async () => {
+    reset();
+    const wokeAt = NOW_MS + 90_000;
+    fakes.ensureRunning = () => Promise.resolve(clock >= wokeAt ? up : starting);
+    const res = await call('POST', path);
+    expect(res.status).toBe(HTTP_OK);
+    const { ticket } = ComputerViewTicket.parse(await res.json());
+    expect(verifyTicket(SECRET, ticket, NOW_S + 90)).toMatchObject({ exp: NOW_S + 90 + TTL });
+  });
+
+  it('answers 503 with Retry-After once the budget is spent', async () => {
+    reset();
+    fakes.ensureRunning = () => Promise.resolve(starting);
+    const res = await call('POST', path);
+    expect([res.status, res.headers.get('retry-after')]).toEqual([HTTP_UNAVAILABLE, '5']);
+    expect(clock).toBe(NOW_MS + WAKE_BUDGET_MS);
+  });
+
+  it('retries a busy VM and then issues the ticket', async () => {
+    reset();
+    let calls = 0;
+    fakes.ensureRunning = () => {
+      calls += 1;
+      if (calls === 1) return Promise.reject(new ConnectError('vm_busy', Code.Unavailable));
+      return Promise.resolve(up);
+    };
+    expect((await call('POST', path)).status).toBe(HTTP_OK);
+    expect(calls).toBe(2);
+  });
+
+  it('gives each EnsureRunning call a deadline within the budget', async () => {
+    reset();
+    const seen: (number | undefined)[] = [];
+    fakes.ensureRunning = (opts) => {
+      seen.push(opts?.timeoutMs);
+      return Promise.resolve(seen.length > 1 ? up : starting);
+    };
+    await call('POST', path);
+    expect(seen).toEqual([WAKE_BUDGET_MS, WAKE_BUDGET_MS - 1000]);
+  });
+});
+
+describe('deadlines', () => {
+  it('puts a deadline on the unary status reads', async () => {
+    reset();
+    await call('GET', `/v1/agents/${AGENT}/computer`);
+    expect(statusOptions).toEqual([{ timeoutMs: 5000 }]);
   });
 });
 
@@ -222,7 +287,7 @@ describe('routes', () => {
     fakes.getAgent = notFound;
     fakes.ensureRunning = () => {
       woke = true;
-      return Promise.resolve({ vmId: 'vm1' });
+      return Promise.resolve({ vmId: 'vm1', state: VmState.RUNNING });
     };
     const res = await call('POST', `/v1/agents/${AGENT}/computer/view-ticket`);
     expect(res.status).toBe(HTTP_NOT_FOUND);

@@ -41,6 +41,14 @@
 //! a reset (which rebuilds it from its image from any state) recovers it. No further driver call
 //! is made. A final write that failed while the claim was still ours is retried, so a call
 //! never leaves its claim behind.
+//!
+//! Actions: `execute_action` answers a replay of an executed decision from the record without
+//! touching the VM. Otherwise it wakes the VM through `wake_detached` (on its own task, so a
+//! dropped caller never drops a leased driver call) and waits up to `claim_timeout` for it to
+//! be RUNNING before it reads the input lock and claims the decision. A VM still not RUNNING
+//! then answers `UNAVAILABLE` (`vm_not_ready`) and the decision stays unused and unaudited.
+//! The claim, the action and its audit run on their own task too, so a dropped caller never
+//! leaves a claimed decision without its audit.
 
 // `tonic::Status` is the error type of every gRPC-facing call.
 #![allow(clippy::result_large_err)]
@@ -62,6 +70,7 @@ use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
 mod desktop;
 mod fence;
 mod lease;
+mod ready;
 mod state;
 
 use desktop::DaemonGate;
@@ -101,6 +110,10 @@ fn conflict() -> Status {
 
 fn vm_busy() -> Status {
     Status::unavailable("vm_busy")
+}
+
+fn vm_not_ready() -> Status {
+    Status::unavailable("vm_not_ready")
 }
 
 impl Lifecycle {
@@ -252,32 +265,69 @@ impl Lifecycle {
 
     /// Carries out `input` on the agent's desktop, but only after re-checking the Policy Guard's
     /// decision: it must be an unexpired ALLOW for exactly this action, not executed before, and
-    /// the user must not hold the input lock. The VM is placed from the agent's settings and
-    /// woken if needed. A refusal executes nothing and is audited; a decision is consumed once
-    /// claimed, even if the desktop then fails. A decision that already executed is not run
-    /// again: the call answers `Outcome::Replayed` with the recorded summary.
+    /// the user must not hold the input lock. A decision that already executed is not run again:
+    /// the call answers `Outcome::Replayed` with the recorded summary and touches no VM.
+    /// Otherwise the VM is placed from the agent's settings and woken if needed, before the
+    /// input lock is read and the decision claimed: a VM not RUNNING within `claim_timeout`
+    /// answers `UNAVAILABLE` (`vm_not_ready`) and leaves the decision unused and unaudited. The
+    /// decision's age is judged when the call arrives, so a slow wake never expires it. A
+    /// refusal executes nothing and is audited; a decision is consumed once claimed, even if
+    /// the desktop then fails.
     pub async fn execute_action(
-        &self,
+        self: &Arc<Self>,
         req: &ActionRequest,
         input: &Input,
     ) -> Result<Outcome, Status> {
+        let arrived = self.clock.now_secs();
         let actions = self
             .actions
-            .as_ref()
+            .clone()
             .ok_or_else(|| Status::unavailable("actions_unavailable"))?;
+        if let Some(summary) = actions.executed(req).await? {
+            return Ok(Outcome::Replayed(summary));
+        }
+        let place = self.place(&req.user_id, &req.agent_id).await?;
+        self.wait_running(&place.key).await?;
         let held = self
             .control
             .get(&req.user_id, &req.agent_id)
             .await?
             .state
             .blocks_agent();
+        let this = Arc::clone(self);
+        let (req, input) = (req.clone(), input.clone());
+        tokio::spawn(async move {
+            this.claim_and_perform(actions.as_ref(), &req, held, arrived, &place.key, &input)
+                .await
+        })
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "action task failed");
+            Status::internal("action_failed")
+        })?
+    }
+
+    /// Claims the decision of `req` (judged at `arrived`), then carries `input` out and records
+    /// how that ended. Runs on its own task: once claimed, a decision always gets its audit.
+    async fn claim_and_perform(
+        &self,
+        actions: &dyn ActionStore,
+        req: &ActionRequest,
+        held: bool,
+        arrived: i64,
+        key: &VmKey,
+        input: &Input,
+    ) -> Result<Outcome, Status> {
         let now = self.clock.now_secs();
-        match actions.claim(req, held, now, self.decision_ttl).await? {
+        match actions
+            .claim(req, held, arrived, now, self.decision_ttl)
+            .await?
+        {
             Ok(Claim::Run) => {}
             Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
             Err(reason) => return Err(reason.status()),
         }
-        let done = self.perform(req, input).await;
+        let done = self.perform(req, key, input).await;
         let at = self.clock.now_secs();
         if let Err(e) = actions.finish(req, done.is_ok(), at).await {
             tracing::error!(error = %e, decision_id = %req.decision_id, "action audit not recorded");
@@ -285,14 +335,14 @@ impl Lifecycle {
         done.map(|()| Outcome::Executed)
     }
 
-    /// Wakes the agent's VM and desktop, then forwards `input` to the daemon.
-    async fn perform(&self, req: &ActionRequest, input: &Input) -> Result<(), Status> {
-        let place = self.place(&req.user_id, &req.agent_id).await?;
-        let vm = self.ensure_running(&place.key).await?;
+    /// Confirms the VM at `key` is running (the claim came after `wait_running`), brings up the
+    /// agent's desktop, then forwards `input` to the daemon.
+    async fn perform(&self, req: &ActionRequest, key: &VmKey, input: &Input) -> Result<(), Status> {
+        let vm = self.ensure_running(key).await?;
         if vm.state != VmState::Running {
             return Err(Status::failed_precondition("vm_not_running"));
         }
-        let (desktop, _) = self.ensure_desktop(&place.key, &req.agent_id).await?;
+        let (desktop, _) = self.ensure_desktop(key, &req.agent_id).await?;
         self.store.touch(&vm, self.clock.now_secs()).await?;
         self.desktops
             .agent_input(

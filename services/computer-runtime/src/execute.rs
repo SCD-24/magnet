@@ -181,6 +181,13 @@ pub fn check(
     }
 }
 
+/// Whether `decision` is the one `req` was made for, whatever its age: the rule a replay of an
+/// executed decision is answered under.
+#[must_use]
+pub fn replayable(decision: Option<&Decision>, req: &ActionRequest) -> bool {
+    decision.is_some_and(|d| check(Some(d), req, d.decided_at, 0).is_ok())
+}
+
 /// The Action Hash of a computer tool call, recomputed exactly as the guard records it.
 #[must_use]
 pub fn hash_of(
@@ -251,17 +258,24 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
 /// transaction; events never carry the arguments.
 #[async_trait]
 pub trait ActionStore: Send + Sync {
+    /// The recorded summary when the decision of `req` was already executed to completion and
+    /// `req` is the very request it was made for ([`replayable`]), else `None`. Reads only
+    /// (scoped to `req.user_id`) and appends nothing.
+    async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError>;
+
     /// Atomically re-checks the decision and claims it for execution: reads it (scoped to
-    /// `req.user_id`), applies [`check`], refuses with `ControlHeldByUser` when `held_by_user`,
-    /// and records the decision as used. `Ok(Err(reason))` appends `computer.action_refused`;
-    /// of any number of concurrent claims of one decision exactly one returns `Ok(Ok(Claim::Run))`.
-    /// A decision that was already executed to completion, asked again by the very request it was
-    /// made for, returns `Claim::Executed` with the recorded summary whatever its age or the
-    /// input lock, and appends nothing.
+    /// `req.user_id`), applies [`check`] at `arrived` (when the call arrived), refuses with
+    /// `ControlHeldByUser` when `held_by_user`, and records the decision as used.
+    /// `Ok(Err(reason))` appends `computer.action_refused` dated `now`; of any number of
+    /// concurrent claims of one decision exactly one returns `Ok(Ok(Claim::Run))`. A decision that
+    /// was already executed to completion, asked again by the very request it was made for,
+    /// returns `Claim::Executed` with the recorded summary whatever its age or the input lock,
+    /// and appends nothing.
     async fn claim(
         &self,
         req: &ActionRequest,
         held_by_user: bool,
+        arrived: i64,
         now: i64,
         ttl: i64,
     ) -> Result<Result<Claim, Reason>, StoreError>;
@@ -298,6 +312,8 @@ pub struct MemEvent {
     pub event_type: &'static str,
     /// Event payload.
     pub payload: Value,
+    /// Unix seconds the event occurred.
+    pub at: i64,
 }
 
 #[derive(Default)]
@@ -306,6 +322,25 @@ struct Inner {
     /// decision id -> (status, summary of an executed action)
     executions: HashMap<String, (String, Option<String>)>,
     events: Vec<MemEvent>,
+}
+
+impl Inner {
+    fn decision(&self, req: &ActionRequest) -> Option<Decision> {
+        self.decisions
+            .get(&(req.user_id.clone(), req.decision_id.clone()))
+            .cloned()
+    }
+
+    fn replay(&self, req: &ActionRequest) -> Option<String> {
+        match self.executions.get(&req.decision_id) {
+            Some((status, Some(summary)))
+                if status == STATUS_EXECUTED && replayable(self.decision(req).as_ref(), req) =>
+            {
+                Some(summary.clone())
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A process-local [`ActionStore`] with the same rules as the Postgres one.
@@ -359,32 +394,34 @@ impl MemActions {
 
 #[async_trait]
 impl ActionStore for MemActions {
+    async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
+        Ok(self.0.lock().unwrap().replay(req))
+    }
+
     async fn claim(
         &self,
         req: &ActionRequest,
         held_by_user: bool,
+        arrived: i64,
         now: i64,
         ttl: i64,
     ) -> Result<Result<Claim, Reason>, StoreError> {
         let mut g = self.0.lock().unwrap();
-        let found = g
-            .decisions
-            .get(&(req.user_id.clone(), req.decision_id.clone()))
-            .cloned();
-        if let Some((status, Some(summary))) = g.executions.get(&req.decision_id) {
-            if status == STATUS_EXECUTED && check(found.as_ref(), req, now, i64::MAX).is_ok() {
-                return Ok(Ok(Claim::Executed(summary.clone())));
-            }
+        if let Some(summary) = g.replay(req) {
+            return Ok(Ok(Claim::Executed(summary)));
         }
-        let verdict = check(found.as_ref(), req, now, ttl).and_then(|()| {
-            if held_by_user {
+        let found = g.decision(req);
+        // A decision that already has an execution row is used, whatever its age.
+        let used = replayable(found.as_ref(), req) && g.executions.contains_key(&req.decision_id);
+        let verdict = if used {
+            Err(Reason::DecisionUsed)
+        } else {
+            check(found.as_ref(), req, arrived, ttl).and(if held_by_user {
                 Err(Reason::ControlHeldByUser)
-            } else if g.executions.contains_key(&req.decision_id) {
-                Err(Reason::DecisionUsed)
             } else {
                 Ok(Claim::Run)
-            }
-        });
+            })
+        };
         match verdict {
             Ok(_) => {
                 g.executions
@@ -394,6 +431,7 @@ impl ActionStore for MemActions {
                 user_id: req.user_id.clone(),
                 event_type: EVENT_REFUSED,
                 payload: event_payload(req, Some(r.as_str())),
+                at: now,
             }),
         }
         Ok(verdict)
@@ -403,7 +441,7 @@ impl ActionStore for MemActions {
         &self,
         req: &ActionRequest,
         executed: bool,
-        _now: i64,
+        now: i64,
     ) -> Result<(), StoreError> {
         let mut g = self.0.lock().unwrap();
         let (status, event_type, reason) = if executed {
@@ -418,6 +456,7 @@ impl ActionStore for MemActions {
             user_id: req.user_id.clone(),
             event_type,
             payload: event_payload(req, reason),
+            at: now,
         });
         Ok(())
     }

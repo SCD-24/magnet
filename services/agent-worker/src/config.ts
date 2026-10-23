@@ -56,6 +56,8 @@ export const configSchema = z
     COMPUTER_TLS_CERT: z.string().min(1).optional(),
     COMPUTER_TLS_KEY: z.string().min(1).optional(),
     COMPUTER_TLS_CA: z.string().min(1).optional(),
+    /** Deadline per computer action; must exceed computer-runtime VM_CLAIM_TIMEOUT_SECS by at least 60 s. */
+    COMPUTER_ACTION_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
     SHARED_FILES_S3_ENDPOINT: z.string().min(1).optional(),
     SHARED_FILES_S3_ACCESS_KEY: z.string().min(1).optional(),
     SHARED_FILES_S3_SECRET_KEY: z.string().min(1).optional(),

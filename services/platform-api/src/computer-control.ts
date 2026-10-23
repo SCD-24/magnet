@@ -10,6 +10,7 @@ import type pg from 'pg';
 import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { createPgLiveViewStore } from './computer-view-store.js';
+import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of the input-lock endpoint (POST); capture 1 is the agent id. */
@@ -71,7 +72,9 @@ async function conflict(
   res: ServerResponse,
 ): Promise<void> {
   try {
-    const current = toControlResponse(await computer.getControl(ids));
+    const current = toControlResponse(
+      await computer.getControl(ids, { timeoutMs: COMPUTER_RPC_TIMEOUT_MS }),
+    );
     sendError(res, HTTP_CONFLICT, 'lock_conflict', 'the lock changed; reload it', { current });
   } catch {
     sendError(res, HTTP_CONFLICT, 'lock_conflict', 'the lock changed; reload it');
@@ -144,7 +147,9 @@ async function recordHolder(
     await liveView.claimInput(ids.userId, ids.agentId, body.viewer_id);
   } catch (err) {
     const expectedVersion = next.lockVersion;
-    await computer?.releaseControl({ ...ids, expectedVersion }).catch(noop);
+    await computer
+      ?.releaseControl({ ...ids, expectedVersion }, { timeoutMs: COMPUTER_RPC_TIMEOUT_MS })
+      .catch(noop);
     throw err;
   }
 }
@@ -169,8 +174,14 @@ async function applyControl(
   try {
     const next =
       body.action === 'take_over'
-        ? await computer.acquireControl({ ...ids, expectedVersion })
-        : await computer.releaseControl({ ...ids, expectedVersion });
+        ? await computer.acquireControl(
+            { ...ids, expectedVersion },
+            { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
+          )
+        : await computer.releaseControl(
+            { ...ids, expectedVersion },
+            { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
+          );
     await recordHolder(deps, ids, body, next);
     sendJson(res, HTTP_OK, toControlResponse(next));
   } catch (err) {
