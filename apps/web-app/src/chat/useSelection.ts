@@ -52,6 +52,22 @@ function findSelected(props: SelectionProps, id: string): Agent {
   return props.agents.find(match) ?? props.archivedAgents?.find(match) ?? props.agents[0];
 }
 
+/**
+ * The props the selected conversation gets. resume and focus are always keys, even when undefined,
+ * so they override ChatView's own top-level ones: another agent must not inherit an approval thread.
+ */
+function selectedProps(agent: Agent, sel: Selection) {
+  const { resume, focus } = sel.target;
+  return {
+    agent,
+    ...sel.target,
+    resume,
+    focus,
+    reopen: sel.reopen,
+    fresh: sel.fresh !== undefined,
+  };
+}
+
 /** Selected agent or room, with the reopen target of a card link. */
 export function useSelection(props: SelectionProps) {
   const [sel, setSel] = useState<Selection>(() => initialSelection(props));
@@ -77,6 +93,6 @@ export function useSelection(props: SelectionProps) {
     newChat: (): void => setSel(freshSelection),
     /** Changes with every New chat, so the conversation remounts. */
     freshNonce: sel.fresh ?? 0,
-    selected: { agent, ...sel.target, reopen: sel.reopen, fresh: sel.fresh !== undefined },
+    selected: selectedProps(agent, sel),
   };
 }
