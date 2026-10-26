@@ -76,8 +76,10 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
 function RoomThread({
   room,
   agents,
+  api,
   chat,
-}: Pick<ConversationProps, 'room' | 'agents'> & { chat: Chat }) {
+}: Pick<ConversationProps, 'room' | 'agents' | 'api'> & { chat: Chat }) {
+  const active = room.archived_at === null;
   return (
     <Thread
       turns={chat.state.turns}
@@ -91,6 +93,7 @@ function RoomThread({
       resendDisabled={chat.posting}
       agentPending={placeholders(chat, agents)}
       onCancelTask={chat.cancelTask}
+      onResumePause={active ? (c) => api.resumeRoomPause(room.id, c) : undefined}
       empty={<p className="room-empty">No messages yet. Name a member by handle to start.</p>}
     />
   );
@@ -160,7 +163,7 @@ function RoomConversation(props: ConversationProps) {
         control={<MembersControl {...props} chat={chat} />}
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
-        <RoomThread room={room} agents={agents} chat={chat} />
+        <RoomThread room={room} agents={agents} api={api} chat={chat} />
         <div className="status" aria-live="polite">
           {showsWorking(chat.state) && <p>Members are working…</p>}
         </div>

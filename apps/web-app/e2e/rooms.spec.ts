@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './mock/ids';
+import { ACCESS_TOKEN } from './mock/oidc';
 import { expectNoSeriousViolations, signInWithStream, type PushEvent } from './support/a11y';
 
 const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
@@ -215,6 +216,38 @@ test('S5 a visible @mention handoff chain shows each hop in order, then the exac
     "Paused after 3 agent-to-agent replies so they don't loop. @qa-bot is waiting. Reply to continue.",
   );
   await expect(page.getByText(/No response from/)).toHaveCount(0);
+});
+
+/** Seeds one event into a room thread's history, as the Platform would have recorded it. */
+async function seedRoomEvent(request: APIRequestContext, event: object): Promise<void> {
+  const response = await request.post(`${MOCK_URL}/v1/__mock/rooms/${LAUNCH_ID}/events`, {
+    data: { event },
+    headers: { Authorization: `Bearer ${ACCESS_TOKEN}` },
+  });
+  expect(response.ok()).toBe(true);
+}
+
+test('Continue resumes a hop-limit pause and it stays resumed after a reload', async ({
+  page,
+  request,
+}) => {
+  await seedThreeAgents(request);
+  await seedRoomEvent(request, hopDropped('e2e-resume-dropped'));
+  await openRoom(page, 'Launch plan');
+  const room = page.getByRole('region', { name: 'Room Launch plan' });
+  await expect(room.getByRole('listitem').filter({ hasText: PAUSE_NOTE })).toHaveCount(1);
+  const button = room.getByRole('button', { name: 'Continue' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(room.getByText('Resumed', { exact: true })).toBeVisible();
+  await expect(button).toHaveCount(0);
+  // @qa-bot is not a member of the seeded room, so the resume skipped it.
+  await expect(room.getByText('@qa-bot left the room and was skipped.')).toBeVisible();
+  await page.reload();
+  await roomRow(page, 'Launch plan').click();
+  await expect(room.getByText('Resumed', { exact: true })).toBeVisible();
+  await expect(room.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+  await expect(room.getByText('@qa-bot left the room and was skipped.')).toBeVisible();
 });
 
 for (const scheme of ['light', 'dark'] as const) {

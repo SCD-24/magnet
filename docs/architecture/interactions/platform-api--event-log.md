@@ -2,7 +2,7 @@
 # Interaction: Platform API → Event Log
 
 - **Participants:** `platform-api` → `event-log`
-- **Transport:** `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)`
+- **Transport:** `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)`
 <!-- generated:end edge:platform-api→event-log -->
 
 ## Contract

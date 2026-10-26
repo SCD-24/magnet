@@ -51,35 +51,54 @@ describe('room reply mentions', () => {
   });
 
   it('names the room thread and the limit on a hop_limit drop (below the guard)', async () => {
-    const over = await route('hi @a', { parentHop: 3 });
+    const over = await route('hi @a', { parentHop: 4 });
     expect(over.events).toHaveLength(1);
     expect(over.events[0]?.payload).toMatchObject({
       ...{ reason: 'hop_limit', stage: 'delivery', threadId: ROOM },
-      ...{ senderAgentId: SENDER, recipientAgentId: A, hop: 4, limit: 3 },
+      ...{ senderAgentId: SENDER, recipientAgentId: A, hop: 5, limit: 4 },
     });
   });
 });
 
 describe('room reply mentions: hop_limit pause note', () => {
   it('R1 a reply mentioning several members at the limit leaves one pause record naming them all', async () => {
-    const over = await route('hi @a and @b', { parentHop: 3 });
+    const over = await route('hi @a and @b', { parentHop: 4 });
     expect(droppedReasons(over)).toEqual(['hop_limit']);
     expect(over.events[0]?.payload).toMatchObject({
-      ...{ recipientAgentId: A, heldAgentIds: [A, B], limit: 3, correlationId: CORR },
+      ...{ recipientAgentId: A, heldAgentIds: [A, B], limit: 4, correlationId: CORR },
     });
     expect(over.tasks).toEqual([]);
   });
 
   it('R1 a later reply of the same chain at the limit records its own pause naming its held agent', async () => {
-    const over = await route('hi @a', { parentHop: 3, next: 'again @b' });
+    const over = await route('hi @a', { parentHop: 4, next: 'again @b' });
     expect(droppedReasons(over)).toEqual(['hop_limit', 'hop_limit']);
     expect(over.events[0]?.payload).toMatchObject({ recipientAgentId: A, heldAgentIds: [A] });
     expect(over.events[1]?.payload).toMatchObject({ recipientAgentId: B, heldAgentIds: [B] });
   });
 
   it('R1 the same reply drained twice records one pause', async () => {
-    const over = await route('hi @a', { parentHop: 3, drains: 2 });
+    const over = await route('hi @a', { parentHop: 4, drains: 2 });
     expect(droppedReasons(over)).toEqual(['hop_limit']);
+  });
+});
+
+describe('room reply mentions: room hop limit', () => {
+  // The limit is min(max(maxHops 3, agents in the room), 8): one turn per agent.
+  it.each([
+    ['3 agents keep maxHops', 3, 3],
+    ['4 agents', 4, 4],
+    ['5 agents raise it', 5, 5],
+    ['8 agents reach the room cap', 8, 8],
+    ['12 agents are capped at 8', 12, 8],
+  ])('%s: hop %i wakes, the next hop pauses with limit %i', async (_why, members, limit) => {
+    const last = await route('hi @a', { members, parentHop: limit - 1 });
+    expect(last.tasks.map((t) => t.hop)).toEqual([limit]);
+    expect(droppedReasons(last)).toEqual([]);
+    const over = await route('hi @a', { members, parentHop: limit });
+    expect(over.tasks).toEqual([]);
+    expect(droppedReasons(over)).toEqual(['hop_limit']);
+    expect(over.events[0]?.payload).toMatchObject({ hop: limit + 1, limit });
   });
 });
 

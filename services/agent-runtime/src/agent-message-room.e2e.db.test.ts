@@ -115,12 +115,14 @@ describe.skipIf(!DATABASE_URL)('send_agent_message in rooms', () => {
       const woken = (await tasksOwnedBy(pools.runtime, userId(), y.id)).length;
       guard.reset();
 
-      for (const input of [
-        { recipient: `@${y.handle}`, text: 'ping' },
-        { room: true, to: [y.handle], text: 'ping' },
-      ]) {
-        expect(await sendFrom(x, taskId, input)).toEqual({ status: 'rejected', error: REFUSAL });
-      }
+      expect(await sendFrom(x, taskId, { recipient: `@${y.handle}`, text: 'ping' })).toEqual({
+        status: 'rejected',
+        error: REFUSAL,
+      });
+      expect(await sendFrom(x, taskId, { room: true, to: [y.handle], text: 'ping' })).toEqual({
+        status: 'rejected',
+        error: 'invalid send_agent_message input',
+      });
       expect(guard.callCount).toBe(0);
       expect((await agentMessages(pools.runtime, userId())).length).toBe(before);
       expect((await eventsByType(pools.runtime, userId(), 'agent.message')).length).toBe(events);

@@ -1,5 +1,9 @@
 import { withUserContext } from '@magnet/db';
-import { DEFAULT_AGENT_MESSAGE_LIMITS, EVENT_TYPES } from '@magnet/runtime-contracts';
+import {
+  DEFAULT_AGENT_MESSAGE_LIMITS,
+  EVENT_TYPES,
+  effectiveRoomHops,
+} from '@magnet/runtime-contracts';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import { deriveRequestId } from './agent-message-recipients.js';
@@ -18,7 +22,8 @@ export const ROOM_REPLY_CURSOR_NAME = 'room-reply-router';
 
 const SELECT_REPLIES = selectEventsSql(EVENT_TYPES.agentReply, 'untrusted');
 
-const replySchema = z.object({
+/** An agent.reply event's payload. */
+export const replySchema = z.object({
   taskId: z.string().min(1),
   threadId: z.string().min(1),
   agentId: z.string().min(1),
@@ -26,7 +31,7 @@ const replySchema = z.object({
   // The replying round's taint labels; absent on events from before the field existed.
   taint: z.array(z.string()).optional(),
 });
-type Reply = z.infer<typeof replySchema>;
+export type Reply = z.infer<typeof replySchema>;
 
 const SELECT_PARENT = `SELECT hop, correlation_id, definition_version FROM runtime.task
   WHERE id = $1 AND owner_agent_id = $2`;
@@ -39,7 +44,7 @@ interface Parent {
 }
 
 /** The replying task's place in its conversation; undefined when the task is unknown. */
-async function parentOf(
+export async function parentOf(
   deps: RoutingDeps,
   row: EventRow,
   reply: Reply,
@@ -61,7 +66,8 @@ async function parentOf(
   });
 }
 
-function droppedPayload(
+/** The agent.message.dropped payload for a wake of `target` by `reply` (source event `row`). */
+export function droppedPayload(
   row: EventRow,
   reply: Reply,
   target: Target,
@@ -80,14 +86,15 @@ function droppedPayload(
   };
 }
 
-interface Target {
+/** One member a mention would wake, with the hop and conversation its wake carries. */
+export interface Target {
   agentId: string;
   hop: number;
   correlationId: string;
 }
 
 /** The wake a mention makes for one member. */
-function wakeOf(
+export function wakeOf(
   row: EventRow,
   reply: Reply,
   target: Target,
@@ -152,7 +159,7 @@ function proposeWake(
  * again. An unreachable Guard throws, so the drain retries the reply.
  * @returns whether the member may be woken.
  */
-async function clearedByGuard(
+export async function clearedByGuard(
   deps: RoutingDeps,
   row: EventRow,
   reply: Reply,
@@ -163,6 +170,12 @@ async function clearedByGuard(
   const verdict = await proposeWake(deps, row, reply, target, definitionVersion);
   if (!verdict.allowed) await holdMention(deps, row, reply, target, verdict);
   return verdict.allowed;
+}
+
+/** The hop limit of a room handoff: the configured maxHops raised to one turn per agent, capped. */
+function roomHopLimit(deps: RoutingDeps, agentCount: number): number {
+  const maxHops = (deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
+  return effectiveRoomHops(maxHops, agentCount);
 }
 
 /**
@@ -177,15 +190,16 @@ async function wakeMember(
   row: EventRow,
   reply: Reply,
   target: Target,
-  definitionVersion: string,
+  room: { definitionVersion: string; agentCount: number },
 ): Promise<void> {
   const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
-  if (target.hop > limits.maxHops) {
-    const hop = { reason: 'hop_limit' as const, limit: limits.maxHops };
+  const hopLimit = roomHopLimit(deps, room.agentCount);
+  if (target.hop > hopLimit) {
+    const hop = { reason: 'hop_limit' as const, limit: hopLimit };
     await recordWakeHeld(deps, droppedPayload(row, reply, target, hop));
     return;
   }
-  if (!(await clearedByGuard(deps, row, reply, target, definitionVersion))) return;
+  if (!(await clearedByGuard(deps, row, reply, target, room.definitionVersion))) return;
   const opts = { maxWakes: limits.maxWakesPerCorrelation };
   await wakeAgent(deps, wakeOf(row, reply, target, opts));
 }
@@ -194,7 +208,9 @@ async function wakeMember(
 async function mentionedMembers(
   deps: RoutingDeps,
   row: EventRow,
-): Promise<{ reply: Reply; targets: Target[]; definitionVersion: string } | undefined> {
+): Promise<
+  { reply: Reply; targets: Target[]; definitionVersion: string; agentCount: number } | undefined
+> {
   const parsed = replySchema.safeParse(row.payload);
   if (!parsed.success || !parsed.data.text.includes('@')) return undefined;
   const reply = parsed.data;
@@ -208,14 +224,14 @@ async function mentionedMembers(
   const ids = await resolveReplyTargets(deps, row.user_id, text, ctx, lookup);
   const { hop, correlationId, definitionVersion } = parent;
   const targets = ids.map((agentId) => ({ agentId, hop: hop + 1, correlationId }));
-  return { reply, targets, definitionVersion };
+  return { reply, targets, definitionVersion, agentCount: room.members.length };
 }
 
 async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const found = await mentionedMembers(deps, row);
   if (found === undefined) return;
-  const { reply, targets, definitionVersion } = found;
-  const maxHops = (deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
+  const { reply, targets, definitionVersion, agentCount } = found;
+  const maxHops = roomHopLimit(deps, agentCount);
   // Targets of one reply share a hop: all over the limit means ONE pause record naming every held agent.
   const over = targets.filter((t) => t.hop > maxHops);
   const [first] = over;
@@ -226,7 +242,7 @@ async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   }
   const within = targets.filter((t) => t.hop <= maxHops);
   await forEachConcurrently(within, (target) =>
-    wakeMember(deps, row, reply, target, definitionVersion),
+    wakeMember(deps, row, reply, target, { definitionVersion, agentCount }),
   );
 }
 
@@ -240,9 +256,9 @@ async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
 async function abandonReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const found = await mentionedMembers(deps, row);
   if (found === undefined) return;
-  const { reply, targets } = found;
-  const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
-  const pending = targets.filter((t) => t.hop <= limits.maxHops);
+  const { reply, targets, agentCount } = found;
+  const maxHops = roomHopLimit(deps, agentCount);
+  const pending = targets.filter((t) => t.hop <= maxHops);
   await forEachConcurrently(pending, async (target) => {
     if (await alreadyWoken(deps, row, target.agentId)) return;
     const why = { reason: 'guard_unavailable' as const, limit: 0 };
@@ -270,7 +286,7 @@ async function approvedWakeCleared(
 }
 
 /** Why an approved held wake no longer applies; undefined while it still does. */
-type StaleCheck = 'room_gone' | 'room_archived' | 'not_member' | 'agent_gone';
+export type StaleCheck = 'room_gone' | 'room_archived' | 'not_member' | 'agent_gone';
 
 /**
  * Whether the room and the recipient a held wake was for still stand: approvals can wait a day,
@@ -278,7 +294,7 @@ type StaleCheck = 'room_gone' | 'room_archived' | 'not_member' | 'agent_gone';
  * checks match a live reply's routing (loadRoom, then membership as resolveReplyTargets reads it)
  * and an agent message's delivery (the registry's getAgent, NotFound meaning gone).
  */
-async function staleCheckOf(
+export async function staleCheckOf(
   deps: RoutingDeps,
   row: EventRow,
   reply: Reply,

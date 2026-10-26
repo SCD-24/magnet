@@ -86,3 +86,24 @@ export const UpdateRoom = z
   });
 /** Inferred type of {@link UpdateRoom}. */
 export type UpdateRoom = z.infer<typeof UpdateRoom>;
+
+/** Crockford base32 ULID; the first char is 0-7 because a ULID is 128 bits. */
+const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const ulidId = z.string().regex(ULID_PATTERN, 'must be a ULID');
+
+/** Path parameters of `POST /v1/rooms/{roomId}/pauses/{correlationId}/resume`. */
+export const ResumeRoomPauseParams = z.object({ roomId: ulidId, correlationId: ulidId }).strict();
+/** Inferred type of {@link ResumeRoomPauseParams}. */
+export type ResumeRoomPauseParams = z.infer<typeof ResumeRoomPauseParams>;
+
+/**
+ * Response of resuming a room pause. `resumedAgentIds` are the held agents still in the room;
+ * `skippedAgentIds` left it. A repeat call returns both empty with `alreadyResumed` true.
+ */
+export const ResumeRoomPauseResult = z.object({
+  resumedAgentIds: z.array(id),
+  skippedAgentIds: z.array(id),
+  alreadyResumed: z.boolean(),
+});
+/** Inferred type of {@link ResumeRoomPauseResult}. */
+export type ResumeRoomPauseResult = z.infer<typeof ResumeRoomPauseResult>;

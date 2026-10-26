@@ -134,39 +134,32 @@ export const AGENT_MESSAGE_TOOL_NAME = 'send_agent_message';
 /** Max length of the recipient handle in a send_agent_message call. */
 export const MAX_AGENT_HANDLE_LENGTH = 64;
 
-/** Max recipients of one room send_agent_message call (a room has at most 8 agent members). */
-export const MAX_ROOM_MESSAGE_RECIPIENTS = 8;
+/** Max agents in a room (its members). */
+export const ROOM_MAX_AGENTS = 8;
+
+/**
+ * The hop limit a room handoff gets: at least one turn per agent, capped at ROOM_MAX_AGENTS.
+ * Direct sends keep maxHops.
+ * @param maxHops - the configured hop limit.
+ * @param agentCount - the number of agents in the room.
+ */
+export function effectiveRoomHops(maxHops: number, agentCount: number): number {
+  return Math.min(Math.max(maxHops, agentCount), ROOM_MAX_AGENTS);
+}
 
 const handleSchema = z.string().trim().min(1).max(MAX_AGENT_HANDLE_LENGTH);
 
-function addressedOneWay(v: {
-  recipient?: string | null;
-  room?: boolean | null;
-  to?: string[] | null;
-}): boolean {
-  const hasRecipient = v.recipient !== undefined && v.recipient !== null;
-  const hasTo = v.to !== undefined && v.to !== null;
-  return v.room === true ? hasTo && !hasRecipient : hasRecipient && !hasTo;
-}
-
 /**
- * Zod schema of the send_agent_message tool input as written by the model. A direct message sets
- * `recipient`, an owner-scoped agent handle (optionally with a leading `@`). A room message sets
- * `room: true` and `to`, the handles of room members, and is sent from a task in that room.
- * `text` is LLM-written and untrusted.
+ * Zod schema of the send_agent_message tool input as written by the model. `recipient` is an
+ * owner-scoped agent handle (optionally with a leading `@`). Keys the schema does not declare
+ * are stripped. `text` is LLM-written and untrusted.
  */
-export const agentMessageToolInputSchema = z
-  .object({
-    recipient: handleSchema.nullish(),
-    room: z.boolean().nullish(),
-    to: z.array(handleSchema).min(1).max(MAX_ROOM_MESSAGE_RECIPIENTS).nullish(),
-    text: agentMessageSchema.shape.text,
-    in_reply_to: ulid.nullish(),
-    priority: agentPrioritySchema.nullish(),
-  })
-  .refine(addressedOneWay, {
-    message: 'set recipient for a direct message, or room: true with to for a room message',
-  });
+export const agentMessageToolInputSchema = z.object({
+  recipient: handleSchema,
+  text: agentMessageSchema.shape.text,
+  in_reply_to: ulid.nullish(),
+  priority: agentPrioritySchema.nullish(),
+});
 
 /** Parsed send_agent_message tool input. */
 export type AgentMessageToolInput = z.infer<typeof agentMessageToolInputSchema>;
@@ -177,24 +170,12 @@ export const AGENT_MESSAGE_TOOL_INPUT_SCHEMA = {
   properties: {
     recipient: {
       type: 'string',
-      description:
-        "Handle of another of the user's own agents (e.g. @researcher). Omit for a room message.",
-    },
-    room: {
-      type: 'boolean',
-      description:
-        'Set true, with `to`, to send to members of the room this task is running in. ' +
-        'Each recipient is woken with its own task in the room.',
-    },
-    to: {
-      type: 'array',
-      items: { type: 'string' },
-      description: 'Room message only: handles of the room members to address (e.g. @critic).',
+      description: "Handle of another of the user's own agents (e.g. @researcher).",
     },
     text: { type: 'string', description: 'The message to send.' },
     in_reply_to: { type: 'string', description: 'Id of the message this replies to.' },
     priority: { type: 'string', enum: ['normal', 'high'] },
   },
-  required: ['text'],
+  required: ['recipient', 'text'],
   additionalProperties: false,
 } as const;

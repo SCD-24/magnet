@@ -2700,6 +2700,11 @@
                   "desc": "Delete a routine → 204; 404 for another user's routine.",
                   "method": "DELETE",
                   "path": "/v1/routines/:rid"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/rooms/{roomId}/pauses/{correlationId}/resume"
                 }
               ]
             },
@@ -3270,11 +3275,6 @@
       "to": "event-log"
     },
     {
-      "from": "platform-api",
-      "protocol": "SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)",
-      "to": "event-log"
-    },
-    {
       "from": "agent-worker",
       "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)",
       "to": "computer-runtime"
@@ -3293,6 +3293,11 @@
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)",
+      "to": "event-log"
     },
     {
       "from": "policy-engine",

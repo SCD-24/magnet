@@ -6,6 +6,7 @@ import { isComputerControlRoute } from './computer-control.js';
 import { isComputerRoute } from './computer.js';
 import { isComputerSettingsRoute } from './computer-settings.js';
 import { isModelProviderRoute } from './model-providers.js';
+import { isRoomPauseRoute } from './room-pauses.js';
 import { isRoomRoute } from './rooms.js';
 import { isRoutineRoute } from './routines.js';
 import { isSharedFilesRoute } from './shared-files.js';
@@ -28,6 +29,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isComputerRoute(method, path) ||
     isComputerSettingsRoute(method, path) ||
     isComputerControlRoute(method, path) ||
-    isRoomRoute(method, path)
+    isRoomRoute(method, path) ||
+    isRoomPauseRoute(method, path)
   );
 }

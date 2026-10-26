@@ -73,11 +73,11 @@ describe('send_agent_message from a room task (S3)', () => {
     expect(s.writes).toEqual([]);
   });
 
-  it('refuses the old room: true form the same way', async () => {
+  it('rejects the removed room: true form as invalid input', async () => {
     const s = setup(true);
     expect(await s.call({ room: true, to: ['@peer'], text: 'hi' })).toEqual({
       status: 'rejected',
-      error: REFUSAL,
+      error: 'invalid send_agent_message input',
     });
     expect(s.proposeAction).not.toHaveBeenCalled();
     expect(s.writes).toEqual([]);

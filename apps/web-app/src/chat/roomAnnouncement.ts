@@ -6,7 +6,7 @@ import {
   thinkingLabel,
   WAITING_TEXT,
 } from './failureCopy';
-import { isPauseReason, type Turn } from './chatState';
+import { RESUME_COPY, isPauseReason, type PendingView, type Turn } from './chatState';
 import { formatHandle } from './handle';
 import { NO_TARGET_TEXT, noteBody } from './noteBody';
 import type { AgentPlaceholder } from './RoomPlaceholders';
@@ -31,9 +31,14 @@ function roomStatus(items: AgentPlaceholder[]): string {
   return names.length > 1 ? `${names.join(', ')} are thinking…` : '';
 }
 
+/** A pause note's announcement: its text, or 'Room resumed.' once resumed. */
+function pauseLine(note: Turn, agents: Agent[]): string {
+  return note.resumed ? RESUME_COPY.announced : noteBody(note, agents);
+}
+
 function roomLast(turns: Turn[], agents: Agent[]): string {
   const last = turns[turns.length - 1];
-  if (last?.role === 'note' && isPauseReason(last.reason)) return noteBody(last, agents);
+  if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, agents);
   if (last?.role === 'agent') return `${nameOfAgent(last.agentId, agents)} replied.`;
   if (last?.role === 'failure') {
     return failureCopy(last.code ?? 'unknown', nameOfAgent(last.agentId, agents)).message;
@@ -53,4 +58,40 @@ export function roomAnnouncement(
   items: AgentPlaceholder[],
 ): string {
   return [roomLast(turns, agents), roomStatus(items)].filter(Boolean).join(' ');
+}
+
+/** What a thread's live region announces from. */
+export interface AnnouncementView {
+  turns: Turn[];
+  agents: Agent[];
+  /** Agent whose reply is streaming. */
+  streaming?: Pick<Agent, 'handle'>;
+  pending?: PendingView;
+  /** Agent the conversation is with (none in a room). */
+  replyAgent?: Pick<Agent, 'handle'>;
+  /** A room's placeholders; set means the thread is a room. */
+  agentPending?: AgentPlaceholder[];
+}
+
+/**
+ * The sentence a screen reader hears for the thread's latest transition, or ''.
+ * @param view - the thread's turns, agents and pending state.
+ */
+export function threadAnnouncement(view: AnnouncementView): string {
+  const { streaming, pending, turns, replyAgent, agentPending } = view;
+  if (agentPending) return roomAnnouncement(turns, view.agents, agentPending);
+  const handle = (streaming ?? replyAgent)?.handle;
+  const name = handle ? formatHandle(handle) : 'The agent';
+  const last = turns[turns.length - 1];
+  if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, view.agents);
+  if (streaming && pending) {
+    if (pending.phase === 'waiting') return WAITING_TEXT;
+    if (pending.phase === 'still') return STILL_WORKING_TEXT;
+    if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
+    return thinkingLabel(name);
+  }
+  if (last?.role === 'failure') return failureCopy(last.code ?? 'unknown', name).message;
+  if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
+  if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
+  return '';
 }

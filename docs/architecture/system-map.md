@@ -97,7 +97,7 @@ graph TD
     platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)| agent-registry
     platform-api -->|HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)| artifact-store
     platform-api -->|gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)| computer-runtime
-    platform-api -->|SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)| event-log
+    platform-api -->|SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)| event-log
     platform-api -->|JWKS token validation| identity-provider
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
     platform-api -->|gRPC (ListModels per user; ProviderConnections, platform-api peer only)| model-gateway
@@ -226,7 +226,7 @@ graph TD
 - [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)`
 - [platform-api → artifact-store](interactions/platform-api--artifact-store.md) via `HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)`
 - [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)`
-- [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events only; role-restricted)`
+- [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)`
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
 - [platform-api → model-gateway](interactions/platform-api--model-gateway.md) via `gRPC (ListModels per user; ProviderConnections, platform-api peer only)`

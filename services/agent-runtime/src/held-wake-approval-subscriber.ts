@@ -4,6 +4,12 @@ import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import { recordWakeHeld } from './agent-wake.js';
 import { guardErrorCode } from './guard-error.js';
+import {
+  abandonPauseResumed,
+  handlePauseResumed,
+  isPauseResumed,
+  wakeApprovedResume,
+} from './room-pause-resume.js';
 import { wakeApprovedMention } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { BATCH_SIZE, createEventSubscriberFromNow } from './subscriber.js';
@@ -12,10 +18,14 @@ import type { Subscriber, SubscriberDeps } from './subscriber.js';
 /** Default cursor name of the held-wake approval router. */
 export const HELD_WAKE_APPROVAL_CURSOR_NAME = 'held-wake-approval-router';
 
-/** Only the Policy Guard records approval decisions (system trust, source policy-guard). */
-const SELECT_DECISIONS = `SELECT id, user_id, payload FROM event_log.event
-  WHERE ($1::text IS NULL OR id > $1) AND type = '${EVENT_TYPES.approvalDecided}'
-    AND trust = 'system' AND source = 'policy-guard'
+/**
+ * Only the Policy Guard records approval decisions (system trust, source policy-guard), and only
+ * Platform API records a room pause resume (user trust, source platform-api: room-pauses.ts).
+ */
+const SELECT_EVENTS = `SELECT id, user_id, payload, type FROM event_log.event
+  WHERE ($1::text IS NULL OR id > $1) AND (
+    (type = '${EVENT_TYPES.approvalDecided}' AND trust = 'system' AND source = 'policy-guard')
+    OR (type = '${EVENT_TYPES.roomPauseResumed}' AND trust = 'user' AND source = 'platform-api'))
   ORDER BY id LIMIT ${String(BATCH_SIZE)}`;
 
 const decidedSchema = z.object({
@@ -28,8 +38,10 @@ const SELECT_HELD = `SELECT payload FROM event_log.event
     AND user_id = $1 AND payload->>'reason' = 'taint_held' AND payload->>'approvalId' = $2
   ORDER BY id LIMIT 1`;
 
-const SELECT_REPLY = `SELECT id, user_id, payload FROM event_log.event
-  WHERE id = $1 AND user_id = $2 AND type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted'`;
+/** The held wake's source: the mentioning reply, or the room pause resume that re-proposed it. */
+const SELECT_SOURCE = `SELECT id, user_id, payload, type FROM event_log.event
+  WHERE id = $1 AND user_id = $2 AND ((type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted')
+    OR (type = '${EVENT_TYPES.roomPauseResumed}' AND trust = 'user' AND source = 'platform-api'))`;
 
 /** The room wake held on this approval, if any (most approvals are not for a held wake). */
 async function heldWakeOf(
@@ -41,7 +53,7 @@ async function heldWakeOf(
     const found = await c.query<{ payload: unknown }>(SELECT_HELD, [userId, approvalId]);
     const parsed = agentMessageDroppedPayloadSchema.safeParse(found.rows[0]?.payload);
     if (!parsed.success || parsed.data.messageId === undefined) return undefined;
-    const reply = await c.query<EventRow>(SELECT_REPLY, [parsed.data.messageId, userId]);
+    const reply = await c.query<EventRow>(SELECT_SOURCE, [parsed.data.messageId, userId]);
     const row = reply.rows[0];
     return row === undefined ? undefined : { held: parsed.data, reply: row };
   });
@@ -58,6 +70,10 @@ export async function handleApprovalDecided(deps: RoutingDeps, row: EventRow): P
   if (!parsed.success || !parsed.data.approved) return;
   const found = await heldWakeOf(deps, row.user_id, parsed.data.approval_id);
   if (found === undefined) return;
+  if (isPauseResumed(found.reply)) {
+    await wakeApprovedResume(deps, found.reply, found.held.recipientAgentId);
+    return;
+  }
   await wakeApprovedMention(deps, found.reply, found.held);
 }
 
@@ -92,17 +108,31 @@ export async function abandonApprovalDecided(
   await recordWakeHeld(deps, dropped);
 }
 
+/** Route one event of this subscriber by its type: a room pause resume, or an approval decision. */
+function handleEvent(deps: RoutingDeps, row: EventRow): Promise<void> {
+  return isPauseResumed(row) ? handlePauseResumed(deps, row) : handleApprovalDecided(deps, row);
+}
+
+/** Give up on one event of this subscriber; see the type's own abandon. */
+function abandonEvent(deps: RoutingDeps, row: EventRow, error: unknown): Promise<void> {
+  return isPauseResumed(row)
+    ? abandonPauseResumed(deps, row, error)
+    : abandonApprovalDecided(deps, row, error);
+}
+
 /**
- * Create the approval.decided subscriber that wakes a room member whose tainted @mention the
- * Guard held for approval. A brand-new cursor starts at "now": earlier decisions are not replayed.
+ * Create the subscriber that wakes room members held for the user: one whose tainted @mention the
+ * Guard held, once its approval is granted, and the agents a room pause held at the hop limit,
+ * once the user resumes the pause (room-pause-resume.ts). A brand-new cursor starts at "now":
+ * earlier events are not replayed.
  * @param deps - pool, LISTEN client factory, clients and logger.
  * @returns start/stop/drain controls.
  */
 export function createHeldWakeApprovalSubscriber(deps: SubscriberDeps): Subscriber {
   return createEventSubscriberFromNow(deps, {
     cursorName: HELD_WAKE_APPROVAL_CURSOR_NAME,
-    selectSql: SELECT_DECISIONS,
-    handle: handleApprovalDecided,
-    abandon: abandonApprovalDecided,
+    selectSql: SELECT_EVENTS,
+    handle: handleEvent,
+    abandon: abandonEvent,
   });
 }

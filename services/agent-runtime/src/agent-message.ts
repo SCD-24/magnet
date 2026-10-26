@@ -337,7 +337,7 @@ async function sendPlanned(
  * (MESSAGE, arguments carry only a text hash), then on ALLOW write
  * the immutable message row and its untrusted agent.message event in one RLS-scoped
  * transaction. Retries with the same requestId return the first message id and write nothing.
- * A send from a room task (or with `room: true`) is refused: rooms hand off by @mention.
+ * A send from a room task is refused: rooms hand off by @mention.
  * @param deps - pool, registry, Guard client and id generator.
  */
 export function createSendAgentMessage(
@@ -347,7 +347,7 @@ export function createSendAgentMessage(
     const parsed = agentMessageToolInputSchema.safeParse(input.input);
     if (!parsed.success) return rejected('invalid send_agent_message input');
     const msg = parsed.data;
-    const inRoom = await refuseInRoom(deps.pool, input, msg);
+    const inRoom = await refuseInRoom(deps.pool, input);
     if (inRoom !== undefined) return inRoom;
     const plan = await planDirect(deps.agents, input, msg);
     if ('status' in plan) return plan;

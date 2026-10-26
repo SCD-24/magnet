@@ -31,12 +31,11 @@ export const EVENT_TYPES = {
   roomWakeCapped: 'room.wake_capped',
   roomMentionIgnored: 'room.mention_ignored',
   roomNoTarget: 'room.no_target',
+  roomPauseResumed: 'room.pause_resumed',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */
-export const INTERNAL_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
-  Object.values(EVENT_TYPES),
-);
+export const INTERNAL_EVENT_TYPES: ReadonlySet<string> = new Set(Object.values(EVENT_TYPES));
 
 /** Name of the Temporal task workflow. */
 export const TASK_WORKFLOW_NAME = 'taskWorkflow';

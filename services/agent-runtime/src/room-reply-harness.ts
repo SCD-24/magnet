@@ -42,6 +42,8 @@ interface Seen {
 export interface RouteOpts {
   parentHop?: number;
   room?: boolean;
+  /** Agents in the room (default 4: the sender, A, B and C). */
+  members?: number;
   taint?: string[];
   guard?: GuardClient;
   /**
@@ -86,8 +88,10 @@ export async function route(text: string, opts: RouteOpts = {}) {
       seen.cursor.push(String(params[1]));
     }
     if (sql.includes('FROM runtime.room_member')) {
-      const ids = [SENDER, A, B, C];
-      return Promise.resolve({ rows: ids.map((agent_id) => ({ agent_id, wake: 'mention' })) });
+      const ids = [SENDER, A, B, C, ...Array.from({ length: 16 }, (_, i) => `M${i}`)];
+      return Promise.resolve({
+        rows: ids.slice(0, opts.members ?? 4).map((agent_id) => ({ agent_id, wake: 'mention' })),
+      });
     }
     if (sql.includes('FROM runtime.room WHERE')) {
       if (opts.roomFails === true) return Promise.reject(new Error('db down'));

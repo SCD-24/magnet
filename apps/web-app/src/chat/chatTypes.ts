@@ -119,6 +119,18 @@ export function dropNoteText(reason: DropReason, limit?: number): string {
   return DROP_NOTE_TEXT[reason];
 }
 
+/** Copy of the Continue control under a room's hop_limit pause note. */
+export const RESUME_COPY = {
+  continue: 'Continue',
+  resumed: 'Resumed',
+  announced: 'Room resumed.',
+  failed: "Couldn't continue. Try again.",
+  /** Line naming one held agent that left the room, e.g. "@a left the room and was skipped." */
+  skipped: (handle: string): string => `${handle} left the room and was skipped.`,
+  /** Name of a skipped agent this client does not know. */
+  unknownAgent: 'An agent',
+} as const;
+
 /** Copy of the note for a drop reason this client does not know. */
 export const DROP_NOTE_FALLBACK = 'Stopped: a message to another agent was not delivered';
 
@@ -165,7 +177,10 @@ export interface Turn {
   recipientAgentId?: string;
   /** Hop count of an 'agent-message' turn. */
   hop?: number;
-  /** Correlation id shared by every message of one delegation chain ('agent-message' turns). */
+  /**
+   * Correlation id shared by every message of one delegation chain ('agent-message' turns), and
+   * the chain a pause note paused (the resume call names it).
+   */
   correlationId?: string;
   /** Thread the 'agent-message' turn belongs to. */
   threadId?: string;
@@ -185,6 +200,10 @@ export interface Turn {
   limit?: number;
   /** room.mention_ignored notes: the mentioned handle that is not a member. */
   handle?: string;
+  /** hop_limit pause notes: true once the pause was resumed (Continue, or room.pause_resumed). */
+  resumed?: boolean;
+  /** Resumed pause notes: held agents that had left the room and were not woken. */
+  skippedAgentIds?: string[];
 }
 
 /** State of one conversation. */

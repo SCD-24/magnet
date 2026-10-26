@@ -99,7 +99,7 @@ export async function planDirect(
   input: SendAgentMessageInput,
   msg: AgentMessageToolInput,
 ): Promise<SendPlan | SendAgentMessageResult> {
-  const recipientId = await resolveRecipient(agents, input.userId, msg.recipient ?? '');
+  const recipientId = await resolveRecipient(agents, input.userId, msg.recipient);
   if (recipientId === undefined) return rejected('unknown recipient agent');
   if (recipientId === input.senderAgentId) return rejected('cannot send a message to yourself');
   return { targets: [{ id: recipientId, requestId: input.requestId }], roomId: null };
@@ -116,18 +116,15 @@ export const NOT_IN_ROOMS =
   'send_agent_message is not available in rooms; hand off by @mentioning a room member in your reply';
 
 /**
- * The refusal for a send made from a room task (or addressed to a room: `room: true`); undefined
- * for a 1:1 task. Nothing is written and nobody is woken.
+ * The refusal for a send made from a room task; undefined for a 1:1 task. Nothing is written and
+ * nobody is woken.
  * @param pool - runtime pool.
  * @param input - the send.
- * @param msg - the parsed tool input.
  */
 export async function refuseInRoom(
   pool: pg.Pool,
   input: SendAgentMessageInput,
-  msg: AgentMessageToolInput,
 ): Promise<SendAgentMessageResult | undefined> {
-  if (msg.room === true) return rejected(NOT_IN_ROOMS);
   const threadId = await withUserContext(pool, input.userId, async (c) => {
     const res = await c.query<{ thread_id: string | null }>(SELECT_TASK_THREAD, [
       ...[input.taskId, input.senderAgentId],

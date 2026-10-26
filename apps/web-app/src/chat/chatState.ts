@@ -17,7 +17,7 @@ import {
   TYPE_ROOM_WAKE_CAPPED,
   applyRoomNote,
 } from './roomNotes';
-import { applyDropped } from './droppedNotes';
+import { PAUSE_EVENTS } from './droppedNotes';
 import { forgetClock, openClock, setTaskPhase, taskStalled, touchTask } from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
@@ -28,7 +28,6 @@ const TYPE_TASK_FAILED = 'task.failed';
 const TYPE_TASK_COMPLETED = 'task.completed';
 const TYPE_TASK_CANCELLED = 'task.cancelled';
 const TYPE_AGENT_MESSAGE = 'agent_message';
-const TYPE_DROPPED = 'agent.message.dropped';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
@@ -285,8 +284,6 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
       return applyReply(state, event, threadId);
     case TYPE_TASK_CREATED:
       return applyTaskCreated(state, event, threadId);
-    case TYPE_DROPPED:
-      return applyDropped(state, event, threadId);
     case TYPE_ROOM_WAKE_CAPPED:
     case TYPE_ROOM_MENTION_IGNORED:
     case TYPE_ROOM_NO_TARGET:
@@ -298,7 +295,7 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
     case TYPE_TASK_CANCELLED:
       return otherThread(event, threadId) ? state : closeCancelled(state, taskId);
     default:
-      return state;
+      return PAUSE_EVENTS.get(event.type)?.(state, event, threadId) ?? state;
   }
 }
 

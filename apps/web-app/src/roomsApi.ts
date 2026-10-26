@@ -1,4 +1,5 @@
 import {
+  ResumeRoomPauseResult,
   Room,
   RoomMember,
   type CreateRoom,
@@ -38,6 +39,8 @@ export interface RoomsApi {
   removeRoomMember(roomId: string, agentId: string): Promise<void>;
   /** Permanently deletes an archived room with its messages; 409 `not_archived` otherwise. */
   deleteRoom(roomId: string): Promise<void>;
+  /** Wakes the agents a hop_limit pause held; 404 for an unknown room or pause. */
+  resumeRoomPause(roomId: string, correlationId: string): Promise<ResumeRoomPauseResult>;
 }
 
 function roomUrl(config: ApiConfig, roomId: string): string {
@@ -46,6 +49,10 @@ function roomUrl(config: ApiConfig, roomId: string): string {
 
 function memberUrl(config: ApiConfig, roomId: string, agentId: string): string {
   return `${roomUrl(config, roomId)}/members/${encodeURIComponent(agentId)}`;
+}
+
+function resumeUrl(config: ApiConfig, roomId: string, correlationId: string): string {
+  return `${roomUrl(config, roomId)}/pauses/${encodeURIComponent(correlationId)}/resume`;
 }
 
 function listUrl(config: ApiConfig, query: ListRoomsQuery): string {
@@ -59,6 +66,11 @@ function listUrl(config: ApiConfig, query: ListRoomsQuery): string {
 
 async function del(config: ApiConfig, url: string): Promise<void> {
   await send<unknown>(config, url, undefined, 'DELETE');
+}
+
+async function resume(config: ApiConfig, roomId: string, correlationId: string) {
+  const url = resumeUrl(config, roomId, correlationId);
+  return ResumeRoomPauseResult.parse(await send<unknown>(config, url, undefined, 'POST'));
 }
 
 /**
@@ -86,5 +98,6 @@ export function roomsApi(config: ApiConfig): RoomsApi {
     },
     removeRoomMember: (roomId, agentId) => del(config, memberUrl(config, roomId, agentId)),
     deleteRoom: (roomId) => del(config, roomUrl(config, roomId)),
+    resumeRoomPause: (roomId, correlationId) => resume(config, roomId, correlationId),
   };
 }

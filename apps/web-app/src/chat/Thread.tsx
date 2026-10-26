@@ -5,19 +5,20 @@ import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './Agent
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
-import { STALLED_ID, isPauseReason, type PendingView, type Turn } from './chatState';
-import {
-  CANCELLED_TEXT,
-  failureCopy,
-  thinkingLabel,
-  STILL_WORKING_TEXT,
-  WAITING_TEXT,
-} from './failureCopy';
+import { STALLED_ID, type PendingView, type Turn } from './chatState';
+import { isContinuablePause } from './droppedNotes';
 import { FailureCard, PendingRow } from './PendingTurns';
+import {
+  PauseContinue,
+  pauseNoteDomId,
+  usePauseResume,
+  type PauseControl,
+  type ResumePause,
+} from './PauseContinue';
 import { AgentPlaceholderRow, type AgentPlaceholder } from './RoomPlaceholders';
-import { roomAnnouncement } from './roomAnnouncement';
+import { threadAnnouncement } from './roomAnnouncement';
 import { formatHandle } from './handle';
-import { NO_TARGET_TEXT, noteBody } from './noteBody';
+import { noteBody } from './noteBody';
 import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
 import { AgentText } from './AgentText';
 import { MessageText } from './MessageText';
@@ -65,7 +66,12 @@ export interface ThreadProps {
   onRetryTurn?: (turnId: string) => void;
   /** Stops waiting for the pending turn. */
   onCancel?: () => void;
+  /** Resumes a room's hop_limit pause (its notes' Continue); unset outside an active room. */
+  onResumePause?: ResumePause;
 }
+
+/** The props the thread renders from: the turns with resumed pauses, and their Continue control. */
+type ThreadView = ThreadProps & { pause?: PauseControl };
 
 const noop = (): void => undefined;
 
@@ -130,12 +136,20 @@ function UserTurn({ turn }: { turn: Turn }) {
   );
 }
 
-function NoteTurn({ turn, agents }: { turn: Turn; agents: Agent[] }) {
+function NoteTurn({ turn, agents, pause }: { turn: Turn; agents: Agent[]; pause?: PauseControl }) {
   const body = noteBody(turn, agents);
+  const continues = pause !== undefined && isContinuablePause(turn);
   return (
-    <li className="turn-note" data-reason={turn.reason || turn.roomEvent || undefined}>
-      {body}
-    </li>
+    <>
+      <li
+        className="turn-note"
+        id={continues ? pauseNoteDomId(turn) : undefined}
+        data-reason={turn.reason || turn.roomEvent || undefined}
+      >
+        {body}
+      </li>
+      {continues && <PauseContinue turn={turn} agents={agents} control={pause} />}
+    </>
   );
 }
 
@@ -239,26 +253,6 @@ function PendingEntry(props: ThreadProps) {
   return <PendingRow agent={streaming} pending={pending} onCancel={onCancel} />;
 }
 
-/** The sentence a screen reader hears for the thread's latest transition, or ''. */
-function announcement(props: ThreadProps): string {
-  const { streaming, pending, turns, replyAgent, agentPending } = props;
-  if (agentPending) return roomAnnouncement(props.turns, props.agents, agentPending);
-  const handle = (streaming ?? replyAgent)?.handle;
-  const name = handle ? formatHandle(handle) : 'The agent';
-  const last = turns[turns.length - 1];
-  if (last?.role === 'note' && isPauseReason(last.reason)) return noteBody(last, props.agents);
-  if (streaming && pending) {
-    if (pending.phase === 'waiting') return WAITING_TEXT;
-    if (pending.phase === 'still') return STILL_WORKING_TEXT;
-    if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
-    return thinkingLabel(name);
-  }
-  if (last?.role === 'failure') return failureCopy(last.code ?? 'unknown', name).message;
-  if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
-  if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
-  return '';
-}
-
 /**
  * One polite live region per thread: announces each pending/failed/stopped/copy transition once,
  * and the count of new messages that arrived while the view was scrolled up.
@@ -267,12 +261,12 @@ function LiveRegion(props: ThreadProps & { newMessages: string }) {
   const copied = useCopyMessage();
   return (
     <div className="visually-hidden" aria-live="polite" aria-atomic="true">
-      {announcement(props) || copied || props.newMessages}
+      {threadAnnouncement(props) || copied || props.newMessages}
     </div>
   );
 }
 
-function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
+function TurnItem(props: { turns: Turn[]; index: number } & ThreadView) {
   const { turns, index, agents, onResend, resendDisabled } = props;
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
@@ -280,14 +274,14 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadProps) {
     const latest = !turns.slice(index + 1).some((later) => later.role === 'agent');
     return <AgentTurn turn={turn} agents={agents} latest={latest} />;
   }
-  if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} />;
+  if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} pause={props.pause} />;
   if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;
   const previous = previousUserText(turns, index);
   const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
 }
 
-function EntryItem({ entry, ...props }: { entry: ThreadEntry } & ThreadProps) {
+function EntryItem({ entry, ...props }: { entry: ThreadEntry } & ThreadView) {
   if (entry.type === 'turn') return <TurnItem {...props} index={entry.index} />;
   return (
     <AgentMessageCard
@@ -329,7 +323,7 @@ function ApprovalCards({ approvals, agents }: { approvals?: Approvals; agents: A
   );
 }
 
-function ThreadList(props: ThreadProps) {
+function ThreadList(props: ThreadView) {
   const entries = groupTurns(props.turns);
   const days = dayBreaks(entries.map(stampOf));
   return (
@@ -349,7 +343,7 @@ function ThreadList(props: ThreadProps) {
   );
 }
 
-function ThreadBody(props: ThreadProps) {
+function ThreadBody(props: ThreadView) {
   const { status = 'ready', errorMessage, onRetry, retrying, empty, turns, approvals } = props;
   if (status === 'loading') return <ThreadSkeleton />;
   if (status === 'error') {
@@ -362,6 +356,12 @@ function ThreadBody(props: ThreadProps) {
   return <ThreadList {...props} />;
 }
 
+/** The props with each pause resumed through Continue shown resumed, and the Continue control. */
+function useThreadView(props: ThreadProps): ThreadView {
+  const resumes = usePauseResume(props.turns, props.onResumePause);
+  return { ...props, turns: resumes.turns, pause: resumes.control };
+}
+
 /**
  * List of message bubbles; failures appear as alert bubbles after the turn they follow.
  * Can instead show a loading skeleton, an inline error or an empty state. Opens at the latest
@@ -371,10 +371,11 @@ function ThreadBody(props: ThreadProps) {
  * @returns the thread.
  */
 export function Thread(props: ThreadProps) {
-  useFocusApproval(props.focusId, props.approvals);
-  useFocusMessage(props.focusMessageId, props.turns);
-  const ready = (props.status ?? 'ready') === 'ready';
-  const scroll = useThreadScrolling(props);
+  const view = useThreadView(props);
+  useFocusApproval(view.focusId, view.approvals);
+  useFocusMessage(view.focusMessageId, view.turns);
+  const ready = (view.status ?? 'ready') === 'ready';
+  const scroll = useThreadScrolling(view);
   return (
     <div className="thread-frame">
       <div
@@ -388,8 +389,8 @@ export function Thread(props: ThreadProps) {
         onScroll={scroll.onScroll}
       >
         <CopyAnnouncerProvider>
-          {ready && <LiveRegion {...props} newMessages={scroll.announcement} />}
-          <ThreadBody {...props} />
+          {ready && <LiveRegion {...view} newMessages={scroll.announcement} />}
+          <ThreadBody {...view} />
         </CopyAnnouncerProvider>
       </div>
       {ready && <ScrollChrome scroll={scroll} />}

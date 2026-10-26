@@ -52,6 +52,7 @@ import { sendMe } from './me.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
 import { isFeatureRoute } from './route-match.js';
+import { handleRoomPause, isRoomPauseRoute } from './room-pauses.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
@@ -298,6 +299,7 @@ function dispatchFeature(
     return handleComputer(deps, c.userId, path, req.method, res);
   }
   if (isRoomRoute(req.method, path)) return handleRooms(deps, c.userId, req, path, q, res);
+  if (isRoomPauseRoute(req.method, path)) return handleRoomPause(deps, c.userId, path, res);
   return dispatchAgentMemory(deps, c.userId, req, path, q, res);
 }
 
