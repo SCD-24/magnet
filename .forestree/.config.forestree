@@ -2813,7 +2813,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Issues SPIFFE identities and workload certificates to every service and to each agent instance, so the guard, connector runner and proxy authenticate callers with mTLS."
+              "text": "Issues SPIFFE identities and workload certificates so the guard, connector runner and proxy authenticate callers with mTLS. Each service's SPIFFE-ID certificate is a static Vault secret at magnet/<svc>/tls (seeded by deploy/ci/seed-vault.sh), mounted into the pod by an ExternalSecret (deploy/services.yaml helmMtls) rather than fetched from SPIRE over the Workload API. Agent-instance identities are still registered with SPIRE by Agent Runtime."
             },
             "h": 180,
             "id": "widget-1791971426084-0",
@@ -2828,7 +2828,9 @@
               "techs": [
                 "SPIRE",
                 "SPIFFE",
-                "mTLS"
+                "mTLS",
+                "HashiCorp Vault (static magnet/<svc>/tls certs)",
+                "External Secrets Operator (ExternalSecret)"
               ]
             },
             "h": 200,
@@ -3258,21 +3260,6 @@
       "to": "workload-identity"
     },
     {
-      "from": "policy-engine",
-      "protocol": "SPIFFE Workload API (SVID / trust bundle)",
-      "to": "workload-identity"
-    },
-    {
-      "from": "egress-proxy",
-      "protocol": "SPIFFE Workload API (SVID / trust bundle)",
-      "to": "workload-identity"
-    },
-    {
-      "from": "connector-runner",
-      "protocol": "SPIFFE Workload API (SVID / trust bundle)",
-      "to": "workload-identity"
-    },
-    {
       "from": "agent-orchestrator",
       "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)",
       "to": "operational-store"
@@ -3306,6 +3293,21 @@
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "ExternalSecret-mounted cert (Vault magnet/policy-engine/tls; SPIFFE-ID cert + trust bundle)",
+      "to": "workload-identity"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "ExternalSecret-mounted cert (Vault magnet/egress-proxy/tls; SPIFFE-ID cert + trust bundle)",
+      "to": "workload-identity"
+    },
+    {
+      "from": "connector-runner",
+      "protocol": "ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)",
+      "to": "workload-identity"
     }
   ],
   "definitions": [

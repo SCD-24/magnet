@@ -29,23 +29,49 @@ cleanup:
 spire:
   enabled: true
 
-# Production never runs with caller auth off (global.requireDigest rejects MAGNET_INSECURE_DEV_AUTH).
-# Until mTLS is wired (#417), services previously listed here whose gRPC server has no TLS fail to start
-# (startGrpcServer requires TLS without the flag), so SaaS deploys break (helm upgrade --wait times out),
-# and the rest deny callers without a peer identity. This is a deliberate, user-accepted consequence.
-insecureDevAuth:
-  services: []
-
+# Every Node service runs with NODE_ENV=production: it refuses plaintext peers and
+# MAGNET_INSECURE_DEV_AUTH, and requires its production settings (services/<name>/src/config.ts).
+# ci/kind-values.yaml leaves NODE_ENV unset: kind blanks TEMPORAL_ADDRESS and MODEL_GATEWAY_URL to
+# run task-scheduler/agent-worker health-only, which production config refuses.
 services:
   platform-api:
     # Safe to run >1 replica: live-view tickets (single use) and the per-desktop viewer cap are
     # shared through Postgres (computer.view_ticket_redemption / view_session, #195).
     replicas: 2
+    env:
+      NODE_ENV: production
   event-ingestion:
     replicas: 2
+    env:
+      NODE_ENV: production
   channel-gateway:
     replicas: 2
+    env:
+      NODE_ENV: production
   agent-runtime:
     replicas: 2
+    env:
+      NODE_ENV: production
+  agent-worker:
+    env:
+      NODE_ENV: production
+  task-scheduler:
+    env:
+      NODE_ENV: production
+  agent-registry:
+    env:
+      NODE_ENV: production
+  tool-mcp-registry:
+    env:
+      NODE_ENV: production
+  memory-engine:
+    env:
+      NODE_ENV: production
+  model-gateway:
+    env:
+      NODE_ENV: production
+  connector-runner:
+    env:
+      NODE_ENV: production
   web-app:
     replicas: 2

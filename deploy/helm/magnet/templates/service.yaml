@@ -26,5 +26,10 @@ spec:
       port: {{ int $svc.ports.proxy }}
       targetPort: proxy
     {{- end }}
+    {{- if hasKey $svc.ports "internal" }}
+    - name: internal
+      port: {{ int $svc.ports.internal }}
+      targetPort: internal
+    {{- end }}
 {{- end }}
 {{- end }}

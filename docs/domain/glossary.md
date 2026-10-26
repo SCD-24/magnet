@@ -249,7 +249,7 @@ A platform user account and everything it owns: agents, tools, MCP servers, gran
 <!-- generated:end comp:temporal -->
 
 <!-- generated:start comp:workload-identity -->
-- **Workload Identity** (`workload-identity`) - backend component. Issues SPIFFE identities and workload certificates to every service and to each agent instance, so the guard, connector runner and proxy authenticate callers with mTLS.
+- **Workload Identity** (`workload-identity`) - backend component. Issues SPIFFE identities and workload certificates so the guard, connector runner and proxy authenticate callers with mTLS. Each service's SPIFFE-ID certificate is a static Vault secret at magnet/<svc>/tls (seeded by deploy/ci/seed-vault.sh), mounted into the pod by an ExternalSecret (deploy/services.yaml helmMtls) rather than fetched from SPIRE over the Workload API. Agent-instance identities are still registered with SPIRE by Agent Runtime.
 <!-- generated:end comp:workload-identity -->
 
 <!-- generated:start comp:ci-pipeline -->

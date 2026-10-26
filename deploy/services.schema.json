@@ -64,7 +64,8 @@
           "properties": {
             "http": { "type": "integer", "minimum": 1, "maximum": 65535 },
             "grpc": { "type": "integer", "minimum": 1, "maximum": 65535 },
-            "proxy": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            "proxy": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "internal": { "type": "integer", "minimum": 1, "maximum": 65535 }
           }
         },
         "healthPath": { "type": "string", "pattern": "^/" },
@@ -90,6 +91,20 @@
             "prefix": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*$" },
             "mountPath": { "type": "string", "pattern": "^/" }
           }
+        },
+        "helmMtls": {
+          "description": "Helm-only workload cert; Compose, tls-init and dev:all ignore it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["prefix", "mountPath"],
+          "properties": {
+            "prefix": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*$" },
+            "mountPath": { "type": "string", "pattern": "^/" }
+          }
+        },
+        "helmEnv": {
+          "description": "Helm-only env; merged over `env` for Helm values only; Compose and dev:all ignore it.",
+          "$ref": "#/definitions/envMap"
         },
         "secretFiles": {
           "type": "array",

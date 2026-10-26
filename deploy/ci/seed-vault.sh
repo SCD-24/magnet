@@ -92,8 +92,9 @@ gen_tls() { # service name -> tls.crt, tls.key, bundle.pem under $work
       -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' 2>/dev/null
     ca_ready=1
   fi
-  printf 'subjectAltName=DNS:%s,DNS:%s.magnet,DNS:%s.magnet.svc,DNS:%s.magnet.svc.cluster.local,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\nbasicConstraints=CA:FALSE\n' \
-    "$n" "$n" "$n" "$n" >"$work/$n.ext"
+  # URI SAN: the SPIFFE ID service-kit reads as the peer identity (requireCaller / requireHttpCaller).
+  printf 'subjectAltName=URI:spiffe://magnet.local/%s,DNS:%s,DNS:%s.magnet,DNS:%s.magnet.svc,DNS:%s.magnet.svc.cluster.local,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\nbasicConstraints=CA:FALSE\n' \
+    "$n" "$n" "$n" "$n" "$n" >"$work/$n.ext"
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
     -keyout "$work/$n.key" -out "$work/$n.csr" -subj "/CN=${n}" 2>/dev/null
   openssl x509 -req -in "$work/$n.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial \
@@ -122,7 +123,8 @@ for (const s of manifest.services) {
   for (const [env, ref] of Object.entries(s.secretEnv ?? {})) {
     rows.push([ref.path, ref.key, env === 'DATABASE_URL' ? `dsn:${s.name}` : 'random']);
   }
-  if (s.mtls) rows.push([`magnet/${s.name}/tls`, '-', `tls:${s.name}`]);
+  // mtls in the chart values covers both `mtls` and Helm-only `helmMtls` from the manifest.
+  if (values.services?.[s.name]?.mtls) rows.push([`magnet/${s.name}/tls`, '-', `tls:${s.name}`]);
   for (const f of s.secretFiles ?? []) {
     for (const key of f.keys) {
       const kind = key.endsWith('.pem') ? 'ed25519-pem' : key.endsWith('.json') ? 'ed25519-meta' : 'random';

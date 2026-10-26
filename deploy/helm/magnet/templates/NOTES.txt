@@ -41,13 +41,8 @@ WARNING: OIDC_ISSUER is the in-cluster Keycloak URL. Browser-issued tokens carry
 so they will not validate. Set keycloak.externalUrl, or enable keycloak and the ingress.
 {{- end }}
 
-{{- if (default dict .Values.insecureDevAuth).services }}
-
-WARNING (hardening follow-up): gRPC/HTTP caller auth is OFF for {{ join ", " .Values.insecureDevAuth.services }}
-because MAGNET_INSECURE_DEV_AUTH=1 is set (insecureDevAuth.services). Removing it requires wiring
-mTLS (GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*). This is non-production only: with global.requireDigest=true
-the render fails if any service uses MAGNET_INSECURE_DEV_AUTH.
-{{- end }}
+Inter-service calls use mTLS: each service with an mtls block mounts tls.crt, tls.key and bundle.pem
+from Vault magnet/<service>/tls; peers are identified by spiffe://magnet.local/<service>.
 
 NOTE: the hook ExternalSecrets {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} and {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} and
 their Secrets (admin and migrator database DSNs) are removed automatically once the pre-install/pre-upgrade

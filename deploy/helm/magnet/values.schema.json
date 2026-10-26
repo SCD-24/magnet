@@ -91,13 +91,8 @@
       "properties": { "enabled": { "type": "boolean" } }
     },
     "insecureDevAuth": {
-      "type": "object",
-      "properties": {
-        "services": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$", "maxLength": 32 }
-        }
-      }
+      "description": "Not allowed: inter-service caller auth in Helm is always mTLS.",
+      "not": {}
     },
     "services": {
       "type": "object",
@@ -150,7 +145,8 @@
           "properties": {
             "http": { "type": "integer", "minimum": 1, "maximum": 65535 },
             "grpc": { "type": "integer", "minimum": 1, "maximum": 65535 },
-            "proxy": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            "proxy": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "internal": { "type": "integer", "minimum": 1, "maximum": 65535 }
           }
         },
         "healthPath": { "type": "string", "pattern": "^/" },

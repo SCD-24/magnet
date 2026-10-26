@@ -44,6 +44,27 @@ function isFull(config: Config): config is FullConfig {
   ].every((v) => v !== undefined);
 }
 
+/**
+ * Build the agent-registry UserDirectory client: mTLS with the channel workload certificate when
+ * the URL is https://; plaintext for http://.
+ * @param registryUrl - agent-registry URL (REGISTRY_URL).
+ * @param tls - channel workload certificate paths (CHANNEL_TLS_*).
+ */
+export function userDirectoryClient(
+  registryUrl: string,
+  tls: Pick<Config, 'CHANNEL_TLS_CERT' | 'CHANNEL_TLS_KEY' | 'CHANNEL_TLS_CA'>,
+) {
+  const { CHANNEL_TLS_CERT: cert, CHANNEL_TLS_KEY: key, CHANNEL_TLS_CA: ca } = tls;
+  const hasTls = cert !== undefined && key !== undefined && ca !== undefined;
+  if (!registryUrl.startsWith('https://') || !hasTls) {
+    return createGrpcClient(UserDirectory, { baseUrl: registryUrl });
+  }
+  return createGrpcClient(UserDirectory, {
+    baseUrl: registryUrl,
+    tls: { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) },
+  });
+}
+
 function buildHandler(config: FullConfig, logger: Logger, pool: ReturnType<typeof createPool>) {
   return createMessagesHandler({
     verifier: createBearerVerifier({
@@ -51,7 +72,7 @@ function buildHandler(config: FullConfig, logger: Logger, pool: ReturnType<typeo
       audience: config.OIDC_AUDIENCE,
       ...(config.OIDC_DISCOVERY_URL ? { discoveryUrl: config.OIDC_DISCOVERY_URL } : {}),
     }),
-    users: createGrpcClient(UserDirectory, { baseUrl: config.REGISTRY_URL }),
+    users: userDirectoryClient(config.REGISTRY_URL, config),
     pool,
     webOrigin: config.WEB_ORIGIN,
     logger,

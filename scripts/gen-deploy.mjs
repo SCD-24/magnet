@@ -85,6 +85,7 @@ function checkService(svc, names, ports) {
     if (owner) errors.push(`${svc.name}: port ${port} also used by ${owner}`);
     ports.set(port, svc.name);
   }
+  if (svc.mtls && svc.helmMtls) errors.push(`${svc.name}: set mtls or helmMtls, not both`);
   if (!svc.deploy.compose) return errors;
   for (const name of Object.keys(svc.secretEnv ?? {})) {
     if (svc.compose?.env?.[name] === undefined) {
@@ -258,7 +259,10 @@ function composeBlock(svc, byName) {
     ...(svc.compose?.optIn ? { profiles: ['apps'] } : {}),
     ...(Object.keys(dependsOn).length > 0 ? { depends_on: dependsOn } : {}),
     environment: composeEnv(svc),
-    ports: Object.values(svc.ports).map((p) => `${p}:${p}`),
+    // `internal` is a Helm-only mTLS listener (it does not run under Compose): not published.
+    ports: Object.entries(svc.ports)
+      .filter(([kind]) => kind !== 'internal')
+      .map(([, p]) => `${p}:${p}`),
     ...(volumes.length > 0 ? { volumes } : {}),
   };
   const check = healthcheck(svc);
@@ -314,12 +318,12 @@ function helmService(svc) {
     image: { repository: svc.image.repository, tag: '', digest: '' },
     ports: svc.ports,
     healthPath: svc.healthPath,
-    env: sorted(svc.env ?? {}),
+    env: sorted({ ...svc.env, ...svc.helmEnv }),
     secretEnv: Object.fromEntries(secretEnv),
     dependsOnMigrations: svc.dependsOnMigrations ?? false,
     replicas: 1,
     resources: {},
-    ...(svc.mtls ? { mtls: svc.mtls } : {}),
+    ...(svc.mtls || svc.helmMtls ? { mtls: svc.mtls ?? svc.helmMtls } : {}),
     ...(svc.secretFiles ? { secretFiles: svc.secretFiles } : {}),
   };
 }

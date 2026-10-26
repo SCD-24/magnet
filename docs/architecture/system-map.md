@@ -67,13 +67,13 @@ graph TD
     connected-apps -->|HTTPS webhooks| event-ingestion
     connector-runner -->|File / S3 API| artifact-store
     connector-runner -->|HTTPS (proxied)| egress-proxy
-    connector-runner -->|SPIFFE Workload API (SVID / trust bundle)| workload-identity
+    connector-runner -->|ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)| workload-identity
     egress-proxy -->|HTTPS (task-scoped presigned URLs only)| artifact-store
     egress-proxy -->|HTTPS| connected-apps
     egress-proxy -->|HTTPS| search-providers
     egress-proxy -->|Credential read (injection)| secrets-vault
     egress-proxy -->|MCP Streamable HTTP| user-mcp-servers
-    egress-proxy -->|SPIFFE Workload API (SVID / trust bundle)| workload-identity
+    egress-proxy -->|ExternalSecret-mounted cert (Vault magnet/egress-proxy/tls; SPIFFE-ID cert + trust bundle)| workload-identity
     evals-analytics -->|gRPC (eval results gate risky definition deploys only)| agent-registry
     evals-analytics -->|SQL (read-only)| event-log
     evals-analytics -->|SQL (read-only)| interaction-history
@@ -115,7 +115,7 @@ graph TD
     policy-engine -->|SQL (sole writer: approval, policy_rule, policy_decision, execution_token)| operational-store
     policy-engine -->|Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)| temporal
     policy-engine -->|gRPC (risk classes)| tool-mcp-registry
-    policy-engine -->|SPIFFE Workload API (SVID / trust bundle)| workload-identity
+    policy-engine -->|ExternalSecret-mounted cert (Vault magnet/policy-engine/tls; SPIFFE-ID cert + trust bundle)| workload-identity
     task-scheduler -->|gRPC (crons, event filters per pinned definition)| agent-registry
     task-scheduler -->|SQL subscribe (webhook events) / append (trigger.fired, task.created)| event-log
     task-scheduler -->|SQL (triggers; INSERT runtime.task on fire)| operational-store
@@ -196,13 +196,13 @@ graph TD
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
 - [connector-runner → artifact-store](interactions/connector-runner--artifact-store.md) via `File / S3 API`
 - [connector-runner → egress-proxy](interactions/connector-runner--egress-proxy.md) via `HTTPS (proxied)`
-- [connector-runner → workload-identity](interactions/connector-runner--workload-identity.md) via `SPIFFE Workload API (SVID / trust bundle)`
+- [connector-runner → workload-identity](interactions/connector-runner--workload-identity.md) via `ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)`
 - [egress-proxy → artifact-store](interactions/egress-proxy--artifact-store.md) via `HTTPS (task-scoped presigned URLs only)`
 - [egress-proxy → connected-apps](interactions/egress-proxy--connected-apps.md) via `HTTPS`
 - [egress-proxy → search-providers](interactions/egress-proxy--search-providers.md) via `HTTPS`
 - [egress-proxy → secrets-vault](interactions/egress-proxy--secrets-vault.md) via `Credential read (injection)`
 - [egress-proxy → user-mcp-servers](interactions/egress-proxy--user-mcp-servers.md) via `MCP Streamable HTTP`
-- [egress-proxy → workload-identity](interactions/egress-proxy--workload-identity.md) via `SPIFFE Workload API (SVID / trust bundle)`
+- [egress-proxy → workload-identity](interactions/egress-proxy--workload-identity.md) via `ExternalSecret-mounted cert (Vault magnet/egress-proxy/tls; SPIFFE-ID cert + trust bundle)`
 - [evals-analytics → agent-registry](interactions/evals-analytics--agent-registry.md) via `gRPC (eval results gate risky definition deploys only)`
 - [evals-analytics → event-log](interactions/evals-analytics--event-log.md) via `SQL (read-only)`
 - [evals-analytics → interaction-history](interactions/evals-analytics--interaction-history.md) via `SQL (read-only)`
@@ -244,7 +244,7 @@ graph TD
 - [policy-engine → operational-store](interactions/policy-engine--operational-store.md) via `SQL (sole writer: approval, policy_rule, policy_decision, execution_token)`
 - [policy-engine → temporal](interactions/policy-engine--temporal.md) via `Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)`
 - [policy-engine → tool-mcp-registry](interactions/policy-engine--tool-mcp-registry.md) via `gRPC (risk classes)`
-- [policy-engine → workload-identity](interactions/policy-engine--workload-identity.md) via `SPIFFE Workload API (SVID / trust bundle)`
+- [policy-engine → workload-identity](interactions/policy-engine--workload-identity.md) via `ExternalSecret-mounted cert (Vault magnet/policy-engine/tls; SPIFFE-ID cert + trust bundle)`
 - [task-scheduler → agent-registry](interactions/task-scheduler--agent-registry.md) via `gRPC (crons, event filters per pinned definition)`
 - [task-scheduler → event-log](interactions/task-scheduler--event-log.md) via `SQL subscribe (webhook events) / append (trigger.fired, task.created)`
 - [task-scheduler → operational-store](interactions/task-scheduler--operational-store.md) via `SQL (triggers; INSERT runtime.task on fire)`

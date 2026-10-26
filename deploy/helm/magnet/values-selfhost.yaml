@@ -31,3 +31,42 @@ spire:
 # Uninstall stays clean; see the chart README for mirrors.
 cleanup:
   enabled: true
+
+# Every Node service runs with NODE_ENV=production: it refuses plaintext peers and
+# MAGNET_INSECURE_DEV_AUTH, and requires its production settings (services/<name>/src/config.ts).
+# ci/kind-values.yaml leaves NODE_ENV unset: kind blanks TEMPORAL_ADDRESS and MODEL_GATEWAY_URL to
+# run task-scheduler/agent-worker health-only, which production config refuses.
+services:
+  platform-api:
+    env:
+      NODE_ENV: production
+  event-ingestion:
+    env:
+      NODE_ENV: production
+  channel-gateway:
+    env:
+      NODE_ENV: production
+  agent-runtime:
+    env:
+      NODE_ENV: production
+  agent-worker:
+    env:
+      NODE_ENV: production
+  task-scheduler:
+    env:
+      NODE_ENV: production
+  agent-registry:
+    env:
+      NODE_ENV: production
+  tool-mcp-registry:
+    env:
+      NODE_ENV: production
+  memory-engine:
+    env:
+      NODE_ENV: production
+  model-gateway:
+    env:
+      NODE_ENV: production
+  connector-runner:
+    env:
+      NODE_ENV: production

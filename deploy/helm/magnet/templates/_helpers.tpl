@@ -132,7 +132,7 @@ Context: service map. Empty output means: keep the image's USER.
 {{/*
 Container env list. Context: dict "root" $ "name" <service> "svc" <service map>.
 Empty-string env values are not rendered; mTLS and secretFiles env are added when not set explicitly.
-MAGNET_INSECURE_DEV_AUTH=1 is added for services listed in insecureDevAuth.services (unless set in env).
+Fails the render when env or secretEnv sets MAGNET_INSECURE_DEV_AUTH: caller auth in Helm is always mTLS.
 */}}
 {{- define "magnet.env" -}}
 {{- $root := .root -}}
@@ -155,17 +155,8 @@ MAGNET_INSECURE_DEV_AUTH=1 is added for services listed in insecureDevAuth.servi
   value: {{ include "magnet.envValue" (dict "root" $root "key" $key "value" $value) | quote }}
 {{- end }}
 {{- end }}
-{{- /* These services run without inter-service mTLS, so caller auth is explicitly off. Remove a service
-from insecureDevAuth.services once its mTLS is wired (GRPC_TLS_CA / RUNTIME_TLS_* / GUARD_*; follow-up #417). */}}
-{{- $insecure := (default dict $root.Values.insecureDevAuth).services | default list }}
-{{- if $root.Values.global.requireDigest }}
-{{- if or (has $name $insecure) (and (hasKey $env "MAGNET_INSECURE_DEV_AUTH") (eq (toString (get $env "MAGNET_INSECURE_DEV_AUTH")) "1")) }}
-{{- fail (printf "MAGNET_INSECURE_DEV_AUTH is not allowed for %s when global.requireDigest=true (production); wire mTLS (#417) and remove it from insecureDevAuth.services" $name) }}
-{{- end }}
-{{- end }}
-{{- if and (has $name $insecure) (not (hasKey $env "MAGNET_INSECURE_DEV_AUTH")) }}
-- name: MAGNET_INSECURE_DEV_AUTH
-  value: "1"
+{{- if or (hasKey $env "MAGNET_INSECURE_DEV_AUTH") (hasKey (default dict $svc.secretEnv) "MAGNET_INSECURE_DEV_AUTH") }}
+{{- fail (printf "MAGNET_INSECURE_DEV_AUTH is not allowed in Helm (service %s): inter-service caller auth is mTLS" $name) }}
 {{- end }}
 {{- if $svc.mtls }}
 {{- range $suffix, $file := dict "TLS_CERT" "tls.crt" "TLS_KEY" "tls.key" "TLS_BUNDLE" "bundle.pem" }}

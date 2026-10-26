@@ -79,13 +79,23 @@ function readTls(files: TlsFiles): { cert: Buffer; key: Buffer; ca: Buffer } {
 }
 
 /**
- * Build the plaintext registry clients.
+ * Build the UserDirectory and Agents clients on REGISTRY_MTLS_URL (else REGISTRY_URL): mTLS with
+ * the workload certificate for an https:// URL, plaintext for http:// (dev only).
  * @param deps - client settings.
+ * @throws Error when NODE_ENV is production and the clients would be plaintext.
  */
 function registryClients(deps: ClientDeps) {
+  const url = deps.registryMtls ?? deps.registry;
+  const secure = url.startsWith('https://') && deps.tls !== undefined;
+  if (!secure && process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'REGISTRY_URL (or REGISTRY_MTLS_URL) must be https:// with GUARD_TLS_CERT/KEY/CA (mTLS) when NODE_ENV is production',
+    );
+  }
+  const opts = { baseUrl: url, ...(secure && deps.tls ? { tls: readTls(deps.tls) } : {}) };
   return {
-    userDirectory: createGrpcClient(UserDirectory, { baseUrl: deps.registry }),
-    agents: createGrpcClient(Agents, { baseUrl: deps.registry }),
+    userDirectory: createGrpcClient(UserDirectory, opts),
+    agents: createGrpcClient(Agents, opts),
   };
 }
 

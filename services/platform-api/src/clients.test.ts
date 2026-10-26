@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildClients } from './clients.js';
 
 vi.mock('@magnet/service-kit', async (orig) => ({
@@ -202,6 +202,51 @@ describe('buildClients', () => {
 
   it('leaves computer undefined without computerUrl', () => {
     expect(buildClients({ registry: 'http://r', tls }).computer).toBeUndefined();
+  });
+
+  it('uses mTLS for UserDirectory and Agents when the registry URL is https', () => {
+    buildClients({ registry: 'https://r', tls });
+    for (const name of ['UserDirectory', 'Agents']) {
+      expect(optsFor(name)?.baseUrl).toBe('https://r');
+      expect(optsFor(name)?.tls?.cert?.toString()).toBe('CERT');
+      expect(optsFor(name)?.tls?.ca?.toString()).toBe('CA');
+    }
+  });
+
+  it('prefers registryMtls for UserDirectory and Agents', () => {
+    buildClients({ registry: 'http://r', registryMtls: 'https://m', tls });
+    for (const name of ['UserDirectory', 'Agents']) {
+      expect(optsFor(name)?.baseUrl).toBe('https://m');
+      expect(optsFor(name)?.tls?.key?.toString()).toBe('KEY');
+    }
+  });
+
+  it('keeps UserDirectory and Agents plaintext for an http registry URL', () => {
+    buildClients({ registry: 'http://r', tls });
+    for (const name of ['UserDirectory', 'Agents']) {
+      expect(optsFor(name)).toEqual({ baseUrl: 'http://r' });
+    }
+  });
+
+  describe('in production', () => {
+    beforeEach(() => vi.stubEnv('NODE_ENV', 'production'));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('refuses a plaintext registry URL', () => {
+      expect(() => buildClients({ registry: 'http://r', tls })).toThrow(
+        /must be https:\/\/ with GUARD_TLS/,
+      );
+    });
+
+    it('refuses an https registry URL without tls', () => {
+      expect(() => buildClients({ registry: 'https://r' })).toThrow(
+        /must be https:\/\/ with GUARD_TLS/,
+      );
+    });
+
+    it('accepts an https registry URL with tls', () => {
+      expect(() => buildClients({ registry: 'https://r', tls })).not.toThrow();
+    });
   });
 
   it('reads tls files lazily, only when an mTLS client is built', () => {

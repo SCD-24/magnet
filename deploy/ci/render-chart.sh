@@ -4,9 +4,8 @@
 # Also renders a long release name and asserts the cleanup hook object names stay within 63 chars, a
 # 53-char release name (default + selfhost values) and asserts every release-prefixed name stays within
 # 63 chars with resolvable Secret references, and release "magnet" and asserts the historical names.
-# Each overlay render must set MAGNET_INSECURE_DEV_AUTH=1 on exactly the Deployments named in the
-# overlay's insecureDevAuth.services when the overlay sets it, else the generated values' list (and on no
-# other Deployment). The saas overlay (requireDigest) must also refuse any opt-in at render time.
+# No overlay render may set MAGNET_INSECURE_DEV_AUTH on any Deployment, and a render that sets it in a
+# service env must fail.
 # Usage: deploy/ci/render-chart.sh [output-dir]
 # Needs: helm (dependencies built via deploy/ci/helm-deps.sh), kubeconform, node + `pnpm install` (yaml package).
 # Env: HELM, KUBECONFORM (binary names), SKIP_KUBECONFORM=1 to render + grep only.
@@ -62,43 +61,38 @@ for entry in "${overlays[@]}"; do
       "$file"
   fi
   node scripts/check-rendered-secrets.mjs "$file"
-  # MAGNET_INSECURE_DEV_AUTH=1 must be on exactly the insecureDevAuth.services Deployments.
+  # No Deployment may carry MAGNET_INSECURE_DEV_AUTH: caller auth in Helm is always mTLS.
   node --input-type=module -e "
 import { readFileSync } from 'node:fs';
-import { parse, parseAllDocuments } from 'yaml';
-const values = parse(readFileSync(process.argv[2], 'utf8'));
-const overlay = process.argv[3] ? parse(readFileSync(process.argv[3], 'utf8')) : {};
-const expected = [...(overlay?.insecureDevAuth?.services ?? values.insecureDevAuth?.services ?? [])].sort();
-const actual = parseAllDocuments(readFileSync(process.argv[1], 'utf8'))
+import { parseAllDocuments } from 'yaml';
+const flagged = parseAllDocuments(readFileSync(process.argv[1], 'utf8'))
   .map((d) => d.toJS())
   .filter((d) => d?.kind === 'Deployment')
   .filter((d) =>
     (d.spec?.template?.spec?.containers ?? []).some((c) =>
-      (c.env ?? []).some((e) => e.name === 'MAGNET_INSECURE_DEV_AUTH' && e.value === '1'),
+      (c.env ?? []).some((e) => e.name === 'MAGNET_INSECURE_DEV_AUTH'),
     ),
   )
   .map((d) => d.metadata.name)
   .sort();
-if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-  console.log(
-    '::error::MAGNET_INSECURE_DEV_AUTH=1 Deployments [' + actual.join(', ') + '] != expected [' + expected.join(', ') + ']',
-  );
+if (flagged.length > 0) {
+  console.log('::error::MAGNET_INSECURE_DEV_AUTH set on Deployments [' + flagged.join(', ') + ']; expected none');
   process.exit(1);
 }
-" "$file" "${chart}/values.yaml" "$([[ "$extra" == -f\ * ]] && echo "${extra#-f }" || true)"
+" "$file"
   echo "::endgroup::"
 done
 
-# Production (requireDigest) must refuse MAGNET_INSECURE_DEV_AUTH: opting a service in must fail the render.
-echo "::group::render saas-insecure-dev-auth-rejected"
-err="$out/saas-insecure.err"
-if "$helm_bin" template magnet "$chart" --namespace magnet -f "${chart}/values-saas.yaml" "${digest_args[@]}" \
-  --set 'insecureDevAuth.services={platform-api}' >/dev/null 2>"$err"; then
-  echo "::error::values-saas.yaml render with insecureDevAuth.services={platform-api} succeeded; requireDigest must reject it"
+# Setting MAGNET_INSECURE_DEV_AUTH in any service env must fail the render (default values, no overlay).
+echo "::group::render insecure-dev-auth-rejected"
+err="$out/insecure-dev-auth.err"
+if "$helm_bin" template magnet "$chart" --namespace magnet \
+  --set-string 'services.platform-api.env.MAGNET_INSECURE_DEV_AUTH=1' >/dev/null 2>"$err"; then
+  echo "::error::render with services.platform-api.env.MAGNET_INSECURE_DEV_AUTH=1 succeeded; the chart must reject it"
   exit 1
 fi
-if ! grep -q requireDigest "$err"; then
-  echo "::error::saas insecureDevAuth render failed, but not because of requireDigest: $(cat "$err")"
+if ! grep -q 'MAGNET_INSECURE_DEV_AUTH is not allowed in Helm (service platform-api)' "$err"; then
+  echo "::error::insecure-dev-auth render failed, but not because of the chart guard: $(cat "$err")"
   exit 1
 fi
 echo "::endgroup::"

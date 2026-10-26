@@ -259,9 +259,9 @@ Self-hosted durable workflow engine: one workflow per task, delegations as child
 <!-- generated:start comp:workload-identity -->
 ## Workload Identity (`workload-identity`, BACKEND)
 
-Issues SPIFFE identities and workload certificates to every service and to each agent instance, so the guard, connector runner and proxy authenticate callers with mTLS.
+Issues SPIFFE identities and workload certificates so the guard, connector runner and proxy authenticate callers with mTLS. Each service's SPIFFE-ID certificate is a static Vault secret at magnet/<svc>/tls (seeded by deploy/ci/seed-vault.sh), mounted into the pod by an ExternalSecret (deploy/services.yaml helmMtls) rather than fetched from SPIRE over the Workload API. Agent-instance identities are still registered with SPIRE by Agent Runtime.
 
-**Tech:** SPIRE, SPIFFE, mTLS
+**Tech:** SPIRE, SPIFFE, mTLS, HashiCorp Vault (static magnet/<svc>/tls certs), External Secrets Operator (ExternalSecret)
 <!-- generated:end comp:workload-identity -->
 
 <!-- generated:start comp:ci-pipeline -->

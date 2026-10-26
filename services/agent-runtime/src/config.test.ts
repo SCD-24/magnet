@@ -70,8 +70,8 @@ describe('configSchema', () => {
     const res = configSchema.safeParse({
       NODE_ENV: 'production',
       DATABASE_URL: 'd',
-      REGISTRY_URL: 'r',
-      MEMORY_ENGINE_URL: 'm',
+      REGISTRY_URL: 'https://r',
+      MEMORY_ENGINE_URL: 'https://m',
     });
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);
     expect(res.success).toBe(false);
@@ -149,8 +149,8 @@ describe('configSchema', () => {
     const res = configSchema.safeParse({
       NODE_ENV: 'production',
       DATABASE_URL: 'd',
-      REGISTRY_URL: 'r',
-      MEMORY_ENGINE_URL: 'm',
+      REGISTRY_URL: 'https://r',
+      MEMORY_ENGINE_URL: 'https://m',
       ...TLS,
     });
     expect(res.success).toBe(true);

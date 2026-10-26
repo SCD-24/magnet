@@ -159,55 +159,102 @@ describe('magnet umbrella chart (static checks)', () => {
     expect(ok).toBe(true);
   });
 
-  it('opts exactly the Compose-insecure services into MAGNET_INSECURE_DEV_AUTH via insecureDevAuth.services', () => {
-    const manifest = parse(
-      readFileSync(fileURLToPath(new URL('../deploy/services.yaml', import.meta.url)), 'utf8'),
-    ) as {
-      services: {
-        name: string;
-        env?: Record<string, string>;
-        compose?: { env?: Record<string, string> };
-        deploy: { kubernetes: boolean };
-      }[];
-    };
-    const composeSet = manifest.services
-      .filter((s) => s.deploy.kubernetes && s.compose?.env?.MAGNET_INSECURE_DEV_AUTH === '1')
-      .map((s) => s.name)
-      .sort();
+  type ManifestService = {
+    name: string;
+    language: string;
+    env?: Record<string, string>;
+    helmEnv?: Record<string, string>;
+    compose?: { env?: Record<string, string> };
+    deploy: { kubernetes: boolean };
+  };
+  type HelmValues = {
+    insecureDevAuth?: unknown;
+    services?: Record<string, { env?: Record<string, string>; mtls?: unknown }>;
+  };
+  const manifestServices = (): ManifestService[] =>
+    (
+      parse(
+        readFileSync(fileURLToPath(new URL('../deploy/services.yaml', import.meta.url)), 'utf8'),
+      ) as { services: ManifestService[] }
+    ).services;
+  const nodeServices = (): string[] =>
+    manifestServices()
+      .filter((s) => s.deploy.kubernetes && s.language === 'node')
+      .map((s) => s.name);
+  const overlays = ['values-saas.yaml', 'values-selfhost.yaml', 'ci/kind-values.yaml'];
+
+  it('never sets MAGNET_INSECURE_DEV_AUTH in Helm values or overlays (Compose still may)', () => {
+    const manifest = manifestServices();
+    const composeSet = manifest.filter((s) => s.compose?.env?.MAGNET_INSECURE_DEV_AUTH === '1');
     expect(composeSet.length).toBeGreaterThan(0);
-    const base = parse(readFileSync(join(chart, '../values.base.yaml'), 'utf8')) as {
-      insecureDevAuth: { services: string[] };
-    };
-    expect([...base.insecureDevAuth.services].sort()).toEqual(composeSet);
-    // Never a services.yaml default: the Helm opt-in must go away once mTLS is wired.
-    for (const s of manifest.services) {
+    for (const s of manifest) {
       expect(s.env ?? {}, s.name).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');
+      expect(s.helmEnv ?? {}, s.name).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');
     }
-    const generated = parse(read('values.yaml')) as {
-      services: Record<string, { env?: Record<string, string>; mtls?: unknown }>;
-    };
-    for (const [name, svc] of Object.entries(generated.services)) {
-      expect(svc.env ?? {}, name).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');
+    const base = parse(readFileSync(join(chart, '../values.base.yaml'), 'utf8')) as HelmValues;
+    expect(base).not.toHaveProperty('insecureDevAuth');
+    for (const rel of ['values.yaml', ...overlays]) {
+      const values = parse(read(rel)) as HelmValues;
+      expect(values, rel).not.toHaveProperty('insecureDevAuth');
+      for (const [name, svc] of Object.entries(values.services ?? {})) {
+        expect(svc.env ?? {}, `${rel} ${name}`).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');
+      }
     }
-    // Opt-in only for services that exist in the chart and have no Helm mTLS wiring.
-    for (const name of base.insecureDevAuth.services) {
-      expect(generated.services, name).toHaveProperty(name);
-      expect(generated.services[name], name).not.toHaveProperty('mtls');
-    }
-    for (const [name, svc] of Object.entries(generated.services)) {
-      if (svc.mtls !== undefined) expect(base.insecureDevAuth.services, name).not.toContain(name);
-    }
-    expect(read('templates/_helpers.tpl')).toContain('MAGNET_INSECURE_DEV_AUTH');
   });
 
-  it('production overlay has no insecureDevAuth services and the chart rejects them under requireDigest', () => {
-    const saas = parse(read('values-saas.yaml')) as { insecureDevAuth?: { services?: string[] } };
-    expect(saas.insecureDevAuth?.services).toEqual([]);
+  it('gives every Node service an mtls block in the generated values', () => {
+    const generated = parse(read('values.yaml')) as HelmValues;
+    const names = nodeServices();
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) expect(generated.services?.[name], name).toHaveProperty('mtls');
+  });
+
+  it('fails the render when a service env sets MAGNET_INSECURE_DEV_AUTH', () => {
     const helpers = read('templates/_helpers.tpl');
-    expect(helpers).toContain('$root.Values.global.requireDigest');
     expect(helpers).toContain(
-      'MAGNET_INSECURE_DEV_AUTH is not allowed for %s when global.requireDigest=true (production)',
+      'MAGNET_INSECURE_DEV_AUTH is not allowed in Helm (service %s): inter-service caller auth is mTLS',
     );
+    expect(helpers).not.toContain('insecureDevAuth');
+  });
+
+  it('runs every Node service with NODE_ENV=production in the saas and selfhost overlays only', () => {
+    for (const rel of ['values-saas.yaml', 'values-selfhost.yaml']) {
+      const values = parse(read(rel)) as HelmValues;
+      for (const name of nodeServices()) {
+        expect(values.services?.[name]?.env?.NODE_ENV, `${rel} ${name}`).toBe('production');
+      }
+    }
+    // kind runs health-only (TEMPORAL_ADDRESS / MODEL_GATEWAY_URL blanked), which production refuses.
+    for (const rel of ['values.yaml', 'ci/kind-values.yaml']) {
+      const values = parse(read(rel)) as HelmValues;
+      for (const [name, svc] of Object.entries(values.services ?? {})) {
+        expect(svc.env ?? {}, `${rel} ${name}`).not.toHaveProperty('NODE_ENV');
+      }
+    }
+  });
+
+  // Rendered env of one service after `-f overlay`: maps merge per key, empty values are dropped.
+  const renderedEnv = (overlay: string, name: string): Record<string, string> => {
+    const base = parse(read('values.yaml')) as HelmValues;
+    const over = parse(read(overlay)) as HelmValues;
+    const env = { ...base.services?.[name]?.env, ...over.services?.[name]?.env };
+    return Object.fromEntries(Object.entries(env).filter(([, v]) => String(v) !== ''));
+  };
+
+  it('never leaves agent-worker MODEL_GATEWAY_TLS_* without an https MODEL_GATEWAY_URL in kind', () => {
+    // agent-worker config.ts refuses MODEL_GATEWAY_TLS_* unless MODEL_GATEWAY_URL is https://.
+    const env = renderedEnv('ci/kind-values.yaml', 'agent-worker');
+    expect(env).not.toHaveProperty('MODEL_GATEWAY_URL');
+    for (const key of ['MODEL_GATEWAY_TLS_CERT', 'MODEL_GATEWAY_TLS_KEY', 'MODEL_GATEWAY_TLS_CA']) {
+      expect(env, key).not.toHaveProperty(key);
+    }
+  });
+
+  it('rejects an overlay that still sets insecureDevAuth', () => {
+    const schema = JSON.parse(read('values.schema.json')) as object;
+    const validate = new Ajv({ strict: false }).compile(schema);
+    const values = { ...(parse(read('values.yaml')) as object), insecureDevAuth: { services: [] } };
+    expect(validate(values)).toBe(false);
   });
 
   it('rejects literal values under services.*.secretEnv', () => {

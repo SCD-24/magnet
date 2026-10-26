@@ -118,7 +118,7 @@ Prerequisites: `kubectl`, `helm`, OpenTofu >= 1.10 (`tofu`), and a cluster with 
    helm install magnet deploy/helm/magnet -f deploy/helm/magnet/values-selfhost.yaml
    ```
 
-Read the chart notes printed after install. They contain an ACTION REQUIRED step: the imported Keycloak realm only allows redirect URIs and web origins for `http://localhost:5173`, so add your ingress host to the web-app client in the Keycloak admin console or login through the ingress fails. The notes also carry a hardening caveat: the Node services run without `NODE_ENV=production` and without inter-service mTLS in these overlays, so gRPC authorization is fail-open until mTLS is wired (`GRPC_TLS_CA`, `RUNTIME_TLS_*`, `GUARD_*`).
+Read the chart notes printed after install. They contain an ACTION REQUIRED step: the imported Keycloak realm only allows redirect URIs and web origins for `http://localhost:5173`, so add your ingress host to the web-app client in the Keycloak admin console or login through the ingress fails. In these overlays the Node services run with `NODE_ENV=production`, and every service that calls or serves another service uses inter-service mTLS with its certificate from Vault (`magnet/<svc>/tls`); the static web-app and the health-only oauth-broker stub have none. Callers present their SPIFFE ID (`spiffe://magnet.local/<service-name>`), which servers check where they keep a caller allowlist.
 
 ## Infrastructure as code
 

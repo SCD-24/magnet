@@ -2,7 +2,7 @@
 # Interaction: Egress Proxy → Workload Identity
 
 - **Participants:** `egress-proxy` → `workload-identity`
-- **Transport:** `SPIFFE Workload API (SVID / trust bundle)`
+- **Transport:** `ExternalSecret-mounted cert (Vault magnet/egress-proxy/tls; SPIFFE-ID cert + trust bundle)`
 <!-- generated:end edge:egress-proxy→workload-identity -->
 
 ## Contract

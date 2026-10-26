@@ -96,6 +96,10 @@ spec:
             - name: proxy
               containerPort: {{ int $svc.ports.proxy }}
             {{- end }}
+            {{- if hasKey $svc.ports "internal" }}
+            - name: internal
+              containerPort: {{ int $svc.ports.internal }}
+            {{- end }}
           env:
             {{- include "magnet.env" $ctx | nindent 12 }}
           readinessProbe:

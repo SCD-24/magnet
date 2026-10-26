@@ -12,6 +12,9 @@ const REQUIRED_IN_PRODUCTION = [
   'OIDC_AUDIENCE',
   'REGISTRY_URL',
   'WEB_ORIGIN',
+  'CHANNEL_TLS_CERT',
+  'CHANNEL_TLS_KEY',
+  'CHANNEL_TLS_CA',
 ] as const;
 
 /**
@@ -43,6 +46,14 @@ export const configSchema = z
       if (c[key] === undefined) {
         ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required in production` });
       }
+    }
+    // Anything but https:// (HTTP://, scheme-less host:port) would build a plaintext client.
+    if (c.REGISTRY_URL !== undefined && !c.REGISTRY_URL.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REGISTRY_URL'],
+        message: 'REGISTRY_URL must be https:// in production',
+      });
     }
   });
 

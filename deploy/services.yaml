@@ -14,6 +14,11 @@
 #                key inside the secret). Never put values here.
 #   mtls         { prefix, mountPath }: PEM files <prefix>_TLS_CERT/KEY/BUNDLE are
 #                mounted under mountPath (the env entries name the file paths).
+#   helmMtls     Same shape as `mtls`, Helm only: the workload cert from Vault magnet/<svc>/tls.
+#                Compose, tls-init and dev:all ignore it. A service has `mtls` or `helmMtls`, not both.
+#   helmEnv      Helm-only env, merged over `env` in the Helm values (TLS paths, https:// peer
+#                URLs); Compose and dev:all ignore it, so they stay plaintext.
+#   ports        http, plus optional grpc, proxy and internal (an internal mTLS HTTPS listener).
 #   secretFiles  Vault secrets mounted as files: { env?, mountPath, path, keys }.
 #   compose.env  Compose-only overrides. DATABASE_URL is built from the password
 #                variables docker-compose.yml's postgres service already requires.
@@ -65,6 +70,17 @@ services:
       DATABASE_URL:
         path: magnet/platform-api/db
         key: database_url
+    helmMtls:
+      prefix: GUARD
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      REGISTRY_URL: https://agent-registry:4101
+      REGISTRY_MTLS_URL: https://agent-registry:4101
+      # Production-required (config.ts REQUIRED_IN_PRODUCTION), with the GUARD_TLS_* trio.
+      GUARD_URL: https://policy-guard:4201
+      GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
+      GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -112,6 +128,8 @@ services:
         SERVICE: event-ingestion
     ports:
       http: 4010
+      # mTLS listener for channel-gateway (POST /v1/channel-messages); only started with CHANNEL_TLS_*.
+      internal: 4011
     healthPath: /healthz
     env:
       LOG_LEVEL: info
@@ -123,6 +141,16 @@ services:
       DATABASE_URL:
         path: magnet/event-ingestion/db
         key: database_url
+    helmMtls:
+      prefix: CHANNEL
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      REGISTRY_URL: https://agent-registry:4101
+      # Must equal ports.internal.
+      CHANNEL_PORT: '4011'
+      CHANNEL_TLS_CERT: /var/run/magnet/tls/tls.crt
+      CHANNEL_TLS_KEY: /var/run/magnet/tls/tls.key
+      CHANNEL_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -149,6 +177,8 @@ services:
         SERVICE: channel-gateway
     ports:
       http: 4020
+      # mTLS listener for agent-runtime (POST /internal/notify); only started with GATEWAY_TLS_*.
+      internal: 4021
     healthPath: /healthz
     env:
       LOG_LEVEL: info
@@ -162,6 +192,18 @@ services:
       SLACK_BOT_TOKEN:
         path: magnet/channel-gateway/slack
         key: bot_token
+    helmMtls:
+      prefix: GATEWAY
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      # event-ingestion's mTLS channel-messages listener (ports.internal), not its public 4010.
+      INGESTION_URL: https://event-ingestion:4011
+      REGISTRY_URL: https://agent-registry:4101
+      # Must equal ports.internal.
+      INTERNAL_PORT: '4021'
+      GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
+      GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
@@ -218,6 +260,19 @@ services:
       DATABASE_URL:
         path: magnet/agent-runtime/db
         key: database_url
+    helmMtls:
+      prefix: RUNTIME
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      # https:// required in production for REGISTRY_URL and MEMORY_ENGINE_URL.
+      REGISTRY_URL: https://agent-registry:4101
+      MEMORY_ENGINE_URL: https://memory-engine:4103
+      # Production-required (config.ts RUNTIME_KEYS), with the RUNTIME_TLS_* trio.
+      TOOL_REGISTRY_URL: https://tool-mcp-registry:4111
+      MODEL_GATEWAY_URL: https://model-gateway:4102
+      RUNTIME_TLS_CERT: /var/run/magnet/tls/tls.crt
+      RUNTIME_TLS_KEY: /var/run/magnet/tls/tls.key
+      RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -286,6 +341,17 @@ services:
       SHARED_FILES_S3_SECRET_KEY:
         path: magnet/agent-worker/s3
         key: secret_key
+    # A prefix cannot contain `_`, so the MODEL_GATEWAY_TLS_* file paths are set in helmEnv; the
+    # MODEL_TLS_* variables the prefix derives are not read by agent-worker.
+    helmMtls:
+      prefix: MODEL
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      # Workload cert presented to model-gateway (its only mTLS peer in Helm).
+      MODEL_GATEWAY_URL: https://model-gateway:4102
+      MODEL_GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
+      MODEL_GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
+      MODEL_GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -322,6 +388,15 @@ services:
       DATABASE_URL:
         path: magnet/task-scheduler/db
         key: database_url
+    helmMtls:
+      prefix: GRPC
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      # mTLS client to agent-registry.
+      REGISTRY_URL: https://agent-registry:4101
+      GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+      GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -351,6 +426,13 @@ services:
       DATABASE_URL:
         path: magnet/agent-registry/db
         key: database_url
+    helmMtls:
+      prefix: GRPC
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+      GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -391,6 +473,8 @@ services:
     mtls:
       prefix: GRPC
       mountPath: /var/run/magnet/tls
+    helmEnv:
+      CONNECTOR_RUNNER_GRPC_URL: https://connector-runner:4121
     compose:
       env:
         # Dev-only default so an existing .env without the variable still brings the stack up (#335);
@@ -422,6 +506,13 @@ services:
       DATABASE_URL:
         path: magnet/memory-engine/db
         key: database_url
+    helmMtls:
+      prefix: GRPC
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+      GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -462,6 +553,13 @@ services:
       VAULT_TOKEN:
         path: magnet/model-gateway/vault
         key: token
+    helmMtls:
+      prefix: GRPC
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+      GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
@@ -497,6 +595,13 @@ services:
       WEB_SEARCH_PROVIDER: brave
       # Must equal egress-proxy's: web_fetch keeps its deadline 2 s above this budget (#385).
       EGRESS_UPSTREAM_TIMEOUT_MS: &egressUpstreamTimeoutMs '20000'
+    helmMtls:
+      prefix: GRPC
+      mountPath: /var/run/magnet/tls
+    helmEnv:
+      GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+      GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+      GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     # In the default stack (with egress-proxy): platform-api reports web search available by default.
     compose:
       env:
@@ -563,6 +668,12 @@ services:
     mtls:
       prefix: GUARD
       mountPath: /var/run/magnet/tls
+    # model-gateway authorizes the IntentJudge caller by mTLS SPIFFE id.
+    helmEnv:
+      USER_DIRECTORY_URL: https://agent-registry:4101
+      PRINCIPALS_URL: https://agent-registry:4101
+      EXECUTOR_URL: https://connector-runner:4121
+      INTENT_JUDGE_URL: https://model-gateway:4102
     secretFiles:
       - env: GUARD_SIGNING_KEY_DIR
         mountPath: /var/run/magnet/guard-keys

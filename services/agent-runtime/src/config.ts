@@ -30,6 +30,8 @@ const RUNTIME_KEYS = [
   'RUNTIME_TLS_CA',
 ] as const;
 
+const PEER_URL_KEYS = ['REGISTRY_URL', 'MEMORY_ENGINE_URL'] as const;
+
 /** The agent-runtime workload's mTLS files: all three or none, in every environment. */
 export const RUNTIME_TLS_KEYS = ['RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY', 'RUNTIME_TLS_CA'] as const;
 
@@ -135,6 +137,17 @@ export const configSchema = z
     for (const key of RUNTIME_KEYS) {
       if (value[key] === undefined) {
         ctx.addIssue({ code: 'custom', path: [key], message: 'required in production' });
+      }
+    }
+    // Inter-service calls to the registry and memory-engine are mTLS in production: any other
+    // scheme (HTTP://, scheme-less host:port) would build a plaintext client.
+    for (const key of PEER_URL_KEYS) {
+      if (value[key] !== undefined && !value[key].startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${key} must be https:// in production`,
+        });
       }
     }
   })

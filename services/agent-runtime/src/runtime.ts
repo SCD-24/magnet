@@ -1,13 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { createPool } from '@magnet/db';
-import {
-  Agents,
-  ChannelLinks,
-  MemoryContext,
-  PolicyGuard,
-  ProviderConnections,
-  ToolCatalog,
-} from '@magnet/guard-proto';
+import { ChannelLinks } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
 import { createGrpcClient } from '@magnet/service-kit';
@@ -16,7 +8,6 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
-import type { GuardClient } from './agent-message-guard.js';
 import { agentMessageLimits, missingDeliveryKeys, wakeRetryLimits } from './config.js';
 import type { Config } from './config.js';
 import { logAlerts } from './guard-error.js';
@@ -29,6 +20,8 @@ import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
 import { createControlSubscriber } from './control-subscriber.js';
 import { createHeldWakeApprovalSubscriber } from './held-wake-approval-subscriber.js';
+import { grpcClients, providerConnectionsClient, tlsMaterial } from './runtime-clients.js';
+import type { RuntimeConfig, RuntimeOverrides } from './runtime-clients.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
 import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
@@ -36,17 +29,13 @@ import { createSubscriber } from './subscriber.js';
 import { warnWebSearchUnreachable } from './web-search-warning.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
 
+export { providerConnectionsClient };
+export type { RuntimeConfig, RuntimeOverrides };
+
 /** Handle to stop the running runtime. */
 export interface RuntimeHandle {
   close(): Promise<void>;
 }
-
-/** Config narrowed to the keys the runtime needs. */
-export type RuntimeConfig = Config & {
-  DATABASE_URL: string;
-  REGISTRY_URL: string;
-  MEMORY_ENGINE_URL: string;
-};
 
 /**
  * Keys without which the runtime cannot route messages or run tasks. The tool catalog, Policy
@@ -69,13 +58,6 @@ export function missingRuntimeKeys(config: Config): string[] {
  */
 export function isRuntimeConfigured(config: Config): config is RuntimeConfig {
   return missingRuntimeKeys(config).length === 0;
-}
-
-/** The RUNTIME_TLS_* files, when all three are set (config.ts enforces all or none for tools). */
-function tlsFiles(config: Config): { cert: string; key: string; ca: string } | undefined {
-  const { RUNTIME_TLS_CERT: cert, RUNTIME_TLS_KEY: key, RUNTIME_TLS_CA: ca } = config;
-  if (cert === undefined || key === undefined || ca === undefined) return undefined;
-  return { cert, key, ca };
 }
 
 async function listenClient(url: string): Promise<pg.Client> {
@@ -107,42 +89,6 @@ async function connectClient(
   const clientConn = await Connection.connect({ address: config.TEMPORAL_ADDRESS });
   const temporal = new Client({ connection: clientConn, namespace: config.TEMPORAL_NAMESPACE });
   return { clientConn, temporal };
-}
-
-function tlsMaterial(config: Config) {
-  const files = tlsFiles(config);
-  if (files === undefined) {
-    throw new Error('RUNTIME_TLS_CERT, RUNTIME_TLS_KEY and RUNTIME_TLS_CA must be set');
-  }
-  return {
-    cert: readFileSync(files.cert),
-    key: readFileSync(files.key),
-    ca: readFileSync(files.ca),
-  };
-}
-
-/**
- * Tool catalog client over mTLS as the agent-runtime workload.
- * @param config - runtime configuration.
- * @param logger - service logger.
- * @returns the ToolCatalog client, or undefined (agents get no catalog tools) when not configured.
- */
-function toolCatalogClient(config: RuntimeConfig, logger: Logger) {
-  if (config.TOOL_REGISTRY_URL === undefined || tlsFiles(config) === undefined) {
-    const missing = [
-      ...(config.TOOL_REGISTRY_URL === undefined ? (['TOOL_REGISTRY_URL'] as const) : []),
-      ...(tlsFiles(config) === undefined ? (['RUNTIME_TLS_*'] as const) : []),
-    ];
-    logger.warn(
-      { event: 'tools.disabled', missing },
-      'tool catalog disabled: TOOL_REGISTRY_URL or RUNTIME_TLS_* unset; agents run without catalog tools',
-    );
-    return undefined;
-  }
-  return createGrpcClient(ToolCatalog, {
-    baseUrl: config.TOOL_REGISTRY_URL,
-    tls: tlsMaterial(config),
-  });
 }
 
 function digestSignaler(temporal: Client): NonNullable<DeliveryDeps['signalDigest']> {
@@ -184,66 +130,6 @@ function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, lo
     signalDigest: digestSignaler(temporal),
     channelLinks: createGrpcClient(ChannelLinks, { baseUrl: registry, tls }),
   } satisfies DeliveryDeps;
-}
-
-/** Guard client over mTLS as the agent-runtime workload; absent when GUARD_URL is unset. */
-function guardClient(config: RuntimeConfig, logger: Logger) {
-  if (config.GUARD_URL === undefined) {
-    logger.warn(
-      { event: 'agent_messaging.disabled', reason: 'guard_unset' },
-      'agent messaging disabled: GUARD_URL unset; send_agent_message is not offered and agents are not told they can message teammates',
-    );
-    return undefined;
-  }
-  return createGrpcClient(PolicyGuard, { baseUrl: config.GUARD_URL, tls: tlsMaterial(config) });
-}
-
-/**
- * Model gateway ProviderConnections client (HasCredentials for the web-search key); mTLS when the
- * URL is https:// and the RUNTIME_TLS_* trio is set. Absent when MODEL_GATEWAY_URL is unset (web_search is then not offered).
- * Exported for tests.
- */
-export function providerConnectionsClient(config: RuntimeConfig) {
-  if (config.MODEL_GATEWAY_URL === undefined) return undefined;
-  const tls =
-    config.MODEL_GATEWAY_URL.startsWith('https://') && tlsFiles(config) !== undefined
-      ? tlsMaterial(config)
-      : undefined;
-  return createGrpcClient(ProviderConnections, {
-    baseUrl: config.MODEL_GATEWAY_URL,
-    ...(tls === undefined ? {} : { tls }),
-  });
-}
-
-const withAt = (handle: string): string =>
-  handle === '' || handle.startsWith('@') ? handle : `@${handle}`;
-
-/**
- * Registry Agents client whose ResolveHandle accepts the bare handle that message mentions and
- * `send_agent_message` carry: the registry stores handles `@`-prefixed, so a bare one never matched.
- */
-function agentsClient(config: RuntimeConfig) {
-  const client = createGrpcClient(Agents, { baseUrl: config.REGISTRY_URL });
-  const resolveHandle: typeof client.resolveHandle = (req, options) =>
-    client.resolveHandle({ ...req, handle: withAt(req.handle ?? '') }, options);
-  return { ...client, resolveHandle };
-}
-
-/** Test seam: replaces a client the runtime would otherwise build from its configuration. */
-export interface RuntimeOverrides {
-  /** Policy Guard stand-in; with it send_agent_message is on although GUARD_URL is unset. */
-  guard?: GuardClient;
-}
-
-function grpcClients(config: RuntimeConfig, logger: Logger, overrides: RuntimeOverrides) {
-  const guard = overrides.guard ?? guardClient(config, logger);
-  return {
-    agents: agentsClient(config),
-    memory: createGrpcClient(MemoryContext, { baseUrl: config.MEMORY_ENGINE_URL }),
-    tools: toolCatalogClient(config, logger),
-    providerConnections: providerConnectionsClient(config),
-    guard,
-  };
 }
 
 /** Counts agent-worker pollers through Temporal's DescribeTaskQueue. */

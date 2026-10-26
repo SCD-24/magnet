@@ -27,15 +27,19 @@ cleanup:
   enabled: true
 
 # Temporal is disabled, so services with a health-only mode must not try to reach it
-# (empty = env var not rendered = unset). agent-runtime needs no override: its RUNTIME_TLS_*
-# defaults are empty, so isRuntimeConfigured() is false and it serves /healthz only;
-# policy-guard's Temporal channel is lazy.
+# (empty = env var not rendered = unset). agent-runtime has no override: it starts its runtime
+# (and connects to Temporal) whenever DATABASE_URL, REGISTRY_URL and MEMORY_ENGINE_URL are set
+# (runtime.ts CORE_RUNTIME_KEYS), whatever RUNTIME_TLS_* holds; policy-guard's Temporal channel is lazy.
 services:
   # main.ts: without TEMPORAL_ADDRESS the scheduler serves /healthz only.
   task-scheduler:
     env:
       TEMPORAL_ADDRESS: ''
-  # main.ts: without MODEL_GATEWAY_URL the worker serves /healthz only.
+  # main.ts: without MODEL_GATEWAY_URL the worker serves /healthz only. config.ts refuses
+  # MODEL_GATEWAY_TLS_* without an https:// MODEL_GATEWAY_URL, so they are blanked with it.
   agent-worker:
     env:
       MODEL_GATEWAY_URL: ''
+      MODEL_GATEWAY_TLS_CERT: ''
+      MODEL_GATEWAY_TLS_KEY: ''
+      MODEL_GATEWAY_TLS_CA: ''

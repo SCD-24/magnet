@@ -7,14 +7,6 @@ global:
   imagePullPolicy: ''
   imagePullSecrets: []
   requireDigest: false
-insecureDevAuth:
-  services:
-    - 'channel-gateway'
-    - 'agent-registry'
-    - 'memory-engine'
-    - 'model-gateway'
-    - 'connector-runner'
-    - 'platform-api'
 migrations:
   enabled: true
   activeDeadlineSeconds: 900
@@ -146,14 +138,15 @@ services:
       http: 4000
     healthPath: '/healthz'
     env:
-      GUARD_TLS_CA: ''
-      GUARD_TLS_CERT: ''
-      GUARD_TLS_KEY: ''
-      GUARD_URL: ''
+      GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_MTLS_URL: 'https://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       TOOL_REGISTRY_URL: ''
       WEB_ORIGIN: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: 'brave'
@@ -164,6 +157,9 @@ services:
     dependsOnMigrations: true
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'GUARD'
+      mountPath: '/var/run/magnet/tls'
   event-ingestion:
     enabled: true
     kind: 'deployment'
@@ -173,12 +169,17 @@ services:
       digest: ''
     ports:
       http: 4010
+      internal: 4011
     healthPath: '/healthz'
     env:
+      CHANNEL_PORT: '4011'
+      CHANNEL_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      CHANNEL_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      CHANNEL_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       WEB_ORIGIN: 'http://localhost:5173'
     secretEnv:
       DATABASE_URL:
@@ -187,6 +188,9 @@ services:
     dependsOnMigrations: true
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'CHANNEL'
+      mountPath: '/var/run/magnet/tls'
   channel-gateway:
     enabled: true
     kind: 'deployment'
@@ -196,11 +200,16 @@ services:
       digest: ''
     ports:
       http: 4020
+      internal: 4021
     healthPath: '/healthz'
     env:
-      INGESTION_URL: 'http://event-ingestion:4010'
+      GATEWAY_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GATEWAY_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GATEWAY_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      INGESTION_URL: 'https://event-ingestion:4011'
+      INTERNAL_PORT: '4021'
       LOG_LEVEL: 'info'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       WEB_APP_URL: 'http://localhost:5173'
     secretEnv:
       SLACK_BOT_TOKEN:
@@ -212,6 +221,9 @@ services:
     dependsOnMigrations: false
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'GATEWAY'
+      mountPath: '/var/run/magnet/tls'
   agent-runtime:
     enabled: true
     kind: 'deployment'
@@ -226,15 +238,15 @@ services:
       COMPUTER_URL: ''
       GUARD_URL: ''
       LOG_LEVEL: 'info'
-      MEMORY_ENGINE_URL: 'http://memory-engine:4103'
-      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
-      REGISTRY_URL: 'http://agent-registry:4101'
-      RUNTIME_TLS_CA: ''
-      RUNTIME_TLS_CERT: ''
-      RUNTIME_TLS_KEY: ''
+      MEMORY_ENGINE_URL: 'https://memory-engine:4103'
+      MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      REGISTRY_URL: 'https://agent-registry:4101'
+      RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      RUNTIME_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      RUNTIME_TLS_KEY: '/var/run/magnet/tls/tls.key'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
-      TOOL_REGISTRY_URL: ''
+      TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
       WEB_SEARCH_PROVIDER: 'brave'
     secretEnv:
       DATABASE_URL:
@@ -243,6 +255,9 @@ services:
     dependsOnMigrations: true
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'RUNTIME'
+      mountPath: '/var/run/magnet/tls'
   agent-worker:
     enabled: true
     kind: 'deployment'
@@ -259,10 +274,10 @@ services:
       COMPUTER_TLS_KEY: ''
       COMPUTER_URL: ''
       LOG_LEVEL: 'info'
-      MODEL_GATEWAY_TLS_CA: ''
-      MODEL_GATEWAY_TLS_CERT: ''
-      MODEL_GATEWAY_TLS_KEY: ''
-      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
+      MODEL_GATEWAY_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      MODEL_GATEWAY_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      MODEL_GATEWAY_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      MODEL_GATEWAY_URL: 'https://model-gateway:4102'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
@@ -279,6 +294,9 @@ services:
     dependsOnMigrations: true
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'MODEL'
+      mountPath: '/var/run/magnet/tls'
   task-scheduler:
     enabled: true
     kind: 'deployment'
@@ -290,8 +308,11 @@ services:
       http: 4050
     healthPath: '/healthz'
     env:
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
     secretEnv:
@@ -301,6 +322,9 @@ services:
     dependsOnMigrations: true
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'GRPC'
+      mountPath: '/var/run/magnet/tls'
   agent-registry:
     enabled: true
     kind: 'deployment'
@@ -313,6 +337,9 @@ services:
       grpc: 4101
     healthPath: '/healthz'
     env:
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
     secretEnv:
       DATABASE_URL:
@@ -321,6 +348,9 @@ services:
     dependsOnMigrations: true
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'GRPC'
+      mountPath: '/var/run/magnet/tls'
   tool-mcp-registry:
     enabled: true
     kind: 'deployment'
@@ -333,7 +363,7 @@ services:
       grpc: 4111
     healthPath: '/healthz'
     env:
-      CONNECTOR_RUNNER_GRPC_URL: 'http://connector-runner:4121'
+      CONNECTOR_RUNNER_GRPC_URL: 'https://connector-runner:4121'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
@@ -360,6 +390,9 @@ services:
       grpc: 4103
     healthPath: '/healthz'
     env:
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
     secretEnv:
       DATABASE_URL:
@@ -368,6 +401,9 @@ services:
     dependsOnMigrations: true
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'GRPC'
+      mountPath: '/var/run/magnet/tls'
   model-gateway:
     enabled: true
     kind: 'deployment'
@@ -382,6 +418,9 @@ services:
     env:
       ANTHROPIC_CACHE_TTL: '5m'
       ANTHROPIC_OAUTH_CLIENT_ID: ''
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       INTENT_JUDGE_MAX_CONCURRENCY: '8'
       LOG_LEVEL: 'info'
       MODEL_CHEAP: 'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5'
@@ -396,6 +435,9 @@ services:
     dependsOnMigrations: false
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'GRPC'
+      mountPath: '/var/run/magnet/tls'
   connector-runner:
     enabled: true
     kind: 'deployment'
@@ -410,12 +452,18 @@ services:
     env:
       EGRESS_PROXY_URL: 'http://egress-proxy:4212'
       EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       WEB_SEARCH_PROVIDER: 'brave'
     secretEnv: {}
     dependsOnMigrations: false
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'GRPC'
+      mountPath: '/var/run/magnet/tls'
   policy-guard:
     enabled: true
     kind: 'deployment'
@@ -430,22 +478,22 @@ services:
     env:
       COMPUTER_KEYS_URL: 'https://computer-runtime:4241'
       EGRESS_KEYS_URL: 'https://egress-proxy:4211'
-      EXECUTOR_URL: 'http://connector-runner:4121'
+      EXECUTOR_URL: 'https://connector-runner:4121'
       GUARD_KEYSET_ROOT_KEY_DIR: '/var/run/magnet/guard-root-key'
       GUARD_SIGNING_KEY_DIR: '/var/run/magnet/guard-keys'
       GUARD_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
       INTENT_JUDGE_TIMEOUT_MS: '5000'
-      INTENT_JUDGE_URL: 'http://model-gateway:4102'
+      INTENT_JUDGE_URL: 'https://model-gateway:4102'
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
-      PRINCIPALS_URL: 'http://agent-registry:4101'
+      PRINCIPALS_URL: 'https://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_RISK_URL: 'https://tool-mcp-registry:4111'
-      USER_DIRECTORY_URL: 'http://agent-registry:4101'
+      USER_DIRECTORY_URL: 'https://agent-registry:4101'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/policy-guard/db'

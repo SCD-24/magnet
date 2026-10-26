@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Workload Identity
 
 - **Participants:** `policy-engine` → `workload-identity`
-- **Transport:** `SPIFFE Workload API (SVID / trust bundle)`
+- **Transport:** `ExternalSecret-mounted cert (Vault magnet/policy-engine/tls; SPIFFE-ID cert + trust bundle)`
 <!-- generated:end edge:policy-engine→workload-identity -->
 
 ## Contract

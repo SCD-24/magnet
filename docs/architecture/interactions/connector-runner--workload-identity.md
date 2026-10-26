@@ -2,7 +2,7 @@
 # Interaction: Connector Runner → Workload Identity
 
 - **Participants:** `connector-runner` → `workload-identity`
-- **Transport:** `SPIFFE Workload API (SVID / trust bundle)`
+- **Transport:** `ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)`
 <!-- generated:end edge:connector-runner→workload-identity -->
 
 ## Contract

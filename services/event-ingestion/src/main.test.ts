@@ -1,5 +1,22 @@
-import { describe, expect, it } from 'vitest';
-import { start } from './main.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { UserDirectory } from '@magnet/guard-proto';
+import { createGrpcClient } from '@magnet/service-kit';
+import { start, userDirectoryClient } from './main.js';
+
+vi.mock('@magnet/service-kit', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@magnet/service-kit')>();
+  return { ...actual, createGrpcClient: vi.fn(actual.createGrpcClient) };
+});
+
+const fx = (name: string): string =>
+  fileURLToPath(new URL(`../../../packages/service-kit/src/__fixtures__/${name}`, import.meta.url));
+const TLS = {
+  CHANNEL_TLS_CERT: fx('test-server.crt'),
+  CHANNEL_TLS_KEY: fx('test-server.key'),
+  CHANNEL_TLS_CA: fx('test-ca.crt'),
+};
 
 describe('event-ingestion', () => {
   it('serves /healthz and 404s unknown paths', async () => {
@@ -13,5 +30,30 @@ describe('event-ingestion', () => {
     } finally {
       await handle.close();
     }
+  });
+});
+
+describe('userDirectoryClient', () => {
+  beforeEach(() => {
+    vi.mocked(createGrpcClient).mockClear();
+  });
+
+  it('presents the channel workload certificate to an https REGISTRY_URL', () => {
+    userDirectoryClient('https://registry:9443', TLS);
+    expect(createGrpcClient).toHaveBeenCalledWith(UserDirectory, {
+      baseUrl: 'https://registry:9443',
+      tls: {
+        cert: readFileSync(fx('test-server.crt')),
+        key: readFileSync(fx('test-server.key')),
+        ca: readFileSync(fx('test-ca.crt')),
+      },
+    });
+  });
+
+  it('stays plaintext for an http REGISTRY_URL', () => {
+    userDirectoryClient('http://registry:9090', TLS);
+    expect(createGrpcClient).toHaveBeenCalledWith(UserDirectory, {
+      baseUrl: 'http://registry:9090',
+    });
   });
 });

@@ -13,11 +13,7 @@ dependencies gated by `temporal.enabled`, `keycloak.enabled` and `spire.enabled`
 - `values-selfhost.yaml`: in-cluster Temporal and Keycloak, SPIRE on, single replicas.
 - `ci/kind-values.yaml`: CI smoke overlay for kind with locally loaded images.
 
-`insecureDevAuth.services` (in the base values) lists the services that get `MAGNET_INSECURE_DEV_AUTH=1`
-because they run without inter-service mTLS; empty it only once mTLS is wired. Production
-(`global.requireDigest=true`, e.g. `values-saas.yaml`) rejects it: the SaaS overlay sets the list to `[]`, so
-until mTLS is wired (#417) those services' plaintext gRPC servers fail to start (crash-looping the SaaS
-release) and their remaining endpoints deny callers without a peer identity.
+Helm sets no `MAGNET_INSECURE_DEV_AUTH`, and the chart refuses to render if a service env sets it. Every service that calls or serves another service runs inter-service mTLS (all but the static web-app and the health-only oauth-broker stub): its certificate comes from Vault at `magnet/<svc>/tls` through the existing ExternalSecret path (`tls.crt`, `tls.key`, `bundle.pem`, mounted read-only), and its peer identity is `spiffe://magnet.local/<service-name>`. The SaaS and self-host overlays run the Node services with `NODE_ENV=production`.
 
 ## Hook order
 
