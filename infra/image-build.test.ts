@@ -376,4 +376,13 @@ describe('agent-vm-image workflow job (#191)', () => {
     );
     expect(statSync(`${root}scripts/agent-vm-test.sh`).mode & 0o111).not.toBe(0);
   });
+
+  it('removes its containers with flags docker and podman both accept', () => {
+    const script = read('scripts/agent-vm-test.sh');
+    // `rm -f -t` is podman-only: docker rejects the flag, the cleanup trap swallows the error and
+    // the three privileged systemd containers outlive every run.
+    expect(script).not.toMatch(/\brm -f -t\b/);
+    expect(script).toContain('stop -t 1 "$c"');
+    expect(script).toContain('rm -f "$c"');
+  });
 });

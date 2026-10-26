@@ -5,6 +5,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { generateSse } from './model-e2e-stub-sse.js';
 
 /** A running stub HTTP server. */
 export interface StubServer {
@@ -126,11 +127,18 @@ export async function startStubVault(): Promise<StubVault> {
 /** Providers the stub provider serves. */
 export type ProviderName = 'anthropic' | 'openai' | 'openrouter';
 
-/** One scripted answer to a generate call; defaults to 200 with the default text and usage. */
+/**
+ * One scripted answer to a generate call; defaults to 200 with the default text and usage.
+ * Successes are streamed as server-sent events (see model-e2e-stub-sse.ts).
+ */
 export interface ScriptStep {
   /** HTTP status; >= 400 answers an error body in the provider's shape. */
   status?: number;
   text?: string;
+  /**
+   * Prompt tokens as the provider reports them: for Anthropic the uncached input (the gateway adds
+   * `cacheReadTokens` back), for Chat Completions the total including cached tokens.
+   */
   inputTokens?: number;
   outputTokens?: number;
   cacheReadTokens?: number;
@@ -226,63 +234,6 @@ function errorBody(provider: ProviderName, status: number): unknown {
   return { error: { message, type: 'stub_error' } };
 }
 
-function okBody(provider: ProviderName, model: string, step: ScriptStep): unknown {
-  const text = step.text ?? `stub reply from ${provider}`;
-  const input = step.inputTokens ?? 10;
-  const output = step.outputTokens ?? 5;
-  const call = step.toolCall;
-  if (provider === 'anthropic') {
-    const tool = call && [
-      { type: 'tool_use', id: call.id, name: call.name, input: JSON.parse(call.arguments) },
-    ];
-    return {
-      id: 'msg_stub',
-      type: 'message',
-      role: 'assistant',
-      model,
-      content: tool ?? [{ type: 'text', text }],
-      stop_reason: call ? 'tool_use' : 'end_turn',
-      stop_sequence: null,
-      usage: {
-        input_tokens: input,
-        output_tokens: output,
-        cache_read_input_tokens: step.cacheReadTokens ?? 0,
-      },
-    };
-  }
-  return {
-    id: 'chatcmpl-stub',
-    object: 'chat.completion',
-    created: 1,
-    model,
-    choices: [
-      {
-        index: 0,
-        message: call
-          ? {
-              role: 'assistant',
-              content: null,
-              tool_calls: [
-                {
-                  id: call.id,
-                  type: 'function',
-                  function: { name: call.name, arguments: call.arguments },
-                },
-              ],
-            }
-          : { role: 'assistant', content: text },
-        finish_reason: call ? 'tool_calls' : 'stop',
-      },
-    ],
-    usage: {
-      prompt_tokens: input,
-      completion_tokens: output,
-      total_tokens: input + output,
-      prompt_tokens_details: { cached_tokens: step.cacheReadTokens ?? 0 },
-    },
-  };
-}
-
 function apiKeyOf(headers: Record<string, string>): string {
   return headers['x-api-key'] ?? (headers.authorization ?? '').replace(/^Bearer\s+/i, '');
 }
@@ -314,7 +265,9 @@ export async function startStubProvider(): Promise<StubProvider> {
     const status = step.status ?? 200;
     const model = String((r.body as { model?: unknown } | undefined)?.model ?? 'unknown');
     if (status >= 400) return reply(res, route, status);
-    sendJson(res, status, okBody(route.provider, model, step));
+    // The gateway adapters call the SDKs in streaming mode, so a success is an SSE body.
+    res.writeHead(status, { 'content-type': 'text/event-stream' });
+    res.end(generateSse(route.provider, model, step));
     return status;
   };
   const reply = (res: ServerResponse, route: Route, status: number): number => {

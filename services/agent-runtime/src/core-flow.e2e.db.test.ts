@@ -47,7 +47,8 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('core chat turn on the real s
   }, SERVER_TIMEOUT_MS);
 
   afterAll(async () => {
-    await flow.close();
+    // beforeAll can fail (e.g. waiting for the stack lock) and leave nothing to close.
+    await (flow as CoreFlow | undefined)?.close();
   }, SERVER_TIMEOUT_MS);
 
   const connectOpenRouter = async (user: E2EUser): Promise<void> => {

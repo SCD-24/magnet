@@ -63,6 +63,41 @@ const refs = (list: string | string[]): ModelRef[] =>
   (Array.isArray(list) ? list : list.split(',')).map((s) => parseModelRef(s.trim()));
 
 /**
+ * The real SDK adapters (no retries, global fetch) pointed at the stub provider's routes.
+ * @param provider - stub provider.
+ * @param logger - gateway logger.
+ * @returns the adapters of `GenerateDeps`.
+ */
+export function stubAdapters(provider: StubProvider, logger: Logger): GenerateDeps['adapters'] {
+  const Anthropic = loadSdk<AnthropicClient>('@anthropic-ai/sdk');
+  const OpenAI = loadSdk<OaiClient>('openai');
+  const compat = (flavour: Flavour, baseURL: string) =>
+    createOpenAICompatAdapter({
+      flavour,
+      logger,
+      createClient: (apiKey) =>
+        new OpenAI({ apiKey, baseURL, maxRetries: 0, fetch: globalThis.fetch }),
+    });
+  const anthropic = createAnthropicAdapter({
+    createClient: (auth: ProviderAuth) =>
+      new Anthropic({
+        maxRetries: 0,
+        ...anthropicClientOptions(auth),
+        baseURL: `${provider.url}/anthropic`,
+        fetch: globalThis.fetch,
+      }),
+  });
+  const openai = compat('openai', `${provider.url}/openai/v1`);
+  // ChatGPT subscription credentials are out of scope; the chatgpt slot is never used.
+  return {
+    anthropic,
+    openai,
+    openrouter: compat('openrouter', `${provider.url}/openrouter/api/v1`),
+    chatgpt: openai,
+  };
+}
+
+/**
  * Build the gateway dependencies against the stubs.
  * @param vault - stub Vault.
  * @param provider - stub provider.
@@ -78,15 +113,6 @@ export function gatewayDeps(
   sleeps: number[],
   logger: Logger,
 ): GenerateDeps {
-  const Anthropic = loadSdk<AnthropicClient>('@anthropic-ai/sdk');
-  const OpenAI = loadSdk<OaiClient>('openai');
-  const compat = (flavour: Flavour, baseURL: string) =>
-    createOpenAICompatAdapter({
-      flavour,
-      logger,
-      createClient: (apiKey) =>
-        new OpenAI({ apiKey, baseURL, maxRetries: 0, fetch: globalThis.fetch }),
-    });
   const store = createCredentialStore({ addr: vault.url, token: vault.token });
   const cfg = Object.fromEntries(OAUTH_KEYS.map((k) => [k, provider.url])) as never;
   const frontier = refs(opts.frontier ?? DEFAULT_FRONTIER);
@@ -94,25 +120,9 @@ export function gatewayDeps(
   const allowlist = new Set(
     [...frontier, ...cheap, ...refs(opts.allowlist ?? [])].map((r) => `${r.provider}:${r.model}`),
   );
-  const anthropic = createAnthropicAdapter({
-    createClient: (auth: ProviderAuth) =>
-      new Anthropic({
-        maxRetries: 0,
-        ...anthropicClientOptions(auth),
-        baseURL: `${provider.url}/anthropic`,
-        fetch: globalThis.fetch,
-      }),
-  });
-  const openai = compat('openai', `${provider.url}/openai/v1`);
   return {
     store,
-    // ChatGPT subscription credentials are out of scope; the chatgpt slot is never used.
-    adapters: {
-      anthropic,
-      openai,
-      openrouter: compat('openrouter', `${provider.url}/openrouter/api/v1`),
-      chatgpt: openai,
-    },
+    adapters: stubAdapters(provider, logger),
     oauth: createSubscriptionOAuth({ store, config: cfg }),
     subscriptionProviders: [],
     defaults: { frontier, cheap },

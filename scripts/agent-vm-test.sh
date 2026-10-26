@@ -53,7 +53,11 @@ cleanup() {
       echo "::endgroup::" >&2
     done
   fi
-  for c in "${containers[@]}"; do "${engine[@]}" rm -f -t 1 "$c" >/dev/null 2>&1 || true; done
+  # `stop -t` and `rm -f` work under both engines; only podman accepts `-t` on `rm` (docker rejects it).
+  for c in "${containers[@]}"; do
+    "${engine[@]}" stop -t 1 "$c" >/dev/null 2>&1 || true
+    "${engine[@]}" rm -f "$c" >/dev/null 2>&1 || true
+  done
   rm -rf "$work"
   exit "$status"
 }
