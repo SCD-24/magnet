@@ -12,9 +12,10 @@
  */
 /* global process, URL */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { preferRustup } from './rustup-path.mjs';
 
 /** Suffixes of the service-backed Vitest suites (see INTEGRATION_TEST_GLOBS in vitest.shared.ts). */
@@ -70,16 +71,12 @@ function withCargoCap(env) {
   return { CARGO_BUILD_JOBS: WORKER_COUNT, RUST_TEST_THREADS: WORKER_COUNT, ...env };
 }
 
-preferRustup();
-
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
 /** argv index of the first user argument (after node and the script path). */
 const FIRST_ARG_INDEX = 2;
 /** Length of the `tests/` prefix and the `.rs` suffix stripped to name a Rust test target. */
 const TESTS_PREFIX_LEN = 'tests/'.length;
 const RS_SUFFIX_LEN = '.rs'.length;
-
-const files = process.argv.slice(FIRST_ARG_INDEX).filter((arg) => arg !== '--');
 
 /**
  * Find the nearest directory above a file that holds a package.json.
@@ -118,18 +115,34 @@ function run(cmd, args, cwd, env = process.env) {
   return result.status ?? 1;
 }
 
+/** Playwright specs (repo-relative); the web-app's jest `test` script does not match them. */
+const PLAYWRIGHT_SPEC = /^apps\/web-app\/e2e\/.+\.spec\.ts$/;
+/** Package script for Playwright specs: the shard runner, which never reuses a running server. */
+const E2E_SCRIPT = 'test:e2e:shards';
 /**
- * Group files by owning package directory.
- * @param {string[]} list - repo-relative test files.
- * @returns {Map<string, string[]>} package dir -> package-relative files.
+ * E2E_PORT_BASE when the caller does not set it. 47300-47305 (the default two shards plus visual)
+ * lie outside 4000-4111, and no service in deploy/services.yaml listens there.
  */
-function groupByPackage(list) {
+const E2E_PORT_BASE_DEFAULT = '47300';
+
+/**
+ * Group files by owning package directory and the package script that runs them: Playwright
+ * specs go to `test:e2e:shards`, everything else to `test`.
+ * @param {string[]} list - repo-relative test files.
+ * @returns {{dir: string, script: string, files: string[]}[]} one entry per package and script,
+ *   with package-relative files.
+ */
+export function groupByRunner(list) {
   const groups = new Map();
   for (const file of list) {
     const dir = packageDirOf(file);
-    groups.set(dir, [...(groups.get(dir) ?? []), relative(dir, resolve(root, file))]);
+    const script = PLAYWRIGHT_SPEC.test(file) ? E2E_SCRIPT : 'test';
+    const key = `${script}\0${dir}`;
+    const group = groups.get(key) ?? { dir, script, files: [] };
+    group.files.push(relative(dir, resolve(root, file)));
+    groups.set(key, group);
   }
-  return groups;
+  return [...groups.values()];
 }
 
 /**
@@ -176,19 +189,55 @@ function runAll() {
   return cargoStatus || pnpmStatus;
 }
 
-let status = 0;
-if (files.length === 0) {
-  status = runAll();
-} else {
+/**
+ * Environment of an E2E run: the caller's values, with E2E_PORT_BASE defaulted when unset or empty.
+ * @param {NodeJS.ProcessEnv} env - base environment.
+ * @returns {NodeJS.ProcessEnv} environment with E2E_PORT_BASE set.
+ */
+export function e2eEnv(env) {
+  return { ...env, E2E_PORT_BASE: env.E2E_PORT_BASE || E2E_PORT_BASE_DEFAULT };
+}
+
+/**
+ * Run the given test files, or the whole unit run when there are none.
+ * @param {string[]} files - repo-relative test files.
+ * @returns {number} exit status.
+ */
+function main(files) {
+  if (files.length === 0) return runAll();
+  let status = 0;
   const rustFiles = files.filter((file) => file.endsWith('.rs') && crateDirOf(file));
   for (const file of rustFiles) {
     status = cargoTest(crateDirOf(file) ?? root, file) || status;
   }
   const jsFiles = files.filter((file) => !rustFiles.includes(file));
-  for (const [dir, scoped] of groupByPackage(jsFiles)) {
+  for (const { dir, script, files: scoped } of groupByRunner(jsFiles)) {
     const integration = scoped.some((f) => INTEGRATION_SUFFIXES.some((s) => f.endsWith(s)));
     const env = integration ? { ...process.env, VITEST_SUITE: 'integration' } : unitEnv();
-    status = pnpm(['run', 'test', ...scoped], dir, env) || status;
+    const runEnv = script === E2E_SCRIPT ? e2eEnv(env) : env;
+    status = pnpm(['run', script, ...scoped], dir, runEnv) || status;
+  }
+  return status;
+}
+
+/**
+ * Whether the module at `moduleUrl` is the process entry script. Compares real paths: Node
+ * resolves symlinks in `import.meta.url` but not in `process.argv[1]`, so a symlinked checkout
+ * would otherwise skip the run and exit 0.
+ * @param {string | undefined} argvPath - process.argv[1].
+ * @param {string} moduleUrl - the module's import.meta.url.
+ * @returns {boolean} true when both name the same file.
+ */
+export function isEntry(argvPath, moduleUrl) {
+  if (!argvPath) return false;
+  try {
+    return realpathSync(argvPath) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
   }
 }
-process.exit(status);
+
+if (isEntry(process.argv[1], import.meta.url)) {
+  preferRustup();
+  process.exit(main(process.argv.slice(FIRST_ARG_INDEX).filter((arg) => arg !== '--')));
+}

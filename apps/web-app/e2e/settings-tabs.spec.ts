@@ -1,9 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openSettings } from './support/webSearch';
 
 const USERNAME = 'e2e-user';
 const TAB_NAMES = ['Account', 'Appearance', 'About'];
 /** Longer than the 2s row highlight so its removal can be observed. */
 const HIGHLIGHT_GONE_MS = 5000;
+const VIEWPORTS = {
+  desktop: { width: 1280, height: 800 },
+  phone: { width: 390, height: 844 },
+};
 
 /** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
@@ -96,3 +101,42 @@ test('deep link to the theme row selects Appearance', async ({ page }) => {
   await selectedTab(page, 'Appearance');
   await expect(page.locator('#appearance-theme')).toBeVisible();
 });
+
+/** Serves the real listing but with Anthropic connected, so its Disconnect button shows. */
+async function connectAnthropic(page: Page): Promise<void> {
+  await page.route('**/v1/model-providers', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const body = (await response.json()) as { providers: unknown[] };
+    const anthropic = {
+      provider: 'anthropic',
+      connected: true,
+      authKind: 'api_key',
+      keyHint: 'k9x2',
+      status: 'active',
+      connectedAt: new Date(0).toISOString(),
+      subscriptionAvailable: false,
+    };
+    return route.fulfill({ response, json: { ...body, providers: [anthropic] } });
+  });
+}
+
+for (const [name, viewport] of Object.entries(VIEWPORTS)) {
+  test(`Escape in the Disconnect question cancels it first, then closes Settings (${name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await connectAnthropic(page);
+    const dialog = await openSettings(page);
+    const trigger = dialog.getByRole('button', { name: /Disconnect Anthropic/ });
+    await trigger.click();
+    const confirm = dialog.getByRole('group', { name: 'Confirm disconnecting Anthropic' });
+    await expect(confirm).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  });
+}

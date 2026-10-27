@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { ConfirmRemove } from '../settings/ConfirmRemove';
 import { SettingsModal } from './SettingsModal';
 
 function setup() {
@@ -90,6 +91,55 @@ describe('SettingsModal', () => {
     visible.focus();
     fireEvent.keyDown(visible, { key: 'Tab' });
     expect(screen.getByRole('button', { name: 'Close settings' })).toHaveFocus();
+  });
+
+  describe('with a ConfirmRemove inside', () => {
+    function setupConfirm(onOpen?: () => void) {
+      const onClose = jest.fn();
+      render(
+        <SettingsModal onClose={onClose}>
+          <ConfirmRemove
+            action="Remove"
+            subject="Brave"
+            question="Remove Brave?"
+            groupLabel="Confirm removing Brave"
+            onConfirm={jest.fn()}
+            onOpen={onOpen}
+          />
+        </SettingsModal>,
+      );
+      const trigger = screen.getByRole('button', { name: 'Remove Brave' });
+      fireEvent.click(trigger);
+      return { onClose };
+    }
+
+    it('Escape in the question cancels it, keeps Settings open and refocuses the trigger', () => {
+      const { onClose } = setupConfirm();
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+      expect(screen.queryByRole('group')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Remove Brave' })).toHaveFocus();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('calls onOpen when the question opens', () => {
+      const onOpen = jest.fn();
+      setupConfirm(onOpen);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it('a second Escape closes Settings', () => {
+      const { onClose } = setupConfirm();
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Remove Brave' }), { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('Escape with no question open closes Settings', () => {
+      const { onClose } = setupConfirm();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Remove Brave' }), { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('restores focus on unmount', () => {

@@ -12,6 +12,8 @@ export interface ConfirmRemoveProps {
   groupLabel: string;
   /** Runs once the user confirms. Resolving `false` means it failed: the question closes. */
   onConfirm: () => void | Promise<boolean | void>;
+  /** Runs when the question opens, i.e. when the trigger button is clicked. */
+  onOpen?: () => void;
 }
 
 type QuestionProps = ConfirmRemoveProps & { onCancel: () => void };
@@ -27,7 +29,18 @@ function Question(props: QuestionProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   return (
-    <div role="group" aria-label={props.groupLabel} className="settings-confirm">
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from the buttons inside bubbles to the group
+    <div
+      role="group"
+      aria-label={props.groupLabel}
+      className="settings-confirm"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        // Handled here: an enclosing dialog must not also close on this Escape.
+        event.preventDefault();
+        props.onCancel();
+      }}
+    >
       <span>{props.question}</span>
       <button type="button" className="button button-deny" onClick={() => confirmThen(props)}>
         {props.action}
@@ -66,7 +79,15 @@ export function ConfirmRemove(props: ConfirmRemoveProps) {
   const { confirming, open, cancel, button } = useConfirming();
   if (confirming) return <Question {...props} onCancel={cancel} />;
   return (
-    <button ref={button} type="button" className="button button-deny" onClick={open}>
+    <button
+      ref={button}
+      type="button"
+      className="button button-deny"
+      onClick={() => {
+        open();
+        props.onOpen?.();
+      }}
+    >
       {props.action}
       <span className="visually-hidden"> {props.subject}</span>
     </button>

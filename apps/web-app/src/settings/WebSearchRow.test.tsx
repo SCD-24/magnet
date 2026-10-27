@@ -106,6 +106,18 @@ describe('web search row', () => {
     expect(within(providers).getByRole('status')).toBeEmptyDOMElement();
   });
 
+  it('clears the saved message once Remove opens the confirmation', async () => {
+    const { api } = setup(OFF);
+    fireEvent.change(await screen.findByLabelText('Brave Search API key'), {
+      target: { value: 'k' },
+    });
+    api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: ON });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(webStatus()).toHaveTextContent('Web search key saved.'));
+    fireEvent.click(removeButton());
+    expect(webStatus()).not.toHaveTextContent('Web search key saved.');
+  });
+
   it('moves focus to the key field after a save', async () => {
     const { api } = setup(OFF);
     api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: ON });

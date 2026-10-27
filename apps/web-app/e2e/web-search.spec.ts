@@ -14,6 +14,10 @@ const BAD_KEY = 'bad-key';
 const DIALOG = '[role="dialog"]';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const MIN_TOUCH_TARGET = 44;
+const VIEWPORTS = {
+  desktop: { width: 1280, height: 800 },
+  phone: MOBILE_VIEWPORT,
+};
 
 resetWebSearchMock();
 
@@ -134,6 +138,31 @@ for (const scheme of ['light', 'dark'] as const) {
     await saveKey(row, KEY);
     await expect(row).toContainText('On');
     await expectNoSeriousViolations(page, DIALOG);
+  });
+}
+
+for (const [name, viewport] of Object.entries(VIEWPORTS)) {
+  test(`Escape in the Remove question cancels it first, then closes Settings (${name})`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize(viewport);
+    await configureWebSearch(request, { available: true });
+    const row = await openRow(page);
+    await saveKey(row, KEY);
+    const status = row.getByRole('status');
+    await expect(status).toHaveText('Web search key saved.');
+    const trigger = row.getByRole('button', { name: 'Remove web search key' });
+    await trigger.click();
+    const confirm = row.getByRole('group', { name: 'Confirm removing the web search key' });
+    await expect(confirm).toBeVisible();
+    await expect(row.getByText('Web search key saved.')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   });
 }
 

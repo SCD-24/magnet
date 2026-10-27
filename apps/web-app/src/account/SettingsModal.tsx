@@ -25,7 +25,7 @@ function useModalEvents(
 ) {
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
       if (event.key === 'Tab') trapTab(event, panel.current);
     };
     const onClick = (event: MouseEvent): void => {

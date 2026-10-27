@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ConfirmRemove } from './ConfirmRemove';
 import type { ModelProviders } from './useModelProviders';
 
@@ -44,6 +44,7 @@ function KeyField({ value, label, error, inputRef, onChange }: KeyFieldProps) {
 interface FormProps {
   mp: ModelProviders;
   connected: boolean;
+  onRemoveOpen: () => void;
 }
 
 /** Key form state: the typed key stays until the server accepts it; focus returns to the field. */
@@ -78,10 +79,11 @@ interface ActionsProps {
   canSave: boolean;
   busy: boolean;
   onRemove: () => Promise<boolean>;
+  onRemoveOpen: () => void;
 }
 
 /** Save (never natively disabled while busy, so focus stays), Get a key, and Remove when On. */
-function Actions({ connected, canSave, busy, onRemove }: ActionsProps) {
+function Actions({ connected, canSave, busy, onRemove, onRemoveOpen }: ActionsProps) {
   return (
     <div className="settings-actions">
       <button
@@ -100,13 +102,14 @@ function Actions({ connected, canSave, busy, onRemove }: ActionsProps) {
           question="Remove web search key?"
           groupLabel="Confirm removing the web search key"
           onConfirm={onRemove}
+          onOpen={onRemoveOpen}
         />
       )}
     </div>
   );
 }
 
-function KeyForm({ mp, connected }: FormProps) {
+function KeyForm({ mp, connected, onRemoveOpen }: FormProps) {
   const form = useKeyForm(mp);
   return (
     <form onSubmit={(event) => void form.submit(event)}>
@@ -122,6 +125,7 @@ function KeyForm({ mp, connected }: FormProps) {
         canSave={form.key !== ''}
         busy={mp.busy}
         onRemove={form.remove}
+        onRemoveOpen={onRemoveOpen}
       />
     </form>
   );
@@ -142,6 +146,15 @@ function Status({ on, hint }: { on: boolean; hint: string | null }) {
   );
 }
 
+/** The status text: hidden once a confirmation opens, shown again when the status changes. */
+function useStatusText(status: string) {
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    setHidden(false);
+  }, [status]);
+  return { text: hidden ? '' : status, hide: () => setHidden(true) };
+}
+
 /**
  * The user's Brave Search key: on or off, save or replace the key, remove it (after asking), and
  * where to get one. Renders nothing while the deployment has no search provider (or before the
@@ -150,6 +163,7 @@ function Status({ on, hint }: { on: boolean; hint: string | null }) {
  * @returns the section, or null.
  */
 export function WebSearchRow({ mp }: { mp: ModelProviders }) {
+  const status = useStatusText(mp.webStatus);
   const web = mp.webSearch;
   if (!web?.available) return null;
   return (
@@ -163,9 +177,9 @@ export function WebSearchRow({ mp }: { mp: ModelProviders }) {
         Lets your agents search the web with Brave Search, using your own key.
       </p>
       <Status on={web.connected} hint={web.keyHint} />
-      <KeyForm mp={mp} connected={web.connected} />
+      <KeyForm mp={mp} connected={web.connected} onRemoveOpen={status.hide} />
       <p role="status" aria-live="polite" className="settings-status">
-        {mp.webStatus}
+        {status.text}
       </p>
     </section>
   );
