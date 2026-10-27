@@ -26,3 +26,17 @@ export interface RoomNoTargetPayload {
   /** The message.received event that woke nobody. */
   eventId: string;
 }
+
+/** Payload of agent_wake.event_abandoned: an event a subscriber gave up waking an agent for (text-free). */
+export interface WakeAbandonedPayload {
+  /** The wake subscriber that abandoned the event. */
+  subscriber: string;
+  /** Machine-readable reason code for the abandonment. */
+  code: string;
+  /** The event that was abandoned. */
+  eventId: string;
+  /** Wake attempts made before giving up. */
+  attempts: number;
+  /** Age of the event in milliseconds when it was abandoned. */
+  ageMs: number;
+}

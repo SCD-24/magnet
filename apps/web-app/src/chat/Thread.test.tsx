@@ -283,7 +283,7 @@ describe('Thread', () => {
       ['guard_denied', "@scout's message to @writer was blocked by policy."],
       [
         'guard_unavailable',
-        "@scout's message to @writer was not delivered because the policy check was unavailable.",
+        "@scout's message to @writer was not delivered because the policy check was unavailable. Mention them again to retry.",
       ],
     ])('names both agents in the %s row and does not announce it', (reason, text) => {
       const agents = [

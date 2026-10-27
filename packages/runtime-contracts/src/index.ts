@@ -32,6 +32,7 @@ export const EVENT_TYPES = {
   roomMentionIgnored: 'room.mention_ignored',
   roomNoTarget: 'room.no_target',
   roomPauseResumed: 'room.pause_resumed',
+  agentWakeEventAbandoned: 'agent_wake.event_abandoned',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */
@@ -48,7 +49,6 @@ export const APPROVAL_WAIT_MS = 86_400_000;
 export const APPROVAL_EXPIRED_ERROR = 'approval_expired';
 /** Max approval wait rounds per task. */
 export const MAX_APPROVAL_WAITS = 8;
-
 /** Union of all event type strings. */
 export type EventType = (typeof EVENT_TYPES)[keyof typeof EVENT_TYPES];
 

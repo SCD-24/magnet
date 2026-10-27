@@ -7,6 +7,7 @@ import {
   B,
   NEXT_REPLY,
   REPLY,
+  USER,
   droppedReasons,
   guardByDestination,
   guardOf,
@@ -29,7 +30,9 @@ describe('room reply mentions: capped Guard retries', () => {
     expect(r.tasks.map((t) => t.agentId)).toEqual([B]);
     expect(r.cursor).toEqual([REPLY, NEXT_REPLY]);
     expect(r.alerts.map((a) => a.event)).toEqual(['agent_wake.event_abandoned']);
-    expect(r.alerts[0]?.fields).toMatchObject({ eventId: REPLY, attempts: 3, code: 'Unavailable' });
+    expect(r.alerts[0]?.fields).toMatchObject({
+      ...{ eventId: REPLY, attempts: 3, code: 'Unavailable', userId: USER },
+    });
   });
 
   it('keeps retrying below the cap: nothing recorded, no alert, cursor held', async () => {

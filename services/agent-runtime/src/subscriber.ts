@@ -142,7 +142,7 @@ async function abandoned(
   }
   await spec.abandon(deps, row, error);
   alertsOf(deps).record(EVENT_ABANDONED_ALERT, {
-    ...{ subscriber: name, code: guardErrorCode(error), eventId: row.id },
+    ...{ subscriber: name, code: guardErrorCode(error), eventId: row.id, userId: row.user_id },
     ...{ attempts: attempts.count, ageMs: now - attempts.firstAt },
   });
   return true;

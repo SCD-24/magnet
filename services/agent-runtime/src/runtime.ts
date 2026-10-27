@@ -10,6 +10,7 @@ import pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
 import { agentMessageLimits, missingDeliveryKeys, wakeRetryLimits } from './config.js';
 import type { Config } from './config.js';
+import { eventLogAlerts } from './event-log-alerts.js';
 import { logAlerts } from './guard-error.js';
 import { createDeliveryActivities } from './delivery-activities.js';
 import type { DeliveryDeps } from './delivery-activities.js';
@@ -250,10 +251,10 @@ function allActivities(p: {
 }
 
 /** The room fan-out cap, retry cap and alert recorder the wake subscribers share. */
-function wakeSettings(config: RuntimeConfig, logger: Logger) {
+function wakeSettings(config: RuntimeConfig, logger: Logger, pool: pg.Pool) {
   return {
     roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
-    alerts: logAlerts(logger),
+    alerts: eventLogAlerts(pool, logger),
     wakeRetry: wakeRetryLimits(config),
   };
 }
@@ -280,7 +281,7 @@ export async function startRuntime(
   const deps = {
     ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
     agents: clients.agents,
-    ...wakeSettings(config, logger),
+    ...wakeSettings(config, logger, pool),
     ...(clients.guard ? { guard: clients.guard } : {}),
   };
   const subscribers = SUBSCRIBERS.map((create) => create(deps));

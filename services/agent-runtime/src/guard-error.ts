@@ -65,7 +65,11 @@ export function isUnauthenticatedGuardError(error: unknown): boolean {
   return ConnectError.from(error).code === Code.Unauthenticated;
 }
 
-/** Where operational alerts go; injectable so tests (and a pager hook) can observe them. */
+/**
+ * Where operational alerts go; injectable so tests (and a pager hook) can observe them. An alert
+ * about one tenant's event carries that tenant as a `userId` field, which a recorder may use to
+ * scope what it writes.
+ */
 export interface AlertRecorder {
   record(event: string, fields: Record<string, unknown>): void;
 }

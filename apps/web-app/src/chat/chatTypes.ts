@@ -64,6 +64,9 @@ export function pauseNoteText(
   return `${first}${who} Reply to continue.`;
 }
 
+/** Retry hint closing the guard_unavailable notes. */
+const GUARD_UNAVAILABLE_HINT = 'Mention them again to retry.';
+
 /** Copy of the note each drop reason shows in the sender's thread (default limits). */
 export const DROP_NOTE_TEXT: Record<DropReason, string> = {
   hop_limit: pauseNoteText('hop_limit', DEFAULT_HOP_LIMIT),
@@ -72,8 +75,7 @@ export const DROP_NOTE_TEXT: Record<DropReason, string> = {
   rate_limit: 'Stopped: hourly agent message limit reached',
   taint_held: 'A message to another agent was held because it was based on web content.',
   guard_denied: 'A message to another agent was blocked by policy.',
-  guard_unavailable:
-    'A message to another agent was not delivered because the policy check was unavailable.',
+  guard_unavailable: `A message to another agent was not delivered because the policy check was unavailable. ${GUARD_UNAVAILABLE_HINT}`,
 };
 
 /** True when the string is a reason the platform records (mirrors AGENT_MESSAGE_DROP_REASONS). */
@@ -97,7 +99,7 @@ export function guardNoteText(reason: GuardReason, sender: string, recipient: st
   const what = `${sender}'s message to ${recipient}`;
   if (reason === 'taint_held') return `${what} was held because it was based on web content.`;
   if (reason === 'guard_unavailable') {
-    return `${what} was not delivered because the policy check was unavailable.`;
+    return `${what} was not delivered because the policy check was unavailable. ${GUARD_UNAVAILABLE_HINT}`;
   }
   return `${what} was blocked by policy.`;
 }
