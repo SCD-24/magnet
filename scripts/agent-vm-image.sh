@@ -105,6 +105,7 @@ truncate -s "$size" "$rootfs"
   # Not -a: that would stamp the builder uid and the checkout modes onto / and /etc. New
   # files are created root-owned with their source mode less umask 022; existing dirs keep theirs.
   umask 022
+  # Each overlay file replaces its counterpart. Nothing lands under /etc/magnet: the provisioner owns it.
   cp -R deploy/agent-vm/firecracker/rootfs/. "$2"/
   "$3" -q -F -E root_owner=0:0 -d "$2" "$4"
 ' _ "$work/rootfs.tar" "$staging" "$mkfs" "$rootfs"

@@ -2,6 +2,13 @@
 //! persistent sparse workspace volume per VM, snapshot hibernate/restore, and archiving to a
 //! cold-storage directory.
 //!
+//! The guest has no network interface: its only paths in and out are the vsock ports of
+//! [`vsock`]. The runtime dials the VM daemon through the vsock device, and each guest-to-host
+//! port with a configured target ([`config::RelayTargets`]) gets a [`relay`] to that one fixed
+//! host address. A jailed VMM runs in its own empty network namespace. The relays belong to
+//! the value that drives the VMM and stop when it is dropped; their socket files go with the
+//! VM's other sockets ([`layout::VmLayout::sockets`]).
+//!
 //! Two operations on one VM never overlap (a per-VM async mutex); operations on different VMs
 //! run concurrently.
 //!
@@ -29,6 +36,8 @@ pub mod ident;
 pub mod layout;
 pub mod net;
 pub mod process;
+pub mod relay;
+pub mod vsock;
 
 mod adopt;
 mod bringup;

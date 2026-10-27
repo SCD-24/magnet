@@ -2,7 +2,7 @@
 # Desktop session of one agent, run by vm-daemon inside the agent's sandboxed systemd service:
 #   desktop-session <display-number> <vnc-unix-socket>
 # Starts Xvfb, Chromium on the agent's own profile and x11vnc. VNC is served on the unix socket
-# only; there is no TCP listener (Xvfb -nolisten tcp, x11vnc -rfbport 0).
+# only; there is no TCP listener (Xvfb -nolisten tcp, x11vnc -rfbport 0 -rfbportv6 0).
 set -eu
 umask 077
 
@@ -36,7 +36,10 @@ chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage \
 pids="$pids $!"
 
 rm -f "$socket"
-x11vnc -display "$DISPLAY" -unixsock "$socket" -rfbport 0 -forever -shared -nopw -quiet &
+# The unit allows inet sockets (for the egress proxy), so the IPv6 listener is turned off too:
+# -rfbport 0 only covers IPv4; without -rfbportv6 0, x11vnc 0.9.16 still listens on [::]:5900
+# (-no6 and -noipv6 do not stop it).
+x11vnc -display "$DISPLAY" -unixsock "$socket" -rfbport 0 -rfbportv6 0 -forever -shared -nopw -quiet &
 x11vnc_pid=$!
 pids="$pids $x11vnc_pid"
 wait "$x11vnc_pid"

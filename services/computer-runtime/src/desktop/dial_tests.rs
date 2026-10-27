@@ -1,0 +1,229 @@
+//! Tests of `dial.rs`: the vsock dialer against a stand-in muxer bridging to a local mTLS
+//! daemon, and the URL dialer's template.
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
+use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
+use guard_proto::guard::v1::KeySet;
+use service_kit::mtls::MtlsConfig;
+use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+use token_verify::keys::{KeyPublisher, KeyState};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpStream, UnixListener, UnixStream};
+use tokio::sync::oneshot;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::Server;
+use tonic::Code;
+
+use super::*;
+use crate::driver::firecracker::config::tests::{base_env, parse};
+use crate::driver::firecracker::config::FirecrackerConfig;
+use crate::driver::firecracker::layout::VmLayout;
+use crate::machine::VmKind;
+
+/// The VM under test.
+const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
+/// The runtime's own identity.
+const RUNTIME_URI: &str = "spiffe://magnet.local/computer-runtime";
+/// The daemon's identity.
+const DAEMON_URI: &str = "spiffe://magnet.local/vm-daemon";
+/// The only workload the stub daemon lets publish keys; the runtime is not it.
+const GUARD_WORKLOAD: &str = "/policy-guard";
+/// A server name no test certificate carries.
+const OTHER_NAME: &str = "not-the-daemon";
+/// How the dialer's error starts when the TLS handshake with the daemon fails (tonic's
+/// transport error; any cause `dial.rs` appends follows it).
+const TRANSPORT_REFUSED: &str = "driver error: vm-daemon: transport error";
+/// What the stand-in muxer answers to `CONNECT`.
+const OK_REPLY: &[u8] = b"OK 1\n";
+
+fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
+    let svid = ca.issue(uri);
+    MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
+}
+
+fn vm() -> VmSpec {
+    VmSpec {
+        id: VM_ID.to_string(),
+        user_id: "user".to_string(),
+        kind: VmKind::Shared,
+        agent_id: None,
+        image_version: "base-1".to_string(),
+    }
+}
+
+/// A Firecracker configuration whose state dir is `state_dir`.
+fn fc_config(state_dir: &Path) -> FirecrackerConfig {
+    let mut env = base_env();
+    env.insert(
+        "FIRECRACKER_STATE_DIR",
+        state_dir.to_str().unwrap().to_string(),
+    );
+    parse(&env).unwrap()
+}
+
+/// The stub daemon: `KeyDistribution` over mTLS, answering the runtime `PERMISSION_DENIED`
+/// (a handled call, so it proves the request arrived with the client certificate).
+async fn serve_daemon(ca: &TestCa) -> (SocketAddr, oneshot::Sender<()>, JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = oneshot::channel();
+    let server = Server::builder()
+        .tls_config(mtls(ca, DAEMON_URI).server_tls())
+        .unwrap()
+        .add_service(KeyDistributionServer::new(KeyPublisher::new(
+            Arc::new(KeyState::new()),
+            GUARD_WORKLOAD,
+        )))
+        .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
+            let _ = stopped.await;
+        });
+    let handle = tokio::spawn(async move {
+        server.await.unwrap();
+    });
+    (addr, stop, handle)
+}
+
+/// A stand-in for Firecracker's vsock muxer at `uds` that bridges each accepted connection to
+/// the TCP listener at `target` after answering its `CONNECT` line. Records the lines.
+fn bridge_mux(uds: &Path, target: SocketAddr) -> (JoinHandle<()>, Arc<Mutex<Vec<String>>>) {
+    let listener = UnixListener::bind(uds).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let task = tokio::spawn(async move {
+        let mut conns = JoinSet::new();
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            conns.spawn(bridge(stream, log.clone(), target));
+        }
+    });
+    (task, seen)
+}
+
+async fn bridge(mut stream: UnixStream, log: Arc<Mutex<Vec<String>>>, target: SocketAddr) {
+    let mut line = Vec::new();
+    while !line.ends_with(b"\n") {
+        match stream.read_u8().await {
+            Ok(b) => line.push(b),
+            Err(_) => return,
+        }
+    }
+    log.lock()
+        .unwrap()
+        .push(String::from_utf8_lossy(&line).into_owned());
+    if stream.write_all(OK_REPLY).await.is_err() {
+        return;
+    }
+    let Ok(mut tcp) = TcpStream::connect(target).await else {
+        return;
+    };
+    let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
+}
+
+/// The daemon, a muxer bridging to it, and the Firecracker config whose layout names the
+/// muxer's socket.
+struct Rig {
+    cfg: FirecrackerConfig,
+    ca: TestCa,
+    stop: oneshot::Sender<()>,
+    server: JoinHandle<()>,
+    mux: JoinHandle<()>,
+    seen: Arc<Mutex<Vec<String>>>,
+    _dir: tempfile::TempDir,
+}
+
+impl Rig {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = fc_config(dir.path());
+        let layout = VmLayout::new(&cfg, VM_ID).unwrap();
+        std::fs::create_dir_all(layout.run_dir()).unwrap();
+        let ca = TestCa::new();
+        let (addr, stop, server) = serve_daemon(&ca).await;
+        let (mux, seen) = bridge_mux(&layout.vsock_socket(), addr);
+        Self {
+            cfg,
+            ca,
+            stop,
+            server,
+            mux,
+            seen,
+            _dir: dir,
+        }
+    }
+
+    async fn stop(self) {
+        self.mux.abort();
+        let _ = self.stop.send(());
+        self.server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_vsock_dialer_reaches_the_daemon_through_the_vsock_socket_with_mtls() {
+    let rig = Rig::start().await;
+    let dialer = VsockDialer::new(
+        mtls(&rig.ca, RUNTIME_URI),
+        TEST_DNS_NAME.to_string(),
+        rig.cfg.clone(),
+    );
+
+    let channel = dialer.connect(&vm()).await.unwrap();
+    let status = KeyDistributionClient::new(channel)
+        .publish_keys(KeySet::default())
+        .await
+        .unwrap_err();
+
+    assert_eq!(status.code(), Code::PermissionDenied, "{status}");
+    assert_eq!(rig.seen.lock().unwrap().as_slice(), ["CONNECT 4231\n"]);
+    rig.stop().await;
+}
+
+/// Asserts that `dialer` fails in the TLS handshake with the rig's daemon: the muxer bridged
+/// one `CONNECT` (the vsock path worked) and the dialer reports the transport failure.
+async fn assert_handshake_refused(rig: &Rig, dialer: VsockDialer) {
+    let err = dialer.connect(&vm()).await.unwrap_err();
+    assert!(err.to_string().starts_with(TRANSPORT_REFUSED), "{err}");
+    assert_eq!(rig.seen.lock().unwrap().as_slice(), ["CONNECT 4231\n"]);
+}
+
+#[tokio::test]
+async fn the_vsock_dialer_refuses_a_daemon_with_another_server_name() {
+    let rig = Rig::start().await;
+    let dialer = VsockDialer::new(
+        mtls(&rig.ca, RUNTIME_URI),
+        OTHER_NAME.to_string(),
+        rig.cfg.clone(),
+    );
+    assert_handshake_refused(&rig, dialer).await;
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn the_vsock_dialer_refuses_a_daemon_from_an_untrusted_ca() {
+    let rig = Rig::start().await;
+    let dialer = VsockDialer::new(
+        mtls(&TestCa::new(), RUNTIME_URI),
+        TEST_DNS_NAME.to_string(),
+        rig.cfg.clone(),
+    );
+    assert_handshake_refused(&rig, dialer).await;
+    rig.stop().await;
+}
+
+#[test]
+fn the_url_dialer_substitutes_the_vm_id() {
+    let dialer = UrlDialer::new(
+        mtls(&TestCa::new(), RUNTIME_URI),
+        "https://{vm_id}.vms.internal:4231".to_string(),
+        TEST_DNS_NAME.to_string(),
+    );
+    assert_eq!(
+        dialer.url(&vm()),
+        format!("https://{VM_ID}.vms.internal:4231")
+    );
+}

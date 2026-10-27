@@ -228,13 +228,16 @@ impl FirecrackerDriver {
         self.release(layout).await
     }
 
-    /// Deletes the VM's network namespace, sockets and pidfile.
+    /// Deletes the VM's network namespace, sockets (relay sockets included) and pidfile. Runs
+    /// only once no VMM of the VM is held, so no relay of its own still listens there.
     pub(super) async fn release(&self, layout: &VmLayout) -> Result<(), DriverError> {
         if self.cfg.network {
             net::down(layout.vm_id()).await?;
         }
-        for path in [layout.api_socket(), layout.vsock_socket(), layout.pidfile()] {
-            files::remove(&path).await?;
+        let mut owned = layout.sockets();
+        owned.push(layout.pidfile());
+        for path in &owned {
+            files::remove(path).await?;
         }
         Ok(())
     }
@@ -277,7 +280,7 @@ fn no_vmm(op: &str, vm: &VmSpec) -> DriverError {
 
 #[cfg(test)]
 #[path = "ops_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "hibernate_tests.rs"]

@@ -106,12 +106,6 @@ impl ApiClient {
         self.put("/machine-config", &body).await
     }
 
-    /// `PUT /network-interfaces/eth0` backed by the host tap `host_dev`.
-    pub async fn network_interface(&self, host_dev: &str, mac: &str) -> Result<(), DriverError> {
-        let body = json!({ "iface_id": "eth0", "host_dev_name": host_dev, "guest_mac": mac });
-        self.put("/network-interfaces/eth0", &body).await
-    }
-
     /// `PUT /vsock`.
     pub async fn vsock(&self, guest_cid: u32, uds_path: &Path) -> Result<(), DriverError> {
         let body = json!({ "guest_cid": guest_cid, "uds_path": uds_path });

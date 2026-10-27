@@ -1,0 +1,264 @@
+//! How the runtime reaches a VM's daemon: at a URL made from a template, or through the VM's
+//! vsock device. Either way the channel carries mTLS and the daemon's server name is checked.
+
+use std::future::Future;
+use std::io;
+use std::os::unix::fs::FileTypeExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use hyper_util::rt::TokioIo;
+use service_kit::mtls::MtlsConfig;
+use tokio::net::UnixStream;
+use tonic::transport::{Channel, Endpoint, Uri};
+use tower::Service;
+
+use crate::driver::firecracker::config::FirecrackerConfig;
+use crate::driver::firecracker::layout::VmLayout;
+use crate::driver::firecracker::vsock::{self, DAEMON_PORT};
+use crate::driver::{DriverError, VmSpec};
+
+/// How long connecting to a VM daemon may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Placeholder in the daemon URL template that is replaced by the VM id.
+pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
+/// Endpoint of a vsock-dialed daemon. Only its `https` scheme matters: the bytes go through
+/// the vsock connector, and the server name comes from the TLS domain.
+const VSOCK_ENDPOINT: &str = "https://vm-daemon";
+
+/// Opens an mTLS gRPC channel to the daemon of a VM.
+#[async_trait]
+pub trait DaemonDialer: Send + Sync {
+    /// Connects to the daemon of `vm`.
+    async fn connect(&self, vm: &VmSpec) -> Result<Channel, DriverError>;
+}
+
+/// A `vm-daemon: <cause>` driver error. The cause is `e` followed by its source chain, joined
+/// with `: `: tonic's transport error only says "transport error" and keeps the TLS reason
+/// (a name mismatch, an untrusted issuer) in its source. A source that repeats the text of
+/// the error above it (hyper's connect error does) is written once.
+fn fail(e: &dyn std::error::Error) -> DriverError {
+    let mut cause = e.to_string();
+    let mut last = cause.clone();
+    let mut source = e.source();
+    while let Some(inner) = source {
+        let text = inner.to_string();
+        if text != last {
+            cause.push_str(": ");
+            cause.push_str(&text);
+            last = text;
+        }
+        source = inner.source();
+    }
+    DriverError::new(format!("vm-daemon: {cause}"))
+}
+
+/// Refuses to dial `uds`, the vsock socket of `vm_id`, when something other than a socket is
+/// there; a symlink is not followed. A missing file passes and fails in the dial as before.
+fn check_socket(uds: &Path, vm_id: &str) -> Result<(), DriverError> {
+    match std::fs::symlink_metadata(uds) {
+        Ok(meta) if !meta.file_type().is_socket() => Err(DriverError::new(format!(
+            "vm-daemon: vsock socket of vm {vm_id} is not a socket"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// Dials the daemon at a URL made from a template, `{vm_id}` standing for the VM id.
+pub struct UrlDialer {
+    tls: MtlsConfig,
+    url_template: String,
+    tls_domain: String,
+}
+
+impl UrlDialer {
+    /// `url_template` is the daemon's gRPC URL with `{vm_id}` standing for the VM id;
+    /// `tls_domain` is the server name its certificate must carry.
+    #[must_use]
+    pub fn new(tls: MtlsConfig, url_template: String, tls_domain: String) -> Self {
+        Self {
+            tls,
+            url_template,
+            tls_domain,
+        }
+    }
+
+    /// The daemon URL of `vm`.
+    #[must_use]
+    pub fn url(&self, vm: &VmSpec) -> String {
+        self.url_template.replace(VM_ID_PLACEHOLDER, &vm.id)
+    }
+}
+
+#[async_trait]
+impl DaemonDialer for UrlDialer {
+    async fn connect(&self, vm: &VmSpec) -> Result<Channel, DriverError> {
+        Endpoint::from_shared(self.url(vm))
+            .map_err(|e| fail(&e))?
+            .tls_config(self.tls.client_tls(&self.tls_domain))
+            .map_err(|e| fail(&e))?
+            .connect_timeout(CONNECT_TIMEOUT)
+            .connect()
+            .await
+            .map_err(|e| fail(&e))
+    }
+}
+
+/// Dials the daemon through the VM's vsock device: guest port [`DAEMON_PORT`] behind the host
+/// socket of the VM's layout, with mTLS on top. The guest has no network interface, so this is
+/// the only way in.
+///
+/// The host socket path is checked before every dial: whatever is there must be a socket, or
+/// the dial is refused. The VM's `run/` belongs to the jailed uid, so the runtime never follows
+/// a symlink planted there; a symlink or a regular file is refused, a missing file fails in
+/// the dial as before. The check races the dial (TOCTOU); the stronger fix is opening the path
+/// with `O_PATH | O_NOFOLLOW` and connecting through `/proc/self/fd`.
+pub struct VsockDialer {
+    tls: MtlsConfig,
+    tls_domain: String,
+    cfg: FirecrackerConfig,
+}
+
+impl VsockDialer {
+    /// `cfg` locates each VM's vsock socket; `tls_domain` is the server name the daemon's
+    /// certificate must carry.
+    #[must_use]
+    pub fn new(tls: MtlsConfig, tls_domain: String, cfg: FirecrackerConfig) -> Self {
+        Self {
+            tls,
+            tls_domain,
+            cfg,
+        }
+    }
+}
+
+#[async_trait]
+impl DaemonDialer for VsockDialer {
+    async fn connect(&self, vm: &VmSpec) -> Result<Channel, DriverError> {
+        let layout = VmLayout::new(&self.cfg, &vm.id)?;
+        let uds = layout.vsock_socket();
+        check_socket(&uds, layout.vm_id())?;
+        Endpoint::from_static(VSOCK_ENDPOINT)
+            .tls_config(self.tls.client_tls(&self.tls_domain))
+            .map_err(|e| fail(&e))?
+            .connect_timeout(CONNECT_TIMEOUT)
+            .connect_with_connector(vsock_connector(uds))
+            .await
+            .map_err(|e| fail(&e))
+    }
+}
+
+/// A connector that ignores the endpoint's URI and opens guest port [`DAEMON_PORT`] through
+/// the vsock socket `uds`.
+fn vsock_connector(
+    uds: PathBuf,
+) -> impl Service<
+    Uri,
+    Response = TokioIo<UnixStream>,
+    Error = io::Error,
+    Future = impl Future<Output = io::Result<TokioIo<UnixStream>>> + Send,
+> + Send
+       + 'static {
+    tower::service_fn(move |_: Uri| {
+        let uds = uds.clone();
+        async move {
+            vsock::connect(&uds, DAEMON_PORT, CONNECT_TIMEOUT)
+                .await
+                .map(TokioIo::new)
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "dial_tests.rs"]
+mod tests;
+
+/// Tests kept in this file: the socket check before a vsock dial and the text of [`fail`].
+#[cfg(test)]
+mod inline_tests {
+    use std::error::Error;
+    use std::fmt;
+
+    use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+
+    use super::*;
+    use crate::driver::firecracker::config::tests::{base_env, parse};
+    use crate::machine::VmKind;
+
+    /// The VM under test.
+    const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
+    /// The runtime's own identity.
+    const RUNTIME_URI: &str = "spiffe://magnet.local/computer-runtime";
+
+    /// An error with a fixed text and an optional source, standing in for tonic's and hyper's.
+    #[derive(Debug)]
+    struct Layer(&'static str, Option<Box<dyn Error + Send + Sync>>);
+
+    impl fmt::Display for Layer {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl Error for Layer {
+        fn source(&self) -> Option<&(dyn Error + 'static)> {
+            self.1.as_deref().map(|e| e as &(dyn Error + 'static))
+        }
+    }
+
+    /// tonic says "transport error"; hyper repeats the io error's text and keeps it as source.
+    #[test]
+    fn a_dial_error_names_every_cause_in_its_chain_once() {
+        let reason = io::Error::new(io::ErrorKind::InvalidData, "certificate not valid for name");
+        let hyper = Layer("certificate not valid for name", Some(Box::new(reason)));
+        let err = fail(&Layer("transport error", Some(Box::new(hyper))));
+        assert_eq!(
+            err.message(),
+            "vm-daemon: transport error: certificate not valid for name"
+        );
+    }
+
+    /// A symlink at `vsock.sock` pointing at a live socket: refused, and the socket behind it
+    /// is never connected to.
+    #[tokio::test]
+    async fn a_symlink_at_the_vsock_socket_is_refused_and_never_connected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = base_env();
+        env.insert(
+            "FIRECRACKER_STATE_DIR",
+            dir.path().to_str().unwrap().to_string(),
+        );
+        let cfg = parse(&env).unwrap();
+        let uds = VmLayout::new(&cfg, VM_ID).unwrap().vsock_socket();
+        std::fs::create_dir_all(uds.parent().unwrap()).unwrap();
+        let target = dir.path().join("real.sock");
+        let listener = tokio::net::UnixListener::bind(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &uds).unwrap();
+        let ca = TestCa::new();
+        let svid = ca.issue(RUNTIME_URI);
+        let tls = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem());
+        let dialer = VsockDialer::new(tls, TEST_DNS_NAME.to_string(), cfg);
+        let vm = VmSpec {
+            id: VM_ID.to_string(),
+            user_id: "user".to_string(),
+            kind: VmKind::Shared,
+            agent_id: None,
+            image_version: "base-1".to_string(),
+        };
+
+        let err = dialer.connect(&vm).await.unwrap_err();
+
+        assert_eq!(
+            err.message(),
+            format!("vm-daemon: vsock socket of vm {VM_ID} is not a socket")
+        );
+        let accepted = tokio::time::timeout(Duration::ZERO, listener.accept()).await;
+        assert!(
+            accepted.is_err(),
+            "the socket behind the symlink was dialed"
+        );
+        drop(listener);
+        dir.close().unwrap();
+    }
+}

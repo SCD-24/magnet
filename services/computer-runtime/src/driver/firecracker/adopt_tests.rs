@@ -1,18 +1,21 @@
 //! Tests of adoption at startup, with stand-in processes and a stand-in `/proc`.
 
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
 
 use super::super::api::ApiClient;
 use super::super::archive::{self, tests::env, tests::hibernated};
 use super::super::ident::{tests::fake_proc, Owner};
 use super::super::layout::VmLayout;
+use super::super::ops::tests::{as_root, writable};
 use super::super::process::{self, tests::vmm_like, Vmm};
 use super::super::tests::{driver, layout, serve, serve_running, spec, ID};
-use super::super::{config, FirecrackerDriver};
+use super::super::{config, vsock, FirecrackerDriver};
 use crate::driver::{Observe, VmDriver, VmmState};
 
 #[tokio::test]
@@ -241,6 +244,49 @@ async fn assert_reaped(mut child: std::process::Child) {
     let status = tokio::time::timeout(Duration::from_secs(10), reaper).await;
     let status = status.expect("the vmm was not killed").unwrap();
     assert_eq!(status.signal(), Some(libc::SIGKILL));
+}
+
+/// Adoption binds the VMM's relays afresh (those of the run that launched it stopped with it).
+/// When binding fails (here the run directory turned read-only) the VMM is still registered,
+/// with its host ports closed, rather than killed.
+#[tokio::test]
+async fn adoption_binds_the_relays_and_a_bind_failure_keeps_the_vmm() {
+    for bindable in [true, false] {
+        if !bindable && as_root("adoption_binds_the_relays_and_a_bind_failure_keeps_the_vmm") {
+            return;
+        }
+        let env = env();
+        let mut cfg = env.cfg.clone();
+        cfg.relays.egress_proxy = Some("127.0.0.1:9".into());
+        let l = layout(&env);
+        let (mut child, _stdin, server) = unregistered(&l);
+        if !bindable {
+            std::fs::set_permissions(l.run_dir(), PermissionsExt::from_mode(0o555)).unwrap();
+        }
+
+        let d = FirecrackerDriver::open(cfg).await.unwrap();
+        assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::Running);
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "bindable={bindable}: killed"
+        );
+        let relayed = d.registry().get(ID).map(|r| r.vmm.relays().len());
+        assert_eq!(relayed, Some(usize::from(bindable)), "bindable={bindable}");
+        let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
+        if bindable {
+            UnixStream::connect(&path).await.expect("the relay listens");
+        } else {
+            assert!(!path.exists());
+        }
+        writable(&l.run_dir());
+        d.stop(&spec(ID)).await.unwrap();
+        assert_reaped(child).await;
+        assert!(
+            l.sockets().iter().all(|s| !s.exists()),
+            "bindable={bindable}"
+        );
+        server.abort();
+    }
 }
 
 /// Stop adopts an unregistered VMM of the VM's own and kills it before releasing its pidfile,

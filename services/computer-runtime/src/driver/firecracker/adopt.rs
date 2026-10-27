@@ -6,6 +6,7 @@ use super::api::ApiClient;
 use super::ident::Owner;
 use super::layout::VmLayout;
 use super::process::Vmm;
+use super::relay::{self, Relays};
 use super::{archive, FirecrackerDriver, API_TIMEOUT, TERMINATE_WAIT};
 use crate::driver::{DriverError, VmmState};
 
@@ -41,7 +42,10 @@ impl FirecrackerDriver {
     /// changes. A pidfile naming this VM's own VMM ([`Owner::of`]) that answers `GET /` as
     /// running, or as paused without a restorable snapshot, is registered; any other VMM of
     /// its own is killed (a paused one beside a restorable snapshot never ran from it, so the
-    /// VM stays hibernated). A pidfile naming any other process is not trusted: that process is
+    /// VM stays hibernated). An adopted VMM gets its guest-to-host relays bound afresh (those
+    /// of the run or operation that launched it stopped with it); when binding fails, that is
+    /// logged and its host ports stay closed: it fails closed rather than killing the guest. A
+    /// pidfile naming any other process is not trusted: that process is
     /// never signalled and the VMM counts as gone. Unless registered, the VM's sockets, pidfile
     /// and network are then removed. `Err`, touching nothing, when the kill fails or `/proc`
     /// cannot identify the pidfile's process: it may be this VM's VMM, so no VMM may be
@@ -82,8 +86,13 @@ impl FirecrackerDriver {
         let restorable = archive::has_snapshot(layout);
         if let Some(state) = state.filter(|s| *s == VmmState::Running || !restorable) {
             let api = ApiClient::new(layout.api_socket(), API_TIMEOUT);
-            self.put(vm_id, Vmm::adopted(owner, api), state);
-            tracing::info!(vm_id, pid, ?state, "adopted running vmm");
+            let relays = relay::bind(&self.cfg, layout).unwrap_or_else(|e| {
+                tracing::error!(vm_id, error = %e, "relays not bound; the guest's host ports stay closed");
+                Relays::default()
+            });
+            let relayed = relays.len();
+            self.put(vm_id, Vmm::adopted(owner, api).with_relays(relays), state);
+            tracing::info!(vm_id, pid, ?state, relayed, "adopted running vmm");
             return Ok(true);
         }
         if state.is_some() {

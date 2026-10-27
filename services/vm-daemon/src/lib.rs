@@ -1,7 +1,8 @@
 //! In-VM daemon of Agent VMs: health endpoint plus the mTLS-only `Desktop` gRPC service that
 //! provisions per-agent users, desktops, VNC sockets and `/shared`, relays their VNC streams and
 //! syncs `/shared` with the Computer Runtime. Every agent input needs the Policy Guard's action
-//! token, verified against keys signed by the key-set root key baked into the image.
+//! token, verified against keys signed by the key-set root key baked into the image. In a
+//! Firecracker VM every path in or out is a vsock port (see [`vsock`] and [`transport`]).
 
 pub mod api;
 pub mod control;
@@ -10,15 +11,22 @@ pub mod displays;
 pub mod error;
 pub mod host;
 pub mod keys;
+pub mod relay;
 pub mod rfb;
 pub mod shared;
 pub mod stream;
 pub mod sync;
 pub mod token;
+pub mod transport;
+pub mod vsock;
 
 #[cfg(test)]
 mod api_stream_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]
+mod relay_tests;
+#[cfg(test)]
 mod rfb_tests;
+#[cfg(test)]
+mod transport_tests;

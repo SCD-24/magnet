@@ -45,6 +45,8 @@ jsonwebtoken = "9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 tower = { version = "0.5", features = ["util"] }
 tokio-stream = { version = "0.1", features = ["net"] }
+tokio-vsock = { version = "0.7", features = ["tonic012"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 guard-proto = { path = "crates/guard-proto" }
 service-kit = { path = "crates/service-kit" }
 exec-token = { path = "crates/exec-token" }

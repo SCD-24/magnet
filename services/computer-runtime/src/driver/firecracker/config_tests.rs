@@ -1,0 +1,322 @@
+//! Tests of `config.rs`: defaults, refusals and the relay targets.
+
+use std::collections::HashMap;
+
+use super::*;
+
+/// A complete, valid unjailed environment without networking.
+pub(crate) fn base_env() -> HashMap<&'static str, String> {
+    HashMap::from([
+        ("FIRECRACKER_BIN", "/opt/fc/bin/firecracker".into()),
+        ("FIRECRACKER_STATE_DIR", "/var/lib/magnet".into()),
+        ("FIRECRACKER_IMAGE_DIR", "/opt/fc/images".into()),
+        ("FIRECRACKER_ARCHIVE_DIR", "/mnt/cold".into()),
+        ("FIRECRACKER_NETWORK", "false".into()),
+    ])
+}
+
+pub(crate) fn parse(env: &HashMap<&str, String>) -> Result<FirecrackerConfig, ConfigError> {
+    FirecrackerConfig::from_lookup(|k| env.get(k).cloned())
+}
+
+fn jailed_env() -> HashMap<&'static str, String> {
+    let mut env = base_env();
+    env.insert("FIRECRACKER_JAILER_BIN", "/opt/fc/bin/jailer".into());
+    env.insert("FIRECRACKER_JAILER_UID", "1234".into());
+    env.insert("FIRECRACKER_JAILER_GID", "1235".into());
+    env.remove("FIRECRACKER_NETWORK");
+    env
+}
+
+#[test]
+fn defaults_apply_to_a_minimal_environment() {
+    let cfg = parse(&base_env()).unwrap();
+    assert_eq!(cfg.vcpus, 2);
+    assert_eq!(cfg.mem_mib, 2048);
+    assert_eq!(cfg.workspace_gib, 10);
+    assert!(!cfg.network);
+    assert_eq!(cfg.jailer, None);
+    assert_eq!(cfg.boot_args, DEFAULT_BOOT_ARGS);
+    assert!(!cfg.boot_args.contains("root="));
+    assert_eq!(cfg.exec_name(), "firecracker");
+    assert_eq!(*cfg.relays, RelayTargets::default());
+    assert!(cfg.relays.by_port().is_empty(), "no relay without a target");
+}
+
+#[test]
+fn a_jailed_environment_gives_each_vmm_its_own_netns_by_default() {
+    let cfg = parse(&jailed_env()).unwrap();
+    assert!(cfg.network);
+    let jailer = cfg.jailer.unwrap();
+    assert_eq!((jailer.uid, jailer.gid), (1234, 1235));
+    assert_eq!(jailer.bin, PathBuf::from("/opt/fc/bin/jailer"));
+}
+
+#[test]
+fn invalid_environments_name_the_offending_key() {
+    let cases: &[(&str, Option<&str>, &str)] = &[
+        ("FIRECRACKER_BIN", None, "FIRECRACKER_BIN"),
+        ("FIRECRACKER_STATE_DIR", None, "FIRECRACKER_STATE_DIR"),
+        ("FIRECRACKER_IMAGE_DIR", None, "FIRECRACKER_IMAGE_DIR"),
+        ("FIRECRACKER_ARCHIVE_DIR", None, "FIRECRACKER_ARCHIVE_DIR"),
+        (
+            "FIRECRACKER_BIN",
+            Some("bin/firecracker"),
+            "FIRECRACKER_BIN",
+        ),
+        (
+            "FIRECRACKER_STATE_DIR",
+            Some("state"),
+            "FIRECRACKER_STATE_DIR",
+        ),
+        (
+            "FIRECRACKER_IMAGE_DIR",
+            Some("/opt/../etc"),
+            "FIRECRACKER_IMAGE_DIR",
+        ),
+        (
+            "FIRECRACKER_ARCHIVE_DIR",
+            Some("/var/lib/magnet"),
+            "FIRECRACKER_ARCHIVE_DIR",
+        ),
+        (
+            "FIRECRACKER_ARCHIVE_DIR",
+            Some("/var/lib/magnet/cold"),
+            "FIRECRACKER_ARCHIVE_DIR",
+        ),
+        ("FIRECRACKER_VCPUS", Some("0"), "FIRECRACKER_VCPUS"),
+        ("FIRECRACKER_VCPUS", Some("33"), "FIRECRACKER_VCPUS"),
+        ("FIRECRACKER_VCPUS", Some("two"), "FIRECRACKER_VCPUS"),
+        ("FIRECRACKER_MEM_MIB", Some("127"), "FIRECRACKER_MEM_MIB"),
+        (
+            "FIRECRACKER_WORKSPACE_GIB",
+            Some("0"),
+            "FIRECRACKER_WORKSPACE_GIB",
+        ),
+        ("FIRECRACKER_NETWORK", Some("yes"), "FIRECRACKER_NETWORK"),
+        (
+            "FIRECRACKER_NETWORK",
+            Some("true"),
+            "FIRECRACKER_JAILER_BIN",
+        ),
+        (
+            "FIRECRACKER_JAILER_UID",
+            Some("1000"),
+            "FIRECRACKER_JAILER_UID",
+        ),
+        (
+            "FIRECRACKER_JAILER_GID",
+            Some("1000"),
+            "FIRECRACKER_JAILER_GID",
+        ),
+    ];
+    for &(key, value, want) in cases {
+        let mut env = base_env();
+        match value {
+            Some(v) => env.insert(key, v.into()),
+            None => env.remove(key),
+        };
+        let got = parse(&env).expect_err(&format!("{key}={value:?} must be rejected"));
+        assert_eq!(got.0, want, "{key}={value:?}");
+    }
+}
+
+#[test]
+fn the_jailer_needs_both_ids_as_numbers() {
+    for (key, value) in [
+        ("FIRECRACKER_JAILER_UID", None),
+        ("FIRECRACKER_JAILER_GID", None),
+        ("FIRECRACKER_JAILER_UID", Some("-1")),
+        ("FIRECRACKER_JAILER_GID", Some("root")),
+    ] {
+        let mut env = jailed_env();
+        match value {
+            Some(v) => env.insert(key, String::from(v)),
+            None => env.remove(key),
+        };
+        assert_eq!(parse(&env).unwrap_err().0, key, "{key}={value:?}");
+    }
+    let mut env = jailed_env();
+    env.insert("FIRECRACKER_JAILER_BIN", "jailer".into());
+    assert_eq!(parse(&env).unwrap_err().0, "FIRECRACKER_JAILER_BIN");
+}
+
+#[test]
+fn explicit_values_override_the_defaults() {
+    let mut env = base_env();
+    env.insert("FIRECRACKER_VCPUS", "32".into());
+    env.insert("FIRECRACKER_MEM_MIB", "128".into());
+    env.insert("FIRECRACKER_WORKSPACE_GIB", "1".into());
+    env.insert("FIRECRACKER_BOOT_ARGS", "console=ttyS0".into());
+    env.insert("FIRECRACKER_ARCHIVE_DIR", "/var/lib/magnet-cold".into());
+    let cfg = parse(&env).unwrap();
+    assert_eq!((cfg.vcpus, cfg.mem_mib, cfg.workspace_gib), (32, 128, 1));
+    assert_eq!(cfg.boot_args, "console=ttyS0");
+    assert!(!cfg.archive_dir.starts_with(&cfg.state_dir));
+}
+
+#[test]
+fn relay_targets_are_read_and_mapped_to_their_vsock_ports() {
+    let mut env = base_env();
+    env.insert("FIRECRACKER_EGRESS_PROXY_ADDR", "egress-proxy:4212".into());
+    env.insert("FIRECRACKER_OBJECT_STORE_ADDR", "10.0.0.7:9000".into());
+    env.insert("SHARED_FILES_S3_ENDPOINT", "http://minio:9000".into());
+    let mut cfg = parse(&env).unwrap();
+    assert_eq!(cfg.relays.sync, None, "never read from the environment");
+    cfg.relays.sync = Some("127.0.0.1:4241".into());
+    assert_eq!(
+        cfg.relays.by_port(),
+        [
+            (4241, "127.0.0.1:4241"),
+            (4212, "egress-proxy:4212"),
+            (4243, "10.0.0.7:9000"),
+        ]
+    );
+}
+
+#[test]
+fn the_object_store_target_defaults_to_the_s3_endpoint() {
+    for (endpoint, want) in [
+        ("http://minio:9000", "minio:9000"),
+        ("http://minio", "minio:80"),
+        ("https://s3.example.com/", "s3.example.com:443"),
+        ("https://[::1]:9443", "[::1]:9443"),
+        ("http://127.0.0.1:9000", "127.0.0.1:9000"),
+        // A trailing dot (an absolute DNS name) is fine, as it is for the presigner.
+        ("http://minio.:9000", "minio.:9000"),
+    ] {
+        let mut env = base_env();
+        env.insert("SHARED_FILES_S3_ENDPOINT", endpoint.into());
+        let cfg = parse(&env).unwrap();
+        assert_eq!(cfg.relays.object_store.as_deref(), Some(want), "{endpoint}");
+    }
+    // The presigner signs against `scheme://authority` only, so a path, query or fragment is
+    // refused here too rather than silently dropped.
+    for bad in [
+        "minio:9000",
+        "ftp://minio:21",
+        "http://",
+        "http://minio:0",
+        "http://127.0.0.1:9000/bucket",
+        "http://minio:9000//",
+        "http://minio:9000?x=1",
+        "http://minio:9000#f",
+        "http://minio:9000/?",
+    ] {
+        let mut env = base_env();
+        env.insert("SHARED_FILES_S3_ENDPOINT", bad.into());
+        assert_eq!(
+            parse(&env).unwrap_err().0,
+            "SHARED_FILES_S3_ENDPOINT",
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn the_object_store_target_prefers_the_explicit_addr_then_the_public_endpoint() {
+    // Both endpoints set with different hosts: the guest dials the public host, so the relay
+    // must reach it, not the runtime's internal one.
+    let mut env = base_env();
+    env.insert("SHARED_FILES_S3_ENDPOINT", "http://minio:9000".into());
+    env.insert(
+        "SHARED_FILES_S3_PUBLIC_ENDPOINT",
+        "https://files.example.com".into(),
+    );
+    let cfg = parse(&env).unwrap();
+    assert_eq!(
+        cfg.relays.object_store.as_deref(),
+        Some("files.example.com:443"),
+        "public endpoint wins over the internal one"
+    );
+    // The explicit address wins over both.
+    env.insert("FIRECRACKER_OBJECT_STORE_ADDR", "10.0.0.7:9000".into());
+    let cfg = parse(&env).unwrap();
+    assert_eq!(cfg.relays.object_store.as_deref(), Some("10.0.0.7:9000"));
+    // The public endpoint alone is enough.
+    let mut env = base_env();
+    env.insert(
+        "SHARED_FILES_S3_PUBLIC_ENDPOINT",
+        "http://files.example.com:9000".into(),
+    );
+    let cfg = parse(&env).unwrap();
+    assert_eq!(
+        cfg.relays.object_store.as_deref(),
+        Some("files.example.com:9000")
+    );
+    // A malformed public endpoint is named when it stands in for the address.
+    env.insert(
+        "SHARED_FILES_S3_PUBLIC_ENDPOINT",
+        "files.example.com".into(),
+    );
+    assert_eq!(
+        parse(&env).unwrap_err().0,
+        "SHARED_FILES_S3_PUBLIC_ENDPOINT"
+    );
+}
+
+#[test]
+fn unspecified_hosts_are_refused_as_relay_targets() {
+    for key in [
+        "FIRECRACKER_EGRESS_PROXY_ADDR",
+        "FIRECRACKER_OBJECT_STORE_ADDR",
+    ] {
+        for bad in ["0.0.0.0:80", "[::]:80", "[0:0:0:0:0:0:0:0]:4212"] {
+            let mut env = base_env();
+            env.insert(key, bad.into());
+            assert_eq!(parse(&env).unwrap_err().0, key, "{key}={bad}");
+        }
+    }
+    for key in [
+        "SHARED_FILES_S3_ENDPOINT",
+        "SHARED_FILES_S3_PUBLIC_ENDPOINT",
+    ] {
+        for bad in ["http://0.0.0.0:9000", "https://[::]:9443"] {
+            let mut env = base_env();
+            env.insert(key, bad.into());
+            assert_eq!(parse(&env).unwrap_err().0, key, "{key}={bad}");
+        }
+    }
+    assert!(!is_host_port("0.0.0.0:80"));
+    assert!(!is_host_port("[::]:80"));
+}
+
+#[test]
+fn malformed_relay_targets_are_refused() {
+    for key in [
+        "FIRECRACKER_EGRESS_PROXY_ADDR",
+        "FIRECRACKER_OBJECT_STORE_ADDR",
+    ] {
+        for bad in [
+            "egress-proxy",
+            "egress-proxy:",
+            "egress-proxy:0",
+            "egress-proxy:65536",
+            "egress-proxy:+80",
+            ":4212",
+            "http://egress-proxy:4212",
+            "egress proxy:4212",
+            "-egress:4212",
+            "a..b:4212",
+            "999.1.1.1:4212",
+            "::1:4212",
+            "[nope]:4212",
+            "host/path:4212",
+            ".:4212",
+            "a..:4212",
+        ] {
+            let mut env = base_env();
+            env.insert(key, bad.into());
+            assert_eq!(parse(&env).unwrap_err().0, key, "{key}={bad}");
+        }
+    }
+    for good in [
+        "egress-proxy:4212",
+        "10.0.0.1:1",
+        "[fd00::1]:65535",
+        "a.b-c.d:80",
+        "minio.:9000",
+    ] {
+        assert!(is_host_port(good), "{good}");
+    }
+}

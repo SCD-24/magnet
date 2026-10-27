@@ -15,10 +15,11 @@ use tokio::process::{Child, Command};
 
 use super::api::ApiClient;
 use super::config::FirecrackerConfig;
-use super::files::{self, remove_now};
+use super::files::{self, io_err, remove_now};
 use super::ident::Owner;
 use super::layout::VmLayout;
 use super::net;
+use super::relay::{self, Relays};
 use crate::driver::DriverError;
 
 /// How long a fresh VMM may take to open its API socket.
@@ -29,7 +30,8 @@ const API_SOCKET_POLL: Duration = Duration::from_millis(10);
 const JAILED_API_SOCKET: &str = "/run/api.sock";
 
 /// The argv that starts the VM's Firecracker: the jailer (chroot under `state_dir`, the
-/// configured uid/gid, the VM's network namespace when networking is on) or Firecracker itself.
+/// configured uid/gid, the VM's own empty network namespace when `network` is on) or
+/// Firecracker itself.
 pub fn firecracker_argv(
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
@@ -66,7 +68,8 @@ pub fn firecracker_argv(
 /// binary; sockets and the pidfile belong to a dead VMM) and creates `run/`, owned by the
 /// jailer uid/gid when jailed.
 pub fn prepare(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<(), DriverError> {
-    let mut leftovers = vec![layout.api_socket(), layout.vsock_socket(), layout.pidfile()];
+    let mut leftovers = layout.sockets();
+    leftovers.push(layout.pidfile());
     if cfg.jailer.is_some() {
         leftovers.push(layout.root().join("dev"));
         leftovers.push(layout.root().join(cfg.exec_name()));
@@ -80,14 +83,13 @@ pub fn prepare(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<(), DriverE
 }
 
 /// Spawns `argv` with stdout and stderr appended to `log`. The child is killed if dropped.
-pub fn spawn(argv: &[OsString], log: &Path) -> Result<Child, DriverError> {
+pub(super) fn spawn(argv: &[OsString], log: &Path) -> Result<Child, DriverError> {
     let (program, rest) = argv
         .split_first()
         .ok_or_else(|| DriverError::new("empty command"))?;
     let open = || OpenOptions::new().create(true).append(true).open(log);
-    let io = |e: std::io::Error| DriverError::new(format!("{}: {e}", log.display()));
-    let stdout = open().map_err(io)?;
-    let stderr = open().map_err(io)?;
+    let stdout = open().map_err(|e| io_err(log, &e))?;
+    let stderr = open().map_err(|e| io_err(log, &e))?;
     Command::new(program)
         .args(rest)
         .stdin(Stdio::null())
@@ -112,12 +114,10 @@ pub async fn wait_for_api(
         if ready {
             return Ok(());
         }
-        if let Some(child) = child.as_deref_mut() {
-            if let Ok(Some(status)) = child.try_wait() {
-                return Err(DriverError::new(format!(
-                    "vmm exited before its api socket: {status}"
-                )));
-            }
+        if let Some(Ok(Some(status))) = child.as_deref_mut().map(Child::try_wait) {
+            return Err(DriverError::new(format!(
+                "vmm exited before its api socket: {status}"
+            )));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(DriverError::new(format!(
@@ -128,8 +128,9 @@ pub async fn wait_for_api(
     }
 }
 
-/// Prepares, spawns and waits for the VM's Firecracker. The VMM is handed to `guard` as soon
-/// as it exists, so abandoning this call kills it.
+/// Prepares, binds the relays, spawns ([`Vmm::spawn`] takes them, so nothing spawns first) and
+/// waits for the VM's Firecracker. The VMM, with its relays, is handed to `guard` as soon as it
+/// exists, so abandoning this call kills it and stops them.
 pub async fn launch(
     guard: &mut OpGuard,
     cfg: &FirecrackerConfig,
@@ -137,15 +138,15 @@ pub async fn launch(
     api_timeout: Duration,
 ) -> Result<(), DriverError> {
     prepare(cfg, layout)?;
-    let child = spawn(&firecracker_argv(cfg, layout)?, &layout.log())?;
+    let relays = relay::bind(cfg, layout)?;
     let api = ApiClient::new(layout.api_socket(), api_timeout);
-    let vmm = guard.set_vmm(Vmm::from_child(child, api));
+    let argv = firecracker_argv(cfg, layout)?;
+    let vmm = guard.set_vmm(Vmm::spawn(&argv, &layout.log(), api, relays)?);
     let pid = vmm
         .pid()
         .ok_or_else(|| DriverError::new("vmm has no pid"))?;
     let pidfile = layout.pidfile();
-    std::fs::write(&pidfile, format!("{pid}\n"))
-        .map_err(|e| DriverError::new(format!("{}: {e}", pidfile.display())))?;
+    std::fs::write(&pidfile, format!("{pid}\n")).map_err(|e| io_err(&pidfile, &e))?;
     let child = match &mut vmm.process {
         Process::Child(c) => Some(c),
         Process::Adopted(_) => None,
@@ -162,31 +163,61 @@ enum Process {
     Adopted(Owner),
 }
 
-/// A running Firecracker process and its API client.
+/// A running Firecracker process, its API client and its guest-to-host relays, which stop
+/// when it is dropped (after [`Vmm::terminate`], or with the guard or registry entry holding
+/// it).
 #[derive(Debug)]
 pub struct Vmm {
     process: Process,
     api: ApiClient,
+    relays: Relays,
 }
 
 impl Vmm {
-    /// A VMM this process spawned.
+    /// Spawns `argv` ([`spawn`]) as a VMM owning `relays`. Taking them by value puts binding
+    /// first: a VMM never spawns before its relays listen.
+    pub(super) fn spawn(
+        argv: &[OsString],
+        log: &Path,
+        api: ApiClient,
+        relays: Relays,
+    ) -> Result<Self, DriverError> {
+        let child = spawn(argv, log)?;
+        Ok(Self::from_child(child, api).with_relays(relays))
+    }
+
+    /// A VMM this process spawned, without relays; the driver spawns through [`Vmm::spawn`].
     #[must_use]
-    pub fn from_child(child: Child, api: ApiClient) -> Self {
+    pub(super) fn from_child(child: Child, api: ApiClient) -> Self {
         Self {
             process: Process::Child(child),
             api,
+            relays: Relays::default(),
         }
     }
 
     /// A VMM found running (from its pidfile) that this process did not spawn, identified by
-    /// `owner`.
+    /// `owner`, without relays.
     #[must_use]
     pub fn adopted(owner: Owner, api: ApiClient) -> Self {
         Self {
             process: Process::Adopted(owner),
             api,
+            relays: Relays::default(),
         }
+    }
+
+    /// The VMM owning `relays` from now on; any it held before stop. Adoption binds them late.
+    #[must_use]
+    pub fn with_relays(mut self, relays: Relays) -> Self {
+        self.relays = relays;
+        self
+    }
+
+    /// The guest-to-host relays the VMM owns.
+    #[must_use]
+    pub fn relays(&self) -> &Relays {
+        &self.relays
     }
 
     /// The VMM's pid, while known.
@@ -204,8 +235,8 @@ impl Vmm {
         &self.api
     }
 
-    /// Sends SIGKILL without waiting. An adopted pid that no longer names the process adopted
-    /// is not signalled: that VMM is gone.
+    /// Sends SIGKILL without waiting. An adopted pid that no longer names the process adopted,
+    /// or that `/proc` cannot identify, is not signalled; the log says which.
     pub fn kill(&mut self) {
         match &mut self.process {
             Process::Child(c) => {
@@ -215,10 +246,13 @@ impl Vmm {
             }
             Process::Adopted(owner) if owner.holds() => sigkill(owner.pid()),
             Process::Adopted(owner) => {
-                tracing::warn!(
-                    pid = owner.pid(),
-                    "adopted vmm is gone; its pid is not signalled"
-                );
+                let why = if owner.gone() {
+                    "is gone"
+                } else {
+                    "cannot be identified"
+                };
+                let pid = owner.pid();
+                tracing::warn!(pid, "adopted vmm {why}; its pid is not signalled");
             }
         }
     }
@@ -264,10 +298,11 @@ pub(super) fn alive(pid: u32) -> bool {
 }
 
 /// Undoes a driver operation that did not finish. Unless [`OpGuard::disarm`]ed, dropping it
-/// SIGKILLs the VMM it holds (without waiting) and removes the temp files it tracks
-/// (synchronously, best effort, logged). Once it has held a VMM, the VM's sockets, pidfile and
-/// network are kept: that VMM may still be exiting, and the next operation's `reconcile` kills
-/// and waits for it before releasing them. Without one, it removes them too.
+/// SIGKILLs the VMM it holds (without waiting), stops that VMM's relays (dropping it) and
+/// removes the temp files it tracks (synchronously, best effort, logged). Once it has held a
+/// VMM, the VM's sockets (relay sockets included), pidfile and network are kept: that VMM may
+/// still be exiting, and the next operation's `reconcile` kills and waits for it before
+/// releasing them. Without one, it removes them too.
 #[derive(Debug)]
 pub struct OpGuard {
     layout: VmLayout,
@@ -280,6 +315,7 @@ pub struct OpGuard {
 
 impl OpGuard {
     /// An armed guard for one operation on `layout`'s VM; `network` tears its namespace down.
+    /// Dropped while armed, it drops the VMM it holds, stopping its relays.
     #[must_use]
     pub fn new(layout: VmLayout, network: bool) -> Self {
         Self {
@@ -341,11 +377,9 @@ impl Drop for OpGuard {
             );
             Vec::new()
         } else {
-            vec![
-                self.layout.api_socket(),
-                self.layout.vsock_socket(),
-                self.layout.pidfile(),
-            ]
+            let mut owned = self.layout.sockets();
+            owned.push(self.layout.pidfile());
+            owned
         };
         for path in owned.iter().chain(&self.temp) {
             if let Err(e) = remove_now(path) {

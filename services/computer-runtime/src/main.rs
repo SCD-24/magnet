@@ -7,7 +7,7 @@ use computer_runtime::api::ComputerService;
 use computer_runtime::clock::SystemClock;
 use computer_runtime::config::{Config, DriverConfig, TLS_ENV_PREFIX};
 use computer_runtime::control::run_control_loop;
-use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDriver};
+use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDriver, VsockDialer};
 use computer_runtime::driver::{build, DriverError, VmDriver};
 use computer_runtime::files::{FileActions, FileLimits};
 use computer_runtime::idle::run_idle_loop;
@@ -30,6 +30,8 @@ const CONTROL_SCAN_INTERVAL: std::time::Duration = std::time::Duration::from_sec
 const GUARD_WORKLOAD: &str = "/policy-guard";
 /// Default log level.
 const DEFAULT_LOG_LEVEL: &str = "info";
+/// Host the guests' sync relay dials: this process's own gRPC listener, over loopback.
+const SYNC_RELAY_HOST: &str = "127.0.0.1";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -40,19 +42,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::from_env()?;
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
 
-    let driver = start_driver(&cfg.vm_driver).await?;
+    let driver_cfg = driver_config(&cfg.vm_driver, grpc_port);
+    let driver = start_driver(&driver_cfg).await?;
     let keys = Arc::new(KeyState::new());
-    let desktops: Arc<dyn DesktopDriver> = if let Some(url) = &cfg.vm_daemon_url_template {
-        Arc::new(GrpcDesktopDriver::new(
-            tls.clone(),
-            url.clone(),
-            cfg.vm_daemon_tls_domain.clone(),
-            keys.clone(),
-        ))
-    } else {
-        tracing::warn!("VM_DAEMON_URL_TEMPLATE not set: using the in-memory fake desktops");
-        Arc::new(FakeDesktopDriver::new())
-    };
+    let desktops = desktops_for(&cfg, &driver_cfg, &tls, keys.clone());
     let pg = Arc::new(PgStore::connect(&cfg.database_url).await?);
     let objects: Option<Arc<dyn ObjectStore>> = if let Some(s3) = &cfg.shared_s3 {
         Some(Arc::new(
@@ -125,6 +118,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     grpc.await?;
     health.await??;
     Ok(())
+}
+
+/// The driver configuration as the binary runs it: with Firecracker, the guests' sync relay
+/// points at this process's gRPC listener on `grpc_port`.
+fn driver_config(cfg: &DriverConfig, grpc_port: u16) -> DriverConfig {
+    match cfg {
+        DriverConfig::Fake => DriverConfig::Fake,
+        DriverConfig::Firecracker(fc) => {
+            let mut fc = fc.clone();
+            fc.relays.sync = Some(format!("{SYNC_RELAY_HOST}:{grpc_port}"));
+            DriverConfig::Firecracker(fc)
+        }
+    }
+}
+
+/// How agent desktops are reached: with the Firecracker driver, each VM's daemon is dialed
+/// over its vsock device; otherwise by `VM_DAEMON_URL_TEMPLATE`, or the in-memory fake
+/// desktops when that is unset.
+fn desktops_for(
+    cfg: &Config,
+    driver: &DriverConfig,
+    tls: &MtlsConfig,
+    keys: Arc<KeyState>,
+) -> Arc<dyn DesktopDriver> {
+    let tls_domain = cfg.vm_daemon_tls_domain.clone();
+    match (driver, &cfg.vm_daemon_url_template) {
+        (DriverConfig::Firecracker(fc), url) => {
+            if url.is_some() {
+                tracing::warn!(
+                    "VM_DAEMON_URL_TEMPLATE is ignored with the Firecracker driver: the VM daemon is dialed over vsock"
+                );
+            }
+            let dialer = VsockDialer::new(tls.clone(), tls_domain, fc.clone());
+            Arc::new(GrpcDesktopDriver::with_dialer(Arc::new(dialer), keys))
+        }
+        (DriverConfig::Fake, Some(url)) => Arc::new(GrpcDesktopDriver::new(
+            tls.clone(),
+            url.clone(),
+            tls_domain,
+            keys,
+        )),
+        (DriverConfig::Fake, None) => {
+            tracing::warn!("VM_DAEMON_URL_TEMPLATE not set: using the in-memory fake desktops");
+            Arc::new(FakeDesktopDriver::new())
+        }
+    }
 }
 
 /// Builds the configured VM driver and logs which one runs.

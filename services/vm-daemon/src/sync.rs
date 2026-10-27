@@ -28,14 +28,14 @@
 //!   attributed by its owner; nothing is deleted on the server.
 //! - **Pull**: on start, on wake from pause or hibernate, and every 30 s, `ListSharedChanges` after
 //!   the persisted cursor (persisted after every page; a missing or corrupt state, or one of an
-//!   older format, starts the feed from the beginning). Changes are written as root with group-writable permissions, and only
-//!   over the local content that was read before the download (no unconditional writes): an edit
-//!   made meanwhile is read again and kept. A change that fails 10 times for a reason of its own
-//!   (a body that does not arrive within the transfer limit included) is skipped so it cannot
-//!   stall the pull; an outage (a connection error, an RPC timeout, a 5xx) is not counted, but a
-//!   change still failing after an hour is skipped too. The daemon's own writes never echo back:
-//!   a write whose content is the version the server already has is not uploaded, and the
-//!   fanotify source drops the daemon's own events.
+//!   older format, starts the feed from the beginning). Changes are written as root and
+//!   group-writable, only over the local content that was read before the download (no
+//!   unconditional writes): an edit made meanwhile is read again and kept. A change that fails 10
+//!   times for a reason of its own (a body that does not arrive within the transfer limit
+//!   included) is skipped so it cannot stall the pull; an outage (a connection error, an RPC
+//!   timeout, a 5xx) is not counted, but a change still failing after an hour is skipped too. The
+//!   daemon's own writes never echo back: a write whose content is the version the server already
+//!   has is not uploaded, and the fanotify source drops the daemon's own events.
 //! - **Tombstones**: a server delete removes the local file only while its bytes are the version
 //!   this VM last synced (in its index) and no local write of the path is waiting or being sent;
 //!   any other file (changed here, never synced, or recreated after a delete sent from here) is
@@ -55,8 +55,6 @@
 //!
 //! Everything touching the network or the kernel is behind a trait ([`SharedApi`],
 //! [`ObjectStore`], [`EventSource`], [`AgentResolver`]), so the logic runs in-process in tests.
-
-#![allow(clippy::single_match_else)]
 
 mod api;
 mod events;
@@ -119,9 +117,8 @@ const COPY_NAMES: u32 = 64;
 pub struct SyncConfig {
     /// The synced directory.
     pub root: PathBuf,
-    /// File holding the pull cursor; the version index lives next to it (`.index` extension),
-    /// and so do the server versions not applied locally (`.diverged` extension) and the
-    /// format of the state (`.format` extension).
+    /// File holding the pull cursor; the version index (`.index`), the server versions not
+    /// applied locally (`.diverged`) and the state format (`.format`) live next to it.
     pub cursor_path: PathBuf,
     /// The user that owns the VM.
     pub user_id: String,
@@ -237,15 +234,11 @@ impl Syncer {
     /// Lexical check only: `rel` has normal components. It says nothing about symlinks on disk,
     /// so the result must not be used to open, write, chown or chmod as root (use `safe_fs`).
     fn abs(&self, rel: &str) -> Result<PathBuf, SyncError> {
-        let ok = !rel.is_empty()
-            && Path::new(rel)
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)));
-        if ok {
-            Ok(self.cfg.root.join(rel))
-        } else {
-            Err(SyncError::Protocol(format!("unsafe path {rel:?}")))
+        let mut components = Path::new(rel).components();
+        if rel.is_empty() || !components.all(|c| matches!(c, Component::Normal(_))) {
+            return Err(SyncError::Protocol(format!("unsafe path {rel:?}")));
         }
+        Ok(self.cfg.root.join(rel))
     }
 
     fn default_agent(&self) -> Option<String> {
@@ -328,10 +321,8 @@ impl Syncer {
             tracing::warn!(error = %e, "shared rescan on start failed");
         }
         self.pull_logged("start").await;
-        let mut pulls = tokio::time::interval_at(
-            Instant::now() + self.cfg.pull_interval,
-            self.cfg.pull_interval,
-        );
+        let period = self.cfg.pull_interval;
+        let mut pulls = tokio::time::interval_at(Instant::now() + period, period);
         pulls.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut clock = tokio::time::interval(Duration::from_secs(1));
         clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -363,8 +354,13 @@ impl Syncer {
 }
 
 /// Waits for `/shared` to exist (the desktop provisioning creates it), then watches and syncs it
-/// until `shutdown` resolves.
-pub async fn serve(mut cfg: SyncConfig, channel: Channel, shutdown: impl Future<Output = ()>) {
+/// until `shutdown` resolves, moving bytes through `store`.
+pub async fn serve(
+    mut cfg: SyncConfig,
+    channel: Channel,
+    store: HttpObjectStore,
+    shutdown: impl Future<Output = ()>,
+) {
     tokio::pin!(shutdown);
     while !cfg.root.is_dir() {
         tokio::select! {
@@ -376,20 +372,16 @@ pub async fn serve(mut cfg: SyncConfig, channel: Channel, shutdown: impl Future<
         let groups = std::fs::read_to_string("/etc/group").unwrap_or_default();
         cfg.gid = gid_of_group(&groups, crate::shared::SHARED_GROUP);
     }
-    let source = match watch::open(&cfg.root) {
-        Ok(source) => source,
-        Err(e) => {
-            tracing::error!(error = %e, "cannot watch /shared: sync disabled");
-            return;
-        }
+    let Ok(source) = watch::open(&cfg.root)
+        .inspect_err(|e| tracing::error!(error = %e, "cannot watch /shared: sync disabled"))
+    else {
+        return;
     };
-    let syncer = Syncer::new(
-        cfg,
-        Arc::new(GrpcShared::new(channel)),
-        Arc::new(HttpObjectStore::new()),
-        Arc::new(PasswdResolver::system()),
-    );
-    syncer.run(source, shutdown).await;
+    let api = Arc::new(GrpcShared::new(channel));
+    let agents = Arc::new(PasswdResolver::system());
+    Syncer::new(cfg, api, Arc::new(store), agents)
+        .run(source, shutdown)
+        .await;
 }
 
 #[cfg(test)]

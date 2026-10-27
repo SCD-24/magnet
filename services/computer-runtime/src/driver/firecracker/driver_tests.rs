@@ -260,12 +260,17 @@ async fn a_failed_hibernate_keeps_the_vmm_paused_and_leaves_no_snapshot() {
     d.stop(&spec(ID)).await.unwrap();
 }
 
+/// A dropped operation kills its VMM and keeps every socket of the VM (relay sockets included)
+/// for the next operation, which releases them all.
 #[tokio::test]
 async fn a_dropped_pause_kills_the_vmm() {
     let env = env();
     let d = driver(&env).await;
     let l = layout(&env);
     let pid = register_stand_in(&d, &l, VmmState::Running);
+    for socket in l.sockets().iter().filter(|s| **s != l.api_socket()) {
+        std::fs::write(socket, b"").unwrap();
+    }
     // Accepts connections into its backlog and never answers.
     let silent = UnixListener::bind(l.api_socket()).unwrap();
     // Polled once: the request is in flight when the call is dropped.
@@ -275,12 +280,13 @@ async fn a_dropped_pause_kills_the_vmm() {
     assert_killed(pid).await;
     assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::None);
     assert!(
-        l.api_socket().exists(),
+        l.sockets().iter().all(|s| s.exists()),
         "released before the next operation"
     );
     drop(silent);
     d.stop(&spec(ID)).await.unwrap();
-    assert!(!l.api_socket().exists());
+    let left: Vec<_> = l.sockets().into_iter().filter(|s| s.exists()).collect();
+    assert!(left.is_empty(), "sockets left: {left:?}");
 }
 
 #[tokio::test(start_paused = true)]

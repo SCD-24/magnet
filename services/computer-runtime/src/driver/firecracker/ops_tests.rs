@@ -5,17 +5,19 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use tokio::net::UnixStream;
+
 use super::super::archive::{self, tests::env, tests::hibernated, tests::Env};
 use super::super::layout::{self as paths, VmLayout};
 use super::super::process::tests::assert_killed;
 use super::super::tests::{layout, running, serve_running, serve_seen, spec, Seen, FAULT, ID};
-use super::super::{config, process, FirecrackerDriver};
+use super::super::{config, process, vsock, FirecrackerDriver};
 use crate::driver::{Observe, VmDriver, VmmState};
 
 /// A config whose `firecracker` is a stand-in script of the same name (so the VM layout is
 /// unchanged): it runs `then`, links the API socket it is given to `api` (served by the test, so
 /// the driver sees no socket before `then` has run), and becomes `sleep 60`.
-pub(super) fn stand_in_cfg(env: &Env, api: &Path, then: &str) -> config::FirecrackerConfig {
+pub(crate) fn stand_in_cfg(env: &Env, api: &Path, then: &str) -> config::FirecrackerConfig {
     let bin = env.cfg.image_dir.with_file_name("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let script = bin.join("firecracker");
@@ -31,14 +33,14 @@ pub(super) fn stand_in_cfg(env: &Env, api: &Path, then: &str) -> config::Firecra
 }
 
 /// Writes the `base-1` image the cold boots copy.
-pub(super) fn image(env: &Env) {
+pub(crate) fn image(env: &Env) {
     let image = env.cfg.image_dir.join("base-1");
     std::fs::create_dir_all(&image).unwrap();
     std::fs::write(image.join("vmlinux"), b"kernel").unwrap();
     std::fs::write(image.join("rootfs.ext4"), b"rootfs").unwrap();
 }
 
-pub(super) fn pid_of(l: &VmLayout) -> u32 {
+pub(crate) fn pid_of(l: &VmLayout) -> u32 {
     std::fs::read_to_string(l.pidfile())
         .unwrap()
         .trim()
@@ -67,7 +69,7 @@ pub(super) fn guest_ran(seen: &Seen) -> bool {
 
 /// Whether the tests run as root, where a read-only directory blocks nothing: the test is then
 /// skipped, with a message.
-pub(super) fn as_root(test: &str) -> bool {
+pub(crate) fn as_root(test: &str) -> bool {
     // SAFETY: geteuid(2) has no arguments and cannot fail.
     let root = unsafe { libc::geteuid() } == 0;
     if root {
@@ -77,9 +79,52 @@ pub(super) fn as_root(test: &str) -> bool {
 }
 
 /// Gives `dir` back its write permission, if it still exists, so the tempdir can be removed.
-pub(super) fn writable(dir: &Path) {
+pub(crate) fn writable(dir: &Path) {
     if dir.exists() {
         std::fs::set_permissions(dir, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+}
+
+/// A cold boot and a snapshot restore bind a relay for each port with a target and none for
+/// the others; stop releases the relay sockets with the VM's other sockets and its pidfile.
+#[tokio::test]
+async fn boot_and_restore_bind_the_configured_relays_and_stop_releases_them() {
+    for snapshot in [false, true] {
+        let env = env();
+        let l = layout(&env);
+        hibernated(&l, snapshot);
+        image(&env);
+        let api = env.cfg.image_dir.with_file_name("api.sock");
+        let server = serve_running(&api);
+        let mut cfg = stand_in_cfg(&env, &api, "");
+        cfg.relays.egress_proxy = Some("127.0.0.1:9".into());
+        let d = FirecrackerDriver::open(cfg).await.unwrap();
+
+        if snapshot {
+            d.restore(&spec(ID)).await.unwrap();
+        } else {
+            d.start(&spec(ID)).await.unwrap();
+        }
+        let egress = l.relay_socket(vsock::EGRESS_PROXY_PORT);
+        UnixStream::connect(&egress).await.unwrap_or_else(|e| {
+            panic!("snapshot={snapshot}: the egress relay does not listen: {e}")
+        });
+        for port in [vsock::SYNC_PORT, vsock::OBJECT_STORE_PORT] {
+            assert!(
+                !l.relay_socket(port).exists(),
+                "snapshot={snapshot}: port {port} has a relay without a target"
+            );
+        }
+        let pid = pid_of(&l);
+        d.stop(&spec(ID)).await.unwrap();
+        assert!(!process::alive(pid));
+        let left: Vec<_> = l.sockets().into_iter().filter(|s| s.exists()).collect();
+        assert!(
+            left.is_empty(),
+            "snapshot={snapshot}: sockets left: {left:?}"
+        );
+        assert!(!l.pidfile().exists());
+        server.abort();
     }
 }
 

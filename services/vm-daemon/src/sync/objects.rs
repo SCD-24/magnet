@@ -1,5 +1,6 @@
 //! The object store seam: moves file bytes to and from presigned URLs.
 
+use std::path::Path;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -49,7 +50,29 @@ impl HttpObjectStore {
     /// When the TLS backend cannot initialise, as `reqwest::Client::new` does.
     #[must_use]
     pub fn with_timeouts(connect: Duration, read: Duration, total: Duration) -> Self {
-        let client = reqwest::Client::builder()
+        Self::build(reqwest::Client::builder(), connect, read, total)
+    }
+
+    /// A store that carries every request over the unix socket at `path` (in a Firecracker VM,
+    /// the relay to the object-store vsock port) instead of a TCP connection to the URL's host.
+    /// The `Host` header, path, query and TLS server name stay those of the URL; an `https`
+    /// URL is TLS end to end. Same timeouts as [`HttpObjectStore::new`].
+    ///
+    /// # Panics
+    /// When the TLS backend cannot initialise, as `reqwest::Client::new` does.
+    #[must_use]
+    pub fn over_unix_socket(path: &Path) -> Self {
+        let builder = reqwest::Client::builder().unix_socket(path.to_path_buf());
+        Self::build(builder, CONNECT_TIMEOUT, READ_TIMEOUT, TOTAL_TIMEOUT)
+    }
+
+    fn build(
+        builder: reqwest::ClientBuilder,
+        connect: Duration,
+        read: Duration,
+        total: Duration,
+    ) -> Self {
+        let client = builder
             .connect_timeout(connect)
             .read_timeout(read)
             .timeout(total)
@@ -65,8 +88,14 @@ impl Default for HttpObjectStore {
     }
 }
 
-fn transfer(e: &reqwest::Error) -> SyncError {
-    SyncError::Transfer(e.to_string())
+/// The error's text without its URL: a presigned URL carries the signature, and the text is
+/// logged.
+fn describe(e: reqwest::Error) -> String {
+    e.without_url().to_string()
+}
+
+fn transfer(e: reqwest::Error) -> SyncError {
+    SyncError::Transfer(describe(e))
 }
 
 /// Whether the presigned `url` signs `x-amz-content-sha256`. A link from an older runtime
@@ -99,7 +128,7 @@ impl ObjectStore for HttpObjectStore {
         if signs_content_sha256(url) {
             req = req.header("x-amz-content-sha256", sha256);
         }
-        let res = req.body(body).send().await.map_err(|e| transfer(&e))?;
+        let res = req.body(body).send().await.map_err(transfer)?;
         if res.status().is_success() {
             Ok(())
         } else {
@@ -111,12 +140,7 @@ impl ObjectStore for HttpObjectStore {
 
     async fn download(&self, url: &str) -> Result<Vec<u8>, SyncError> {
         let started = std::time::Instant::now();
-        let res = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| transfer(&e))?;
+        let res = self.client.get(url).send().await.map_err(transfer)?;
         if !res.status().is_success() {
             return Err(SyncError::Store {
                 status: res.status().as_u16(),
@@ -126,9 +150,9 @@ impl ObjectStore for HttpObjectStore {
             // The store answered, so a body still arriving at the whole-transfer limit is
             // this object's failure (too large for the link), not an outage.
             if e.is_timeout() && started.elapsed() >= self.total {
-                SyncError::TransferTimedOut(e.to_string())
+                SyncError::TransferTimedOut(describe(e))
             } else {
-                transfer(&e)
+                transfer(e)
             }
         })?;
         Ok(body.to_vec())
@@ -138,14 +162,18 @@ impl ObjectStore for HttpObjectStore {
 #[cfg(test)]
 mod tests {
     use sha2::{Digest, Sha256};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+    use tokio::net::{TcpListener, UnixListener};
 
     use super::*;
 
     /// Answers one request with 200 and returns its head (lowercased) and body.
     async fn capture_one(listener: TcpListener) -> (String, Vec<u8>) {
-        let (mut sock, _) = listener.accept().await.unwrap();
+        capture(listener.accept().await.unwrap().0).await
+    }
+
+    /// Answers the request on `sock` with 200 and returns its head (lowercased) and body.
+    async fn capture(mut sock: impl AsyncRead + AsyncWrite + Unpin) -> (String, Vec<u8>) {
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
         let head_end = loop {
@@ -209,6 +237,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn over_a_unix_socket_the_url_host_path_and_query_are_sent_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("object-store.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = tokio::spawn(async move { capture(listener.accept().await.unwrap().0).await });
+        let url = "http://minio.example:9000/shared/u1/obj?X-Amz-Signature=abc&sig=1";
+        HttpObjectStore::over_unix_socket(&path)
+            .upload(url, b"hello".to_vec(), "sha", "text/plain")
+            .await
+            .unwrap();
+        let (head, sent) = server.await.unwrap();
+        assert!(
+            head.starts_with("put /shared/u1/obj?x-amz-signature=abc&sig=1 http/1.1\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("\r\nhost: minio.example:9000\r\n"), "{head}");
+        assert_eq!(sent, b"hello");
+    }
+
+    #[tokio::test]
     async fn a_link_that_signs_only_the_host_gets_no_hash_header() {
         for query in ["X-Amz-SignedHeaders=host&sig=1", "sig=1"] {
             let (head, sent) = upload_to(query, b"hello").await;
@@ -246,6 +294,26 @@ mod tests {
             .expect("download hung past the guard");
         assert!(matches!(down, Err(SyncError::Transfer(_))), "{down:?}");
         held.abort();
+    }
+
+    #[tokio::test]
+    async fn a_transfer_error_never_carries_the_presigned_url() {
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = closed.local_addr().unwrap();
+        drop(closed);
+        let url = format!("http://{addr}/b/k?X-Amz-Signature=SECRET");
+        let store = HttpObjectStore::new();
+        let up = store
+            .upload(&url, b"x".to_vec(), "sha", "text/plain")
+            .await
+            .unwrap_err();
+        let down = store.download(&url).await.unwrap_err();
+        for err in [up, down] {
+            assert!(matches!(err, SyncError::Transfer(_)), "{err:?}");
+            let text = err.to_string();
+            assert!(!text.contains("X-Amz-Signature"), "{text}");
+            assert!(!text.contains("SECRET"), "{text}");
+        }
     }
 
     #[tokio::test]

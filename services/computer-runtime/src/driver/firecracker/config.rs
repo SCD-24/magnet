@@ -1,7 +1,9 @@
 //! `FIRECRACKER_*` configuration of the Firecracker driver.
 
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Component, PathBuf};
 
+use super::vsock;
 use crate::config::ConfigError;
 
 /// Guest vCPUs when `FIRECRACKER_VCPUS` is unset.
@@ -17,6 +19,10 @@ pub const DEFAULT_BOOT_ARGS: &str = "console=ttyS0 reboot=k panic=1 pci=off init
 const MAX_VCPUS: u8 = 32;
 /// Least guest memory in MiB.
 const MIN_MEM_MIB: u32 = 128;
+/// Longest DNS name accepted as a relay target host.
+const MAX_DNS_NAME_LEN: usize = 253;
+/// Longest label of a DNS name.
+const MAX_DNS_LABEL_LEN: usize = 63;
 
 /// The jailer that confines each Firecracker process (chroot, uid/gid, network namespace).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +33,37 @@ pub struct Jailer {
     pub uid: u32,
     /// Gid Firecracker drops to.
     pub gid: u32,
+}
+
+/// The fixed `host:port` each guest-to-host vsock port is relayed to. A port without a target
+/// has no relay: the guest's connection to it fails.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RelayTargets {
+    /// The runtime's own gRPC listener, for [`vsock::SYNC_PORT`]. Set by the binary; never
+    /// read from the environment.
+    pub sync: Option<String>,
+    /// The Egress Proxy's forward-proxy listener (`FIRECRACKER_EGRESS_PROXY_ADDR`), for
+    /// [`vsock::EGRESS_PROXY_PORT`].
+    pub egress_proxy: Option<String>,
+    /// The object store, for [`vsock::OBJECT_STORE_PORT`]: `FIRECRACKER_OBJECT_STORE_ADDR`,
+    /// else the host and port of `SHARED_FILES_S3_PUBLIC_ENDPOINT` (the host the guest's
+    /// presigned URLs name), else of `SHARED_FILES_S3_ENDPOINT`.
+    pub object_store: Option<String>,
+}
+
+impl RelayTargets {
+    /// Each guest-to-host vsock port that has a target, with it.
+    #[must_use]
+    pub fn by_port(&self) -> Vec<(u32, &str)> {
+        [
+            (vsock::SYNC_PORT, &self.sync),
+            (vsock::EGRESS_PROXY_PORT, &self.egress_proxy),
+            (vsock::OBJECT_STORE_PORT, &self.object_store),
+        ]
+        .into_iter()
+        .filter_map(|(port, target)| target.as_deref().map(|t| (port, t)))
+        .collect()
+    }
 }
 
 /// How the Firecracker driver runs VMs.
@@ -48,10 +85,14 @@ pub struct FirecrackerConfig {
     pub mem_mib: u32,
     /// Workspace volume size in GiB.
     pub workspace_gib: u32,
-    /// Give each VM a network namespace with a tap device (requires the jailer).
+    /// Run each jailed VMM in its own empty network namespace (requires the jailer). The guest
+    /// never has a network interface either way.
     pub network: bool,
     /// Kernel command line.
     pub boot_args: String,
+    /// Targets of the guest-to-host vsock relays. Boxed to keep this config, and the
+    /// `DriverConfig` variant carrying it, small.
+    pub relays: Box<RelayTargets>,
 }
 
 impl FirecrackerConfig {
@@ -101,6 +142,7 @@ impl FirecrackerConfig {
             workspace_gib,
             network,
             boot_args: get("FIRECRACKER_BOOT_ARGS").unwrap_or_else(|| DEFAULT_BOOT_ARGS.into()),
+            relays: Box::new(relays(&get)?),
         })
     }
 
@@ -148,6 +190,102 @@ fn num<T: std::str::FromStr>(
     get(key).map_or(Ok(default), |v| v.parse().map_err(|_| err(key)))
 }
 
+/// The relay targets read from the environment: the egress proxy and the object store
+/// ([`object_store_addr`]). The sync target is the binary's to set.
+fn relays(get: &impl Fn(&str) -> Option<String>) -> Result<RelayTargets, ConfigError> {
+    Ok(RelayTargets {
+        sync: None,
+        egress_proxy: addr(get, "FIRECRACKER_EGRESS_PROXY_ADDR")?,
+        object_store: object_store_addr(get)?,
+    })
+}
+
+/// The object-store target, the first one set of: `FIRECRACKER_OBJECT_STORE_ADDR`, the host
+/// and port of `SHARED_FILES_S3_PUBLIC_ENDPOINT`, the host and port of
+/// `SHARED_FILES_S3_ENDPOINT`. The guest sends the Host/SNI of its presigned URL unchanged, and
+/// those URLs name the public endpoint when there is one, so the relay has to reach that host
+/// rather than the runtime's internal one. Only the value used is validated.
+fn object_store_addr(get: &impl Fn(&str) -> Option<String>) -> Result<Option<String>, ConfigError> {
+    if let Some(a) = addr(get, "FIRECRACKER_OBJECT_STORE_ADDR")? {
+        return Ok(Some(a));
+    }
+    if let Some(a) = endpoint_addr(get, "SHARED_FILES_S3_PUBLIC_ENDPOINT")? {
+        return Ok(Some(a));
+    }
+    endpoint_addr(get, "SHARED_FILES_S3_ENDPOINT")
+}
+
+/// An optional `host:port` value ([`is_host_port`]).
+fn addr(get: &impl Fn(&str) -> Option<String>, key: &str) -> Result<Option<String>, ConfigError> {
+    match get(key) {
+        Some(v) if is_host_port(&v) => Ok(Some(v)),
+        Some(_) => Err(err(key)),
+        None => Ok(None),
+    }
+}
+
+/// The `host:port` of an optional `http`/`https` URL, the port defaulting by scheme. The URL
+/// is the bare endpoint the presigner signs against: a path other than `/`, a query or a
+/// fragment is refused rather than dropped.
+fn endpoint_addr(
+    get: &impl Fn(&str) -> Option<String>,
+    key: &str,
+) -> Result<Option<String>, ConfigError> {
+    let Some(v) = get(key) else {
+        return Ok(None);
+    };
+    let url = reqwest::Url::parse(&v).map_err(|_| err(key))?;
+    let bare = matches!(url.path(), "" | "/") && url.query().is_none() && url.fragment().is_none();
+    if !matches!(url.scheme(), "http" | "https") || !bare {
+        return Err(err(key));
+    }
+    let addr = match (url.host_str(), url.port_or_known_default()) {
+        (Some(host), Some(port)) => format!("{host}:{port}"),
+        _ => return Err(err(key)),
+    };
+    if is_host_port(&addr) {
+        Ok(Some(addr))
+    } else {
+        Err(err(key))
+    }
+}
+
+/// Whether `v` is `host:port`: a DNS name, an IPv4 address or a bracketed IPv6 address, and a
+/// port from 1 to 65535. An unspecified address (`0.0.0.0`, `[::]`) is refused: it names no
+/// host a relay could connect to.
+#[must_use]
+pub fn is_host_port(v: &str) -> bool {
+    let Some((host, port)) = v.rsplit_once(':') else {
+        return false;
+    };
+    let port_ok =
+        port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p > 0);
+    let host_ok = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        Some(v6) => v6.parse::<Ipv6Addr>().is_ok_and(|a| !a.is_unspecified()),
+        None => host
+            .parse::<Ipv4Addr>()
+            .map_or_else(|_| is_dns_name(host), |a| !a.is_unspecified()),
+    };
+    port_ok && host_ok
+}
+
+/// Dot-separated labels of letters, digits and inner hyphens; the last one not all digits
+/// (that would be a malformed IPv4 address). One trailing dot (an absolute name) is allowed,
+/// as the presigner allows it.
+fn is_dns_name(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let label = |l: &str| {
+        (1..=MAX_DNS_LABEL_LEN).contains(&l.len())
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    let last = host.rsplit('.').next().unwrap_or(host);
+    host.len() <= MAX_DNS_NAME_LEN
+        && host.split('.').all(label)
+        && !last.bytes().all(|b| b.is_ascii_digit())
+}
+
 fn jailer(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Jailer>, ConfigError> {
     let id = |key: &str| get(key).map(|v| v.parse::<u32>().map_err(|_| err(key)));
     let uid = id("FIRECRACKER_JAILER_UID").transpose()?;
@@ -167,157 +305,5 @@ fn jailer(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Jailer>, Confi
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use std::collections::HashMap;
-
-    use super::*;
-
-    /// A complete, valid unjailed environment without networking.
-    pub(crate) fn base_env() -> HashMap<&'static str, String> {
-        HashMap::from([
-            ("FIRECRACKER_BIN", "/opt/fc/bin/firecracker".into()),
-            ("FIRECRACKER_STATE_DIR", "/var/lib/magnet".into()),
-            ("FIRECRACKER_IMAGE_DIR", "/opt/fc/images".into()),
-            ("FIRECRACKER_ARCHIVE_DIR", "/mnt/cold".into()),
-            ("FIRECRACKER_NETWORK", "false".into()),
-        ])
-    }
-
-    pub(crate) fn parse(env: &HashMap<&str, String>) -> Result<FirecrackerConfig, ConfigError> {
-        FirecrackerConfig::from_lookup(|k| env.get(k).cloned())
-    }
-
-    fn jailed_env() -> HashMap<&'static str, String> {
-        let mut env = base_env();
-        env.insert("FIRECRACKER_JAILER_BIN", "/opt/fc/bin/jailer".into());
-        env.insert("FIRECRACKER_JAILER_UID", "1234".into());
-        env.insert("FIRECRACKER_JAILER_GID", "1235".into());
-        env.remove("FIRECRACKER_NETWORK");
-        env
-    }
-
-    #[test]
-    fn defaults_apply_to_a_minimal_environment() {
-        let cfg = parse(&base_env()).unwrap();
-        assert_eq!(cfg.vcpus, 2);
-        assert_eq!(cfg.mem_mib, 2048);
-        assert_eq!(cfg.workspace_gib, 10);
-        assert!(!cfg.network);
-        assert_eq!(cfg.jailer, None);
-        assert_eq!(cfg.boot_args, DEFAULT_BOOT_ARGS);
-        assert!(!cfg.boot_args.contains("root="));
-        assert_eq!(cfg.exec_name(), "firecracker");
-    }
-
-    #[test]
-    fn a_jailed_environment_enables_the_network_by_default() {
-        let cfg = parse(&jailed_env()).unwrap();
-        assert!(cfg.network);
-        let jailer = cfg.jailer.unwrap();
-        assert_eq!((jailer.uid, jailer.gid), (1234, 1235));
-        assert_eq!(jailer.bin, PathBuf::from("/opt/fc/bin/jailer"));
-    }
-
-    #[test]
-    fn invalid_environments_name_the_offending_key() {
-        let cases: &[(&str, Option<&str>, &str)] = &[
-            ("FIRECRACKER_BIN", None, "FIRECRACKER_BIN"),
-            ("FIRECRACKER_STATE_DIR", None, "FIRECRACKER_STATE_DIR"),
-            ("FIRECRACKER_IMAGE_DIR", None, "FIRECRACKER_IMAGE_DIR"),
-            ("FIRECRACKER_ARCHIVE_DIR", None, "FIRECRACKER_ARCHIVE_DIR"),
-            (
-                "FIRECRACKER_BIN",
-                Some("bin/firecracker"),
-                "FIRECRACKER_BIN",
-            ),
-            (
-                "FIRECRACKER_STATE_DIR",
-                Some("state"),
-                "FIRECRACKER_STATE_DIR",
-            ),
-            (
-                "FIRECRACKER_IMAGE_DIR",
-                Some("/opt/../etc"),
-                "FIRECRACKER_IMAGE_DIR",
-            ),
-            (
-                "FIRECRACKER_ARCHIVE_DIR",
-                Some("/var/lib/magnet"),
-                "FIRECRACKER_ARCHIVE_DIR",
-            ),
-            (
-                "FIRECRACKER_ARCHIVE_DIR",
-                Some("/var/lib/magnet/cold"),
-                "FIRECRACKER_ARCHIVE_DIR",
-            ),
-            ("FIRECRACKER_VCPUS", Some("0"), "FIRECRACKER_VCPUS"),
-            ("FIRECRACKER_VCPUS", Some("33"), "FIRECRACKER_VCPUS"),
-            ("FIRECRACKER_VCPUS", Some("two"), "FIRECRACKER_VCPUS"),
-            ("FIRECRACKER_MEM_MIB", Some("127"), "FIRECRACKER_MEM_MIB"),
-            (
-                "FIRECRACKER_WORKSPACE_GIB",
-                Some("0"),
-                "FIRECRACKER_WORKSPACE_GIB",
-            ),
-            ("FIRECRACKER_NETWORK", Some("yes"), "FIRECRACKER_NETWORK"),
-            (
-                "FIRECRACKER_NETWORK",
-                Some("true"),
-                "FIRECRACKER_JAILER_BIN",
-            ),
-            (
-                "FIRECRACKER_JAILER_UID",
-                Some("1000"),
-                "FIRECRACKER_JAILER_UID",
-            ),
-            (
-                "FIRECRACKER_JAILER_GID",
-                Some("1000"),
-                "FIRECRACKER_JAILER_GID",
-            ),
-        ];
-        for &(key, value, want) in cases {
-            let mut env = base_env();
-            match value {
-                Some(v) => env.insert(key, v.into()),
-                None => env.remove(key),
-            };
-            let got = parse(&env).expect_err(&format!("{key}={value:?} must be rejected"));
-            assert_eq!(got.0, want, "{key}={value:?}");
-        }
-    }
-
-    #[test]
-    fn the_jailer_needs_both_ids_as_numbers() {
-        for (key, value) in [
-            ("FIRECRACKER_JAILER_UID", None),
-            ("FIRECRACKER_JAILER_GID", None),
-            ("FIRECRACKER_JAILER_UID", Some("-1")),
-            ("FIRECRACKER_JAILER_GID", Some("root")),
-        ] {
-            let mut env = jailed_env();
-            match value {
-                Some(v) => env.insert(key, String::from(v)),
-                None => env.remove(key),
-            };
-            assert_eq!(parse(&env).unwrap_err().0, key, "{key}={value:?}");
-        }
-        let mut env = jailed_env();
-        env.insert("FIRECRACKER_JAILER_BIN", "jailer".into());
-        assert_eq!(parse(&env).unwrap_err().0, "FIRECRACKER_JAILER_BIN");
-    }
-
-    #[test]
-    fn explicit_values_override_the_defaults() {
-        let mut env = base_env();
-        env.insert("FIRECRACKER_VCPUS", "32".into());
-        env.insert("FIRECRACKER_MEM_MIB", "128".into());
-        env.insert("FIRECRACKER_WORKSPACE_GIB", "1".into());
-        env.insert("FIRECRACKER_BOOT_ARGS", "console=ttyS0".into());
-        env.insert("FIRECRACKER_ARCHIVE_DIR", "/var/lib/magnet-cold".into());
-        let cfg = parse(&env).unwrap();
-        assert_eq!((cfg.vcpus, cfg.mem_mib, cfg.workspace_gib), (32, 128, 1));
-        assert_eq!(cfg.boot_args, "console=ttyS0");
-        assert!(!cfg.archive_dir.starts_with(&cfg.state_dir));
-    }
-}
+#[path = "config_tests.rs"]
+pub(crate) mod tests;

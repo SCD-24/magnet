@@ -1,10 +1,10 @@
 //! The seam to the in-VM daemon's per-agent desktops. `GrpcDesktopDriver` calls the VM
 //! daemon's mTLS `Desktop` service; `FakeDesktopDriver` is the in-memory test double.
 
+mod dial;
 mod fake;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
@@ -18,16 +18,13 @@ use token_verify::keys::KeyState;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::StreamExt;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 
 use crate::driver::{DriverError, VmSpec};
 
+pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
 pub use fake::{fake_user, DesktopCall, FakeDesktopDriver, FakeInput};
 
-/// How long connecting to a VM daemon may take.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-/// Placeholder in the daemon URL template that is replaced by the VM id.
-pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
 /// Chunks buffered in each direction of a desktop stream.
 pub const STREAM_BUFFER: usize = 32;
 /// What the fake desktop sends first: an RFB protocol version banner.
@@ -168,19 +165,17 @@ pub trait DesktopDriver: Send + Sync {
     async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError>;
 }
 
-/// Talks to the VM daemon of each VM over mTLS.
+/// Talks to the VM daemon of each VM over mTLS, on a channel its dialer opens per call.
 pub struct GrpcDesktopDriver {
-    tls: MtlsConfig,
-    url_template: String,
-    tls_domain: String,
+    dialer: Arc<dyn DaemonDialer>,
     keys: Arc<KeyState>,
 }
 
 impl GrpcDesktopDriver {
-    /// `url_template` is the daemon's gRPC URL with `{vm_id}` standing for the VM id;
-    /// `tls_domain` is the server name its certificate must carry. Each input is preceded by a
-    /// push of `keys` (the key set the Policy Guard published to this runtime), and so are each
-    /// desktop stream and each control token on it.
+    /// Dials the daemon by URL: `url_template` is its gRPC URL with `{vm_id}` standing for the
+    /// VM id and `tls_domain` the server name its certificate must carry (a [`UrlDialer`]).
+    /// Each input is preceded by a push of `keys` (the key set the Policy Guard published to
+    /// this runtime), and so are each desktop stream and each control token on it.
     #[must_use]
     pub fn new(
         tls: MtlsConfig,
@@ -188,29 +183,18 @@ impl GrpcDesktopDriver {
         tls_domain: String,
         keys: Arc<KeyState>,
     ) -> Self {
-        Self {
-            tls,
-            url_template,
-            tls_domain,
-            keys,
-        }
+        let dialer = UrlDialer::new(tls, url_template, tls_domain);
+        Self::with_dialer(Arc::new(dialer), keys)
     }
 
-    async fn channel(&self, vm: &VmSpec) -> Result<Channel, DriverError> {
-        let fail = |e: &dyn std::fmt::Display| DriverError::new(format!("vm-daemon: {e}"));
-        let url = self.url_template.replace(VM_ID_PLACEHOLDER, &vm.id);
-        Endpoint::from_shared(url)
-            .map_err(|e| fail(&e))?
-            .tls_config(self.tls.client_tls(&self.tls_domain))
-            .map_err(|e| fail(&e))?
-            .connect_timeout(CONNECT_TIMEOUT)
-            .connect()
-            .await
-            .map_err(|e| fail(&e))
+    /// Reaches each VM's daemon through `dialer`; `keys` as in [`Self::new`].
+    #[must_use]
+    pub fn with_dialer(dialer: Arc<dyn DaemonDialer>, keys: Arc<KeyState>) -> Self {
+        Self { dialer, keys }
     }
 
     async fn client(&self, vm: &VmSpec) -> Result<DesktopClient<Channel>, DriverError> {
-        Ok(DesktopClient::new(self.channel(vm).await?))
+        Ok(DesktopClient::new(self.dialer.connect(vm).await?))
     }
 
     async fn publish_keys(&self, channel: Channel) {
@@ -259,7 +243,7 @@ async fn pump_to_daemon(
 #[async_trait]
 impl DesktopDriver for GrpcDesktopDriver {
     async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError> {
-        let channel = self.channel(vm).await.map_err(InputError::Driver)?;
+        let channel = self.dialer.connect(vm).await.map_err(InputError::Driver)?;
         self.publish_keys(channel.clone()).await;
         let res = DesktopClient::new(channel)
             .agent_input(AgentInputRequest {
@@ -356,7 +340,7 @@ impl DesktopDriver for GrpcDesktopDriver {
     }
 
     async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
-        let channel = self.channel(vm).await?;
+        let channel = self.dialer.connect(vm).await?;
         self.publish_keys(channel.clone()).await;
         let (to_desktop, to_rx) = mpsc::channel::<ToDesktop>(STREAM_BUFFER);
         let (out_tx, out_rx) = mpsc::channel(STREAM_BUFFER);

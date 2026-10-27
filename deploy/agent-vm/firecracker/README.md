@@ -34,10 +34,49 @@ Files in `rootfs/` are copied over the exported container filesystem:
 
 - `etc/fstab`: `/dev/vda` is `/`; `/dev/vdb` is mounted ext4 at `/home` with `nofail`.
 - `etc/hostname`.
+- `etc/systemd/system/vm-daemon.service.d/transport.conf`: a drop-in for the daemon's unit with
+  `Environment=VM_DAEMON_TRANSPORT=vsock`. A drop-in rather than `/etc/magnet/vm-daemon.env`: the
+  unit reads that file too (`EnvironmentFile=-/etc/magnet/vm-daemon.env`), but `/etc/magnet` belongs
+  to the provisioner, and the overlay ships nothing under it. A provisioner `vm-daemon.env` that
+  sets `VM_DAEMON_TRANSPORT` overrides the drop-in (systemd gives `EnvironmentFile=` precedence
+  over `Environment=`), so never set it to `tcp` on a Firecracker guest.
+
+Each overlay file replaces its counterpart in the exported filesystem.
 
 `/dev/vdb` is the per-VM persistent workspace volume. The driver creates and attaches it as the
 second drive; it holds the agents' home directories and survives reset, hibernate and archive. No
 serial getty is enabled; the kernel console is `ttyS0` (see `boot_args`).
+
+### Upgrading from images before Set 8
+
+Images before Set 8 gave the guest an `eth0` on a host tap. A VM hibernated on such an image has
+that device in its snapshot, and the snapshot cannot be restored on this runtime: the tap is gone,
+and Firecracker refuses a snapshot whose devices are not all present. Reset each such VM once; that
+is a cold boot of the current image, and `/home` (on `/dev/vdb`) and `/shared` are kept. VMs
+hibernated on a Set 8 image restore as usual.
+
+## Network
+
+The guest has no network interface: no tap, no `eth0`, no address, no route. With the jailer
+(`FIRECRACKER_NETWORK=true`, the default) each VMM also runs in its own empty network namespace.
+Every path in or out of the VM is one of four vsock ports, pinned in
+`services/vm-daemon/src/vsock.rs` and `services/computer-runtime/src/driver/firecracker/vsock.rs`.
+The host relays each guest-to-host port to one fixed target; a port without a target has no relay,
+and the guest's connection to it fails.
+
+| Port | Direction                      | Carries                                                                                                | Host target                                                                                                   |
+| ---- | ------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| 4231 | runtime -> daemon              | gRPC over mTLS: `vmdaemon.v1.Desktop` (including the live view) and `guard.v1.KeyDistribution`         | none; the runtime connects through the VM's vsock device (`run/vsock.sock`)                                   |
+| 4241 | daemon -> runtime              | gRPC over mTLS: the `/shared` sync RPCs                                                                | the runtime's own `127.0.0.1:<GRPC_PORT>` (not configurable)                                                  |
+| 4212 | agent desktops -> Egress Proxy | plain HTTP forward proxy; the desktops' `HTTP_PROXY` is `127.0.0.1:3128`, which the daemon relays here | `FIRECRACKER_EGRESS_PROXY_ADDR` (`host:port`); unset means no relay and no egress                             |
+| 4243 | daemon -> object store         | the presigned `/shared` URLs; TLS end to end when the URL is `https`                                   | `FIRECRACKER_OBJECT_STORE_ADDR`, else the host and port of `SHARED_FILES_S3_ENDPOINT`; neither means no relay |
+
+Host side, each relayed port is a unix socket `<vm run dir>/vsock.sock_<port>`, bound before the
+VMM starts and released with the VM's other sockets; it carries at most 64 connections at once.
+Guest side, `VM_DAEMON_TRANSPORT=vsock` (the drop-in above) puts the daemon's gRPC server on vsock
+port 4231, its sync on host port 4241, its object-store relay on host port 4243 and its egress relay
+on host port 4212; `services/vm-daemon/README.md` has the details. The runtime's `FIRECRACKER_*`
+variables are in `services/computer-runtime/README.md`.
 
 ## KVM host prerequisites (to run the image)
 

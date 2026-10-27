@@ -52,8 +52,8 @@ The Firecracker driver (`driver/firecracker/`):
   `<FIRECRACKER_STATE_DIR>/<firecracker binary name>/<vm_id>/root`, which is also the jailer's
   chroot root, so file paths are identical across boots and restores. It holds `rootfs.ext4` (a
   per-boot copy of the image rootfs), `vmlinux`, `workspace.ext4` and `volume-id` (the workspace
-  volume), `snapshot/{vmstate,mem}`, and `run/` (API socket, vsock socket, pidfile, log). Images
-  are read from `<FIRECRACKER_IMAGE_DIR>/<image_version>/{rootfs.ext4,vmlinux}`.
+  volume), `snapshot/{vmstate,mem}`, and `run/` (API socket, vsock socket and its relay sockets,
+  pidfile, log). Images are read from `<FIRECRACKER_IMAGE_DIR>/<image_version>/{rootfs.ext4,vmlinux}`.
 - **Workspace volume.** Each VM has one persistent sparse ext4 volume of `FIRECRACKER_WORKSPACE_GIB`,
   created on the first start (with the host's `mkfs.ext4`) and attached as the second drive (`/dev/vdb`, mounted at `/home`).
   It survives pause, hibernate, restore, reset and archive.
@@ -79,11 +79,11 @@ The Firecracker driver (`driver/firecracker/`):
   a VM with a local volume does not need it. So an unmounted
   mountpoint never reads as "nothing archived": no empty volume is created in place of an
   archived one, and no archive is written over.
-- **Network hook.** With `FIRECRACKER_NETWORK` true (the default; needs the jailer), each VM gets
-  its own network namespace `mgn-<vm_id lowercased>` holding one tap device `tap0`, attached to the
-  guest as `eth0` with a MAC derived from the VM id. The hook sets up no addresses, routes or
-  egress rules yet (Set 8), so the guest has no usable network. The namespace and tap are deleted
-  when the VMM is stopped or killed.
+- **Network.** The guest never has a network interface: no tap, no `eth0`, no address, no route.
+  With `FIRECRACKER_NETWORK` true (the default; needs the jailer), each jailed VMM runs in its own
+  empty network namespace `mgn-<vm_id lowercased>`, deleted when the VMM is stopped or killed.
+  `false` runs the VMM in the host's namespace; the guest is unchanged. Every path in or out of
+  the VM is one of the vsock ports below.
 - **Abandoned calls and errors.** Every operation holds a guard on its VM. If the call is
   abandoned (its future is dropped, for example when the lease deadline passes or the claim is
   lost), the guard kills the VMM the call was driving (without waiting) and removes its partial
@@ -113,7 +113,33 @@ The Firecracker driver (`driver/firecracker/`):
   such process", the pidfile's process cannot be identified: it is not adopted, signalled or
   cleaned up after, and the VM's `start`, `restore`, `reset`, `restore_archived` and `stop`
   fail until it is gone.
-- **Vsock.** A vsock device is configured on each VM but the runtime does not use it yet.
+- **Vsock.** Each VM has a vsock device whose host socket is `run/vsock.sock`. The port numbers
+  are the contract with the VM daemon (`driver/firecracker/vsock.rs`, `services/vm-daemon/src/vsock.rs`);
+  nothing else is open.
+  - _Host to guest._ The runtime dials the VM daemon's gRPC server (`Desktop`, including the live
+    view, and `KeyDistribution`; mTLS as before) on guest port 4231 by connecting to
+    `run/vsock.sock` and asking Firecracker for the port (`CONNECT 4231`). With
+    `VM_DRIVER=firecracker` this is the only path to the daemon: `VM_DAEMON_URL_TEMPLATE` is
+    ignored, with a warning.
+  - _Guest to host._ A guest connection to host port `P` makes Firecracker connect to
+    `run/vsock.sock_P`, where a relay (`driver/firecracker/relay.rs`) copies it to that port's one
+    fixed `host:port`. The relays are bound before the VMM starts and released with the VM's other
+    sockets; when jailed, each socket belongs to the jailer uid with mode 0600. A port without a
+    target has no relay, so the guest's connection fails. Each port carries at most 64 connections
+    per VM; a target that does not accept within 5 s closes the connection.
+
+  | Host port | Target                                                                                                                                                | Carries                                                                |
+  | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+  | 4241      | the runtime's own `127.0.0.1:<GRPC_PORT>`; not configurable                                                                                           | the VM daemon's `/shared` sync RPCs (mTLS)                             |
+  | 4212      | `FIRECRACKER_EGRESS_PROXY_ADDR`; unset means no relay and no egress                                                                                   | the agent desktops' proxy traffic (plain HTTP forward proxy)           |
+  | 4243      | `FIRECRACKER_OBJECT_STORE_ADDR`, else the host and port of `SHARED_FILES_S3_PUBLIC_ENDPOINT`, else of `SHARED_FILES_S3_ENDPOINT`; none means no relay | the VM daemon's presigned `/shared` URLs (TLS end to end when `https`) |
+
+- **Egress.** The agent desktops have no network of their own: inside the guest their
+  `HTTP_PROXY` is the daemon's loopback relay to host port 4212, so their HTTP traffic reaches
+  the Egress Proxy and nothing else; without `FIRECRACKER_EGRESS_PROXY_ADDR` they have no egress.
+  The VM daemon keeps its direct path to the object store for the `/shared` bytes, declared as
+  host port 4243 and narrowed to the one address above; moving those bytes over the runtime's
+  gRPC is a later set. Chromium's `--proxy-server` flag and `CONNECT` handling are Set 9.
 
 Build the image with `scripts/agent-vm-image.sh`. It derives the rootfs from
 `deploy/docker/agent-vm.Dockerfile` (unchanged), fetches the checksum-pinned guest kernel and
@@ -242,43 +268,45 @@ REST settings routes to these RPCs and holds no write grants on `computer.agent_
 
 ## Configuration
 
-| Variable                          | Default       | Purpose                                                                         |
-| --------------------------------- | ------------- | ------------------------------------------------------------------------------- |
-| `DATABASE_URL`                    | required      | Postgres connection string                                                      |
-| `PORT`                            | 4240          | Health HTTP port                                                                |
-| `GRPC_PORT`                       | 4241          | mTLS gRPC port                                                                  |
-| `LOG_LEVEL`                       | info          | Log level                                                                       |
-| `COMPUTER_TLS_CERT`               | required      | PEM file: this service's SPIFFE certificate                                     |
-| `COMPUTER_TLS_KEY`                | required      | PEM file: private key                                                           |
-| `COMPUTER_TLS_BUNDLE`             | required      | PEM file: trust bundle for peers (also used toward the VM daemon)               |
-| `VM_DRIVER`                       | fake          | VM driver: `fake` or `firecracker`; empty is `fake`, anything else is refused   |
-| `VM_IMAGE_VERSION`                | base-1        | Image new and reset VMs boot from                                               |
-| `VM_DAEMON_URL_TEMPLATE`          | unset         | VM daemon gRPC URL with `{vm_id}`; unset uses in-memory fake desktops           |
-| `VM_DAEMON_TLS_DOMAIN`            | vm-daemon     | Server name the VM daemon's certificate must carry                              |
-| `FIRECRACKER_BIN`                 | required*     | Absolute path of the `firecracker` binary; must be executable                   |
-| `FIRECRACKER_JAILER_BIN`          | unset         | Absolute path of `jailer`; unset runs Firecracker unjailed                      |
-| `FIRECRACKER_JAILER_UID`          | unset         | Uid Firecracker drops to; a number, required with the jailer                    |
-| `FIRECRACKER_JAILER_GID`          | unset         | Gid Firecracker drops to; a number, required with the jailer                    |
-| `FIRECRACKER_STATE_DIR`           | required*     | Absolute per-VM state directory; created at startup                             |
-| `FIRECRACKER_IMAGE_DIR`           | required*     | Absolute directory of `<version>/{rootfs.ext4,vmlinux}`; must exist             |
-| `FIRECRACKER_ARCHIVE_DIR`         | required*     | Absolute cold-storage dir outside the state dir; holds `.magnet-cold-tier`      |
-| `FIRECRACKER_NETWORK`             | true          | `true` or `false`; per-VM netns and tap, `true` needs the jailer                |
-| `FIRECRACKER_VCPUS`               | 2             | Guest vCPUs, 1 to 32                                                            |
-| `FIRECRACKER_MEM_MIB`             | 2048          | Guest memory in MiB, at least 128                                               |
-| `FIRECRACKER_WORKSPACE_GIB`       | 10            | Workspace volume size in GiB, greater than zero                                 |
-| `FIRECRACKER_BOOT_ARGS`           | see note      | Kernel command line; the default has no `root=`, Firecracker adds it            |
-| `IDLE_PAUSE_AFTER_SECS`           | 600           | Idle time until RUNNING becomes PAUSED                                          |
-| `IDLE_HIBERNATE_AFTER_SECS`       | 7200          | Idle time until PAUSED becomes HIBERNATED                                       |
-| `IDLE_ARCHIVE_AFTER_SECS`         | 2592000       | Idle time until HIBERNATED becomes ARCHIVED                                     |
-| `IDLE_SCAN_INTERVAL_SECS`         | 30            | Seconds between idle scans                                                      |
-| `SHARED_FILES_S3_ENDPOINT`        | unset         | MinIO/S3 endpoint; endpoint, access key and secret key are all set or all unset |
-| `SHARED_FILES_S3_PUBLIC_ENDPOINT` | endpoint      | Host used in presigned URLs handed to VMs                                       |
-| `SHARED_FILES_S3_ACCESS_KEY`      | unset         | Access key                                                                      |
-| `SHARED_FILES_S3_SECRET_KEY`      | unset         | Secret key                                                                      |
-| `SHARED_FILES_S3_BUCKET`          | magnet-shared | Bucket                                                                          |
-| `SHARED_FILES_S3_REGION`          | us-east-1     | SigV4 region                                                                    |
-| `SHARED_FILES_QUOTA_BYTES`        | 5 GiB         | Per-user total shared bytes                                                     |
-| `FILES_AGENT_QUOTA_BYTES`         | 100 MiB       | Bytes one agent may keep in its folder                                          |
+| Variable                          | Default       | Purpose                                                                                                                                                                               |
+| --------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                    | required      | Postgres connection string                                                                                                                                                            |
+| `PORT`                            | 4240          | Health HTTP port                                                                                                                                                                      |
+| `GRPC_PORT`                       | 4241          | mTLS gRPC port                                                                                                                                                                        |
+| `LOG_LEVEL`                       | info          | Log level                                                                                                                                                                             |
+| `COMPUTER_TLS_CERT`               | required      | PEM file: this service's SPIFFE certificate                                                                                                                                           |
+| `COMPUTER_TLS_KEY`                | required      | PEM file: private key                                                                                                                                                                 |
+| `COMPUTER_TLS_BUNDLE`             | required      | PEM file: trust bundle for peers (also used toward the VM daemon)                                                                                                                     |
+| `VM_DRIVER`                       | fake          | VM driver: `fake` or `firecracker`; empty is `fake`, anything else is refused                                                                                                         |
+| `VM_IMAGE_VERSION`                | base-1        | Image new and reset VMs boot from                                                                                                                                                     |
+| `VM_DAEMON_URL_TEMPLATE`          | unset         | VM daemon gRPC URL with `{vm_id}` (driver `fake`); unset uses in-memory fake desktops. Ignored (warned) with `VM_DRIVER=firecracker`: the runtime dials through the VM's vsock device |
+| `VM_DAEMON_TLS_DOMAIN`            | vm-daemon     | Server name the VM daemon's certificate must carry                                                                                                                                    |
+| `FIRECRACKER_BIN`                 | required*     | Absolute path of the `firecracker` binary; must be executable                                                                                                                         |
+| `FIRECRACKER_JAILER_BIN`          | unset         | Absolute path of `jailer`; unset runs Firecracker unjailed                                                                                                                            |
+| `FIRECRACKER_JAILER_UID`          | unset         | Uid Firecracker drops to; a number, required with the jailer                                                                                                                          |
+| `FIRECRACKER_JAILER_GID`          | unset         | Gid Firecracker drops to; a number, required with the jailer                                                                                                                          |
+| `FIRECRACKER_STATE_DIR`           | required*     | Absolute per-VM state directory; created at startup                                                                                                                                   |
+| `FIRECRACKER_IMAGE_DIR`           | required*     | Absolute directory of `<version>/{rootfs.ext4,vmlinux}`; must exist                                                                                                                   |
+| `FIRECRACKER_ARCHIVE_DIR`         | required*     | Absolute cold-storage dir outside the state dir; holds `.magnet-cold-tier`                                                                                                            |
+| `FIRECRACKER_NETWORK`             | true          | `true` or `false`; `true` runs each jailed VMM in its own empty network namespace and needs the jailer. The guest has no network interface either way                                 |
+| `FIRECRACKER_EGRESS_PROXY_ADDR`   | unset         | `host:port` of the Egress Proxy's forward-proxy listener, relayed from host vsock port 4212 (for example `egress-proxy:4212`); unset means no relay and no egress for the desktops    |
+| `FIRECRACKER_OBJECT_STORE_ADDR`   | see note      | `host:port` of the object store, relayed from host port 4243; default the host and port of `SHARED_FILES_S3_PUBLIC_ENDPOINT`, else of `SHARED_FILES_S3_ENDPOINT`; none means no relay |
+| `FIRECRACKER_VCPUS`               | 2             | Guest vCPUs, 1 to 32                                                                                                                                                                  |
+| `FIRECRACKER_MEM_MIB`             | 2048          | Guest memory in MiB, at least 128                                                                                                                                                     |
+| `FIRECRACKER_WORKSPACE_GIB`       | 10            | Workspace volume size in GiB, greater than zero                                                                                                                                       |
+| `FIRECRACKER_BOOT_ARGS`           | see note      | Kernel command line; the default has no `root=`, Firecracker adds it                                                                                                                  |
+| `IDLE_PAUSE_AFTER_SECS`           | 600           | Idle time until RUNNING becomes PAUSED                                                                                                                                                |
+| `IDLE_HIBERNATE_AFTER_SECS`       | 7200          | Idle time until PAUSED becomes HIBERNATED                                                                                                                                             |
+| `IDLE_ARCHIVE_AFTER_SECS`         | 2592000       | Idle time until HIBERNATED becomes ARCHIVED                                                                                                                                           |
+| `IDLE_SCAN_INTERVAL_SECS`         | 30            | Seconds between idle scans                                                                                                                                                            |
+| `SHARED_FILES_S3_ENDPOINT`        | unset         | MinIO/S3 endpoint; endpoint, access key and secret key are all set or all unset                                                                                                       |
+| `SHARED_FILES_S3_PUBLIC_ENDPOINT` | endpoint      | Endpoint named in the presigned URLs handed to VMs; also the object-store relay target unless `FIRECRACKER_OBJECT_STORE_ADDR` is set                                                  |
+| `SHARED_FILES_S3_ACCESS_KEY`      | unset         | Access key                                                                                                                                                                            |
+| `SHARED_FILES_S3_SECRET_KEY`      | unset         | Secret key                                                                                                                                                                            |
+| `SHARED_FILES_S3_BUCKET`          | magnet-shared | Bucket                                                                                                                                                                                |
+| `SHARED_FILES_S3_REGION`          | us-east-1     | SigV4 region                                                                                                                                                                          |
+| `SHARED_FILES_QUOTA_BYTES`        | 5 GiB         | Per-user total shared bytes                                                                                                                                                           |
+| `FILES_AGENT_QUOTA_BYTES`         | 100 MiB       | Bytes one agent may keep in its folder                                                                                                                                                |
 
 Without the `SHARED_FILES_S3_*` trio, `PutSharedFile`, `CommitSharedFile` and `ListSharedChanges`
 answer `UNAVAILABLE` (`shared_files_unavailable`) after their validation and authorization checks;
@@ -291,5 +319,14 @@ then required. The three directories and `FIRECRACKER_BIN` and `FIRECRACKER_JAIL
 absolute paths without `.` or `..`; `FIRECRACKER_ARCHIVE_DIR` must not be inside
 `FIRECRACKER_STATE_DIR`. `FIRECRACKER_JAILER_UID` and `_GID` must both be set with the jailer and
 are refused without it. `FIRECRACKER_NETWORK=true` without `FIRECRACKER_JAILER_BIN` refuses to
-start. An empty `FIRECRACKER_*` value counts as unset. The default `FIRECRACKER_BOOT_ARGS` is
-`console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init`.
+start. `FIRECRACKER_EGRESS_PROXY_ADDR` and `FIRECRACKER_OBJECT_STORE_ADDR` must be `host:port`: a
+DNS name (one trailing dot allowed), an IPv4 address or a bracketed IPv6 address, and a port from
+1 to 65535; an unspecified address (`0.0.0.0`, `[::]`) is refused. The object-store relay target is
+`FIRECRACKER_OBJECT_STORE_ADDR` when set, else the host and port of
+`SHARED_FILES_S3_PUBLIC_ENDPOINT` when set, else of `SHARED_FILES_S3_ENDPOINT`: the guest sends the
+Host of its presigned URL unchanged, and those URLs name the public endpoint when there is one, so
+the relay has to reach that host rather than the runtime's internal one. A malformed value refuses
+to start, as does a `SHARED_FILES_S3_PUBLIC_ENDPOINT` or `SHARED_FILES_S3_ENDPOINT` that is not a
+bare `http` or `https` URL (no path beyond `/`, query or fragment, as the presigner requires) when
+it stands in for the object-store address. An empty `FIRECRACKER_*` value counts as unset.
+The default `FIRECRACKER_BOOT_ARGS` is `console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init`.

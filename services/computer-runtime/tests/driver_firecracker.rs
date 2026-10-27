@@ -8,8 +8,9 @@
 //!   `<dir>/<image>/vmlinux` and `<dir>/<image>/rootfs.ext4`.
 //! - `FIRECRACKER_IT_IMAGE` (required): the image version the VMs boot (`<image>` above).
 //! - `FIRECRACKER_IT_JAILER` (optional): absolute path of the `jailer` binary. When set, VMs run
-//!   jailed with networking (`FIRECRACKER_NETWORK=true`, needs root); when unset, unjailed and
-//!   without networking (`FIRECRACKER_NETWORK=false`).
+//!   jailed, each VMM in its own empty network namespace (`FIRECRACKER_NETWORK=true`, needs
+//!   root); when unset, unjailed and without a namespace (`FIRECRACKER_NETWORK=false`). The
+//!   guest has no network interface either way: it reaches the host over vsock only.
 //! - `FIRECRACKER_IT_JAILER_UID`, `FIRECRACKER_IT_JAILER_GID` (required with the jailer): the
 //!   uid and gid Firecracker drops to.
 //! - `FIRECRACKER_IT_MEM_MIB` (optional, default 256): guest memory per VM.

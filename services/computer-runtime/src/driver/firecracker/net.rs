@@ -1,19 +1,15 @@
-//! Per-VM network hook: a network namespace `mgn-<vm_id>` holding one tap device `tap0`.
+//! Per-VM network hook: an empty network namespace `mgn-<vm_id>` the jailed VMM runs in.
 //!
-//! Only the plumbing Firecracker needs to attach `eth0`; no addresses, routes or firewall
-//! rules. Every VM has its own namespace, so the tap name is constant and snapshots restore
-//! unchanged.
+//! The namespace holds no device (not even a tap): the VMM process itself can reach nothing
+//! over IP, and the guest has no network interface at all. Its only ways out are the vsock
+//! ports of [`super::vsock`], relayed by the runtime in the host namespace.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use sha2::{Digest, Sha256};
-
 use super::layout::validate_vm_id;
 use crate::driver::DriverError;
 
-/// Tap device inside each VM's namespace.
-pub const TAP: &str = "tap0";
 /// Where `ip netns` keeps named namespaces.
 const NETNS_DIR: &str = "/var/run/netns";
 
@@ -33,21 +29,17 @@ pub fn netns_path(vm_id: &str) -> Result<PathBuf, DriverError> {
     Ok(PathBuf::from(NETNS_DIR).join(netns_name(vm_id)?))
 }
 
-/// Commands that create the namespace and a tap owned by `uid` (the jailed Firecracker).
-pub fn plan_up(vm_id: &str, uid: u32) -> Result<Plan, DriverError> {
-    let ns = netns_name(vm_id)?;
-    let argv = |args: &[&str]| args.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let uid = uid.to_string();
-    Ok(vec![
-        argv(&["ip", "netns", "add", &ns]),
-        argv(&[
-            "ip", "-n", &ns, "tuntap", "add", "dev", TAP, "mode", "tap", "user", &uid,
-        ]),
-        argv(&["ip", "-n", &ns, "link", "set", TAP, "up"]),
-    ])
+/// Commands that create the empty namespace.
+pub fn plan_up(vm_id: &str) -> Result<Plan, DriverError> {
+    Ok(vec![vec![
+        "ip".into(),
+        "netns".into(),
+        "add".into(),
+        netns_name(vm_id)?,
+    ]])
 }
 
-/// Commands that delete the namespace (and with it the tap).
+/// Commands that delete the namespace.
 pub fn plan_down(vm_id: &str) -> Result<Plan, DriverError> {
     Ok(vec![vec![
         "ip".into(),
@@ -57,19 +49,10 @@ pub fn plan_down(vm_id: &str) -> Result<Plan, DriverError> {
     ]])
 }
 
-/// Guest MAC of `eth0`: locally administered unicast (`02:`) plus five bytes of the SHA-256 of
-/// the VM id, so it is stable across boots and restores.
-#[must_use]
-pub fn guest_mac(vm_id: &str) -> String {
-    let digest = Sha256::digest(vm_id.as_bytes());
-    let octets: Vec<String> = digest[..5].iter().map(|b| format!("{b:02x}")).collect();
-    format!("02:{}", octets.join(":"))
-}
-
-/// Brings the VM's network up, replacing a namespace left behind by an earlier run.
-pub async fn up(vm_id: &str, uid: u32) -> Result<(), DriverError> {
+/// Creates the VM's namespace, replacing one left behind by an earlier run.
+pub async fn up(vm_id: &str) -> Result<(), DriverError> {
     down(vm_id).await?;
-    run(&plan_up(vm_id, uid)?).await
+    run(&plan_up(vm_id)?).await
 }
 
 /// Deletes the VM's namespace. `Ok` when there is none.
@@ -139,47 +122,24 @@ mod tests {
 
     const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
 
+    /// The namespace is created empty: one command, no device, address, route or rule.
     #[test]
-    fn up_creates_a_namespace_with_a_user_owned_tap_and_nothing_else() {
+    fn up_creates_an_empty_namespace_and_nothing_else() {
         let ns = "mgn-01j9zk3q4r5s6t7v8w9xyzabcd";
         assert_eq!(netns_name(ID).unwrap(), ns);
         assert_eq!(
             netns_path(ID).unwrap(),
             PathBuf::from(format!("/var/run/netns/{ns}"))
         );
-        let plan = plan_up(ID, 1234).unwrap();
-        let joined: Vec<String> = plan.iter().map(|a| a.join(" ")).collect();
-        assert_eq!(
-            joined,
-            [
-                format!("ip netns add {ns}"),
-                format!("ip -n {ns} tuntap add dev tap0 mode tap user 1234"),
-                format!("ip -n {ns} link set tap0 up"),
-            ]
-        );
-        assert!(!joined
-            .iter()
-            .any(|c| c.contains(" addr ") || c.contains(" route ") || c.contains("nft")));
+        assert_eq!(plan_up(ID).unwrap(), vec![vec!["ip", "netns", "add", ns]]);
         assert_eq!(plan_down(ID).unwrap(), vec![vec!["ip", "netns", "del", ns]]);
     }
 
     #[test]
     fn plans_refuse_unsafe_ids() {
-        assert!(plan_up("x; rm -rf /", 0).is_err());
+        assert!(plan_up("x; rm -rf /").is_err());
         assert!(plan_down("../../proc").is_err());
         assert!(netns_path("").is_err());
-    }
-
-    #[test]
-    fn guest_macs_are_stable_local_unicast_and_distinct() {
-        let mac = guest_mac(ID);
-        assert_eq!(mac, guest_mac(ID));
-        assert_eq!(mac.len(), 17);
-        assert!(mac.starts_with("02:"));
-        assert!(mac
-            .split(':')
-            .all(|o| o.len() == 2 && o.bytes().all(|b| b.is_ascii_hexdigit())));
-        assert_ne!(mac, guest_mac("01J9ZK3Q4R5S6T7V8W9XYZABCE"));
     }
 
     #[tokio::test]

@@ -75,8 +75,8 @@ impl FirecrackerDriver {
         files::sync(vec![layout.root().to_path_buf()]).await
     }
 
-    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`), `eth0` when networking, vsock,
-    /// then `InstanceStart`.
+    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`), vsock, then `InstanceStart`.
+    /// No network interface: the vsock ports are the guest's only way out.
     async fn configure(&self, api: &ApiClient, layout: &VmLayout) -> Result<(), DriverError> {
         let cfg = &self.cfg;
         api.machine_config(cfg.vcpus, cfg.mem_mib).await?;
@@ -86,10 +86,6 @@ impl FirecrackerDriver {
             .await?;
         api.drive("workspace", &layout.api_path(&layout.workspace())?, false)
             .await?;
-        if cfg.network {
-            let mac = net::guest_mac(layout.vm_id());
-            api.network_interface(net::TAP, &mac).await?;
-        }
         api.vsock(GUEST_CID, &layout.api_path(&layout.vsock_socket())?)
             .await?;
         api.instance_start().await
@@ -141,12 +137,12 @@ impl FirecrackerDriver {
         }
     }
 
+    /// Creates the VMM's empty network namespace when `network` is on.
     async fn network_up(&self, layout: &VmLayout) -> Result<(), DriverError> {
         if !self.cfg.network {
             return Ok(());
         }
-        let uid = self.cfg.jailer.as_ref().map_or(0, |j| j.uid);
-        net::up(layout.vm_id(), uid).await
+        net::up(layout.vm_id()).await
     }
 }
 

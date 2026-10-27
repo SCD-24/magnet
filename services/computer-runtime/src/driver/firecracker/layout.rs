@@ -5,12 +5,16 @@
 use std::path::{Path, PathBuf};
 
 use super::config::FirecrackerConfig;
+use super::vsock;
 use crate::driver::DriverError;
 
 /// Longest accepted VM id (the jailer's `--id` limit).
 const MAX_ID_LEN: usize = 64;
 /// Longest Unix socket path (`sun_path` is 108 bytes including the NUL).
 const MAX_SOCKET_PATH: usize = 107;
+/// Extension of a relay socket's path while it is bound and set up, before the rename over the
+/// socket path.
+const PENDING_EXTENSION: &str = "tmp";
 
 /// Accepts a VM id made of the ULID (Crockford base32, upper case) alphabet, 1 to 64 long.
 pub fn validate_vm_id(id: &str) -> Result<&str, DriverError> {
@@ -63,7 +67,12 @@ impl VmLayout {
             root,
             jailed: cfg.jailer.is_some(),
         };
-        let longest = layout.vsock_socket().as_os_str().len();
+        let longest = layout
+            .sockets()
+            .iter()
+            .map(|p| p.as_os_str().len())
+            .max()
+            .unwrap_or_default();
         if longest > MAX_SOCKET_PATH {
             return Err(DriverError::new(format!(
                 "socket path of vm {vm_id} is {longest} bytes, over {MAX_SOCKET_PATH}"
@@ -161,6 +170,35 @@ impl VmLayout {
     #[must_use]
     pub fn vsock_socket(&self) -> PathBuf {
         self.run_dir().join("vsock.sock")
+    }
+
+    /// Where Firecracker connects when the guest connects to the host on vsock `port`:
+    /// [`Self::vsock_socket`] followed by `_<port>`.
+    #[must_use]
+    pub fn relay_socket(&self, port: u32) -> PathBuf {
+        let mut path = self.vsock_socket().into_os_string();
+        path.push(format!("_{port}"));
+        PathBuf::from(path)
+    }
+
+    /// Where the relay for `port` is bound and set up before it is renamed over
+    /// [`Self::relay_socket`]: that path followed by `.tmp`.
+    #[must_use]
+    pub fn relay_pending(&self, port: u32) -> PathBuf {
+        self.relay_socket(port)
+            .with_added_extension(PENDING_EXTENSION)
+    }
+
+    /// Every Unix socket path of the VM: the API socket, the vsock socket and, per guest-to-host
+    /// port ([`vsock::RELAY_PORTS`], configured or not), the relay socket and its pending path.
+    #[must_use]
+    pub fn sockets(&self) -> Vec<PathBuf> {
+        let mut sockets = vec![self.api_socket(), self.vsock_socket()];
+        for port in vsock::RELAY_PORTS {
+            sockets.push(self.relay_socket(port));
+            sockets.push(self.relay_pending(port));
+        }
+        sockets
     }
 
     /// Pid of the running VMM.
@@ -297,6 +335,10 @@ mod tests {
         );
         assert_eq!(api(layout.api_socket()), PathBuf::from("/run/api.sock"));
         assert_eq!(api(layout.vsock_socket()), PathBuf::from("/run/vsock.sock"));
+        assert_eq!(
+            api(layout.relay_socket(4212)),
+            PathBuf::from("/run/vsock.sock_4212")
+        );
         assert!(layout.api_path(Path::new("/etc/passwd")).is_err());
     }
 
@@ -325,5 +367,32 @@ mod tests {
         let mut cfg = cfg(false);
         cfg.state_dir = PathBuf::from(format!("/{}", "d".repeat(60)));
         assert!(VmLayout::new(&cfg, ID).is_err());
+    }
+
+    /// The check covers the pending relay paths, the longest: a relay socket of exactly
+    /// `MAX_SOCKET_PATH` bytes is refused (its pending path does not fit); a layout whose
+    /// pending path is exactly that long is accepted, and every listed path fits.
+    #[test]
+    fn the_socket_path_check_covers_the_relay_sockets() {
+        let mut cfg = cfg(false);
+        let rest = format!("/firecracker/{ID}/root/run/vsock.sock_4241").len();
+        cfg.state_dir = PathBuf::from(format!("/{}", "d".repeat(MAX_SOCKET_PATH - rest - 1)));
+        let refused = VmLayout::new(&cfg, ID);
+        assert!(
+            refused.is_err(),
+            "a 107-byte relay socket has no room for its pending path"
+        );
+        cfg.state_dir = PathBuf::from(format!("/{}", "d".repeat(MAX_SOCKET_PATH - rest - 5)));
+        let fits = VmLayout::new(&cfg, ID).unwrap();
+        assert_eq!(fits.relay_pending(4241).as_os_str().len(), MAX_SOCKET_PATH);
+        let sockets = fits.sockets();
+        assert_eq!(sockets.len(), 8);
+        for port in [4241, 4212, 4243] {
+            assert!(sockets.contains(&fits.relay_socket(port)), "{port}");
+            assert!(sockets.contains(&fits.relay_pending(port)), "{port}.tmp");
+        }
+        assert!(sockets
+            .iter()
+            .all(|s| s.as_os_str().len() <= MAX_SOCKET_PATH));
     }
 }

@@ -16,6 +16,7 @@ use crate::displays::{self, Displays};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
 use crate::shared::{self, run_ok, VmKind};
+use crate::transport::{Transport, EGRESS_PROXY_URL};
 
 /// Lowest uid given to an agent user.
 pub const MIN_AGENT_UID: u32 = 20_000;
@@ -45,6 +46,8 @@ pub struct DesktopConfig {
     pub cpu_quota: String,
     /// `TasksMax` of an agent slice.
     pub tasks_max: u32,
+    /// How the daemon reaches the platform; only `Vsock` gives desktops loopback IP.
+    pub transport: Transport,
 }
 
 impl Default for DesktopConfig {
@@ -56,6 +59,7 @@ impl Default for DesktopConfig {
             memory_max: "2G".into(),
             cpu_quota: "200%".into(),
             tasks_max: 512,
+            transport: Transport::Tcp,
         }
     }
 }
@@ -515,7 +519,7 @@ impl DesktopManager {
             "ProtectKernelTunables=yes".to_string(),
             "ProtectControlGroups=yes".to_string(),
             "RestrictSUIDSGID=yes".to_string(),
-            "RestrictAddressFamilies=AF_UNIX".to_string(),
+            self.address_families(),
             "UMask=0077".to_string(),
             "Restart=on-failure".to_string(),
             format!("MemoryMax={}", self.cfg.memory_max),
@@ -523,7 +527,8 @@ impl DesktopManager {
             format!("TasksMax={}", self.cfg.tasks_max),
             format!("Environment=HOME={home}"),
         ];
-        for p in props {
+        let net_props = self.network_props();
+        for p in props.into_iter().chain(net_props) {
             args.push("--property".into());
             args.push(p);
         }
@@ -534,6 +539,32 @@ impl DesktopManager {
             self.socket(user),
         ]);
         Cmd::new("systemd-run", args)
+    }
+
+    /// `RestrictAddressFamilies` of the unit: IP families only where the egress relay exists.
+    fn address_families(&self) -> String {
+        match self.cfg.transport {
+            Transport::Tcp => "RestrictAddressFamilies=AF_UNIX".to_string(),
+            Transport::Vsock => "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
+        }
+    }
+
+    /// Network rules that apply on the vsock transport only. On tcp the guest has a NIC and the
+    /// IP properties rely on cgroup-BPF, so desktops stay AF_UNIX-only instead.
+    fn network_props(&self) -> Vec<String> {
+        if self.cfg.transport != Transport::Vsock {
+            return Vec::new();
+        }
+        vec![
+            // IP reaches loopback only: the egress relay listens there. Set 9 adds Chromium --proxy-server.
+            "IPAddressDeny=any".to_string(),
+            "IPAddressAllow=localhost".to_string(),
+            // Never binds an IP socket (IPv4/IPv6), so it cannot take 127.0.0.1:3128; unix
+            // sockets (its VNC socket) still bind.
+            "SocketBindDeny=any".to_string(),
+            // Proxy env points at the relay (see above).
+            format!("Environment=HTTP_PROXY={EGRESS_PROXY_URL} HTTPS_PROXY={EGRESS_PROXY_URL} http_proxy={EGRESS_PROXY_URL} https_proxy={EGRESS_PROXY_URL} NO_PROXY="),
+        ]
     }
 }
 
@@ -694,6 +725,62 @@ mod tests {
         )));
         assert!(!run.contains("/shared"));
         assert!(!run.contains("tcp") && !run.contains("5900"));
+    }
+
+    async fn unit_args(transport: Transport) -> Vec<String> {
+        let host = healthy_host();
+        let cfg = DesktopConfig {
+            transport,
+            ..DesktopConfig::default()
+        };
+        DesktopManager::new(host.clone(), cfg)
+            .ensure(&req(VmKind::Isolated, false))
+            .await
+            .unwrap();
+        host.calls().pop().unwrap().args
+    }
+
+    #[test]
+    fn the_default_desktop_config_is_tcp() {
+        assert_eq!(DesktopConfig::default().transport, Transport::Tcp);
+    }
+
+    #[tokio::test]
+    async fn tcp_desktops_are_unix_only_with_no_ip_rules_or_proxy_env() {
+        let args = unit_args(Transport::Tcp).await;
+        assert!(args.contains(&"RestrictAddressFamilies=AF_UNIX".to_string()));
+        for banned in [
+            "AF_INET",
+            "IPAddressDeny",
+            "IPAddressAllow",
+            "SocketBindDeny",
+            "PROXY",
+            "proxy",
+        ] {
+            assert!(
+                !args.iter().any(|a| a.contains(banned)),
+                "{banned} in {args:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn vsock_desktops_reach_loopback_only_and_never_bind_ip() {
+        let args = unit_args(Transport::Vsock).await;
+        let proxy = "http://127.0.0.1:3128";
+        for prop in [
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
+            "IPAddressDeny=any".to_string(),
+            "IPAddressAllow=localhost".to_string(),
+            "SocketBindDeny=any".to_string(),
+            format!("Environment=HTTP_PROXY={proxy} HTTPS_PROXY={proxy} http_proxy={proxy} https_proxy={proxy} NO_PROXY="),
+        ] {
+            assert!(args.contains(&prop), "missing {prop}\n{args:?}");
+        }
+        let families = args
+            .iter()
+            .filter(|a| a.starts_with("RestrictAddressFamilies="));
+        assert_eq!(families.count(), 1, "{args:?}");
     }
 
     #[tokio::test]
