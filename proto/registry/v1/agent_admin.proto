@@ -48,6 +48,16 @@ service AgentAdmin {
   // unknown agent, one owned by another user and one already purged are NotFound; an agent that
   // is not archived is FailedPrecondition not_archived. Caller is platform-api.
   rpc PurgeAgent(PurgeAgentRequest) returns (PurgeAgentResponse);
+  // GetToolPermissions returns the permission level of each action the agent's active definition
+  // allows for one tool. An unknown agent, one owned by another user and a tool that is not on the
+  // allowlist are NotFound. Caller is platform-api.
+  rpc GetToolPermissions(GetToolPermissionsRequest) returns (ToolPermissionsResponse);
+  // SetToolPermissions sets the permission level of the listed actions (others are unchanged) and
+  // returns the levels of all of the tool's allowlisted actions. NotFound as GetToolPermissions;
+  // an action that is not on the allowlist or an UNSPECIFIED level is InvalidArgument. Built-in
+  // (first-party) tools accept only action "delete" of tool "files" at ALLOW or ASK; any other
+  // change to one is FailedPrecondition. Caller is platform-api.
+  rpc SetToolPermissions(SetToolPermissionsRequest) returns (ToolPermissionsResponse);
   rpc RecordEvalResult(RecordEvalResultRequest) returns (RecordEvalResultResponse);
   rpc CreateAgentRequest(CreateAgentRequestRequest) returns (AgentRequest);
   rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
@@ -248,6 +258,50 @@ message UpdateAgentProfileResponse {
   // Unset when unchanged.
   Deployment deployment = 3;
   bool changed = 4;
+}
+
+// ToolPermissionLevel is what the agent may do with one tool action.
+enum ToolPermissionLevel {
+  TOOL_PERMISSION_LEVEL_UNSPECIFIED = 0;
+  // The agent may call the action without asking.
+  TOOL_PERMISSION_LEVEL_ALLOW = 1;
+  // Each call needs the user's approval.
+  TOOL_PERMISSION_LEVEL_ASK = 2;
+  // The action is refused.
+  TOOL_PERMISSION_LEVEL_DENY = 3;
+}
+
+message GetToolPermissionsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string tool_id = 3;
+}
+
+// ToolActionPermission is the level of one action of a tool.
+message ToolActionPermission {
+  string action = 1;
+  ToolPermissionLevel level = 2;
+  // Risk class of the action in the allowlisted tool version; "unknown" when the catalogue has
+  // none (version or action missing).
+  string risk_class = 3;
+}
+
+// ToolActionPermissionChange sets the level of one action.
+message ToolActionPermissionChange {
+  string action = 1;
+  ToolPermissionLevel level = 2;
+}
+
+message SetToolPermissionsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string tool_id = 3;
+  repeated ToolActionPermissionChange actions = 4;
+}
+
+message ToolPermissionsResponse {
+  string tool_id = 1;
+  repeated ToolActionPermission actions = 2;
 }
 
 message RecordEvalResultRequest {

@@ -2,7 +2,7 @@
 # Interaction: Agent Registry → Operational State
 
 - **Participants:** `agent-registry` → `operational-store`
-- **Transport:** `SQL`
+- **Transport:** `SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)`
 <!-- generated:end edge:agent-registry→operational-store -->
 
 ## Contract

@@ -139,7 +139,7 @@ export async function seedAgent(
       'INSERT INTO registry.agent_definition (agent_id, version, spec, created_at, created_by) VALUES ($1, 1, $2, now(), $3)',
       [agentId, JSON.stringify(spec), 'seed-agent'],
     );
-    await syncFirstPartyGrants(c, agentId, userId, 1);
+    await syncFirstPartyGrants(c, agentId, userId, 1, null);
     await c.query(
       'UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2 AND default_agent_id IS NULL',
       [agentId, userId],

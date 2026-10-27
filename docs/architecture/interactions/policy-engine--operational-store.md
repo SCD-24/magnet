@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Operational State
 
 - **Participants:** `policy-engine` → `operational-store`
-- **Transport:** `SQL (sole writer: approval, policy_rule, policy_decision, execution_token)`
+- **Transport:** `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)`
 <!-- generated:end edge:policy-engine→operational-store -->
 
 ## Contract

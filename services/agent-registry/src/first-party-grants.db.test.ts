@@ -134,8 +134,8 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
     await run(user, (c) => c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [id]));
     expect(await grants(id)).toEqual([]);
     await Promise.all([
-      run(user, (c) => syncFirstPartyGrants(c, id, user, 1)),
-      run(user, (c) => syncFirstPartyGrants(c, id, user, 1)),
+      run(user, (c) => syncFirstPartyGrants(c, id, user, 1, null)),
+      run(user, (c) => syncFirstPartyGrants(c, id, user, 1, null)),
     ]);
     expect(await grants(id)).toEqual(['files', 'web_fetch']);
   });
@@ -286,8 +286,8 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       await run(user, (c) => c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [id]));
       await run(user, (c) => c.query('DELETE FROM policy.policy_rule WHERE scope_ref = $1', [id]));
       await Promise.all([
-        run(user, (c) => syncFirstPartyGrants(c, id, user, 1)),
-        run(user, (c) => syncFirstPartyGrants(c, id, user, 1)),
+        run(user, (c) => syncFirstPartyGrants(c, id, user, 1, null)),
+        run(user, (c) => syncFirstPartyGrants(c, id, user, 1, null)),
       ]);
       expect(await rules(id)).toHaveLength(1);
     });

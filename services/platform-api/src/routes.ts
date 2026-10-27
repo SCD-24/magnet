@@ -30,6 +30,7 @@ import { AGENT_PERMANENT_PATH, deleteAgentPermanently } from './agent-delete.js'
 import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
 import { getAgentRoute, listAgents } from './agent-read.js';
 import { dispatchAgentMemory } from './agent-memory.js';
+import { dispatchAgentToolPermissions } from './agent-tool-permissions.js';
 import { dispatchAgentTools } from './agent-tools.js';
 import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
@@ -313,6 +314,7 @@ function dispatchRouted(
   res: ServerResponse,
 ): Promise<void> | null {
   return (
+    dispatchAgentToolPermissions(deps, c.userId, req, path, res) ??
     dispatchAgentTools(deps, c.userId, req, path, res) ??
     dispatchFeature(deps, c, req, path, q, res)
   );

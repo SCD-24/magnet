@@ -132,7 +132,7 @@ export async function createAgentTx(
   await claimHandle(client, handle, id, input.userId);
   await client.query('UPDATE registry.agent SET handle = $2 WHERE id = $1', [id, handle]);
   await insertInitialDefinition(client, id, input.userId, spec);
-  await syncFirstPartyGrants(client, id, input.userId, INITIAL_VERSION);
+  await syncFirstPartyGrants(client, id, input.userId, INITIAL_VERSION, null);
   // A user's first agent becomes their default; later agents never replace it.
   await client.query(
     'UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2 AND default_agent_id IS NULL',

@@ -184,6 +184,6 @@ export async function activate(
     dep.agentId,
     dep.version,
   ]);
-  await syncFirstPartyGrants(client, dep.agentId, dep.ownerId, dep.version);
+  await syncFirstPartyGrants(client, dep.agentId, dep.ownerId, dep.version, previous);
   return toDeployment(res.rows[0] as DeploymentRow);
 }

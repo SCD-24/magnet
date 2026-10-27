@@ -4,6 +4,7 @@ import { createGrpcTransport } from '@connectrpc/connect-node';
 import type { DescService } from '@bufbuild/protobuf';
 import { createLogger, peerSpiffeId, spiffeId, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
+import type pg from 'pg';
 import { vi } from 'vitest';
 
 // Shared by the unit (*.test.ts) and database (*.db.test.ts) suites of this package.
@@ -53,4 +54,29 @@ export async function startTestClient<S extends DescService>(
     createGrpcTransport({ baseUrl: `http://127.0.0.1:${server.port}` }),
   );
   return { server, client };
+}
+
+/**
+ * Runs `fn` in a transaction as the production role registry_service with app.user_id = `userId`
+ * (as the service does), so RLS and column grants apply. Commits on success, rolls back on throw.
+ */
+export async function asRegistry<T>(
+  pool: pg.Pool,
+  userId: string,
+  fn: (c: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
+    await client.query('SET LOCAL ROLE registry_service');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
 }

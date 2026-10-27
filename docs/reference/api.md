@@ -78,4 +78,6 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine; 409 on a stale version; 404 for another user's routine. |
 | **DELETE** | `/v1/routines/:rid` | Delete a routine → 204; 404 for another user's routine. |
 | **POST** | `/v1/rooms/{roomId}/pauses/{correlationId}/resume` |  |
+| **GET** | `/v1/agents/:id/tools/:toolId/permissions` | Read a tool's per-action permission levels for an agent |
+| **PUT** | `/v1/agents/:id/tools/:toolId/permissions` | Set the per-action permission (allow \| ask \| deny) for one of an agent's tools |
 <!-- generated:end comp:platform-api -->

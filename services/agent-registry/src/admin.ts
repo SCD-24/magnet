@@ -31,6 +31,7 @@ import {
 } from './definitions.js';
 import { resolveHandle } from './handles.js';
 import { purgeAgentTx } from './purge.js';
+import { getToolPermissionsTx, setToolPermissionsTx } from './tool-permissions.js';
 import { listTriggerSources } from './trigger-sources.js';
 import { unarchiveAgentTx } from './unarchive.js';
 
@@ -53,6 +54,8 @@ export const ALLOWED_CALLERS = {
   rollbackDeployment: PLATFORM,
   setAgentModel: PLATFORM,
   setAgentTools: PLATFORM,
+  getToolPermissions: PLATFORM,
+  setToolPermissions: PLATFORM,
   updateAgentProfile: PLATFORM,
   recordEvalResult: ids('evals-analytics'),
   createAgentRequest: ids('policy-guard'),
@@ -111,6 +114,15 @@ function retirementHandlers(scoped: ReturnType<typeof scopedFor>) {
   };
 }
 
+/** Get/SetToolPermissions handlers. */
+function toolPermissionHandlers(scoped: ReturnType<typeof scopedFor>) {
+  const a = ALLOWED_CALLERS;
+  return {
+    getToolPermissions: scoped(a.getToolPermissions, getToolPermissionsTx),
+    setToolPermissions: scoped(a.setToolPermissions, setToolPermissionsTx),
+  };
+}
+
 /**
  * Build the AgentAdmin handlers backed by Postgres (RLS-scoped per acting user).
  * @param pool - pg pool.
@@ -131,6 +143,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     rollbackDeployment: scoped(a.rollbackDeployment, rollbackDeploymentTx),
     setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
     setAgentTools: scoped(a.setAgentTools, setAgentToolsTx),
+    ...toolPermissionHandlers(scoped),
     updateAgentProfile: scoped(a.updateAgentProfile, updateAgentProfileTx),
     recordEvalResult: scoped(a.recordEvalResult, recordEvalResultTx),
     createAgentRequest: scoped(a.createAgentRequest, createAgentRequestTx),

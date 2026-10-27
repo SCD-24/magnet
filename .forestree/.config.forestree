@@ -2705,6 +2705,16 @@
                   "desc": "",
                   "method": "POST",
                   "path": "/v1/rooms/{roomId}/pauses/{correlationId}/resume"
+                },
+                {
+                  "desc": "Read a tool's per-action permission levels for an agent",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/tools/:toolId/permissions"
+                },
+                {
+                  "desc": "Set the per-action permission (allow | ask | deny) for one of an agent's tools",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/tools/:toolId/permissions"
                 }
               ]
             },
@@ -3015,11 +3025,6 @@
       "to": "operational-store"
     },
     {
-      "from": "agent-registry",
-      "protocol": "SQL",
-      "to": "operational-store"
-    },
-    {
       "from": "oauth-broker",
       "protocol": "gRPC (revocation removes tools)",
       "to": "tool-mcp-registry"
@@ -3141,11 +3146,6 @@
     },
     {
       "from": "platform-api",
-      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)",
-      "to": "agent-registry"
-    },
-    {
-      "from": "platform-api",
       "protocol": "gRPC (list / correct / delete memory)",
       "to": "memory-engine"
     },
@@ -3203,11 +3203,6 @@
       "from": "agent-worker",
       "protocol": "SQL append (step events only; role-restricted)",
       "to": "event-log"
-    },
-    {
-      "from": "policy-engine",
-      "protocol": "SQL (sole writer: approval, policy_rule, policy_decision, execution_token)",
-      "to": "operational-store"
     },
     {
       "from": "policy-engine",
@@ -3313,6 +3308,21 @@
       "from": "connector-runner",
       "protocol": "ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)",
       "to": "workload-identity"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "agent-registry",
+      "protocol": "SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)",
+      "to": "operational-store"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)",
+      "to": "operational-store"
     }
   ],
   "definitions": [

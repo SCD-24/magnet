@@ -47,7 +47,7 @@ graph TD
     agent-orchestrator -->|SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)| operational-store
     agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers)| temporal
     agent-orchestrator -->|SPIRE registration API (register / remove agent-instance identities)| workload-identity
-    agent-registry -->|SQL| operational-store
+    agent-registry -->|SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)| operational-store
     agent-worker -->|gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)| computer-runtime
     agent-worker -->|SQL append (step events only; role-restricted)| event-log
     agent-worker -->|SQL| interaction-history
@@ -94,7 +94,7 @@ graph TD
     oauth-broker -->|OAuth 2.0 (HTTPS)| connected-apps
     oauth-broker -->|Token read / write| secrets-vault
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
-    platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)| agent-registry
+    platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)| agent-registry
     platform-api -->|HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)| artifact-store
     platform-api -->|gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)| computer-runtime
     platform-api -->|SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)| event-log
@@ -112,7 +112,7 @@ graph TD
     policy-engine -->|SQL append (decisions, approval.requested, guard-approved messages & broadcasts)| event-log
     policy-engine -->|JWKS token validation (approval decisions, step-up acr/auth_time)| identity-provider
     policy-engine -->|gRPC (intent judge, dedicated quota; guard fails closed)| model-gateway
-    policy-engine -->|SQL (sole writer: approval, policy_rule, policy_decision, execution_token)| operational-store
+    policy-engine -->|SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)| operational-store
     policy-engine -->|Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)| temporal
     policy-engine -->|gRPC (risk classes)| tool-mcp-registry
     policy-engine -->|ExternalSecret-mounted cert (Vault magnet/policy-engine/tls; SPIFFE-ID cert + trust bundle)| workload-identity
@@ -176,7 +176,7 @@ graph TD
 - [agent-orchestrator → operational-store](interactions/agent-orchestrator--operational-store.md) via `SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)`
 - [agent-orchestrator → temporal](interactions/agent-orchestrator--temporal.md) via `Temporal SDK (workflows, child workflows, timers)`
 - [agent-orchestrator → workload-identity](interactions/agent-orchestrator--workload-identity.md) via `SPIRE registration API (register / remove agent-instance identities)`
-- [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL`
+- [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)`
 - [agent-worker → computer-runtime](interactions/agent-worker--computer-runtime.md) via `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)`
 - [agent-worker → event-log](interactions/agent-worker--event-log.md) via `SQL append (step events only; role-restricted)`
 - [agent-worker → interaction-history](interactions/agent-worker--interaction-history.md) via `SQL`
@@ -223,7 +223,7 @@ graph TD
 - [oauth-broker → connected-apps](interactions/oauth-broker--connected-apps.md) via `OAuth 2.0 (HTTPS)`
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `Token read / write`
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
-- [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs)`
+- [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)`
 - [platform-api → artifact-store](interactions/platform-api--artifact-store.md) via `HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)`
 - [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)`
 - [platform-api → event-log](interactions/platform-api--event-log.md) via `SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)`
@@ -241,7 +241,7 @@ graph TD
 - [policy-engine → event-log](interactions/policy-engine--event-log.md) via `SQL append (decisions, approval.requested, guard-approved messages & broadcasts)`
 - [policy-engine → identity-provider](interactions/policy-engine--identity-provider.md) via `JWKS token validation (approval decisions, step-up acr/auth_time)`
 - [policy-engine → model-gateway](interactions/policy-engine--model-gateway.md) via `gRPC (intent judge, dedicated quota; guard fails closed)`
-- [policy-engine → operational-store](interactions/policy-engine--operational-store.md) via `SQL (sole writer: approval, policy_rule, policy_decision, execution_token)`
+- [policy-engine → operational-store](interactions/policy-engine--operational-store.md) via `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)`
 - [policy-engine → temporal](interactions/policy-engine--temporal.md) via `Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)`
 - [policy-engine → tool-mcp-registry](interactions/policy-engine--tool-mcp-registry.md) via `gRPC (risk classes)`
 - [policy-engine → workload-identity](interactions/policy-engine--workload-identity.md) via `ExternalSecret-mounted cert (Vault magnet/policy-engine/tls; SPIFFE-ID cert + trust bundle)`
