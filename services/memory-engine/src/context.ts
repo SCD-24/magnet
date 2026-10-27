@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
-import { SYSTEM_USER_ID, withUserContext } from '@magnet/db';
+import { isUserUlid, SYSTEM_USER_ID, withUserContext } from '@magnet/db';
 import { MemoryContext } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -14,7 +14,13 @@ export const MAX_MEMORY_ITEMS = 20;
 
 export const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const ulid = z.string().regex(ULID_PATTERN, 'must be a ULID');
-const userIdSchema = ulid.refine((id) => id !== SYSTEM_USER_ID, 'must be a user ULID');
+const userIdSchema = z.string().superRefine((id, ctx) => {
+  if (isUserUlid(id)) return;
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    message: id === SYSTEM_USER_ID ? 'must be a user ULID' : 'must be a ULID',
+  });
+});
 const requestSchema = z.object({ userId: userIdSchema, agentId: ulid, threadId: ulid });
 
 interface TurnRow {

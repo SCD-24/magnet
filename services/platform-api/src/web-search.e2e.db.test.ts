@@ -52,16 +52,31 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
   const logger = {
     warn: (obj: object): void => void warnings.push(obj as Record<string, unknown>),
   };
-  const gate = (user: E2EUser, webSearchProvider: string | null = 'brave') =>
+  const gate = (
+    user: E2EUser,
+    webSearchProvider: string | null = 'brave',
+    tools: AgentTool[] = TOOLS,
+  ) =>
     withoutDisabledWebSearch(
       {
         ...(webSearchProvider === null ? {} : { webSearchProvider }),
         providerConnections: e2e.gateway.connections,
         logger,
       },
-      TOOLS,
+      tools,
       { userId: user.userId, agentId: String(user.agentId) },
     );
+  /** The tools of the user's default agent, as the registry stores its seeded first-party defaults. */
+  const defaultAgentTools = async (user: E2EUser): Promise<AgentTool[]> => {
+    if (user.agentId === null) throw new Error('signed-in user has no default agent');
+    const agent = await e2e.registry.agents.getAgent({
+      userId: user.userId,
+      agentId: user.agentId,
+    });
+    return agent.tools.flatMap((ref) =>
+      ref.actions.map((action) => tool(`${ref.toolId}@${String(ref.version)}:${action}`)),
+    );
+  };
   const refs = (tools: AgentTool[]): string[] => tools.map((t) => t.toolRef);
   const listing = async (user: E2EUser): Promise<{ text: string; webSearch: unknown }> => {
     const res = await e2e.api(user, 'GET', '/v1/model-providers');
@@ -117,8 +132,16 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
   it('a user who never added a key: web_search dropped, flag set, prompt notice shown', async () => {
     const user = await e2e.signIn();
     warnings.length = 0;
-    const r = await gate(user);
-    expect(refs(r.tools)).toEqual(['web_fetch@1']);
+    const tools = await defaultAgentTools(user);
+    expect(refs(tools)).toContain('web_search@1:search');
+    const r = await gate(user, 'brave', tools);
+    expect(refs(r.tools).sort()).toEqual([
+      'files@1:delete',
+      'files@1:list',
+      'files@1:read',
+      'files@1:write',
+      'web_fetch@1:fetch',
+    ]);
     expect(r.needsKey).toBe(true);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatchObject({ event: 'web_search.disabled', reason: 'no_credential' });
@@ -129,8 +152,8 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
     expect(text).toContain(WEB_SEARCH_NEEDS_KEY_REPLY);
 
     expect((await e2e.connectKey(user, 'web-search', `brave-${ulid()}`)).status).toBe(HTTP_OK);
-    const after = await gate(user);
-    expect(refs(after.tools)).toContain('web_search@1');
+    const after = await gate(user, 'brave', tools);
+    expect(refs(after.tools)).toContain('web_search@1:search');
     const afterFlags = contextFlags(true, false, {
       needsKey: after.needsKey,
       unavailable: after.unavailable,

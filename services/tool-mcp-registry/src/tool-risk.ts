@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
-import { SYSTEM_USER_ID, withUserContext } from '@magnet/db';
+import { userUlid, withUserContext } from '@magnet/db';
 import { RiskClass, ToolRisk } from '@magnet/guard-proto';
 import type {
   GetToolRiskRequest,
@@ -28,12 +28,8 @@ export interface ToolRiskLogger {
   info(obj: object, msg?: string): void;
 }
 
-const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 /** A real user id: a ULID that is not the reserved system id. */
-const userIdSchema = z
-  .string()
-  .regex(ULID_RE)
-  .refine((id) => id !== SYSTEM_USER_ID);
+const userIdSchema = userUlid;
 const MAX_VERSION_DIGITS = 10;
 const MAX_INT4 = 2147483647;
 const REF_RE = new RegExp(

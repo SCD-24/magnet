@@ -19,6 +19,8 @@ describe('requireUserId', () => {
     } catch (e) {
       err = e;
     }
-    expect(ConnectError.from(err).code).toBe(Code.InvalidArgument);
+    const connectErr = ConnectError.from(err);
+    expect(connectErr.code).toBe(Code.InvalidArgument);
+    expect(connectErr.rawMessage).toBe('invalid user_id');
   });
 });

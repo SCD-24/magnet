@@ -1,7 +1,7 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter } from '@connectrpc/connect';
-import { withUserContext } from '@magnet/db';
+import { isUserUlid, withUserContext } from '@magnet/db';
 import { Agents } from '@magnet/guard-proto';
 import type { AgentSchema, ListAgentsResponseSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
@@ -288,7 +288,7 @@ function requireUlid(value: string, name: string): void {
 }
 
 function requireUserId(value: string): void {
-  if (!userIdSchema.safeParse(value).success) {
+  if (!isUserUlid(value)) {
     throw new ConnectError('userId must be a user ULID', Code.InvalidArgument);
   }
 }

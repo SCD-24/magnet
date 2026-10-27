@@ -15,6 +15,7 @@
     "@bufbuild/protobuf": "^2.2.3",
     "@connectrpc/connect": "^2.0.0",
     "@magnet/guard-proto": "workspace:^",
+    "@magnet/runtime-contracts": "workspace:*",
     "@magnet/service-kit": "workspace:*",
     "zod": "^3.24.1"
   },

@@ -238,10 +238,14 @@ function createListTools(pool: pg.Pool) {
 }
 
 /**
- * RecordRedteamResult is called by evals-analytics. Catalogue tools (empty user_id) are
- * updated under the system context (withSystemContext): RLS on tools.tool_version is `USING (user_id IS NULL OR
- * user_id = app.user_id)` with no WITH CHECK, so catalogue (NULL) rows are readable AND
- * updatable from any user context; the statement itself pins `user_id` to the request.
+ * RecordRedteamResult is called by evals-analytics. A catalogue row (empty request user_id) is
+ * updated under the system context (withSystemContext, app.user_id = the system id); any other
+ * request runs under withUserContext for its own user_id. RLS on tools.tool_version:
+ * tenant_isolation (0003) lets every context read NULL and own rows; the RESTRICTIVE UPDATE
+ * policy tenant_update (0056) admits an update only to a row whose user_id is app.user_id, or to
+ * a NULL row when app.user_id is the system id. So a user context cannot update a catalogue row.
+ * The statement itself pins user_id to the request (`user_id IS NOT DISTINCT FROM` the owner,
+ * NULL for catalogue); a version outside that pin updates no rows and returns NotFound.
  * A pass approves a pending_approval non-MCP version; a failure un-approves an approved one.
  */
 async function markRedteam(

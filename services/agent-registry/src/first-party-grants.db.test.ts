@@ -140,6 +140,12 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
     expect(await grants(id)).toEqual(['files', 'web_fetch']);
   });
 
+  it('leaves one grant per tool when the same allowlist is synced again', async () => {
+    const id = await create([WEB_FETCH, FILES]);
+    await run(user, (c) => syncFirstPartyGrants(c, id, user, 1, null));
+    expect(await grants(id)).toEqual(['files', 'web_fetch']);
+  });
+
   it('rejects a duplicate first-party grant outside the sync', async () => {
     const id = await create([WEB_FETCH]);
     await expect(

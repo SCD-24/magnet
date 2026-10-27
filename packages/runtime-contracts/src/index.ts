@@ -8,7 +8,7 @@ export * from './control.js';
 export * from './room-events.js';
 export * from './run-context.js';
 export * from './task-events.js';
-
+export { SYSTEM_USER_ID, isUserUlid, userUlid } from './ulid.js';
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
 export const AGENT_RUNTIME_QUEUE = 'agent-runtime';
 /** Temporal task queue served by agent-worker (agent step activities). */

@@ -1,15 +1,8 @@
+import { SYSTEM_USER_ID } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
 /** Crockford base32 ULID; the first char is 0-7 because a ULID is 128 bits. */
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-
-/**
- * Reserved all-zero id for the server-side catalogue context (rows with no
- * owning user, e.g. first-party tools). It is NEVER a real user: no request or
- * token may ever produce it. `withUserContext` refuses it; the only way into
- * this context is `withSystemContext`.
- */
-export const SYSTEM_USER_ID = '00000000000000000000000000';
 
 /** True when `id` is the reserved system user id. */
 export function isSystemUserId(id: string): boolean {

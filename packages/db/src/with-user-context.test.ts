@@ -1,6 +1,13 @@
+import * as contracts from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
-import { SYSTEM_USER_ID, isSystemUserId, withSystemContext, withUserContext } from './index.js';
+import {
+  SYSTEM_USER_ID,
+  isSystemUserId,
+  isUserUlid,
+  withSystemContext,
+  withUserContext,
+} from './index.js';
 
 const USER = '01HZX3K9M2Q4R5S6T7V8W9XYZ0';
 
@@ -48,5 +55,11 @@ describe('withUserContext / withSystemContext', () => {
   it('isSystemUserId matches only the system id', () => {
     expect(isSystemUserId(SYSTEM_USER_ID)).toBe(true);
     expect(isSystemUserId(USER)).toBe(false);
+  });
+
+  it('SYSTEM_USER_ID and isUserUlid are the runtime-contracts ones', () => {
+    expect(SYSTEM_USER_ID).toBe(contracts.SYSTEM_USER_ID);
+    expect(isUserUlid).toBe(contracts.isUserUlid);
+    expect(isUserUlid(SYSTEM_USER_ID)).toBe(false);
   });
 });

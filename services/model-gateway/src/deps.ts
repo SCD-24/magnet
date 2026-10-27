@@ -1,3 +1,4 @@
+import { isUserUlid } from '@magnet/runtime-contracts';
 import type { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef, Provider } from './config.js';
 import type { ProviderCatalog } from './provider-catalog.js';
@@ -7,14 +8,11 @@ import type { Credential, CredentialStore } from './vault.js';
 
 const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/** Reserved system user id (all zeros; mirrors @magnet/db SYSTEM_USER_ID); never a real tenant. */
-const SYSTEM_USER_ID = '00000000000000000000000000';
-
 /** True when the value is a ULID. */
 export const isUlid = (v: string): boolean => ULID_RE.test(v);
 
 /** True when the value is a ULID that is not the reserved system user id. */
-export const isUserId = (v: string): boolean => ULID_RE.test(v) && v !== SYSTEM_USER_ID;
+export const isUserId = (v: string): boolean => isUserUlid(v);
 
 /** Provider adapters; `chatgpt` serves OpenAI subscription (OAuth) credentials. */
 export interface Adapters {

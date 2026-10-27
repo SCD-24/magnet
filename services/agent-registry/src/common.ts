@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { SYSTEM_USER_ID } from '@magnet/db';
+import { isUserUlid, SYSTEM_USER_ID } from '@magnet/db';
 import { monotonicFactory } from 'ulid';
 import { z } from 'zod';
 
@@ -16,7 +16,13 @@ export const ulidSchema = z.string().regex(ULID_PATTERN, 'must be a ULID');
  * Zod schema for a user id: a ULID that is not the reserved system user (all zeros), which
  * withUserContext refuses. Use for every `userId` field; other ids stay on ulidSchema.
  */
-export const userIdSchema = ulidSchema.refine((id) => id !== SYSTEM_USER_ID, 'must be a user ULID');
+export const userIdSchema = z.string().superRefine((id, ctx) => {
+  if (isUserUlid(id)) return;
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    message: id === SYSTEM_USER_ID ? 'must be a user ULID' : 'must be a ULID',
+  });
+});
 
 /** Generate a monotonically increasing ULID. */
 export const newId = monotonicFactory();
