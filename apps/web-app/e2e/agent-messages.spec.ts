@@ -29,6 +29,7 @@ const THREE = 3;
 const REPLY_AT = '2026-03-04T09:15:00.000Z';
 const CLAMPED = /agent-message-clamped/;
 const CHAT_LINK = /^View .* chat$/;
+const SENDER_THREAD_ID = 'e2e-sender-thread';
 const OFFER = /agent.to.agent|(message|send|forward|delegate|hand off).*(another|other|an) agent/i;
 
 function cards(page: Page): Locator {
@@ -77,14 +78,22 @@ async function open(page: Page, request: Request) {
 }
 
 /**
- * Seeds the mock's thread history, delivers one live message to reach the recipient link and
- * opens the recipient's chat, which loads that history.
+ * Seeds the mock's thread history, delivers one live message from the second agent to the open
+ * agent, with its own sender thread, to reach the sender link and opens the sender's chat, which
+ * loads that history.
  */
 async function openHistory(page: Page, request: Request, seeds: Record<string, unknown>[]) {
   const opened = await open(page, request);
   const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { agentMessages: seeds } });
   expect(seeded.ok()).toBe(true);
-  opened.app.deliver([message('trigger-1', 'Please take a look.')]);
+  const trigger = message('trigger-1', 'Please take a look.', {
+    from: RECIPIENT_ID,
+    to: SENDER_ID,
+  });
+  opened.app.push({
+    ...item(opened.app.threadId, trigger),
+    sender_thread_id: SENDER_THREAD_ID,
+  } as never);
   await expect(cards(page)).toHaveCount(ONE);
   await cards(page).getByRole('button', { name: CHAT_LINK }).click();
   await expect(conversation(page, RECIPIENT)).toBeVisible();
@@ -204,17 +213,18 @@ async function checkHostile({ page, request }: { page: Page; request: Request })
 }
 
 async function checkUnknown({ app, errors, page }: Opened): Promise<void> {
-  app.deliver([
-    message('ghost-1', 'From nowhere.', { from: 'deleted-agent' }),
-    message('ghost-2', 'To nowhere.', { to: 'deleted-agent' }),
-    message('ghost-3', 'Both gone.', { from: 'gone-1', to: 'gone-2' }),
-  ]);
+  // Unknown senders carry a sender thread, so no link proves the unknown-sender guard.
+  const withThread = (m: AgentMessageFixture) =>
+    ({ ...item(app.threadId, m), sender_thread_id: SENDER_THREAD_ID }) as never;
+  app.push(withThread(message('ghost-1', 'From nowhere.', { from: 'deleted-agent' })));
+  app.deliver([message('ghost-2', 'To nowhere.', { to: 'deleted-agent' })]);
+  app.push(withThread(message('ghost-3', 'Both gone.', { from: 'gone-1', to: 'gone-2' })));
   const headers = cards(page).locator(HEADER);
   await expect(headers).toHaveCount(THREE);
   await expect(headers.nth(0)).toContainText(`an agent delegated to ${RECIPIENT}`);
   await expect(headers.nth(ONE)).toContainText(`${SENDER} delegated to an agent`);
   await expect(headers.nth(TWO)).toContainText('an agent delegated to an agent');
-  await expect(cards(page).getByRole('button', { name: CHAT_LINK })).toHaveCount(ONE);
+  await expect(cards(page).getByRole('button', { name: CHAT_LINK })).toHaveCount(0);
   expect(errors).toEqual([]);
 }
 

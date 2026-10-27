@@ -174,8 +174,8 @@ describe('agent reply return', () => {
     expect(r.sent).toEqual([
       expect.objectContaining({ recipientAgentId: SENDER, inReplyTo: MESSAGE, hop: 2 }),
     ]);
-    // The return carries no sender thread, so the sender's own answer is not returned again.
-    expect(r.sent[0]).not.toHaveProperty('senderThreadId');
+    // The return names the answering task's thread: the source message's thread, which woke it.
+    expect(r.sent[0]).toMatchObject({ senderThreadId: SOURCE.threadId });
     expect(g.proposals).toHaveLength(1);
     expect(g.proposals[0]).toMatchObject({ destination: `agent:${SENDER}`, taint: [] });
   });

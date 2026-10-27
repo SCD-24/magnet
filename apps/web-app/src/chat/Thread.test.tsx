@@ -175,6 +175,7 @@ describe('Thread', () => {
         recipientAgentId: 'A2',
         correlationId: 'C1',
         threadId: 'TH',
+        senderThreadId: 'TH-SENDER',
         kind: 'delegation',
         ...over,
       }) as Turn;
@@ -224,10 +225,10 @@ describe('Thread', () => {
       );
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
       expect(document.getElementById('agent-message-m1')).toHaveFocus();
-      fireEvent.click(screen.getByRole('button', { name: "View @orion's chat" }));
+      fireEvent.click(screen.getByRole('button', { name: "View @atlas's chat" }));
       expect(onOpenAgentChat).toHaveBeenCalledWith({
-        agentId: 'A2',
-        threadId: 'TH',
+        agentId: 'A1',
+        threadId: 'TH-SENDER',
         messageId: 'm1',
       });
     });

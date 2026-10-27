@@ -37,6 +37,20 @@ const row = (id: string, type: string) => ({
   m_room_id: null,
   m_text: null,
   m_created_at: null,
+  m_sender_thread_id: null,
+});
+
+const agentRow = (senderThreadId: string | null) => ({
+  ...row('B', 'agent.message'),
+  m_id: 'M1',
+  m_thread_id: THREAD,
+  m_sender_agent_id: 'S',
+  m_recipient_agent_id: 'R',
+  m_correlation_id: 'C',
+  m_hop: 0,
+  m_text: 'hi',
+  m_created_at: new Date(0),
+  m_sender_thread_id: senderThreadId,
 });
 
 describe('listThreadEvents', () => {
@@ -56,5 +70,19 @@ describe('listThreadEvents', () => {
     const { pool } = setup([row('A', 'task.cancelled'), row('B', 'agent.message')]);
     const items = await listThreadEvents(pool, USER, THREAD, 'Z', LIMIT);
     expect(items.map((i) => i.id)).toEqual(['A']);
+  });
+
+  it('includes sender_thread_id on an agent message when the event payload carries it', async () => {
+    const { pool } = setup([agentRow('T-SENDER')]);
+    const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ type: 'agent_message', sender_thread_id: 'T-SENDER' });
+  });
+
+  it('omits the sender_thread_id key on an agent message when the payload lacks it', async () => {
+    const { pool } = setup([agentRow(null)]);
+    const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    expect(items).toHaveLength(1);
+    expect(items[0]).not.toHaveProperty('sender_thread_id');
   });
 });

@@ -186,6 +186,8 @@ export interface Turn {
   correlationId?: string;
   /** Thread the 'agent-message' turn belongs to. */
   threadId?: string;
+  /** On an 'agent-message' turn, the thread the sender's task ran in; absent when unknown. */
+  senderThreadId?: string;
   /** Delegation or handoff, derived from the hop of an 'agent-message' turn. */
   kind?: MessageKind;
   /** ISO time the agent replied, taken from the reply event when it carries one. */

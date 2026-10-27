@@ -317,6 +317,7 @@ function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: s
     hop: item.hop,
     correlationId: item.correlation_id,
     threadId: item.thread_id,
+    senderThreadId: item.sender_thread_id,
     kind: messageKind(item.hop),
     at: item.created_at,
   };

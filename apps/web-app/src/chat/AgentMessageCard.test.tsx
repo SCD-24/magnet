@@ -20,6 +20,7 @@ function turn(id: string, text: string, over: Partial<Turn> = {}): Turn {
     kind: 'delegation',
     correlationId: 'C1',
     threadId: 'TH1',
+    senderThreadId: 'TH2',
     at: AT,
     ...over,
   };
@@ -83,12 +84,20 @@ describe('AgentMessageCard', () => {
     expect(screen.queryByRole('button', { name: /chat/ })).not.toBeInTheDocument();
   });
 
-  it('shows the time and wires the link to the recipient chat', () => {
+  it('shows the time and wires the link to the sender chat', () => {
     const onOpenChat = jest.fn();
     const { container } = renderCard(turn('M1', 'go'), [], { onOpenChat });
     expect(container.querySelector('time')).toHaveAttribute('dateTime', AT);
-    fireEvent.click(screen.getByRole('button', { name: "View @bob's chat" }));
-    expect(onOpenChat).toHaveBeenCalledWith({ agentId: 'A2', threadId: 'TH1', messageId: 'M1' });
+    fireEvent.click(screen.getByRole('button', { name: "View @alice's chat" }));
+    expect(onOpenChat).toHaveBeenCalledWith({ agentId: 'A1', threadId: 'TH2', messageId: 'M1' });
+  });
+
+  it.each([
+    ['is unknown', undefined],
+    ['is the open thread', 'TH1'],
+  ])('has no chat link when the sender thread %s', (_label, senderThreadId) => {
+    renderCard(turn('M1', 'go', { senderThreadId }), [], { onOpenChat: jest.fn() });
+    expect(screen.queryByRole('button', { name: /chat$/ })).not.toBeInTheDocument();
   });
 
   it('has no chat link without a callback', () => {

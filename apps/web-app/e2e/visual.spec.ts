@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { PushEvent } from './support/a11y';
 import { AGENT_A_ID, FIXED_TIME } from './mock/ids';
-import { ROOT_TEXT, chainFixture, item } from './support/agent-messages';
+import { RECIPIENT_ID, ROOT_TEXT, SENDER_ID, chainFixture, item } from './support/agent-messages';
 import { PENDING_SCREENS } from './support/pending-screens';
 import {
   AGENT_HANDLE,
@@ -314,7 +314,14 @@ async function showComposerMaxLines(page: Page): Promise<void> {
 async function deliverDelegation(page: Page, push: PushEvent): Promise<void> {
   const threadId = await sendMessage(page, 'Check the checkout test.');
   const [root] = chainFixture();
-  if (root) push(item(threadId, root) as unknown as Parameters<PushEvent>[0]);
+  if (root) {
+    // The open agent is the recipient; the sender's task ran in its own, different thread.
+    const shown = item(threadId, { ...root, from: RECIPIENT_ID, to: SENDER_ID });
+    push({
+      ...shown,
+      sender_thread_id: 'e2e-sender-thread',
+    } as unknown as Parameters<PushEvent>[0]);
+  }
   await expect(page.locator('.agent-message-card')).toHaveCount(1);
   await expect(page.locator('.agent-message-card')).toContainText(
     ROOT_TEXT.slice(0, ROOT_TEXT_PREFIX),

@@ -22,6 +22,8 @@ const REQ = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
 const CORR = '01ARZ3NDEKTSV4RRFFQ69G5FB2';
 const PARENT = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
+const ASKER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
+const ANSWERER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 const ID0 = '01ARZ3NDEKTSV4RRFFQ69G5FM0';
 const ID1 = '01ARZ3NDEKTSV4RRFFQ69G5FM1';
 const TEXT = 'SECRET-BODY-do not leak';
@@ -35,6 +37,7 @@ interface TaskRow {
 function fakeDb(
   task: TaskRow | null = { hop: 0, correlation_id: null },
   counts: { task: number; user: number } = { task: 0, user: 0 },
+  parent: Record<string, string | null> = { thread_id: THREAD },
 ) {
   const messages: { params: unknown[] }[] = [];
   const events: { params: unknown[] }[] = [];
@@ -48,7 +51,7 @@ function fakeDb(
       return Promise.resolve({ rows: [{ n }], rowCount: 1 });
     }
     if (sql.includes('FROM runtime.agent_message m')) {
-      const rows = params[0] === PARENT ? [{ thread_id: THREAD }] : [];
+      const rows = params[0] === PARENT ? [parent] : [];
       return Promise.resolve({ rows, rowCount: rows.length });
     }
     if (sql.includes('INSERT INTO runtime.agent_message')) {
@@ -81,11 +84,13 @@ function setup(opts: {
   outcomes?: ActionOutcome[];
   resolve?: () => unknown;
   counts?: { task: number; user: number };
+  /** The parent message row (thread_id, recipient_agent_id, sender_thread_id) for PARENT. */
+  parent?: Record<string, string | null>;
   limits?: AgentMessageLimits;
   /** Makes the Guard reject every proposal with this error. */
   guardError?: Error;
 }) {
-  const db = fakeDb(opts.task, opts.counts);
+  const db = fakeDb(opts.task, opts.counts, opts.parent);
   const logger = { warn: vi.fn() };
   const alerts: { event: string; fields: Record<string, unknown> }[] = [];
   const proposals: MessageProposal[] = [];
@@ -159,6 +164,16 @@ describe('sendAgentMessage allowed', () => {
     expect(p?.[11]).toBe('high');
     const payload = JSON.parse(s.events[0]?.params[4] as string) as Record<string, unknown>;
     expect(payload).toMatchObject({ hop: 3, threadId: THREAD, inReplyTo: PARENT });
+  });
+
+  it('routes a reply to a returned answer to the answering task thread', async () => {
+    // The return row sits in the asker's thread, stamped with the answerer's thread.
+    const parent = { thread_id: ASKER_THREAD, recipient_agent_id: SENDER };
+    const s = setup({ parent: { ...parent, sender_thread_id: ANSWERER_THREAD } });
+    await s.send(input({ in_reply_to: PARENT }));
+    expect(s.messages[0]?.params[4]).toBe(ANSWERER_THREAD);
+    const payload = JSON.parse(s.events[0]?.params[4] as string) as Record<string, unknown>;
+    expect(payload).toMatchObject({ threadId: ANSWERER_THREAD, inReplyTo: PARENT });
   });
 
   it('rejects an unknown in_reply_to or task without writing', async () => {
@@ -237,16 +252,6 @@ describe('sendAgentMessage blocked', () => {
 
   it('unknown handle (registry NotFound) => rejected, guard not asked', async () => {
     const s = setup({ resolve: () => Promise.reject(new ConnectError('x', Code.NotFound)) });
-    const res = await s.send(input());
-    expect(res).toEqual({ status: 'rejected', error: 'unknown recipient agent' });
-    expect(s.proposals).toHaveLength(0);
-    expect(s.messages).toHaveLength(0);
-    expect(s.events).toHaveLength(0);
-  });
-
-  it('archived recipient (handle no longer resolves) => rejected, nothing written', async () => {
-    // The registry answers NotFound for an archived agent's handle, as for an unknown one.
-    const s = setup({ resolve: () => Promise.reject(new ConnectError('archived', Code.NotFound)) });
     const res = await s.send(input());
     expect(res).toEqual({ status: 'rejected', error: 'unknown recipient agent' });
     expect(s.proposals).toHaveLength(0);

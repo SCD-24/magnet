@@ -34,12 +34,14 @@ interface JoinedRow extends EventRow {
   m_room_id: string | null;
   m_text: string | null;
   m_created_at: Date | null;
+  m_sender_thread_id: string | null;
 }
 
 const JOINED_SELECT = `SELECT e.id, e.agent_id, e.task_id, e.type, e.payload, e.occurred_at, e.source,
     e.trust, m.id AS m_id, m.thread_id AS m_thread_id, m.sender_agent_id AS m_sender_agent_id,
     m.recipient_agent_id AS m_recipient_agent_id, m.correlation_id AS m_correlation_id,
-    m.hop AS m_hop, m.room_id AS m_room_id, m.text AS m_text, m.created_at AS m_created_at
+    m.hop AS m_hop, m.room_id AS m_room_id, m.text AS m_text, m.created_at AS m_created_at,
+    e.payload->>'senderThreadId' AS m_sender_thread_id
   FROM event_log.event e
   LEFT JOIN runtime.agent_message m ON m.event_id = e.id`;
 
@@ -66,6 +68,7 @@ function toAgentMessageItem(r: JoinedRow): AgentMessageItem | undefined {
     correlation_id: m_correlation_id,
     hop: m_hop,
     ...(r.m_room_id === null ? {} : { room_id: r.m_room_id }),
+    ...(r.m_sender_thread_id === null ? {} : { sender_thread_id: r.m_sender_thread_id }),
     text: m_text,
     created_at: m_created_at.toISOString(),
   };

@@ -12,7 +12,7 @@ export const MAX_VISIBLE_REPLIES = 2;
 
 const UNKNOWN_AGENT = 'an agent';
 
-/** Where the 'View @recipient's chat' link goes. */
+/** Where the 'View @sender's chat' link goes. */
 export interface AgentChatLink {
   agentId: string;
   threadId: string;
@@ -116,16 +116,22 @@ function Body({ text }: { text: string }) {
   );
 }
 
-/** The chat link of a message, or undefined when its recipient or thread is unknown. */
+/**
+ * The link to the sender's chat, or undefined when the sender or its thread is unknown or the
+ * sender's thread is the one already open (a card shows only in its recipient's own thread).
+ */
 function chatLinkOf(turn: Turn, known: boolean): AgentChatLink | undefined {
-  if (!known || !turn.recipientAgentId || !turn.threadId) return undefined;
-  return { agentId: turn.recipientAgentId, threadId: turn.threadId, messageId: turn.id };
+  const { senderAgentId, senderThreadId } = turn;
+  if (!known || !senderAgentId || !senderThreadId || senderThreadId === turn.threadId) {
+    return undefined;
+  }
+  return { agentId: senderAgentId, threadId: senderThreadId, messageId: turn.id };
 }
 
 function Footer({ turn, agents, onOpenChat }: Omit<MessageProps, 'verb'>) {
   const time = timeOf(turn.at);
-  const recipient = endpointOf(turn.recipientAgentId, agents);
-  const link = onOpenChat ? chatLinkOf(turn, recipient.handle !== undefined) : undefined;
+  const sender = endpointOf(turn.senderAgentId, agents);
+  const link = onOpenChat ? chatLinkOf(turn, sender.handle !== undefined) : undefined;
   return (
     <p className="agent-message-footer">
       {time && (
@@ -135,7 +141,7 @@ function Footer({ turn, agents, onOpenChat }: Omit<MessageProps, 'verb'>) {
       )}
       {link && onOpenChat && (
         <button type="button" className="agent-message-link" onClick={() => onOpenChat(link)}>
-          View {recipient.handle}&apos;s chat
+          View {sender.handle}&apos;s chat
         </button>
       )}
     </p>
@@ -217,7 +223,7 @@ function ReplyChain(props: ReplyChainProps) {
 /**
  * Card for a handoff or delegation between agents: sender and recipient logos with the action
  * verb, a 3-line clamped body with Show more, and a footer with the time and a link to the
- * recipient's chat. Messages sharing a correlation id render as an indented reply chain that
+ * sender's chat. Messages sharing a correlation id render as an indented reply chain that
  * collapses past two replies. Message text is untrusted and never rendered as markup.
  * @param props - the chain, the agents used to label it and the chat-link callback.
  * @returns the list item holding the card.

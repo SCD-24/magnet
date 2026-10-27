@@ -19,6 +19,8 @@ export const AgentMessageItem = z.object({
   hop: z.number().int().min(0),
   /** Set for a room message (equals thread_id); absent for a direct message. */
   room_id: z.string().min(1).optional(),
+  /** The thread the sender's task ran in; absent on older rows and when unknown. */
+  sender_thread_id: z.string().min(1).optional(),
   text: z.string(),
   created_at: z.string().datetime({ offset: true }),
 });

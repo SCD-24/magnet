@@ -228,6 +228,8 @@ function writeArgsOf(deps: RoutingDeps, r: Return): WriteArgs {
   const input: SendAgentMessageInput = {
     ...{ userId: row.user_id, taskId: answer.taskId, senderAgentId: answer.agentId },
     ...{ definitionVersion: r.definitionVersion, requestId: requestIdOf(r), input: {} },
+    // The thread the answering task ran in: the source message's thread woke it.
+    threadId: source.threadId,
     ...(answer.taint.length === 0 ? {} : { taint: [...answer.taint] }),
   };
   const messageId = deps.newId();
