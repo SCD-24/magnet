@@ -1,7 +1,12 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { ProviderConnections } from '@magnet/guard-proto';
-import { PutWebSearchApiKeyResponse, WebSearchStatus } from '@magnet/api-contract';
+import {
+  PutWebSearchApiKeyResponse,
+  WEB_SEARCH_MAX_KEY_LENGTH,
+  WEB_SEARCH_PUT_FIXTURE,
+  WebSearchStatus,
+} from '@magnet/api-contract';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -211,6 +216,28 @@ describe('web-search connection', () => {
       userId: 'user-a',
       provider: 'web-search',
       apiKey: 'brave-key-wxyz',
+    });
+  });
+
+  it('PUT api-key rejects a key one char over the contract max with 400 invalid_body', async () => {
+    rpc.putApiKey.mockClear();
+    const apiKey = 'x'.repeat(WEB_SEARCH_MAX_KEY_LENGTH + 1);
+    const res = await call('PUT', '/web-search/api-key', { ...WEB_SEARCH_PUT_FIXTURE, apiKey });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe('invalid_body');
+    expect(rpc.putApiKey).not.toHaveBeenCalled();
+  });
+
+  it('PUT api-key accepts a key exactly at the contract max', async () => {
+    rpc.putApiKey.mockResolvedValueOnce({ connection: wsConn });
+    rpc.listConnections.mockResolvedValueOnce({ connections: [wsConn], subscriptionProviders: [] });
+    const apiKey = 'x'.repeat(WEB_SEARCH_MAX_KEY_LENGTH);
+    const res = await call('PUT', '/web-search/api-key', { ...WEB_SEARCH_PUT_FIXTURE, apiKey });
+    expect(res.status).toBe(200);
+    expect(rpc.putApiKey).toHaveBeenLastCalledWith({
+      userId: 'user-a',
+      provider: 'web-search',
+      apiKey,
     });
   });
 

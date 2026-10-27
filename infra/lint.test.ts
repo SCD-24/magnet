@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
 import { describe, expect, it, vi } from 'vitest';
 import { LINT_STEPS, main, selectSteps } from '../scripts/lint.mjs';
 
@@ -22,5 +24,39 @@ describe('lint step selection', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(main(['--only=nope'])).toBe(2);
     spy.mockRestore();
+  });
+});
+
+describe('cross-service src import rule', () => {
+  const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
+  const CROSS = "import { x } from '../../agent-runtime/src/x.js';\nexport const y = x;\n";
+  const OWN = "import { x } from '../src/x.js';\nexport const y = x;\n";
+  const RULE = 'no-restricted-imports';
+
+  async function ruleIds(filePath: string, code: string): Promise<string[]> {
+    const [result] = await eslint.lintText(code, { filePath });
+    return result.messages.map((m) => m.ruleId ?? '');
+  }
+
+  it('flags a shipped file importing another service src', async () => {
+    expect(await ruleIds('services/platform-api/src/a.ts', CROSS)).toContain(RULE);
+    expect(
+      await ruleIds('services/platform-api/src/deep/a.ts', CROSS.replace('../..', '../../..')),
+    ).toContain(RULE);
+  });
+
+  it.each([
+    'a.test.ts',
+    'a-harness.ts',
+    'a.e2e.ts',
+    'a-e2e-kit.ts',
+    'test-helpers.ts',
+    'test-support.ts',
+  ])('exempts %s', async (name) => {
+    expect(await ruleIds(`services/platform-api/src/${name}`, CROSS)).not.toContain(RULE);
+  });
+
+  it('does not flag a service importing its own src', async () => {
+    expect(await ruleIds('services/platform-api/src/a.ts', OWN)).not.toContain(RULE);
   });
 });

@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { WEB_SEARCH_CONNECTION, WEB_SEARCH_DELETE_STATUS } from '@magnet/api-contract';
+import {
+  PutWebSearchApiKeyRequest,
+  WEB_SEARCH_CONNECTION,
+  WEB_SEARCH_DELETE_STATUS,
+} from '@magnet/api-contract';
 import type { WebSearchStatus } from '@magnet/api-contract';
 import type { ProviderConnections } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
@@ -165,7 +169,9 @@ async function list(ctx: Ctx): Promise<void> {
 }
 
 async function putKey(ctx: Ctx): Promise<void> {
-  const parsed = apiKeyBody.safeParse(await body(ctx.req));
+  const schema: z.ZodType<{ apiKey: string }> =
+    ctx.provider === WEB_SEARCH_CONNECTION ? PutWebSearchApiKeyRequest : apiKeyBody;
+  const parsed = schema.safeParse(await body(ctx.req));
   if (!parsed.success) return bad(ctx.res, 'invalid_body');
   const { userId, provider } = ctx;
   const r = await ctx.client.putApiKey({ userId, provider, apiKey: parsed.data.apiKey });
