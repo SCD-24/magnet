@@ -5,17 +5,20 @@
  * health endpoint on localhost until each returns HTTP 200 (fails if dev:all exits first or
  * SMOKE_TIMEOUT_MS passes), then stops the whole dev:all group. Output goes to stdout and to
  * SMOKE_LOG (default <repo>/dev-all-smoke.log). Exit 0 only when every service was healthy.
+ * When a `web-app` target exists it also clears Vite's dependency cache before starting, then
+ * requests the noVNC module (issue #406: its pre-bundling crashed the dev server) and requires
+ * HTTP 200 and the web-app to still answer afterwards.
  */
 import { spawn } from 'node:child_process';
 import console from 'node:console';
-import { createWriteStream, readFileSync } from 'node:fs';
+import { createWriteStream, readFileSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { URL, fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { KILL_GRACE_MS } from './dev-all-run.mjs';
-import { healthTargets, probeOnce } from './dev-all-smoke-targets.mjs';
+import { checkNovncModule, healthTargets, probeOnce } from './dev-all-smoke-targets.mjs';
 
 const EXIT_OK = 0;
 const EXIT_FAIL = 1;
@@ -24,6 +27,8 @@ const PROBE_TIMEOUT_MS = 3000;
 const DEFAULT_TIMEOUT_MS = 600000;
 const KILL_MARGIN_MS = 2000;
 const HTTP_OK = 200;
+const WEB_APP_TARGET = 'web-app';
+const WEB_APP_VITE_CACHE = 'apps/web-app/node_modules/.vite';
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -167,6 +172,28 @@ function report(result, run) {
 }
 
 /**
+ * Request the noVNC module from the web-app dev server, then require dev:all and the web-app to
+ * still be up.
+ * @param {{ name: string, url: string }} webApp - the web-app health target.
+ * @param {{ state: object }} run - child handle.
+ * @param {object} ctx - configuration plus `emit`.
+ * @returns {Promise<boolean>} true when the module answered 200 and the server survived.
+ */
+async function verifyNovnc(webApp, run, ctx) {
+  const origin = new URL(webApp.url).origin;
+  const module = await checkNovncModule(origin, ctx.probeTimeoutMs, ctx.fetchImpl);
+  const status = await probeOnce(webApp.url, ctx.probeTimeoutMs, ctx.fetchImpl);
+  const alive = !run.state.ended && status === HTTP_OK;
+  const ok = module.ok && alive;
+  ctx.emit(
+    ok
+      ? `ok ${WEB_APP_TARGET} noVNC module ${module.detail}; dev server still up`
+      : `::error::${WEB_APP_TARGET} noVNC module ${module.detail}; dev server up=${alive}`,
+  );
+  return ok;
+}
+
+/**
  * Make sure an interrupted smoke run does not leave the dev:all group running.
  * @param {() => void} stop - kills the group.
  * @returns {() => void} removes the handlers again.
@@ -189,12 +216,16 @@ function killOnSignal(stop) {
 export async function runSmoke(options) {
   const cfg = { ...DEFAULTS, ...options };
   const targets = cfg.targets ?? healthTargets(cfg.manifest);
+  const webApp = targets.find((target) => target.name === WEB_APP_TARGET);
+  if (webApp) rmSync(resolve(cfg.cwd, WEB_APP_VITE_CACHE), { recursive: true, force: true });
   const run = startChild(cfg);
   const release = killOnSignal(() => signalGroup(run.child, 'SIGKILL'));
   try {
     const result = await waitHealthy(targets, run.state, { ...cfg, emit: run.emit });
     report(result, run);
-    return result.ok ? EXIT_OK : EXIT_FAIL;
+    if (!result.ok) return EXIT_FAIL;
+    const novncOk = !webApp || (await verifyNovnc(webApp, run, { ...cfg, emit: run.emit }));
+    return novncOk ? EXIT_OK : EXIT_FAIL;
   } finally {
     release();
     await stopGroup(run.child, run.state, cfg.killGraceMs + KILL_MARGIN_MS);
