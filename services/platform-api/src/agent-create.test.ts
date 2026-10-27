@@ -221,12 +221,15 @@ describe('POST /v1/agents validation', () => {
     expect(createAgent).not.toHaveBeenCalled();
   });
 
-  it.each(['a b', 'alice_dev', 'ab', 'a'.repeat(33), '-alice', 'alice-', ''])(
+  it.each(['a b', 'alice_dev', 'ab', 'a'.repeat(33), '-alice', 'alice-', '', '@everyone'])(
     '400 invalid_handle for %j',
     async (handle) => {
       const res = await post({ ...body, handle });
       expect(res.status).toBe(400);
-      expect(((await res.json()) as { code: string }).code).toBe('invalid_handle');
+      const { code, message } = (await res.json()) as { code: string; message: string };
+      expect(code).toBe('invalid_handle');
+      // '@everyone' is well-formed but reserved (#377).
+      expect(message).toMatch(handle === '@everyone' ? /reserved/ : /3-32/);
       expect(createAgent).not.toHaveBeenCalled();
     },
   );

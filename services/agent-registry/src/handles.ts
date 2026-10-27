@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { isReservedHandle } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 
@@ -42,7 +43,8 @@ export function normalizeHandle(raw: string): string {
  * @param handle - normalized handle.
  * @param agentId - agent that will own the handle.
  * @param ownerId - owning user.
- * @throws ConnectError AlreadyExists when the handle is taken or reserved.
+ * @throws ConnectError AlreadyExists when the handle is taken or reserved, or is a broadcast
+ *   handle (`@here`, `@everyone`, `@all`) no agent may take.
  */
 export async function claimHandle(
   client: pg.PoolClient,
@@ -50,6 +52,7 @@ export async function claimHandle(
   agentId: string,
   ownerId: string,
 ): Promise<void> {
+  if (isReservedHandle(handle)) throw new ConnectError('handle is reserved', Code.AlreadyExists);
   await client.query(
     `DELETE FROM registry.handle
      WHERE handle = $1 AND state = 'reserved' AND (expires_at <= now() OR owner_id = $2)`,

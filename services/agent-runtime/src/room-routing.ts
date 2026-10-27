@@ -1,3 +1,5 @@
+import { BROADCAST_HANDLES } from '@magnet/api-contract';
+import type { BroadcastHandle } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import type {
@@ -85,26 +87,33 @@ interface Mention {
   agentId?: string;
 }
 
+const HERE: BroadcastHandle = 'here';
+/** Reserved handles: they never resolve to an agent, and no note is recorded for them. */
+export const ROOM_RESERVED_HANDLES: ReadonlySet<string> = new Set(BROADCAST_HANDLES);
 /** Handles that address every member of a room (users only; an agent's are ignored). */
-const EVERYONE_HANDLES: ReadonlySet<string> = new Set(['everyone', 'all']);
+export const ROOM_EVERYONE_HANDLES: ReadonlySet<string> = new Set(
+  BROADCAST_HANDLES.filter((h) => h !== HERE),
+);
 /** Most members one @everyone wakes: a room has at most 8 agent members. */
 export const ROOM_EVERYONE_MAX_WAKES = 8;
 
 /**
- * The agents a message addresses by name, and whether it addresses everyone (@everyone, @all).
- * The everyone handles are reserved: they never resolve to an agent.
+ * The agents a message addresses by name, whether it addresses everyone (@everyone, @all), and
+ * whether it only used a reserved handle that wakes nobody (@here). The reserved handles never
+ * resolve to an agent.
  */
 async function mentionsOf(
   payload: MessageReceivedPayload,
   lookup: HandleLookup,
-): Promise<{ mentions: Mention[]; everyone: boolean }> {
+): Promise<{ mentions: Mention[]; everyone: boolean; reservedOnly: boolean }> {
   if (payload.targetAgentId !== undefined) {
-    return { mentions: [{ agentId: payload.targetAgentId }], everyone: false };
+    return { mentions: [{ agentId: payload.targetAgentId }], everyone: false, reservedOnly: false };
   }
   const all = [...new Set(payload.mentions)];
-  const handles = all.filter((h) => !EVERYONE_HANDLES.has(h.toLowerCase()));
+  const handles = all.filter((h) => !ROOM_RESERVED_HANDLES.has(h.toLowerCase()));
+  const everyone = all.some((h) => ROOM_EVERYONE_HANDLES.has(h.toLowerCase()));
   const mentions = await resolveHandles(handles, lookup);
-  return { mentions, everyone: handles.length < all.length };
+  return { mentions, everyone, reservedOnly: handles.length === 0 && all.length > 0 && !everyone };
 }
 
 /** Split mentions into member agent ids (deduplicated, in order) and ignored non-members. */
@@ -242,7 +251,7 @@ async function recordRoomEvents(
 
 /**
  * Resolve which members of a room a message wakes.
- * @everyone / @all (users only) wakes every member, at most ROOM_EVERYONE_MAX_WAKES. Otherwise
+ * @here wakes nobody and records nothing. @everyone / @all (users only) wakes every member, at most ROOM_EVERYONE_MAX_WAKES. Otherwise
  * mentioned members wake (mentions of real agents that are not members are ignored and recorded as
  * room.mention_ignored). With none mentioned, the lead wakes; with no lead, every member. At most
  * ROOM_MAX_WAKES_PER_MESSAGE of those wake; the rest are recorded as one room.wake_capped. A
@@ -263,7 +272,8 @@ export async function resolveRoomTargets(
 ): Promise<string[]> {
   const { room, eventId } = ctx;
   if (room.archived) return [];
-  const { mentions, everyone } = await mentionsOf(payload, lookup);
+  const { mentions, everyone, reservedOnly } = await mentionsOf(payload, lookup);
+  if (reservedOnly) return [];
   const { mentioned, ignored } = splitMentions(ctx, mentions);
   const defaultLimit = deps.roomMaxWakes ?? DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE;
   const { candidates, limit } = pickCandidates(
@@ -288,7 +298,7 @@ export interface RoomReply {
 
 /**
  * Resolve which members an agent's reply in a room hands the conversation to: the members it
- * @mentions, other than itself. @everyone and @all are for users and are ignored here, as are
+ * @mentions, other than itself. @here, @everyone and @all are for users and are ignored here, as are
  * mentions of real non-member agents (recorded as room.mention_ignored). At most
  * ROOM_MAX_WAKES_PER_MESSAGE wake; the rest are recorded as one room.wake_capped.
  * @param deps - routing dependencies.
@@ -309,7 +319,7 @@ export async function resolveReplyTargets(
     (m[1] ?? '').toLowerCase(),
   );
   const handles = [...new Set(found)].slice(0, MAX_REPLY_MENTIONS);
-  const named = handles.filter((h) => !EVERYONE_HANDLES.has(h));
+  const named = handles.filter((h) => !ROOM_RESERVED_HANDLES.has(h));
   if (ctx.room.archived || named.length === 0) return [];
   const { mentioned, ignored } = splitMentions(ctx, await resolveHandles(named, lookup));
   const candidates = mentioned.filter((id) => id !== reply.senderAgentId);

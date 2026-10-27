@@ -5,7 +5,7 @@ import { Agents } from '@magnet/guard-proto';
 import type { GrpcServer } from '@magnet/service-kit';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
-import { registerAgents } from './agents.js';
+import { createAgentTx, registerAgents, renameHandleTx } from './agents.js';
 import { startTestClient, unique } from './test-support.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -180,5 +180,61 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect(forC.agents.map((a) => a.id)).toEqual([richAgent]);
     expect(forC.agents[0]?.name).toBe('Researcher');
     expect(forC.agents[0]?.description).toBe('Finds sources');
+  });
+
+  // Issue #377: broadcast handles are reserved for create and rename, but legacy rows still resolve.
+  it('refuses reserved handles on create and rename, allows look-alikes, still resolves legacy', async () => {
+    const user = unique();
+    const legacy = unique();
+    const run = <T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
+      withUserContext(pool, user, fn);
+    const specJson = new TextEncoder().encode(
+      JSON.stringify({
+        name: 'a',
+        instructions: 'x',
+        model: { provider: 'anthropic', id: 'm1' },
+        tools: [],
+      }),
+    );
+    const code = async (p: Promise<unknown>): Promise<Code | undefined> =>
+      ConnectError.from(await p.then(() => undefined).catch((e: unknown) => e)).code;
+    await run((c) =>
+      c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        user,
+        `u${user.toLowerCase()}`,
+      ]),
+    );
+    const own = await run((c) =>
+      createAgentTx(c, { userId: user, handle: `@o${user.toLowerCase()}`, specJson }),
+    );
+    for (const handle of ['@here', '@EVERYONE', '@All']) {
+      expect(await code(run((c) => createAgentTx(c, { userId: user, handle, specJson })))).toBe(
+        Code.AlreadyExists,
+      );
+      expect(
+        await code(
+          run((c) => renameHandleTx(c, { userId: user, agentId: own.id, newHandle: handle })),
+        ),
+      ).toBe(Code.AlreadyExists);
+    }
+    const lookAlike = `@here-${user.toLowerCase().slice(-8)}`;
+    expect(
+      (await run((c) => createAgentTx(c, { userId: user, handle: lookAlike, specJson }))).handle,
+    ).toBe(lookAlike);
+    // Handles are global and test rows persist, so an earlier run may already own the legacy @all.
+    const taken = await pool.query<{ owner_id: string }>(
+      "SELECT owner_id FROM registry.handle WHERE handle = '@all'",
+    );
+    const legacyOwner = taken.rows[0]?.owner_id ?? user;
+    if (taken.rowCount === 0) {
+      await insert(user, legacy, '@all');
+      await run((c) =>
+        c.query(
+          "INSERT INTO registry.handle (handle, agent_id, owner_id, state) VALUES ('@all', $1, $2, 'active')",
+          [legacy, user],
+        ),
+      );
+    }
+    expect((await client.resolveHandle({ userId: legacyOwner, handle: '@all' })).id).not.toBe('');
   });
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
+import { RESERVED_HANDLES } from '@magnet/api-contract';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
@@ -52,6 +53,32 @@ function registryRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
   };
 }
 
+/**
+ * One-time startup check: log a warning per active agent whose handle is reserved (legacy rows
+ * kept as-is). Never throws, so it cannot block startup.
+ * @param pool - pg pool.
+ * @param logger - service logger.
+ */
+export async function warnReservedHandles(
+  pool: Pick<pg.Pool, 'query'>,
+  logger: ReturnType<typeof createLogger>,
+): Promise<void> {
+  try {
+    const res = await pool.query<{ agent_id: string; handle: string }>(
+      "SELECT agent_id, handle FROM registry.handle WHERE handle = ANY($1) AND state = 'active'",
+      [[...RESERVED_HANDLES]],
+    );
+    for (const { agent_id: agentId, handle } of res.rows) {
+      logger.warn(
+        { agentId, handle },
+        'agent has a reserved handle; kept, but it cannot be re-used',
+      );
+    }
+  } catch (err) {
+    logger.error({ err }, 'reserved-handle startup check failed');
+  }
+}
+
 async function startRpc(
   config: Config,
   logger: ReturnType<typeof createLogger>,
@@ -94,6 +121,7 @@ export async function start(config: Config): Promise<Running> {
     return health;
   }
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+  void warnReservedHandles(pool, logger);
   return startRpc(config, logger, health, pool);
 }
 

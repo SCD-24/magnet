@@ -12,6 +12,8 @@ Callers are enforced by SPIFFE identity (`requireCaller`, `spiffe://magnet.local
 
 Handles match `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$` (lowercased) and are unique across active handles and unexpired reservations.
 
+Agents cannot be created or renamed to `@here`, `@everyone` or `@all` (any case): `CreateAgent`, `ApproveAgentRequest` and `RenameHandle` return `AlreadyExists` (`handle is reserved`). An existing agent that already has one keeps it and still resolves; startup logs one warning per such agent.
+
 | RPC                     | Allowed callers                             |
 | ----------------------- | ------------------------------------------- |
 | CreateAgent             | platform-api                                |

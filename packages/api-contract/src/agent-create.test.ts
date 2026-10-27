@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { AgentRole, CreateAgentRequest, HandleInput } from './index.js';
+import {
+  AgentRole,
+  BROADCAST_HANDLES,
+  CreateAgentRequest,
+  HandleInput,
+  RESERVED_HANDLES,
+  isReservedHandle,
+} from './index.js';
 
 const valid = { handle: 'alice-dev', title: 'Dev', role: 'dev' };
 const parses = (body: unknown): boolean => CreateAgentRequest.safeParse(body).success;
@@ -42,6 +49,40 @@ describe('HandleInput', () => {
     const result = HandleInput.safeParse(5);
     expect(result.success ? [] : result.error.issues.map((i) => i.code)).toEqual(['invalid_type']);
   });
+
+  it.each(['here', '@here', 'HERE', '@Everyone', 'everyone', 'ALL', '@all'])(
+    'rejects reserved %j with a custom issue',
+    (raw) => {
+      const result = HandleInput.safeParse(raw);
+      expect(result.success).toBe(false);
+      expect(result.success ? [] : result.error.issues.map((i) => i.code)).toEqual(['custom']);
+    },
+  );
+
+  it.each(['heres', '@here-bot', 'everyone1', 'allison', 'all-hands'])(
+    'accepts look-alike %j',
+    (raw) => {
+      expect(HandleInput.safeParse(raw).success).toBe(true);
+    },
+  );
+});
+
+describe('reserved handles', () => {
+  it('lists the broadcast tokens in registry form', () => {
+    expect(BROADCAST_HANDLES).toEqual(['here', 'everyone', 'all']);
+    expect(RESERVED_HANDLES).toEqual(['@here', '@everyone', '@all']);
+  });
+
+  it.each(['@everyone', 'ALL', 'here'])('treats %j as reserved', (raw) => {
+    expect(isReservedHandle(raw)).toBe(true);
+  });
+
+  it.each(['@herE-x', '@heres', '@all1', 'everyone-bot', ' here', ''])(
+    'does not treat %j as reserved',
+    (raw) => {
+      expect(isReservedHandle(raw)).toBe(false);
+    },
+  );
 });
 
 describe('AgentRole', () => {

@@ -22,6 +22,7 @@ export * from './first-party-tools.js';
 export * from './agent-messages.js';
 export * from './computer.js';
 export * from './errors.js';
+export * from './reserved-handles.js';
 export * from './rooms.js';
 export * from './routines.js';
 export * from './shared-files.js';

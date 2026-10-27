@@ -1,7 +1,13 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { BROADCAST_HANDLES } from '@magnet/api-contract';
 import { createLogger } from '@magnet/service-kit';
 import { describe, expect, it, vi } from 'vitest';
 import { fakePool } from '@magnet/db/testing';
+import {
+  ROOM_EVERYONE_HANDLES,
+  ROOM_RESERVED_HANDLES,
+  resolveReplyTargets,
+} from './room-routing.js';
 import { resolveTargets } from './routing.js';
 import type { RoutingDeps } from './routing.js';
 import { createSubscriber } from './subscriber.js';
@@ -264,10 +270,57 @@ describe('room wake rules', () => {
     }
   });
 
+  it('wakes nobody and records nothing for @here, in any case, even with a lead', async () => {
+    for (const handle of ['here', 'HERE']) {
+      const r = await route({ mentions: [handle] }, { lead: 'C', members: members('A', 'C') });
+      expect(r.tasks).toEqual([]);
+      expect(r.start).not.toHaveBeenCalled();
+      expect(r.roomEvents).toEqual([]);
+      expect(r.agents.resolveHandle).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still wakes a real mention that sits beside @here, and never looks @here up', async () => {
+    const r = await route({ mentions: ['here', 'a'] }, { lead: 'C', members: members('A', 'C') });
+    expect(r.tasks).toEqual([{ agentId: 'A', correlationId: EVENT }]);
+    expect(r.roomEvents).toEqual([]);
+    expect(r.agents.resolveHandle).toHaveBeenCalledTimes(1);
+  });
+
+  it('pins the router handle sets to the api-contract constants', () => {
+    expect(ROOM_RESERVED_HANDLES).toEqual(new Set(BROADCAST_HANDLES));
+    expect(ROOM_EVERYONE_HANDLES).toEqual(new Set(['everyone', 'all']));
+    expect(ROOM_EVERYONE_HANDLES.has('here')).toBe(false);
+  });
+
   it('keeps non-room threads on the existing rules with a null correlation id', async () => {
     const r = await route({ mentions: ['a', 'ghost'] }, { room: false, members: [] });
     expect(r.tasks).toEqual([{ agentId: 'A', correlationId: null }]);
     expect(r.roomEvents).toEqual([]);
+  });
+});
+
+describe('resolveReplyTargets', () => {
+  const reply = (text: string) =>
+    resolveReplyTargets(
+      { pool: fakePool({ handler: () => [] }).pool, newId: () => TASK } as unknown as RoutingDeps,
+      USER,
+      { senderAgentId: 'S', text },
+      {
+        room: {
+          id: ROOM,
+          leadAgentId: null,
+          archived: false,
+          members: [{ agentId: 'A', wake: 'mention' }],
+        },
+        eventId: EVENT,
+      },
+      async (h) => HANDLES[h],
+    );
+
+  it('ignores @here and @HERE but wakes a real member beside them', async () => {
+    expect(await reply('hi @here and @HERE')).toEqual([]);
+    expect(await reply('@here ping @a')).toEqual(['A']);
   });
 });
 

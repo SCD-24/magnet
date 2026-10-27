@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { CreateAgentRequest, DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
+import { CreateAgentRequest, DEFAULT_AGENT_TOOLS, isReservedHandle } from '@magnet/api-contract';
 import { DEFAULT_INSTRUCTIONS } from '@magnet/api-contract/agent-defaults';
 import type { AgentRole, AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
@@ -27,6 +27,8 @@ const MAX_BODY_BYTES = 4096;
 const KEY_MAX = 128;
 const FIRST_VERSION = 1;
 const READ_BACK_MESSAGE = 'agent created; re-read it with GET /v1/agents/:id';
+const HANDLE_FORMAT_MESSAGE = 'handle must be 3-32 letters, digits or -';
+const HANDLE_RESERVED_MESSAGE = 'handle is reserved';
 
 /** Description and starting instructions per role. */
 const ROLE_TEMPLATES: Record<AgentRole, { description: string; instructions: string }> = {
@@ -140,6 +142,13 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+/** The 400 `invalid_handle` message: a reserved broadcast handle is named as such. */
+function handleMessage(raw: unknown): string {
+  const handle = (raw as { handle?: unknown } | null)?.handle;
+  const reserved = typeof handle === 'string' && isReservedHandle(handle);
+  return reserved ? HANDLE_RESERVED_MESSAGE : HANDLE_FORMAT_MESSAGE;
+}
+
 /** Validate the body; answers 400 `invalid_handle` or `invalid_body` and returns undefined. */
 function parseRequest(res: ServerResponse, raw: unknown): Parsed | undefined {
   const parsed = CreateAgentRequest.safeParse(raw);
@@ -147,7 +156,7 @@ function parseRequest(res: ServerResponse, raw: unknown): Parsed | undefined {
   const { issues } = parsed.error;
   const onlyHandle = issues.every((i) => i.code === 'custom' && i.path[0] === 'handle');
   if (onlyHandle) {
-    sendError(res, HTTP_BAD_REQUEST, 'invalid_handle', 'handle must be 3-32 letters, digits or -');
+    sendError(res, HTTP_BAD_REQUEST, 'invalid_handle', handleMessage(raw));
     return undefined;
   }
   const fields = [...new Set(issues.flatMap((i) => i.path.map(String)))];

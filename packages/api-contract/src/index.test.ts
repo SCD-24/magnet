@@ -60,8 +60,16 @@ describe('main entry is browser-safe', () => {
       'WEB_SEARCH_CONNECTED_FIXTURE',
       'WEB_SEARCH_PUT_FIXTURE',
       'WEB_SEARCH_PUT_RESPONSE_FIXTURE',
+      'BROADCAST_HANDLES',
+      'RESERVED_HANDLES',
     ]);
+    // Pure, browser-safe helpers; every other function export stays forbidden.
+    const pureFunctions = new Set(['isReservedHandle']);
     for (const [name, value] of Object.entries(main)) {
+      if (pureFunctions.has(name)) {
+        expect(typeof value, `${name} is not a function`).toBe('function');
+        continue;
+      }
       if (plainConstants.has(name)) {
         expect(typeof value, `${name} is not plain data`).not.toBe('function');
         continue;

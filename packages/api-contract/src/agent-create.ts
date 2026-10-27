@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SetAgentModelFields } from './model-selection.js';
+import { isReservedHandle } from './reserved-handles.js';
 
 /** Role templates a new agent can start from; `custom` uses the registry's default instructions. */
 export const AgentRole = z.enum(['coordinator', 'dev', 'design', 'qa', 'pm', 'custom']);
@@ -14,10 +15,12 @@ const TITLE_MAX = 80;
  * Handle as a client sends it. Uppercase is accepted and lowercased; a leading `@` is optional.
  * The parsed value is the registry form `@<handle>`, so this rule is a strict subset of the
  * registry's `^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$`. A bad format fails with a custom issue.
+ * Reserved handles (`@here`, `@everyone`, `@all`, any case) fail with a custom issue too.
  */
 export const HandleInput = z
   .string()
   .refine((value) => HANDLE_PATTERN.test(value.toLowerCase()), { message: 'invalid handle' })
+  .refine((value) => !isReservedHandle(value), { message: 'reserved handle' })
   .transform((value) => {
     const lower = value.toLowerCase();
     return lower.startsWith('@') ? lower : `@${lower}`;
