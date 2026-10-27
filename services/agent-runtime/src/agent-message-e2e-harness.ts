@@ -2,7 +2,8 @@
  * Building blocks of the agent-to-agent messaging E2E that do not need a database:
  * a Policy Guard stub, a registry `Agents` stub, a Temporal test environment running the real
  * `taskWorkflow` with stub activities, and polling/draining helpers. The DB-facing half lives in
- * agent-message-e2e-db-harness.ts. Never imported by production code (excluded from the build).
+ * packages/integration-tests/src/agent-runtime/agent-message-e2e-db-harness.ts.
+ * Never imported by production code (excluded from the build).
  */
 import { fileURLToPath } from 'node:url';
 import { Code, ConnectError } from '@connectrpc/connect';

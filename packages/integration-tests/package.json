@@ -1,0 +1,33 @@
+{
+  "name": "@magnet/integration-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@connectrpc/connect": "^2.0.0",
+    "@connectrpc/connect-node": "^2.0.0",
+    "@magnet/api-contract": "workspace:*",
+    "@magnet/db": "workspace:*",
+    "@magnet/guard-proto": "workspace:*",
+    "@magnet/runtime-contracts": "workspace:*",
+    "@magnet/service-kit": "workspace:*",
+    "@temporalio/client": "1.24.0",
+    "@temporalio/testing": "1.24.0",
+    "@temporalio/worker": "1.24.0",
+    "@temporalio/workflow": "1.24.0",
+    "pg": "^8.13.1",
+    "ulid": "^3.0.2",
+    "ws": "^8.22.0",
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10",
+    "@types/ws": "^8.18.1",
+    "vitest": "^2.1.8"
+  }
+}

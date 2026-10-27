@@ -51,17 +51,9 @@ export default tseslint.config(
     },
   },
   {
-    // Shipped service code must not reach into another service's src; cross-service
-    // wiring belongs in test-only files (excluded from each service build).
+    // No file under services/*/src may reach into another service's src, tests included.
+    // Cross-service tests live in packages/integration-tests.
     files: ['services/*/src/**/*.{ts,tsx,js,mjs,cjs}'],
-    ignores: [
-      '**/*.test.*',
-      '**/*-harness.ts',
-      '**/*.e2e.*',
-      '**/*-e2e-kit.ts',
-      '**/test-helpers.ts',
-      '**/test-support.ts',
-    ],
     rules: {
       'no-restricted-imports': [
         'error',

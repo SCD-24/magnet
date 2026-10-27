@@ -52,11 +52,18 @@ describe('cross-service src import rule', () => {
     'a-e2e-kit.ts',
     'test-helpers.ts',
     'test-support.ts',
-  ])('exempts %s', async (name) => {
-    expect(await ruleIds(`services/platform-api/src/${name}`, CROSS)).not.toContain(RULE);
+  ])('flags %s importing another service src', async (name) => {
+    expect(await ruleIds(`services/platform-api/src/${name}`, CROSS)).toContain(RULE);
   });
 
   it('does not flag a service importing its own src', async () => {
     expect(await ruleIds('services/platform-api/src/a.ts', OWN)).not.toContain(RULE);
+  });
+
+  it('does not flag integration-tests importing a service src', async () => {
+    const TESTS_CROSS = "import { r } from '../../../../services/platform-api/src/routes.js';\n";
+    expect(
+      await ruleIds('packages/integration-tests/src/platform/a.ts', TESTS_CROSS),
+    ).not.toContain(RULE);
   });
 });

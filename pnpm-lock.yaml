@@ -195,6 +195,64 @@ importers:
         specifier: ^2.2.3
         version: 2.16.0(@bufbuild/protobuf@2.16.0)
 
+  packages/integration-tests:
+    dependencies:
+      '@connectrpc/connect':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)
+      '@connectrpc/connect-node':
+        specifier: ^2.0.0
+        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
+      '@magnet/api-contract':
+        specifier: workspace:*
+        version: link:../api-contract
+      '@magnet/db':
+        specifier: workspace:*
+        version: link:../db
+      '@magnet/guard-proto':
+        specifier: workspace:*
+        version: link:../guard-proto
+      '@magnet/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
+      '@magnet/service-kit':
+        specifier: workspace:*
+        version: link:../service-kit
+      '@temporalio/client':
+        specifier: 1.24.0
+        version: 1.24.0
+      '@temporalio/testing':
+        specifier: 1.24.0
+        version: 1.24.0
+      '@temporalio/worker':
+        specifier: 1.24.0
+        version: 1.24.0
+      '@temporalio/workflow':
+        specifier: 1.24.0
+        version: 1.24.0
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
+      ulid:
+        specifier: ^3.0.2
+        version: 3.0.2
+      ws:
+        specifier: ^8.22.0
+        version: 8.22.0
+      yaml:
+        specifier: ^2.6.0
+        version: 2.9.1
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.5)(jsdom@20.0.3)(terser@5.51.2)
+
   packages/runtime-contracts:
     dependencies:
       cron-parser:
