@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, signIn } from './support/a11y';
 
 const AGENT_HANDLE = 'triage-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const INITIAL_TITLE = 'Triage Bot';
 const NEW_TITLE = 'Inbox Lead';
 

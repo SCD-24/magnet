@@ -1,7 +1,8 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
 
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const PANEL_NAME = '@triage-bot details';
 const SIGN_IN_PROMPT = 'Sign in to talk to your agents';
 const DAILY = 'Morning digest';

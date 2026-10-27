@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-export const DEFAULT_PORT = 4010;
+/**
+ * Default e2e mock port. Not 4010: that is event-ingestion's dev port (deploy/services.yaml).
+ * The single source of the default; E2E_MOCK_PORT overrides it.
+ */
+export const DEFAULT_PORT = 4800;
 export const STATUS_OK = 200;
 export const STATUS_CREATED = 201;
 export const STATUS_ACCEPTED = 202;
@@ -16,6 +20,22 @@ export const STATUS_UNPROCESSABLE = 422;
 export const PORT = Number(process.env.PORT ?? DEFAULT_PORT);
 export const ORIGIN = `http://localhost:${PORT}`;
 export const ISSUER = `${ORIGIN}/oidc`;
+
+/**
+ * Port the e2e mock listens on for this run.
+ * @returns E2E_MOCK_PORT when set, else DEFAULT_PORT.
+ */
+export function mockPort(): string {
+  return process.env.E2E_MOCK_PORT ?? String(DEFAULT_PORT);
+}
+
+/**
+ * Origin of the e2e mock server for this run.
+ * @returns the mock's http origin.
+ */
+export function mockUrl(): string {
+  return `http://localhost:${mockPort()}`;
+}
 
 /** Handles a request; returns true when it answered. */
 export type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => boolean;

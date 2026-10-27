@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
 import { openLongThread, pushReply, scrollTo, threadRegion } from './support/long-thread';
 import { FORMATTED_REPLY, openReplyApp, sendAndReply } from './support/markdown';
@@ -61,7 +62,7 @@ test.describe('axe: Routines section', routinesTests);
 
 test.describe('axe: room members', () => {
   test.beforeEach(async ({ request }) => {
-    const mock = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+    const mock = mockUrl();
     await request.post(`${mock}/__mock/reset`);
     await request.post(`${mock}/__mock/seed`, { data: { agents: 'three' } });
   });

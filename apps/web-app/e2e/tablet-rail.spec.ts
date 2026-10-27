@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, signIn } from './support/a11y';
 
 /** Handle of the fixture agent served by the mock API (set-model.200.json). */
 const AGENT_HANDLE = 'triage-bot';
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const TABLET_VIEWPORT = { width: 800, height: 844 };
 const ICON_RAIL_WIDTH = 64;
 const HALF = 2;

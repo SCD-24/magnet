@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { AGENT_A_ID, AGENT_B_ID } from './mock/ids';
 import { ACCESS_TOKEN } from './mock/oidc';
 import { collectPageErrors, signIn } from './support/a11y';
@@ -8,7 +9,7 @@ const A_HANDLE = 'triage-bot';
 const B_HANDLE = 'second-bot';
 const A_ID = AGENT_A_ID;
 const B_ID = AGENT_B_ID;
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const SLOW_MS = 1500;
 const SONNET_LABEL = 'Claude Sonnet 4';
 const SONNET_ID = 'claude-sonnet-4';

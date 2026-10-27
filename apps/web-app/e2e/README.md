@@ -17,10 +17,10 @@ pnpm --filter @magnet/web-app test:e2e:shards e2e/smoke.spec.ts   # extra args g
 `e2e/run-shards.js` runs the behavioural (`chromium`) specs as `E2E_SHARDS` (default 2, must be a
 positive integer) concurrent Playwright processes (`--shard=i/N`). Run `i` (shards `0..N-1`, then the
 visual run at the index after the last shard) gets its own mock port `E2E_PORT_BASE+2i` and web port
-`E2E_PORT_BASE+2i+1` (`E2E_PORT_BASE` defaults to 4010), output folder (`E2E_OUTPUT_DIR`, under
+`E2E_PORT_BASE+2i+1` (`E2E_PORT_BASE` defaults to 4800), output folder (`E2E_OUTPUT_DIR`, under
 `test-results/`) and Vite dependency cache (`E2E_VITE_CACHE_DIR`, under `node_modules/.vite-e2e/`),
 so runs never share a server or write to the same files. Use one distinct base per concurrent gate,
-for example 4010 and 4110. The runner sets `E2E_REUSE_SERVER=0`, so a taken port fails instead of
+for example 4800 and 4900. The runner sets `E2E_REUSE_SERVER=0`, so a taken port fails instead of
 reusing a stale server. Once the shards finish, the four `visual-*` projects run alone, because
 screenshots are timing sensitive. Output lines are prefixed `[shard-N]` / `[visual]`.
 
@@ -119,9 +119,12 @@ pnpm --filter @magnet/web-app exec playwright test -c e2e/playwright.config.ts \
 
 Then run the same command without `--update-snapshots`, review the changed PNGs in the diff and
 commit them. If a port is held by a stale server, `reuseExistingServer` will reuse it and you may
-see old UI; stop it or use a fresh server on other ports by setting `E2E_MOCK_PORT` (default 4010)
+see old UI; stop it or use a fresh server on other ports by setting `E2E_MOCK_PORT` (default 4800)
 and `E2E_WEB_PORT` (default 4173), for example
 `E2E_MOCK_PORT=4710 E2E_WEB_PORT=4873 pnpm --filter @magnet/web-app test:e2e`.
+
+The mock default (`DEFAULT_PORT` in `e2e/mock/http.ts`) is 4800, not 4010: 4010 is event-ingestion's
+dev port (`deploy/services.yaml`), so a plain `test:e2e` would collide with the dev stack.
 
 On CI a failing screenshot uploads the expected, actual and diff images in the `playwright-report`
 artifact.

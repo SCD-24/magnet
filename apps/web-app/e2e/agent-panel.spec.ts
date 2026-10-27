@@ -1,10 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 
 /** Handle of the fixture agent served by the mock API (set-model.200.json). */
 const AGENT_HANDLE = 'triage-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const SECOND_HANDLE = 'second-bot';
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 /** Last viewport width where the panel is a modal sheet (useAgentPanel NARROW_QUERY). */
 const NARROW_MAX_WIDTH = 639;

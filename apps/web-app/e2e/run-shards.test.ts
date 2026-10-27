@@ -1,6 +1,9 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import {
   main,
   parseListTotal,
@@ -9,6 +12,8 @@ import {
   prepareMergeOutput,
   summarise,
 } from './run-shards.js';
+
+jest.mock('node:child_process', () => ({ spawn: jest.fn() }));
 
 const cwd = '/work/web-app';
 const argv = ['node', 'run-shards.js'];
@@ -21,9 +26,9 @@ function allRuns(options: Parameters<typeof planShards>[0]) {
 describe('planShards', () => {
   it('gives every shard its own ports, output dir and Vite cache (base+2i, base+2i+1)', () => {
     const { behavioural, visual } = planShards({ shards: 3, cwd });
-    expect(behavioural.map((s) => s.env.E2E_MOCK_PORT)).toEqual(['4010', '4012', '4014']);
-    expect(behavioural.map((s) => s.env.E2E_WEB_PORT)).toEqual(['4011', '4013', '4015']);
-    expect(visual?.env).toMatchObject({ E2E_MOCK_PORT: '4016', E2E_WEB_PORT: '4017' });
+    expect(behavioural.map((s) => s.env.E2E_MOCK_PORT)).toEqual(['4800', '4802', '4804']);
+    expect(behavioural.map((s) => s.env.E2E_WEB_PORT)).toEqual(['4801', '4803', '4805']);
+    expect(visual?.env).toMatchObject({ E2E_MOCK_PORT: '4806', E2E_WEB_PORT: '4807' });
     for (const key of ['E2E_OUTPUT_DIR', 'E2E_VITE_CACHE_DIR'] as const) {
       expect(new Set(behavioural.map((s) => s.env[key])).size).toBe(3);
     }
@@ -62,13 +67,18 @@ describe('planShards', () => {
     expect(() => planShards({ shards: 1, cwd, env: { E2E_PORT_BASE: '65530' } })).not.toThrow();
   });
 
+  it('defaults the port base to 4800 (2 shards + visual use 4800-4805)', () => {
+    const ports = allRuns({ shards: 2 }).flatMap((r) => [r.env.E2E_MOCK_PORT, r.env.E2E_WEB_PORT]);
+    expect(ports).toEqual(['4800', '4801', '4802', '4803', '4804', '4805']);
+  });
+
   it('ignores the old E2E_MOCK_PORT/E2E_WEB_PORT variables', () => {
     const { behavioural } = planShards({
       shards: 1,
       cwd,
       env: { E2E_MOCK_PORT: '4710', E2E_WEB_PORT: '4873' },
     });
-    expect(behavioural[0]?.env).toMatchObject({ E2E_MOCK_PORT: '4010', E2E_WEB_PORT: '4011' });
+    expect(behavioural[0]?.env).toMatchObject({ E2E_MOCK_PORT: '4800', E2E_WEB_PORT: '4801' });
   });
 
   it('disables server reuse on every run', () => {
@@ -123,10 +133,19 @@ describe('planShards', () => {
   });
 
   it('strips user --project args from every run and warns', () => {
-    for (const args of [['--project=x'], ['--project', 'x'], ['-p', 'x']]) {
+    const variants = [
+      ['--project=x'],
+      ['--project', 'x'],
+      ['-p', 'x'],
+      ['--project', 'x', 'y'],
+      ['-p', 'x', 'y'],
+    ];
+    for (const args of variants) {
       const plan = planShards({ shards: 2, cwd, args });
+      expect(plan.hasFilters).toBe(false);
       for (const run of [...plan.behavioural, plan.visual]) {
         expect(run?.args).not.toContain('x');
+        expect(run?.args).not.toContain('y');
         expect(run?.args).not.toContain('--project=x');
         expect(run?.args).not.toContain('-p');
       }
@@ -183,6 +202,75 @@ describe('main', () => {
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe('main with a visual-only file filter', () => {
+  const NO_TESTS_TEXT = 'Error: No tests found';
+
+  /** Fake playwright: behavioural (chromium) listing finds nothing, visual lists 4 tests. */
+  function fakeSpawn(_cmd: string, args: string[]) {
+    const isList = args.includes('--list');
+    const none = isList && args.includes('--project=chromium');
+    const out = isList && !none ? ['Total: 4 tests in 1 file'] : [];
+    const err = none ? [NO_TESTS_TEXT] : [];
+    const child = Object.assign(new EventEmitter(), {
+      stdout: Readable.from(out.map((l) => `${l}\n`)),
+      stderr: Readable.from(err.map((l) => `${l}\n`)),
+    });
+    void Promise.all([once(child.stdout, 'end'), once(child.stderr, 'end')]).then(() =>
+      child.emit('close', none ? 1 : 0),
+    );
+    return child;
+  }
+
+  /** Runs main with the given filters; returns its exit code, logs and the non-list playwright runs. */
+  async function runMain(filters: string[]) {
+    jest.mocked(spawn).mockClear();
+    const dir = mkdtempSync(join(tmpdir(), 'run-shards-main-'));
+    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue(dir);
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.mocked(spawn).mockImplementation(fakeSpawn as never);
+    try {
+      const code = await main({ env: {}, argv: [...argv, ...filters] });
+      const tests = jest
+        .mocked(spawn)
+        .mock.calls.map((c) => c[1] as string[])
+        .filter((a) => a[0] === 'test' && !a.includes('--list'));
+      return {
+        code,
+        tests,
+        errors: error.mock.calls.flat().join('\n'),
+        logs: log.mock.calls.flat().join('\n'),
+      };
+    } finally {
+      jest.restoreAllMocks();
+      cwdSpy.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('lists and runs only the visual project, with no listing failure', async () => {
+    const { tests, errors, logs } = await runMain(['e2e/visual.spec.ts']);
+    expect(tests).toHaveLength(1);
+    expect(tests[0]).toContain('--project=visual-desktop-light');
+    expect(errors).not.toMatch(/--list failed/);
+    expect(logs).toContain('4 listed');
+  });
+
+  it('fails the listing when a non-visual filter finds no behavioural tests', async () => {
+    const { code, tests, errors } = await runMain(['e2e/visual.spec.ts', 'e2e/rooms.spec.ts']);
+    expect(code).not.toBe(0);
+    expect(errors).toMatch(/--list failed/);
+    expect(tests).toHaveLength(0);
+  });
+
+  it('fails the listing when there are no filters and the behavioural listing finds nothing', async () => {
+    const { code, errors } = await runMain([]);
+    expect(code).not.toBe(0);
+    expect(errors).toMatch(/--list failed/);
   });
 });
 

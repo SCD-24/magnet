@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import {
   collectPageErrors,
   expectNoSeriousViolations,
@@ -7,7 +8,7 @@ import {
 } from './support/a11y';
 import { AGENT_A_ID, AGENT_B_ID } from './mock/ids';
 
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const PANEL_NAME = '@triage-bot details';
 const STREAM = /\/v1\/computer\/stream/;
 const SECTION = '[data-testid="computer-section"]';

@@ -1,8 +1,9 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
 
 const PANEL_NAME = '@triage-bot details';
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const PANEL_ROOT = 'aside.agent-panel';
 const NARROW = { width: 700, height: 800 };
 const PROVIDERS_HREF = '/settings#model-providers';

@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 
 /** Handles of the fixture agents served by the mock API (the second needs seeding). */
 const FIRST_HANDLE = 'triage-bot';
 const SECOND_HANDLE = 'second-bot';
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const PANEL_NAME = `@${FIRST_HANDLE} details`;
 const SAVE = 'Save notification settings';
 const TWO_AGENTS = 'two';

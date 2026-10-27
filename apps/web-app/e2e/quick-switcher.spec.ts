@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signInWithStream } from './support/a11y';
 import type { PushEvent } from './support/a11y';
 import { AGENT_B_ID } from './mock/ids';
@@ -9,7 +10,7 @@ import {
   type AgentMessageFixture,
 } from './support/agent-messages';
 
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 /** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 const NARROW = { width: 390, height: 844 };

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { AGENT_A_ID } from './mock/ids';
 import {
   collectPageErrors,
@@ -7,7 +8,7 @@ import {
   type PushEvent,
 } from './support/a11y';
 
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const PANEL_NAME = '@triage-bot details';
 const STREAM = /\/v1\/computer\/stream/;
 const BANNER = '[data-testid="control-banner"]';

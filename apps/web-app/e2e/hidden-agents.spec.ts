@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
 
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const TAP_TARGET = 44;
 const SECOND_ROW = '@second-bot';

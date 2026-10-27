@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 
 /** Handle of the fixture agent served by the mock API (set-model.200.json). */
 const AGENT_HANDLE = 'triage-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const PINNED_VERSION = 4;
 const OPENAI_LABEL = 'GPT-4o';
 const ANTHROPIC_LABEL = 'Claude Sonnet 4';

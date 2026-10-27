@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './mock/ids';
 import { ACCESS_TOKEN } from './mock/oidc';
 import { expectNoSeriousViolations, signInWithStream, type PushEvent } from './support/a11y';
 
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const LAUNCH_ID = 'e2e-room-launch';
 const MEMBER_COUNT = 2;
 const NARROW = { width: 390, height: 844 };

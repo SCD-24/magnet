@@ -4,9 +4,10 @@
 //
 //   pnpm --filter @magnet/web-app test:e2e:shards [playwright args / spec files]
 //
-// E2E_SHARDS sets the shard count (default 2, a positive integer). E2E_PORT_BASE (default 4010)
+// E2E_SHARDS sets the shard count (default 2, a positive integer). E2E_PORT_BASE (default 4800)
 // is the first port of a block: run i (shards 0..N-1, then visual as run N) uses mock port
-// base+2i and web port base+2i+1. Use one distinct base per concurrent gate (e.g. 4010 and 4110).
+// base+2i and web port base+2i+1; the default block (2 shards + visual) is 4800-4805. Use one
+// distinct base per concurrent gate (4800, 4900).
 // Every run sets E2E_REUSE_SERVER=0, so a taken port fails instead of reusing a stale server.
 // E2E_WORKERS>1 is rejected. Extra arguments go to every Playwright run; only arguments ending
 // in .spec.ts or containing "/" count as file filters, and when filters are given the visual
@@ -20,7 +21,7 @@ import { createInterface } from 'node:readline';
 
 const CONFIG = 'e2e/playwright.config.ts';
 const DEFAULT_SHARDS = 2;
-const DEFAULT_PORT_BASE = 4010;
+const DEFAULT_PORT_BASE = 4800;
 const MAX_PORT = 65535;
 // Each run owns two ports: a mock server and a web server.
 const PORTS_PER_RUN = 2;
@@ -71,27 +72,28 @@ function isolatedEnv({ name, index, base, cwd }) {
   };
 }
 
-/** Drops user --project=X, --project X, -p X (the runner owns projects); returns the rest. */
+/** Drops user --project=X, --project X [Y...], -p X [Y...]; values run to the next "-" argument
+ * as in Playwright, so `--project a x.spec.ts` also drops the spec (runner owns projects). */
 function stripProjects(args) {
   const kept = [];
-  let removed = false;
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg.startsWith('--project=') || arg.startsWith('-p=')) {
-      removed = true;
-    } else if (arg === '--project' || arg === '-p') {
-      removed = true;
-      i++;
-    } else {
+  let inValues = false;
+  for (const arg of args) {
+    const isFlag = arg === '--project' || arg === '-p';
+    if (isFlag || arg.startsWith('--project=') || arg.startsWith('-p=')) {
+      inValues = isFlag;
+    } else if (!inValues || arg.startsWith('-')) {
+      inValues = false;
       kept.push(arg);
     }
   }
-  return { kept, removed };
+  return { kept, removed: kept.length < args.length };
 }
 
 function isFileFilter(arg) {
   return !arg.startsWith('-') && (arg.endsWith('.spec.ts') || arg.includes('/'));
 }
+
+const mentionsVisual = (filter) => filter.includes('visual');
 
 function makeRun({ name, index, base, cwd, selectors, userArgs }) {
   const base_ = ['test', '-c', CONFIG];
@@ -111,12 +113,13 @@ function validateShardCount(shards) {
   return count;
 }
 
-function behaviouralRuns({ count, base, cwd, userArgs }) {
+function behaviouralRuns({ count, base, cwd, userArgs, filters }) {
   return Array.from({ length: count }, (_, i) => {
     const common = { index: i, base, cwd, userArgs };
     const selectors = ['--project=chromium', `--shard=${i + 1}/${count}`];
     return {
       ...makeRun({ ...common, name: `shard-${i + 1}`, selectors }),
+      noTestsOk: filters.length > 0 && filters.every(mentionsVisual),
       // The same selection without --shard, to tell an empty shard from a bad selection.
       fullListArgs: makeRun({ ...common, name: 'full', selectors: ['--project=chromium'] })
         .listArgs,
@@ -125,8 +128,7 @@ function behaviouralRuns({ count, base, cwd, userArgs }) {
 }
 
 function visualRun({ count, base, cwd, userArgs, filters }) {
-  const wantsVisual = filters.length === 0 || filters.some((f) => f.includes('visual'));
-  if (!wantsVisual) return null;
+  if (filters.length > 0 && !filters.some(mentionsVisual)) return null;
   const selectors = VISUAL_PROJECTS.map((p) => `--project=${p}`);
   return makeRun({ name: 'visual', index: count, base, cwd, selectors, userArgs });
 }
@@ -144,9 +146,9 @@ export function planShards({ shards, args = [], env = {}, cwd = process.cwd() } 
     ? ['--project is owned by the shard runner (shards: chromium, visual: visual-*); ignoring it']
     : [];
   const filters = userArgs.filter(isFileFilter);
-  const common = { count, base, cwd, userArgs };
+  const common = { count, base, cwd, userArgs, filters };
   const behavioural = behaviouralRuns(common);
-  const visual = visualRun({ ...common, filters });
+  const visual = visualRun(common);
   if (!visual) warnings.push('visual run skipped: file filters given and none mentions "visual"');
   return {
     blobDir: resolve(cwd, BLOB_DIR),
@@ -165,12 +167,10 @@ export function parseListTotal(text) {
 }
 
 function runFailures(runResults) {
-  const failures = [];
-  for (const r of runResults) {
-    if (r.code !== 0) failures.push(`${r.name} (exit ${r.code})`);
-    if (r.expected > 0 && r.blobs === 0) failures.push(`${r.name} (no blob report)`);
-  }
-  return failures;
+  return runResults.flatMap((r) => [
+    ...(r.code !== 0 ? [`${r.name} (exit ${r.code})`] : []),
+    ...(r.expected > 0 && r.blobs === 0 ? [`${r.name} (no blob report)`] : []),
+  ]);
 }
 
 function statsCounts(stats) {
@@ -261,19 +261,20 @@ async function capture(name, args, env) {
 const NO_TESTS = /No tests found/i;
 
 /**
- * Lists one run. A failing list is an error, except "No tests found" without file filters
- * (a --grep that matches nothing in this run) and an empty shard of a valid selection.
+ * Lists one run. A failing list is an error, except an empty shard, and "No tests found" for the
+ * visual run or for shards when every file filter names a visual spec (`noTestsOk`); a missing or
+ * typo'd behavioural filter stays an error. Zero across all runs still fails.
  */
-async function listRun(entry, hasFilters) {
+async function listRun(entry) {
   const res = await capture(entry.name, entry.listArgs, entry.env);
   if (res.code === 0) return { total: parseListTotal(res.text) };
   if (entry.fullListArgs) {
     const full = await capture(entry.name, entry.fullListArgs, entry.env);
     if (full.code === 0) return { total: 0 };
-    if (!hasFilters && NO_TESTS.test(full.text)) return { total: 0 };
+    if (entry.noTestsOk && NO_TESTS.test(full.text)) return { total: 0 };
     return { error: `${entry.name}: playwright --list failed (exit ${full.code})\n${full.text}` };
   }
-  if (!hasFilters && NO_TESTS.test(res.text)) return { total: 0 };
+  if (NO_TESTS.test(res.text)) return { total: 0 };
   return { error: `${entry.name}: playwright --list failed (exit ${res.code})\n${res.text}` };
 }
 
@@ -300,8 +301,8 @@ function resolvePlan(env, argv) {
 }
 
 /** Lists every run; prints the error and returns null when listing fails or finds nothing. */
-async function listAll(runs, hasFilters) {
-  const listings = await Promise.all(runs.map((r) => listRun(r, hasFilters)));
+async function listAll(runs) {
+  const listings = await Promise.all(runs.map((r) => listRun(r)));
   const errors = listings.filter((l) => l.error).map((l) => l.error);
   if (errors.length > 0) {
     console.error(`E2E failed: ${errors.join('\n')}`);
@@ -378,9 +379,8 @@ export async function main({ env = process.env, argv = process.argv } = {}) {
   if (!plan) return 1;
   for (const warning of plan.warnings) console.warn(`E2E: ${warning}`);
   rmSync(plan.blobDir, { recursive: true, force: true });
-
   const runs = [...plan.behavioural, plan.visual].filter(Boolean);
-  const listing = await listAll(runs, plan.hasFilters);
+  const listing = await listAll(runs);
   if (!listing) return 1;
   const { listed, expectedTotal } = listing;
   const codes = await executeRuns(plan, listed);

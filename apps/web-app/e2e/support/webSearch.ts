@@ -1,7 +1,8 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from '../mock/http';
 
 const USERNAME = 'e2e-user';
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 
 /**
  * Sets the mock's web search state (see e2e/mock/webSearch.ts).

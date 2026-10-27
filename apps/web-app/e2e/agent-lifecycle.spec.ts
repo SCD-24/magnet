@@ -1,7 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
 
-const MOCK_URL = `http://localhost:${process.env.E2E_MOCK_PORT ?? '4010'}`;
+const MOCK_URL = mockUrl();
 const ACCESS_TOKEN = 'e2e-access-token';
 const SECOND_ID = 'agent-2';
 const SECOND_ROW = '@second-bot';

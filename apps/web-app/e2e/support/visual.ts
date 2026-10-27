@@ -1,11 +1,11 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { mockUrl } from '../mock/http';
 import { FIXED_TIME } from '../mock/ids';
 import { ACCESS_TOKEN } from '../mock/oidc';
 import { signInWithStream, type PushEvent } from './a11y';
 
-/** Mock API control origin; the port can be overridden when 4010 is taken by a stale server. */
-const MOCK_PORT = process.env.E2E_MOCK_PORT ?? '4010';
-export const MOCK_URL = `http://localhost:${MOCK_PORT}`;
+/** Mock API control origin; E2E_MOCK_PORT overrides the default port when a stale server holds it. */
+export const MOCK_URL = mockUrl();
 
 /** Handle of the fixture agent served by the mock API (set-model.200.json). */
 export const AGENT_HANDLE = 'triage-bot';
