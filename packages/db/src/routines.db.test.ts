@@ -12,6 +12,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const PG_CHECK_VIOLATION = '23514';
@@ -55,8 +56,8 @@ describe.skipIf(!dbUrl)('routines (0029, integration)', () => {
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, '0029_routines.sql'), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
       const cols = await c.query(
         `SELECT table_schema, column_name FROM information_schema.columns
          WHERE column_name = 'routine_id' AND table_name IN ('trigger', 'task')

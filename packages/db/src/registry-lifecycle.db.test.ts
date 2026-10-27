@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fixture } from './__fixtures__/db.js';
+import { fixture, lockMigrationDdl } from './__fixtures__/db.js';
 import { migrate } from './migrate.js';
 
 const url = process.env['DATABASE_URL'] ?? '';
@@ -33,11 +33,19 @@ describe.skipIf(!url)('registry lifecycle (integration)', () => {
     await migrate(url);
     client = new pg.Client({ connectionString: url });
     await client.connect();
-    await client.query(
-      "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rls_probe') THEN CREATE ROLE rls_probe NOLOGIN; END IF; END $$",
-    );
-    await client.query('GRANT USAGE ON SCHEMA registry TO rls_probe');
-    await client.query('GRANT SELECT ON registry.agent, registry.handle TO rls_probe');
+    await client.query('BEGIN');
+    try {
+      await lockMigrationDdl(client);
+      await client.query(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rls_probe') THEN CREATE ROLE rls_probe NOLOGIN; END IF; END $$",
+      );
+      await client.query('GRANT USAGE ON SCHEMA registry TO rls_probe');
+      await client.query('GRANT SELECT ON registry.agent, registry.handle TO rls_probe');
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
   });
 
   afterAll(async () => {

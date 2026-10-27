@@ -3,7 +3,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { migrationsDir } from './migrate.js';
-import { asTenant, dbUrl, fixture, inTx } from './__fixtures__/db.js';
+import {
+  asTenant,
+  dbUrl,
+  fixture,
+  inTx,
+  lockMigrationDdl,
+  reapplyMigrationSql,
+} from './__fixtures__/db.js';
 
 const PAUSE_FILE = '0055_agent_message_pause_unique.sql';
 
@@ -28,6 +35,7 @@ describe.skipIf(!dbUrl)('agent.message.dropped pause uniqueness (0055, integrati
 
   it('keeps the earliest pause per chain, leaves other drops, ON CONFLICT DO NOTHING dedupes, re-applies cleanly', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       const sql = readFileSync(resolve(migrationsDir, PAUSE_FILE), 'utf8');
       // Recreate the pre-0055 state: no index, duplicates present.
       await c.query('DROP INDEX event_log.agent_message_pause_uq');
@@ -58,8 +66,8 @@ describe.skipIf(!dbUrl)('agent.message.dropped pause uniqueness (0055, integrati
       }
       // The migrator runs without a tenant.
       await asTenant(c, '');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
       await asTenant(c, user);
       const left = await c.query<{ id: string }>(
         "SELECT id FROM event_log.event WHERE user_id = $1 AND type = 'agent.message.dropped' ORDER BY occurred_at",

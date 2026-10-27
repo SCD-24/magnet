@@ -12,6 +12,7 @@ import {
   fixture,
   inTx,
   randomUlid,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const PG_RLS_VIOLATION = '42501';
@@ -66,8 +67,8 @@ describe.skipIf(!dbUrl)('room.pause_resumed event (0063, integration)', () => {
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, PAUSE_FILE), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 

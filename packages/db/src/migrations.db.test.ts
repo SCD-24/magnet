@@ -16,6 +16,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  lockMigrationDdl,
   randomUlid,
 } from './__fixtures__/db.js';
 
@@ -37,6 +38,23 @@ async function probeIsolation(client: pg.Client): Promise<number | null> {
   return res.rowCount;
 }
 
+/** Creates the rls_probe role and grants it read on history.interaction_turn, under the migration lock. */
+async function grantProbe(client: pg.Client): Promise<void> {
+  await client.query('BEGIN');
+  try {
+    await lockMigrationDdl(client);
+    await client.query(
+      "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rls_probe') THEN CREATE ROLE rls_probe NOLOGIN; END IF; END $$",
+    );
+    await client.query('GRANT USAGE ON SCHEMA history TO rls_probe');
+    await client.query('GRANT SELECT ON history.interaction_turn TO rls_probe');
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
 describe.skipIf(!process.env['DATABASE_URL'])('migrations (integration)', () => {
   it('is idempotent and enforces tenant isolation', async () => {
     const url = process.env['DATABASE_URL'] ?? '';
@@ -45,11 +63,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('migrations (integration)', () => 
     const client = new pg.Client({ connectionString: url });
     await client.connect();
     try {
-      await client.query(
-        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rls_probe') THEN CREATE ROLE rls_probe NOLOGIN; END IF; END $$",
-      );
-      await client.query('GRANT USAGE ON SCHEMA history TO rls_probe');
-      await client.query('GRANT SELECT ON history.interaction_turn TO rls_probe');
+      await grantProbe(client);
       expect(await probeIsolation(client)).toBe(0);
     } finally {
       await client.end();

@@ -13,6 +13,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const DECISION_SQL = `INSERT INTO policy.policy_decision
@@ -110,8 +111,8 @@ describe.skipIf(!dbUrl)('computer.action_execution (0043, integration)', () => {
         resolve(migrationsDir, '0043_computer_action_execution.sql'),
         'utf8',
       );
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 });

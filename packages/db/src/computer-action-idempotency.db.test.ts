@@ -13,6 +13,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const FILE = '0048_computer_action_idempotency.sql';
@@ -107,8 +108,8 @@ describe.skipIf(!dbUrl)('computer action idempotency (0048, integration)', () =>
   it('re-applies 0048 cleanly, twice in a row', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, FILE), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 });

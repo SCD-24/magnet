@@ -12,6 +12,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
@@ -39,8 +40,8 @@ describe.skipIf(!dbUrl)('computer.agent_settings (0037, integration)', () => {
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, '0037_computer_agent_settings.sql'), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 
@@ -142,8 +143,8 @@ describe.skipIf(!dbUrl)('computer.agent_settings (0037, integration)', () => {
   it('re-applies 0042 cleanly, twice in a row', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, '0042_computer_settings_owner.sql'), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 });

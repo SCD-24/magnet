@@ -2,7 +2,17 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { A, B, asTenant, dbUrl, expectDenied, fixture, inTx } from './__fixtures__/db.js';
+import {
+  A,
+  B,
+  asTenant,
+  dbUrl,
+  expectDenied,
+  fixture,
+  inTx,
+  lockMigrationDdl,
+  reapplyMigrationSql,
+} from './__fixtures__/db.js';
 import { migrationsDir } from './migrate.js';
 
 const PG_NOT_NULL_VIOLATION = '23502';
@@ -52,12 +62,13 @@ describe.skipIf(!dbUrl)('policy.approval.status hardening (0021, requires DATABA
 
   it('backfills NULL-status rows, restores NOT NULL, FORCE RLS and a validated CHECK', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       await asTenant(c, A);
       await c.query('ALTER TABLE policy.approval ALTER COLUMN status DROP NOT NULL');
       await c.query(INSERT_NULL_STATUS, [fixture('1'), A]);
       await asTenant(c, B);
       await c.query(INSERT_NULL_STATUS, [fixture('2'), B]);
-      await c.query(migrationSql());
+      await reapplyMigrationSql(c, migrationSql());
 
       expect(await visibleAs(c, A)).toEqual([{ id: fixture('1'), status: 'pending' }]);
       expect(await visibleAs(c, B)).toEqual([{ id: fixture('2'), status: 'pending' }]);

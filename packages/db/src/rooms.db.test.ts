@@ -12,6 +12,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const PG_CHECK_VIOLATION = '23514';
@@ -44,8 +45,8 @@ describe.skipIf(!dbUrl)('rooms (0030, integration)', () => {
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, '0030_rooms.sql'), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
       const tables = await c.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables
          WHERE table_schema = 'runtime' AND table_name IN ('room', 'room_member')

@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { expect } from 'vitest';
-import { migrate } from '../migrate.js';
+import { MIGRATION_LOCK_KEY, migrate } from '../migrate.js';
 import type { SharedObjectStore } from '../shared-files-core.js';
 
 /** Shared helpers for the DB-gated migration tests. */
@@ -56,6 +56,25 @@ export async function inTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
     await c.query('ROLLBACK');
     await c.end();
   }
+}
+
+/**
+ * Takes the migration lock for the rest of the transaction `c`. Test files run in parallel
+ * against one database. Two of them touching the same catalog rows (GRANTs, DDL, re-applied
+ * migrations) raise `tuple concurrently updated` (XX000), and DDL holding a table lock while it
+ * waits for this lock deadlocks (40P01) with a file whose migration needs that table. Call it
+ * first in the transaction, before the transaction touches any table (reads, writes, DDL or
+ * GRANT), since any table lock taken before it can close a deadlock cycle. The transaction-scoped lock is re-entrant
+ * and releases itself when `inTx` rolls back or the caller commits.
+ */
+export async function lockMigrationDdl(c: pg.Client): Promise<void> {
+  await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+}
+
+/** Re-runs migration SQL inside the transaction `c`, under the migration lock. */
+export async function reapplyMigrationSql(c: pg.Client, sql: string): Promise<void> {
+  await lockMigrationDdl(c);
+  await c.query(sql);
 }
 
 /** RLS policies read `app.user_id`, so tests must set it inside the transaction. */

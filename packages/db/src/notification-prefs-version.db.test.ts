@@ -12,6 +12,8 @@ import {
   expectDenied,
   fixture,
   inTx,
+  lockMigrationDdl,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const PG_CHECK_VIOLATION = '23514';
@@ -40,18 +42,19 @@ describe.skipIf(!dbUrl)('0023_notification_prefs_version (integration)', () => {
 
   it('backfills existing rows to version 1 and re-applies as a no-op', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       const { agentA } = await seedTwoTenants(c);
       await c.query(
         'ALTER TABLE registry.agent_notification_prefs DROP COLUMN version, DROP COLUMN updated_at',
       );
       await c.query(PREFS_SQL, [agentA]);
-      await c.query(migrationSql());
+      await reapplyMigrationSql(c, migrationSql());
       const first = await c.query<{ version: number; updated_at: Date | null }>(PREFS_ROW_SQL, [
         agentA,
       ]);
       expect(first.rows[0]?.version).toBe(1);
       expect(first.rows[0]?.updated_at).not.toBeNull();
-      await c.query(migrationSql());
+      await reapplyMigrationSql(c, migrationSql());
       const second = await c.query<{ version: number; updated_at: Date | null }>(PREFS_ROW_SQL, [
         agentA,
       ]);

@@ -10,6 +10,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const PURGE_FILE = '0051_agent_room_permanent_delete.sql';
@@ -50,8 +51,8 @@ describe.skipIf(!dbUrl)(
     it('re-applies cleanly on top of an already migrated database', async () => {
       await inTx(async (c) => {
         const sql = readFileSync(resolve(migrationsDir, PURGE_FILE), 'utf8');
-        await c.query(sql);
-        await c.query(sql);
+        await reapplyMigrationSql(c, sql);
+        await reapplyMigrationSql(c, sql);
       });
     });
 

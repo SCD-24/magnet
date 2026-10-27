@@ -27,7 +27,7 @@ async function applyOne(client: pg.Client, name: string): Promise<void> {
 }
 
 /** Advisory-lock key serializing concurrent migrators (tests, service startups). */
-const MIGRATION_LOCK_KEY = 7_421_001;
+export const MIGRATION_LOCK_KEY = 7_421_001;
 
 async function run(client: pg.Client): Promise<string[]> {
   await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);

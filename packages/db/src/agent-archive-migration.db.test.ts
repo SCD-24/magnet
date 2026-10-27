@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { migrationsDir } from './migrate.js';
-import { asTenant, dbUrl, expectDenied, fixture, inTx } from './__fixtures__/db.js';
+import {
+  asTenant,
+  dbUrl,
+  expectDenied,
+  fixture,
+  inTx,
+  lockMigrationDdl,
+  reapplyMigrationSql,
+} from './__fixtures__/db.js';
 
 const ARCHIVE_FILE = '0050_agent_archive.sql';
 const PG_CHECK_VIOLATION = '23514';
@@ -14,8 +22,8 @@ describe.skipIf(!dbUrl)('registry.agent archive columns (0050, integration)', ()
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, ARCHIVE_FILE), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 
@@ -25,6 +33,7 @@ describe.skipIf(!dbUrl)('registry.agent archive columns (0050, integration)', ()
     const spaced = fixture('AR5');
     const paused = fixture('AR6');
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       // Back to the pre-0050 shape: no status check, so any text is accepted.
       await c.query('ALTER TABLE registry.agent DROP CONSTRAINT agent_status_check');
       await asTenant(c, legacyUser);
@@ -39,8 +48,8 @@ describe.skipIf(!dbUrl)('registry.agent archive columns (0050, integration)', ()
       // The migrator runs without a tenant, so the backfill must not depend on app.user_id.
       await asTenant(c, '');
       const sql = readFileSync(resolve(migrationsDir, ARCHIVE_FILE), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
       await asTenant(c, legacyUser);
       const rows = await c.query<{ id: string; status: string }>(
         'SELECT id, status FROM registry.agent WHERE owner_id = $1 ORDER BY id',

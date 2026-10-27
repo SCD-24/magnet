@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { migrationsDir } from './migrate.js';
-import { asTenant, dbUrl, fixture, inTx } from './__fixtures__/db.js';
+import {
+  asTenant,
+  dbUrl,
+  fixture,
+  inTx,
+  lockMigrationDdl,
+  reapplyMigrationSql,
+} from './__fixtures__/db.js';
 
 const BACKFILL_FILE = '0054_task_definition_version_backfill.sql';
 const ACTIVE_VERSION = 3;
@@ -24,6 +31,7 @@ describe.skipIf(!dbUrl)('runtime.task definition_version backfill (0054, integra
 
   it('pins unfinished legacy tasks to the active version, leaves terminal ones NULL, re-runs cleanly', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       await asTenant(c, user);
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
         user,
@@ -45,8 +53,8 @@ describe.skipIf(!dbUrl)('runtime.task definition_version backfill (0054, integra
       // The migrator runs without a tenant, so the backfill must not depend on app.user_id.
       await asTenant(c, '');
       const sql = readFileSync(resolve(migrationsDir, BACKFILL_FILE), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
       await asTenant(c, user);
       const rows = await c.query<{ id: string; definition_version: number | null }>(
         'SELECT id, definition_version FROM runtime.task WHERE user_id = $1',

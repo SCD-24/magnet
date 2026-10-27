@@ -11,6 +11,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const FILE = '0060_computer_action_supersede_released.sql';
@@ -65,8 +66,8 @@ describe.skipIf(!dbUrl)(
     it('re-applies 0060 cleanly, twice in a row', async () => {
       await inTx(async (c) => {
         const sql = readFileSync(resolve(migrationsDir, FILE), 'utf8');
-        await c.query(sql);
-        await c.query(sql);
+        await reapplyMigrationSql(c, sql);
+        await reapplyMigrationSql(c, sql);
       });
     });
   },

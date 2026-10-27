@@ -10,6 +10,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const ITEM_SQL = `INSERT INTO memory.memory_item
@@ -21,8 +22,8 @@ describe.skipIf(!dbUrl)('0047_memory_admin (integration)', () => {
     await migrate(dbUrl);
     expect(await migrate(dbUrl)).toEqual([]);
     await inTx(async (c) => {
-      await c.query(sql());
-      await c.query(sql());
+      await reapplyMigrationSql(c, sql());
+      await reapplyMigrationSql(c, sql());
       await asTenant(c, A);
       await c.query(ITEM_SQL, [fixture('1'), fixture('2'), A]);
       const res = await c.query<{ version: number; created_at: Date | null }>(
