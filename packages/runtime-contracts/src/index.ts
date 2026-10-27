@@ -334,6 +334,7 @@ export interface SendAgentMessageInput {
   input: unknown;
   /** Guard taint labels of the sender's round (e.g. ["web"]); absent on old payloads = []. */
   taint?: string[];
+  threadId?: string;
 }
 
 /** Result of the sendAgentMessage activity. */

@@ -31,11 +31,14 @@ export interface EventRow {
 
 /** Registry client surface used for routing. */
 export interface AgentsClient {
-  /** `definitionVersion` is the agent's active definition version (the registry's Agent view). */
+  /**
+   * `definitionVersion` is the agent's active definition version (the registry's Agent view);
+   * `handle` is its handle without @, when the registry returns one.
+   */
   getAgent(req: {
     userId: string;
     agentId: string;
-  }): Promise<{ id: string; definitionVersion?: string }>;
+  }): Promise<{ id: string; definitionVersion?: string; handle?: string }>;
   resolveHandle(req: { userId: string; handle: string }): Promise<{ id: string }>;
   getDefaultAgent(req: { userId: string }): Promise<{ id: string }>;
 }

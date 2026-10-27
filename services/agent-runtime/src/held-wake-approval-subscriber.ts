@@ -2,6 +2,7 @@ import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES, agentMessageDroppedPayloadSchema } from '@magnet/runtime-contracts';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
+import { returnApprovedAnswer } from './agent-reply-return.js';
 import { recordWakeHeld } from './agent-wake.js';
 import { guardErrorCode } from './guard-error.js';
 import {
@@ -61,7 +62,8 @@ async function heldWakeOf(
 
 /**
  * Deliver a held room wake when its approval is granted: the member is woken exactly once, with
- * the reply's taint. A denial wakes nobody (the taint_held note stays the record).
+ * the reply's taint. A held answer to a direct agent message is returned to its sender instead
+ * (agent-reply-return.ts). A denial wakes nobody (the taint_held note stays the record).
  * @param deps - routing dependencies.
  * @param row - the approval.decided event.
  */
@@ -74,6 +76,7 @@ export async function handleApprovalDecided(deps: RoutingDeps, row: EventRow): P
     await wakeApprovedResume(deps, found.reply, found.held.recipientAgentId);
     return;
   }
+  if (await returnApprovedAnswer(deps, found.reply)) return;
   await wakeApprovedMention(deps, found.reply, found.held);
 }
 

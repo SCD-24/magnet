@@ -25,6 +25,9 @@ const OTHER_APPROVAL = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
 const B = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 const APPROVAL_B = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 const SENDER_VERSION = 7;
+const ASK = '01ARZ3NDEKTSV4RRFFQ69G5FB7';
+const ASK_EVENT = '01ARZ3NDEKTSV4RRFFQ69G5FB8';
+const A_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB9';
 const logger = createLogger('test', 'silent');
 
 /** The taint_held row the room-reply router recorded for @a on REPLY. */
@@ -42,6 +45,16 @@ const HELD_BY_APPROVAL: Record<string, typeof HELD> = { [APPROVAL]: HELD, [APPRO
 const REPLY_PAYLOAD = {
   ...{ taskId: TASK, threadId: ROOM, agentId: SENDER, text: 'over to @a and @b' },
   taint: ['web'],
+};
+
+/** The task source row for REPLY's task when A messaged SENDER directly (directAsk). */
+const ASK_SOURCE = {
+  ...{ definition_version: SENDER_VERSION, event_id: ASK_EVENT },
+  payload: {
+    ...{ messageId: ASK, userId: USER, senderAgentId: A, recipientAgentId: SENDER },
+    ...{ threadId: A_THREAD, correlationId: CORR, idempotencyKey: 'k1', hop: 0 },
+    ...{ senderTaskId: TASK, priority: 'normal', senderThreadId: A_THREAD },
+  },
 };
 
 const decided = (approvalId: string, approved: boolean, id = '01ARZ3NDEKTSV4RRFFQ69G5FC0') => ({
@@ -73,6 +86,8 @@ interface RouteOpts {
   /** The recipient agent was deleted since the hold (the registry answers NotFound). */
   agentGone?: boolean;
   guard?: ReturnType<typeof guardOf>;
+  /** REPLY's task was woken by a direct message from A, so the held wake is a return to A. */
+  directAsk?: boolean;
   /** Per-event retry cap; the config defaults apply when unset. */
   wakeRetry?: { maxAttempts: number; maxAgeMs: number };
 }
@@ -86,6 +101,7 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
   const notes: Note[] = [];
   const alerts: { event: string; fields: Record<string, unknown> }[] = [];
   const cursor: string[] = [];
+  const messages: unknown[][] = [];
   const run = (sql: string, params: unknown[] = []): Promise<unknown> => {
     if (sql.includes("type = 'approval.decided'")) return Promise.resolve({ rows: decisions });
     if (sql.includes('runtime.subscription_cursor') && sql.includes('GREATEST')) {
@@ -98,6 +114,10 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
     if (sql.includes("type = 'agent.reply'") && params[0] === REPLY) {
       return Promise.resolve({ rows: [{ id: REPLY, user_id: USER, payload: REPLY_PAYLOAD }] });
     }
+    if (sql.includes('JOIN event_log.event')) {
+      return Promise.resolve({ rows: opts.directAsk === true ? [ASK_SOURCE] : [] });
+    }
+    if (sql.startsWith('INSERT INTO runtime.agent_message')) messages.push(params);
     if (sql.includes('FROM runtime.room_member')) {
       const ids = opts.members ?? [SENDER, A, B];
       return Promise.resolve({ rows: ids.map((agent_id) => ({ agent_id, wake: 'mention' })) });
@@ -161,7 +181,7 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
     },
     ...(opts.wakeRetry === undefined ? {} : { wakeRetry: opts.wakeRetry }),
   };
-  return { deps, tasks, start, started, cursor, notes, alerts, proposals: g.proposals };
+  return { deps, tasks, start, started, cursor, notes, alerts, messages, proposals: g.proposals };
 }
 
 function resultOf(f: ReturnType<typeof fakeDeps>) {
@@ -236,6 +256,27 @@ describe('approving a held room wake', () => {
     expect(new Set(f.proposals.map((p) => p.requestId))).toEqual(
       new Set([deriveRequestId(REPLY, A)]),
     );
+  });
+});
+
+describe('approving a held return to a direct message', () => {
+  it('returns the answer to the sender in its thread and wakes no room member', async () => {
+    const r = await route([decided(APPROVAL, true)], 1, { directAsk: true });
+    expect(r.messages).toHaveLength(1);
+    // INSERT params: id, user, sender, recipient, thread, correlation, in_reply_to, key.
+    expect(r.messages[0]?.slice(2, 8)).toEqual([
+      ...[SENDER, A, A_THREAD, CORR, ASK],
+      deriveRequestId(ASK_EVENT, A),
+    ]);
+    expect(r.proposals.map((p) => p.requestId)).toEqual([deriveRequestId(ASK_EVENT, A)]);
+    expect(r.tasks.size).toBe(0);
+    expect(r.start).not.toHaveBeenCalled();
+  });
+
+  it('a denial returns nothing', async () => {
+    const r = await route([decided(APPROVAL, false)], 1, { directAsk: true });
+    expect(r.messages).toEqual([]);
+    expect(r.proposals).toEqual([]);
   });
 });
 

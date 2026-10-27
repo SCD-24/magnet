@@ -73,6 +73,8 @@ function toWake(
     hop: payload.hop,
     correlationId: payload.correlationId,
     threadId: payload.threadId,
+    messageId: payload.messageId,
+    kind: payload.inReplyTo === undefined ? 'message' : 'reply',
     // The sender's send was cleared by the Guard (guardAgentWake) with this taint; it travels on.
     taint: payload.taint ?? [],
     wakeCap: { limit: maxWakes, dropped: droppedPayload(payload, 'wake_limit', maxWakes) },
@@ -93,6 +95,19 @@ async function dropOverHop(
   if (inserted) logCapped(deps.logger, dropped);
 }
 
+/** The sender's handle, owner-scoped; undefined on a miss or a failed lookup (the id is framed). */
+async function senderHandleOf(
+  deps: RoutingDeps,
+  row: EventRow,
+  senderAgentId: string,
+): Promise<string | undefined> {
+  try {
+    return (await deps.agents.getAgent({ userId: row.user_id, agentId: senderAgentId }))?.handle;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The wake to run; undefined (and logged) when the text or recipient is gone. */
 async function wakeFor(
   deps: RoutingDeps,
@@ -111,7 +126,8 @@ async function wakeFor(
     skip(deps, 'agent_message.no_recipient', row);
     return undefined;
   }
-  return toWake(row, payload, recipient, text, maxWakes);
+  const senderHandle = await senderHandleOf(deps, row, payload.senderAgentId);
+  return { ...toWake(row, payload, recipient, text, maxWakes), senderHandle };
 }
 
 async function deliver(

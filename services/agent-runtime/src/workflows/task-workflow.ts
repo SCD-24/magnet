@@ -109,6 +109,7 @@ function sendOne(
   return runtime.sendAgentMessage({
     userId: input.userId,
     taskId: input.taskId,
+    threadId: input.threadId,
     senderAgentId: input.ownerAgentId,
     definitionVersion: base.definitionVersion,
     requestId: call.requestId,

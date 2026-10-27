@@ -47,7 +47,7 @@ function fakeDb(
       const n = sql.includes('sender_task_id') ? counts.task : counts.user;
       return Promise.resolve({ rows: [{ n }], rowCount: 1 });
     }
-    if (sql.includes('SELECT thread_id FROM runtime.agent_message')) {
+    if (sql.includes('FROM runtime.agent_message m')) {
       const rows = params[0] === PARENT ? [{ thread_id: THREAD }] : [];
       return Promise.resolve({ rows, rowCount: rows.length });
     }

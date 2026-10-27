@@ -161,10 +161,28 @@ export interface AgentWake {
   threadId: string;
   /** The untrusted message or reply text; framed for the recipient, never stored on the task. */
   text: string;
+  /** The sender's handle (without @), framed for the recipient; the id is shown when unset. */
+  senderHandle?: string;
+  /** The message id, framed for the recipient; a room mention has none. */
+  messageId?: string;
+  /** `message` or `reply`, framed for the recipient; unset for a room mention. */
+  kind?: 'message' | 'reply';
   /** The sender turn's taint; the woken task starts with it and keeps it. */
   taint: readonly string[];
   /** Per-conversation wake cap and the dropped event recorded when it is reached. */
   wakeCap: { limit: number; dropped: AgentMessageDroppedPayload };
+}
+
+/** The recipient's user text: the wake's message framed as untrusted data. */
+function framedUserText(w: AgentWake): string {
+  return frameAgentMessage({
+    senderAgentId: w.senderAgentId,
+    hop: w.hop,
+    text: w.text,
+    senderHandle: w.senderHandle,
+    messageId: w.messageId,
+    kind: w.kind,
+  });
 }
 
 /**
@@ -188,7 +206,7 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
     input: {
       threadId: w.threadId,
       mode: 'normal',
-      userText: frameAgentMessage({ senderAgentId, hop, text: w.text }),
+      userText: framedUserText(w),
       ...(w.taint.length === 0 ? {} : { taint: [...w.taint] }),
     },
   });

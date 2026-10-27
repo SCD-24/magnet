@@ -88,6 +88,8 @@ export const agentMessageEventPayloadSchema = agentMessageSchema
     messageId: ulid,
     /** Guard taint labels of the sender's turn, carried to the woken task; absent = []. */
     taint: z.array(z.string()).optional(),
+    /** Thread of the sender's task; the recipient's answer is returned there. Absent on older events. */
+    senderThreadId: ulid.optional(),
   });
 
 /** Payload of agent.message. */
@@ -173,7 +175,11 @@ export const AGENT_MESSAGE_TOOL_INPUT_SCHEMA = {
       description: "Handle of another of the user's own agents (e.g. @researcher).",
     },
     text: { type: 'string', description: 'The message to send.' },
-    in_reply_to: { type: 'string', description: 'Id of the message this replies to.' },
+    in_reply_to: {
+      type: 'string',
+      description:
+        'Id of the message this replies to. Optional: your final answer is returned to the sender automatically.',
+    },
     priority: { type: 'string', enum: ['normal', 'high'] },
   },
   required: ['recipient', 'text'],

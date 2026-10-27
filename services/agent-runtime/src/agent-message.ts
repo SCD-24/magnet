@@ -4,8 +4,6 @@ import {
   AGENT_MESSAGE_TOOL_NAME,
   AGENT_MESSAGE_TOOL_REF,
   DEFAULT_AGENT_MESSAGE_LIMITS,
-  EVENT_TYPES,
-  agentMessageEventPayloadSchema,
   agentMessageToolInputSchema,
 } from '@magnet/runtime-contracts';
 import type {
@@ -26,14 +24,18 @@ import { refusal, rejected } from './agent-message-guard.js';
 import type { GuardClient } from './agent-message-guard.js';
 import { NOT_A_MEMBER, planDirect, refuseInRoom } from './agent-message-recipients.js';
 import type { HandleResolver, SendPlan } from './agent-message-recipients.js';
+import { LOCK_USER, SELECT_EXISTING, insertMessage, lineageOf } from './agent-message-write.js';
+import type { Scope, WriteArgs } from './agent-message-write.js';
 
 export type { MessageProposal } from './agent-message-guard.js';
+export { writeReturnMessage } from './agent-message-write.js';
+export type { ReturnMessage } from './agent-message-write.js';
 
-const EVENT_TRUST = 'untrusted';
 const DEFAULT_PRIORITY = 'normal';
 const TOOL_DESCRIPTION =
   "Send a message to another of the user's own agents. The recipient is addressed by handle " +
-  'and handles the message as a separate task; you do not get a reply in this turn.';
+  'and handles the message as a separate task. Its answer comes back to you as a new message ' +
+  'in this conversation, not in this turn.';
 const RLS_VIOLATION = '42501';
 
 /** Dependencies of the sendAgentMessage activity. */
@@ -67,12 +69,16 @@ export function agentMessageTool(): AgentTool {
   };
 }
 
-interface Scope {
-  hop: number;
-  correlationId: string | null;
-  /** Thread of the message being replied to, when in_reply_to is set. */
-  replyThreadId: string | undefined;
+interface ParentRow {
+  thread_id: string;
+  recipient_agent_id: string;
+  sender_thread_id: string | null;
 }
+
+// The sender's thread lives only on the parent's event payload (absent on older events).
+const PARENT_SQL = `SELECT m.thread_id, m.recipient_agent_id, e.payload->>'senderThreadId' AS sender_thread_id
+    FROM runtime.agent_message m LEFT JOIN event_log.event e ON e.id = m.event_id
+   WHERE m.id = $1 AND (m.sender_agent_id = $2 OR m.recipient_agent_id = $2)`;
 
 /** Sender-task lineage and reply thread; undefined when the task or reply target is unknown. */
 async function loadScope(
@@ -90,98 +96,12 @@ async function loadScope(
   if (msg.in_reply_to === undefined || msg.in_reply_to === null) {
     return { ...base, replyThreadId: undefined };
   }
-  const parent = await client.query<{ thread_id: string }>(
-    `SELECT thread_id FROM runtime.agent_message
-      WHERE id = $1 AND (sender_agent_id = $2 OR recipient_agent_id = $2)`,
-    [msg.in_reply_to, input.senderAgentId],
-  );
-  const thread = parent.rows[0]?.thread_id;
-  return thread === undefined ? undefined : { ...base, replyThreadId: thread };
-}
-
-const INSERT_MESSAGE = `INSERT INTO runtime.agent_message
-  (id, user_id, sender_agent_id, recipient_agent_id, thread_id, correlation_id, in_reply_to,
-   idempotency_key, hop, sender_task_id, text, priority, event_id, room_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-  ON CONFLICT (user_id, sender_agent_id, idempotency_key) DO NOTHING RETURNING id`;
-
-const SELECT_EXISTING = `SELECT id FROM runtime.agent_message
-  WHERE user_id = $1 AND sender_agent_id = $2 AND idempotency_key = $3`;
-
-// One send transaction per user at a time, so the count checks below see every earlier insert.
-const LOCK_USER = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-
-const INSERT_EVENT = `INSERT INTO event_log.event
-  (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-  VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
-
-/** One message to write: `input.requestId` is its idempotency key. */
-interface WriteArgs {
-  input: SendAgentMessageInput;
-  msg: AgentMessageToolInput;
-  recipientId: string;
-  priority: string;
-  /** The room it is sent in (equals its thread id); null for a direct message. */
-  roomId: string | null;
-  /** `rootId` is the conversation root when the sender task has none: the send's first message. */
-  ids: { messageId: string; eventId: string; rootId: string };
-}
-
-/** The row's derived lineage: thread, correlation id and hop. */
-interface Lineage {
-  threadId: string;
-  correlationId: string;
-  hop: number;
-  inReplyTo: string | null;
-}
-
-function lineageOf(w: WriteArgs, scope: Scope): Lineage {
-  return {
-    threadId: w.roomId ?? scope.replyThreadId ?? w.ids.messageId,
-    correlationId: scope.correlationId ?? w.ids.rootId,
-    hop: scope.correlationId === null ? 0 : scope.hop + 1,
-    inReplyTo: w.msg.in_reply_to ?? null,
-  };
-}
-
-async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Promise<void> {
-  const { input, recipientId, priority, ids, roomId } = w;
-  const { userId, senderAgentId, taskId, requestId } = input;
-  const { threadId, correlationId, hop, inReplyTo } = l;
-  const payload = agentMessageEventPayloadSchema.parse({
-    messageId: ids.messageId,
-    userId,
-    senderAgentId,
-    recipientAgentId: recipientId,
-    threadId,
-    correlationId,
-    ...(inReplyTo === null ? {} : { inReplyTo }),
-    ...(roomId === null ? {} : { roomId }),
-    idempotencyKey: requestId,
-    hop,
-    senderTaskId: taskId,
-    priority,
-    // The woken task starts with the sender turn's taint; an untainted event stays unchanged.
-    ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
-  });
-  await client.query(INSERT_EVENT, [
-    ...[ids.eventId, senderAgentId, taskId, EVENT_TYPES.agentMessage, JSON.stringify(payload)],
-    ...[userId, `agent:${senderAgentId}`, EVENT_TRUST],
-  ]);
-}
-
-/** Insert the message and its agent.message event; false when the key was already used. */
-async function insertMessage(client: pg.PoolClient, w: WriteArgs, scope: Scope): Promise<boolean> {
-  const { input, msg, recipientId, priority, ids } = w;
-  const l = lineageOf(w, scope);
-  const inserted = await client.query(INSERT_MESSAGE, [
-    ...[ids.messageId, input.userId, input.senderAgentId, recipientId, l.threadId],
-    ...[l.correlationId, l.inReplyTo, input.requestId, l.hop, input.taskId, msg.text],
-    ...[priority, ids.eventId, w.roomId],
-  ]);
-  if (inserted.rowCount === 0) return false;
-  await insertEvent(client, w, l);
-  return true;
+  const parent = await client.query<ParentRow>(PARENT_SQL, [msg.in_reply_to, input.senderAgentId]);
+  const p = parent.rows[0];
+  if (p === undefined) return undefined;
+  // A reply by the parent's recipient goes back to the thread the parent was sent from.
+  const back = p.recipient_agent_id === input.senderAgentId ? p.sender_thread_id : null;
+  return { ...base, replyThreadId: back ?? p.thread_id };
 }
 
 /** Record the dropped event of a send over a cap and return the refusal. */
@@ -221,7 +141,8 @@ async function writeLocked(
   if (cap !== undefined) return refuseCap(client, deps, first, scope, cap);
   for (const w of ws) {
     // Never reached for a key under the lock; throwing rolls back the earlier rows of the send.
-    if (!(await insertMessage(client, w, scope))) throw new Error('message could not be sent');
+    if (!(await insertMessage(client, w, lineageOf(w, scope))))
+      throw new Error('message could not be sent');
   }
   return { status: 'sent', messageId: first.ids.messageId, duplicate: false };
 }

@@ -172,25 +172,24 @@ export function createRegistryAgents(
   admin: pg.Pool,
   scopeUserIds?: readonly string[],
 ): AgentsClient {
+  type Row = { id: string | null; definitionVersion?: string | null; handle?: string | null };
   const one = async (userId: string, sql: string, params: string[], what: string) => {
     if (scopeUserIds !== undefined && !scopeUserIds.includes(userId)) throw notFound(what);
     const rows = await withUserContext(admin, userId, async (c) => {
-      const res = await c.query<{ id: string | null; definitionVersion?: string | null }>(
-        sql,
-        params,
-      );
+      const res = await c.query<Row>(sql, params);
       return res.rows;
     });
     const id = rows[0]?.id;
     if (id === undefined || id === null) throw notFound(what);
     const version = rows[0]?.definitionVersion;
-    return version === undefined || version === null ? { id } : { id, definitionVersion: version };
+    const handle = rows[0]?.handle;
+    return { id, definitionVersion: version ?? undefined, handle: handle ?? undefined };
   };
   return {
     getAgent: (r) =>
       one(
         r.userId,
-        'SELECT id, active_definition_version::text AS "definitionVersion" FROM registry.agent WHERE id = $1 AND owner_id = $2',
+        'SELECT id, handle, active_definition_version::text AS "definitionVersion" FROM registry.agent WHERE id = $1 AND owner_id = $2',
         [r.agentId, r.userId],
         'agent',
       ),

@@ -18,6 +18,10 @@ import type { DeliveryActivities } from './delivery-types.js';
 import { createNotifyClient } from './notify-client.js';
 import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
+import {
+  createAgentReplyReturnSubscriber,
+  createTaskFailedReturnSubscriber,
+} from './agent-reply-return.js';
 import { createControlSubscriber } from './control-subscriber.js';
 import { createHeldWakeApprovalSubscriber } from './held-wake-approval-subscriber.js';
 import { grpcClients, providerConnectionsClient, tlsMaterial } from './runtime-clients.js';
@@ -218,10 +222,12 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, room reply mentions, approved held room wakes, control lock, agent deletion. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion. */
 const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
+  createAgentReplyReturnSubscriber,
+  createTaskFailedReturnSubscriber,
   createRoomReplySubscriber,
   createHeldWakeApprovalSubscriber,
   createControlSubscriber,
