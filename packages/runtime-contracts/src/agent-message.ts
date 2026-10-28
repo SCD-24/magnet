@@ -149,6 +149,20 @@ export function effectiveRoomHops(maxHops: number, agentCount: number): number {
   return Math.min(Math.max(maxHops, agentCount), ROOM_MAX_AGENTS);
 }
 
+/** Unicode hyphen and minus look-alikes that models write in place of ASCII '-' in handles. */
+const MENTION_HYPHEN_LOOKALIKES = /[\u2010\u2011\u2012\u2212\uFE63\uFF0D]/g;
+
+/**
+ * Replaces the Unicode hyphen and minus look-alikes that models write in agent handles with
+ * ASCII '-'. Each replaced character is one UTF-16 unit, so offsets are preserved. En dash and
+ * em dash are prose punctuation and are left unchanged.
+ * @param text - the text to normalise.
+ * @returns the text with each look-alike hyphen replaced by '-'.
+ */
+export function normalizeMentionHyphens(text: string): string {
+  return text.replace(MENTION_HYPHEN_LOOKALIKES, '-');
+}
+
 const handleSchema = z.string().trim().min(1).max(MAX_AGENT_HANDLE_LENGTH);
 
 /**

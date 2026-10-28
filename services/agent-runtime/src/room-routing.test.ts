@@ -39,6 +39,8 @@ const HANDLES: Record<string, string> = {
   d: 'D',
   e: 'E',
   outsider: 'Z',
+  'a-1': 'A1',
+  'a-2': 'A2',
 };
 
 function routingPool(payload: object, fx: Fixture) {
@@ -301,17 +303,21 @@ describe('room wake rules', () => {
 });
 
 describe('resolveReplyTargets', () => {
-  const reply = (text: string) =>
+  const reply = (
+    text: string,
+    roster: { agentId: string; wake: string }[] = [{ agentId: 'A', wake: 'mention' }],
+    senderAgentId = 'S',
+  ) =>
     resolveReplyTargets(
       { pool: fakePool({ handler: () => [] }).pool, newId: () => TASK } as unknown as RoutingDeps,
       USER,
-      { senderAgentId: 'S', text },
+      { senderAgentId, text },
       {
         room: {
           id: ROOM,
           leadAgentId: null,
           archived: false,
-          members: [{ agentId: 'A', wake: 'mention' }],
+          members: roster,
         },
         eventId: EVENT,
       },
@@ -321,6 +327,22 @@ describe('resolveReplyTargets', () => {
   it('ignores @here and @HERE but wakes a real member beside them', async () => {
     expect(await reply('hi @here and @HERE')).toEqual([]);
     expect(await reply('@here ping @a')).toEqual(['A']);
+  });
+
+  it('reads a non-breaking hyphen (U+2011) in a handle as the ASCII hyphen', async () => {
+    const roster = [
+      { agentId: 'A1', wake: 'mention' },
+      { agentId: 'A2', wake: 'mention' },
+    ];
+    expect(await reply('@a\u20112 hello', roster, 'A1')).toEqual(['A2']);
+  });
+
+  it('keeps an em dash after a handle as a separator, not a hyphen', async () => {
+    const roster = [
+      { agentId: 'A1', wake: 'mention' },
+      { agentId: 'A2', wake: 'mention' },
+    ];
+    expect(await reply('@a-2—thanks', roster, 'A1')).toEqual(['A2']);
   });
 });
 

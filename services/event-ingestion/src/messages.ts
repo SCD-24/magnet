@@ -1,7 +1,11 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
-import { EVENT_TYPES, messageReceivedSchema } from '@magnet/runtime-contracts';
+import {
+  EVENT_TYPES,
+  messageReceivedSchema,
+  normalizeMentionHyphens,
+} from '@magnet/runtime-contracts';
 import {
   AuthError,
   BodyTooLargeError,
@@ -62,7 +66,9 @@ export interface MessagesDeps {
  * @returns up to MAX_MENTIONS distinct mention names.
  */
 export function extractMentions(text: string): string[] {
-  const found = [...text.matchAll(MENTION_PATTERN)].map((m) => m[1] as string);
+  const found = [...normalizeMentionHyphens(text).matchAll(MENTION_PATTERN)].map(
+    (m) => m[1] as string,
+  );
   return [...new Set(found)].slice(0, MAX_MENTIONS);
 }
 

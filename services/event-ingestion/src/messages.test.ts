@@ -22,6 +22,10 @@ describe('extractMentions', () => {
     const many = Array.from({ length: 20 }, (_, i) => `@m${i}`).join(' ');
     expect(extractMentions(many)).toHaveLength(10);
   });
+  it('treats non-ASCII hyphens as ASCII hyphens, leaves en/em dash alone', () => {
+    expect(extractMentions('@a\u20112 hi')).toEqual(['a-2']);
+    expect(extractMentions('@a-1—ok')).toEqual(['a-1']);
+  });
 });
 
 describe('POST /v1/messages (no db)', () => {

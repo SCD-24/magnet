@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agentMessageToolInputSchema,
   effectiveRoomHops,
+  normalizeMentionHyphens,
   ROOM_MAX_AGENTS,
 } from './agent-message.js';
 
@@ -15,6 +16,33 @@ describe('effectiveRoomHops', () => {
     expect(effectiveRoomHops(3, 9)).toBe(8);
     expect(effectiveRoomHops(10, 2)).toBe(8);
     expect(effectiveRoomHops(3, 1)).toBe(3);
+  });
+});
+
+describe('normalizeMentionHyphens', () => {
+  it.each([
+    ['U+2010 HYPHEN', '\u2010'],
+    ['U+2011 NON-BREAKING HYPHEN', '\u2011'],
+    ['U+2012 FIGURE DASH', '\u2012'],
+    ['U+2212 MINUS SIGN', '\u2212'],
+    ['U+FE63 SMALL HYPHEN-MINUS', '\uFE63'],
+    ['U+FF0D FULLWIDTH HYPHEN-MINUS', '\uFF0D'],
+  ])('maps %s to ASCII hyphen', (_name, glyph) => {
+    expect(normalizeMentionHyphens(`@a${glyph}2`)).toBe('@a-2');
+  });
+
+  it('leaves en dash and em dash untouched as prose punctuation', () => {
+    expect(normalizeMentionHyphens('@a-1—thanks')).toBe('@a-1—thanks');
+    expect(normalizeMentionHyphens('@a–2')).toBe('@a–2');
+  });
+
+  it('leaves plain ASCII text unchanged', () => {
+    expect(normalizeMentionHyphens('ping @a-2 - ok?')).toBe('ping @a-2 - ok?');
+  });
+
+  it('preserves length, since each replaced character is one UTF-16 unit', () => {
+    const text = '@a\u2011b \u2212 \uFF0D\uFE63 —';
+    expect(normalizeMentionHyphens(text)).toHaveLength(text.length);
   });
 });
 

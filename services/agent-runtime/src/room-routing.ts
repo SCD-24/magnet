@@ -1,7 +1,7 @@
 import { BROADCAST_HANDLES } from '@magnet/api-contract';
 import type { BroadcastHandle } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { EVENT_TYPES } from '@magnet/runtime-contracts';
+import { EVENT_TYPES, normalizeMentionHyphens } from '@magnet/runtime-contracts';
 import type {
   MessageReceivedPayload,
   RoomMentionIgnoredPayload,
@@ -315,7 +315,7 @@ export async function resolveReplyTargets(
   ctx: RoomWakeContext,
   lookup: HandleLookup,
 ): Promise<string[]> {
-  const found = [...reply.text.matchAll(REPLY_MENTION_PATTERN)].map((m) =>
+  const found = [...normalizeMentionHyphens(reply.text).matchAll(REPLY_MENTION_PATTERN)].map((m) =>
     (m[1] ?? '').toLowerCase(),
   );
   const handles = [...new Set(found)].slice(0, MAX_REPLY_MENTIONS);
