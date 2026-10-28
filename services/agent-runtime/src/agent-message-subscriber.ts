@@ -9,7 +9,7 @@ import type {
   AgentMessageEventPayload,
 } from '@magnet/runtime-contracts';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
-import { wakeAgent } from './agent-wake.js';
+import { senderHandleOf, wakeAgent } from './agent-wake.js';
 import type { AgentWake } from './agent-wake.js';
 import { orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -93,19 +93,6 @@ async function dropOverHop(
     recordDropped(c, deps.newId, dropped),
   );
   if (inserted) logCapped(deps.logger, dropped);
-}
-
-/** The sender's handle, owner-scoped; undefined on a miss or a failed lookup (the id is framed). */
-async function senderHandleOf(
-  deps: RoutingDeps,
-  row: EventRow,
-  senderAgentId: string,
-): Promise<string | undefined> {
-  try {
-    return (await deps.agents.getAgent({ userId: row.user_id, agentId: senderAgentId }))?.handle;
-  } catch {
-    return undefined;
-  }
 }
 
 /** The wake to run; undefined (and logged) when the text or recipient is gone. */

@@ -173,6 +173,19 @@ export interface AgentWake {
   wakeCap: { limit: number; dropped: AgentMessageDroppedPayload };
 }
 
+/** The sender's handle, owner-scoped; undefined on a miss or a failed lookup (the id is framed). */
+export async function senderHandleOf(
+  deps: RoutingDeps,
+  row: EventRow,
+  senderAgentId: string,
+): Promise<string | undefined> {
+  try {
+    return (await deps.agents.getAgent({ userId: row.user_id, agentId: senderAgentId }))?.handle;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The recipient's user text: the wake's message framed as untrusted data. */
 function framedUserText(w: AgentWake): string {
   return frameAgentMessage({

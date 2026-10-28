@@ -1,5 +1,5 @@
 import { withUserContext } from '@magnet/db';
-import { DEFAULT_AGENT_MESSAGE_LIMITS, EVENT_TYPES } from '@magnet/runtime-contracts';
+import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import { alreadyWoken, recordWakeHeld, wakeAgent } from './agent-wake.js';
 import { forEachConcurrently } from './concurrently.js';
@@ -10,7 +10,7 @@ import {
   parentOf,
   replySchema,
   staleCheckOf,
-  wakeOf,
+  wakeWithHandle,
 } from './room-reply-subscriber.js';
 import type { Reply, Target } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -118,9 +118,7 @@ async function resumeAgent(
   if (parent === undefined) return skip(deps, row, agentId, 'sender_task_gone');
   const target = targetOf(row, agentId);
   if (!(await clearedByGuard(deps, row, held.reply, target, parent.definitionVersion))) return;
-  const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
-  const opts = { maxWakes: limits.maxWakesPerCorrelation };
-  await wakeAgent(deps, wakeOf(row, held.reply, target, opts));
+  await wakeAgent(deps, await wakeWithHandle(deps, row, held.reply, target));
 }
 
 /**

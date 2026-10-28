@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   A,
   APPROVAL,
@@ -18,6 +18,23 @@ import {
   route,
   routeWithRetryHeld,
 } from './room-reply-harness.js';
+
+const handleOverride = vi.hoisted(() => ({ value: undefined as string | undefined }));
+
+vi.mock('./agent-wake.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./agent-wake.js')>();
+  return {
+    ...actual,
+    senderHandleOf: (...args: Parameters<typeof actual.senderHandleOf>) =>
+      handleOverride.value === undefined
+        ? actual.senderHandleOf(...args)
+        : Promise.resolve(handleOverride.value),
+  };
+});
+
+afterEach(() => {
+  handleOverride.value = undefined;
+});
 
 describe('room reply mentions', () => {
   it('seeds a new cursor at now so earlier replies are not replayed', async () => {
@@ -233,6 +250,18 @@ describe('room reply mentions: tainted wake guard', () => {
     expect(r.inputs[0]?.userText).toContain('over to @a please');
     expect(r.inputs[0]).not.toHaveProperty('taint');
     expect(droppedReasons(r)).toEqual([]);
+  });
+
+  it('frames the sender by its handle in a mention wake', async () => {
+    handleOverride.value = 'alice';
+    const r = await route('over to @a please', { guard: guardOf(Outcome.ALLOW).guard });
+    expect(r.inputs[0]?.userText).toContain('sender="alice"');
+    expect(r.inputs[0]?.userText).not.toContain(SENDER);
+  });
+
+  it('frames the sender by its id when no handle resolves', async () => {
+    const r = await route('over to @a please', { guard: guardOf(Outcome.ALLOW).guard });
+    expect(r.inputs[0]?.userText).toContain(`sender="${SENDER}"`);
   });
 
   it('E3 a mention inside quoted fetched text with reply taint behaves like E1', async () => {

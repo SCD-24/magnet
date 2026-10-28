@@ -7,7 +7,13 @@ import {
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import { deriveRequestId } from './agent-message-recipients.js';
-import { alreadyWoken, guardAgentWakeClosed, recordWakeHeld, wakeAgent } from './agent-wake.js';
+import {
+  alreadyWoken,
+  guardAgentWakeClosed,
+  recordWakeHeld,
+  senderHandleOf,
+  wakeAgent,
+} from './agent-wake.js';
 import type { AgentWake, WakeVerdict } from './agent-wake.js';
 import { forEachConcurrently } from './concurrently.js';
 import { alertsOf } from './guard-error.js';
@@ -98,7 +104,7 @@ export function wakeOf(
   row: EventRow,
   reply: Reply,
   target: Target,
-  opts: { maxWakes: number },
+  opts: { maxWakes: number; senderHandle?: string },
 ): AgentWake {
   const { agentId, hop, correlationId } = target;
   const maxWakes = opts.maxWakes;
@@ -106,9 +112,22 @@ export function wakeOf(
   return {
     ...{ via: 'mention', row, hop, correlationId, recipientAgentId: agentId },
     ...{ senderAgentId: reply.agentId, threadId: reply.threadId, text: reply.text },
+    senderHandle: opts.senderHandle,
     taint: reply.taint ?? [],
     wakeCap: { limit: maxWakes, dropped: droppedPayload(row, reply, target, wakeLimit) },
   };
+}
+
+/** The wake for one member with the sender framed by its handle (its id when none resolves). */
+export async function wakeWithHandle(
+  deps: RoutingDeps,
+  row: EventRow,
+  reply: Reply,
+  target: Target,
+): Promise<AgentWake> {
+  const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
+  const senderHandle = await senderHandleOf(deps, row, reply.agentId);
+  return wakeOf(row, reply, target, { maxWakes: limits.maxWakesPerCorrelation, senderHandle });
 }
 
 type HeldVerdict = Extract<WakeVerdict, { allowed: false }>;
@@ -192,7 +211,6 @@ async function wakeMember(
   target: Target,
   room: { definitionVersion: string; agentCount: number },
 ): Promise<void> {
-  const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
   const hopLimit = roomHopLimit(deps, room.agentCount);
   if (target.hop > hopLimit) {
     const hop = { reason: 'hop_limit' as const, limit: hopLimit };
@@ -200,8 +218,7 @@ async function wakeMember(
     return;
   }
   if (!(await clearedByGuard(deps, row, reply, target, room.definitionVersion))) return;
-  const opts = { maxWakes: limits.maxWakesPerCorrelation };
-  await wakeAgent(deps, wakeOf(row, reply, target, opts));
+  await wakeAgent(deps, await wakeWithHandle(deps, row, reply, target));
 }
 
 /** The members a room reply @mentions, each with the hop and conversation its wake would carry. */
@@ -351,8 +368,7 @@ export async function wakeApprovedMention(
   if (!(await approvedWakeCleared(deps, row, reply, target, parent.definitionVersion))) {
     return false;
   }
-  const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
-  await wakeAgent(deps, wakeOf(row, reply, target, { maxWakes: limits.maxWakesPerCorrelation }));
+  await wakeAgent(deps, await wakeWithHandle(deps, row, reply, target));
   return true;
 }
 
