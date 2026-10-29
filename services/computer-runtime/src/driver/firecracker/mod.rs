@@ -221,6 +221,32 @@ impl VmDriver for FirecrackerDriver {
         let due = renewal::due(&self.layout(vm)?, SystemTime::now())?;
         Ok(due.map(renewal::Due::as_str))
     }
+    /// True iff the registry holds the VM's VMM running or paused, or the VM has an unregistered
+    /// VMM in flight (see [`in_flight`]), the same rule [`Observe::observe`] applies. Reads the
+    /// registry and the filesystem: no guest call, and it never waits on a VM's lock.
+    async fn has_vmm(&self, vm: &VmSpec) -> Result<bool, DriverError> {
+        let registered = self
+            .registry()
+            .get(&vm.id)
+            .is_some_and(|r| matches!(r.state, VmmState::Running | VmmState::Paused));
+        Ok(registered || in_flight(&self.layout(vm)?))
+    }
+    /// True iff the VM has a local snapshot and its workspace volume (the rule
+    /// [`Observe::observe`] reports), or is archived ([`archive::archived`]) with a manifest
+    /// that records a snapshot. Reads the local filesystem and the cold-tier marker and
+    /// manifest (the archive directory is a mounted path, no object-store call): no guest call,
+    /// and it never waits on a VM's lock. Errs when a local snapshot is absent and the cold
+    /// tier is unavailable, so a caller cannot read that as "no snapshot".
+    async fn has_snapshot(&self, vm: &VmSpec) -> Result<bool, DriverError> {
+        let layout = self.layout(vm)?;
+        if local_snapshot(&layout) {
+            return Ok(true);
+        }
+        if layout.workspace().exists() {
+            return Ok(false);
+        }
+        Ok(archive::complete(&self.cfg, &vm.id)?.is_some_and(|m| m.has_snapshot))
+    }
 }
 
 #[async_trait]
@@ -245,7 +271,7 @@ impl Observe for FirecrackerDriver {
         };
         Ok(Observed {
             vmm,
-            snapshot: archive::has_snapshot(&layout) && layout.workspace().exists(),
+            snapshot: local_snapshot(&layout),
             archived: archive::archived(&self.cfg, &layout)?,
             volume_id,
         })
@@ -258,6 +284,11 @@ fn in_flight(layout: &VmLayout) -> bool {
         .ok()
         .and_then(|s| s.trim().parse::<u32>().ok());
     pid.is_some_and(process::alive) && layout.api_socket().exists()
+}
+
+/// A local snapshot, with the workspace volume it resumes onto.
+fn local_snapshot(layout: &VmLayout) -> bool {
+    archive::has_snapshot(layout) && layout.workspace().exists()
 }
 
 #[cfg(test)]

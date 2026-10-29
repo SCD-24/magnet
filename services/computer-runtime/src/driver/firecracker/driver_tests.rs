@@ -7,7 +7,7 @@ use tokio::net::UnixListener;
 use tokio::task::JoinHandle;
 
 use super::archive::tests::{env, hibernated, Env};
-use super::process::tests::assert_killed;
+use super::process::tests::{assert_killed, vmm_like};
 use super::*;
 use crate::driver::DriverErrorKind;
 use crate::machine::VmKind;
@@ -160,6 +160,35 @@ async fn unmet_preconditions_are_refused_before_anything_spawns() {
 }
 
 #[tokio::test]
+async fn has_vmm_is_true_for_a_registered_running_or_paused_vmm_or_one_in_flight() {
+    let env = env();
+    let d = driver(&env).await;
+    let l = layout(&env);
+    assert!(!d.has_vmm(&spec(ID)).await.unwrap(), "never seen");
+    register_stand_in(&d, &l, VmmState::Running);
+    assert!(d.has_vmm(&spec(ID)).await.unwrap(), "registered running");
+    d.stop(&spec(ID)).await.unwrap();
+    register_stand_in(&d, &l, VmmState::Paused);
+    assert!(d.has_vmm(&spec(ID)).await.unwrap(), "registered paused");
+    d.stop(&spec(ID)).await.unwrap();
+
+    // An unregistered VMM: live, pidfile naming it, API socket present.
+    let (mut child, _stdin) = vmm_like(&l);
+    std::fs::write(l.pidfile(), format!("{}\n", child.id())).unwrap();
+    let server = serve_running(&l.api_socket());
+    assert!(d.has_vmm(&spec(ID)).await.unwrap(), "in flight");
+    server.abort();
+    std::fs::remove_file(l.api_socket()).unwrap();
+    assert!(!d.has_vmm(&spec(ID)).await.unwrap(), "sockets released");
+    let server = serve_running(&l.api_socket());
+    assert!(d.has_vmm(&spec(ID)).await.unwrap(), "in flight again");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    server.abort();
+    assert!(!d.has_vmm(&spec(ID)).await.unwrap(), "process gone");
+}
+
+#[tokio::test]
 async fn observe_reads_the_snapshot_and_volume_from_disk() {
     let env = env();
     let d = driver(&env).await;
@@ -175,6 +204,36 @@ async fn observe_reads_the_snapshot_and_volume_from_disk() {
         }
     );
     d.hibernate(&spec(ID)).await.unwrap();
+}
+
+#[tokio::test]
+async fn has_snapshot_is_true_only_for_a_local_snapshot_with_its_workspace() {
+    let env = env();
+    let d = driver(&env).await;
+    let l = layout(&env);
+    assert!(!d.has_snapshot(&spec(ID)).await.unwrap(), "never seen");
+    hibernated(&l, true);
+    assert!(d.has_snapshot(&spec(ID)).await.unwrap(), "snapshot on disk");
+    std::fs::remove_file(l.workspace()).unwrap();
+    assert!(!d.has_snapshot(&spec(ID)).await.unwrap(), "no workspace");
+}
+
+#[tokio::test]
+async fn has_snapshot_counts_a_cold_archive_only_when_it_holds_a_snapshot() {
+    for (with_snapshot, expected) in [(true, true), (false, false)] {
+        let env = env();
+        let d = driver(&env).await;
+        let l = layout(&env);
+        assert!(!d.has_snapshot(&spec(ID)).await.unwrap(), "nothing");
+        hibernated(&l, with_snapshot);
+        d.archive(&spec(ID)).await.unwrap();
+        assert!(!l.workspace().exists() && !local_snapshot(&l));
+        assert_eq!(
+            d.has_snapshot(&spec(ID)).await.unwrap(),
+            expected,
+            "archived, snapshot={with_snapshot}"
+        );
+    }
 }
 
 #[tokio::test]

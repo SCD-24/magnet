@@ -3,6 +3,7 @@
 mod archive;
 mod claims;
 mod lease;
+mod vmm_lost;
 
 use std::time::Duration;
 

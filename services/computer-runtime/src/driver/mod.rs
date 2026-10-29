@@ -136,6 +136,16 @@ pub trait VmDriver: Send + Sync {
     async fn renewal_due(&self, _vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
         Ok(None)
     }
+    /// Whether the driver holds a VMM (running or paused) for `vm`. Cheap: no guest call. `true`
+    /// (the default) for a driver that cannot tell, so callers keep trusting the row.
+    async fn has_vmm(&self, _vm: &VmSpec) -> Result<bool, DriverError> {
+        Ok(true)
+    }
+    /// Whether a local snapshot of `vm` exists. Cheap: no guest call. `true` (the default) for a
+    /// driver that cannot tell, so callers never discard one.
+    async fn has_snapshot(&self, _vm: &VmSpec) -> Result<bool, DriverError> {
+        Ok(true)
+    }
 }
 
 /// The hypervisor process behind a VM, as the driver sees it.

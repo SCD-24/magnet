@@ -74,6 +74,7 @@ mod desktop;
 mod fence;
 mod lease;
 mod ready;
+mod reconcile;
 mod renew;
 mod state;
 
@@ -83,6 +84,8 @@ use desktop::DaemonGate;
 const MAX_ATTEMPTS: usize = 5;
 /// Event reason of a VM failed because its claim expired.
 pub(crate) const REASON_TIMEOUT: &str = "timeout";
+/// Event reason of a RUNNING or PAUSED VM failed because the driver holds no VMM for it.
+pub(crate) const REASON_VMM_LOST: &str = "vmm_lost";
 /// Error of an action whose VM is not running after preparation; it consumes the decision.
 const VM_NOT_RUNNING: &str = "vm_not_running";
 

@@ -148,6 +148,50 @@ async fn a_failed_call_changes_nothing() {
     assert_eq!(seen(&d, &vm).await.vmm, VmmState::Running);
 }
 
+#[tokio::test]
+async fn has_vmm_is_true_only_while_a_vmm_runs_or_pauses() {
+    let d = FakeDriver::strict();
+    let vm = spec("vm");
+    assert!(!d.has_vmm(&vm).await.unwrap(), "unknown VM");
+    d.start(&vm).await.unwrap();
+    assert!(d.has_vmm(&vm).await.unwrap(), "running");
+    d.pause(&vm).await.unwrap();
+    assert!(d.has_vmm(&vm).await.unwrap(), "paused");
+    d.stop(&vm).await.unwrap();
+    assert!(!d.has_vmm(&vm).await.unwrap(), "stopped");
+    assert_eq!(d.calls().len(), 3, "has_vmm is not a call");
+}
+
+#[tokio::test]
+async fn has_snapshot_is_true_only_while_a_snapshot_is_on_disk() {
+    let d = FakeDriver::strict();
+    let vm = spec("vm");
+    assert!(!d.has_snapshot(&vm).await.unwrap(), "unknown VM");
+    d.start(&vm).await.unwrap();
+    assert!(!d.has_snapshot(&vm).await.unwrap(), "running");
+    d.pause(&vm).await.unwrap();
+    d.hibernate(&vm).await.unwrap();
+    assert!(d.has_snapshot(&vm).await.unwrap(), "hibernated");
+    d.restore(&vm).await.unwrap();
+    assert!(!d.has_snapshot(&vm).await.unwrap(), "restore consumed it");
+    assert_eq!(d.calls().len(), 4, "has_snapshot is not a call");
+}
+
+#[tokio::test]
+async fn fail_after_applies_the_effect_and_then_fails() {
+    let d = FakeDriver::strict();
+    let vm = spec("vm");
+    d.start(&vm).await.unwrap();
+    d.pause(&vm).await.unwrap();
+    d.fail_after("hibernate");
+    assert!(d.hibernate(&vm).await.is_err(), "fails after taking effect");
+    let after = seen(&d, &vm).await;
+    assert_eq!((after.vmm, after.snapshot), (VmmState::None, true));
+    assert!(d.has_snapshot(&vm).await.unwrap(), "the snapshot is kept");
+    d.succeed_on("hibernate");
+    d.hibernate(&vm).await.unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_dropped_call_changes_nothing() {
     let d = FakeDriver::new();

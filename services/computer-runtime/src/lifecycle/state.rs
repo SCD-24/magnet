@@ -17,8 +17,11 @@ const RESET_BACKOFF: Duration = Duration::from_millis(200);
 
 impl Lifecycle {
     /// Creates the VM if there is none, or wakes it from PAUSED, HIBERNATED or ARCHIVED (a
-    /// cold-storage restore). Idempotent while STARTING or RUNNING; only a FAILED VM must be
-    /// reset. A RUNNING or PAUSED VM whose guest identity is due for renewal is reset first
+    /// cold-storage restore). Idempotent while STARTING or RUNNING. A FAILED VM is reset in the
+    /// same call, as is a RUNNING one whose driver holds no VMM (failed `vmm_lost` first), unless
+    /// the driver holds a local snapshot (a reset deletes it): a FAILED VM then answers
+    /// `FAILED_PRECONDITION` and a RUNNING one is kept as is. A
+    /// RUNNING or PAUSED VM whose guest identity is due for renewal is reset first
     /// ([`Self::renew_if_due`]). A STARTING VM whose claim expired is re-driven here; a live wake or start claim
     /// returns the row as is (never RUNNING: the row keeps its settled state until the call
     /// settles), any other live claim answers `UNAVAILABLE` (`vm_busy`), and any other expired
@@ -72,6 +75,7 @@ impl Lifecycle {
                     let driven = self.bring_up(claimed, how).await;
                     return self.complete_start(driven).await;
                 }
+                (VmState::Running, None) if self.fail_vmm_lost(&row, now).await?.is_some() => {}
                 (VmState::Running, None) => {
                     // `None`: the row moved (or got a claim) since the read; look again.
                     if let Some(active) = self.store.mark_active(&row, now).await? {
@@ -101,6 +105,19 @@ impl Lifecycle {
                             self.store.claim(&row, None).await?;
                         }
                         Err(e) => return Err(e.into()),
+                    }
+                }
+                (VmState::Failed, None)
+                    if !self
+                        .driver
+                        .has_snapshot(&row.spec())
+                        .await
+                        .map_err(|e| driver_status(&e))? =>
+                {
+                    let to = next(Some(row.state), Transition::Reset)?;
+                    if let Some(starting) = self.claim_reset(row, to, wants_shared).await? {
+                        let rebuilt = self.bring_up(starting, BringUp::Reset).await;
+                        return self.complete_start(rebuilt).await;
                     }
                 }
                 (_, None) => {

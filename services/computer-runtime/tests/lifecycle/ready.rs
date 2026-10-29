@@ -45,7 +45,7 @@ async fn a_vm_is_running_only_after_its_daemon_answers() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_daemon_that_never_answers_fails_the_vm_and_only_reset_recovers() {
+async fn a_daemon_that_never_answers_fails_the_vm_and_the_next_ensure_resets_it() {
     let e = timed_env(LEASE);
     e.desktops.fail_on("ready");
     let err = e.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
@@ -53,9 +53,7 @@ async fn a_daemon_that_never_answers_fails_the_vm_and_only_reset_recovers() {
     assert_eq!(row_of(&e.f.store).state, VmState::Failed);
 
     e.desktops.succeed_on("ready");
-    let err = e.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
-    assert_eq!(err.code(), Code::FailedPrecondition);
-    let row = e.lifecycle.reset(&shared(USER)).await.unwrap();
+    let row = e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     assert_eq!(row.state, VmState::Running);
     assert_eq!(e.f.driver.count("reset"), 1);
 }

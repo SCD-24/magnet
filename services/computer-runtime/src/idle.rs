@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::config::IdleTimers;
 use crate::lifecycle::{Lifecycle, REASON_TIMEOUT};
 use crate::machine::{next, Transition, VmState};
+use crate::store::{IdleVm, VmRow};
 
 /// Most VMs handled per stage per scan.
 const BATCH: i64 = 100;
@@ -46,30 +47,84 @@ impl Lifecycle {
                 if failed.contains(&vm.id) {
                     continue;
                 }
-                // Re-read under the VM's tenant: it may have been woken since the scan.
-                let row = match self.store.get_by_id(&vm.user_id, &vm.id).await {
-                    Ok(Some(row))
-                        if row.state == state
-                            && row.idle_since() <= cutoff
-                            && row.pending.is_none() =>
-                    {
-                        row
-                    }
-                    Ok(_) => continue,
-                    Err(e) => {
-                        tracing::error!(error = %e, vm_id = %vm.id, "idle re-read failed");
-                        continue;
-                    }
+                let Some(row) = self.reread_idle(&vm, state, cutoff).await else {
+                    continue;
                 };
-                match self.advance(&row, t).await {
-                    Ok(_) => steps += 1,
-                    Err(e) => {
-                        tracing::warn!(error = %e, vm_id = %vm.id, step = t.as_str(), "idle step skipped");
-                    }
-                }
+                steps += usize::from(self.step_row(&row, state, t).await);
             }
         }
         steps
+    }
+
+    /// Re-reads `vm` under its tenant: it may have been woken or claimed since the scan.
+    /// `None` when it is no longer idle in `state` and unclaimed.
+    async fn reread_idle(&self, vm: &IdleVm, state: VmState, cutoff: i64) -> Option<VmRow> {
+        match self.store.get_by_id(&vm.user_id, &vm.id).await {
+            Ok(Some(row))
+                if row.state == state && row.idle_since() <= cutoff && row.pending.is_none() =>
+            {
+                Some(row)
+            }
+            Ok(_) => None,
+            Err(e) => {
+                tracing::error!(error = %e, vm_id = %vm.id, "idle re-read failed");
+                None
+            }
+        }
+    }
+
+    /// Moves `row` one step with `t`. A RUNNING row with no VMM and no local snapshot is failed
+    /// (`vmm_lost`) instead of paused: a pause cannot succeed. A PAUSED row is hibernated first;
+    /// it is failed only when that hibernate fails and the driver then holds neither a VMM nor a
+    /// snapshot. A local snapshot is never discarded: a reset deletes it. Returns whether the
+    /// row changed state.
+    async fn step_row(&self, row: &VmRow, state: VmState, t: Transition) -> bool {
+        if state == VmState::Running {
+            match self.fail_lost(row).await {
+                Ok(true) => return true,
+                Ok(false) => {}
+                Err(()) => return false,
+            }
+        }
+        match self.advance(row, t).await {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %row.id, step = t.as_str(), "idle step skipped");
+                state == VmState::Paused && self.fail_paused_if_vmm_lost(row).await
+            }
+        }
+    }
+
+    /// After a failed hibernate of PAUSED `row`: re-reads the row (the failed step claimed and
+    /// released it), then fails it (`vmm_lost`) when it is still PAUSED and unclaimed and the
+    /// driver holds neither a VMM nor a snapshot.
+    async fn fail_paused_if_vmm_lost(&self, row: &VmRow) -> bool {
+        match self.store.get_by_id(&row.user_id, &row.id).await {
+            Ok(Some(cur)) if cur.state == VmState::Paused && cur.pending.is_none() => {
+                self.fail_lost(&cur).await.unwrap_or(false)
+            }
+            Ok(_) => false,
+            Err(e) => {
+                tracing::error!(error = %e, vm_id = %row.id, "idle re-read failed");
+                false
+            }
+        }
+    }
+
+    /// [`Self::fail_vmm_lost`] with the outcome logged. `Err(())` when the driver check or the
+    /// write failed (logged, the row is skipped).
+    async fn fail_lost(&self, row: &VmRow) -> Result<bool, ()> {
+        match self.fail_vmm_lost(row, self.clock.now_secs()).await {
+            Ok(Some(_)) => {
+                tracing::info!(vm_id = %row.id, state = %row.state, "vmm lost; vm failed");
+                Ok(true)
+            }
+            Ok(None) => Ok(false),
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %row.id, "idle vmm fail skipped");
+                Err(())
+            }
+        }
     }
 
     /// Fails every VM whose claim expired, or that has been STARTING without a claim (started

@@ -165,19 +165,16 @@ async fn status_and_sleep_of_a_missing_vm_are_not_found() {
 }
 
 #[tokio::test]
-async fn a_failed_start_marks_the_vm_failed_and_only_reset_recovers() {
+async fn a_failed_start_marks_the_vm_failed_and_the_next_ensure_resets_it() {
     let f = Fixture::new();
     f.driver.fail_on("start");
     let err = f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
     assert_eq!(err.code(), Code::Unavailable);
     assert_eq!(f.store.rows()[0].state, VmState::Failed);
 
-    let err = f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
-    assert_eq!(err.code(), Code::FailedPrecondition);
-    assert_eq!(f.driver.count("start"), 1);
-
-    let row = f.lifecycle.reset(&shared(USER)).await.unwrap();
+    let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     assert_eq!(row.state, VmState::Running);
+    assert_eq!(f.driver.count("start"), 1);
     assert_eq!(f.driver.count("reset"), 1);
 }
 

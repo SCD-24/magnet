@@ -119,6 +119,7 @@ impl FakeVm {
 pub struct FakeDriver {
     calls: Mutex<Vec<DriverCall>>,
     failing: Mutex<HashSet<&'static str>>,
+    failing_after: Mutex<HashSet<&'static str>>,
     delay: Mutex<Duration>,
     vms: Mutex<HashMap<String, FakeVm>>,
     renewals: Mutex<HashSet<String>>,
@@ -148,9 +149,17 @@ impl FakeDriver {
         self.failing.lock().unwrap().insert(op);
     }
 
-    /// Stops failing `op`.
+    /// Makes every `op` call apply its effect, as a successful call would, and then fail: the
+    /// VM changes but the caller gets an error, as when a hibernate renames the snapshot and
+    /// then fails on a later fsync. Until `succeed_on` is called for it.
+    pub fn fail_after(&self, op: &'static str) {
+        self.failing_after.lock().unwrap().insert(op);
+    }
+
+    /// Stops failing `op`, whether it fails before or after taking effect.
     pub fn succeed_on(&self, op: &'static str) {
         self.failing.lock().unwrap().remove(op);
+        self.failing_after.lock().unwrap().remove(op);
     }
 
     /// Makes [`VmDriver::renewal_due`] answer due for `vm_id` until its next successful reset.
@@ -202,6 +211,9 @@ impl FakeDriver {
         if op == "reset" {
             self.renewals.lock().unwrap().remove(&vm.id);
         }
+        if self.failing_after.lock().unwrap().contains(op) {
+            return Err(DriverError::new(format!("{op} failed after taking effect")));
+        }
         Ok(())
     }
 }
@@ -239,6 +251,16 @@ impl VmDriver for FakeDriver {
     async fn renewal_due(&self, vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
         let due = self.renewals.lock().unwrap().contains(&vm.id);
         Ok(due.then_some("identity expires within the renewal margin"))
+    }
+    /// Not recorded as a call.
+    async fn has_vmm(&self, vm: &VmSpec) -> Result<bool, DriverError> {
+        let vms = self.vms.lock().unwrap();
+        Ok(vms.get(&vm.id).is_some_and(|v| v.vmm != VmmState::None))
+    }
+    /// Not recorded as a call.
+    async fn has_snapshot(&self, vm: &VmSpec) -> Result<bool, DriverError> {
+        let vms = self.vms.lock().unwrap();
+        Ok(vms.get(&vm.id).is_some_and(|v| v.snapshot))
     }
 }
 
