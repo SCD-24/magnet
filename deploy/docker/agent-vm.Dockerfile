@@ -39,7 +39,7 @@ LABEL org.opencontainers.image.source="https://github.com/SCD-24/magnet" \
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      systemd systemd-sysv dbus acl passwd ca-certificates \
+      systemd systemd-sysv udev dbus acl passwd ca-certificates \
       xvfb x11vnc xdotool chromium \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \

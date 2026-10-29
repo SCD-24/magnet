@@ -1,7 +1,10 @@
+/* eslint-disable max-lines -- generator rendering tests live beside the generated-compose tests */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error TS7016: the generator is an untyped .mjs script
+import { loadServices, renderCompose, renderHelm, validateSchema } from '../scripts/gen-deploy.mjs';
 
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -52,7 +55,7 @@ describe('docker-compose.yml', () => {
 
   it('includes the generated services; only opt-in ones sit behind the apps profile', () => {
     expect(composeText).toContain('deploy/compose/services.generated.yml');
-    const optIn = ['channel-gateway', 'oauth-broker', 'computer-runtime'];
+    const optIn = ['channel-gateway', 'oauth-broker'];
     const defaults = [
       'migrate',
       'agent-registry',
@@ -70,6 +73,8 @@ describe('docker-compose.yml', () => {
       // Web search is on by default (#351): connector-runner runs web_search through egress-proxy.
       'connector-runner',
       'egress-proxy',
+      // Real Firecracker VMs by default (VM_DRIVER=fake in .env without KVM).
+      'computer-runtime',
     ];
     for (const name of defaults) {
       expect(generated, name).toHaveProperty(name);
@@ -133,7 +138,7 @@ describe('docker-compose.yml', () => {
     expect(helm.services['agent-runtime']?.env.MODEL_GATEWAY_URL).toBeTruthy();
   });
 
-  it('points the Helm policy-guard at computer-runtime whenever computer-runtime is enabled', () => {
+  it('points policy-guard at computer-runtime in Helm and Compose, without waiting for it', () => {
     const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
       services: Record<string, { enabled: boolean; env: Record<string, string> }>;
     };
@@ -141,9 +146,96 @@ describe('docker-compose.yml', () => {
     expect(helm.services['policy-guard']?.env.COMPUTER_KEYS_URL).toBe(
       'https://computer-runtime:4241',
     );
-    // Compose keeps computer-runtime opt-in, so the guard gets no URL there.
-    const guard = Object.fromEntries(envEntries(generated['policy-guard'] as Service));
-    expect(guard).not.toHaveProperty('COMPUTER_KEYS_URL');
+    const guard = generated['policy-guard'] as Service & { depends_on?: Record<string, unknown> };
+    const env = Object.fromEntries(envEntries(guard));
+    expect(env.COMPUTER_KEYS_URL).toBe('https://computer-runtime:4241');
+    // The key push retries; the guard must start while KVM or the VM image is missing.
+    expect(guard.depends_on).not.toHaveProperty('computer-runtime');
+  });
+
+  it('runs computer-runtime privileged with the Firecracker driver by default', () => {
+    const runtime = generated['computer-runtime'] as Service & {
+      build: { target?: string };
+      privileged?: boolean;
+      depends_on?: Record<string, { condition: string }>;
+    };
+    const env = Object.fromEntries(envEntries(runtime));
+    expect(runtime.build.target).toBe('computer-runtime-firecracker');
+    expect(runtime.privileged).toBe(true);
+    expect(env.VM_DRIVER).toBe('${VM_DRIVER:-firecracker}');
+    expect(env.VM_IMAGE_VERSION).toBe('${VM_IMAGE_VERSION:-dev}');
+    expect(env.FIRECRACKER_BIN).toBe(`${env.FIRECRACKER_IMAGE_DIR}/bin/firecracker`);
+    expect(env.FIRECRACKER_JAILER_BIN).toBe(`${env.FIRECRACKER_IMAGE_DIR}/bin/jailer`);
+    expect(Number(env.FIRECRACKER_JAILER_UID)).toBeGreaterThan(0);
+    expect(Number(env.FIRECRACKER_JAILER_GID)).toBeGreaterThan(0);
+    const mounts = runtime.volumes ?? [];
+    // The source may hold `${VAR:-default}`, so split at the container path, not the first `:`.
+    const mountOf = (dir: string) => {
+      const mount = mounts.find((v) => v.endsWith(`:${dir}`) || v.endsWith(`:${dir}:ro`));
+      return mount?.slice(0, mount.lastIndexOf(`:${dir}`));
+    };
+    expect(mountOf(env.FIRECRACKER_IMAGE_DIR as string)).toBe(
+      '${AGENT_VM_IMAGE_DIR:-../../.agent-vm-image}',
+    );
+    const state = mountOf(env.FIRECRACKER_STATE_DIR as string);
+    const archive = mountOf(env.FIRECRACKER_ARCHIVE_DIR as string);
+    expect(state).toBeTruthy();
+    expect(archive).toBeTruthy();
+    expect(archive).not.toBe(state);
+    // The runtime never creates the cold-tier marker: a one-shot does, before it starts.
+    expect(runtime.depends_on?.['computer-cold-tier-init']).toEqual({
+      condition: 'service_completed_successfully',
+    });
+    const init = services['computer-cold-tier-init'] as Service & { entrypoint?: string[] };
+    expect(init?.volumes).toContain(`${archive}:/cold-tier`);
+    expect(init?.entrypoint?.join(' ')).toContain('touch /cold-tier/.magnet-cold-tier');
+    for (const key of ['VM_ISSUER_CA_CERT', 'VM_ISSUER_CA_KEY']) {
+      expect(env[key], key).toMatch(/^\/var\/run\/magnet\/vm-issuer\//);
+    }
+    expect(
+      mounts.some((v) => /\/computer-runtime\/vm-issuer:\/var\/run\/magnet\/vm-issuer:ro$/.test(v)),
+    ).toBe(true);
+  });
+
+  it('points every computer-runtime consumer at it over mTLS', () => {
+    const url = 'https://computer-runtime:4241';
+    const worker = Object.fromEntries(envEntries(generated['agent-worker'] as Service));
+    expect(worker.COMPUTER_URL).toBe(url);
+    for (const key of ['COMPUTER_TLS_CERT', 'COMPUTER_TLS_KEY', 'COMPUTER_TLS_CA']) {
+      expect(worker[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
+    }
+    expect(
+      generated['agent-worker']?.volumes?.some((v) =>
+        v.endsWith('/agent-worker:/var/run/magnet/tls:ro'),
+      ),
+    ).toBe(true);
+    const runtime = Object.fromEntries(envEntries(generated['agent-runtime'] as Service));
+    expect(runtime.COMPUTER_URL).toBe(url);
+    expect(runtime.COMPUTER_VMS_AVAILABLE).toBe('${COMPUTER_VMS_AVAILABLE:-true}');
+    const api = Object.fromEntries(envEntries(generated['platform-api'] as Service));
+    expect(api.COMPUTER_URL).toBe(url);
+    expect(api.COMPUTER_VMS_AVAILABLE).toBe('${COMPUTER_VMS_AVAILABLE:-true}');
+    expect(api.COMPUTER_TICKET_SECRET).toBe('${COMPUTER_TICKET_SECRET:?set in .env}');
+    for (const name of ['agent-worker', 'agent-runtime', 'platform-api']) {
+      const deps = (generated[name] as { depends_on?: Record<string, unknown> }).depends_on;
+      expect(deps, name).not.toHaveProperty('computer-runtime');
+    }
+  });
+
+  it('leaves the Helm computer-runtime free of Compose-only settings', () => {
+    const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
+      services: Record<string, Record<string, unknown> & { env: Record<string, string> }>;
+    };
+    const k8s = helm.services['computer-runtime'];
+    for (const key of ['privileged', 'volumes', 'target', 'secretFiles']) {
+      expect(k8s, key).not.toHaveProperty(key);
+    }
+    expect(Object.keys(k8s?.env ?? {}).sort()).toEqual([
+      'COMPUTER_TLS_BUNDLE',
+      'COMPUTER_TLS_CERT',
+      'COMPUTER_TLS_KEY',
+      'LOG_LEVEL',
+    ]);
   });
 
   it('runs tool-mcp-registry in the default stack with its own DB role and mTLS server (#335)', () => {
@@ -372,5 +464,101 @@ describe('docker-compose.yml', () => {
 
   it('has no literal secrets in .env.example', () => {
     for (const line of envLines()) expect(line, line).toMatch(/^[A-Z0-9_]+=$/);
+  });
+});
+
+describe('compose-only privileges and mounts (generator)', () => {
+  type Svc = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  type Out = { services: Record<string, Svc>; volumes?: Record<string, unknown> };
+  const base = (loadServices() as Svc[]).find((s) => s.name === 'platform-api') as Svc;
+  const withCompose = (compose: Record<string, unknown>): Svc => ({
+    ...base,
+    compose: { ...base.compose, ...compose },
+  });
+  const render = (svc: Svc): Out => parse(renderCompose([svc])) as Out;
+  const rendered = (compose: Record<string, unknown>): Svc =>
+    render(withCompose(compose)).services['platform-api'] as Svc;
+  const accepts = (compose: Record<string, unknown>): boolean => {
+    try {
+      validateSchema({ services: [withCompose(compose)] });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('accepts privileged, devices, volumes and target; rejects wrong types', () => {
+    const ok = { privileged: true, devices: ['/dev/fuse'], volumes: ['v:/d'], target: 'dev' };
+    expect(accepts(ok)).toBe(true);
+    expect(accepts({ privileged: 'yes' })).toBe(false);
+    expect(accepts({ devices: '/dev/fuse' })).toBe(false);
+    expect(accepts({ volumes: [1] })).toBe(false);
+    expect(accepts({ target: 5 })).toBe(false);
+  });
+
+  it('renders privileged, devices and the build target', () => {
+    const block = rendered({ privileged: true, devices: ['/dev/fuse:/dev/fuse'], target: 'dev' });
+    expect(block.privileged).toBe(true);
+    expect(block.devices).toEqual(['/dev/fuse:/dev/fuse']);
+    expect(block.build.target).toBe('dev');
+  });
+
+  it('omits the fields when unset', () => {
+    const block = rendered({});
+    for (const key of ['privileged', 'devices']) expect(block).not.toHaveProperty(key);
+    expect(block.build).not.toHaveProperty('target');
+    expect(render(base).volumes).toBeUndefined();
+  });
+
+  it('appends extra volumes after the generated mounts and declares named volumes once', () => {
+    const svc = withCompose({
+      tls: { prefix: 'GUARD', mountPath: '/var/run/magnet/tls' },
+      volumes: [
+        'data:/var/lib/data',
+        'data:/other:ro',
+        './local:/l',
+        '/abs:/a:ro',
+        '${DIR:-../../x}:/x:ro',
+      ],
+    });
+    const out = render({ ...svc, helmMtls: undefined, mtls: undefined });
+    const mounts = out.services['platform-api'].volumes as string[];
+    expect(mounts[0]).toContain('/var/run/magnet/tls:ro');
+    expect(mounts.slice(1)).toEqual(svc.compose.volumes);
+    expect(out.volumes).toEqual({ data: {} });
+  });
+
+  const issuerFiles = [
+    { mountPath: '/var/run/magnet/ca', path: 'magnet/platform-api/ca', keys: ['ca.crt', 'ca.key'] },
+  ];
+
+  it('mounts compose.secretFiles like secretFiles and waits for tls-init', () => {
+    expect(accepts({ secretFiles: issuerFiles })).toBe(true);
+    expect(accepts({ secretFiles: [{ mountPath: 'rel', path: 'x', keys: [] }] })).toBe(false);
+    const svc = withCompose({ secretFiles: issuerFiles, tls: undefined });
+    const block = render({ ...svc, helmMtls: undefined }).services['platform-api'];
+    expect(block.volumes).toEqual([
+      '${MAGNET_TLS_DIR:-../../infra/tls/dev}/platform-api/ca:/var/run/magnet/ca:ro',
+    ]);
+    expect(block.depends_on['tls-init']).toEqual({ condition: 'service_completed_successfully' });
+  });
+
+  it('waits for a docker-compose.yml one-shot named in dependsOn to complete', () => {
+    const block = rendered({ dependsOn: ['computer-cold-tier-init'] });
+    expect(block.depends_on['computer-cold-tier-init']).toEqual({
+      condition: 'service_completed_successfully',
+    });
+  });
+
+  it('leaves the Helm output identical', () => {
+    const plain = renderHelm([base]);
+    const extra = {
+      privileged: true,
+      devices: ['/dev/fuse'],
+      volumes: ['v:/d'],
+      target: 'dev',
+      secretFiles: issuerFiles,
+    };
+    expect(renderHelm([withCompose(extra)])).toBe(plain);
   });
 });

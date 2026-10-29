@@ -22,6 +22,7 @@ export interface EnsureDevTlsResult {
 export const DEV_ALL_TLS_DIR: string;
 export function resolveTlsDir(composeDir: string): string;
 export function tlsSpec(svc: unknown): { prefix: string; mountPath: string } | undefined;
+export function secretFilesOf(svc: unknown): { mountPath: string; keys: string[] }[];
 export function tlsTargets(manifest: { services?: unknown[] }): TlsTarget[];
 export function missingTlsFiles(tlsDir: string, targets: TlsTarget[]): string[];
 export function ensureDevTls(options: EnsureDevTlsOptions): EnsureDevTlsResult;

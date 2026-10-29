@@ -9,3 +9,4 @@ coverage
 !.env.example
 .git
 .forestree
+.agent-vm-image

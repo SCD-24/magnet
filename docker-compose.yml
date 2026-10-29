@@ -18,10 +18,12 @@
 # services (tls-init creates the dev CA and mTLS material under MAGNET_TLS_DIR when missing),
 # then starts the default application stack (agent-registry, platform-api, event-ingestion,
 # model-gateway, memory-engine, tool-mcp-registry, agent-runtime, policy-guard, agent-worker,
-# task-scheduler, web-app, connector-runner and egress-proxy for web search).
+# task-scheduler, web-app, connector-runner, egress-proxy for web search, and computer-runtime).
+# computer-runtime runs the real Firecracker driver: it needs /dev/kvm and the VM image from
+# `pnpm vm:image` (run once). On a host without KVM set VM_DRIVER=fake in .env.
 # Application services are generated from deploy/services.yaml into
 # deploy/compose/services.generated.yml. Opt-in services (channel-gateway,
-# oauth-broker, computer-runtime) need the `apps` profile:
+# oauth-broker) need the `apps` profile:
 #   docker compose --profile apps up -d --build
 # agent-runtime reaches policy-guard over mTLS (GUARD_URL and RUNTIME_TLS_* are set for it), so
 # agents can use send_agent_message in the default stack.
@@ -229,6 +231,16 @@ services:
       - ./infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro
     depends_on:
       - minio
+    restart: 'no'
+
+  # One-shot: creates the cold-tier marker computer-runtime requires in its archive volume (the
+  # runtime never creates it, so an unmounted archive dir never reads as "nothing archived").
+  # computer-runtime (root in its firecracker image) waits for it. Reuses the postgres image.
+  computer-cold-tier-init:
+    image: pgvector/pgvector:pg16
+    entrypoint: ['/bin/sh', '-c', 'touch /cold-tier/.magnet-cold-tier']
+    volumes:
+      - computer-runtime-cold-tier:/cold-tier
     restart: 'no'
 
   spire-server:

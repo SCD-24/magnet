@@ -170,20 +170,27 @@ describe('ensureDevTls (spy exec)', () => {
     expect(calls.filter((c) => c.includes('-x509') && c[1] === 'req')).toHaveLength(1);
 
     const signs = calls.filter((c) => c[1] === 'x509' && c[2] === '-req');
-    expect(signs).toHaveLength(targets.length);
     for (const sign of signs) {
       expect(sign[sign.indexOf('-CA') + 1]).toBe(join(dir, 'ca.crt'));
       expect(sign[sign.indexOf('-CAkey') + 1]).toBe(join(dir, 'ca.key'));
     }
-    signs.forEach((sign, index) => {
+    expect(exts).toHaveLength(signs.length);
+    // Leaf certs carry a SAN; the other signs issue intermediate CAs (secret `.crt` files).
+    const leaves = signs.filter((_, index) => exts[index].includes('subjectAltName'));
+    const leafExts = exts.filter((ext) => ext.includes('subjectAltName'));
+    expect(leaves).toHaveLength(targets.length);
+    leaves.forEach((sign, index) => {
       const name = targets[index].name;
       expect(sign[sign.indexOf('-out') + 1]).toBe(join(dir, name, 'tls.crt'));
-      expect(exts[index]).toContain('DNS:localhost');
-      expect(exts[index]).toContain('IP:127.0.0.1');
-      expect(exts[index]).toContain(`DNS:${name}`);
-      expect(exts[index]).toContain('serverAuth,clientAuth');
+      expect(leafExts[index]).toContain('DNS:localhost');
+      expect(leafExts[index]).toContain('IP:127.0.0.1');
+      expect(leafExts[index]).toContain(`DNS:${name}`);
+      expect(leafExts[index]).toContain('serverAuth,clientAuth');
     });
-    expect(exts).toHaveLength(targets.length);
+    const crts = targets
+      .flatMap((t) => t.secretDirs.flatMap((d) => d.keys))
+      .filter((k) => k.endsWith('.crt'));
+    expect(signs.length - leaves.length).toBe(crts.length);
 
     const pems = calls.filter((c) => c[1] === 'genpkey');
     expect(pems).toHaveLength(2);

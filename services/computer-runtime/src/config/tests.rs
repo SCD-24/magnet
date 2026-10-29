@@ -128,13 +128,16 @@ fn the_fake_ignores_firecracker_vars() {
     assert_eq!(cfg.vm_driver, DriverConfig::Fake);
 }
 
-const FIRECRACKER_VARS: [(&str, &str); 6] = [
+const FIRECRACKER_VARS: [(&str, &str); 9] = [
     ("DATABASE_URL", "postgres://x"),
     ("VM_DRIVER", "firecracker"),
     ("FIRECRACKER_BIN", "/usr/bin/firecracker"),
     ("FIRECRACKER_STATE_DIR", "/var/lib/fc"),
     ("FIRECRACKER_IMAGE_DIR", "/var/lib/fc-images"),
     ("FIRECRACKER_NETWORK", "false"),
+    ("VM_ISSUER_CA_CERT", "/etc/issuer/ca.pem"),
+    ("VM_ISSUER_CA_KEY", "/etc/issuer/ca.key"),
+    ("COMPUTER_TLS_BUNDLE", "/etc/tls/bundle.pem"),
 ];
 
 #[test]

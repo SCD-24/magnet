@@ -15,11 +15,17 @@
 #   BOOT_ARGS          kernel command line recorded in the manifest
 #                      [console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw init=/sbin/init]
 #   DOWNLOAD_DIR       cache for downloaded archives [$OUT/dl]
+#   KEYSET_ROOT_PUBKEY key-set root public key, 64 hex chars (raw Ed25519), baked into the image at
+#                      /usr/local/share/magnet/keyset-root.pub. Required unless KEYSET_ROOT_KEY_PEM is set.
+#   KEYSET_ROOT_KEY_PEM  path to the PKCS#8 Ed25519 root private key PEM; the public key is derived
+#                      with openssl when KEYSET_ROOT_PUBKEY is unset. The PEM is only read, never copied.
+#                      With AGENT_VM_SKIP_BUILD=1 the key is only recorded in the manifest: the reused
+#                      image must already have been built with the same key.
 #
 # Outputs:
 #   $OUT/$VM_IMAGE_VERSION/rootfs.ext4     root filesystem (/dev/vda); /dev/vdb is mounted at /home (nofail)
 #   $OUT/$VM_IMAGE_VERSION/vmlinux         Firecracker CI kernel 6.1.155 (md5 verified)
-#   $OUT/$VM_IMAGE_VERSION/manifest.json   version, git sha, sha256 of each file, boot_args
+#   $OUT/$VM_IMAGE_VERSION/manifest.json   version, git sha, keyset root public key, sha256 of each file, boot_args
 #   $OUT/bin/firecracker, $OUT/bin/jailer  Firecracker v1.17.0 (sha256 verified)
 set -euo pipefail
 
@@ -38,6 +44,21 @@ size=${IMAGE_SIZE:-4G}
 tag=${AGENT_VM_IMAGE:-magnet/agent-vm:firecracker}
 boot_args=${BOOT_ARGS:-console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw init=/sbin/init}
 dl=${DOWNLOAD_DIR:-$out/dl}
+
+if [ -z "${KEYSET_ROOT_PUBKEY:-}" ]; then
+  [ -n "${KEYSET_ROOT_KEY_PEM:-}" ] \
+    || { echo "set KEYSET_ROOT_PUBKEY (64 hex chars) or KEYSET_ROOT_KEY_PEM (path to the root key PEM)" >&2; exit 2; }
+  [ -r "$KEYSET_ROOT_KEY_PEM" ] || { echo "cannot read KEYSET_ROOT_KEY_PEM: $KEYSET_ROOT_KEY_PEM" >&2; exit 2; }
+  for tool in openssl od tail tr; do
+    command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
+  done
+  KEYSET_ROOT_PUBKEY=$(openssl pkey -in "$KEYSET_ROOT_KEY_PEM" -pubout -outform DER 2>/dev/null \
+    | tail -c 32 | od -An -tx1 -v | tr -d ' \n') \
+    || { echo "cannot derive a public key from KEYSET_ROOT_KEY_PEM" >&2; exit 2; }
+fi
+printf '%s' "$KEYSET_ROOT_PUBKEY" | grep -Eqx '[0-9a-fA-F]{64}' \
+  || { echo "KEYSET_ROOT_PUBKEY must be exactly 64 hex characters" >&2; exit 2; }
+keyset_root_pubkey=$KEYSET_ROOT_PUBKEY
 
 case "$version" in */* | "" | . | ..) echo "invalid VM_IMAGE_VERSION: $version" >&2; exit 2 ;; esac
 for tool in curl tar sha256sum md5sum truncate "${engine[0]}"; do
@@ -64,6 +85,11 @@ trap cleanup EXIT
 log() { echo "==> $*" >&2; }
 fetch() { [ -s "$2" ] || { curl -fsSL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
 
+# A root-owned $out (created by rootful docker bind-mounting it before this ran) cannot be written.
+if [ -d "$out" ] && [ ! -w "$out" ]; then
+  echo "$out is not writable (root-owned? compose created it before the first vm:image). Run: sudo chown -R \"\$(id -u):\$(id -g)\" $out" >&2
+  exit 1
+fi
 mkdir -p "$out/bin" "$out/$version" "$dl"
 
 log "downloading firecracker $FC_VER"
@@ -84,7 +110,8 @@ fetch "$KERNEL_URL" "$dl/vmlinux"
 install -m 0644 "$dl/vmlinux" "$out/$version/vmlinux"
 
 if [ "${AGENT_VM_SKIP_BUILD:-}" != 1 ]; then
-  build=("${engine[@]}" build -f deploy/docker/agent-vm.Dockerfile --build-arg "GIT_SHA=$git_sha" -t "$tag")
+  build=("${engine[@]}" build -f deploy/docker/agent-vm.Dockerfile --build-arg "GIT_SHA=$git_sha"
+    --build-arg "KEYSET_ROOT_PUBKEY=$keyset_root_pubkey" -t "$tag")
   case "${engine[*]}" in *podman*) build+=(--network=host) ;; esac
   log "building $tag"
   "${build[@]}" .
@@ -119,6 +146,7 @@ cat >"$out/$version/manifest.json" <<JSON
 {
   "version": "$(esc "$version")",
   "git_sha": "$(esc "$git_sha")",
+  "keyset_root_pubkey": "$(esc "$keyset_root_pubkey")",
   "firecracker": "$FC_VER",
   "files": {
     "rootfs.ext4": { "sha256": "$rootfs_sha" },

@@ -7,12 +7,16 @@
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use async_trait::async_trait;
 use hyper_util::rt::TokioIo;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio_stream::{Stream, StreamExt};
 use tokio_vsock::{VsockAddr, VsockListener, VsockStream};
+use tonic::transport::server::{Connected, TcpConnectInfo};
 use tonic::transport::{Channel, Endpoint, Uri};
 
 /// Context id of the host, as the guest dials it.
@@ -84,8 +88,70 @@ impl Dial for TcpDial {
 ///
 /// # Errors
 /// When the port cannot be bound (no vsock device, port taken).
-pub fn listen(port: u32) -> io::Result<tokio_vsock::Incoming> {
-    Ok(VsockListener::bind(VsockAddr::new(libc::VMADDR_CID_ANY, port))?.incoming())
+pub fn listen(port: u32) -> io::Result<impl Stream<Item = io::Result<Served<VsockStream>>>> {
+    Ok(incoming(VsockListener::bind(VsockAddr::new(
+        libc::VMADDR_CID_ANY,
+        port,
+    ))?))
+}
+
+/// The incoming connections of `listener`, as the gRPC server serves them.
+pub fn incoming(listener: VsockListener) -> impl Stream<Item = io::Result<Served<VsockStream>>> {
+    served(listener.incoming())
+}
+
+/// Wraps every connection of `incoming` in [`Served`].
+pub fn served<S, IO, E>(incoming: S) -> impl Stream<Item = Result<Served<IO>, E>>
+where
+    S: Stream<Item = Result<IO, E>>,
+{
+    incoming.map(|conn| conn.map(Served))
+}
+
+/// A connection the daemon's TLS gRPC server accepts, carrying no address. Tonic 0.12 reads
+/// peer certificates only from `TlsConnectInfo<TcpConnectInfo>`, so over any other connect info
+/// (vsock's included) every caller would lack an identity and be refused. Its connect info is
+/// therefore an address-less [`TcpConnectInfo`]; the certificates come from the TLS session.
+#[derive(Debug)]
+pub struct Served<IO>(pub IO);
+
+impl<IO> Connected for Served<IO> {
+    type ConnectInfo = TcpConnectInfo;
+
+    fn connect_info(&self) -> Self::ConnectInfo {
+        TcpConnectInfo {
+            local_addr: None,
+            remote_addr: None,
+        }
+    }
+}
+
+impl<IO: AsyncRead + Unpin> AsyncRead for Served<IO> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+impl<IO: AsyncWrite + Unpin> AsyncWrite for Served<IO> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_shutdown(cx)
+    }
 }
 
 /// A lazy channel on `endpoint` whose every connection is opened by `dial`. The endpoint's
@@ -120,6 +186,8 @@ mod tests {
     const DAEMON_URI: &str = "spiffe://magnet.local/vm-daemon";
     /// The runtime's identity.
     const RUNTIME_URI: &str = "spiffe://magnet.local/computer-runtime";
+    /// A valid identity of a workload the daemon does not serve.
+    const OTHER_URI: &str = "spiffe://magnet.local/platform-api";
     /// A server name no test certificate carries.
     const OTHER_NAME: &str = "not-the-daemon";
     /// What the handler answers once TLS and the client identity were accepted.
@@ -142,16 +210,34 @@ mod tests {
     /// The daemon's mTLS gRPC server on a loopback port, as the runtime would dial it.
     struct Daemon {
         ca: TestCa,
-        addr: SocketAddr,
+        dial: Arc<dyn Dial>,
         stop: oneshot::Sender<()>,
         server: JoinHandle<Result<(), tonic::transport::Error>>,
     }
 
     impl Daemon {
         async fn start() -> Self {
-            let ca = TestCa::new();
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let addr = listener.local_addr().unwrap();
+            let dial = Arc::new(TcpDial(listener.local_addr().unwrap()));
+            Self::serve(TcpListenerStream::new(listener), dial)
+        }
+
+        /// The daemon on a vsock loopback port, through the production [`incoming`].
+        fn start_on_vsock() -> Self {
+            let any = VsockAddr::new(libc::VMADDR_CID_ANY, libc::VMADDR_PORT_ANY);
+            let listener = VsockListener::bind(any).expect("AF_VSOCK loopback (vsock_loopback)");
+            let port = listener.local_addr().unwrap().port();
+            Self::serve(incoming(listener), Arc::new(LoopbackDial(port)))
+        }
+
+        /// Serves the daemon's mTLS gRPC stack on `incoming`, reached through `dial`.
+        fn serve<S, IO>(incoming: S, dial: Arc<dyn Dial>) -> Self
+        where
+            S: Stream<Item = io::Result<IO>> + Send + 'static,
+            IO: Connected + AsyncRead + AsyncWrite + Send + Unpin + 'static,
+            IO::ConnectInfo: Clone + Send + Sync + 'static,
+        {
+            let ca = TestCa::new();
             let (stop, stopped) = oneshot::channel::<()>();
             let server = tokio::spawn(
                 Server::builder()
@@ -160,13 +246,13 @@ mod tests {
                     .add_service(
                         RootedKeyPublisher::new(Arc::new(TrustedKeys::new(None))).into_server(),
                     )
-                    .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
+                    .serve_with_incoming_shutdown(incoming, async {
                         let _ = stopped.await;
                     }),
             );
             Self {
                 ca,
-                addr,
+                dial,
                 stop,
                 server,
             }
@@ -180,8 +266,7 @@ mod tests {
         /// `publish_keys` over a dialed channel on `tls`; the handler answers [`HANDLED`].
         async fn publish(&self, tls: ClientTlsConfig) -> Status {
             let endpoint = Endpoint::from_static(DIALED_URI).tls_config(tls).unwrap();
-            let dial = Arc::new(TcpDial(self.addr));
-            KeyDistributionClient::new(channel(&endpoint, dial))
+            KeyDistributionClient::new(channel(&endpoint, self.dial.clone()))
                 .publish_keys(KeySet::default())
                 .await
                 .expect_err("no key set root is trusted")
@@ -190,6 +275,18 @@ mod tests {
         async fn stop(self) {
             self.stop.send(()).unwrap();
             self.server.await.unwrap().unwrap();
+        }
+    }
+
+    /// Dials a vsock port of this host's loopback, standing in for the runtime on the host.
+    #[derive(Debug)]
+    struct LoopbackDial(u32);
+
+    #[async_trait]
+    impl Dial for LoopbackDial {
+        async fn dial(&self) -> io::Result<BoxIo> {
+            let addr = VsockAddr::new(libc::VMADDR_CID_LOCAL, self.0);
+            Ok(Box::new(VsockStream::connect(addr).await?))
         }
     }
 
@@ -247,6 +344,55 @@ mod tests {
             .domain_name(TEST_DNS_NAME);
         let err = daemon.publish(tls).await;
         assert_handshake_failed(&err, "CertificateRequired");
+        daemon.stop().await;
+    }
+
+    /// Dials a Unix socket: a transport whose connect info, like vsock's, is not TCP's.
+    #[derive(Debug)]
+    struct UnixDial(std::path::PathBuf);
+
+    #[async_trait]
+    impl Dial for UnixDial {
+        async fn dial(&self) -> io::Result<BoxIo> {
+            Ok(Box::new(tokio::net::UnixStream::connect(&self.0).await?))
+        }
+    }
+
+    /// The daemon on a Unix socket in `dir`, its connections wrapped by [`served`] like vsock's.
+    fn start_on_unix(dir: &tempfile::TempDir) -> Daemon {
+        let path = dir.path().join("grpc.sock");
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let streams = tokio_stream::wrappers::UnixListenerStream::new(listener);
+        Daemon::serve(served(streams), Arc::new(UnixDial(path)))
+    }
+
+    #[tokio::test]
+    async fn over_non_tcp_connect_info_the_runtime_is_served_and_others_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = start_on_unix(&dir);
+        let err = daemon.publish(daemon.client_tls(TEST_DNS_NAME)).await;
+        assert_eq!(err.code(), HANDLED, "{err:?}");
+        let other = cfg(&daemon.ca, OTHER_URI).client_tls(TEST_DNS_NAME);
+        let err = daemon.publish(other).await;
+        assert_eq!(err.code(), Code::PermissionDenied, "{err:?}");
+        daemon.stop().await;
+    }
+
+    /// The production vsock path: TLS over `VsockStream`s from [`incoming`]. Needs `AF_VSOCK`
+    /// loopback, which CI runners lack; run with `--ignored` on a host with `vsock_loopback`.
+    #[tokio::test]
+    #[ignore = "needs the vsock_loopback kernel module"]
+    async fn over_vsock_the_runtime_is_served_and_others_are_refused() {
+        let daemon = Daemon::start_on_vsock();
+        let err = daemon.publish(daemon.client_tls(TEST_DNS_NAME)).await;
+        assert_eq!(err.code(), HANDLED, "{err:?}");
+        let other = cfg(&daemon.ca, OTHER_URI).client_tls(TEST_DNS_NAME);
+        let err = daemon.publish(other).await;
+        assert_eq!(err.code(), Code::PermissionDenied, "{err:?}");
+        let anonymous = ClientTlsConfig::new()
+            .ca_certificate(Certificate::from_pem(daemon.ca.ca_pem()))
+            .domain_name(TEST_DNS_NAME);
+        assert_handshake_failed(&daemon.publish(anonymous).await, "CertificateRequired");
         daemon.stop().await;
     }
 }

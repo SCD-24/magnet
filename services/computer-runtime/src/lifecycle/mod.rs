@@ -74,6 +74,7 @@ mod desktop;
 mod fence;
 mod lease;
 mod ready;
+mod renew;
 mod state;
 
 use desktop::DaemonGate;

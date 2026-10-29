@@ -18,7 +18,8 @@ const RESET_BACKOFF: Duration = Duration::from_millis(200);
 impl Lifecycle {
     /// Creates the VM if there is none, or wakes it from PAUSED, HIBERNATED or ARCHIVED (a
     /// cold-storage restore). Idempotent while STARTING or RUNNING; only a FAILED VM must be
-    /// reset. A STARTING VM whose claim expired is re-driven here; a live wake or start claim
+    /// reset. A RUNNING or PAUSED VM whose guest identity is due for renewal is reset first
+    /// ([`Self::renew_if_due`]). A STARTING VM whose claim expired is re-driven here; a live wake or start claim
     /// returns the row as is (never RUNNING: the row keeps its settled state until the call
     /// settles), any other live claim answers `UNAVAILABLE` (`vm_busy`), and any other expired
     /// claim fails the VM (`timeout`; an ARCHIVED VM, which cannot fail, has it released and
@@ -46,6 +47,9 @@ impl Lifecycle {
                 let started = self.leased(created, self.driver.start(&spec)).await;
                 return self.complete_start(started).await;
             };
+            if let Some(renewed) = self.renew_if_due(key, &row).await? {
+                return Ok(renewed);
+            }
             match (row.state, row.pending) {
                 (VmState::Starting, Some(p)) if p.live(now) => return Ok(row),
                 (VmState::Starting, None) if row.last_active_at > now - self.claim_timeout => {
@@ -243,27 +247,35 @@ impl Lifecycle {
     /// expired claim is taken over (its holder is dead or hung); the call that held it is fenced
     /// when it returns (see the module doc).
     pub async fn reset(&self, key: &VmKey) -> Result<VmRow, Status> {
+        self.reset_unless_moved(key, None).await
+    }
+
+    /// [`Self::reset`], except that with `Some(version)` the reset is skipped, returning the row
+    /// as it is, once the row's version is no longer `version`: another call already moved the
+    /// VM (a renewal reset another ensure ran while this one backed off), so the judgement that
+    /// made this reset necessary is stale.
+    pub async fn reset_unless_moved(
+        &self,
+        key: &VmKey,
+        version: Option<i32>,
+    ) -> Result<VmRow, Status> {
         let wants_shared = self.wants_shared(key).await?;
         let mut busy = false;
         for attempt in 0..MAX_ATTEMPTS {
             if attempt > 0 {
                 tokio::time::sleep(RESET_BACKOFF).await;
             }
-            let mut row = self.status(key).await?;
+            let row = self.status(key).await?;
             let to = next(Some(row.state), Transition::Reset)?;
             if row.pending.is_some_and(|p| p.live(self.clock.now_secs())) {
                 busy = true;
                 continue;
             }
             busy = false;
-            self.apply_shared(&mut row, wants_shared).await?;
-            let now = self.clock.now_secs();
-            let claim = self.claim_until(VmOp::Reset, now);
-            let Some(starting) = self
-                .store
-                .transition(&row, to, Transition::Reset.as_str(), now, true, Some(claim))
-                .await?
-            else {
+            if version.is_some_and(|v| v != row.version) {
+                return Ok(row);
+            }
+            let Some(starting) = self.claim_reset(row, to, wants_shared).await? else {
                 continue;
             };
             let spec = starting.spec();
@@ -271,6 +283,22 @@ impl Lifecycle {
             return self.complete_start(rebuilt).await;
         }
         Err(if busy { vm_busy() } else { conflict() })
+    }
+
+    /// Claims `row` for a reset to `to`; `None` when the row moved since it was read.
+    async fn claim_reset(
+        &self,
+        mut row: VmRow,
+        to: VmState,
+        wants_shared: bool,
+    ) -> Result<Option<VmRow>, Status> {
+        self.apply_shared(&mut row, wants_shared).await?;
+        let now = self.clock.now_secs();
+        let claim = self.claim_until(VmOp::Reset, now);
+        Ok(self
+            .store
+            .transition(&row, to, Transition::Reset.as_str(), now, true, Some(claim))
+            .await?)
     }
 
     /// Applies a sleep-direction edge (`Pause`, `Hibernate`, `Archive` or `Retire`): claims the

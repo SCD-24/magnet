@@ -26,6 +26,7 @@ const SECRET_KEYS = Object.freeze([
   'KEYCLOAK_ADMIN_PASSWORD',
   'VAULT_DEV_ROOT_TOKEN',
   'MINIO_ROOT_PASSWORD',
+  'COMPUTER_TICKET_SECRET',
 ]);
 
 /** Keys with a fixed value (local endpoints, usernames, placeholders). */
@@ -33,6 +34,9 @@ const FIXED_VALUES = Object.freeze({
   POSTGRES_USER: 'postgres',
   KEYCLOAK_ADMIN_USER: 'admin',
   MINIO_ROOT_USER: 'minioadmin',
+  // Host processes cannot run Firecracker (root, /dev/kvm): computer-runtime uses the fake.
+  VM_DRIVER: 'fake',
+  COMPUTER_VMS_AVAILABLE: 'false',
   OIDC_ISSUER: KEYCLOAK_ISSUER,
   OIDC_AUDIENCE: 'magnet-api',
   REGISTRY_URL: 'http://localhost:4101',

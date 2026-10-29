@@ -73,6 +73,26 @@ export const GUARD_WIRING_KEYS: readonly string[] = [
   'TOOL_REGISTRY_URL',
 ];
 
+/**
+ * Manifest keys that point agent-runtime and agent-worker at computer-runtime over mTLS. The
+ * in-process core flow runs no computer-runtime and no dev certificates, so the harness leaves
+ * them out for both services: computer tools are not offered, exactly as without them.
+ */
+export const COMPUTER_WIRING_KEYS: readonly string[] = [
+  'COMPUTER_URL',
+  'COMPUTER_TLS_CERT',
+  'COMPUTER_TLS_KEY',
+  'COMPUTER_TLS_CA',
+];
+
+/** Whether the harness leaves `key` out of `service`'s env (it needs a service not run in-process). */
+export function isWiredOut(service: string, key: string): boolean {
+  return (
+    COMPUTER_WIRING_KEYS.includes(key) ||
+    (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key))
+  );
+}
+
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const REQUIRED_VAR = /\$\{([A-Z0-9_]+):\?/g;
 const IN_PROCESS_PORT = '0';
@@ -140,7 +160,7 @@ function dotenvFor(dbUrl: URL): Record<string, string> {
  * @param dbUrl - this run's DATABASE_URL (supplies host, port and the shared login password).
  * @param targets - in-process listeners; absent ones leave their localhost endpoints in place.
  * @param omit - keys to drop from the derived env (regression self-test). agent-runtime's
- *   GUARD_WIRING_KEYS are always dropped.
+ *   GUARD_WIRING_KEYS and both services' COMPUTER_WIRING_KEYS are always dropped.
  */
 export function deriveEnv(
   service: string,
@@ -171,9 +191,7 @@ export function deriveEnv(
   };
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(spec.env)) {
-    if (omit.includes(key) || (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key))) {
-      continue;
-    }
+    if (omit.includes(key) || isWiredOut(service, key)) continue;
     env[key] = key === 'PORT' ? IN_PROCESS_PORT : rewriteValue(value, rewrites, db);
   }
   const leftover = Object.entries(env).filter(([, value]) => value.includes('localhost'));

@@ -3,6 +3,7 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -75,10 +76,27 @@ pub async fn sync(paths: Vec<PathBuf>) -> Result<(), DriverError> {
 
 /// Writes `data` to `path` and `fsync`s it, off the async runtime.
 pub async fn write_synced(path: &Path, data: &[u8]) -> Result<(), DriverError> {
+    write_mode(path, data, 0o666).await
+}
+
+/// [`write_synced`] for a secret: a new file is created with mode 0600 (an existing file keeps
+/// its mode, so write secrets to fresh paths).
+pub async fn write_private(path: &Path, data: &[u8]) -> Result<(), DriverError> {
+    write_mode(path, data, 0o600).await
+}
+
+/// Creates (or truncates) `path` with `mode` (before the umask) on creation, writes `data` and
+/// `fsync`s it, off the async runtime.
+async fn write_mode(path: &Path, data: &[u8], mode: u32) -> Result<(), DriverError> {
     let (path, data) = (path.to_path_buf(), data.to_vec());
     tokio::task::spawn_blocking(move || {
         let write = || -> std::io::Result<()> {
-            let mut f = File::create(&path)?;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(mode)
+                .open(&path)?;
             std::io::Write::write_all(&mut f, &data)?;
             f.sync_all()
         };

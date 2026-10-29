@@ -89,13 +89,19 @@ impl ApiClient {
         self.put("/boot-source", &body).await
     }
 
-    /// `PUT /drives/{id}`: a writable virtio block device.
-    pub async fn drive(&self, id: &str, path: &Path, is_root: bool) -> Result<(), DriverError> {
+    /// `PUT /drives/{id}`: a virtio block device, read-only when `read_only`.
+    pub async fn drive(
+        &self,
+        id: &str,
+        path: &Path,
+        is_root: bool,
+        read_only: bool,
+    ) -> Result<(), DriverError> {
         let body = json!({
             "drive_id": id,
             "path_on_host": path,
             "is_root_device": is_root,
-            "is_read_only": false,
+            "is_read_only": read_only,
         });
         self.put(&format!("/drives/{id}"), &body).await
     }

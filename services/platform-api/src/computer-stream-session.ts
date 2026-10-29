@@ -299,7 +299,14 @@ export class Session {
       }
       this.close(ComputerStreamClose.vmSleeping, 'desktop stopped');
     } catch (err) {
-      if (!this.ended) this.close(closeCodeOf(err), 'desktop stream failed');
+      if (this.ended) return;
+      // The code only: neither the bearer nor any token belongs in the log.
+      const code = err instanceof ConnectError ? Code[err.code] : 'internal';
+      this.ctx.logger.warn(
+        { event: 'computer_stream.upstream_failed', code },
+        'desktop stream failed',
+      );
+      this.close(closeCodeOf(err), 'desktop stream failed');
     }
   }
 

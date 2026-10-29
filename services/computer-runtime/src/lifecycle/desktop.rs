@@ -60,7 +60,8 @@ impl ControlSink for DaemonGate {
 impl Lifecycle {
     /// Brings up `agent_id`'s desktop on the VM for `key` and records it in `computer.desktop`
     /// as `active`. The VM must be RUNNING and not held by a driver call (`UNAVAILABLE`,
-    /// `vm_busy`); an isolated VM only hosts its own agent. The display number is allocated
+    /// `vm_busy`); one whose guest identity is due for renewal is reset first
+    /// ([`Self::renew_if_due`]). An isolated VM only hosts its own agent. The display number is allocated
     /// once per agent and VM and stays stable across restarts.
     pub async fn ensure_desktop(
         &self,
@@ -70,6 +71,9 @@ impl Lifecycle {
         let mut vm = self.running_vm(key, agent_id).await?;
         if vm.pending.is_some_and(|p| p.live(self.clock.now_secs())) {
             return Err(vm_busy());
+        }
+        if let Some(renewed) = self.renew_if_due(key, &vm).await? {
+            vm = renewed;
         }
         // The live setting decides the mount, not the value cached on the VM row at its last wake.
         let shared = shared_access(self.store.as_ref(), &vm, agent_id).await?;

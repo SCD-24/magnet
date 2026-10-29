@@ -2,6 +2,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod identity;
 mod inflight;
 mod lease;
 mod renewal;

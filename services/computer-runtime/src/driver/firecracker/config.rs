@@ -66,6 +66,20 @@ impl RelayTargets {
     }
 }
 
+/// The issuer CA that signs the per-VM leaf certificates, and the trust bundle handed to each
+/// guest with its leaf. Only the paths are held; the files' contents are never read here and
+/// never logged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuerCa {
+    /// CA certificate (`VM_ISSUER_CA_CERT`).
+    pub cert: PathBuf,
+    /// CA private key (`VM_ISSUER_CA_KEY`).
+    pub key: PathBuf,
+    /// The runtime's own trust bundle (`COMPUTER_TLS_BUNDLE`), copied to each guest's config
+    /// drive as the VM daemon's bundle.
+    pub bundle: PathBuf,
+}
+
 /// How the Firecracker driver runs VMs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirecrackerConfig {
@@ -93,6 +107,8 @@ pub struct FirecrackerConfig {
     /// Targets of the guest-to-host vsock relays. Boxed to keep this config, and the
     /// `DriverConfig` variant carrying it, small.
     pub relays: Box<RelayTargets>,
+    /// The issuer CA for the per-VM leaf certificates. Boxed for the same reason as `relays`.
+    pub issuer: Box<IssuerCa>,
 }
 
 impl FirecrackerConfig {
@@ -143,6 +159,7 @@ impl FirecrackerConfig {
             network,
             boot_args: get("FIRECRACKER_BOOT_ARGS").unwrap_or_else(|| DEFAULT_BOOT_ARGS.into()),
             relays: Box::new(relays(&get)?),
+            issuer: Box::new(issuer(&get)?),
         })
     }
 
@@ -197,6 +214,16 @@ fn relays(get: &impl Fn(&str) -> Option<String>) -> Result<RelayTargets, ConfigE
         sync: None,
         egress_proxy: addr(get, "FIRECRACKER_EGRESS_PROXY_ADDR")?,
         object_store: object_store_addr(get)?,
+    })
+}
+
+/// The issuer CA paths (`VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY`) and the trust bundle
+/// (`COMPUTER_TLS_BUNDLE`), all required.
+fn issuer(get: &impl Fn(&str) -> Option<String>) -> Result<IssuerCa, ConfigError> {
+    Ok(IssuerCa {
+        cert: path(get, "VM_ISSUER_CA_CERT")?,
+        key: path(get, "VM_ISSUER_CA_KEY")?,
+        bundle: path(get, "COMPUTER_TLS_BUNDLE")?,
     })
 }
 

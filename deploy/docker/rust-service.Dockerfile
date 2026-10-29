@@ -20,6 +20,7 @@
 ARG RUST_IMAGE=rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
 ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 ARG RUST_BINS=rust-bins
+ARG DEBIAN_IMAGE=debian:12-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3
 
 FROM ${RUST_IMAGE} AS chef
 ENV CARGO_INCREMENTAL=0
@@ -42,6 +43,19 @@ FROM scratch AS rust-bins
 COPY --from=build /src/target/release/policy-guard /src/target/release/egress-proxy /src/target/release/oauth-broker /src/target/release/vm-daemon /src/target/release/computer-runtime /
 
 FROM ${RUST_BINS} AS bins-in
+
+FROM ${DEBIAN_IMAGE} AS computer-runtime-firecracker
+ARG GIT_SHA=unknown
+ARG BIN
+LABEL org.opencontainers.image.source="https://github.com/SCD-24/magnet" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.title="magnet-${BIN}"
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends e2fsprogs iproute2 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=bins-in /${BIN} /usr/local/bin/service
+USER 0:0
+ENTRYPOINT ["/usr/local/bin/service"]
 
 FROM ${RUNTIME_IMAGE}
 ARG GIT_SHA=unknown

@@ -44,6 +44,15 @@ local development that starts no VM. `firecracker` runs real microVMs and is con
 a host that fails its checks (binaries not executable, `/dev/kvm` not usable read-write, image or
 archive directory missing, cold-tier marker missing) stops the service.
 
+Under Docker Compose the real driver is the dev default (`VM_DRIVER=${VM_DRIVER:-firecracker}`): the
+container is privileged (it needs `/dev/kvm`), built from the `computer-runtime-firecracker` image
+target, and mounts the VM image read-only at `/opt/agent-vm` from `AGENT_VM_IMAGE_DIR` (default
+`.agent-vm-image/`). Build that image once with `pnpm vm:image` (version `dev`, matching the
+default `VM_IMAGE_VERSION`). The state and archive directories are separate named volumes; the
+one-shot `computer-cold-tier-init` creates the cold-tier marker before the runtime starts, and
+`tls-init` issues the `vm-issuer` intermediate CA (`VM_ISSUER_CA_*`). On a host without KVM set
+`VM_DRIVER=fake` and `COMPUTER_VMS_AVAILABLE=false` in `.env` (the latter stops platform-api and agent-runtime offering computer tools against a fake desktop); the fake ignores the `FIRECRACKER_*` and `VM_ISSUER_CA_*` settings.
+
 The Firecracker driver (`driver/firecracker/`):
 
 - **Jailer.** With `FIRECRACKER_JAILER_BIN`, each Firecracker process runs under the jailer
@@ -52,11 +61,32 @@ The Firecracker driver (`driver/firecracker/`):
   `<FIRECRACKER_STATE_DIR>/<firecracker binary name>/<vm_id>/root`, which is also the jailer's
   chroot root, so file paths are identical across boots and restores. It holds `rootfs.ext4` (a
   per-boot copy of the image rootfs), `vmlinux`, `workspace.ext4` and `volume-id` (the workspace
-  volume), `snapshot/{vmstate,mem}`, and `run/` (API socket, vsock socket and its relay sockets,
+  volume), `config.ext4` (the config drive; `config.d/` while it is built), `identity-expiry` (its
+  leaf's notAfter, in Unix seconds), `snapshot/{vmstate,mem}`, and `run/` (API socket, vsock socket and its relay sockets,
   pidfile, log). Images are read from `<FIRECRACKER_IMAGE_DIR>/<image_version>/{rootfs.ext4,vmlinux}`.
 - **Workspace volume.** Each VM has one persistent sparse ext4 volume of `FIRECRACKER_WORKSPACE_GIB`,
   created on the first start (with the host's `mkfs.ext4`) and attached as the second drive (`/dev/vdb`, mounted at `/home`).
   It survives pause, hibernate, restore, reset and archive.
+- **Guest identity.** Every cold boot (start, reset) mints a new leaf certificate with a new key,
+  signed by the issuer CA (`VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY`): SAN URI
+  `spiffe://magnet.local/vm/<vm_id>`, SAN DNS `vm-daemon` (the default `VM_DAEMON_TLS_DOMAIN`),
+  server and client auth, valid for 30 days. A restore mints nothing: the VM daemon loads its
+  certificate once, at boot, and a restored guest resumes that process from memory. It goes on `config.ext4`, a small ext4 built with the
+  host's `mkfs.ext4 -d` from a staging directory inside the VM root (removed once built, so the key
+  never leaves the VM root) and attached read-only as the third drive, id `config` (`/dev/vdc`,
+  mounted at `/etc/magnet`). Its root holds `vm-daemon.env` (setting `VM_DAEMON_TLS_CERT`,
+  `_KEY` and `_BUNDLE` to the files below under `/etc/magnet`), `tls.crt`, `tls.key` (mode 0600)
+  and `bundle.pem` (a copy of `COMPUTER_TLS_BUNDLE`). The image is mode 0600 and, with the jailer,
+  owned by the jailer uid like the other drives. The cold boot records the leaf's notAfter in
+  `identity-expiry`; a restore loads the snapshot over `config.ext4` as it is. When the recorded
+  expiry is past or less than 2 days away, or there is no record (a VM booted before records
+  existed), a restore (local or from cold storage) does not load the snapshot: it cold-boots the
+  VM instead, as a reset does, keeping the workspace volume and dropping the guest's memory state,
+  and logs the reason. A RUNNING or PAUSED VM in that state is reset the next time it is ensured
+  (`EnsureRunning`, an action, or opening a stream). A snapshot whose `vmstate` does not
+  name `config.ext4` (taken before the drive existed), or whose `config.ext4` is gone, is refused
+  before any VMM is launched and kept; reset the VM, which cold-boots it with the drive and keeps
+  the workspace volume.
 - **Snapshots.** Hibernate pauses the VM, writes a full snapshot (`vmstate` and `mem`) into
   `snapshot/`, then kills the VMM and releases its network. Restore loads the snapshot, moves it to
   `snapshot.consumed/` before the call returns (if that fails, the new VMM is killed), and deletes
@@ -281,6 +311,8 @@ REST settings routes to these RPCs and holds no write grants on `computer.agent_
 | `VM_IMAGE_VERSION`                | base-1        | Image new and reset VMs boot from                                                                                                                                                     |
 | `VM_DAEMON_URL_TEMPLATE`          | unset         | VM daemon gRPC URL with `{vm_id}` (driver `fake`); unset uses in-memory fake desktops. Ignored (warned) with `VM_DRIVER=firecracker`: the runtime dials through the VM's vsock device |
 | `VM_DAEMON_TLS_DOMAIN`            | vm-daemon     | Server name the VM daemon's certificate must carry                                                                                                                                    |
+| `VM_ISSUER_CA_CERT`               | required*     | Absolute path of the PEM issuer CA certificate that signs each Firecracker guest's leaf; ignored with the `fake` driver                                                               |
+| `VM_ISSUER_CA_KEY`                | required*     | Absolute path of that CA's PEM private key; ignored with the `fake` driver                                                                                                            |
 | `FIRECRACKER_BIN`                 | required*     | Absolute path of the `firecracker` binary; must be executable                                                                                                                         |
 | `FIRECRACKER_JAILER_BIN`          | unset         | Absolute path of `jailer`; unset runs Firecracker unjailed                                                                                                                            |
 | `FIRECRACKER_JAILER_UID`          | unset         | Uid Firecracker drops to; a number, required with the jailer                                                                                                                          |
@@ -315,7 +347,8 @@ answer `UNAVAILABLE` (`shared_files_unavailable`) after their validation and aut
 
 `VM_DRIVER` accepts `fake`, `firecracker` or empty (`fake`); any other value refuses to start. The
 `FIRECRACKER_*` variables are read only when `VM_DRIVER=firecracker`; `*` marks the ones that are
-then required. The three directories and `FIRECRACKER_BIN` and `FIRECRACKER_JAILER_BIN` must be
+then required, as are `VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY` and, as an absolute path, `COMPUTER_TLS_BUNDLE`
+(copied to each guest). The three directories and `FIRECRACKER_BIN` and `FIRECRACKER_JAILER_BIN` must be
 absolute paths without `.` or `..`; `FIRECRACKER_ARCHIVE_DIR` must not be inside
 `FIRECRACKER_STATE_DIR`. `FIRECRACKER_JAILER_UID` and `_GID` must both be set with the jailer and
 are refused without it. `FIRECRACKER_NETWORK=true` without `FIRECRACKER_JAILER_BIN` refuses to

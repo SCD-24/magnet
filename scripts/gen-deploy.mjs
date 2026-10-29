@@ -14,7 +14,7 @@ import { basename, dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
-import { tlsSpec } from './dev-all-tls.mjs';
+import { secretFilesOf, tlsSpec } from './dev-all-tls.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -55,6 +55,9 @@ const TLS_INIT_HOME = '/opt/tls-init';
 // One-shot in docker-compose.yml that re-applies the superuser role/database bootstrap on every
 // `up` (the postgres initdb scripts only run on an empty volume); `migrate` waits for it (#299).
 const DB_BOOTSTRAP = 'db-bootstrap';
+// One-shots in docker-compose.yml a service may name in compose.dependsOn; rendered as a wait for
+// them to complete. computer-cold-tier-init creates the cold-tier marker in the archive volume.
+const COMPOSE_ONE_SHOTS = ['computer-cold-tier-init'];
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
 
 /**
@@ -62,7 +65,7 @@ const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
  * @param {any} manifest - parsed manifest.
  * @returns {void}
  */
-function validateSchema(manifest) {
+export function validateSchema(manifest) {
   const validate = new Ajv({ allErrors: true }).compile(JSON.parse(read(SCHEMA)));
   if (validate(manifest)) return;
   const lines = validate.errors.map((e) => `  ${e.instancePath || '/'} ${e.message}`);
@@ -107,8 +110,8 @@ function checkDependsOn(services) {
   for (const svc of byName.values()) {
     for (const dep of svc.compose?.dependsOn ?? []) {
       const target = byName.get(dep);
-      if (!INFRA.includes(dep) && !target) {
-        errors.push(`${svc.name}: dependsOn ${dep} is neither infra nor a compose service`);
+      if (!INFRA.includes(dep) && !COMPOSE_ONE_SHOTS.includes(dep) && !target) {
+        errors.push(`${svc.name}: dependsOn ${dep} is neither infra, a one-shot nor a service`);
       } else if (target?.compose?.optIn && !svc.compose?.optIn) {
         errors.push(`${svc.name}: default-stack service depends on opt-in service ${dep}`);
       }
@@ -121,7 +124,7 @@ function checkDependsOn(services) {
  * Read and validate the manifest.
  * @returns {any[]} the services.
  */
-function loadServices() {
+export function loadServices() {
   const manifest = parse(read(MANIFEST));
   validateSchema(manifest);
   const names = new Set();
@@ -167,7 +170,7 @@ function healthcheck(svc) {
 }
 
 /**
- * Read-only bind mounts for mTLS material and secret files.
+ * Read-only bind mounts for mTLS material and secret files, then compose.volumes.
  * @param {any} svc - manifest service.
  * @returns {string[]} volume specs.
  */
@@ -175,9 +178,10 @@ function composeVolumes(svc) {
   const volumes = [];
   const tls = tlsSpec(svc);
   if (tls) volumes.push(`${TLS_DIR}/${svc.name}:${tls.mountPath}:ro`);
-  for (const file of svc.secretFiles ?? []) {
+  for (const file of secretFilesOf(svc)) {
     volumes.push(`${TLS_DIR}/${svc.name}/${basename(file.mountPath)}:${file.mountPath}:ro`);
   }
+  volumes.push(...(svc.compose?.volumes ?? []));
   return volumes;
 }
 
@@ -194,6 +198,20 @@ function composeEnv(svc) {
 }
 
 /**
+ * The one-shot a compose.dependsOn entry waits for, or undefined for a service to start first.
+ * @param {string} dep - compose.dependsOn entry.
+ * @returns {string | undefined} the one-shot's name.
+ */
+function oneShotFor(dep) {
+  // Vault is persistent and sealed after every restart: wait for the one-shot that
+  // initialises/unseals it (and creates the dev root token), not just for the container.
+  if (dep === 'vault') return VAULT_INIT;
+  // Wait for the bucket bootstrap one-shot (it itself waits for the minio container).
+  if (dep === 'minio') return MINIO_INIT;
+  return COMPOSE_ONE_SHOTS.includes(dep) ? dep : undefined;
+}
+
+/**
  * Compose depends_on block.
  * @param {any} svc - manifest service.
  * @param {Map<string, any>} byName - compose-enabled services by name.
@@ -202,22 +220,16 @@ function composeEnv(svc) {
 function composeDependsOn(svc, byName) {
   const deps = {};
   for (const dep of svc.compose?.dependsOn ?? []) {
-    if (dep === 'vault') {
-      // Vault is persistent and sealed after every restart: wait for the one-shot that
-      // initialises/unseals it (and creates the dev root token), not just for the container.
-      deps[VAULT_INIT] = { condition: 'service_completed_successfully' };
-      continue;
-    }
-    if (dep === 'minio') {
-      // Wait for the bucket bootstrap one-shot (it itself waits for the minio container).
-      deps[MINIO_INIT] = { condition: 'service_completed_successfully' };
+    const oneShot = oneShotFor(dep);
+    if (oneShot) {
+      deps[oneShot] = { condition: 'service_completed_successfully' };
       continue;
     }
     const target = byName.get(dep);
     const healthy = dep === 'postgres' || (target !== undefined && healthcheck(target));
     deps[dep] = { condition: healthy ? 'service_healthy' : 'service_started' };
   }
-  if (tlsSpec(svc) || svc.secretFiles) {
+  if (tlsSpec(svc) || secretFilesOf(svc).length > 0) {
     deps[TLS_INIT] = { condition: 'service_completed_successfully' };
   }
   if (svc.dependsOnMigrations) deps.migrate = { condition: 'service_completed_successfully' };
@@ -254,6 +266,7 @@ function composeBlock(svc, byName) {
     build: {
       context: '../..',
       dockerfile: svc.build.dockerfile,
+      ...(svc.compose?.target ? { target: svc.compose.target } : {}),
       ...(nonEmpty(svc.build.args) ? { args: svc.build.args } : {}),
     },
     ...(svc.compose?.optIn ? { profiles: ['apps'] } : {}),
@@ -264,6 +277,8 @@ function composeBlock(svc, byName) {
       .filter(([kind]) => kind !== 'internal')
       .map(([, p]) => `${p}:${p}`),
     ...(volumes.length > 0 ? { volumes } : {}),
+    ...(svc.compose?.privileged ? { privileged: true } : {}),
+    ...(svc.compose?.devices?.length ? { devices: svc.compose.devices } : {}),
   };
   const check = healthcheck(svc);
   if (check) block.healthcheck = check;
@@ -271,11 +286,26 @@ function composeBlock(svc, byName) {
 }
 
 /**
+ * Top-level `volumes:` declarations for the named volumes used in compose.volumes
+ * (a source without a `/`, `.` or `$` prefix is a named volume, not a bind mount).
+ * @param {any[]} services - compose-enabled manifest services.
+ * @returns {{volumes?: Record<string, object>}} `{ volumes }`, or `{}` when none.
+ */
+function namedVolumes(services) {
+  const names = services
+    .flatMap((s) => s.compose?.volumes ?? [])
+    .map((spec) => spec.split(':')[0])
+    .filter((src) => !/^[/.$]/.test(src));
+  const volumes = sorted(Object.fromEntries(names.map((name) => [name, {}])));
+  return nonEmpty(volumes) ? { volumes } : {};
+}
+
+/**
  * Render the Compose file.
  * @param {any[]} services - manifest services.
  * @returns {string} file content.
  */
-function renderCompose(services) {
+export function renderCompose(services) {
   const enabled = services.filter((s) => s.deploy.compose);
   const byName = new Map(enabled.map((s) => [s.name, s]));
   const image = parse(read(HELM_BASE)).migrations.image.repository;
@@ -300,7 +330,7 @@ function renderCompose(services) {
     '# Included by docker-compose.yml. `docker compose up` starts `migrate`, `tls-init` and the default stack;',
     '# services with compose.optIn (profile `apps`) need `docker compose --profile apps up`.',
   ];
-  return `${notes.join('\n')}\n\n${dump({ services: out })}`;
+  return `${notes.join('\n')}\n\n${dump({ services: out, ...namedVolumes(enabled) })}`;
 }
 
 /**
@@ -333,7 +363,7 @@ function helmService(svc) {
  * @param {any[]} services - manifest services.
  * @returns {string} file content.
  */
-function renderHelm(services) {
+export function renderHelm(services) {
   const map = {};
   for (const svc of services.filter((s) => s.deploy.kubernetes)) map[svc.name] = helmService(svc);
   const base = parse(read(HELM_BASE)) ?? {};
@@ -430,9 +460,11 @@ function main() {
   process.exit(1);
 }
 
-try {
-  main();
-} catch (err) {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  }
 }

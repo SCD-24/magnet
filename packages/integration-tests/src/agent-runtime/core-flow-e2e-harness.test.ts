@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   GUARD_WIRING_KEYS,
+  isWiredOut,
   MANIFEST_PATH,
   REAL_SERVICES,
   deriveEnv,
@@ -42,11 +43,9 @@ describe('core-flow harness environment', () => {
     '%s starts with the manifest env: its non-empty keys, only host:port rewritten',
     (service) => {
       const { manifest: all, env, rewrites } = deriveEnv(service, DB_URL, TARGETS);
-      // agent-runtime's policy-guard wiring needs a real guard and certs: left out in-process.
+      // Policy-guard (agent-runtime) and computer-runtime wiring need real peers and certs: left out in-process.
       const manifest = Object.fromEntries(
-        Object.entries(all).filter(
-          ([key]) => service !== 'agent-runtime' || !GUARD_WIRING_KEYS.includes(key),
-        ),
+        Object.entries(all).filter(([key]) => !isWiredOut(service, key)),
       );
       // The service's own PORT is the one host:port value that is not a URL: ephemeral in-process.
       const expected = entries({

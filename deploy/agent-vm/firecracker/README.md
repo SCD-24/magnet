@@ -6,10 +6,23 @@ guest: root filesystem, kernel and the pinned Firecracker binaries.
 ## Build
 
 ```sh
-CONTAINER_ENGINE=docker OUT=/var/lib/magnet/vm-image VM_IMAGE_VERSION=v1 scripts/agent-vm-image.sh
+CONTAINER_ENGINE=docker KEYSET_ROOT_KEY_PEM=/path/to/root.pem OUT=/var/lib/magnet/vm-image VM_IMAGE_VERSION=v1 scripts/agent-vm-image.sh
 ```
 
-Inputs (environment) and outputs are documented in the script header. Defaults: `IMAGE_SIZE=4G`
+The build refuses to start (exit 2, before any download or build) without the key-set root public
+key, which the VM daemon trusts to verify the key sets it receives. Give one of:
+
+- `KEYSET_ROOT_PUBKEY`: 64 hex characters, the raw 32-byte Ed25519 public key.
+- `KEYSET_ROOT_KEY_PEM`: path to the root private key PEM; the script derives the public key with
+  `openssl pkey -in "$KEYSET_ROOT_KEY_PEM" -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \n'`
+  and only reads the file. `KEYSET_ROOT_PUBKEY` wins when both are set. The dev guard root key that
+  `tls-init` writes is `<MAGNET_TLS_DIR>/policy-guard/guard-root-key/root.pem`.
+
+The key is passed as the Dockerfile build arg `KEYSET_ROOT_PUBKEY`, lands in the guest at
+`/usr/local/share/magnet/keyset-root.pub` and is recorded as `keyset_root_pubkey` in `manifest.json`.
+It must be the public half of the key the Policy Guard signs with (`GUARD_KEYSET_ROOT_KEY_DIR`).
+
+Other inputs (environment) and outputs are documented in the script header. Defaults: `IMAGE_SIZE=4G`
 (sparse), `OUT=./.agent-vm-image`, `VM_IMAGE_VERSION` = short git sha.
 
 Output:
@@ -17,7 +30,7 @@ Output:
 ```
 $OUT/<VM_IMAGE_VERSION>/rootfs.ext4     root filesystem, /dev/vda
 $OUT/<VM_IMAGE_VERSION>/vmlinux         Firecracker CI kernel 6.1.155 (md5 verified)
-$OUT/<VM_IMAGE_VERSION>/manifest.json   version, git sha, sha256 per file, boot_args
+$OUT/<VM_IMAGE_VERSION>/manifest.json   version, git sha, keyset root public key, sha256 per file, boot_args
 $OUT/bin/{firecracker,jailer}           Firecracker v1.17.0 (sha256 verified)
 ```
 

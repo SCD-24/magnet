@@ -183,6 +183,30 @@ describe('buildServiceList over the real manifest', () => {
     expect(names).toContain('vm-daemon');
   });
 
+  it('defaults host processes to the fake VM driver with computers off when .env sets no VM_DRIVER', () => {
+    const dotenv = localDotenv({ VM_DRIVER: '', COMPUTER_VMS_AVAILABLE: '' });
+    expect(forService('computer-runtime', dotenv).env.VM_DRIVER).toBe('fake');
+    expect(forService('platform-api', dotenv).env.COMPUTER_VMS_AVAILABLE).toBe('false');
+    expect(forService('agent-runtime', dotenv).env.COMPUTER_VMS_AVAILABLE).toBe('false');
+  });
+
+  it('keeps an explicit VM_DRIVER and the compose COMPUTER_VMS_AVAILABLE default', () => {
+    const dotenv = localDotenv({ VM_DRIVER: 'firecracker', COMPUTER_VMS_AVAILABLE: '' });
+    expect(forService('computer-runtime', dotenv).env.VM_DRIVER).toBe('firecracker');
+    expect(forService('platform-api', dotenv).env.COMPUTER_VMS_AVAILABLE).toBe('true');
+  });
+
+  it('turns computers off for an explicit fake VM_DRIVER with a blank COMPUTER_VMS_AVAILABLE', () => {
+    const dotenv = localDotenv({ VM_DRIVER: 'fake', COMPUTER_VMS_AVAILABLE: '' });
+    expect(forService('computer-runtime', dotenv).env.VM_DRIVER).toBe('fake');
+    expect(forService('platform-api', dotenv).env.COMPUTER_VMS_AVAILABLE).toBe('false');
+  });
+
+  it('lets an explicit COMPUTER_VMS_AVAILABLE win over the fake driver default', () => {
+    const dotenv = localDotenv({ VM_DRIVER: 'fake', COMPUTER_VMS_AVAILABLE: 'true' });
+    expect(forService('platform-api', dotenv).env.COMPUTER_VMS_AVAILABLE).toBe('true');
+  });
+
   it('uses pnpm for node and static services and cargo for rust', () => {
     const cmd = (name: string) => {
       const { command, args } = forService(name);

@@ -95,7 +95,8 @@ impl Default for IdleTimers {
 /// Which hypervisor backs the VM driver, from `VM_DRIVER`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DriverConfig {
-    /// The in-memory fake; no real VMs are started. `FIRECRACKER_*` are ignored.
+    /// The in-memory fake; no real VMs are started. `FIRECRACKER_*` and `VM_ISSUER_CA_*` are
+    /// ignored, so one deployment's env (Compose) serves both drivers.
     Fake,
     /// Firecracker microVMs, configured by `FIRECRACKER_*`.
     Firecracker(FirecrackerConfig),

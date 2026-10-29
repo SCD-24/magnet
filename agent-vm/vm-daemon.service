@@ -3,6 +3,7 @@ Description=Magnet VM daemon
 # network.target, not network-online.target: a Firecracker guest has no network interface,
 # so network-online would never settle and the daemon would wait out its timeout on every boot.
 After=network.target
+RequiresMountsFor=/etc/magnet
 
 [Service]
 ExecStart=/usr/local/bin/vm-daemon

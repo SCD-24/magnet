@@ -15,9 +15,11 @@ const MIN_QUOTED_LENGTH = 2;
  * config (MODEL_ALLOWLIST), or the SPIRE bootstrap token (SPIRE_JOIN_TOKEN). MAGNET_TLS_DIR is
  * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all. OIDC_DISCOVERY_URL is
  * treated as unset when empty (host processes fetch discovery from OIDC_ISSUER itself).
- * COMPUTER_URL and COMPUTER_TICKET_SECRET are unset by default: the computer routes of
- * platform-api then answer 503 (computer-runtime is opt-in). The SHARED_FILES_* settings are
- * read only by computer-runtime and are likewise opt-in. WEB_SEARCH_PROVIDER may be empty:
+ * COMPUTER_URL may stay unset (the manifest sets it); COMPUTER_TICKET_SECRET is required, as
+ * platform-api's compose.env requires it. VM_DRIVER, COMPUTER_VMS_AVAILABLE, VM_IMAGE_VERSION and
+ * AGENT_VM_IMAGE_DIR default in the manifest or in dev-all-services (VM_DRIVER=fake runs
+ * computer-runtime without KVM). The SHARED_FILES_*
+ * settings are opt-in. WEB_SEARCH_PROVIDER may be empty:
  * the manifests then default it to `brave`, and each user turns web search on with their own key.
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
@@ -30,7 +32,10 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'MAGNET_TLS_DIR',
   'OIDC_DISCOVERY_URL',
   'COMPUTER_URL',
-  'COMPUTER_TICKET_SECRET',
+  'VM_DRIVER',
+  'COMPUTER_VMS_AVAILABLE',
+  'VM_IMAGE_VERSION',
+  'AGENT_VM_IMAGE_DIR',
   'SHARED_FILES_S3_ENDPOINT',
   'SHARED_FILES_S3_PUBLIC_ENDPOINT',
   'SHARED_FILES_S3_ACCESS_KEY',

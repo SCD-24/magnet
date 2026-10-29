@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { interpolate } from './dev-all-env.mjs';
-import { resolveTlsDir, tlsSpec } from './dev-all-tls.mjs';
+import { resolveTlsDir, secretFilesOf, tlsSpec } from './dev-all-tls.mjs';
 
 const INFRA_HOSTS = ['postgres', 'keycloak', 'temporal', 'vault', 'minio', 'spire-server'];
 const DEFAULT_PG_PORT = '5432';
@@ -44,7 +44,7 @@ function localizePath(value, svc, tlsBase) {
   const tls = tlsSpec(svc);
   const tlsRest = tls ? restUnder(value, tls.mountPath) : undefined;
   if (tlsRest !== undefined) return path.join(tlsBase, svc.name, tlsRest);
-  for (const file of svc.secretFiles ?? []) {
+  for (const file of secretFilesOf(svc)) {
     const rest = restUnder(value, file.mountPath);
     if (rest === undefined) continue;
     return path.join(tlsBase, svc.name, path.basename(file.mountPath), rest);
@@ -172,14 +172,32 @@ function buildSpec(svc, dotenv, ctx) {
 }
 
 /**
+ * Host processes cannot run Firecracker (root, /dev/kvm): unless .env sets VM_DRIVER,
+ * computer-runtime uses the fake driver. Whenever the effective driver is fake, agents are not
+ * offered computer tools unless .env sets COMPUTER_VMS_AVAILABLE explicitly.
+ * @param {Record<string, string>} dotenv - parsed .env.
+ * @returns {Record<string, string>} dotenv with the host defaults filled in.
+ */
+function withHostDefaults(dotenv) {
+  const driver = dotenv.VM_DRIVER || 'fake';
+  if (driver !== 'fake') return dotenv;
+  return {
+    ...dotenv,
+    VM_DRIVER: driver,
+    COMPUTER_VMS_AVAILABLE: dotenv.COMPUTER_VMS_AVAILABLE || 'false',
+  };
+}
+
+/**
  * One host-run process spec per manifest service, in manifest order.
  * @param {{ services: any[] }} manifest - parsed deploy/services.yaml.
- * @param {Record<string, string>} dotenv - parsed .env.
+ * @param {Record<string, string>} rawDotenv - parsed .env.
  * @param {{ composeDir: string, tlsDir?: string }} options - absolute deploy/compose path and an
  *   optional TLS directory override.
  * @returns {{ name: string, command: string, args: string[], env: Record<string, string> }[]} specs.
  */
-export function buildServiceList(manifest, dotenv, options) {
+export function buildServiceList(manifest, rawDotenv, options) {
+  const dotenv = withHostDefaults(rawDotenv);
   const ctx = {
     hosts: [...manifest.services.map((svc) => svc.name), ...INFRA_HOSTS],
     tlsBase: options.tlsDir ?? resolveTlsDir(options.composeDir),

@@ -130,6 +130,12 @@ pub trait VmDriver: Send + Sync {
     /// archived, else cold-boots from the image with the restored volume. Ends running. Fails
     /// with [`DriverErrorKind::NothingArchived`] when there is no archive and no VMM.
     async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Why the VM's running (or paused) guest must be cold-booted (`reset`) before it is used,
+    /// if it must: a guest keeps the identity it booted with, so only a cold boot renews one
+    /// that expires soon. `None` (the default) for a driver whose guests need no renewal.
+    async fn renewal_due(&self, _vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
+        Ok(None)
+    }
 }
 
 /// The hypervisor process behind a VM, as the driver sees it.

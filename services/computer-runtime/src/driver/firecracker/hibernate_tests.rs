@@ -17,7 +17,8 @@ use super::tests::{as_root, guest_ran, image, pid_of, stand_in_cfg, writable};
 use crate::driver::{Observe, VmDriver, VmmState};
 
 /// Answers as a running guest; the first `PUT /snapshot/create` writes the snapshot's temp
-/// files, then runs `fault` on the snapshot directory.
+/// files (its `vmstate` naming the config drive, as Firecracker's does), then runs `fault` on
+/// the snapshot directory.
 fn serve_snapshot(
     socket: &Path,
     l: &VmLayout,
@@ -26,10 +27,12 @@ fn serve_snapshot(
     let tmp = |p: PathBuf| p.with_extension("tmp");
     let (vmstate, mem) = (tmp(l.snapshot_vmstate()), tmp(l.snapshot_mem()));
     let dir = l.snapshot_dir();
+    let drive = l.api_path(&l.config_drive()).unwrap();
+    let state = format!("vmstate 2 {}", drive.display());
     let first = AtomicBool::new(true);
     serve_seen(socket, move |line| {
         if line.starts_with("PUT /snapshot/create") && first.swap(false, Ordering::SeqCst) {
-            std::fs::write(&vmstate, b"vmstate 2").unwrap();
+            std::fs::write(&vmstate, &state).unwrap();
             std::fs::write(&mem, b"memory 2").unwrap();
             fault(&dir);
         }
@@ -74,7 +77,8 @@ async fn a_failure_after_the_snapshot_is_complete_kills_the_vmm_and_keeps_the_sn
     let seen = d.observe(&spec(ID)).await.unwrap();
     assert_eq!((seen.vmm, seen.snapshot), (VmmState::None, true));
     assert_eq!(std::fs::read(l.snapshot_mem()).unwrap(), b"memory 2");
-    assert_eq!(std::fs::read(l.snapshot_vmstate()).unwrap(), b"vmstate 2");
+    let state = std::fs::read(l.snapshot_vmstate()).unwrap();
+    assert!(state.starts_with(b"vmstate 2 "), "{state:?}");
     let err = d.hibernate(&spec(ID)).await.unwrap_err();
     assert!(err.message().contains("snapshot"), "{err}");
     writable(&l.snapshot_dir());

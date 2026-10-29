@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use super::super::config::tests::{base_env, parse};
 use super::super::files::tests::{blocks, sparse_file};
+use super::super::identity::tests::issuer_files;
+use super::super::renewal::tests::expires_in;
 use super::*;
 
 const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
@@ -16,7 +18,7 @@ pub(crate) struct Env {
 }
 
 /// An unjailed, network-less config with `state/`, `images/` and `cold/` (holding the cold-tier
-/// marker) in a tempdir.
+/// marker) in a tempdir, and a throwaway issuer CA and trust bundle ([`issuer_files`]).
 pub(crate) fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     let mut env = base_env();
@@ -30,21 +32,27 @@ pub(crate) fn env() -> Env {
         env.insert(key, path.display().to_string());
     }
     std::fs::write(dir.path().join("cold").join(COLD_TIER_MARKER), b"").unwrap();
+    issuer_files(dir.path(), &mut env);
     Env {
         cfg: parse(&env).unwrap(),
         _dir: dir,
     }
 }
 
-/// Writes a sparse workspace volume, a volume id and, when `snapshot`, a rootfs copy and
-/// snapshot files, as a hibernated VM leaves them.
+/// Writes a sparse workspace volume, a volume id and, when `snapshot`, a rootfs copy, snapshot
+/// files and the config drive with an identity a week from expiry, as a hibernated VM leaves
+/// them (its `vmstate` naming the config drive).
 pub(crate) fn hibernated(layout: &VmLayout, snapshot: bool) {
     std::fs::create_dir_all(layout.snapshot_dir()).unwrap();
     sparse_file(&layout.workspace());
     std::fs::write(layout.volume_id(), "VOL1").unwrap();
     if snapshot {
         std::fs::write(layout.rootfs(), b"rootfs").unwrap();
-        std::fs::write(layout.snapshot_vmstate(), b"vmstate").unwrap();
+        std::fs::write(layout.config_drive(), b"config").unwrap();
+        expires_in(layout, 7 * 24 * 60 * 60);
+        let drive = layout.api_path(&layout.config_drive()).unwrap();
+        let vmstate = format!("vmstate {}", drive.display());
+        std::fs::write(layout.snapshot_vmstate(), vmstate).unwrap();
         std::fs::write(layout.snapshot_mem(), b"memory").unwrap();
     }
 }

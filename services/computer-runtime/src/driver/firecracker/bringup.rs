@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::api::ApiClient;
 use super::layout::{self, VmLayout};
-use super::{archive, files, net, process};
+use super::{archive, files, identity, net, process};
 use super::{FirecrackerDriver, OpGuard, API_TIMEOUT};
 use crate::driver::{DriverError, VmSpec};
 
@@ -15,7 +15,8 @@ const GUEST_CID: u32 = 3;
 impl FirecrackerDriver {
     /// Cold boot into `guard`: fetches the volume back from `manifest` if it is only in cold
     /// storage, drops any (now stale) snapshot, ensures the volume, copies kernel and rootfs
-    /// from the image, then launches and configures the VMM.
+    /// from the image, builds the config drive with a fresh identity
+    /// ([`identity::write_config_drive`]), then launches and configures the VMM.
     pub(super) async fn boot(
         &self,
         guard: &mut OpGuard,
@@ -46,6 +47,7 @@ impl FirecrackerDriver {
         for path in [layout.kernel(), layout.rootfs(), layout.workspace()] {
             files::own(&self.cfg, &path)?;
         }
+        identity::write_config_drive(&self.cfg, layout, guard).await?;
         self.network_up(layout).await?;
         process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
         self.configure(&vmm_api(guard)?, layout).await
@@ -75,35 +77,52 @@ impl FirecrackerDriver {
         files::sync(vec![layout.root().to_path_buf()]).await
     }
 
-    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`), vsock, then `InstanceStart`.
+    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`, read-only config `vdc`), vsock,
+    /// then `InstanceStart`.
     /// No network interface: the vsock ports are the guest's only way out.
     async fn configure(&self, api: &ApiClient, layout: &VmLayout) -> Result<(), DriverError> {
         let cfg = &self.cfg;
         api.machine_config(cfg.vcpus, cfg.mem_mib).await?;
         api.boot_source(&layout.api_path(&layout.kernel())?, &cfg.boot_args)
             .await?;
-        api.drive("rootfs", &layout.api_path(&layout.rootfs())?, true)
+        api.drive("rootfs", &layout.api_path(&layout.rootfs())?, true, false)
             .await?;
-        api.drive("workspace", &layout.api_path(&layout.workspace())?, false)
-            .await?;
+        api.drive(
+            "workspace",
+            &layout.api_path(&layout.workspace())?,
+            false,
+            false,
+        )
+        .await?;
+        api.drive(
+            "config",
+            &layout.api_path(&layout.config_drive())?,
+            false,
+            true,
+        )
+        .await?;
         api.vsock(GUEST_CID, &layout.api_path(&layout.vsock_socket())?)
             .await?;
         api.instance_start().await
     }
 
     /// Restores the local snapshot into `guard` so that every step that can fail happens
-    /// before the guest runs: deletes a leftover [`VmLayout::snapshot_consumed`] before any VMM
-    /// exists, launches one, loads the snapshot paused, moves it to the consumed name (synced),
-    /// and only then resumes the guest, so a snapshot is never loaded again over a volume a
-    /// guest wrote. On `Err` the still-armed guard kills the VMM: before the move the guest
-    /// never ran and the snapshot is still restorable; after it (a failed sync or resume) the
-    /// guest never ran either, the volume is as hibernated, and only a cold boot is left. The
+    /// before the guest runs: refuses a snapshot from before the config drive, or without one
+    /// ([`identity::check_snapshot`]: the VM needs a reset), deletes a leftover
+    /// [`VmLayout::snapshot_consumed`] before any VMM exists, launches a VMM over the config
+    /// drive as it is (the restored daemon keeps the identity it loaded at boot; the caller
+    /// checked it is not due, [`super::renewal`]), loads the snapshot paused, moves it to the consumed name (synced), and only then resumes the guest, so a
+    /// snapshot is never loaded again over a volume a guest wrote. On `Err` the still-armed
+    /// guard kills the VMM: before the move the guest never ran and the snapshot is still
+    /// restorable; after it (a failed sync or resume) the guest never ran either, the volume
+    /// is as hibernated, and only a cold boot is left. The
     /// caller deletes the consumed snapshot once the VMM is registered.
     pub(super) async fn load_snapshot(
         &self,
         guard: &mut OpGuard,
         layout: &VmLayout,
     ) -> Result<(), DriverError> {
+        identity::check_snapshot(layout).await?;
         let consumed = layout.snapshot_consumed();
         files::remove(&consumed).await?;
         self.network_up(layout).await?;

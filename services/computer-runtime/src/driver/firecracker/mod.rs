@@ -33,10 +33,12 @@ pub mod config;
 pub mod files;
 pub mod host;
 pub mod ident;
+pub mod identity;
 pub mod layout;
 pub mod net;
 pub mod process;
 pub mod relay;
+pub mod renewal;
 pub mod vsock;
 
 mod adopt;
@@ -46,7 +48,7 @@ mod ops;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use tokio::sync::OwnedMutexGuard;
@@ -212,6 +214,12 @@ impl VmDriver for FirecrackerDriver {
     async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("restore_archived", vm, self.restore_archived_locked(vm))
             .await
+    }
+    /// Reads the VM's identity expiry record ([`renewal::due`]); needs no lock, since the
+    /// record is replaced by a rename.
+    async fn renewal_due(&self, vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
+        let due = renewal::due(&self.layout(vm)?, SystemTime::now())?;
+        Ok(due.map(renewal::Due::as_str))
     }
 }
 

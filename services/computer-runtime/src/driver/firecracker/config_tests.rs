@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::config::{Config, DriverConfig};
 
 /// A complete, valid unjailed environment without networking.
 pub(crate) fn base_env() -> HashMap<&'static str, String> {
@@ -12,6 +13,12 @@ pub(crate) fn base_env() -> HashMap<&'static str, String> {
         ("FIRECRACKER_IMAGE_DIR", "/opt/fc/images".into()),
         ("FIRECRACKER_ARCHIVE_DIR", "/mnt/cold".into()),
         ("FIRECRACKER_NETWORK", "false".into()),
+        ("VM_ISSUER_CA_CERT", "/etc/magnet/issuer/ca.pem".into()),
+        ("VM_ISSUER_CA_KEY", "/etc/magnet/issuer/ca.key".into()),
+        (
+            "COMPUTER_TLS_BUNDLE",
+            "/var/run/magnet/tls/bundle.pem".into(),
+        ),
     ])
 }
 
@@ -109,6 +116,16 @@ fn invalid_environments_name_the_offending_key() {
             Some("1000"),
             "FIRECRACKER_JAILER_GID",
         ),
+        ("VM_ISSUER_CA_CERT", None, "VM_ISSUER_CA_CERT"),
+        ("VM_ISSUER_CA_CERT", Some("ca.pem"), "VM_ISSUER_CA_CERT"),
+        ("VM_ISSUER_CA_KEY", None, "VM_ISSUER_CA_KEY"),
+        ("VM_ISSUER_CA_KEY", Some("keys/ca.key"), "VM_ISSUER_CA_KEY"),
+        ("COMPUTER_TLS_BUNDLE", None, "COMPUTER_TLS_BUNDLE"),
+        (
+            "COMPUTER_TLS_BUNDLE",
+            Some("bundle.pem"),
+            "COMPUTER_TLS_BUNDLE",
+        ),
     ];
     for &(key, value, want) in cases {
         let mut env = base_env();
@@ -139,6 +156,34 @@ fn the_jailer_needs_both_ids_as_numbers() {
     let mut env = jailed_env();
     env.insert("FIRECRACKER_JAILER_BIN", "jailer".into());
     assert_eq!(parse(&env).unwrap_err().0, "FIRECRACKER_JAILER_BIN");
+}
+
+#[test]
+fn the_issuer_ca_paths_are_read_as_given() {
+    let cfg = parse(&base_env()).unwrap();
+    assert_eq!(cfg.issuer.cert, PathBuf::from("/etc/magnet/issuer/ca.pem"));
+    assert_eq!(cfg.issuer.key, PathBuf::from("/etc/magnet/issuer/ca.key"));
+    assert_eq!(
+        cfg.issuer.bundle,
+        PathBuf::from("/var/run/magnet/tls/bundle.pem")
+    );
+}
+
+/// Compose sets the issuer CA paths whichever driver `VM_DRIVER` picks, so the fake ignores them.
+#[test]
+fn the_fake_driver_ignores_the_issuer_ca_keys() {
+    for driver in [None, Some("fake")] {
+        let mut env = HashMap::from([
+            ("DATABASE_URL", "postgres://x".to_string()),
+            ("VM_ISSUER_CA_CERT", "/etc/ca.crt".to_string()),
+            ("VM_ISSUER_CA_KEY", "/etc/ca.key".to_string()),
+        ]);
+        if let Some(d) = driver {
+            env.insert("VM_DRIVER", d.into());
+        }
+        let cfg = Config::from_lookup(|k| env.get(k).cloned()).unwrap();
+        assert_eq!(cfg.vm_driver, DriverConfig::Fake, "driver {driver:?}");
+    }
 }
 
 #[test]

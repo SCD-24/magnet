@@ -4,7 +4,7 @@
 
 use super::api::ApiClient;
 use super::layout::VmLayout;
-use super::{archive, files, net};
+use super::{archive, files, net, renewal};
 use super::{FirecrackerDriver, OpGuard, TERMINATE_WAIT};
 use crate::driver::{DriverError, VmSpec, VmmState};
 
@@ -118,7 +118,9 @@ impl FirecrackerDriver {
         files::rename(&vmstate_tmp, &vmstate)
     }
 
-    /// Restores from the local snapshot unless a registered VMM already answers.
+    /// Restores from the local snapshot unless a registered VMM already answers; cold-boots
+    /// instead, as a reset does, when the identity the snapshot's guest serves is due for
+    /// renewal ([`renewal::restore_refused`]).
     pub(super) async fn restore_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         if self.answers(&layout).await {
@@ -131,6 +133,9 @@ impl FirecrackerDriver {
                 vm.id
             )));
         }
+        if renewal::restore_refused(&layout)? {
+            return self.rebuild(vm, &layout).await;
+        }
         let mut guard = self.guard(&layout);
         self.load_snapshot(&mut guard, &layout).await?;
         self.finish(guard, &layout, VmmState::Running)?;
@@ -138,17 +143,23 @@ impl FirecrackerDriver {
         Ok(())
     }
 
-    /// Kills any VMM, drops the snapshot and rootfs copy, then boots from the image.
+    /// Kills any VMM, then [`Self::rebuild`]s the VM.
     pub(super) async fn reset_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         self.kill(&layout).await?;
-        let copy = archive::for_boot(&self.cfg, &layout)?;
+        self.rebuild(vm, &layout).await
+    }
+
+    /// With no VMM: drops the snapshot and rootfs copy, then boots from the image (fetching an
+    /// archived volume back when there is no local one) and discards any archive copy.
+    async fn rebuild(&self, vm: &VmSpec, layout: &VmLayout) -> Result<(), DriverError> {
+        let copy = archive::for_boot(&self.cfg, layout)?;
         files::remove(&layout.snapshot_dir()).await?;
         files::remove(&layout.rootfs()).await?;
-        let mut guard = self.guard(&layout);
-        self.boot(&mut guard, &layout, vm, copy.as_ref()).await?;
-        self.finish(guard, &layout, VmmState::Running)?;
-        self.tidy(&layout, false, copy.is_some()).await;
+        let mut guard = self.guard(layout);
+        self.boot(&mut guard, layout, vm, copy.as_ref()).await?;
+        self.finish(guard, layout, VmmState::Running)?;
+        self.tidy(layout, false, copy.is_some()).await;
         Ok(())
     }
 
@@ -173,8 +184,8 @@ impl FirecrackerDriver {
         Ok(())
     }
 
-    /// Fetches the archive back unless a local volume (never older) exists, restores the
-    /// snapshot if there is one, else cold-boots; the archive is deleted once the VM is up.
+    /// Brings the archive back ([`Self::bring_back`]); the archive is deleted once the VM is
+    /// up.
     pub(super) async fn restore_archived_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         let manifest = archive::complete(&self.cfg, &vm.id)?;
@@ -190,21 +201,42 @@ impl FirecrackerDriver {
         };
         self.kill(&layout).await?;
         let mut guard = self.guard(&layout);
-        if !layout.workspace().exists() {
+        let restored = self.bring_back(&mut guard, &layout, vm, &manifest).await?;
+        self.finish(guard, &layout, VmmState::Running)?;
+        self.tidy(&layout, restored, true).await;
+        Ok(())
+    }
+
+    /// Fetches the archive back unless a local volume (never older) exists, then restores the
+    /// snapshot if there is one whose identity is not due for renewal
+    /// ([`renewal::restore_refused`]; a refused snapshot is not fetched), else cold-boots.
+    /// Returns whether the snapshot was restored.
+    async fn bring_back(
+        &self,
+        guard: &mut OpGuard,
+        layout: &VmLayout,
+        vm: &VmSpec,
+        manifest: &archive::Manifest,
+    ) -> Result<bool, DriverError> {
+        let fetch = !layout.workspace().exists();
+        let snapshot = if fetch {
+            manifest.has_snapshot
+        } else {
+            archive::has_snapshot(layout)
+        };
+        let restore = snapshot && !renewal::restore_refused(layout)?;
+        if fetch {
             files::remove(&layout.snapshot_dir()).await?;
             files::remove(&layout.rootfs()).await?;
             files::mkdir(layout.root())?;
-            archive::fetch(&self.cfg, &layout, &manifest, true, &mut guard).await?;
+            archive::fetch(&self.cfg, layout, manifest, restore, guard).await?;
         }
-        let snapshot = archive::has_snapshot(&layout);
-        if snapshot {
-            self.load_snapshot(&mut guard, &layout).await?;
+        if restore {
+            self.load_snapshot(guard, layout).await?;
         } else {
-            self.boot(&mut guard, &layout, vm, None).await?;
+            self.boot(guard, layout, vm, None).await?;
         }
-        self.finish(guard, &layout, VmmState::Running)?;
-        self.tidy(&layout, snapshot, true).await;
-        Ok(())
+        Ok(restore)
     }
 
     /// Whether a registered VMM answers its API.

@@ -31,6 +31,11 @@ export class AsyncQueue<T extends object> implements AsyncIterable<T> {
         this.close();
         return Promise.resolve({ value: undefined, done: true });
       },
+      // connect's abortable wrapper requires throw(); like return() it closes, then rejects.
+      throw: (err?: unknown) => {
+        this.close();
+        return Promise.reject(err);
+      },
     };
   }
 }

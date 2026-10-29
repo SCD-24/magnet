@@ -7,6 +7,9 @@
  * Services declare their mTLS files with `mtls` (Helm and Compose) or `compose.tls` (Compose only,
  * e.g. agent-runtime's RUNTIME_TLS_* client cert). Every leaf cert carries one SPIFFE URI SAN,
  * spiffe://magnet.local/<service>, which Policy Guard uses to authorize callers.
+ * A `secretFiles` (or Compose-only `compose.secretFiles`) entry may also list `<name>.crt` followed by `<name>.key`: that pair is an
+ * intermediate CA (CN <name>, CA:TRUE pathlen:0) signed by the dev CA, for services that mint
+ * their own leaves (computer-runtime's `vm-issuer`). List the `.crt` first; it writes both files.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -52,6 +55,15 @@ export function tlsSpec(svc) {
 }
 
 /**
+ * The service's secret files: `secretFiles`, then the Compose-only `compose.secretFiles`.
+ * @param {any} svc - manifest service.
+ * @returns {{mountPath: string, keys: string[]}[]} the entries.
+ */
+export function secretFilesOf(svc) {
+  return [...(svc.secretFiles ?? []), ...(svc.compose?.secretFiles ?? [])];
+}
+
+/**
  * File basenames for a service's mTLS env entries (cert, key, CA bundle order). The CA bundle is
  * `<prefix>_TLS_BUNDLE`, or `<prefix>_TLS_CA` for services that name it that way.
  * @param {any} svc - manifest service.
@@ -76,11 +88,11 @@ function mtlsFiles(svc) {
  */
 export function tlsTargets(manifest) {
   return (manifest.services ?? [])
-    .filter((svc) => tlsSpec(svc) || svc.secretFiles)
+    .filter((svc) => tlsSpec(svc) || secretFilesOf(svc).length > 0)
     .map((svc) => ({
       name: svc.name,
       files: mtlsFiles(svc),
-      secretDirs: (svc.secretFiles ?? []).map((file) => ({
+      secretDirs: secretFilesOf(svc).map((file) => ({
         dir: basename(file.mountPath),
         keys: [...file.keys],
       })),
@@ -207,14 +219,48 @@ function issueLeaf(openssl, tlsDir, target) {
 }
 
 /**
- * Write one guard secret file (Ed25519 PEM or validity-window JSON).
+ * Issue an intermediate CA (cert at `certPath`, key beside it as `<stem>.key`) signed by the dev
+ * CA. pathlen:0 so it can sign leaves but no further CAs.
  * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} tlsDir - TLS directory holding the root CA.
+ * @param {string} certPath - destination of the `.crt`.
+ * @returns {void}
+ */
+function issueIntermediateCa(openssl, tlsDir, certPath) {
+  const keyPath = certPath.replace(/\.crt$/, '.key');
+  const tmp = mkdtempSync(join(tmpdir(), 'magnet-tls-'));
+  try {
+    const ext = join(tmp, 'ext.cnf');
+    const csr = join(tmp, 'req.csr');
+    const usage = 'keyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n';
+    writeFileSync(ext, `basicConstraints=critical,CA:TRUE,pathlen:0\n${usage}`);
+    const cn = basename(certPath, '.crt');
+    openssl(['req', ...CURVE, '-keyout', keyPath, '-out', csr, '-subj', `/CN=${cn}`]);
+    const sign = ['x509', '-req', '-in', csr, '-CA', join(tlsDir, 'ca.crt')];
+    sign.push('-CAkey', join(tlsDir, 'ca.key'), '-CAserial', join(tmp, 'ca.srl'));
+    sign.push('-CAcreateserial', '-out', certPath, '-days', String(VALIDITY_DAYS));
+    openssl([...sign, '-extfile', ext]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  chmodSync(keyPath, MODE_PRIVATE);
+  chmodSync(certPath, MODE_PUBLIC);
+}
+
+/**
+ * Write one secret file (Ed25519 PEM, validity-window JSON, or an intermediate CA `.crt`/`.key`).
+ * @param {(args: string[]) => void} openssl - runner.
+ * @param {string} tlsDir - TLS directory.
  * @param {string} path - destination.
  * @param {number} now - unix seconds.
  * @returns {void}
  */
-function writeSecretFile(openssl, path, now) {
-  if (path.endsWith('.pem')) {
+function writeSecretFile(openssl, tlsDir, path, now) {
+  if (path.endsWith('.crt')) {
+    issueIntermediateCa(openssl, tlsDir, path);
+  } else if (path.endsWith('.key')) {
+    if (!existsSync(path)) throw new Error(`${basename(path)}: list the matching .crt key first`);
+  } else if (path.endsWith('.pem')) {
     openssl(['genpkey', '-algorithm', 'ed25519', '-out', path]);
     chmodSync(path, MODE_PRIVATE);
   } else if (path.endsWith('.json')) {
@@ -223,7 +269,9 @@ function writeSecretFile(openssl, path, now) {
     writeFileSync(path, `${JSON.stringify(window)}\n`);
     chmodSync(path, MODE_PUBLIC);
   } else {
-    throw new Error(`unsupported secret file ${basename(path)}: expected .pem or .json`);
+    throw new Error(
+      `unsupported secret file ${basename(path)}: expected .pem, .json, .crt or .key`,
+    );
   }
 }
 
@@ -241,7 +289,7 @@ function issueSecretDirs(openssl, tlsDir, target, now) {
     mkdirSync(join(tlsDir, target.name, dir), { recursive: true });
     for (const key of keys) {
       const path = join(tlsDir, target.name, dir, key);
-      writeSecretFile(openssl, path, now);
+      writeSecretFile(openssl, tlsDir, path, now);
       created.push(relative(tlsDir, path));
     }
   }

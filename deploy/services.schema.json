@@ -140,6 +140,11 @@
               }
             },
             "optIn": { "type": "boolean" },
+            "privileged": { "type": "boolean" },
+            "devices": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "volumes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "target": { "type": "string", "minLength": 1 },
+            "secretFiles": { "$ref": "#/definitions/service/properties/secretFiles" },
             "dependsOn": {
               "type": "array",
               "uniqueItems": true,

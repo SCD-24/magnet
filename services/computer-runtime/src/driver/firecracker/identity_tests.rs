@@ -1,0 +1,282 @@
+//! Tests of `identity.rs`: the minted leaf, the config drive's contents and expiry record, its
+//! place among the drives, and restores of snapshots taken with and without it.
+
+use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+
+use rcgen::{BasicConstraints, IsCa};
+use x509_parser::extensions::GeneralName;
+use x509_parser::pem::{parse_x509_pem, Pem};
+
+use super::super::archive::{self, tests::env, tests::hibernated};
+use super::super::ops::tests::{image, stand_in_cfg};
+use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
+use super::super::FirecrackerDriver;
+use super::*;
+use crate::driver::VmDriver;
+
+/// Writes a throwaway issuer CA (`issuer-ca.pem`, `issuer-ca.key`) and a trust bundle
+/// (`bundle.pem`, the CA itself) into `dir`, and names them in `env`.
+pub(crate) fn issuer_files(dir: &Path, env: &mut HashMap<&'static str, String>) {
+    let key = KeyPair::generate().unwrap();
+    let cert = ca_params("test issuer").self_signed(&key).unwrap();
+    for (var, name, pem) in [
+        ("VM_ISSUER_CA_CERT", "issuer-ca.pem", cert.pem()),
+        ("VM_ISSUER_CA_KEY", "issuer-ca.key", key.serialize_pem()),
+        ("COMPUTER_TLS_BUNDLE", "bundle.pem", cert.pem()),
+    ] {
+        let path = dir.join(name);
+        std::fs::write(&path, pem).unwrap();
+        env.insert(var, path.display().to_string());
+    }
+}
+
+/// Parameters of an unconstrained CA named `cn`.
+fn ca_params(cn: &str) -> CertificateParams {
+    let mut params = CertificateParams::new(vec![]).unwrap();
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.distinguished_name.push(DnType::CommonName, cn);
+    params
+}
+
+/// The output of `debugfs -R <request>` on the ext4 image `image`.
+fn debugfs(image: &Path, request: &str) -> String {
+    let out = std::process::Command::new("debugfs")
+        .args(["-R", request])
+        .arg(image)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "debugfs {request}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// The `PUT /drives/*` bodies the stand-in API received, in order.
+fn drives(seen: &Seen) -> Vec<serde_json::Value> {
+    let seen = seen.lock().unwrap();
+    let puts = seen.iter().filter(|r| r.starts_with("PUT /drives/"));
+    puts.map(|r| serde_json::from_str(&r[r.find('{').unwrap()..]).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_minted_leaf_is_the_vm_for_thirty_days_with_a_new_key_each_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = HashMap::new();
+    issuer_files(dir.path(), &mut env);
+    let read = |var: &str| std::fs::read_to_string(&env[var]).unwrap();
+    let (ca_pem, ca_key) = (read("VM_ISSUER_CA_CERT"), read("VM_ISSUER_CA_KEY"));
+    // 1_800_000_000 seconds after the epoch.
+    let now = UNIX_EPOCH + Duration::from_hours(500_000);
+    let id = mint(&ca_pem, &ca_key, ID, now + Duration::from_millis(250)).unwrap();
+    let again = mint(&ca_pem, &ca_key, ID, now).unwrap();
+    assert_ne!(id.key_pem, again.key_pem);
+
+    let (_, ca) = parse_x509_pem(ca_pem.as_bytes()).unwrap();
+    let ca = ca.parse_x509().unwrap();
+    let (_, leaf) = parse_x509_pem(id.cert_pem.as_bytes()).unwrap();
+    let leaf = leaf.parse_x509().unwrap();
+    leaf.verify_signature(Some(ca.public_key())).unwrap();
+    assert_eq!(leaf.issuer(), ca.subject());
+    let key = KeyPair::from_pem(&id.key_pem).unwrap();
+    assert_eq!(leaf.public_key().raw, key.public_key_der());
+
+    let san = leaf.subject_alternative_name().unwrap().unwrap().value;
+    let mut names: Vec<String> = san
+        .general_names
+        .iter()
+        .map(|n| match n {
+            GeneralName::URI(u) => format!("URI:{u}"),
+            GeneralName::DNSName(d) => format!("DNS:{d}"),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    names.sort();
+    let uri = format!("URI:spiffe://magnet.local/vm/{ID}");
+    assert_eq!(names, ["DNS:vm-daemon".to_string(), uri]);
+    let eku = leaf.extended_key_usage().unwrap().unwrap().value;
+    assert!(eku.server_auth && eku.client_auth);
+    let validity = leaf.validity();
+    assert_eq!(validity.not_before.timestamp(), 1_800_000_000);
+    let lifetime = validity.not_after.timestamp() - validity.not_before.timestamp();
+    assert_eq!(lifetime, 30 * 24 * 60 * 60);
+    let expiry = not_after(now + Duration::from_millis(250)).unwrap();
+    let expiry = expiry.duration_since(UNIX_EPOCH).unwrap().as_secs();
+    assert_eq!(
+        i64::try_from(expiry).unwrap(),
+        validity.not_after.timestamp()
+    );
+}
+
+#[tokio::test]
+async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
+    let env = env();
+    let l = layout(&env);
+    std::fs::create_dir_all(l.root()).unwrap();
+    let mut keys = Vec::new();
+    for _ in 0..2 {
+        let mut guard = OpGuard::new(l.clone(), false);
+        write_config_drive(&env.cfg, &l, &mut guard).await.unwrap();
+        guard.disarm();
+        keys.push(debugfs(&l.config_drive(), "cat /tls.key"));
+    }
+    let drive = l.config_drive();
+    let mode = std::fs::metadata(&drive).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(!l.config_staging().exists());
+    assert!(!drive.with_extension("ext4.tmp").exists());
+    let stat = debugfs(&drive, "stat /tls.key");
+    assert!(stat.contains("Mode:  0600"), "{stat}");
+    assert_eq!(
+        debugfs(&drive, "cat /vm-daemon.env"),
+        "VM_DAEMON_TLS_CERT=/etc/magnet/tls.crt\n\
+         VM_DAEMON_TLS_KEY=/etc/magnet/tls.key\n\
+         VM_DAEMON_TLS_BUNDLE=/etc/magnet/bundle.pem\n"
+    );
+    let bundle = std::fs::read_to_string(&env.cfg.issuer.bundle).unwrap();
+    assert_eq!(debugfs(&drive, "cat /bundle.pem"), bundle);
+    let cert = debugfs(&drive, "cat /tls.crt");
+    let (_, cert) = parse_x509_pem(cert.as_bytes()).unwrap();
+    let cert = cert.parse_x509().unwrap();
+    let key = KeyPair::from_pem(&keys[1]).unwrap();
+    assert_eq!(cert.public_key().raw, key.public_key_der());
+    assert_ne!(keys[0], keys[1], "each build mints a new key");
+    let recorded = std::fs::read_to_string(l.identity_expiry()).unwrap();
+    let not_after = cert.validity().not_after.timestamp();
+    assert_eq!(
+        recorded.trim(),
+        not_after.to_string(),
+        "the leaf's notAfter"
+    );
+}
+
+/// With an intermediate issuer under the bundle's root (as tls-init issues `vm-issuer` under the
+/// dev CA), the drive's `tls.crt` is the leaf then the issuer, and that chain verifies against
+/// the drive's bundle.
+#[tokio::test]
+async fn the_drive_certificate_chains_to_the_bundle_root() {
+    let mut env = env();
+    let dir = tempfile::tempdir().unwrap();
+    let root_key = KeyPair::generate().unwrap();
+    let root = ca_params("test root").self_signed(&root_key).unwrap();
+    let issuer_key = KeyPair::generate().unwrap();
+    let issuer = ca_params("vm-issuer")
+        .signed_by(&issuer_key, &root, &root_key)
+        .unwrap();
+    let write = |name: &str, pem: String| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, pem).unwrap();
+        path
+    };
+    env.cfg.issuer.cert = write("vm-issuer.crt", issuer.pem());
+    env.cfg.issuer.key = write("vm-issuer.key", issuer_key.serialize_pem());
+    env.cfg.issuer.bundle = write("bundle.pem", root.pem());
+    let l = layout(&env);
+    std::fs::create_dir_all(l.root()).unwrap();
+    let mut guard = OpGuard::new(l.clone(), false);
+    write_config_drive(&env.cfg, &l, &mut guard).await.unwrap();
+    guard.disarm();
+
+    let pems = |text: String| -> Vec<Pem> {
+        let all = Pem::iter_from_buffer(text.as_bytes()).collect::<Result<Vec<_>, _>>();
+        all.unwrap()
+    };
+    let chain = pems(debugfs(&l.config_drive(), "cat /tls.crt"));
+    let bundle = pems(debugfs(&l.config_drive(), "cat /bundle.pem"));
+    assert_eq!((chain.len(), bundle.len()), (2, 1));
+    let (leaf, ca) = (
+        chain[0].parse_x509().unwrap(),
+        chain[1].parse_x509().unwrap(),
+    );
+    let trusted = bundle[0].parse_x509().unwrap();
+    assert_eq!(chain[1].contents, issuer.der().to_vec());
+    leaf.verify_signature(Some(ca.public_key())).unwrap();
+    ca.verify_signature(Some(trusted.public_key())).unwrap();
+    assert_eq!(leaf.issuer(), ca.subject());
+    assert_eq!(ca.issuer(), trusted.subject());
+}
+
+#[tokio::test]
+async fn a_cold_boot_attaches_rootfs_workspace_then_the_read_only_config_drive() {
+    let env = env();
+    let l = layout(&env);
+    image(&env);
+    let api = env.cfg.image_dir.with_file_name("api.sock");
+    let (server, seen) = serve_seen(&api, running);
+    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+        .await
+        .unwrap();
+    d.start(&spec(ID)).await.unwrap();
+    let drives = drives(&seen);
+    let ids: Vec<_> = drives.iter().map(|d| d["drive_id"].clone()).collect();
+    assert_eq!(ids, ["rootfs", "workspace", "config"]);
+    let read_only: Vec<_> = drives.iter().map(|d| d["is_read_only"].clone()).collect();
+    assert_eq!(read_only, [false, false, true]);
+    let path = PathBuf::from(drives[2]["path_on_host"].as_str().unwrap());
+    assert_eq!(path, l.config_drive());
+    assert!(path.is_file());
+    d.stop(&spec(ID)).await.unwrap();
+    server.abort();
+}
+
+/// A snapshot whose identity is not due restores over the config drive and expiry record as
+/// they are: nothing is minted, since the restored daemon keeps the certificate it booted with.
+#[tokio::test]
+async fn a_restore_keeps_the_config_drive_and_mints_nothing() {
+    let env = env();
+    let l = layout(&env);
+    hibernated(&l, true);
+    let record = std::fs::read(l.identity_expiry()).unwrap();
+    let api = env.cfg.image_dir.with_file_name("api.sock");
+    let (server, seen) = serve_seen(&api, running);
+    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+        .await
+        .unwrap();
+    d.restore(&spec(ID)).await.unwrap();
+    let loads = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.starts_with("PUT /snapshot/load"))
+        .count();
+    assert_eq!(loads, 1);
+    assert_eq!(std::fs::read(l.config_drive()).unwrap(), b"config");
+    assert_eq!(std::fs::read(l.identity_expiry()).unwrap(), record);
+    assert!(!l.config_staging().exists());
+    assert!(drives(&seen).is_empty(), "a restore configures no drive");
+    d.stop(&spec(ID)).await.unwrap();
+    server.abort();
+}
+
+/// A snapshot that does not name the config drive (taken before it existed), or whose drive is
+/// gone, is refused before any VMM is launched and stays in place; a reset then cold-boots the
+/// VM with the drive.
+#[tokio::test]
+async fn a_snapshot_without_its_config_drive_needs_a_reset() {
+    for drive_gone in [false, true] {
+        let env = env();
+        let l = layout(&env);
+        hibernated(&l, true);
+        if drive_gone {
+            std::fs::remove_file(l.config_drive()).unwrap();
+        } else {
+            std::fs::write(l.snapshot_vmstate(), b"vmstate").unwrap();
+        }
+        image(&env);
+        let api = env.cfg.image_dir.with_file_name("api.sock");
+        let (server, seen) = serve_seen(&api, running);
+        let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+            .await
+            .unwrap();
+        let err = d.restore(&spec(ID)).await.unwrap_err();
+        assert!(err.message().contains("reset the vm"), "{err}");
+        assert!(seen.lock().unwrap().is_empty(), "a vmm was launched");
+        assert!(!l.pidfile().exists());
+        assert!(archive::has_snapshot(&l), "the snapshot is kept");
+        d.reset(&spec(ID)).await.unwrap();
+        assert!(!archive::has_snapshot(&l));
+        assert!(debugfs(&l.config_drive(), "cat /tls.crt").contains("BEGIN CERTIFICATE"));
+        d.stop(&spec(ID)).await.unwrap();
+        server.abort();
+    }
+}
