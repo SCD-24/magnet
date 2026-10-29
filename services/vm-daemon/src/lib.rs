@@ -7,6 +7,7 @@
 pub mod api;
 pub mod control;
 pub mod desktop;
+pub mod desktop_ready;
 pub mod displays;
 pub mod error;
 pub mod host;

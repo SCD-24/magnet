@@ -42,10 +42,30 @@ impl Lifecycle {
         sent: &[Pending],
     ) -> Status {
         let status = driver_status(cause);
-        let Ok(to) = next(Some(row.state), Transition::Fail) else {
-            self.release_logged(row, sent).await;
-            return status;
-        };
+        match next(Some(row.state), Transition::Fail) {
+            Ok(to) => self.record_failed(row, to, sent).await,
+            Err(_) => self.release_logged(row, sent).await,
+        }
+        status
+    }
+
+    /// A wake from ARCHIVED whose restore from cold storage landed (the archive copy is
+    /// discarded and a VMM runs) but whose daemon then never answered: ARCHIVED no longer
+    /// describes the machine, so the VM is failed like any other ready failure (its event
+    /// records ARCHIVED to FAILED), for Retire to stop its VMM or reset to rebuild it.
+    pub(super) async fn fail_restored(
+        &self,
+        row: &VmRow,
+        cause: &DriverError,
+        sent: &[Pending],
+    ) -> Status {
+        self.record_failed(row, VmState::Failed, sent).await;
+        driver_status(cause)
+    }
+
+    /// Moves `row` to FAILED (`to`) and releases the claim (best effort), on a later version
+    /// instead when it carries one of the renewals `sent` by this holder that it never saw land.
+    async fn record_failed(&self, row: &VmRow, to: VmState, sent: &[Pending]) {
         let mut row = row.clone();
         for _ in 0..MAX_ATTEMPTS {
             let now = self.clock.now_secs();
@@ -54,25 +74,24 @@ impl Lifecycle {
                 .transition(&row, to, Transition::Fail.as_str(), now, false, None)
                 .await
             {
-                Ok(Some(_)) => return status,
+                Ok(Some(_)) => return,
                 Ok(None) => match self.adopt(&row, sent).await {
                     Ok(Some(current)) => row = current,
                     Ok(None) => {
                         tracing::warn!(vm_id = %row.id, "vm failure not recorded: row moved on");
-                        return status;
+                        return;
                     }
                     Err(e) => {
                         tracing::error!(error = %e, vm_id = %row.id, "could not record vm failure");
-                        return status;
+                        return;
                     }
                 },
                 Err(e) => {
                     tracing::error!(error = %e, vm_id = %row.id, "could not record vm failure");
-                    return status;
+                    return;
                 }
             }
         }
-        status
     }
 
     /// A wake from ARCHIVED found nothing in cold storage (an archive made without a driver

@@ -221,6 +221,7 @@ mod tests {
 
         use super::*;
         use crate::desktop::DesktopConfig;
+        use crate::desktop_ready::fake::FakeProbe;
         use crate::host::FakeHost;
         use crate::keys_tests::{cfg, published, root};
 
@@ -285,7 +286,11 @@ mod tests {
         }
 
         async fn serve(ca: &TestCa, host: &Arc<FakeHost>, keys: Arc<TrustedKeys>) -> u16 {
-            let manager = Arc::new(DesktopManager::new(host.clone(), DesktopConfig::default()));
+            let manager = Arc::new(DesktopManager::with_probe(
+                host.clone(),
+                DesktopConfig::default(),
+                FakeProbe::ready_after(0),
+            ));
             let service = DesktopService::new(manager, keys, Arc::new(Ledger::new()));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();

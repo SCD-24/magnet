@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use tonic::Status;
 
-use crate::driver::DriverErrorKind;
 use crate::machine::{next, Transition, VmKind, VmState};
 use crate::store::{NewVm, VmKey, VmOp, VmRow};
 
 use super::fence::Settle;
 use super::lease::{Fault, Leased};
+use super::ready::BringUp;
 use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS, REASON_TIMEOUT};
 
 /// How long `reset` waits before re-reading a VM that was busy or moved on.
@@ -43,8 +43,7 @@ impl Lifecycle {
                 let Some(created) = self.store.create(&new, now).await? else {
                     continue;
                 };
-                let spec = created.spec();
-                let started = self.leased(created, self.driver.start(&spec)).await;
+                let started = self.bring_up(created, BringUp::Start).await;
                 return self.complete_start(started).await;
             };
             if let Some(renewed) = self.renew_if_due(key, &row).await? {
@@ -65,12 +64,12 @@ impl Lifecycle {
                     else {
                         continue;
                     };
-                    let spec = claimed.spec();
-                    let driven = if op == VmOp::Reset {
-                        self.leased(claimed, self.driver.reset(&spec)).await
+                    let how = if op == VmOp::Reset {
+                        BringUp::Reset
                     } else {
-                        self.leased(claimed, self.driver.start(&spec)).await
+                        BringUp::Start
                     };
+                    let driven = self.bring_up(claimed, how).await;
                     return self.complete_start(driven).await;
                 }
                 (VmState::Running, None) => {
@@ -129,30 +128,7 @@ impl Lifecycle {
         else {
             return Ok(None);
         };
-        let spec = claimed.spec();
-        let Leased {
-            row: claimed,
-            unseen,
-            done,
-        } = match claimed.state {
-            VmState::Paused => self.leased(claimed, self.driver.resume(&spec)).await,
-            VmState::Archived => {
-                self.leased(claimed, self.driver.restore_archived(&spec))
-                    .await
-            }
-            _ => self.leased(claimed, self.driver.restore(&spec)).await,
-        };
-        match done {
-            Ok(()) => {}
-            Err(Fault::Driver(e)) if e.kind() == DriverErrorKind::NothingArchived => {
-                return Err(self.archive_missing(&claimed, &e, &unseen).await)
-            }
-            Err(Fault::Driver(e)) => return Err(self.mark_failed(&claimed, &e, &unseen).await),
-            Err(Fault::Timeout) => return Err(self.abandon(&claimed, VmOp::Wake, &unseen).await),
-            Err(Fault::LeaseLost) => {
-                return Err(self.lease_lost(&claimed, VmOp::Wake, &unseen).await)
-            }
-        }
+        let (claimed, unseen) = self.wake_up(claimed).await?;
         let settle = Settle {
             to: next(Some(claimed.state), Transition::Wake)?,
             reason: Transition::Wake.as_str(),
@@ -278,8 +254,7 @@ impl Lifecycle {
             let Some(starting) = self.claim_reset(row, to, wants_shared).await? else {
                 continue;
             };
-            let spec = starting.spec();
-            let rebuilt = self.leased(starting, self.driver.reset(&spec)).await;
+            let rebuilt = self.bring_up(starting, BringUp::Reset).await;
             return self.complete_start(rebuilt).await;
         }
         Err(if busy { vm_busy() } else { conflict() })

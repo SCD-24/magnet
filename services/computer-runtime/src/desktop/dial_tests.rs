@@ -20,6 +20,7 @@ use tonic::transport::Server;
 use tonic::Code;
 
 use super::*;
+use crate::desktop::{DesktopDriver, GrpcDesktopDriver};
 use crate::driver::firecracker::config::tests::{base_env, parse};
 use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::driver::firecracker::layout::VmLayout;
@@ -89,13 +90,21 @@ async fn serve_daemon(ca: &TestCa) -> (SocketAddr, oneshot::Sender<()>, JoinHand
 }
 
 /// A stand-in for Firecracker's vsock muxer at `uds` that bridges each accepted connection to
-/// the TCP listener at `target` after answering its `CONNECT` line. Records the lines.
-fn bridge_mux(uds: &Path, target: SocketAddr) -> (JoinHandle<()>, Arc<Mutex<Vec<String>>>) {
+/// the TCP listener at `target` after answering its `CONNECT` line. Records the lines. The
+/// first `refused` connections are closed unanswered, as while the guest daemon is not up.
+fn bridge_mux(
+    uds: &Path,
+    target: SocketAddr,
+    refused: usize,
+) -> (JoinHandle<()>, Arc<Mutex<Vec<String>>>) {
     let listener = UnixListener::bind(uds).unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
     let task = tokio::spawn(async move {
         let mut conns = JoinSet::new();
+        for _ in 0..refused {
+            drop(listener.accept().await.unwrap());
+        }
         loop {
             let (stream, _) = listener.accept().await.unwrap();
             conns.spawn(bridge(stream, log.clone(), target));
@@ -138,13 +147,18 @@ struct Rig {
 
 impl Rig {
     async fn start() -> Self {
+        Self::refusing(0).await
+    }
+
+    /// A rig whose muxer closes the first `refused` connections unanswered.
+    async fn refusing(refused: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let cfg = fc_config(dir.path());
         let layout = VmLayout::new(&cfg, VM_ID).unwrap();
         std::fs::create_dir_all(layout.run_dir()).unwrap();
         let ca = TestCa::new();
         let (addr, stop, server) = serve_daemon(&ca).await;
-        let (mux, seen) = bridge_mux(&layout.vsock_socket(), addr);
+        let (mux, seen) = bridge_mux(&layout.vsock_socket(), addr, refused);
         Self {
             cfg,
             ca,
@@ -212,6 +226,56 @@ async fn the_vsock_dialer_refuses_a_daemon_from_an_untrusted_ca() {
         rig.cfg.clone(),
     );
     assert_handshake_refused(&rig, dialer).await;
+    rig.stop().await;
+}
+
+/// A readiness cap short enough for a test that waits it out. A refused probe (dial, TLS 1.3
+/// handshake, the daemon's alert on the first call) takes about 2-3 ms on localhost in a debug
+/// build, so this still lets the probe be refused many times over before the cap.
+const SHORT_READY_CAP: Duration = Duration::from_millis(50);
+/// A readiness cap no passing test comes near.
+const LONG_READY_CAP: Duration = Duration::from_secs(10);
+/// The pause between probes in tests, so a retry costs no noticeable real time.
+const TEST_READY_RETRY: Duration = Duration::from_millis(1);
+
+/// A desktop driver reaching the rig's daemon with the client identity `tls`, probing every
+/// [`TEST_READY_RETRY`] for at most `cap`.
+fn ready_driver(rig: &Rig, tls: MtlsConfig, cap: Duration) -> GrpcDesktopDriver {
+    let dialer = VsockDialer::new(tls, TEST_DNS_NAME.to_string(), rig.cfg.clone());
+    let mut driver = GrpcDesktopDriver::with_dialer(Arc::new(dialer), Arc::new(KeyState::new()))
+        .with_ready_timeout(cap);
+    driver.ready_wait.retry = TEST_READY_RETRY;
+    driver
+}
+
+/// The daemon is not up for the first dial: `ready` dials again and succeeds once a call
+/// completes over mTLS (the stub's `UNIMPLEMENTED` answer counts).
+#[tokio::test]
+async fn ready_retries_until_the_daemon_answers_over_mtls() {
+    let rig = Rig::refusing(1).await;
+    let driver = ready_driver(&rig, mtls(&rig.ca, RUNTIME_URI), LONG_READY_CAP);
+
+    driver.ready(&vm()).await.unwrap();
+
+    assert_eq!(rig.seen.lock().unwrap().as_slice(), ["CONNECT 4231\n"]);
+    rig.stop().await;
+}
+
+/// A client certificate the daemon does not trust: the dial completes on the client side, but
+/// no call does, so `ready` fails at its cap.
+#[tokio::test]
+async fn ready_fails_at_its_cap_when_the_daemon_refuses_the_client_certificate() {
+    let rig = Rig::start().await;
+    let stranger = TestCa::new().issue(RUNTIME_URI);
+    let tls = MtlsConfig::from_pems(stranger.cert_pem, stranger.key_pem, rig.ca.ca_pem());
+    let driver = ready_driver(&rig, tls, SHORT_READY_CAP);
+
+    let err = driver.ready(&vm()).await.unwrap_err();
+
+    assert_eq!(
+        err.message(),
+        format!("vm-daemon: vm {VM_ID} not ready within 50 ms")
+    );
     rig.stop().await;
 }
 

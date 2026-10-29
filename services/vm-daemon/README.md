@@ -20,7 +20,7 @@ Every agent desktop is a transient systemd unit. Over `tcp` (the container image
 
 ## Per-agent desktops
 
-`Desktop.EnsureDesktop` provisions, idempotently, one Linux user per agent (`agent-<id>`), a dedicated X display, a desktop session (`agent-vm/desktop-session.sh`) and a VNC server listening only on a unix socket (`<run_root>/<user>/vnc.sock`, default run root `/run/magnet`; owner-only (0700 under the session umask 077), owned by that user). VNC never listens on TCP. `Desktop.StopDesktop` tears the session down and keeps the user and home directory.
+`Desktop.EnsureDesktop` provisions, idempotently, one Linux user per agent (`agent-<id>`), a dedicated X display, a desktop session (`agent-vm/desktop-session.sh`) and a VNC server listening only on a unix socket (`<run_root>/<user>/vnc.sock`, default run root `/run/magnet`; owner-only (0700 under the session umask 077), owned by that user). VNC never listens on TCP. `EnsureDesktop` returns once that socket accepts a connection (it polls every 200 ms for at most `VM_DAEMON_DESKTOP_READY_SECS` seconds, a whole number of at least 1, default 20; `0`, a negative or an unparsable value is logged as a warning and the default is used). At that cap the socket is tried once more under the daemon's desktop lock; a desktop this call started that still has no socket, and that no later call replaced, is stopped and the call fails with gRPC `INTERNAL` (`desktop_failed`); a desktop that was already running is left running. `Desktop.StopDesktop` tears the session down and keeps the user and home directory.
 
 ## /shared
 

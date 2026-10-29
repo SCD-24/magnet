@@ -5,6 +5,7 @@ mod dial;
 mod fake;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
@@ -163,12 +164,16 @@ pub trait DesktopDriver: Send + Sync {
     ) -> Result<(), DriverError>;
     /// Performs one input action on the agent's desktop, once the daemon has checked its token.
     async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError>;
+    /// Waits until the VM's daemon completes an mTLS call, so a VM is RUNNING only once its
+    /// desktops can be reached. An error when it does not within the driver's cap.
+    async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError>;
 }
 
 /// Talks to the VM daemon of each VM over mTLS, on a channel its dialer opens per call.
 pub struct GrpcDesktopDriver {
     dialer: Arc<dyn DaemonDialer>,
     keys: Arc<KeyState>,
+    ready_wait: dial::ReadyWait,
 }
 
 impl GrpcDesktopDriver {
@@ -187,10 +192,22 @@ impl GrpcDesktopDriver {
         Self::with_dialer(Arc::new(dialer), keys)
     }
 
-    /// Reaches each VM's daemon through `dialer`; `keys` as in [`Self::new`].
+    /// Reaches each VM's daemon through `dialer`; `keys` as in [`Self::new`]. `ready` waits
+    /// up to [`crate::config::DEFAULT_VM_READY_TIMEOUT_SECS`].
     #[must_use]
     pub fn with_dialer(dialer: Arc<dyn DaemonDialer>, keys: Arc<KeyState>) -> Self {
-        Self { dialer, keys }
+        Self {
+            dialer,
+            keys,
+            ready_wait: dial::ReadyWait::default(),
+        }
+    }
+
+    /// Makes `ready` give up after `cap`.
+    #[must_use]
+    pub fn with_ready_timeout(mut self, cap: Duration) -> Self {
+        self.ready_wait.cap = cap;
+        self
     }
 
     async fn client(&self, vm: &VmSpec) -> Result<DesktopClient<Channel>, DriverError> {
@@ -242,6 +259,10 @@ async fn pump_to_daemon(
 
 #[async_trait]
 impl DesktopDriver for GrpcDesktopDriver {
+    async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        dial::wait_ready(self.dialer.as_ref(), vm, self.ready_wait).await
+    }
+
     async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError> {
         let channel = self.dialer.connect(vm).await.map_err(InputError::Driver)?;
         self.publish_keys(channel.clone()).await;

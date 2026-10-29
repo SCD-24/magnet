@@ -171,6 +171,7 @@ fn prepare_clears_jailer_leftovers_and_keeps_the_volume() {
     let leftovers = [
         layout.root().join("dev/net/tun"),
         layout.root().join("firecracker"),
+        layout.root().join("firecracker.pid"),
         layout.api_socket(),
         layout.pidfile(),
     ];

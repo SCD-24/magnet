@@ -5,6 +5,7 @@ mod common;
 mod identity;
 mod inflight;
 mod lease;
+mod ready;
 mod renewal;
 mod reset;
 mod wake_sleep;

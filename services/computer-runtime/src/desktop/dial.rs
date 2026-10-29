@@ -11,9 +11,13 @@ use async_trait::async_trait;
 use hyper_util::rt::TokioIo;
 use service_kit::mtls::MtlsConfig;
 use tokio::net::UnixStream;
+use tokio::time::Instant;
+use tonic::codec::ProstCodec;
+use tonic::codegen::http::uri::PathAndQuery;
 use tonic::transport::{Channel, Endpoint, Uri};
 use tower::Service;
 
+use crate::config::DEFAULT_VM_READY_TIMEOUT_SECS;
 use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::driver::firecracker::layout::VmLayout;
 use crate::driver::firecracker::vsock::{self, DAEMON_PORT};
@@ -26,6 +30,11 @@ pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
 /// Endpoint of a vsock-dialed daemon. Only its `https` scheme matters: the bytes go through
 /// the vsock connector, and the server name comes from the TLS domain.
 const VSOCK_ENDPOINT: &str = "https://vm-daemon";
+/// Pause between readiness probes of a daemon that did not answer yet.
+const READY_RETRY: Duration = Duration::from_millis(250);
+/// gRPC method the readiness probe calls. No daemon serves it, so the call has no effect on
+/// the guest; the daemon's `UNIMPLEMENTED` answer proves the mTLS handshake finished.
+const PROBE_PATH: &str = "/magnet.computer_runtime.v1.ReadyProbe/Probe";
 
 /// Opens an mTLS gRPC channel to the daemon of a VM.
 #[async_trait]
@@ -52,6 +61,75 @@ fn fail(e: &dyn std::error::Error) -> DriverError {
         source = inner.source();
     }
     DriverError::new(format!("vm-daemon: {cause}"))
+}
+
+/// One readiness probe of the daemon of `vm`: a dial, then one call to [`PROBE_PATH`]. Any
+/// status the daemon answers counts as ready; a transport failure (tonic gives it a source,
+/// a status the daemon sent has none) does not.
+async fn probe(dialer: &dyn DaemonDialer, vm: &VmSpec) -> Result<(), DriverError> {
+    let mut grpc = tonic::client::Grpc::new(dialer.connect(vm).await?);
+    grpc.ready().await.map_err(|e| fail(&e))?;
+    let path = PathAndQuery::from_static(PROBE_PATH);
+    let codec = ProstCodec::<(), ()>::default();
+    match grpc.unary(tonic::Request::new(()), path, codec).await {
+        Err(s) if std::error::Error::source(&s).is_some() => Err(fail(&s)),
+        _ => Ok(()),
+    }
+}
+
+/// How long readiness probing may take and how often it probes.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ReadyWait {
+    /// The longest `wait_ready` waits.
+    pub(super) cap: Duration,
+    /// The pause between probes of a daemon that did not answer yet.
+    pub(super) retry: Duration,
+}
+
+impl Default for ReadyWait {
+    /// Up to [`DEFAULT_VM_READY_TIMEOUT_SECS`], probing every [`READY_RETRY`].
+    fn default() -> Self {
+        Self {
+            cap: Duration::from_secs(DEFAULT_VM_READY_TIMEOUT_SECS.unsigned_abs()),
+            retry: READY_RETRY,
+        }
+    }
+}
+
+/// Probes the daemon of `vm` every `wait.retry` until a probe succeeds, for at most
+/// `wait.cap`. A probe in flight at the cap is dropped, so this never outlasts the cap.
+pub(super) async fn wait_ready(
+    dialer: &dyn DaemonDialer,
+    vm: &VmSpec,
+    wait: ReadyWait,
+) -> Result<(), DriverError> {
+    let ReadyWait { cap, retry } = wait;
+    let started = Instant::now();
+    let mut last = None;
+    let attempts = async {
+        while let Err(e) = probe(dialer, vm).await {
+            last = Some(e);
+            tokio::time::sleep(retry).await;
+        }
+    };
+    let reached = tokio::time::timeout(cap, attempts).await.is_ok();
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if reached {
+        tracing::info!(vm_id = %vm.id, elapsed_ms, "vm-daemon ready");
+        return Ok(());
+    }
+    let error = last.map(|e| e.to_string()).unwrap_or_default();
+    tracing::warn!(vm_id = %vm.id, elapsed_ms, error, "vm-daemon not ready by the cap");
+    Err(not_ready(vm, cap))
+}
+
+/// The error of a daemon that did not answer within `cap`.
+fn not_ready(vm: &VmSpec, cap: Duration) -> DriverError {
+    let cap_ms = cap.as_millis();
+    DriverError::new(format!(
+        "vm-daemon: vm {} not ready within {cap_ms} ms",
+        vm.id
+    ))
 }
 
 /// Refuses to dial `uds`, the vsock socket of `vm_id`, when something other than a socket is

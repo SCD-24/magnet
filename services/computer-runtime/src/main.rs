@@ -151,14 +151,15 @@ fn desktops_for(
                 );
             }
             let dialer = VsockDialer::new(tls.clone(), tls_domain, fc.clone());
-            Arc::new(GrpcDesktopDriver::with_dialer(Arc::new(dialer), keys))
+            Arc::new(
+                GrpcDesktopDriver::with_dialer(Arc::new(dialer), keys)
+                    .with_ready_timeout(cfg.vm_ready_timeout),
+            )
         }
-        (DriverConfig::Fake, Some(url)) => Arc::new(GrpcDesktopDriver::new(
-            tls.clone(),
-            url.clone(),
-            tls_domain,
-            keys,
-        )),
+        (DriverConfig::Fake, Some(url)) => Arc::new(
+            GrpcDesktopDriver::new(tls.clone(), url.clone(), tls_domain, keys)
+                .with_ready_timeout(cfg.vm_ready_timeout),
+        ),
         (DriverConfig::Fake, None) => {
             tracing::warn!("VM_DAEMON_URL_TEMPLATE not set: using the in-memory fake desktops");
             Arc::new(FakeDesktopDriver::new())

@@ -73,6 +73,7 @@ pub fn prepare(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<(), DriverE
     if cfg.jailer.is_some() {
         leftovers.push(layout.root().join("dev"));
         leftovers.push(layout.root().join(cfg.exec_name()));
+        leftovers.push(layout.root().join(format!("{}.pid", cfg.exec_name())));
     }
     for path in &leftovers {
         remove_now(path)?;

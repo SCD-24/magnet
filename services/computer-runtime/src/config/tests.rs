@@ -105,6 +105,33 @@ fn claim_timeout_defaults_to_five_minutes_and_is_configurable_from_twelve_second
 }
 
 #[test]
+fn ready_timeout_defaults_to_90_seconds_under_the_claim_timeout() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.vm_ready_timeout, Duration::from_secs(90));
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("VM_CLAIM_TIMEOUT_SECS", "30"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.vm_ready_timeout, Duration::from_secs(29));
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("VM_READY_TIMEOUT_SECS", "20"),
+    ])
+    .unwrap();
+    assert_eq!(cfg.vm_ready_timeout, Duration::from_secs(20));
+    for bad in ["30", "31", "0", "-1", "soon"] {
+        let err = parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("VM_CLAIM_TIMEOUT_SECS", "30"),
+            ("VM_READY_TIMEOUT_SECS", bad),
+        ])
+        .unwrap_err();
+        assert_eq!(err.0, "VM_READY_TIMEOUT_SECS", "{bad}");
+    }
+}
+
+#[test]
 fn vm_driver_defaults_to_the_fake_and_rejects_unknown_values() {
     let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
     assert_eq!(cfg.vm_driver, DriverConfig::Fake);

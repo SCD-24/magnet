@@ -35,6 +35,9 @@ pub const DEFAULT_VM_CLAIM_TIMEOUT_SECS: i64 = 300;
 /// period must be longer than the margin, so a failed renewal is retried before the holder
 /// stops: 12 / 3 = 4 s > 3 s, while 11 / 3 = 3 s is not.
 pub const MIN_VM_CLAIM_TIMEOUT_SECS: i64 = 12;
+/// Most seconds a start or wake waits for the VM daemon to answer over mTLS before the VM
+/// fails. The configured default is this or one second under the claim timeout, if smaller.
+pub const DEFAULT_VM_READY_TIMEOUT_SECS: i64 = 90;
 /// Image new and reset VMs boot from.
 pub const DEFAULT_IMAGE_VERSION: &str = "base-1";
 
@@ -129,6 +132,9 @@ pub struct Config {
     /// Seconds a VM claim lives without renewal (`VM_CLAIM_TIMEOUT_SECS`, at least
     /// [`MIN_VM_CLAIM_TIMEOUT_SECS`]); a driver call is abandoned after three of them.
     pub claim_timeout: i64,
+    /// How long a start or wake waits for the VM daemon to answer over mTLS
+    /// (`VM_READY_TIMEOUT_SECS`, at least one second and under `claim_timeout`).
+    pub vm_ready_timeout: Duration,
 }
 
 impl Config {
@@ -175,6 +181,19 @@ impl Config {
                 return Err(ConfigError("SHARED_FILES_S3_ENDPOINT".into()));
             }
         };
+        let claim_timeout = Some(num(
+            &get,
+            "VM_CLAIM_TIMEOUT_SECS",
+            DEFAULT_VM_CLAIM_TIMEOUT_SECS,
+        )?)
+        .filter(|t| *t >= MIN_VM_CLAIM_TIMEOUT_SECS)
+        .ok_or_else(|| ConfigError("VM_CLAIM_TIMEOUT_SECS".into()))?;
+        // 0 only when unset: a set value must be positive.
+        let ready_secs = match num(&get, "VM_READY_TIMEOUT_SECS", 0)? {
+            0 => DEFAULT_VM_READY_TIMEOUT_SECS.min(claim_timeout - 1),
+            t if t < claim_timeout => t,
+            _ => return Err(ConfigError("VM_READY_TIMEOUT_SECS".into())),
+        };
         Ok(Self {
             database_url: get("DATABASE_URL").ok_or_else(|| ConfigError("DATABASE_URL".into()))?,
             idle: IdleTimers {
@@ -210,13 +229,8 @@ impl Config {
                 "FILES_AGENT_QUOTA_BYTES",
                 DEFAULT_FILES_AGENT_QUOTA_BYTES,
             )?,
-            claim_timeout: Some(num(
-                &get,
-                "VM_CLAIM_TIMEOUT_SECS",
-                DEFAULT_VM_CLAIM_TIMEOUT_SECS,
-            )?)
-            .filter(|t| *t >= MIN_VM_CLAIM_TIMEOUT_SECS)
-            .ok_or_else(|| ConfigError("VM_CLAIM_TIMEOUT_SECS".into()))?,
+            claim_timeout,
+            vm_ready_timeout: Duration::from_secs(ready_secs.unsigned_abs()),
         })
     }
 }

@@ -1,4 +1,5 @@
-//! Waking a VM so that no caller can drop the driver call, and waiting until it is RUNNING.
+//! Waking a VM so that no caller can drop the driver call, and waiting until it is RUNNING;
+//! bringing a claimed VM up, which ends only once its daemon answers.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -6,9 +7,11 @@ use std::time::Duration;
 use tokio::time::{sleep_until, timeout_at, Instant};
 use tonic::{Code, Status};
 
+use super::lease::{Fault, Leased};
 use super::{vm_not_ready, Lifecycle};
+use crate::driver::DriverErrorKind;
 use crate::machine::VmState;
-use crate::store::{VmKey, VmRow};
+use crate::store::{Pending, VmKey, VmOp, VmRow};
 
 /// How long `wait_running` waits between looks at a VM that is not RUNNING yet.
 const READY_POLL: Duration = Duration::from_secs(1);
@@ -22,7 +25,80 @@ fn transient(e: &Status) -> bool {
     )
 }
 
+/// The driver call that brings a claimed VM up.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum BringUp {
+    /// Boot from the image.
+    Start,
+    /// Rebuild from the image.
+    Reset,
+    /// Resume from PAUSED.
+    Resume,
+    /// Restore the HIBERNATED snapshot.
+    Restore,
+    /// Restore from cold storage (ARCHIVED).
+    RestoreArchived,
+}
+
 impl Lifecycle {
+    /// Runs `how` on `claimed` under its lease, then, still under the lease, waits for the
+    /// VM's daemon to answer over mTLS (`DesktopDriver::ready`), so the caller settles
+    /// RUNNING only once desktops can be reached. A daemon that never answers is a driver
+    /// error, which fails the VM.
+    pub(super) async fn bring_up(&self, claimed: VmRow, how: BringUp) -> Leased {
+        self.bring_up_staged(claimed, how).await.0
+    }
+
+    /// [`Self::bring_up`], also telling whether the driver call itself succeeded (so a
+    /// failure came from the daemon's `ready`, after the machine was brought up).
+    async fn bring_up_staged(&self, claimed: VmRow, how: BringUp) -> (Leased, bool) {
+        let spec = claimed.spec();
+        let mut driven = false;
+        let up = async {
+            match how {
+                BringUp::Start => self.driver.start(&spec).await,
+                BringUp::Reset => self.driver.reset(&spec).await,
+                BringUp::Resume => self.driver.resume(&spec).await,
+                BringUp::Restore => self.driver.restore(&spec).await,
+                BringUp::RestoreArchived => self.driver.restore_archived(&spec).await,
+            }?;
+            driven = true;
+            self.desktops.ready(&spec).await
+        };
+        let leased = self.leased(claimed, up).await;
+        (leased, driven)
+    }
+
+    /// Brings the PAUSED, HIBERNATED or ARCHIVED `claimed` up under its wake claim (resume,
+    /// restore, or restore from cold storage) and returns the row and unseen renewals to
+    /// settle RUNNING with. On a failure, ends the call and returns the status to report: a
+    /// restore that found nothing in cold storage keeps it ARCHIVED (`vm_archive_missing`);
+    /// a driver error fails the VM, except a failed restore from ARCHIVED, which only
+    /// releases the claim (the archive is intact) — once that restore landed, a daemon that
+    /// never answers fails it too ([`Self::fail_restored`]).
+    pub(super) async fn wake_up(&self, claimed: VmRow) -> Result<(VmRow, Vec<Pending>), Status> {
+        let how = match claimed.state {
+            VmState::Paused => BringUp::Resume,
+            VmState::Archived => BringUp::RestoreArchived,
+            _ => BringUp::Restore,
+        };
+        let (leased, driven) = self.bring_up_staged(claimed, how).await;
+        let Leased { row, unseen, done } = leased;
+        let e = match done {
+            Ok(()) => return Ok((row, unseen)),
+            Err(Fault::Driver(e)) => e,
+            Err(Fault::Timeout) => return Err(self.abandon(&row, VmOp::Wake, &unseen).await),
+            Err(Fault::LeaseLost) => return Err(self.lease_lost(&row, VmOp::Wake, &unseen).await),
+        };
+        Err(match how {
+            _ if e.kind() == DriverErrorKind::NothingArchived => {
+                self.archive_missing(&row, &e, &unseen).await
+            }
+            BringUp::RestoreArchived if driven => self.fail_restored(&row, &e, &unseen).await,
+            _ => self.mark_failed(&row, &e, &unseen).await,
+        })
+    }
+
     /// `ensure_running` on its own task: dropping the caller (a client cancel or deadline)
     /// never drops a driver call that holds the VM's claim.
     pub async fn wake_detached(self: &Arc<Self>, key: VmKey) -> Result<VmRow, Status> {

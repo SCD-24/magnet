@@ -42,6 +42,7 @@ pub struct FakeDesktopDriver {
     inputs: Mutex<Vec<FakeInput>>,
     held_by_user: Mutex<bool>,
     input_delay: Mutex<Duration>,
+    ready_delay: Mutex<Duration>,
 }
 
 /// One input the fake desktop was given.
@@ -104,6 +105,11 @@ impl FakeDesktopDriver {
         *self.input_delay.lock().unwrap() = delay;
     }
 
+    /// Makes every later `ready` take `delay` before it answers.
+    pub fn set_ready_delay(&self, delay: Duration) {
+        *self.ready_delay.lock().unwrap() = delay;
+    }
+
     /// Every byte the streams opened so far delivered to the fake desktop.
     #[must_use]
     pub fn received(&self) -> Vec<u8> {
@@ -128,6 +134,16 @@ pub fn fake_user(agent_id: &str) -> String {
 
 #[async_trait]
 impl DesktopDriver for FakeDesktopDriver {
+    /// Not recorded in [`FakeDesktopDriver::calls`]; fails while `fail_on("ready")` holds.
+    async fn ready(&self, _vm: &VmSpec) -> Result<(), DriverError> {
+        let delay = *self.ready_delay.lock().unwrap();
+        tokio::time::sleep(delay).await;
+        if self.failing.lock().unwrap().contains("ready") {
+            return Err(DriverError::new("ready failed"));
+        }
+        Ok(())
+    }
+
     async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError> {
         let delay = *self.input_delay.lock().unwrap();
         tokio::time::sleep(delay).await;
