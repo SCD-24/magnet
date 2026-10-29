@@ -92,3 +92,17 @@ export function isDecisionExpired(err: unknown): boolean {
     err.rawMessage === 'decision_expired'
   );
 }
+
+/**
+ * Whether the runtime refused to return a result over its size cap (the action ran; the output
+ * was not truncated, so nothing reached the caller).
+ * @param err - a caught error.
+ * @returns true for result_too_large.
+ */
+export function isResultTooLarge(err: unknown): boolean {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.ResourceExhausted &&
+    err.rawMessage === 'result_too_large'
+  );
+}

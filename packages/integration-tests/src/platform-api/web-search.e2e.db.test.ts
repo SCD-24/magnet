@@ -136,6 +136,14 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
     expect(refs(tools)).toContain('web_search@1:search');
     const r = await gate(user, 'brave', tools);
     expect(refs(r.tools).sort()).toEqual([
+      'computer@1:click',
+      'computer@1:exec',
+      'computer@1:key',
+      'computer@1:move',
+      'computer@1:screenshot',
+      'computer@1:scroll',
+      'computer@1:type',
+      'computer@1:ui_tree',
       'files@1:delete',
       'files@1:list',
       'files@1:read',

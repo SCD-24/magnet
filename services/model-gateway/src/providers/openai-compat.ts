@@ -9,6 +9,7 @@ import type {
   ProviderRequest,
   ReplyBlock,
 } from './types.js';
+import { resultText, usableResultParts } from './types.js';
 
 /** Which OpenAI-compatible backend to talk to. */
 export type Flavour = 'openai' | 'openrouter';
@@ -36,10 +37,15 @@ interface ToolCall {
   function: { name: string; arguments: string };
 }
 
+interface ImagePart {
+  type: 'image_url';
+  image_url: { url: string };
+}
+
 /** Chat Completions message. */
 export interface OaiMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | TextPart[] | null;
+  content: string | (TextPart | ImagePart)[] | null;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
 }
@@ -82,6 +88,10 @@ export interface OpenAICompatOptions {
   idleTimeoutMs?: number;
 }
 
+function dataUrl(source: { media_type: string; data: string }): string {
+  return `data:${source.media_type};base64,${source.data}`;
+}
+
 function textOf(blocks: ParamBlock[]): string {
   return blocks.map((b) => (b.type === 'text' ? b.text : '')).join('');
 }
@@ -100,14 +110,36 @@ function assistantMessage(blocks: ParamBlock[]): OaiMessage {
   return msg;
 }
 
-function userMessages(blocks: ParamBlock[]): OaiMessage[] {
+/** The tool message of one tool result, plus a user message carrying its images (if any). */
+function toolResultMessages(
+  b: Extract<ParamBlock, { type: 'tool_result' }>,
+  supportsImages: boolean,
+): { tool: OaiMessage; images?: OaiMessage } {
+  const parts = usableResultParts(b.content, supportsImages);
+  const text = resultText(parts);
+  const content = b.is_error ? `Error: ${text}` : text;
+  const tool: OaiMessage = { role: 'tool', tool_call_id: b.tool_use_id, content };
+  // Tool messages are text-only, so images follow as a user message.
+  const imageParts: ImagePart[] = parts.flatMap((p) =>
+    p.type === 'image'
+      ? [{ type: 'image_url' as const, image_url: { url: dataUrl(p.source) } }]
+      : [],
+  );
+  if (imageParts.length === 0) return { tool };
+  const lead: TextPart = { type: 'text', text: `Image returned by tool call ${b.tool_use_id}:` };
+  return { tool, images: { role: 'user', content: [lead, ...imageParts] } };
+}
+
+function userMessages(blocks: ParamBlock[], supportsImages: boolean): OaiMessage[] {
   const out: OaiMessage[] = [];
+  const images: OaiMessage[] = [];
   for (const b of blocks) {
-    if (b.type === 'tool_result') {
-      const content = b.is_error ? `Error: ${b.content}` : b.content;
-      out.push({ role: 'tool', tool_call_id: b.tool_use_id, content });
-    }
+    if (b.type !== 'tool_result') continue;
+    const msgs = toolResultMessages(b, supportsImages);
+    out.push(msgs.tool);
+    if (msgs.images !== undefined) images.push(msgs.images);
   }
+  out.push(...images);
   const text = textOf(blocks);
   if (text !== '') out.push({ role: 'user', content: text });
   return out;
@@ -116,12 +148,15 @@ function userMessages(blocks: ParamBlock[]): OaiMessage[] {
 /**
  * Translate Anthropic-shaped messages to Chat Completions messages.
  * @param messages - neutral messages.
+ * @param supportsImages - false replaces tool-result images with a text placeholder.
  * @returns Chat Completions messages (without system messages).
  */
-export function toOaiMessages(messages: NeutralMessage[]): OaiMessage[] {
+export function toOaiMessages(messages: NeutralMessage[], supportsImages = false): OaiMessage[] {
   return messages.flatMap((m): OaiMessage[] => {
     if (typeof m.content === 'string') return [{ role: m.role, content: m.content }];
-    return m.role === 'assistant' ? [assistantMessage(m.content)] : userMessages(m.content);
+    return m.role === 'assistant'
+      ? [assistantMessage(m.content)]
+      : userMessages(m.content, supportsImages);
   });
 }
 
@@ -160,7 +195,7 @@ function toolDefs(req: ProviderRequest): unknown[] {
 export function buildOaiParams(flavour: Flavour, req: ProviderRequest): OaiParams {
   const explicit =
     flavour === 'openrouter' && OPENROUTER_CACHE_PREFIXES.some((p) => req.model.startsWith(p));
-  const conversation = toOaiMessages(req.messages);
+  const conversation = toOaiMessages(req.messages, req.supportsImages === true);
   if (explicit) markLast(conversation);
   const params: OaiParams = {
     model: req.model,

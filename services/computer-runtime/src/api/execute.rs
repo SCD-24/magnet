@@ -101,14 +101,16 @@ impl ComputerService {
             credential_handle: r.credential_handle,
         };
         self.verify_token(&mut req, &arguments)?;
-        let (result, already_executed) = match self.lifecycle.execute_action(&req, &input).await? {
-            Outcome::Executed => (Vec::new(), false),
-            Outcome::Replayed(summary) => (summary.into_bytes(), true),
-        };
+        let (result, content_type, already_executed) =
+            match self.lifecycle.execute_action(&req, &input).await? {
+                Outcome::Executed(out) => (out.result, out.content_type, false),
+                Outcome::Replayed(summary) => (summary.into_bytes(), String::new(), true),
+            };
         Ok(Response::new(ExecuteComputerActionResponse {
             status: STATUS_EXECUTED.to_string(),
             result,
             already_executed,
+            content_type,
         }))
     }
 

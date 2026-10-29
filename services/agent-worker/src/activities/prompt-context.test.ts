@@ -1,6 +1,7 @@
 import type { RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  COMPUTER_GUIDANCE_LINE,
   COMPUTER_UNAVAILABLE_NOTICE,
   WEB_SEARCH_NEEDS_KEY_NOTICE,
   WEB_SEARCH_NEEDS_KEY_REPLY,
@@ -22,6 +23,15 @@ describe('promptContext computer notice', () => {
     expect(text).toBe(COMPUTER_UNAVAILABLE_NOTICE);
     expect(text).toContain("aren't available on this deployment yet");
     expect(text).toContain('Do not claim you have one');
+  });
+
+  it('tells the agent how to drive its VM only when a computer tool is offered', () => {
+    expect(promptContext({ ...base, computerGuidance: false })).toBe('');
+    const text = promptContext({ ...base, computerGuidance: true });
+    expect(text).toBe(COMPUTER_GUIDANCE_LINE);
+    expect(text).toContain('exec');
+    expect(text).toContain('ui_tree');
+    expect(text).toContain('screenshot');
   });
 
   it('follows the known facts and teammates', () => {

@@ -16,7 +16,7 @@ use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublicKey};
 use guard_proto::vmdaemon::v1::AgentInputRequest;
 use tonic::{Code, Status};
 
-use super::{agent_input_with, as_agent, channel, ensure_on, new_agent, next_display};
+use super::{agent_input_with, as_agent_x, channel, ensure_on, new_agent, next_display};
 use super::{stop, unix_now, var, wait_until, Role, Vm, Who};
 
 /// The throwaway key-set root of this run.
@@ -231,12 +231,7 @@ async fn the_same_decision_twice_is_refused_token_replayed() {
     let display = next_display();
     ensure_on(&vm, &id, false, display).await;
     wait_until("the X server to answer", || {
-        as_agent(
-            &vm,
-            &id,
-            &format!("DISPLAY=:{display} xdotool getmouselocation"),
-        )
-        .ok()
+        as_agent_x(&vm, &id, display, "xdotool getmouselocation").ok()
     });
     let request = signed_request(&id, display, "move", &["50", "60"], &format!("dec-{id}"));
     agent_input_with(&vm, request.clone())

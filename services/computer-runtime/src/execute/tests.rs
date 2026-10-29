@@ -102,7 +102,7 @@ async fn a_released_claim_can_be_claimed_again_and_runs_once() {
         s.claim(&req(), false, 111).await.unwrap(),
         Err(Reason::DecisionUsed)
     );
-    s.finish(&req(), &second, true, 112).await.unwrap();
+    s.finish(&req(), &second, true, None, 112).await.unwrap();
     s.release(&req(), &second, 113).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(
@@ -119,12 +119,12 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
     let second = claimed(&s, 111).await;
     // The first claim's release and finish, retried after their replies were lost.
     s.release(&req(), &first, 111).await.unwrap();
-    s.finish(&req(), &first, true, 111).await.unwrap();
-    s.finish(&req(), &first, false, 111).await.unwrap();
+    s.finish(&req(), &first, true, None, 111).await.unwrap();
+    s.finish(&req(), &first, false, None, 111).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_STARTED));
     assert_eq!(s.executed(&req()).await.unwrap(), None);
     assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE]);
-    s.finish(&req(), &second, true, 112).await.unwrap();
+    s.finish(&req(), &second, true, None, 112).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE, "-"]);
 }
@@ -188,7 +188,7 @@ async fn an_expired_token_is_refused_and_audited_unless_the_decision_was_execute
 
     let s = store();
     let id = claimed(&s, 110).await;
-    s.finish(&req(), &id, true, 111).await.unwrap();
+    s.finish(&req(), &id, true, None, 111).await.unwrap();
     let summary = result_summary(&req());
     assert_eq!(s.executed(&expired).await.unwrap(), Some(summary.clone()));
     assert_eq!(
@@ -207,12 +207,12 @@ async fn only_an_executed_row_is_answered_by_executed() {
     s.release(&req(), &id, 110).await.unwrap();
     assert_eq!(s.executed(&req()).await.unwrap(), None);
     let id = claimed(&s, 111).await;
-    s.finish(&req(), &id, false, 112).await.unwrap();
+    s.finish(&req(), &id, false, None, 112).await.unwrap();
     assert_eq!(s.executed(&req()).await.unwrap(), None);
 
     let s = store();
     let id = claimed(&s, 110).await;
-    s.finish(&req(), &id, true, 111).await.unwrap();
+    s.finish(&req(), &id, true, None, 111).await.unwrap();
     assert_eq!(
         s.executed(&req()).await.unwrap(),
         Some(result_summary(&req()))
@@ -224,14 +224,16 @@ async fn finish_is_retried_and_an_unrecorded_end_is_an_error() {
     let s = store();
     let id = claimed(&s, 110).await;
     s.fail_finish(FINISH_ATTEMPTS - 1);
-    finish_durably(&s, &req(), &id, true, 111).await.unwrap();
+    finish_durably(&s, &req(), &id, true, None, 111)
+        .await
+        .unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(s.events().len(), 1);
 
     let s = store();
     let id = claimed(&s, 110).await;
     s.fail_finish(FINISH_ATTEMPTS);
-    let err = finish_durably(&s, &req(), &id, true, 111)
+    let err = finish_durably(&s, &req(), &id, true, None, 111)
         .await
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::Internal);
@@ -244,8 +246,8 @@ async fn finish_is_retried_and_an_unrecorded_end_is_an_error() {
 async fn finish_on_an_ended_row_changes_and_appends_nothing() {
     let s = store();
     let id = claimed(&s, 110).await;
-    s.finish(&req(), &id, true, 111).await.unwrap();
-    s.finish(&req(), &id, false, 112).await.unwrap();
+    s.finish(&req(), &id, true, None, 111).await.unwrap();
+    s.finish(&req(), &id, false, None, 112).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(s.events().len(), 1);
 }

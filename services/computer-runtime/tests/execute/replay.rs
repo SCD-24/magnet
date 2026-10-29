@@ -25,7 +25,7 @@ async fn replaying_an_executed_decision_answers_from_the_record_and_executes_not
     let e = env();
     assert_eq!(
         run_outcome(&e, &request()).await.unwrap(),
-        Outcome::Executed
+        Outcome::Executed(computer_runtime::desktop::AgentOutput::default())
     );
     let summary = e.actions.summary_of(DECISION).unwrap();
     assert!(!summary.contains("button"));
@@ -107,7 +107,7 @@ async fn concurrent_calls_with_one_decision_execute_exactly_once() {
     let mut ran = 0;
     for t in tasks {
         match t.await.unwrap() {
-            Ok(Outcome::Executed) => ran += 1,
+            Ok(Outcome::Executed(_)) => ran += 1,
             Ok(Outcome::Replayed(_)) => {}
             Err(s) => assert_eq!(s.message(), "decision_used"),
         }

@@ -146,11 +146,15 @@ impl Desktop for DesktopService {
         let r = request.into_inner();
         let now = unix_now();
         token::authorize(&self.keys.snapshot(now), &self.ledger, &r, now)?;
-        self.manager
+        let out = self
+            .manager
             .agent_input(&r.agent_id, r.display, &r.kind, &r.args)
             .await
             .map_err(|e| status_of(&e))?;
-        Ok(Response::new(AgentInputResponse {}))
+        Ok(Response::new(AgentInputResponse {
+            result: out.result,
+            content_type: out.content_type.into(),
+        }))
     }
 
     type StreamDesktopStream = stream::Outbound;
@@ -222,7 +226,7 @@ mod tests {
         use super::*;
         use crate::desktop::DesktopConfig;
         use crate::desktop_ready::fake::FakeProbe;
-        use crate::host::FakeHost;
+        use crate::host::{FakeHost, LimitedReply};
         use crate::keys_tests::{cfg, published, root};
 
         const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
@@ -244,16 +248,24 @@ mod tests {
         }
 
         fn token(guard: &SigningKey, now: u64) -> String {
+            token_for(guard, now, TOOL, &serde_json::json!({ "button": "1" }))
+        }
+
+        fn token_for(
+            guard: &SigningKey,
+            now: u64,
+            tool: &str,
+            arguments: &serde_json::Value,
+        ) -> String {
             let input = HashInput {
                 user_id: "user",
                 agent_id: AGENT,
                 task_id: "task",
                 kind: KIND_TOOL_CALL,
-                tool_ref: TOOL,
+                tool_ref: tool,
                 destination: "desktop",
                 credential_handle: "",
             };
-            let arguments = serde_json::json!({ "button": "1" });
             let claims = ActionClaims {
                 jti: "j1".into(),
                 iss: "policy-guard".into(),
@@ -263,8 +275,8 @@ mod tests {
                 tid: "task".into(),
                 rid: "req".into(),
                 did: "dec".into(),
-                tool: TOOL.into(),
-                ah: hex::encode(action_hash_value(&input, &arguments)),
+                tool: tool.into(),
+                ah: hex::encode(action_hash_value(&input, arguments)),
                 iat: now,
                 exp: now + 120,
             };
@@ -353,11 +365,43 @@ mod tests {
             wrong.args = vec!["3".into()];
             assert_eq!(refusal(&mut c, wrong).await, "token_mismatch");
             assert_eq!(host.lines().len(), before);
-            c.agent_input(request(token(&guard, now))).await.unwrap();
+            let out = c.agent_input(request(token(&guard, now))).await.unwrap();
+            assert_eq!(out.into_inner(), AgentInputResponse::default());
             assert_eq!(host.lines().len(), before + 1);
             let again = request(token(&guard, now));
             assert_eq!(refusal(&mut c, again).await, "token_replayed");
             assert_eq!(host.lines().len(), before + 1);
+        }
+
+        #[tokio::test]
+        async fn a_screenshot_returns_its_png_and_content_type() {
+            let (ca, host, guard) = (
+                TestCa::new(),
+                Arc::new(FakeHost::new()),
+                SigningKey::generate("g1"),
+            );
+            let now = unix_now();
+            let port = serve(&ca, &host, trusted(&guard, now)).await;
+            let mut c = client(&ca, port);
+            ensure(&mut c, &host).await;
+            let png = b"\x89PNG\r\n\x1a\nimage".to_vec();
+            let reply = LimitedReply {
+                stdout: png.clone(),
+                ..LimitedReply::default()
+            };
+            host.reply_limited("runuser", reply);
+            let tool = "computer@1:screenshot";
+            let r = AgentInputRequest {
+                kind: "screenshot".into(),
+                args: vec![],
+                execution_token: token_for(&guard, now, tool, &serde_json::json!({})),
+                tool_ref: tool.into(),
+                arguments: b"{}".to_vec(),
+                ..request(String::new())
+            };
+            let out = c.agent_input(r).await.unwrap().into_inner();
+            assert_eq!(out.result, png);
+            assert_eq!(out.content_type, "image/png");
         }
 
         #[tokio::test]

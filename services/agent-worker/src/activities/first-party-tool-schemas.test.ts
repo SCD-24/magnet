@@ -46,6 +46,14 @@ describe('seeded first-party tool input schemas', () => {
     'files.list': {},
     'files.write': { path: 'a.txt', content: 'hi' },
     'files.delete': { path: 'a.txt' },
+    'computer.move': { x: 1, y: 2 },
+    'computer.click': { button: '1' },
+    'computer.type': { text: 'hi' },
+    'computer.key': { combo: 'ctrl+l' },
+    'computer.scroll': { direction: 'down' },
+    'computer.exec': { command: 'ls', timeout_s: 5 },
+    'computer.ui_tree': {},
+    'computer.screenshot': {},
   };
 
   it('has a valid sample for every seeded action', () => {
@@ -64,6 +72,8 @@ describe('seeded first-party tool input schemas', () => {
     ['files.write', {}],
     ['files.write', { path: 'a.txt' }],
     ['files.delete', {}],
+    ['computer.exec', {}],
+    ['computer.move', { x: 1 }],
   ] as const)('%s rejects missing required fields %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();

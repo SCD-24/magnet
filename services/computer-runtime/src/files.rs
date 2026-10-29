@@ -189,6 +189,7 @@ impl FileActions {
                     req,
                     &claim_id,
                     false,
+                    None,
                     self.clock.now_secs(),
                 )
                 .await;
@@ -200,6 +201,7 @@ impl FileActions {
             req,
             &claim_id,
             true,
+            None,
             self.clock.now_secs(),
         )
         .await?;

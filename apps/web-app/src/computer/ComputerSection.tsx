@@ -4,6 +4,7 @@ import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import type { StreamFactory } from '../stream';
+import { ComputerToolSwitch, type ComputerToolSwitchProps } from './ComputerToolSwitch';
 import { ComputerPlacement } from './ComputerPlacement';
 import { ComputerStatusLine } from './ComputerStatusLine';
 import { ComputerViewer } from './ComputerViewer';
@@ -27,6 +28,8 @@ export interface ComputerSectionProps {
   stream?: StreamFactory;
   /** The agent's handle, named in the control banner and the live view labels. */
   handle?: string;
+  /** Tools API; without it the "use its computer" switch is not shown. */
+  tools?: ComputerToolSwitchProps['api'];
 }
 
 const END_TEXT: Record<LiveEnd, string> = {
@@ -286,6 +289,18 @@ function ComputerBody(props: BodyProps) {
   );
 }
 
+function ToolSwitch({ tools, agentId, onUnauthorized }: ComputerSectionProps) {
+  if (!tools) return null;
+  return (
+    <ComputerToolSwitch
+      key={agentId}
+      api={tools}
+      agentId={agentId}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
 /**
  * Computer tab of the agent panel: the state of the agent's computer, a Wake and watch / Watch live
  * action, a live desktop that can expand into a dialog, Take over / Hand back with the banner
@@ -305,6 +320,7 @@ export function ComputerSection(props: ComputerSectionProps) {
       <h3 id="computer-heading" tabIndex={-1} data-panel-section="computer">
         Computer
       </h3>
+      <ToolSwitch {...props} />
       {access ? (
         <ComputerBody key={agentId} {...props} access={access} />
       ) : (

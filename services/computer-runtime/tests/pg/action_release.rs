@@ -101,10 +101,10 @@ async fn finishing_an_ended_execution_again_appends_nothing() {
     let req = seed_decision(&e, &user, &agent, "allow", 0).await;
     let now = e.clock.now_secs();
     let id = claimed(&e.store, &req, now).await;
-    e.store.finish(&req, &id, true, now).await.unwrap();
+    e.store.finish(&req, &id, true, None, now).await.unwrap();
     // A retry after a commit whose reply was lost, with either outcome.
-    e.store.finish(&req, &id, true, now).await.unwrap();
-    e.store.finish(&req, &id, false, now).await.unwrap();
+    e.store.finish(&req, &id, true, None, now).await.unwrap();
+    e.store.finish(&req, &id, false, None, now).await.unwrap();
     assert_eq!(
         execution_status(&e.admin, &user, &req.decision_id)
             .await
@@ -177,8 +177,11 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
     assert_ne!(first, second);
     // The first claim's release and finish, retried after their replies were lost.
     e.store.release(&req, &first, now).await.unwrap();
-    e.store.finish(&req, &first, true, now).await.unwrap();
-    e.store.finish(&req, &first, false, now).await.unwrap();
+    e.store.finish(&req, &first, true, None, now).await.unwrap();
+    e.store
+        .finish(&req, &first, false, None, now)
+        .await
+        .unwrap();
     assert_eq!(
         execution_status(&e.admin, &user, &req.decision_id)
             .await
@@ -193,7 +196,10 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
             Some("execution_retryable".to_string())
         )]
     );
-    e.store.finish(&req, &second, true, now).await.unwrap();
+    e.store
+        .finish(&req, &second, true, None, now)
+        .await
+        .unwrap();
     assert_eq!(
         execution_status(&e.admin, &user, &req.decision_id)
             .await

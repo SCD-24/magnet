@@ -11,7 +11,9 @@ use computer_runtime::api::ComputerService;
 use computer_runtime::clock::FakeClock;
 use computer_runtime::control::{Action, LockStore, MemLockStore};
 use computer_runtime::desktop::GrpcDesktopDriver;
-use computer_runtime::execute::{input_of, ActionRequest, ActionStore, MemActions, EVENT_REFUSED};
+use computer_runtime::execute::{
+    input_of, ActionRequest, ActionStore, MemActions, Outcome, EVENT_REFUSED, MAX_RESULT_BYTES,
+};
 use computer_runtime::lifecycle::Lifecycle;
 use exec_token::KeySet;
 use guard_proto::computer::v1::{EnsureRunningRequest, OpenStreamRequest};
@@ -46,6 +48,8 @@ struct StubDaemon {
     recorded: Arc<Notify>,
     refuse_keys: Option<&'static str>,
     refuse_input: Option<&'static str>,
+    /// Bytes of output the daemon answers each input with.
+    result_len: usize,
 }
 
 impl StubDaemon {
@@ -142,7 +146,10 @@ impl Desktop for StubDaemon {
         self.record(Seen::Input(request.into_inner()));
         match self.refuse_input {
             Some(reason) => Err(Status::failed_precondition(reason)),
-            None => Ok(Response::new(AgentInputResponse {})),
+            None => Ok(Response::new(AgentInputResponse {
+                result: vec![0; self.result_len],
+                ..AgentInputResponse::default()
+            })),
         }
     }
 }
@@ -302,6 +309,22 @@ async fn a_refused_key_push_still_sends_the_input() {
         ]
     );
     assert_eq!(r.actions.status_of(DECISION).as_deref(), Some("executed"));
+}
+
+#[tokio::test]
+async fn an_output_of_the_full_result_cap_decodes_and_is_passed_on() {
+    // Over tonic's default 4 MiB decode limit once framed: the driver must raise it.
+    let daemon = StubDaemon {
+        result_len: MAX_RESULT_BYTES,
+        ..StubDaemon::default()
+    };
+    let r = relay(&daemon).await;
+    let input = input_of(TOOL, &args()).unwrap();
+    let outcome = r.lifecycle.execute_action(&click(), &input).await.unwrap();
+    let Outcome::Executed(output) = outcome else {
+        panic!("not executed: {outcome:?}")
+    };
+    assert_eq!(output.result.len(), MAX_RESULT_BYTES);
 }
 
 #[tokio::test]

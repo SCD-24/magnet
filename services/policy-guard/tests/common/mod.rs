@@ -157,6 +157,8 @@ pub struct FakeRisk {
     pub outage: AtomicBool,
     /// Allowed domains reported for `web_fetch` (which binds its destination to `url`).
     pub fetch_domains: Mutex<Vec<String>>,
+    /// Report the catalogue's `internal:computer` domain for `computer` instead of the generic one.
+    pub computer_internal: AtomicBool,
     pub single_calls: AtomicUsize,
     pub batch_calls: AtomicUsize,
 }
@@ -189,6 +191,8 @@ impl FakeRisk {
             risk_class: class as i32,
             allowed_domains: vec![if tool_id == "files" {
                 "internal:files".into()
+            } else if tool_id == "computer" && self.computer_internal.load(Ordering::SeqCst) {
+                "internal:computer".into()
             } else if tool_id == "web_search" {
                 "api.search.brave.com".into()
             } else {

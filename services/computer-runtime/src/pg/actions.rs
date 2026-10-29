@@ -2,9 +2,10 @@
 
 use async_trait::async_trait;
 
+use crate::desktop::AgentOutput;
 use crate::execute::{
-    check, event_payload, result_summary, ActionRequest, ActionStore, Claim, Decision, Reason,
-    EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
+    check, event_payload, result_summary, with_output, ActionRequest, ActionStore, Claim, Decision,
+    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
     STATUS_EXECUTED, STATUS_FAILED, STATUS_RELEASED, STATUS_STARTED,
 };
 use crate::store::StoreError;
@@ -25,6 +26,7 @@ async fn insert_action_event(
     req: &ActionRequest,
     event_type: &str,
     reason: Option<&str>,
+    output: Option<&AgentOutput>,
     now: i64,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -35,7 +37,7 @@ async fn insert_action_event(
     .bind(ulid::Ulid::new().to_string())
     .bind(&req.agent_id)
     .bind(event_type)
-    .bind(event_payload(req, reason))
+    .bind(with_output(event_payload(req, reason), output))
     .bind(now)
     .bind(&req.user_id)
     .bind(EVENT_SOURCE)
@@ -156,9 +158,16 @@ impl ActionStore for PgStore {
             }
         }
         if let Err(reason) = verdict {
-            insert_action_event(&mut tx, req, EVENT_REFUSED, Some(reason.as_str()), now)
-                .await
-                .map_err(|e| backend(&e))?;
+            insert_action_event(
+                &mut tx,
+                req,
+                EVENT_REFUSED,
+                Some(reason.as_str()),
+                None,
+                now,
+            )
+            .await
+            .map_err(|e| backend(&e))?;
         }
         tx.commit().await.map_err(|e| backend(&e))?;
         Ok(verdict.map(|()| Claim::Run(claim_id)))
@@ -169,6 +178,7 @@ impl ActionStore for PgStore {
         req: &ActionRequest,
         claim_id: &str,
         executed: bool,
+        output: Option<&AgentOutput>,
         now: i64,
     ) -> Result<(), StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
@@ -194,9 +204,16 @@ impl ActionStore for PgStore {
         .await
         .map_err(|e| backend(&e))?;
         if finished.rows_affected() == 1 {
-            insert_action_event(&mut tx, req, event_type, reason, now)
-                .await
-                .map_err(|e| backend(&e))?;
+            insert_action_event(
+                &mut tx,
+                req,
+                event_type,
+                reason,
+                output.filter(|_| executed),
+                now,
+            )
+            .await
+            .map_err(|e| backend(&e))?;
         }
         tx.commit().await.map_err(|e| backend(&e))
     }
@@ -225,6 +242,7 @@ impl ActionStore for PgStore {
                 req,
                 EVENT_REFUSED,
                 Some(REASON_EXECUTION_RETRYABLE),
+                None,
                 now,
             )
             .await

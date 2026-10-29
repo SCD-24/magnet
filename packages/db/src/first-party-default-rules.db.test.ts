@@ -76,6 +76,23 @@ describe.skipIf(!dbUrl)('first-party default files.delete rule (integration)', (
     }
   });
 
+  it('refuses a registry rule for the first-party computer tool, and takes its grant', async () => {
+    await c.query('BEGIN');
+    try {
+      const agent = randomUlid();
+      await asRole('registry_service', A);
+      await c.query(GRANT_SQL, [agent, 'computer', A]);
+      await expectDenied(
+        c,
+        RULE_SQL,
+        [randomUlid(), A, 'agent', agent, '{"tool_ref":"computer@*:exec"}', 'ask', true],
+        RLS_VIOLATION,
+      );
+    } finally {
+      await c.query('ROLLBACK');
+    }
+  });
+
   it('refuses any registry rule that is not the default files.delete rule', async () => {
     await c.query('BEGIN');
     try {
@@ -156,6 +173,7 @@ describe.skipIf(!dbUrl)('first-party default files.delete rule (integration)', (
       );
       await asRole('policy_owner', A);
       await c.query(GRANT_SQL, [agent, 'files', A]);
+      await c.query(GRANT_SQL, [agent, 'computer', A]);
       await c.query(GRANT_SQL, [agent, 'custom-tool', A]);
       await c.query(DEFAULT_RULE_SQL, [randomUlid(), A, agent]);
       await c.query(DEFAULT_RULE_SQL, [randomUlid(), A, sibling]);

@@ -32,17 +32,27 @@ fn files_request(seed: &Seed, tool_ref: &str) -> ActionRequest {
     req
 }
 
+fn computer_request(seed: &Seed, tool_ref: &str) -> ActionRequest {
+    let mut req = seed.request();
+    req.tool_ref = tool_ref.into();
+    req.destination = "internal:computer".into();
+    req.arguments = br#"{"command":"ls","timeout_s":30}"#.to_vec();
+    req.credential_handle = String::new();
+    req
+}
+
 /// A harness whose grants come from the real `policy."grant"` rows.
 fn harness(pool: sqlx::PgPool) -> Harness {
     let mut h = Harness::new(Store::from_pool(pool.clone()));
     h.deps.principals = Arc::new(DbPrincipals { pool });
     *h.risk.fetch_domains.lock().unwrap() = vec!["*".into()];
+    h.risk.computer_internal.store(true, Ordering::SeqCst);
     h
 }
 
 /// Seeds what the registry sync writes for a default agent.
 async fn seed_default_agent(seed: &Seed) {
-    for tool in ["web_fetch", "web_search", "files"] {
+    for tool in ["web_fetch", "web_search", "files", "computer"] {
         seed.add_grant(tool).await;
     }
     seed.add_default_files_delete_rule().await;
@@ -239,6 +249,127 @@ async fn files_read_list_and_write_by_risk_under_taint() {
     tainted.taint = vec!["web".into()];
     let out = propose_action(&h.deps, &seed.agent, tainted).await.unwrap();
     assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// Parks the agent's computer input lock in `state` (`user` hands the desktop to the user).
+async fn set_control_lock(seed: &Seed, state: &str) {
+    let mut tx = seed.tx().await;
+    // The lock's RLS check requires the agent to be a registry agent of this user.
+    for sql in [
+        "INSERT INTO registry.\"user\" (id, username) VALUES ($1::public.ulid, $1) \
+         ON CONFLICT DO NOTHING",
+        "INSERT INTO registry.agent (id, owner_id) VALUES ($2::public.ulid, $1::public.ulid) \
+         ON CONFLICT DO NOTHING",
+    ] {
+        sqlx::query(sql)
+            .bind(&seed.user)
+            .bind(&seed.agent)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO computer.control_lock (user_id, agent_id, state, holder) \
+         VALUES ($1::public.ulid, $2::public.ulid, $3, \
+                 CASE WHEN $3 = 'user' THEN $1::public.ulid ELSE $2::public.ulid END) \
+         ON CONFLICT (user_id, agent_id) DO UPDATE SET state = $3, holder = EXCLUDED.holder",
+    )
+    .bind(&seed.user)
+    .bind(&seed.agent)
+    .bind(state)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The three actions added with the runtime-executed `computer` tool: `exec` is a reversible
+/// write, `ui_tree` and `screenshot` are reads. The grant allows each, a removed grant refuses
+/// each, and the user holding the control lock refuses each even with the grant.
+#[tokio::test]
+async fn computer_exec_ui_tree_and_screenshot_follow_grant_and_control_lock() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    let h = harness(pool);
+    let actions = [
+        ("computer@1:exec", false),
+        ("computer@1:ui_tree", true),
+        ("computer@1:screenshot", true),
+    ];
+
+    for (tool, read) in actions {
+        set_risk(&h, read, false);
+        let out = propose_action(&h.deps, &seed.agent, computer_request(&seed, tool))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Allow, "{tool}: {}", out.reason);
+    }
+    assert_eq!(
+        h.dispatches(),
+        0,
+        "the runtime executes computer actions itself"
+    );
+
+    set_control_lock(&seed, "user").await;
+    for (tool, read) in actions {
+        set_risk(&h, read, false);
+        let out = propose_action(&h.deps, &seed.agent, computer_request(&seed, tool))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{tool}");
+        assert_eq!(out.reason, "control_held_by_user", "{tool}");
+    }
+    set_control_lock(&seed, "agent").await;
+
+    seed.remove_grant("computer").await;
+    for (tool, read) in actions {
+        set_risk(&h, read, false);
+        let out = propose_action(&h.deps, &seed.agent, computer_request(&seed, tool))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{tool}");
+        assert_eq!(out.reason, "no_grant", "{tool}");
+    }
+
+    seed.exec(
+        "DELETE FROM computer.control_lock WHERE user_id = $1::public.ulid",
+        &seed.user,
+    )
+    .await;
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// A proactive task may read the screen but not run commands.
+#[tokio::test]
+async fn proactive_computer_allows_reads_and_blocks_exec() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    seed.make_proactive().await;
+    let h = harness(pool);
+
+    for tool in ["computer@1:ui_tree", "computer@1:screenshot"] {
+        set_risk(&h, true, false);
+        let out = propose_action(&h.deps, &seed.agent, computer_request(&seed, tool))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Allow, "{tool}: {}", out.reason);
+    }
+    set_risk(&h, false, false);
+    let out = propose_action(
+        &h.deps,
+        &seed.agent,
+        computer_request(&seed, "computer@1:exec"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "proactive_write_blocked");
 
     seed.cleanup().await;
     seed.cleanup_grants().await;

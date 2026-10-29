@@ -6,6 +6,10 @@ use std::sync::Arc;
 use common::actions::{self, refusal, token_keys, Call, DECISION, TOKEN_KID, TOKEN_TTL};
 use common::grpc::{serve, serve_actions, status, Env, AGENT2, OTHER_USER};
 use common::{Fixture, AGENT, T0, USER};
+use computer_runtime::desktop::{
+    AgentOutput, FAKE_EXEC_RESULT, FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
+};
+use computer_runtime::execute::{EVENT_EXECUTED, MAX_RESULT_BYTES};
 use exec_token::SigningKey;
 use guard_proto::computer::v1::{ExecuteComputerActionRequest, ExecuteFileActionRequest};
 use serde_json::json;
@@ -384,4 +388,133 @@ async fn the_audited_action_hash_binds_the_destination_and_credential_handle() {
         hex::encode(call.hash()),
         "the hash of exactly this request, destination and credential handle included"
     );
+}
+
+/// `(tool_ref, arguments, the fake desktop's result, its content type)` of the kinds that return
+/// output.
+fn output_kinds() -> [(&'static str, serde_json::Value, &'static [u8], &'static str); 3] {
+    [
+        (
+            "computer@1:exec",
+            json!({ "command": "ls", "timeout_s": 30 }),
+            FAKE_EXEC_RESULT,
+            "application/json",
+        ),
+        (
+            "computer@1:ui_tree",
+            json!({}),
+            FAKE_UI_TREE_RESULT,
+            "application/json",
+        ),
+        (
+            "computer@1:screenshot",
+            json!({}),
+            FAKE_SCREENSHOT_RESULT,
+            "image/png",
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn a_fresh_execution_returns_the_daemon_output_and_a_replay_only_the_summary() {
+    for (tool_ref, arguments, output, content_type) in output_kinds() {
+        let env = serve_actions(Some(token_keys())).await;
+        let e = &env.fixture;
+        let mut worker = env.worker();
+        let call = Call {
+            tool_ref: tool_ref.into(),
+            arguments,
+            ..Call::click()
+        };
+        let fresh = worker
+            .execute_computer_action(exec_of(&call))
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(!fresh.already_executed, "{tool_ref}");
+        assert_eq!(fresh.result, output, "{tool_ref}");
+        assert_eq!(fresh.content_type, content_type, "{tool_ref}");
+
+        // The audit event records the size and type, never the contents.
+        let events = e.actions.events();
+        assert_eq!(events.len(), 1, "{tool_ref}");
+        assert_eq!(
+            events[0].payload["result_bytes"],
+            output.len(),
+            "{tool_ref}"
+        );
+        assert_eq!(
+            events[0].payload["content_type"], content_type,
+            "{tool_ref}"
+        );
+        assert!(
+            !events[0].payload.to_string().contains("fake"),
+            "{tool_ref}: output in the audit event"
+        );
+
+        // The replay answers the redacted summary, not the output, and runs nothing.
+        let replay = worker
+            .execute_computer_action(exec_of(&call))
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(replay.already_executed, "{tool_ref}");
+        assert_eq!(replay.content_type, "", "{tool_ref}");
+        let summary = e.actions.summary_of(DECISION).unwrap();
+        assert_eq!(replay.result, summary.as_bytes(), "{tool_ref}");
+        assert!(!summary.contains("fake"), "{tool_ref}: output stored");
+        assert_eq!(e.desktops.inputs().len(), 1, "{tool_ref}");
+        assert_eq!(e.actions.events().len(), 1, "{tool_ref}");
+    }
+}
+
+#[tokio::test]
+async fn a_click_returns_no_output_and_audits_no_size() {
+    let env = serve_actions(Some(token_keys())).await;
+    let done = env
+        .worker()
+        .execute_computer_action(exec_of(&Call::click()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!((done.result.len(), done.content_type.as_str()), (0, ""));
+    let events = env.fixture.actions.events();
+    assert_eq!(events[0].payload["result_bytes"], 0);
+    assert_eq!(events[0].payload["content_type"], "");
+}
+
+#[tokio::test]
+async fn an_output_over_the_cap_is_refused_after_it_ran_and_audited_with_its_size() {
+    let env = serve_actions(Some(token_keys())).await;
+    let e = &env.fixture;
+    let size = MAX_RESULT_BYTES + 1;
+    e.desktops.set_output(AgentOutput {
+        result: vec![0u8; size],
+        content_type: "image/png".into(),
+    });
+    let call = Call {
+        tool_ref: "computer@1:screenshot".into(),
+        arguments: json!({}),
+        ..Call::click()
+    };
+    let mut worker = env.worker();
+    let err = worker
+        .execute_computer_action(exec_of(&call))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.code(), err.message()),
+        (Code::ResourceExhausted, "result_too_large")
+    );
+    let events = e.actions.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event_type, EVENT_EXECUTED);
+    assert_eq!(events[0].payload["result_bytes"], size);
+    let replay = worker
+        .execute_computer_action(exec_of(&call))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(replay.already_executed);
+    assert_eq!(e.desktops.inputs().len(), 1);
 }

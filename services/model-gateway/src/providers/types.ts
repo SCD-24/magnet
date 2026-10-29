@@ -1,8 +1,58 @@
+/** Largest accepted base64 image payload (characters, 5 MiB); Anthropic's per-image limit is 5 MB. */
+export const MAX_IMAGE_BASE64_CHARS = 5_242_880;
+
+/** Text substituted for an image that is oversize or that the model cannot take. */
+export const IMAGE_OMITTED_TEXT = '[Screenshot omitted: image not available to this model.]';
+
+/** Base64 image content (Anthropic shape), e.g. a PNG screenshot inside a tool result. */
+export interface ImageBlock {
+  type: 'image';
+  source: { type: 'base64'; media_type: string; data: string };
+}
+
+/** One part of structured tool-result content. */
+export type ToolResultPart = { type: 'text'; text: string } | ImageBlock;
+
 /** Request-side content block (Anthropic shape). */
 export type ParamBlock =
   | { type: 'text'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; tool_use_id: string; content: string; is_error: boolean };
+  | {
+      type: 'tool_result';
+      tool_use_id: string;
+      content: string | ToolResultPart[];
+      is_error: boolean;
+    };
+
+/**
+ * Normalise tool-result content to parts, replacing images the model cannot take (or that exceed
+ * {@link MAX_IMAGE_BASE64_CHARS}) with a text placeholder.
+ * @param content - tool-result content.
+ * @param supportsImages - whether the target model accepts image input.
+ * @returns parts with only usable images.
+ */
+export function usableResultParts(
+  content: string | ToolResultPart[],
+  supportsImages: boolean,
+): ToolResultPart[] {
+  if (typeof content === 'string') return [{ type: 'text', text: content }];
+  return content.map((p): ToolResultPart => {
+    if (p.type === 'text') return p;
+    if (!supportsImages || p.source.data.length > MAX_IMAGE_BASE64_CHARS) {
+      return { type: 'text', text: IMAGE_OMITTED_TEXT };
+    }
+    return p;
+  });
+}
+
+/**
+ * Join the text parts of tool-result parts.
+ * @param parts - parts from {@link usableResultParts}.
+ * @returns newline-joined text.
+ */
+export function resultText(parts: ToolResultPart[]): string {
+  return parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
+}
 
 /** Tool input schema: a JSON-schema object with type 'object'. */
 export type ToolSchema = { type: 'object'; [k: string]: unknown };
@@ -32,6 +82,8 @@ export interface ProviderRequest {
   /** Hash of the stable prefix (provider, model, system, tools). */
   prefixHash: string;
   taskId: string;
+  /** True only when the model accepts image input; unset means text-only (images become a placeholder). */
+  supportsImages?: boolean;
 }
 
 /** Output content block. */

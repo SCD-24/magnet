@@ -5,7 +5,8 @@
 //! Isolation between agents on one VM rests on four things: distinct uids (>= 20000, so never a
 //! system account), `0700` homes and run directories, a per-service mount namespace that hides
 //! every other home (`ProtectHome=tmpfs` + a bind of the agent's own), and `NoNewPrivileges`
-//! with no sudo or setuid helpers in the image.
+//! with no sudo or setuid helpers in the image. X displays are reachable by every uid through
+//! abstract sockets, so each Xvfb also requires the agent's own cookie ([`XAUTHORITY_FILE`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,9 +18,10 @@ use tokio::sync::Mutex;
 use crate::desktop_ready::{self, SocketProbe, UnixProbe};
 use crate::displays::{self, Displays};
 use crate::error::DesktopError;
-use crate::host::{Cmd, Host, HostError};
+use crate::host::{Cmd, Host, HostError, Limits};
 use crate::shared::{self, run_ok, VmKind};
 use crate::transport::{Transport, EGRESS_PROXY_URL};
+use token_verify::input::{EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};
 
 /// Lowest uid given to an agent user.
 pub const MIN_AGENT_UID: u32 = 20_000;
@@ -33,6 +35,132 @@ const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const MAX_DISPLAY: i32 = 9_999;
 /// Exit status of `systemctl stop` for a unit that is not loaded.
 const SYSTEMCTL_NOT_LOADED: i32 = 5;
+/// Longest `exec` command, in bytes.
+pub const EXEC_COMMAND_MAX_BYTES: usize = 65_536;
+/// Bytes of an `exec` command's stdout returned; the rest is dropped and marked truncated.
+pub const EXEC_STDOUT_MAX_BYTES: usize = 64 * 1024;
+/// Bytes of an `exec` command's stderr returned; the rest is dropped and marked truncated.
+pub const EXEC_STDERR_MAX_BYTES: usize = 64 * 1024;
+/// Seconds the `exec` unit's `RuntimeMaxSec` allows beyond the daemon's own timeout: a backstop
+/// in case the daemon dies before it stops the unit.
+const EXEC_UNIT_GRACE_S: i64 = 5;
+/// Wall-clock limit of one `ui_tree`.
+pub const UI_TREE_TIMEOUT: Duration = Duration::from_secs(20);
+/// Most accessibility nodes one `ui_tree` returns.
+pub const UI_TREE_MAX_NODES: usize = 1_000;
+/// Largest `ui_tree` JSON, in bytes; the script shrinks its node budget to fit.
+pub const UI_TREE_MAX_BYTES: usize = 256 * 1024;
+/// Wall-clock limit of one `screenshot`.
+pub const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Screenshots are scaled down (never up) to fit this width; it is the Xvfb screen width, so
+/// pixel coordinates match `move` coordinates.
+pub const SCREENSHOT_MAX_WIDTH: u32 = 1_280;
+/// Screenshots are scaled down (never up) to fit this height (the Xvfb screen height).
+pub const SCREENSHOT_MAX_HEIGHT: u32 = 800;
+/// Largest result any input returns, in bytes. It stays well below the computer-runtime's
+/// `MAX_RESULT_BYTES` (4 MiB) so a result plus its protobuf framing always decodes there, and
+/// below the worker and gateway image cap (5 MiB of base64, about 3.75 MiB raw).
+pub const RESULT_MAX_BYTES: usize = 3 * 1024 * 1024;
+/// Largest screenshot PNG, in bytes.
+pub const SCREENSHOT_MAX_BYTES: usize = RESULT_MAX_BYTES;
+const _: () =
+    assert!(UI_TREE_MAX_BYTES <= RESULT_MAX_BYTES && SCREENSHOT_MAX_BYTES <= RESULT_MAX_BYTES);
+/// Bytes of a `ui_tree` or `screenshot` helper's stderr kept for the log.
+const TOOL_STDERR_MAX_BYTES: usize = 4_096;
+/// Name of the agent's Xauthority file in its run directory. `desktop-session` writes a fresh
+/// MIT-MAGIC-COOKIE-1 there and starts Xvfb with `-auth` on it, so only clients that can read
+/// the agent's `0700` run directory (its own uid, and root) may connect to its display.
+const XAUTHORITY_FILE: &str = "Xauthority";
+/// `PATH` of the helpers run as an agent user (their environment is cleared).
+const AGENT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
+/// Signature every PNG starts with.
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// Media type of `exec` and `ui_tree` results.
+pub const CONTENT_TYPE_JSON: &str = "application/json";
+/// Media type of `screenshot` results.
+pub const CONTENT_TYPE_PNG: &str = "image/png";
+
+/// The `ui_tree` helper, run as the agent user with `python3 -I -c <script> <max-nodes>
+/// <max-bytes>`: the visible top-level X windows of `$DISPLAY`, the focused X window, and the
+/// AT-SPI accessibility tree of the active frame (else the first one), shrunk to fit the byte
+/// budget. Prints one JSON object.
+const UI_TREE_SCRIPT: &str = r#"
+import json, sys
+max_nodes, max_bytes = int(sys.argv[1]), int(sys.argv[2])
+sys.setrecursionlimit(max_nodes + 100)
+from Xlib import X, display as xdisplay
+d = xdisplay.Display()
+root = d.screen().root
+def title(w):
+    try:
+        n = w.get_wm_name()
+    except Exception:
+        return ""
+    if isinstance(n, bytes):
+        return n.decode("utf-8", "replace")
+    return n or ""
+windows = []
+for w in root.query_tree().children:
+    try:
+        if w.get_attributes().map_state != X.IsViewable:
+            continue
+        g = w.get_geometry()
+    except Exception:
+        continue
+    windows.append({"id": w.id, "name": title(w), "x": g.x, "y": g.y, "width": g.width, "height": g.height})
+focused = getattr(d.get_input_focus().focus, "id", None)
+def tree(limit):
+    import pyatspi
+    seen, cut = [0], [False]
+    def node(acc):
+        if seen[0] >= limit:
+            cut[0] = True
+            return None
+        seen[0] += 1
+        n = {"role": acc.getRoleName(), "name": acc.name or ""}
+        try:
+            e = acc.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+            n["bounds"] = [e.x, e.y, e.width, e.height]
+        except Exception:
+            pass
+        try:
+            if acc.getState().contains(pyatspi.STATE_FOCUSED):
+                n["focused"] = True
+        except Exception:
+            pass
+        kids = []
+        for i in range(acc.childCount):
+            c = acc.getChildAtIndex(i)
+            if c is None:
+                continue
+            k = node(c)
+            if k is None:
+                break
+            kids.append(k)
+        if kids:
+            n["children"] = kids
+        return n
+    frames = [f for app in pyatspi.Registry.getDesktop(0) if app for f in app if f]
+    active = [f for f in frames if f.getState().contains(pyatspi.STATE_ACTIVE)] or frames[:1]
+    return (node(active[0]) if active and limit > 0 else None), cut[0] or (limit == 0 and bool(active))
+limit = max_nodes
+while True:
+    result = {"windows": windows, "focused_window": focused, "accessibility": None, "truncated": False}
+    try:
+        result["accessibility"], result["truncated"] = tree(limit)
+    except Exception as e:
+        result["accessibility_error"] = str(e)[:200]
+    out = json.dumps(result)
+    if len(out) <= max_bytes:
+        break
+    if limit == 0:
+        windows = []
+        result.update(windows=[], accessibility=None, truncated=True)
+        out = json.dumps(result)
+        break
+    limit //= 2
+print(out)
+"#;
 
 /// Paths and limits of the desktops; the defaults match the VM image.
 #[derive(Debug, Clone)]
@@ -115,6 +243,32 @@ pub struct DesktopManager {
     /// Token of the start behind each agent's current unit (lowercase id); dropped on stop. A cap
     /// stops the unit only while the token it holds is still the recorded one.
     start_tokens: StdMutex<HashMap<String, u64>>,
+    /// Agents (lowercase ids) whose last `ensure` gave them `/shared`; their `exec` may write it.
+    shared_agents: StdMutex<HashSet<String>>,
+    /// Source of the per-run `exec` unit names.
+    exec_counter: AtomicU64,
+}
+
+/// What one agent input returned: empty for the xdotool kinds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InputOutput {
+    /// Output of `exec`, `ui_tree` or `screenshot`.
+    pub result: Vec<u8>,
+    /// Media type of `result`; empty when `result` is.
+    pub content_type: &'static str,
+}
+
+/// A validated agent input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Action {
+    /// One `xdotool` invocation with these arguments.
+    Xdotool(Vec<String>),
+    /// `sh -c <command>` as the agent, killed after `timeout_s` seconds.
+    Exec { command: String, timeout_s: i64 },
+    /// The windows and accessibility tree of the agent's desktop.
+    UiTree,
+    /// A PNG of the agent's display.
+    Screenshot,
 }
 
 pub(crate) fn is_ulid(s: &str) -> bool {
@@ -189,8 +343,52 @@ fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, DesktopError
         ("move" | "click" | "scroll" | "type" | "key", _) => {
             Err(bad_input("malformed input arguments"))
         }
-        _ => Err(bad_input("kind must be move, click, scroll, type or key")),
+        _ => Err(bad_input(
+            "kind must be move, click, scroll, type, key, exec, ui_tree or screenshot",
+        )),
     }
+}
+
+/// Validates one agent input; the values are checked again here, never trusted from the token.
+fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
+    match (kind, args) {
+        ("exec", [command, timeout]) => {
+            let command_ok = !command.is_empty()
+                && command.len() <= EXEC_COMMAND_MAX_BYTES
+                && !command.contains('\0');
+            let timeout_s = timeout
+                .chars()
+                .all(|c| c.is_ascii_digit())
+                .then(|| timeout.parse::<i64>().ok())
+                .flatten()
+                .filter(|t| (EXEC_TIMEOUT_MIN_S..=EXEC_TIMEOUT_MAX_S).contains(t));
+            match timeout_s {
+                Some(timeout_s) if command_ok => Ok(Action::Exec {
+                    command: command.clone(),
+                    timeout_s,
+                }),
+                _ => Err(bad_input("malformed input arguments")),
+            }
+        }
+        ("ui_tree", []) => Ok(Action::UiTree),
+        ("screenshot", []) => Ok(Action::Screenshot),
+        ("exec" | "ui_tree" | "screenshot", _) => Err(bad_input("malformed input arguments")),
+        _ => xdotool_args(kind, args).map(Action::Xdotool),
+    }
+}
+
+/// The JSON result of an `exec`.
+fn exec_result(out: &crate::host::Limited) -> Vec<u8> {
+    serde_json::json!({
+        "exit_code": out.status,
+        "stdout": String::from_utf8_lossy(&out.stdout),
+        "stderr": String::from_utf8_lossy(&out.stderr),
+        "stdout_truncated": out.stdout_truncated,
+        "stderr_truncated": out.stderr_truncated,
+        "timed_out": out.timed_out,
+    })
+    .to_string()
+    .into_bytes()
 }
 
 impl DesktopManager {
@@ -216,6 +414,8 @@ impl DesktopManager {
             probe,
             start_counter: AtomicU64::new(0),
             start_tokens: StdMutex::new(HashMap::new()),
+            shared_agents: StdMutex::new(HashSet::new()),
+            exec_counter: AtomicU64::new(0),
         }
     }
 
@@ -243,10 +443,11 @@ impl DesktopManager {
         Ok(self.held_by_user.lock().unwrap().contains(&id))
     }
 
-    /// Performs one agent input action through `xdotool` as the agent's user. Refused with
-    /// [`DesktopError::ControlHeldByUser`], before anything runs, while the user holds the lock,
-    /// and with [`DesktopError::DisplayMismatch`] unless `display` is the one [`Self::ensure`]
-    /// recorded for the agent's running desktop.
+    /// Performs one agent input action as the agent's user: `xdotool` for the input kinds,
+    /// `sh -c` in a sandboxed unit for `exec`, and the `ui_tree` / `screenshot` helpers on the
+    /// agent's own display. Refused with [`DesktopError::ControlHeldByUser`], before anything
+    /// runs, while the user holds the lock, and with [`DesktopError::DisplayMismatch`] unless
+    /// `display` is the one [`Self::ensure`] recorded for the agent's running desktop.
     ///
     /// # Errors
     /// On an invalid agent, display or action, a display that is not the agent's, or while the
@@ -260,14 +461,14 @@ impl DesktopManager {
         display: i32,
         kind: &str,
         args: &[String],
-    ) -> Result<(), DesktopError> {
+    ) -> Result<InputOutput, DesktopError> {
         let id = validate_agent(agent_id)?;
         if !(1..=MAX_DISPLAY).contains(&display) {
             return Err(DesktopError::InvalidArgument(format!(
                 "display must be 1..={MAX_DISPLAY}"
             )));
         }
-        let xdo_args = xdotool_args(kind, args)?;
+        let action = action_of(kind, args)?;
         if self.displays.of(&id) != Some(display) {
             tracing::warn!(user = %user_name(&id), "display_mismatch: agent input refused");
             return Err(DesktopError::DisplayMismatch);
@@ -280,16 +481,194 @@ impl DesktopManager {
             );
             return Err(DesktopError::ControlHeldByUser);
         }
+        let xdo_args = match action {
+            Action::Xdotool(xdo_args) => xdo_args,
+            Action::Exec { command, timeout_s } => {
+                return self.exec(&id, display, &command, timeout_s).await;
+            }
+            Action::UiTree => return self.ui_tree(&id, display).await,
+            Action::Screenshot => return self.screenshot(&id, display).await,
+        };
         let mut cmd_args: Vec<String> = vec![
             "-u".into(),
             user_name(&id),
             "--".into(),
             "env".into(),
             format!("DISPLAY=:{display}"),
+            format!("XAUTHORITY={}", self.xauthority(&user_name(&id))),
             "xdotool".into(),
         ];
         cmd_args.extend(xdo_args);
-        run_ok(self.host.as_ref(), &Cmd::new("runuser", cmd_args)).await
+        run_ok(self.host.as_ref(), &Cmd::new("runuser", cmd_args)).await?;
+        Ok(InputOutput::default())
+    }
+
+    /// Runs `sh -c <command>` as the agent in a transient unit with the desktop's sandbox, in
+    /// its home and on its display. At the timeout the `systemd-run` client's process group is
+    /// killed and the unit is stopped, which kills everything the command started.
+    async fn exec(
+        &self,
+        id: &str,
+        display: i32,
+        command: &str,
+        timeout_s: i64,
+    ) -> Result<InputOutput, DesktopError> {
+        let n = self.exec_counter.fetch_add(1, Ordering::SeqCst) + 1;
+        let unit = format!("magnet-exec-{id}-{n}");
+        let shared = self.shared_agents.lock().unwrap().contains(id);
+        let cmd = self.exec_unit(id, &unit, display, command, timeout_s, shared);
+        let limits = Limits {
+            timeout: Duration::from_secs(timeout_s.unsigned_abs()),
+            max_stdout: EXEC_STDOUT_MAX_BYTES,
+            max_stderr: EXEC_STDERR_MAX_BYTES,
+        };
+        let out = self.host.run_limited(&cmd, &limits).await?;
+        if out.timed_out {
+            let unit = format!("{unit}.service");
+            tracing::warn!(user = %user_name(id), unit, timeout_s, "exec timed out");
+            let stop = Cmd::new("systemctl", ["stop", unit.as_str()]);
+            if let Err(e) = run_ok(self.host.as_ref(), &stop).await {
+                tracing::error!(unit, error = %e, "cannot stop the timed-out exec unit");
+            }
+        }
+        Ok(InputOutput {
+            result: exec_result(&out),
+            content_type: CONTENT_TYPE_JSON,
+        })
+    }
+
+    /// The `systemd-run` invocation of one `exec`. Public for the tests that pin its sandbox.
+    #[must_use]
+    pub fn exec_unit(
+        &self,
+        id: &str,
+        unit: &str,
+        display: i32,
+        command: &str,
+        timeout_s: i64,
+        shared: bool,
+    ) -> Cmd {
+        let user = user_name(id);
+        let mut args: Vec<String> = vec![
+            format!("--unit={unit}"),
+            format!("--slice={}", slice_name(id)),
+            format!("--uid={user}"),
+            format!("--gid={user}"),
+            "--collect".into(),
+            "--quiet".into(),
+            "--wait".into(),
+            "--pipe".into(),
+            format!("--working-directory={}", self.home(&user)),
+        ];
+        let props = self.sandbox_props(&user, shared).into_iter().chain([
+            format!("RuntimeMaxSec={}", timeout_s + EXEC_UNIT_GRACE_S),
+            format!("Environment=DISPLAY=:{display}"),
+        ]);
+        for p in props {
+            args.push("--property".into());
+            args.push(p);
+        }
+        args.extend(["--".into(), "/bin/sh".into(), "-c".into(), command.into()]);
+        Cmd::new("systemd-run", args)
+    }
+
+    /// `runuser` of a daemon-chosen helper as the agent, with a cleared environment holding only
+    /// the agent's home, its display with its own X cookie, and its session bus (in its run
+    /// directory).
+    fn as_agent<'a>(
+        &self,
+        id: &str,
+        display: i32,
+        helper: impl IntoIterator<Item = &'a str>,
+    ) -> Cmd {
+        let user = user_name(id);
+        let mut args: Vec<String> = vec![
+            "-u".into(),
+            user.clone(),
+            "--".into(),
+            "env".into(),
+            "-i".into(),
+            format!("PATH={AGENT_PATH}"),
+            format!("HOME={}", self.home(&user)),
+            format!("DISPLAY=:{display}"),
+            format!("XAUTHORITY={}", self.xauthority(&user)),
+            format!(
+                "DBUS_SESSION_BUS_ADDRESS=unix:path={}/bus",
+                self.run_dir(&user)
+            ),
+        ];
+        args.extend(helper.into_iter().map(String::from));
+        Cmd::new("runuser", args)
+    }
+
+    /// Runs a helper and returns its stdout; a timeout, a failure or output over `max` is an
+    /// error. `label` names the helper in errors and logs.
+    async fn run_tool(
+        &self,
+        label: &str,
+        cmd: &Cmd,
+        timeout: Duration,
+        max: usize,
+    ) -> Result<Vec<u8>, DesktopError> {
+        let limits = Limits {
+            timeout,
+            max_stdout: max,
+            max_stderr: TOOL_STDERR_MAX_BYTES,
+        };
+        let out = self.host.run_limited(cmd, &limits).await?;
+        if out.timed_out {
+            return Err(DesktopError::Host(HostError(format!("{label} timed out"))));
+        }
+        if out.status != Some(0) {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            tracing::warn!(label, status = ?out.status, %stderr, "agent helper failed");
+            return Err(DesktopError::CommandFailed {
+                cmd: label.into(),
+                status: out.status.unwrap_or(-1),
+            });
+        }
+        if out.stdout_truncated {
+            return Err(DesktopError::Host(HostError(format!(
+                "{label} output exceeds {max} bytes"
+            ))));
+        }
+        Ok(out.stdout)
+    }
+
+    async fn ui_tree(&self, id: &str, display: i32) -> Result<InputOutput, DesktopError> {
+        let (nodes, bytes) = (UI_TREE_MAX_NODES.to_string(), UI_TREE_MAX_BYTES.to_string());
+        let argv = ["python3", "-I", "-c", UI_TREE_SCRIPT, &nodes, &bytes];
+        let cmd = self.as_agent(id, display, argv);
+        let out = self
+            .run_tool("ui_tree", &cmd, UI_TREE_TIMEOUT, UI_TREE_MAX_BYTES)
+            .await?;
+        if serde_json::from_slice::<serde_json::Value>(&out).is_err() {
+            return Err(DesktopError::Host(HostError(
+                "ui_tree printed no JSON".into(),
+            )));
+        }
+        Ok(InputOutput {
+            result: out,
+            content_type: CONTENT_TYPE_JSON,
+        })
+    }
+
+    async fn screenshot(&self, id: &str, display: i32) -> Result<InputOutput, DesktopError> {
+        let fit = format!("{SCREENSHOT_MAX_WIDTH}x{SCREENSHOT_MAX_HEIGHT}>");
+        let argv = ["import", "-window", "root", "-resize", &fit, "png:-"];
+        let cmd = self.as_agent(id, display, argv);
+        let out = self
+            .run_tool("screenshot", &cmd, SCREENSHOT_TIMEOUT, SCREENSHOT_MAX_BYTES)
+            .await?;
+        if !out.starts_with(PNG_SIGNATURE) {
+            return Err(DesktopError::Host(HostError(
+                "screenshot printed no PNG".into(),
+            )));
+        }
+        Ok(InputOutput {
+            result: out,
+            content_type: CONTENT_TYPE_PNG,
+        })
     }
 
     fn home(&self, user: &str) -> String {
@@ -298,6 +677,11 @@ impl DesktopManager {
 
     fn run_dir(&self, user: &str) -> String {
         format!("{}/{user}", self.cfg.run_root)
+    }
+
+    /// The agent's Xauthority file (see [`XAUTHORITY_FILE`]).
+    fn xauthority(&self, user: &str) -> String {
+        format!("{}/{XAUTHORITY_FILE}", self.run_dir(user))
     }
 
     fn socket(&self, user: &str) -> String {
@@ -357,6 +741,7 @@ impl DesktopManager {
         self.ensure_user(&user).await?;
         self.ensure_dirs(&user).await?;
         shared::set_membership(host, &user, shared).await?;
+        self.record_shared(&id, shared);
         let started = self.start(&id, &user, req.display, shared).await?;
         let token = started.then(|| self.next_token(&id));
         let display = if started {
@@ -372,6 +757,16 @@ impl DesktopManager {
             display,
         };
         Ok((info, token))
+    }
+
+    /// Records whether the agent's `exec` units may write `/shared`.
+    fn record_shared(&self, id: &str, shared: bool) {
+        let mut shared_agents = self.shared_agents.lock().unwrap();
+        if shared {
+            shared_agents.insert(id.into());
+        } else {
+            shared_agents.remove(id);
+        }
     }
 
     /// Records a new start of the agent's unit and returns its token. Called under the lock.
@@ -598,13 +993,6 @@ impl DesktopManager {
     /// its sandboxing properties.
     #[must_use]
     pub fn systemd_run(&self, id: &str, user: &str, display: i32, shared: bool) -> Cmd {
-        let home = self.home(user);
-        let run_dir = self.run_dir(user);
-        let mut writable = format!("{home} {run_dir}");
-        if shared {
-            writable.push(' ');
-            writable.push_str(shared::SHARED_PATH);
-        }
         let mut args: Vec<String> = vec![
             format!("--unit={}", service_name(id).trim_end_matches(".service")),
             format!("--slice={}", slice_name(id)),
@@ -613,6 +1001,32 @@ impl DesktopManager {
             "--collect".into(),
             "--quiet".into(),
         ];
+        let props = self
+            .sandbox_props(user, shared)
+            .into_iter()
+            .chain(["Restart=on-failure".to_string()]);
+        for p in props {
+            args.push("--property".into());
+            args.push(p);
+        }
+        args.extend([
+            "--".into(),
+            self.cfg.session_bin.clone(),
+            display.to_string(),
+            self.socket(user),
+        ]);
+        Cmd::new("systemd-run", args)
+    }
+
+    /// Sandbox, limits and network rules shared by an agent's desktop unit and its `exec` units.
+    fn sandbox_props(&self, user: &str, shared: bool) -> Vec<String> {
+        let home = self.home(user);
+        let run_dir = self.run_dir(user);
+        let mut writable = format!("{home} {run_dir}");
+        if shared {
+            writable.push(' ');
+            writable.push_str(shared::SHARED_PATH);
+        }
         let props = [
             "NoNewPrivileges=yes".to_string(),
             "PrivateTmp=yes".to_string(),
@@ -626,24 +1040,14 @@ impl DesktopManager {
             "RestrictSUIDSGID=yes".to_string(),
             self.address_families(),
             "UMask=0077".to_string(),
-            "Restart=on-failure".to_string(),
             format!("MemoryMax={}", self.cfg.memory_max),
             format!("CPUQuota={}", self.cfg.cpu_quota),
             format!("TasksMax={}", self.cfg.tasks_max),
             format!("Environment=HOME={home}"),
+            // The session script creates the cookie here; exec units connect with it.
+            format!("Environment=XAUTHORITY={}", self.xauthority(user)),
         ];
-        let net_props = self.network_props();
-        for p in props.into_iter().chain(net_props) {
-            args.push("--property".into());
-            args.push(p);
-        }
-        args.extend([
-            "--".into(),
-            self.cfg.session_bin.clone(),
-            display.to_string(),
-            self.socket(user),
-        ]);
-        Cmd::new("systemd-run", args)
+        props.into_iter().chain(self.network_props()).collect()
     }
 
     /// `RestrictAddressFamilies` of the unit: IP families only where the egress relay exists.
@@ -677,7 +1081,7 @@ impl DesktopManager {
 mod tests {
     use super::*;
     use crate::desktop_ready::fake::FakeProbe;
-    use crate::host::FakeHost;
+    use crate::host::{FakeHost, LimitedReply};
 
     const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
     const USER: &str = "agent-01arz3ndektsv4rrffq69g5faw";
@@ -835,6 +1239,7 @@ mod tests {
             "MemoryMax=2G",
             "CPUQuota=200%",
             "TasksMax=512",
+            &format!("Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority"),
         ] {
             assert!(run.contains(needle), "missing {needle}\n{run}");
         }
@@ -1117,7 +1522,7 @@ mod tests {
         assert_eq!(
             host.lines()[before..],
             [format!(
-                "runuser -u {USER} -- env DISPLAY=:3 xdotool click 1"
+                "runuser -u {USER} -- env DISPLAY=:3 XAUTHORITY=/run/magnet/{USER}/Xauthority xdotool click 1"
             )]
         );
     }
@@ -1377,5 +1782,424 @@ mod tests {
             Err(DesktopError::InvalidArgument(_))
         ));
         assert_eq!(host.lines().len(), 0);
+    }
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| (*x).to_string()).collect()
+    }
+
+    fn json_of(out: &InputOutput) -> serde_json::Value {
+        assert_eq!(out.content_type, CONTENT_TYPE_JSON);
+        serde_json::from_slice(&out.result).unwrap()
+    }
+
+    const EXEC_UNIT: &str = "systemd-run --unit=magnet-exec-";
+
+    #[tokio::test]
+    async fn exec_runs_sh_c_as_the_agent_in_a_sandboxed_unit_in_its_home() {
+        let host = healthy_host();
+        let (m, before) = running(&host).await;
+        let reply = LimitedReply {
+            status: 0,
+            stdout: b"hi\n".to_vec(),
+            stderr: b"warn\n".to_vec(),
+            hangs: false,
+        };
+        host.reply_limited(EXEC_UNIT, reply);
+        let out = m
+            .agent_input(
+                AGENT,
+                3,
+                "exec",
+                &strings(&["echo hi; echo warn >&2", "30"]),
+            )
+            .await
+            .unwrap();
+        let json = json_of(&out);
+        assert_eq!(json["exit_code"], 0);
+        assert_eq!(json["stdout"], "hi\n");
+        assert_eq!(json["stderr"], "warn\n");
+        assert_eq!(json["timed_out"], false);
+        assert_eq!(json["stdout_truncated"], false);
+        let calls = host.calls();
+        assert_eq!(calls.len(), before + 1, "nothing but the unit runs");
+        let run = &calls[before];
+        assert_eq!(run.program, "systemd-run");
+        assert_eq!(
+            run.args[run.args.len() - 4..],
+            strings(&["--", "/bin/sh", "-c", "echo hi; echo warn >&2"]),
+            "the command is one argv element of the only shell"
+        );
+        for arg in [
+            format!("--uid={USER}"),
+            format!("--gid={USER}"),
+            format!("--working-directory=/home/{USER}"),
+            "--slice=magnet_agent_01arz3ndektsv4rrffq69g5faw.slice".into(),
+            "--wait".into(),
+            "--pipe".into(),
+            "NoNewPrivileges=yes".into(),
+            "ProtectHome=tmpfs".into(),
+            format!("BindPaths=/home/{USER}"),
+            "RestrictAddressFamilies=AF_UNIX".into(),
+            "Environment=DISPLAY=:3".into(),
+            format!("Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority"),
+            format!("RuntimeMaxSec={}", 30 + EXEC_UNIT_GRACE_S),
+        ] {
+            assert!(run.args.contains(&arg), "missing {arg}\n{:?}", run.args);
+        }
+        assert!(!run.args.iter().any(|a| a.starts_with("Restart=")));
+        let limits = host.limits()[0];
+        assert_eq!(limits.timeout, Duration::from_secs(30));
+        assert_eq!(
+            (limits.max_stdout, limits.max_stderr),
+            (EXEC_STDOUT_MAX_BYTES, EXEC_STDERR_MAX_BYTES)
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_cuts_stdout_and_stderr_at_their_caps_and_says_so() {
+        let host = healthy_host();
+        let (m, _) = running(&host).await;
+        let reply = LimitedReply {
+            status: 1,
+            stdout: vec![b'o'; EXEC_STDOUT_MAX_BYTES + 1],
+            stderr: vec![b'e'; EXEC_STDERR_MAX_BYTES + 7],
+            hangs: false,
+        };
+        host.reply_limited(EXEC_UNIT, reply);
+        let out = m
+            .agent_input(AGENT, 3, "exec", &strings(&["yes", "5"]))
+            .await
+            .unwrap();
+        let json = json_of(&out);
+        assert_eq!(json["exit_code"], 1);
+        assert_eq!(
+            json["stdout"].as_str().unwrap().len(),
+            EXEC_STDOUT_MAX_BYTES
+        );
+        assert_eq!(
+            json["stderr"].as_str().unwrap().len(),
+            EXEC_STDERR_MAX_BYTES
+        );
+        assert_eq!(json["stdout_truncated"], true);
+        assert_eq!(json["stderr_truncated"], true);
+    }
+
+    #[tokio::test]
+    async fn exec_at_its_timeout_reports_timed_out_and_stops_its_unit() {
+        let host = healthy_host();
+        let (m, before) = running(&host).await;
+        let reply = LimitedReply {
+            stdout: b"partial".to_vec(),
+            hangs: true,
+            ..LimitedReply::default()
+        };
+        host.reply_limited(EXEC_UNIT, reply);
+        let out = m
+            .agent_input(AGENT, 3, "exec", &strings(&["sleep 999", "1"]))
+            .await
+            .unwrap();
+        let json = json_of(&out);
+        assert_eq!(json["timed_out"], true);
+        assert_eq!(json["exit_code"], serde_json::Value::Null);
+        assert_eq!(json["stdout"], "partial");
+        let lines = host.lines();
+        assert!(lines[before]
+            .starts_with("systemd-run --unit=magnet-exec-01arz3ndektsv4rrffq69g5faw-1 "));
+        assert_eq!(
+            lines[before + 1..],
+            ["systemctl stop magnet-exec-01arz3ndektsv4rrffq69g5faw-1.service".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn new_kinds_act_only_for_the_agent_whose_desktop_runs_on_the_display() {
+        let host = healthy_host();
+        let (m, _) = running(&host).await;
+        m.ensure(&DesktopRequest {
+            agent_id: OTHER.into(),
+            display: 4,
+            ..req(VmKind::Shared, false)
+        })
+        .await
+        .unwrap();
+        let before = host.lines().len();
+        let exec = strings(&["id", "5"]);
+        for (kind, args) in [
+            ("exec", exec.clone()),
+            ("ui_tree", vec![]),
+            ("screenshot", vec![]),
+        ] {
+            let err = m.agent_input(AGENT, 4, kind, &args).await;
+            assert_eq!(
+                err,
+                Err(DesktopError::DisplayMismatch),
+                "{kind} on the other's display"
+            );
+            let unknown = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
+            let err = m.agent_input(unknown, 3, kind, &args).await;
+            assert_eq!(
+                err,
+                Err(DesktopError::DisplayMismatch),
+                "{kind} of an unknown agent"
+            );
+            let err = m.agent_input("agent-x", 3, kind, &args).await;
+            assert!(
+                matches!(err, Err(DesktopError::InvalidArgument(_))),
+                "{kind}"
+            );
+        }
+        assert_eq!(host.lines().len(), before);
+    }
+
+    #[tokio::test]
+    async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_agents() {
+        let host = healthy_host();
+        let (m, _) = running(&host).await;
+        let other = DesktopRequest {
+            agent_id: OTHER.into(),
+            display: 4,
+            ..req(VmKind::Isolated, false)
+        };
+        m.ensure(&other).await.unwrap();
+        let other_user = user_name(&OTHER.to_ascii_lowercase());
+        host.reply_limited(
+            "runuser",
+            LimitedReply {
+                stdout: [PNG_SIGNATURE, b"{}"].concat(),
+                ..LimitedReply::default()
+            },
+        );
+        for (agent, display, user, foreign) in [
+            (AGENT, 3, USER, other_user.as_str()),
+            (OTHER, 4, other_user.as_str(), USER),
+        ] {
+            let before = host.calls().len();
+            for (kind, args) in [
+                ("click", strings(&["1"])),
+                ("exec", strings(&["id", "5"])),
+                ("ui_tree", vec![]),
+                ("screenshot", vec![]),
+            ] {
+                // The canned reply fits only one of ui_tree / screenshot; the call is what counts.
+                let _ = m.agent_input(agent, display, kind, &args).await;
+            }
+            let own = format!("XAUTHORITY=/run/magnet/{user}/Xauthority");
+            let calls = &host.calls()[before..];
+            assert_eq!(calls.len(), 4, "{agent}");
+            for call in calls {
+                let line = call.line();
+                let cookies: Vec<_> = call
+                    .args
+                    .iter()
+                    .filter(|a| a.contains("XAUTHORITY="))
+                    .collect();
+                assert_eq!(cookies.len(), 1, "one cookie per client: {line}");
+                assert!(cookies[0].ends_with(&own), "{agent}: {line}");
+                assert!(!line.contains(foreign), "{agent} touches {foreign}: {line}");
+            }
+        }
+        let units: Vec<_> = host
+            .lines()
+            .into_iter()
+            .filter(|l| l.starts_with("systemd-run --unit=magnet-desktop-"))
+            .collect();
+        assert_eq!(units.len(), 2);
+        assert!(units[0].contains(&format!(
+            "Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority"
+        )));
+        assert!(units[1].contains(&format!(
+            "Environment=XAUTHORITY=/run/magnet/{other_user}/Xauthority"
+        )));
+    }
+
+    #[test]
+    fn the_largest_exec_result_fits_the_daemon_result_cap() {
+        // Worst case exec JSON: every byte a control character, escaped as \u00XX.
+        let full = crate::host::Limited {
+            stdout: vec![1; EXEC_STDOUT_MAX_BYTES],
+            stderr: vec![1; EXEC_STDERR_MAX_BYTES],
+            ..crate::host::Limited::default()
+        };
+        assert!(exec_result(&full).len() <= RESULT_MAX_BYTES);
+    }
+
+    #[tokio::test]
+    async fn new_kinds_are_refused_while_the_user_holds_the_lock() {
+        let host = healthy_host();
+        let (m, before) = running(&host).await;
+        m.set_control(AGENT, true).unwrap();
+        let exec = strings(&["id", "5"]);
+        for (kind, args) in [("exec", exec), ("ui_tree", vec![]), ("screenshot", vec![])] {
+            let err = m.agent_input(AGENT, 3, kind, &args).await;
+            assert_eq!(err, Err(DesktopError::ControlHeldByUser), "{kind}");
+        }
+        assert_eq!(host.lines().len(), before);
+    }
+
+    #[tokio::test]
+    async fn new_kinds_reject_malformed_arguments_before_touching_the_host() {
+        let host = healthy_host();
+        let (m, before) = running(&host).await;
+        let long = "x".repeat(EXEC_COMMAND_MAX_BYTES + 1);
+        let below = (EXEC_TIMEOUT_MIN_S - 1).to_string();
+        let above = (EXEC_TIMEOUT_MAX_S + 1).to_string();
+        for (kind, args) in [
+            ("exec", strings(&["", "5"])),
+            ("exec", strings(&["id", &below])),
+            ("exec", strings(&["id", &above])),
+            ("exec", strings(&["id", "+5"])),
+            ("exec", strings(&["id"])),
+            ("exec", strings(&["a\0b", "5"])),
+            ("exec", vec![long, "5".into()]),
+            ("ui_tree", strings(&["1"])),
+            ("screenshot", strings(&["1"])),
+        ] {
+            let err = m.agent_input(AGENT, 3, kind, &args).await;
+            assert!(
+                matches!(err, Err(DesktopError::InvalidArgument(_))),
+                "{kind} {args:?}"
+            );
+        }
+        assert_eq!(host.lines().len(), before);
+    }
+
+    /// The `runuser ... env -i` prefix every helper of `AGENT` on display 3 starts with.
+    fn helper_prefix() -> Vec<String> {
+        strings(&[
+            "-u",
+            USER,
+            "--",
+            "env",
+            "-i",
+            "PATH=/usr/local/bin:/usr/bin:/bin",
+            &format!("HOME=/home/{USER}"),
+            "DISPLAY=:3",
+            &format!("XAUTHORITY=/run/magnet/{USER}/Xauthority"),
+            &format!("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/magnet/{USER}/bus"),
+        ])
+    }
+
+    #[tokio::test]
+    async fn ui_tree_runs_the_helper_as_the_agent_on_its_own_display() {
+        let host = healthy_host();
+        let (m, before) = running(&host).await;
+        let tree =
+            br#"{"windows":[],"focused_window":null,"accessibility":null,"truncated":false}"#;
+        let reply = LimitedReply {
+            stdout: tree.to_vec(),
+            ..LimitedReply::default()
+        };
+        host.reply_limited("runuser", reply);
+        let out = m.agent_input(AGENT, 3, "ui_tree", &[]).await.unwrap();
+        assert_eq!(out.content_type, CONTENT_TYPE_JSON);
+        assert_eq!(out.result, tree);
+        let call = &host.calls()[before];
+        assert_eq!(call.program, "runuser");
+        let mut expected = helper_prefix();
+        expected.extend(strings(&[
+            "python3",
+            "-I",
+            "-c",
+            UI_TREE_SCRIPT,
+            &UI_TREE_MAX_NODES.to_string(),
+            &UI_TREE_MAX_BYTES.to_string(),
+        ]));
+        assert_eq!(call.args, expected);
+        let limits = host.limits()[0];
+        assert_eq!(
+            (limits.timeout, limits.max_stdout),
+            (UI_TREE_TIMEOUT, UI_TREE_MAX_BYTES)
+        );
+
+        let reply = LimitedReply {
+            stdout: b"not json".to_vec(),
+            ..LimitedReply::default()
+        };
+        host.reply_limited("runuser", reply);
+        let err = m.agent_input(AGENT, 3, "ui_tree", &[]).await.unwrap_err();
+        assert!(err.to_string().contains("no JSON"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn screenshot_captures_only_the_agents_display_scaled_and_capped() {
+        let host = healthy_host();
+        let (m, before) = running(&host).await;
+        let png = [PNG_SIGNATURE, b"rest"].concat();
+        let reply = LimitedReply {
+            stdout: png.clone(),
+            ..LimitedReply::default()
+        };
+        host.reply_limited("runuser", reply);
+        let out = m.agent_input(AGENT, 3, "screenshot", &[]).await.unwrap();
+        assert_eq!(
+            out,
+            InputOutput {
+                result: png,
+                content_type: CONTENT_TYPE_PNG
+            }
+        );
+        let call = &host.calls()[before];
+        let mut expected = helper_prefix();
+        expected.extend(strings(&[
+            "import",
+            "-window",
+            "root",
+            "-resize",
+            "1280x800>",
+            "png:-",
+        ]));
+        assert_eq!(call.args, expected);
+        let limits = host.limits()[0];
+        assert_eq!(
+            (limits.timeout, limits.max_stdout),
+            (SCREENSHOT_TIMEOUT, SCREENSHOT_MAX_BYTES)
+        );
+
+        for (reply, why) in [
+            (
+                LimitedReply {
+                    stdout: b"GIF89a".to_vec(),
+                    ..LimitedReply::default()
+                },
+                "no PNG",
+            ),
+            (
+                LimitedReply {
+                    stdout: vec![0; SCREENSHOT_MAX_BYTES + 1],
+                    ..LimitedReply::default()
+                },
+                "exceeds",
+            ),
+            (
+                LimitedReply {
+                    hangs: true,
+                    ..LimitedReply::default()
+                },
+                "timed out",
+            ),
+        ] {
+            host.reply_limited("runuser", reply);
+            let err = m
+                .agent_input(AGENT, 3, "screenshot", &[])
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains(why), "{why}: {err}");
+        }
+        host.reply_limited(
+            "runuser",
+            LimitedReply {
+                status: 1,
+                ..LimitedReply::default()
+            },
+        );
+        let err = m
+            .agent_input(AGENT, 3, "screenshot", &[])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, DesktopError::CommandFailed { status: 1, .. }),
+            "{err}"
+        );
     }
 }

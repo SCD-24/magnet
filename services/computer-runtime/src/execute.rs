@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tonic::Status;
 
+use crate::desktop::AgentOutput;
 use crate::store::StoreError;
 
 pub use mem::{MemActions, MemEvent};
@@ -37,6 +38,11 @@ pub const STATUS_RELEASED: &str = "released";
 pub const REASON_EXECUTION_FAILED: &str = "execution_failed";
 /// Refusal reason recorded when a temporary failure released the claim before anything ran.
 pub const REASON_EXECUTION_RETRYABLE: &str = "execution_retryable";
+/// Largest daemon output (bytes) a fresh execution passes on to the caller. A bigger output is
+/// refused (`RESOURCE_EXHAUSTED` `result_too_large`), never truncated: a cut JSON document or
+/// PNG would read as a whole one. The action has already run by then, so the audit event still
+/// records `executed` and the real size, and a retry replays the summary.
+pub const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 /// How many times [`finish_durably`] tries to record the end of an execution.
 const FINISH_ATTEMPTS: usize = 3;
 
@@ -147,8 +153,9 @@ pub enum Claim {
 /// How `execute_action` ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The action was carried out by this call.
-    Executed,
+    /// The action was carried out by this call, with the daemon's output (empty for the kinds
+    /// that return none). The output is neither stored nor audited beyond its size.
+    Executed(AgentOutput),
     /// An earlier call carried it out; this one only replays the recorded summary.
     Replayed(String),
 }
@@ -229,7 +236,8 @@ pub trait ActionStore: Send + Sync {
     ) -> Result<Result<Claim, Reason>, StoreError>;
 
     /// Records the end of a claimed execution: `computer.action_executed` when `executed`,
-    /// otherwise `computer.action_refused` with reason `execution_failed`. A call only ends its
+    /// otherwise `computer.action_refused` with reason `execution_failed`. The event carries the
+    /// byte size and content type of `output`, never its contents; `output` is never stored. A call only ends its
     /// own claim: only a `started` row held by `claim_id` ends; on any other row (a retry after
     /// a lost reply, or a later claim of the same decision) nothing changes or is appended.
     async fn finish(
@@ -237,6 +245,7 @@ pub trait ActionStore: Send + Sync {
         req: &ActionRequest,
         claim_id: &str,
         executed: bool,
+        output: Option<&AgentOutput>,
         now: i64,
     ) -> Result<(), StoreError>;
 
@@ -263,11 +272,12 @@ pub async fn finish_durably(
     req: &ActionRequest,
     claim_id: &str,
     executed: bool,
+    output: Option<&AgentOutput>,
     now: i64,
 ) -> Result<(), Status> {
     let mut last = None;
     for _ in 0..FINISH_ATTEMPTS {
-        match store.finish(req, claim_id, executed, now).await {
+        match store.finish(req, claim_id, executed, output, now).await {
             Ok(()) => return Ok(()),
             Err(e) => last = Some(e),
         }
@@ -319,4 +329,14 @@ pub fn event_payload(req: &ActionRequest, reason: Option<&str>) -> Value {
         p["reason"] = json!(r);
     }
     p
+}
+
+/// `payload` with the size and content type of `output`, never its contents.
+#[must_use]
+pub fn with_output(mut payload: Value, output: Option<&AgentOutput>) -> Value {
+    if let Some(o) = output {
+        payload["result_bytes"] = json!(o.result.len());
+        payload["content_type"] = json!(o.content_type);
+    }
+    payload
 }

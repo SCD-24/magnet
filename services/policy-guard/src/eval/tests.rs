@@ -782,6 +782,90 @@ fn computer_actions_blocked_while_user_drives() {
     assert_eq!(computer_eval("mail@1:send", true).outcome, Outcome::Allow);
 }
 
+/// A computer action on its catalogue destination `internal:computer`.
+fn computer_internal_eval(
+    tool_ref: &str,
+    risk: RiskClass,
+    granted: bool,
+    held: bool,
+    mode: AgentMode,
+) -> Decision {
+    let c = Case::new();
+    let domains = vec!["internal:computer".to_string()];
+    let ctx = EvalCtx {
+        agent_id: "AGENT",
+        tool_ref,
+        destination: "internal:computer",
+        host: None,
+        arguments: &c.args,
+        taint: &[],
+        justification: "",
+        mode,
+        risk,
+        allowed_domains: &domains,
+        credential_handle: "",
+        destination_arg: "",
+        grant: c.grant.as_ref().filter(|_| granted),
+        rules: &[],
+        approved: false,
+        control_held_by_user: held,
+        unattended: false,
+    };
+    evaluate(&ctx, JudgeResult::Allow)
+}
+
+#[test]
+fn computer_exec_ui_tree_screenshot_follow_grant_lock_and_mode() {
+    use AgentMode::{Normal, Proactive};
+    let actions = [
+        ("computer@1:exec", RiskClass::WriteReversible),
+        ("computer@1:ui_tree", RiskClass::Read),
+        ("computer@1:screenshot", RiskClass::Read),
+    ];
+    for (tool, risk) in actions {
+        let d = computer_internal_eval(tool, risk, true, false, Normal);
+        assert_eq!(stage_of(&d), (Outcome::Allow, "grant"), "{tool}");
+
+        let d = computer_internal_eval(tool, risk, false, false, Normal);
+        assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{tool}");
+        assert_eq!(d.reason, "no_grant", "{tool}");
+
+        let d = computer_internal_eval(tool, risk, true, true, Normal);
+        assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{tool}");
+        assert_eq!(d.reason, "control_held_by_user", "{tool}");
+
+        let d = computer_internal_eval(tool, risk, true, false, Proactive);
+        if risk == RiskClass::Read {
+            assert_eq!(d.outcome, Outcome::Allow, "{tool}");
+        } else {
+            assert_eq!(stage_of(&d), (Outcome::Block, "mode"), "{tool}");
+            assert_eq!(d.reason, "proactive_write_blocked", "{tool}");
+        }
+    }
+}
+
+#[test]
+fn internal_computer_destination_is_bound_to_the_computer_tool() {
+    let computer = vec!["internal:computer".to_string()];
+    let files = vec!["internal:files".to_string()];
+    for (tool, dest, domains) in [
+        ("files@1:read", "internal:computer", computer.clone()),
+        ("computer@1:exec", "internal:files", files.clone()),
+        ("computer@1:exec", "internal:computer", files.clone()),
+        ("computer@1:exec", "internal:computer", vec![]),
+        ("computer@1:exec", "internal:other", computer.clone()),
+        ("mail@1:send", "internal:computer", computer.clone()),
+    ] {
+        let d = internal_eval(tool, dest, &domains, &[]);
+        assert_eq!(
+            stage_of(&d),
+            (Outcome::Block, "hard_rules"),
+            "{tool} {dest}"
+        );
+        assert_eq!(d.reason, "destination_invalid", "{tool} {dest}");
+    }
+}
+
 #[test]
 fn unattended_denies_high_risk_even_when_approved() {
     for risk in [RiskClass::WriteIrreversible, RiskClass::Spend] {

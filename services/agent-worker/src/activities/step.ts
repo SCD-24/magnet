@@ -22,8 +22,11 @@ import type { RoundState } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import { mergedTaint } from './taint.js';
+import { detachMessages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
 import { finalText } from './final-reply.js';
+import { toBlockInit } from './block-init.js';
+import type { BlockInit } from './block-init.js';
 import { resumePending, runToolUses, toModelBlocks } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -45,16 +48,7 @@ const TOO_MANY_ROUNDS_TEXT = 'I stopped after too many tool calls without reachi
 export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNotConnected;
 /** Temporal failure type of any other model gateway error (Connect code name in details). */
 export const MODEL_GATEWAY_ERROR = WORKER_FAILURE_TYPES.modelGateway;
-/** Content block sent to the gateway. */
-export type BlockInit =
-  | { block: { case: 'text'; value: string } }
-  | { block: { case: 'toolUse'; value: { id: string; name: string; inputJson: string } } }
-  | {
-      block: {
-        case: 'toolResult';
-        value: { toolUseId: string; content: string; isError: boolean };
-      };
-    };
+export type { BlockInit } from './block-init.js';
 
 /** Request sent to the model gateway. */
 export interface GenerateRequest {
@@ -118,16 +112,6 @@ export interface ActivityDeps {
    * reachable from every worker). Absent = such rounds are not checkpointed and a retry redoes them.
    */
   resultStore?: ResultStore;
-}
-
-function toBlockInit(b: ModelBlock): BlockInit {
-  if (b.type === 'text') return { block: { case: 'text', value: b.text } };
-  if (b.type === 'tool_use') {
-    const value = { id: b.id, name: b.name, inputJson: JSON.stringify(b.input) };
-    return { block: { case: 'toolUse', value } };
-  }
-  const { toolUseId, content, isError } = b;
-  return { block: { case: 'toolResult', value: { toolUseId, content, isError } } };
 }
 
 function toChatMessage(m: ModelMessage): GenerateRequest['messages'][number] {
@@ -349,6 +333,12 @@ function finalLoop(ctx: ToolContext, s: RoundState, input: RunAgentStepInput, te
   return { kind: 'final', result: { ...s.total, text }, taint };
 }
 
+/** A suspension as returned to the workflow: with the usage so far and image bytes left in this run. */
+function suspendedLoop(waiting: Suspended, total: RoundState['total']): Loop {
+  const messages = detachMessages(waiting.state.messages);
+  return { ...waiting, state: { ...waiting.state, messages, usage: toStepUsage(total) } };
+}
+
 async function rounds(
   ctx: ToolContext,
   deps: ActivityDeps,
@@ -367,9 +357,7 @@ async function rounds(
     ctx.round = before;
     ctx.taint = mergedTaint(messages, ctx.tools, input.taint);
     const waiting = await toolRound(ctx, messages, blocks, uses);
-    if (waiting !== undefined) {
-      return { ...waiting, state: { ...waiting.state, usage: toStepUsage(total) } };
-    }
+    if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
   }
   return finalLoop(ctx, state, input, TOO_MANY_ROUNDS_TEXT);

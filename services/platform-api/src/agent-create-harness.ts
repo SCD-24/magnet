@@ -1,0 +1,129 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
+import { TaskClass } from '@magnet/guard-proto';
+import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
+import { createLogger, startHttpServer } from '@magnet/service-kit';
+import type { HttpServer } from '@magnet/service-kit';
+import type pg from 'pg';
+import { ulid } from 'ulid';
+import { afterAll, beforeAll, beforeEach, expect, vi } from 'vitest';
+import { createRoutes } from './routes.js';
+import { stubDirectory, stubVerifier } from './test-helpers.js';
+
+export const USER = ulid();
+export const AGENT = ulid();
+export const createAgent = vi.fn();
+export const resolveHandle = vi.fn();
+export const getDefinition = vi.fn();
+export const getAgent = vi.fn();
+export const listModels = vi.fn();
+export const admin = { createAgent, resolveHandle, getDefinition } as unknown as Client<
+  typeof AgentAdmin
+>;
+export const agents = { getAgent, listAgents: vi.fn() } as unknown as Client<typeof Agents>;
+export const models = { listModels } as unknown as Client<typeof ModelGateway>;
+
+export const option = (provider: string, model: string, defaultFor: TaskClass[] = []): object => ({
+  provider,
+  model,
+  displayName: model,
+  defaultFor,
+  contextLength: 0,
+});
+export const CATALOGUE = [
+  option('openai', 'gpt-4o'),
+  option('anthropic', 'claude-sonnet-4-5', [TaskClass.COORDINATOR]),
+];
+export const registryAgent = {
+  id: AGENT,
+  handle: '@alice-dev',
+  status: 'active',
+  name: 'Alice',
+  description: 'Software developer.',
+  instructions: 'You are a software developer.',
+  modelClass: 'coordinator',
+  definitionVersion: '1',
+  modelProvider: 'anthropic',
+  modelId: 'claude-sonnet-4-5',
+};
+export const agentJson = {
+  id: AGENT,
+  handle: '@alice-dev',
+  status: 'active',
+  title: 'Alice',
+  description: 'Software developer.',
+  instructions: 'You are a software developer.',
+  modelClass: 'coordinator',
+  version: 1,
+  model_provider: 'anthropic',
+  model_id: 'claude-sonnet-4-5',
+};
+export const body = { handle: 'alice-dev', title: 'Alice', role: 'dev' };
+export const DEFAULT_MODEL = { provider: 'anthropic', id: 'claude-sonnet-4-5' };
+export const defaultSpec = {
+  name: 'Alice',
+  description: 'Software developer.',
+  instructions: expect.stringContaining('software developer') as unknown,
+  model: { provider: 'anthropic', id: 'claude-sonnet-4-5' },
+  tools: DEFAULT_AGENT_TOOLS,
+};
+export const specBytes = (spec: unknown): Uint8Array =>
+  new TextEncoder().encode(JSON.stringify(spec));
+
+let server: HttpServer;
+let base = '';
+
+/** Starts a platform-api test server, with or without the AgentAdmin and model clients. */
+export function start(withAdmin: boolean, withModels = true): Promise<HttpServer> {
+  return startHttpServer({
+    service: 'platform-api',
+    port: 0,
+    host: '127.0.0.1',
+    logger: createLogger('test', 'silent'),
+    handler: createRoutes({
+      verifier: stubVerifier,
+      userDirectory: stubDirectory({ a: USER }, USER),
+      agents,
+      pool: {} as pg.Pool,
+      webOrigin: 'https://app.example',
+      agentAdmin: withAdmin ? admin : undefined,
+      models: withModels ? models : undefined,
+    }),
+  });
+}
+
+export const post = (
+  raw: unknown,
+  headers: Record<string, string> = {},
+  origin = base,
+): Promise<Response> =>
+  fetch(`${origin}/v1/agents`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer good-a', 'content-type': 'application/json', ...headers },
+    body: typeof raw === 'string' ? raw : JSON.stringify(raw),
+  });
+export const reject = (code: Code): Promise<never> => Promise.reject(new ConnectError('x', code));
+export const sentSpec = (): unknown =>
+  JSON.parse(
+    new TextDecoder().decode((createAgent.mock.calls[0]?.[0] as { specJson: Uint8Array }).specJson),
+  );
+
+/** Base URL of the shared test server. */
+export const baseUrl = (): string => base;
+
+/** Registers the server and mock-reset hooks for the calling test file. */
+export function installHarness(): void {
+  beforeAll(async () => {
+    server = await start(true);
+    base = `http://127.0.0.1:${server.port}`;
+  });
+  afterAll(() => server.close());
+  beforeEach(() => {
+    for (const m of [createAgent, resolveHandle, getDefinition, getAgent, listModels])
+      m.mockReset();
+    listModels.mockResolvedValue({ models: CATALOGUE, degraded: false });
+    createAgent.mockResolvedValue({ id: AGENT, handle: '@alice-dev' });
+    getAgent.mockResolvedValue(registryAgent);
+  });
+}

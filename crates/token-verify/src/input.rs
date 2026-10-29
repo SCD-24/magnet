@@ -6,10 +6,15 @@ use serde_json::Value;
 
 const TOOL_PREFIX: &str = "computer@1:";
 
+/// Smallest `exec` timeout, in seconds.
+pub const EXEC_TIMEOUT_MIN_S: i64 = 1;
+/// Largest `exec` timeout, in seconds.
+pub const EXEC_TIMEOUT_MAX_S: i64 = 600;
+
 /// One input action for the VM daemon's `AgentInput`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
-    /// `move`, `click`, `scroll`, `type` or `key`.
+    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `ui_tree` or `screenshot`.
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
     pub args: Vec<String>,
@@ -21,6 +26,19 @@ fn text(args: &Value, key: &str) -> Option<String> {
         Value::Number(n) if n.is_i64() || n.is_u64() => Some(n.to_string()),
         _ => None,
     }
+}
+
+/// `exec` needs a non-empty string command and an integer timeout within the allowed range.
+fn exec_args_valid(args: &Value) -> bool {
+    let command_ok = args
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|c| !c.is_empty());
+    let timeout_ok = args
+        .get("timeout_s")
+        .and_then(Value::as_i64)
+        .is_some_and(|t| (EXEC_TIMEOUT_MIN_S..=EXEC_TIMEOUT_MAX_S).contains(&t));
+    command_ok && timeout_ok
 }
 
 /// Maps a pinned tool reference and its arguments to a desktop input. `None` for anything this
@@ -35,9 +53,15 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         "scroll" => ("scroll", &["direction"]),
         "type" => ("type", &["text"]),
         "key" => ("key", &["combo"]),
+        "exec" => ("exec", &["command", "timeout_s"]),
+        "ui_tree" => ("ui_tree", &[]),
+        "screenshot" => ("screenshot", &[]),
         _ => return None,
     };
     if obj.len() != keys.len() {
+        return None;
+    }
+    if kind == "exec" && !exec_args_valid(arguments) {
         return None;
     }
     let args = keys
@@ -81,6 +105,54 @@ mod tests {
                 .kind,
             "scroll"
         );
+    }
+
+    #[test]
+    fn exec_ui_tree_and_screenshot_map_with_strict_args() {
+        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+        assert_eq!(
+            input_of(
+                "computer@1:exec",
+                &v(r#"{"command":"ls -l","timeout_s":30}"#)
+            ),
+            Some(Input {
+                kind: "exec",
+                args: vec!["ls -l".into(), "30".into()]
+            })
+        );
+        for edge in [EXEC_TIMEOUT_MIN_S, EXEC_TIMEOUT_MAX_S] {
+            let a = serde_json::json!({"command": "true", "timeout_s": edge});
+            assert!(input_of("computer@1:exec", &a).is_some());
+        }
+        for (tool, kind) in [("ui_tree", "ui_tree"), ("screenshot", "screenshot")] {
+            assert_eq!(
+                input_of(&format!("computer@1:{tool}"), &v("{}")),
+                Some(Input { kind, args: vec![] })
+            );
+            assert_eq!(
+                input_of(&format!("computer@1:{tool}"), &v(r#"{"x":1}"#)),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_exec_args_map_to_nothing() {
+        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+        let exec = |a: Value| input_of("computer@1:exec", &a);
+        assert_eq!(exec(v(r#"{"command":"","timeout_s":30}"#)), None);
+        assert_eq!(exec(v(r#"{"command":5,"timeout_s":30}"#)), None);
+        assert_eq!(exec(v(r#"{"command":"ls"}"#)), None);
+        assert_eq!(exec(v(r#"{"command":"ls","timeout_s":"30"}"#)), None);
+        assert_eq!(exec(v(r#"{"command":"ls","timeout_s":1.5}"#)), None);
+        assert_eq!(
+            exec(v(r#"{"command":"ls","timeout_s":30,"cwd":"/"}"#)),
+            None
+        );
+        let below = serde_json::json!({"command": "ls", "timeout_s": EXEC_TIMEOUT_MIN_S - 1});
+        let above = serde_json::json!({"command": "ls", "timeout_s": EXEC_TIMEOUT_MAX_S + 1});
+        assert_eq!(exec(below), None);
+        assert_eq!(exec(above), None);
     }
 
     #[test]

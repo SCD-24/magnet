@@ -7,6 +7,7 @@ import type {
   ProviderRequest,
   ReplyBlock,
 } from './types.js';
+import { resultText, usableResultParts } from './types.js';
 
 const HTTP_OK_MIN = 200;
 const HTTP_OK_MAX = 299;
@@ -22,7 +23,13 @@ export interface ChatgptOptions {
 
 /** Responses API input item. */
 export type ResponsesItem =
-  | { type: 'message'; role: 'user'; content: { type: 'input_text'; text: string }[] }
+  | {
+      type: 'message';
+      role: 'user';
+      content: (
+        { type: 'input_text'; text: string } | { type: 'input_image'; image_url: string }
+      )[];
+    }
   | { type: 'message'; role: 'assistant'; content: { type: 'output_text'; text: string }[] }
   | { type: 'function_call'; call_id: string; name: string; arguments: string }
   | { type: 'function_call_output'; call_id: string; output: string };
@@ -49,7 +56,33 @@ interface SseEvent {
 const textOf = (blocks: ParamBlock[]): string =>
   blocks.map((b) => (b.type === 'text' ? b.text : '')).join('');
 
-function blockItems(role: 'user' | 'assistant', blocks: ParamBlock[]): ResponsesItem[] {
+function toolResultItems(
+  b: Extract<ParamBlock, { type: 'tool_result' }>,
+  supportsImages: boolean,
+): ResponsesItem[] {
+  const parts = usableResultParts(b.content, supportsImages);
+  const text = resultText(parts);
+  const output = b.is_error ? `Error: ${text}` : text;
+  const out: ResponsesItem[] = [{ type: 'function_call_output', call_id: b.tool_use_id, output }];
+  // function_call_output is text-only here, so images follow as a user message.
+  for (const p of parts) {
+    if (p.type !== 'image') continue;
+    const lead = {
+      type: 'input_text' as const,
+      text: `Image returned by tool call ${b.tool_use_id}:`,
+    };
+    const url = `data:${p.source.media_type};base64,${p.source.data}`;
+    const image = { type: 'input_image' as const, image_url: url };
+    out.push({ type: 'message', role: 'user', content: [lead, image] });
+  }
+  return out;
+}
+
+function blockItems(
+  role: 'user' | 'assistant',
+  blocks: ParamBlock[],
+  supportsImages: boolean,
+): ResponsesItem[] {
   const out: ResponsesItem[] = [];
   const text = textOf(blocks);
   if (text !== '') {
@@ -64,8 +97,7 @@ function blockItems(role: 'user' | 'assistant', blocks: ParamBlock[]): Responses
       const args = JSON.stringify(b.input);
       out.push({ type: 'function_call', call_id: b.id, name: b.name, arguments: args });
     } else if (b.type === 'tool_result') {
-      const output = b.is_error ? `Error: ${b.content}` : b.content;
-      out.push({ type: 'function_call_output', call_id: b.tool_use_id, output });
+      out.push(...toolResultItems(b, supportsImages));
     }
   }
   return out;
@@ -74,13 +106,17 @@ function blockItems(role: 'user' | 'assistant', blocks: ParamBlock[]): Responses
 /**
  * Translate Anthropic-shaped messages to Responses API input items.
  * @param messages - neutral messages.
+ * @param supportsImages - false replaces tool-result images with a text placeholder.
  * @returns input items.
  */
-export function toResponsesInput(messages: NeutralMessage[]): ResponsesItem[] {
+export function toResponsesInput(
+  messages: NeutralMessage[],
+  supportsImages = false,
+): ResponsesItem[] {
   return messages.flatMap((m) => {
     const blocks: ParamBlock[] =
       typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
-    return blockItems(m.role, blocks);
+    return blockItems(m.role, blocks, supportsImages);
   });
 }
 
@@ -94,7 +130,7 @@ export function buildResponsesBody(req: ProviderRequest): Record<string, unknown
   const body: Record<string, unknown> = {
     model: req.model,
     instructions,
-    input: toResponsesInput(req.messages),
+    input: toResponsesInput(req.messages, req.supportsImages === true),
     stream: true,
     store: false,
     prompt_cache_key: req.prefixHash,

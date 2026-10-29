@@ -374,13 +374,17 @@ message ExecuteFileActionResponse {
 message ExecuteComputerActionResponse {
   // "executed" once the desktop daemon carried the action out.
   string status = 1;
-  // Empty when the action ran now: nothing from inside the VM is returned. On a replay
+  // For move, click, scroll, type and key: empty when the action ran now. For exec, ui_tree and
+  // screenshot: the output of the action (see content_type). On a replay
   // (already_executed) it is the redacted summary recorded by the first execution:
   // {"status", "decision_id", "tool_ref"} as JSON.
   bytes result = 2;
   // True when this decision had already been executed and nothing ran now: the response is
   // answered from the recorded execution.
   bool already_executed = 3;
+  // Media type of result when the action ran now and returned output (exec and ui_tree:
+  // application/json; screenshot: image/png); empty when result is empty or a replay summary.
+  string content_type = 4;
 }
 
 // The caller's identity in every shared-file request: the user that owns the VM, the VM the call

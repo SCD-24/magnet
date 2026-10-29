@@ -84,6 +84,10 @@ export const COMPUTER_UNAVAILABLE_NOTICE = [
   "If asked, say plainly that agent computers aren't available yet, that it is a platform limitation and not something the user did wrong, and that you can still help with your other tools.",
 ].join(' ');
 
+/** How the agent uses its VM when this turn offers a computer tool. */
+export const COMPUTER_GUIDANCE_LINE =
+  'You have your own Linux desktop VM. Prefer `exec` for commands and `ui_tree` to read the screen structurally; use `screenshot` when you need visual context or must verify an outcome.';
+
 function computerBlock(context: RunContext): string {
   return context.computerUnavailable === true ? COMPUTER_UNAVAILABLE_NOTICE : '';
 }
@@ -120,7 +124,8 @@ function webSearchBlock(context: RunContext): string {
 /**
  * The gateway `context` text: known facts, then the room members block (room turns only), then
  * the teammates block when the run context has an identity or roster, then the computer notice
- * when this deployment has no agent computers, then the web search notice when the user has no key.
+ * when this deployment has no agent computers, then the computer guidance line when this turn
+ * offers a computer tool, then the web search notice when the user has no key.
  * @param context - the run context built by agent-runtime.
  * @returns the context string; empty when there is nothing to say.
  */
@@ -131,6 +136,7 @@ export function promptContext(context: RunContext): string {
     roomMembersBlock(context),
     teammatesBlock(context),
     computerBlock(context),
+    context.computerGuidance === true ? COMPUTER_GUIDANCE_LINE : '',
     webSearchBlock(context),
   ]
     .filter((s) => s !== '')

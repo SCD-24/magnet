@@ -10,6 +10,7 @@ import type {
   ProviderRequest,
   ReplyBlock,
 } from './types.js';
+import { usableResultParts } from './types.js';
 
 /** Anthropic cache TTL option. */
 export type CacheTtl = '5m' | '1h';
@@ -103,8 +104,23 @@ function toolsWithCache(req: ProviderRequest, ttl: CacheTtl): CachedTool[] | und
   return tools;
 }
 
-function withMessageCache(messages: NeutralMessage[], ttl: CacheTtl): AnthropicParams['messages'] {
-  const out: AnthropicParams['messages'] = messages.map((m) => ({ ...m }));
+function withImagePolicy(m: NeutralMessage, supportsImages: boolean): NeutralMessage {
+  if (typeof m.content === 'string') return m;
+  const content = m.content.map((b): ParamBlock => {
+    if (b.type !== 'tool_result' || typeof b.content === 'string') return b;
+    return { ...b, content: usableResultParts(b.content, supportsImages) };
+  });
+  return { ...m, content };
+}
+
+function withMessageCache(
+  messages: NeutralMessage[],
+  ttl: CacheTtl,
+  supportsImages: boolean,
+): AnthropicParams['messages'] {
+  const out: AnthropicParams['messages'] = messages.map((m) => ({
+    ...withImagePolicy(m, supportsImages),
+  }));
   const last = out[out.length - 1];
   if (last === undefined) return out;
   if (typeof last.content === 'string') {
@@ -129,7 +145,7 @@ export function buildAnthropicParams(req: ProviderRequest, ttl: CacheTtl): Anthr
   const params: AnthropicParams = {
     model: req.model,
     max_tokens: req.maxTokens,
-    messages: withMessageCache(req.messages, ttl),
+    messages: withMessageCache(req.messages, ttl, req.supportsImages === true),
   };
   const system = systemBlocks(req, ttl);
   if (system !== undefined) params.system = system;

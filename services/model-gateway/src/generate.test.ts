@@ -112,6 +112,17 @@ describe('Generate', () => {
     expect(adapters.openai.generate).toHaveBeenCalledTimes(1);
   });
 
+  it('sets supportsImages from the resolved model: true for vision, false for text-only', async () => {
+    const generate = vi.fn(async () => okReply);
+    const { handler } = setup(generate);
+    await handler(req({ provider: 'openai', model: 'gpt-5' }));
+    await handler(req({ provider: 'openrouter', model: 'meta/llama:free' }));
+    const sent = generate.mock.calls.map(
+      (c) => (c as unknown[])[1] as { supportsImages?: boolean },
+    );
+    expect(sent.map((r) => r.supportsImages)).toEqual([true, false]);
+  });
+
   it('uses the cheap default (and its provider) for TRIAGE', async () => {
     const { handler } = setup(vi.fn(async () => okReply));
     const res = await handler(req({ taskClass: TaskClass.TRIAGE }));

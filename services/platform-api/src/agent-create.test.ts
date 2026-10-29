@@ -1,122 +1,25 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { Client } from '@connectrpc/connect';
-import { CreateAgentRequest, DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
-import { TaskClass } from '@magnet/guard-proto';
-import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
-import type { HttpServer } from '@magnet/service-kit';
-import type pg from 'pg';
-import { ulid } from 'ulid';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CreateAgentRequest } from '@magnet/api-contract';
+import { describe, expect, it } from 'vitest';
 import { buildCreateSpec } from './agent-create.js';
-import { createRoutes } from './routes.js';
-import { stubDirectory, stubVerifier } from './test-helpers.js';
+import {
+  AGENT,
+  agentJson,
+  baseUrl,
+  body,
+  CATALOGUE,
+  createAgent,
+  defaultSpec,
+  getAgent,
+  installHarness,
+  listModels,
+  post,
+  sentSpec,
+  start,
+  USER,
+} from './agent-create-harness.js';
 
-const USER = ulid();
-const AGENT = ulid();
-const createAgent = vi.fn();
-const resolveHandle = vi.fn();
-const getDefinition = vi.fn();
-const getAgent = vi.fn();
-const listModels = vi.fn();
-const admin = { createAgent, resolveHandle, getDefinition } as unknown as Client<typeof AgentAdmin>;
-const agents = { getAgent, listAgents: vi.fn() } as unknown as Client<typeof Agents>;
-const models = { listModels } as unknown as Client<typeof ModelGateway>;
-
-const option = (provider: string, model: string, defaultFor: TaskClass[] = []): object => ({
-  provider,
-  model,
-  displayName: model,
-  defaultFor,
-  contextLength: 0,
-});
-const CATALOGUE = [
-  option('openai', 'gpt-4o'),
-  option('anthropic', 'claude-sonnet-4-5', [TaskClass.COORDINATOR]),
-];
-const registryAgent = {
-  id: AGENT,
-  handle: '@alice-dev',
-  status: 'active',
-  name: 'Alice',
-  description: 'Software developer.',
-  instructions: 'You are a software developer.',
-  modelClass: 'coordinator',
-  definitionVersion: '1',
-  modelProvider: 'anthropic',
-  modelId: 'claude-sonnet-4-5',
-};
-const agentJson = {
-  id: AGENT,
-  handle: '@alice-dev',
-  status: 'active',
-  title: 'Alice',
-  description: 'Software developer.',
-  instructions: 'You are a software developer.',
-  modelClass: 'coordinator',
-  version: 1,
-  model_provider: 'anthropic',
-  model_id: 'claude-sonnet-4-5',
-};
-const body = { handle: 'alice-dev', title: 'Alice', role: 'dev' };
-const DEFAULT_MODEL = { provider: 'anthropic', id: 'claude-sonnet-4-5' };
-const defaultSpec = {
-  name: 'Alice',
-  description: 'Software developer.',
-  instructions: expect.stringContaining('software developer') as unknown,
-  model: { provider: 'anthropic', id: 'claude-sonnet-4-5' },
-  tools: DEFAULT_AGENT_TOOLS,
-};
-const specBytes = (spec: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(spec));
-
-let server: HttpServer;
-let base = '';
-
-function start(withAdmin: boolean, withModels = true): Promise<HttpServer> {
-  return startHttpServer({
-    service: 'platform-api',
-    port: 0,
-    host: '127.0.0.1',
-    logger: createLogger('test', 'silent'),
-    handler: createRoutes({
-      verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: USER }, USER),
-      agents,
-      pool: {} as pg.Pool,
-      webOrigin: 'https://app.example',
-      agentAdmin: withAdmin ? admin : undefined,
-      models: withModels ? models : undefined,
-    }),
-  });
-}
-
-const post = (
-  raw: unknown,
-  headers: Record<string, string> = {},
-  origin = base,
-): Promise<Response> =>
-  fetch(`${origin}/v1/agents`, {
-    method: 'POST',
-    headers: { authorization: 'Bearer good-a', 'content-type': 'application/json', ...headers },
-    body: typeof raw === 'string' ? raw : JSON.stringify(raw),
-  });
-const reject = (code: Code): Promise<never> => Promise.reject(new ConnectError('x', code));
-const sentSpec = (): unknown =>
-  JSON.parse(
-    new TextDecoder().decode((createAgent.mock.calls[0]?.[0] as { specJson: Uint8Array }).specJson),
-  );
-
-beforeAll(async () => {
-  server = await start(true);
-  base = `http://127.0.0.1:${server.port}`;
-});
-afterAll(() => server.close());
-beforeEach(() => {
-  for (const m of [createAgent, resolveHandle, getDefinition, getAgent, listModels]) m.mockReset();
-  listModels.mockResolvedValue({ models: CATALOGUE, degraded: false });
-  createAgent.mockResolvedValue({ id: AGENT, handle: '@alice-dev' });
-  getAgent.mockResolvedValue(registryAgent);
-});
+installHarness();
 
 describe('POST /v1/agents', () => {
   it('creates, reads back via Agents.getAgent, and answers 201 with Location', async () => {
@@ -141,6 +44,11 @@ describe('POST /v1/agents', () => {
         { tool_id: 'web_fetch', version: 1, actions: ['fetch'] },
         { tool_id: 'web_search', version: 1, actions: ['search'] },
         { tool_id: 'files', version: 1, actions: ['read', 'write', 'list', 'delete'] },
+        {
+          tool_id: 'computer',
+          version: 1,
+          actions: ['move', 'click', 'type', 'key', 'scroll', 'exec', 'ui_tree', 'screenshot'],
+        },
       ]);
     }
   });
@@ -268,132 +176,7 @@ describe('POST /v1/agents validation', () => {
   });
 
   it('401 without a bearer token', async () => {
-    const res = await fetch(`${base}/v1/agents`, { method: 'POST', body: '{}' });
+    const res = await fetch(`${baseUrl()}/v1/agents`, { method: 'POST', body: '{}' });
     expect(res.status).toBe(401);
-  });
-});
-
-describe('POST /v1/agents registry outcomes', () => {
-  it('503 agent_admin_unavailable without the admin client', async () => {
-    const s = await start(false);
-    try {
-      const res = await post(body, {}, `http://127.0.0.1:${s.port}`);
-      expect(res.status).toBe(503);
-      expect(((await res.json()) as { code: string }).code).toBe('agent_admin_unavailable');
-    } finally {
-      await s.close();
-    }
-  });
-
-  it('409 handle_taken on AlreadyExists without an Idempotency-Key', async () => {
-    createAgent.mockImplementation(() => reject(Code.AlreadyExists));
-    const res = await post(body);
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ code: 'handle_taken', message: 'handle is already taken' });
-    expect(resolveHandle).not.toHaveBeenCalled();
-  });
-
-  it('503 registry_unavailable with Retry-After when the registry is unavailable', async () => {
-    createAgent.mockImplementation(() => reject(Code.Unavailable));
-    const res = await post(body);
-    expect(res.status).toBe(503);
-    expect(res.headers.get('retry-after')).toBe('5');
-    expect(((await res.json()) as { code: string }).code).toBe('registry_unavailable');
-  });
-
-  it('503 registry_unavailable when the registry call times out', async () => {
-    createAgent.mockImplementation(() => reject(Code.DeadlineExceeded));
-    const res = await post(body);
-    expect([res.status, res.headers.get('retry-after')]).toEqual([503, '5']);
-  });
-
-  it('502 registry_unavailable on other registry errors', async () => {
-    createAgent.mockImplementation(() => reject(Code.Internal));
-    const res = await post(body);
-    expect(res.status).toBe(502);
-    expect(res.headers.get('retry-after')).toBeNull();
-    expect(((await res.json()) as { code: string }).code).toBe('registry_unavailable');
-  });
-
-  it('400 invalid_argument when the registry rejects the spec', async () => {
-    createAgent.mockImplementation(() => reject(Code.InvalidArgument));
-    expect((await post(body)).status).toBe(400);
-  });
-
-  it('502 agent_read_failed when the read-back fails after a committed create', async () => {
-    getAgent.mockRejectedValue(new ConnectError('x', Code.Unavailable));
-    const res = await post(body);
-    expect(res.status).toBe(502);
-    expect(((await res.json()) as { code: string }).code).toBe('agent_read_failed');
-  });
-});
-
-describe('POST /v1/agents idempotent replay', () => {
-  const key = { 'idempotency-key': 'k-1' };
-  beforeEach(() => {
-    createAgent.mockImplementation(() => reject(Code.AlreadyExists));
-    resolveHandle.mockResolvedValue({
-      agentId: AGENT,
-      canonicalHandle: '@alice-dev',
-      redirected: false,
-    });
-  });
-  const storeSpec = (spec: unknown): void => {
-    getDefinition.mockResolvedValue({ agentId: AGENT, version: 1, specJson: specBytes(spec) });
-  };
-
-  it('200 with the same agent when the stored version 1 spec matches', async () => {
-    // Stored key order differs from the built spec on purpose.
-    const built = buildCreateSpec(CreateAgentRequest.parse(body), DEFAULT_MODEL);
-    storeSpec(Object.fromEntries(Object.entries(built).reverse()));
-    const res = await post(body, key);
-    expect(res.status).toBe(200);
-    expect(res.headers.get('location')).toBe(`/v1/agents/${AGENT}`);
-    expect(await res.json()).toEqual(agentJson);
-    expect(resolveHandle).toHaveBeenCalledWith({ handle: '@alice-dev' });
-    expect(getDefinition).toHaveBeenCalledWith({ userId: USER, agentId: AGENT, version: 1 });
-  });
-
-  it('409 when the stored spec differs', async () => {
-    storeSpec({ name: 'Other', instructions: 'x', tools: [] });
-    const res = await post(body, key);
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as { code: string }).code).toBe('handle_taken');
-  });
-
-  it('409 when the handle is only a redirect', async () => {
-    resolveHandle.mockResolvedValue({ agentId: AGENT, canonicalHandle: '@new', redirected: true });
-    expect((await post(body, key)).status).toBe(409);
-    expect(getDefinition).not.toHaveBeenCalled();
-  });
-
-  it('409 when the agent is not the caller (definition not found)', async () => {
-    getDefinition.mockImplementation(() => reject(Code.NotFound));
-    expect((await post(body, key)).status).toBe(409);
-  });
-
-  it('409 when the handle cannot be resolved', async () => {
-    resolveHandle.mockImplementation(() => reject(Code.NotFound));
-    expect((await post(body, key)).status).toBe(409);
-  });
-
-  it('503 when the replay lookup finds the registry unavailable', async () => {
-    resolveHandle.mockImplementation(() => reject(Code.Unavailable));
-    const res = await post(body, key);
-    expect([res.status, res.headers.get('retry-after')]).toEqual([503, '5']);
-  });
-
-  it('502 when the replay lookup fails for another reason', async () => {
-    resolveHandle.mockImplementation(() => reject(Code.Internal));
-    expect((await post(body, key)).status).toBe(502);
-  });
-
-  it('409 when the catalogue default changed between the attempts', async () => {
-    storeSpec(buildCreateSpec(CreateAgentRequest.parse(body), DEFAULT_MODEL));
-    listModels.mockResolvedValue({
-      models: [option('openai', 'gpt-4o', [TaskClass.COORDINATOR])],
-      degraded: false,
-    });
-    expect((await post(body, key)).status).toBe(409);
   });
 });

@@ -9,10 +9,16 @@ use std::collections::HashMap;
 use std::fmt;
 use std::process::Stdio;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
+
+/// How long the output of a killed command is still drained before what was read is returned.
+const KILLED_DRAIN_GRACE: Duration = Duration::from_secs(1);
+/// Size of one read from a captured stream.
+const READ_CHUNK: usize = 8_192;
 
 /// One command to run as root on the VM.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +75,40 @@ impl Output {
     }
 }
 
+/// Bounds of [`Host::run_limited`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Wall-clock time after which the command's whole process group is killed.
+    pub timeout: Duration,
+    /// Bytes of stdout kept; the rest is read and dropped.
+    pub max_stdout: usize,
+    /// Bytes of stderr kept; the rest is read and dropped.
+    pub max_stderr: usize,
+}
+
+/// What a bounded command printed (raw bytes, each stream cut at its cap) and how it ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Limited {
+    /// Exit status; `None` when killed by a signal (including at the timeout).
+    pub status: Option<i32>,
+    /// Captured stdout, at most `max_stdout` bytes.
+    pub stdout: Vec<u8>,
+    /// Captured stderr, at most `max_stderr` bytes.
+    pub stderr: Vec<u8>,
+    /// Whether stdout was longer than its cap.
+    pub stdout_truncated: bool,
+    /// Whether stderr was longer than its cap.
+    pub stderr_truncated: bool,
+    /// Whether the command was killed at the timeout.
+    pub timed_out: bool,
+}
+
+/// The first `max` bytes of `bytes`, and whether anything was cut.
+#[must_use]
+pub fn keep(bytes: &[u8], max: usize) -> (Vec<u8>, bool) {
+    (bytes[..bytes.len().min(max)].to_vec(), bytes.len() > max)
+}
+
 /// A command could not be run at all (not: it exited non-zero).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostError(pub String);
@@ -86,6 +126,9 @@ impl std::error::Error for HostError {}
 pub trait Host: Send + Sync {
     /// Runs `cmd` to completion.
     async fn run(&self, cmd: &Cmd) -> Result<Output, HostError>;
+    /// Runs `cmd` in its own process group with stdout and stderr captured as bytes up to their
+    /// caps; at the timeout the whole group is killed and what was captured is returned.
+    async fn run_limited(&self, cmd: &Cmd, limits: &Limits) -> Result<Limited, HostError>;
     /// Whether `path` exists (symlinks are not followed).
     fn exists(&self, path: &str) -> bool;
 }
@@ -125,9 +168,83 @@ impl Host for SystemHost {
         })
     }
 
+    async fn run_limited(&self, cmd: &Cmd, limits: &Limits) -> Result<Limited, HostError> {
+        let mut child = Command::new(&cmd.program)
+            .args(&cmd.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| HostError(format!("spawn {}: {e}", cmd.program)))?;
+        let group = child.id().and_then(|id| i32::try_from(id).ok());
+        let out = tokio::spawn(read_capped(child.stdout.take(), limits.max_stdout));
+        let err = tokio::spawn(read_capped(child.stderr.take(), limits.max_stderr));
+        let waited = tokio::time::timeout(limits.timeout, child.wait()).await;
+        let timed_out = waited.is_err();
+        let status = if let Ok(status) = waited {
+            status
+        } else {
+            if let Some(pgid) = group {
+                // SAFETY: killpg only sends a signal; the group is the child's own.
+                unsafe { libc::killpg(pgid, libc::SIGKILL) };
+            }
+            child.wait().await
+        }
+        .map_err(|e| HostError(format!("wait {}: {e}", cmd.program)))?;
+        let drained = |task: tokio::task::JoinHandle<(Vec<u8>, bool)>| async move {
+            let abort = task.abort_handle();
+            let read = tokio::time::timeout(KILLED_DRAIN_GRACE, task).await;
+            abort.abort();
+            read.ok().and_then(Result::ok).unwrap_or_default()
+        };
+        let ((stdout, stdout_truncated), (stderr, stderr_truncated)) =
+            tokio::join!(drained(out), drained(err));
+        Ok(Limited {
+            status: status.code(),
+            stdout,
+            stderr,
+            stdout_truncated,
+            stderr_truncated,
+            timed_out,
+        })
+    }
+
     fn exists(&self, path: &str) -> bool {
         std::fs::symlink_metadata(path).is_ok()
     }
+}
+
+/// Reads `stream` to its end, keeping the first `max` bytes; returns them and whether more came.
+async fn read_capped(stream: Option<impl AsyncRead + Unpin>, max: usize) -> (Vec<u8>, bool) {
+    let Some(mut stream) = stream else {
+        return (Vec::new(), false);
+    };
+    let (mut kept, mut truncated) = (Vec::new(), false);
+    let mut buf = vec![0; READ_CHUNK];
+    while let Ok(n) = stream.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        let room = max.saturating_sub(kept.len());
+        kept.extend_from_slice(&buf[..n.min(room)]);
+        truncated |= n > room;
+    }
+    (kept, truncated)
+}
+
+/// The scripted answer of [`FakeHost`] to a bounded command, before its caps apply.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LimitedReply {
+    /// Exit status (ignored when `hangs`).
+    pub status: i32,
+    /// Everything the command prints on stdout.
+    pub stdout: Vec<u8>,
+    /// Everything the command prints on stderr.
+    pub stderr: Vec<u8>,
+    /// The command never exits on its own, so it runs into the timeout.
+    pub hangs: bool,
 }
 
 /// A host that records commands and answers from a script; used by tests.
@@ -136,6 +253,10 @@ pub struct FakeHost {
     calls: Mutex<Vec<Cmd>>,
     /// `command line prefix -> (status, stdout)`; the longest matching prefix wins.
     replies: Mutex<HashMap<String, (i32, String)>>,
+    /// Like `replies`, for [`Host::run_limited`].
+    limited_replies: Mutex<HashMap<String, LimitedReply>>,
+    /// The limits of every bounded command run so far.
+    limits: Mutex<Vec<Limits>>,
     paths: Mutex<Vec<String>>,
 }
 
@@ -152,6 +273,20 @@ impl FakeHost {
             .lock()
             .unwrap()
             .insert(prefix.to_string(), (status, stdout.to_string()));
+    }
+
+    /// Makes bounded commands whose line starts with `prefix` answer `reply` (capped as asked).
+    pub fn reply_limited(&self, prefix: &str, reply: LimitedReply) {
+        self.limited_replies
+            .lock()
+            .unwrap()
+            .insert(prefix.to_string(), reply);
+    }
+
+    /// The limits of every bounded command run so far.
+    #[must_use]
+    pub fn limits(&self) -> Vec<Limits> {
+        self.limits.lock().unwrap().clone()
     }
 
     /// Declares that `path` exists.
@@ -194,7 +329,75 @@ impl Host for FakeHost {
         ))
     }
 
+    async fn run_limited(&self, cmd: &Cmd, limits: &Limits) -> Result<Limited, HostError> {
+        self.calls.lock().unwrap().push(cmd.clone());
+        self.limits.lock().unwrap().push(*limits);
+        let line = cmd.line();
+        let replies = self.limited_replies.lock().unwrap();
+        let reply = replies
+            .iter()
+            .filter(|(prefix, _)| line.starts_with(prefix.as_str()))
+            .max_by_key(|(prefix, _)| prefix.len())
+            .map(|(_, r)| r.clone())
+            .unwrap_or_default();
+        let (stdout, stdout_truncated) = keep(&reply.stdout, limits.max_stdout);
+        let (stderr, stderr_truncated) = keep(&reply.stderr, limits.max_stderr);
+        Ok(Limited {
+            status: (!reply.hangs).then_some(reply.status),
+            stdout,
+            stderr,
+            stdout_truncated,
+            stderr_truncated,
+            timed_out: reply.hangs,
+        })
+    }
+
     fn exists(&self, path: &str) -> bool {
         self.paths.lock().unwrap().iter().any(|p| p == path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limits(timeout: Duration, max: usize) -> Limits {
+        Limits {
+            timeout,
+            max_stdout: max,
+            max_stderr: max,
+        }
+    }
+
+    #[tokio::test]
+    async fn run_limited_keeps_each_stream_up_to_its_cap_and_reports_the_exit() {
+        let cmd = Cmd::new("sh", ["-c", "printf 0123456789; printf abc >&2; exit 3"]);
+        let out = SystemHost
+            .run_limited(&cmd, &limits(Duration::from_secs(60), 4))
+            .await
+            .unwrap();
+        assert_eq!(out.status, Some(3));
+        assert_eq!(
+            (out.stdout.as_slice(), out.stdout_truncated),
+            (&b"0123"[..], true)
+        );
+        assert_eq!(
+            (out.stderr.as_slice(), out.stderr_truncated),
+            (&b"abc"[..], false)
+        );
+        assert!(!out.timed_out);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn run_limited_kills_the_process_group_at_the_timeout() {
+        // The background sleep holds stdout open: the call returns only because the whole
+        // group is killed (or, failing that, after the drain grace).
+        let cmd = Cmd::new("sh", ["-c", "sleep 600 & sleep 600"]);
+        let out = SystemHost
+            .run_limited(&cmd, &limits(Duration::from_secs(5), 16))
+            .await
+            .unwrap();
+        assert!(out.timed_out);
+        assert_eq!(out.status, None, "killed by a signal");
     }
 }

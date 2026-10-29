@@ -138,7 +138,7 @@ async fn an_allow_decision_executes_once_and_replays_are_answered_from_the_recor
             assert!(summary.contains("computer@1:click"));
             assert!(!summary.contains("button"));
         }
-        Outcome::Executed => panic!("a replay must not execute again"),
+        Outcome::Executed(_) => panic!("a replay must not execute again"),
     }
     assert_eq!(
         action_events(&e.admin, &user, &agent).await,
@@ -218,7 +218,7 @@ async fn concurrent_executions_of_one_decision_have_one_winner() {
     let (mut ran, mut refused) = (0, 0);
     for t in tasks {
         match t.await.unwrap() {
-            Ok(Outcome::Executed) => ran += 1,
+            Ok(Outcome::Executed(_)) => ran += 1,
             // A loser that arrives after the winner finished is answered from the record.
             Ok(Outcome::Replayed(_)) => {}
             Err(s) => {
@@ -329,7 +329,7 @@ async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_de
     };
     // Claimed but not finished: nothing to replay yet.
     assert_eq!(e.store.executed(&req).await.unwrap(), None);
-    e.store.finish(&req, &id, true, now).await.unwrap();
+    e.store.finish(&req, &id, true, None, now).await.unwrap();
     let summary = e.store.executed(&req).await.unwrap().unwrap();
     assert!(summary.contains("computer@1:click"));
     // Another user cannot see the decision or its execution.

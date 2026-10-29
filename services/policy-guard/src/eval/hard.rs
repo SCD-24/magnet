@@ -96,7 +96,7 @@ pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
         }
         Some(h) if domain_ok(h, ctx.allowed_domains) => {}
         Some(_) => return Some(Decision::block(STAGE_HARD, "domain_not_allowed")),
-        None if super::is_internal_files(ctx) => {}
+        None if super::is_internal_runtime(ctx) => {}
         None => return Some(Decision::block(STAGE_HARD, "destination_invalid")),
     }
     if let Some(d) = spend(ctx, &grant.limits) {

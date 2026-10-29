@@ -37,6 +37,13 @@ export interface ComputerClientOptions {
  */
 const DEFAULT_ACTION_TIMEOUT_MS = 420_000;
 
+/**
+ * Added to an exec's own deadline on top of the action deadline: the command's `timeout_s` runs
+ * after the VM wait, then its output is read back and audited.
+ */
+export const EXEC_DEADLINE_MARGIN_MS = 30_000;
+const MS_PER_S = 1000;
+
 /** Deadline for a files action; no VM is involved. */
 const FILE_ACTION_TIMEOUT_MS = 60_000;
 
@@ -59,6 +66,8 @@ export interface ExecuteInput {
 export interface ExecuteResult {
   status: string;
   result: Uint8Array;
+  /** Media type of `result` (application/json, image/png); empty on a replay's recorded summary and on files results. */
+  contentType?: string;
   /** True when the runtime answered from its record of an earlier run; nothing ran again. */
   alreadyExecuted: boolean;
 }
@@ -116,8 +125,22 @@ function requestFields(input: ExecuteInput) {
   };
 }
 
+/** The deadline of one computer action: an exec also gets its `timeout_s` and a margin. */
+function computerDeadlineMs(input: ExecuteInput, actionTimeoutMs: number): number {
+  if (!input.toolRef.endsWith(':exec')) return actionTimeoutMs;
+  const args = input.arguments as { timeout_s?: unknown } | null;
+  const t = typeof args === 'object' && args !== null ? args.timeout_s : undefined;
+  if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0) return actionTimeoutMs;
+  return actionTimeoutMs + t * MS_PER_S + EXEC_DEADLINE_MARGIN_MS;
+}
+
 function toResult(res: ExecuteResult): ExecuteResult {
-  return { status: res.status, result: res.result, alreadyExecuted: res.alreadyExecuted };
+  return {
+    status: res.status,
+    result: res.result,
+    ...(res.contentType !== undefined && { contentType: res.contentType }),
+    alreadyExecuted: res.alreadyExecuted,
+  };
 }
 
 /**
@@ -133,7 +156,8 @@ export function createComputerClient(options: ComputerClientOptions): ComputerCl
   return {
     executeComputerAction: async (input) => {
       const request = create(ExecuteComputerActionRequestSchema, requestFields(input));
-      return toResult(await rpc.executeComputerAction(request, { timeoutMs }));
+      const deadline = computerDeadlineMs(input, timeoutMs);
+      return toResult(await rpc.executeComputerAction(request, { timeoutMs: deadline }));
     },
     executeFileAction: async (input) => {
       const request = create(ExecuteFileActionRequestSchema, requestFields(input));

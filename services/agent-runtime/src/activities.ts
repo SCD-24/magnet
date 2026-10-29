@@ -1,10 +1,5 @@
 import { withUserContext } from '@magnet/db';
-import type {
-  AgentMessageLimits,
-  AgentTool,
-  RunContext,
-  RuntimeActivities,
-} from '@magnet/runtime-contracts';
+import type { AgentMessageLimits, AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
@@ -12,7 +7,8 @@ import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
 import { contextFlags } from './context-flags.js';
 import type { AlertRecorder } from './guard-error.js';
-import { DESCRIPTION_MAX, TITLE_MAX, bareHandle, roomView } from './room-context.js';
+import { readRosterPage, rosterOf } from './context-roster.js';
+import { roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
 import { ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
@@ -225,56 +221,6 @@ function withoutDisabledComputer(
   });
 }
 
-const ROSTER_PAGE_SIZE = 50;
-const ROSTER_MAX = 20;
-/** One page of the user's agents; undefined (one warning) when it cannot be read. */
-async function readRosterPage(
-  deps: RuntimeActivityDeps,
-  userId: string,
-): Promise<RosterRow[] | undefined> {
-  if (deps.agents.listAgents === undefined) return undefined;
-  try {
-    return (await deps.agents.listAgents({ userId, pageSize: ROSTER_PAGE_SIZE })).agents;
-  } catch {
-    const message = 'buildContext: teammate roster unavailable';
-    if (deps.logger === undefined) console.warn(message);
-    else deps.logger.warn({ event: 'buildContext.roster_unavailable' }, message);
-    return undefined;
-  }
-}
-
-function toTeammates(page: RosterRow[], agentId: string): NonNullable<RunContext['teammates']> {
-  return page
-    .map((a) => ({ ...a, handle: bareHandle(a.handle) }))
-    .filter((a) => a.id !== agentId && a.handle !== '')
-    .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0))
-    .slice(0, ROSTER_MAX)
-    .map((a) => ({
-      handle: a.handle,
-      title: (a.name ?? '').slice(0, TITLE_MAX),
-      description: (a.description ?? '').slice(0, DESCRIPTION_MAX),
-    }));
-}
-
-/**
- * The agent's identity and its teammates. A roster that cannot be read leaves teammates unset;
- * it never fails the turn.
- */
-function rosterOf(
-  page: RosterRow[] | undefined,
-  agentId: string,
-  agent: { handle?: string; name?: string },
-  withTeammates = true,
-): Pick<RunContext, 'self' | 'teammates'> {
-  const me = page?.find((a) => a.id === agentId);
-  const handle = bareHandle(me?.handle ?? agent.handle ?? '');
-  const title = me?.name ?? agent.name ?? '';
-  return {
-    ...(handle === '' ? {} : { self: { handle, title: title.slice(0, TITLE_MAX) } }),
-    ...(page === undefined || !withTeammates ? {} : { teammates: toTeammates(page, agentId) }),
-  };
-}
-
 /** Why web_search was dropped for a user who should have it. */
 type WebSearchFlags = { needsKey: boolean; unavailable: boolean };
 
@@ -298,6 +244,16 @@ async function contextTools(
     tools: [...search.tools, ...(messaging ? [agentMessageTool()] : [])],
     webSearch: { needsKey: search.needsKey, unavailable: search.unavailable },
   };
+}
+
+/** The run-context flags of a turn; a computer tool that survived filtering adds VM guidance. */
+function turnFlags(
+  deps: RuntimeActivityDeps,
+  messaging: boolean,
+  found: { tools: AgentTool[]; webSearch: WebSearchFlags },
+): ReturnType<typeof contextFlags> {
+  const computer = found.tools.some((t) => t.toolRef.startsWith(COMPUTER_TOOL_PREFIX));
+  return contextFlags(deps.computerConfigured === true, messaging, found.webSearch, computer);
 }
 
 /** The turns of the context: a room's attributed transcript and members, or the plain turns. */
@@ -329,7 +285,7 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
         ...rosterOf(page, agentId, agent, thread.room === undefined),
-        ...contextFlags(deps.computerConfigured === true, messaging, found.webSearch),
+        ...turnFlags(deps, messaging, found),
       },
       ...{ instructions: agent.instructions, modelClass: agent.modelClass },
       ...{ tools: found.tools, definitionVersion: agent.definitionVersion ?? '' },

@@ -17,6 +17,11 @@ export interface RunContext {
    */
   computerUnavailable?: boolean;
   /**
+   * True when this turn offers a computer tool (computer@*) after filtering, so the agent is told
+   * how to use its VM. Unset otherwise; optional so in-flight workflows replay.
+   */
+  computerGuidance?: boolean;
+  /**
    * True when the agent is set up for web search and this deployment supports it, but the user has
    * not stored a web-search key, so web_search is not offered. The agent then answers a search
    * request with a one-line pointer to Settings. Unset otherwise; optional so in-flight workflows replay.

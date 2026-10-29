@@ -60,12 +60,21 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
     is_computer_tool(tool_ref) || is_files_tool(tool_ref)
 }
 
-/// Whether the action targets `internal:files` legitimately: a runtime-executed tool whose
-/// allowed domains are exactly `internal:files`. Any other `internal:*` destination is invalid.
-fn is_internal_files(ctx: &EvalCtx<'_>) -> bool {
-    ctx.destination == INTERNAL_FILES_DESTINATION
-        && is_runtime_executed(ctx.tool_ref)
-        && matches!(ctx.allowed_domains, [d] if d == INTERNAL_FILES_DESTINATION)
+/// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.
+pub const INTERNAL_COMPUTER_DESTINATION: &str = "internal:computer";
+
+/// Whether the action targets its own tool's `internal:` destination legitimately: `files@`
+/// on `internal:files` or `computer@` on `internal:computer`, with allowed domains exactly that
+/// destination. Any other `internal:*` destination or pairing is invalid.
+fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
+    let expected = if is_files_tool(ctx.tool_ref) {
+        INTERNAL_FILES_DESTINATION
+    } else if is_computer_tool(ctx.tool_ref) {
+        INTERNAL_COMPUTER_DESTINATION
+    } else {
+        return false;
+    };
+    ctx.destination == expected && matches!(ctx.allowed_domains, [d] if d == expected)
 }
 
 /// Evaluation outcome.

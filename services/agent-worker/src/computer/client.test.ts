@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRouterTransport } from '@connectrpc/connect';
 import { Computer } from '@magnet/guard-proto';
-import { createComputerClient } from './client.js';
+import { createComputerClient, EXEC_DEADLINE_MARGIN_MS } from './client.js';
 import type { ExecuteInput } from './client.js';
 
 const input: ExecuteInput = {
@@ -67,6 +67,23 @@ describe('computer client wire request', () => {
   });
 });
 
+describe('computer client result mapping', () => {
+  it('passes the result bytes and content type through on both RPCs', async () => {
+    const result = new Uint8Array([1, 2, 3]);
+    const transport = createRouterTransport(({ service }) => {
+      service(Computer, {
+        executeComputerAction: () => ({ status: 'ok', result, contentType: 'image/png' }),
+        executeFileAction: () => ({ status: 'ok' }),
+      });
+    });
+    const client = createComputerClient({ url: 'unused', transport });
+    const shot = await client.executeComputerAction(input);
+    expect(shot.contentType).toBe('image/png');
+    expect(Array.from(shot.result)).toEqual([1, 2, 3]);
+    expect((await client.executeFileAction(input)).contentType).toBeUndefined();
+  });
+});
+
 describe('computer client deadlines', () => {
   it('sends the default, configured and file deadlines', async () => {
     const a = harness();
@@ -78,5 +95,19 @@ describe('computer client deadlines', () => {
     const c = harness(500_000);
     await c.client.executeFileAction(input);
     expectDeadline(c.timeouts, 60_000);
+  });
+
+  it('extends the deadline of exec by its timeout_s plus a margin', async () => {
+    const exec = {
+      ...input,
+      toolRef: 'computer@1:exec',
+      arguments: { command: 'x', timeout_s: 500 },
+    };
+    const a = harness();
+    await a.client.executeComputerAction(exec);
+    expectDeadline(a.timeouts, 420_000 + 500_000 + EXEC_DEADLINE_MARGIN_MS);
+    const b = harness();
+    await b.client.executeComputerAction({ ...exec, toolRef: 'computer@1:click' });
+    expectDeadline(b.timeouts, 420_000);
   });
 });

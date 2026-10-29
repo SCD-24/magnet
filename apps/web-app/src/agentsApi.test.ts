@@ -255,3 +255,47 @@ describe('getAgentTools', () => {
     await expect(api.getAgentTools('A1')).rejects.toThrow();
   });
 });
+
+describe('putAgentTools', () => {
+  const grants = [{ tool_id: 'computer', version: 1, actions: ['click'] }];
+
+  it('PUTs the full allowlist with the expected version and parses the reply', async () => {
+    const body = {
+      agent: { id: 'A1', handle: 'a', status: 'active', version: 4 },
+      changed: true,
+      version: 4,
+    };
+    reply(200, body);
+    await expect(api.putAgentTools('A1', grants, 3)).resolves.toEqual(body);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/A1/tools');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ tools: grants, expected_version: 3 });
+  });
+
+  it('sends acknowledge only when asked', async () => {
+    const body = {
+      agent: { id: 'A1', handle: 'a', status: 'active', version: 4 },
+      changed: true,
+      version: 4,
+    };
+    reply(200, body);
+    await api.putAgentTools('A1', grants, 3, true);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      tools: grants,
+      expected_version: 3,
+      acknowledge: true,
+    });
+  });
+
+  it('rejects an invalid allowlist without calling the API', async () => {
+    await expect(api.putAgentTools('A1', [grants[0]!, grants[0]!], 3)).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a server refusal', async () => {
+    reply(409, { code: 'version_conflict' });
+    await expect(api.putAgentTools('A1', grants, 3)).rejects.toMatchObject({ status: 409 });
+  });
+});

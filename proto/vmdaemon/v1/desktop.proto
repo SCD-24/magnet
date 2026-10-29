@@ -85,7 +85,8 @@ message AgentInputRequest {
   string agent_id = 1;
   // X display number of the agent's desktop (computer.desktop.display), >= 1.
   int32 display = 2;
-  // One of: move (x y), click (button), scroll (up|down), type (text), key (combo).
+  // One of: move (x y), click (button), scroll (up|down), type (text), key (combo),
+  // exec (command timeout_s), ui_tree (no args), screenshot (no args).
   string kind = 3;
   repeated string args = 4;
   // The Policy Guard's action token for exactly this input.
@@ -99,4 +100,10 @@ message AgentInputRequest {
   string credential_handle = 9;
 }
 
-message AgentInputResponse {}
+message AgentInputResponse {
+  // Output of exec, ui_tree or screenshot; empty for the other kinds.
+  bytes result = 1;
+  // Media type of result: application/json (exec, ui_tree) or image/png (screenshot); empty
+  // when result is empty.
+  string content_type = 2;
+}

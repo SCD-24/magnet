@@ -48,7 +48,7 @@ graph TD
     agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers)| temporal
     agent-orchestrator -->|SPIRE registration API (register / remove agent-instance identities)| workload-identity
     agent-registry -->|SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)| operational-store
-    agent-worker -->|gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)| computer-runtime
+    agent-worker -->|gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)| computer-runtime
     agent-worker -->|SQL append (step events only; role-restricted)| event-log
     agent-worker -->|SQL| interaction-history
     agent-worker -->|gRPC (retrieve / propose memory)| memory-engine
@@ -177,7 +177,7 @@ graph TD
 - [agent-orchestrator → temporal](interactions/agent-orchestrator--temporal.md) via `Temporal SDK (workflows, child workflows, timers)`
 - [agent-orchestrator → workload-identity](interactions/agent-orchestrator--workload-identity.md) via `SPIRE registration API (register / remove agent-instance identities)`
 - [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)`
-- [agent-worker → computer-runtime](interactions/agent-worker--computer-runtime.md) via `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)`
+- [agent-worker → computer-runtime](interactions/agent-worker--computer-runtime.md) via `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)`
 - [agent-worker → event-log](interactions/agent-worker--event-log.md) via `SQL append (step events only; role-restricted)`
 - [agent-worker → interaction-history](interactions/agent-worker--interaction-history.md) via `SQL`
 - [agent-worker → memory-engine](interactions/agent-worker--memory-engine.md) via `gRPC (retrieve / propose memory)`

@@ -2,7 +2,10 @@ import {
   AgentDetail,
   AgentUsage,
   Agent as ContractAgent,
+  AgentToolGrant,
   GetAgentToolsResponse,
+  PutAgentToolsRequest,
+  PutAgentToolsResponse,
   StaleModelSelectionBody,
   UpdateAgentProfile,
 } from '@magnet/api-contract';
@@ -54,6 +57,17 @@ export interface AgentsApi {
   getAgentUsage(agentId: string): Promise<AgentUsage>;
   /** The tools granted to the agent's active definition, with each tool's name. */
   getAgentTools(agentId: string): Promise<GetAgentToolsResponse>;
+  /**
+   * Replaces the agent's tool allowlist, saving a new definition version, and returns the saved
+   * version. Rejects with a ZodError, without calling the API, when the list breaks the contract
+   * and with an ApiError on a refusal (409 `version_conflict`, 422 for an unknown tool).
+   */
+  putAgentTools(
+    agentId: string,
+    tools: readonly AgentToolGrant[],
+    expectedVersion: number,
+    acknowledge?: boolean,
+  ): Promise<PutAgentToolsResponse>;
   /**
    * Archives the agent so it stops receiving messages, routines and mentions, and returns it as the
    * server now has it. Rejects with a {@link ProfileConflictError} on 409 `version_conflict` and
@@ -131,6 +145,38 @@ async function getTools(config: ApiConfig, url: string): Promise<GetAgentToolsRe
   return GetAgentToolsResponse.parse(await send<unknown>(config, url));
 }
 
+async function putTools(
+  config: ApiConfig,
+  agentId: string,
+  tools: readonly AgentToolGrant[],
+  expectedVersion: number,
+  acknowledge?: boolean,
+): Promise<PutAgentToolsResponse> {
+  const request = PutAgentToolsRequest.parse({
+    tools,
+    expected_version: expectedVersion,
+    ...(acknowledge === undefined ? {} : { acknowledge }),
+  });
+  const url = agentUrl(config.apiUrl, agentId, '/tools');
+  return PutAgentToolsResponse.parse(await send<unknown>(config, url, request, 'PUT'));
+}
+
+async function updateProfile(
+  config: ApiConfig,
+  agentId: string,
+  expectedVersion: number,
+  patch: ProfilePatch,
+): Promise<Agent> {
+  const { title, description, instructions } = patch;
+  const request = UpdateAgentProfile.parse({
+    expected_version: expectedVersion,
+    ...(title === undefined ? {} : { title }),
+    ...(description === undefined ? {} : { description }),
+    ...(instructions === undefined ? {} : { instructions }),
+  });
+  return await patchProfile(config, agentId, request);
+}
+
 /**
  * Creates the agent creation client.
  * @param config - base URLs and token getter.
@@ -144,20 +190,13 @@ export function agentsApi(config: ApiConfig): AgentsApi {
     getAgentDetail: async (agentId) =>
       AgentDetail.parse(await send<unknown>(config, agentUrl(base, agentId))),
     getAgentTools: (agentId) => getTools(config, agentUrl(base, agentId, '/tools')),
+    putAgentTools: (agentId, tools, version, acknowledge) =>
+      putTools(config, agentId, tools, version, acknowledge),
     getAgentUsage: async (agentId) =>
       AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
     archiveAgent: (agentId, expectedVersion) => archive(config, agentId, expectedVersion),
     unarchiveAgent: (agentId, expectedVersion) => unarchive(config, agentId, expectedVersion),
     deleteAgentPermanently: (agentId) => deletePermanently(config, agentId),
-    updateAgentProfile: async (agentId, expectedVersion, patch) => {
-      const { title, description, instructions } = patch;
-      const request = UpdateAgentProfile.parse({
-        expected_version: expectedVersion,
-        ...(title === undefined ? {} : { title }),
-        ...(description === undefined ? {} : { description }),
-        ...(instructions === undefined ? {} : { instructions }),
-      });
-      return await patchProfile(config, agentId, request);
-    },
+    updateAgentProfile: (agentId, version, patch) => updateProfile(config, agentId, version, patch),
   };
 }

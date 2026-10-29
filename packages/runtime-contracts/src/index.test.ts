@@ -69,7 +69,9 @@ describe('approval contracts', () => {
         },
         {
           role: 'user',
-          blocks: [{ type: 'tool_result', toolUseId: 't1', content: 'ok', isError: false }],
+          blocks: [
+            { type: 'tool_result', toolUseId: 't1', content: 'ok', isError: false, taint: ['web'] },
+          ],
         },
       ],
       pending: [{ toolUseId: 't1', modelName: 'x', input: { a: 1 }, requestId: 'r' }],

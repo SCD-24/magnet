@@ -11,10 +11,17 @@ use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use super::{
-    AgentInput, DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, InputError, ToDesktop,
-    FAKE_RFB_BANNER, STREAM_BUFFER,
+    AgentInput, AgentOutput, DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, InputError,
+    ToDesktop, FAKE_RFB_BANNER, STREAM_BUFFER,
 };
 use crate::driver::{DriverError, VmSpec};
+
+/// What the fake desktop answers to an `exec` input.
+pub const FAKE_EXEC_RESULT: &[u8] = br#"{"exit_code":0,"stdout":"fake-exec","stderr":""}"#;
+/// What the fake desktop answers to a `ui_tree` input.
+pub const FAKE_UI_TREE_RESULT: &[u8] = br#"{"role":"desktop","children":[]}"#;
+/// What the fake desktop answers to a `screenshot` input: a PNG signature.
+pub const FAKE_SCREENSHOT_RESULT: &[u8] = b"\x89PNG\r\n\x1a\nfake";
 
 /// One recorded desktop driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +49,7 @@ pub struct FakeDesktopDriver {
     inputs: Mutex<Vec<FakeInput>>,
     held_by_user: Mutex<bool>,
     input_delay: Mutex<Duration>,
+    output_override: Mutex<Option<AgentOutput>>,
     ready_delay: Mutex<Duration>,
 }
 
@@ -54,7 +62,7 @@ pub struct FakeInput {
     pub agent_id: String,
     /// The desktop's display number.
     pub display: i32,
-    /// `move`, `click`, `scroll`, `type` or `key`.
+    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `ui_tree` or `screenshot`.
     pub kind: String,
     /// The kind's arguments.
     pub args: Vec<String>,
@@ -105,6 +113,11 @@ impl FakeDesktopDriver {
         *self.input_delay.lock().unwrap() = delay;
     }
 
+    /// Makes every later `agent_input` answer with `output` whatever its kind.
+    pub fn set_output(&self, output: AgentOutput) {
+        *self.output_override.lock().unwrap() = Some(output);
+    }
+
     /// Makes every later `ready` take `delay` before it answers.
     pub fn set_ready_delay(&self, delay: Duration) {
         *self.ready_delay.lock().unwrap() = delay;
@@ -144,7 +157,11 @@ impl DesktopDriver for FakeDesktopDriver {
         Ok(())
     }
 
-    async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError> {
+    async fn agent_input(
+        &self,
+        vm: &VmSpec,
+        input: &AgentInput,
+    ) -> Result<AgentOutput, InputError> {
         let delay = *self.input_delay.lock().unwrap();
         tokio::time::sleep(delay).await;
         self.record(DesktopCall {
@@ -169,7 +186,19 @@ impl DesktopDriver for FakeDesktopDriver {
             tool_ref: input.tool_ref.clone(),
             arguments: input.arguments.clone(),
         });
-        Ok(())
+        if let Some(o) = self.output_override.lock().unwrap().clone() {
+            return Ok(o);
+        }
+        let (result, content_type) = match input.kind.as_str() {
+            "exec" => (FAKE_EXEC_RESULT, "application/json"),
+            "ui_tree" => (FAKE_UI_TREE_RESULT, "application/json"),
+            "screenshot" => (FAKE_SCREENSHOT_RESULT, "image/png"),
+            _ => (&b""[..], ""),
+        };
+        Ok(AgentOutput {
+            result: result.to_vec(),
+            content_type: content_type.into(),
+        })
     }
 
     async fn ensure(

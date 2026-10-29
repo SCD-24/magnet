@@ -22,14 +22,24 @@ use tokio_stream::StreamExt;
 use tonic::transport::Channel;
 
 use crate::driver::{DriverError, VmSpec};
+use crate::execute::MAX_RESULT_BYTES;
 
 pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
-pub use fake::{fake_user, DesktopCall, FakeDesktopDriver, FakeInput};
+pub use fake::{
+    fake_user, DesktopCall, FakeDesktopDriver, FakeInput, FAKE_EXEC_RESULT, FAKE_SCREENSHOT_RESULT,
+    FAKE_UI_TREE_RESULT,
+};
 
 /// Chunks buffered in each direction of a desktop stream.
 pub const STREAM_BUFFER: usize = 32;
 /// What the fake desktop sends first: an RFB protocol version banner.
 pub const FAKE_RFB_BANNER: &[u8] = b"RFB 003.008\n";
+
+/// Bytes a daemon response may hold beyond [`MAX_RESULT_BYTES`] of output: its other fields and
+/// the protobuf framing. Without it an output at the cap would fail to decode after it ran.
+const RESPONSE_FRAMING_HEADROOM: usize = 64 * 1024;
+/// Largest daemon response the client decodes (tonic's default is 4 MiB, below this).
+const MAX_DAEMON_RESPONSE_BYTES: usize = MAX_RESULT_BYTES + RESPONSE_FRAMING_HEADROOM;
 
 /// The daemon's refusal message while the user holds the agent's input lock.
 const HELD_BY_USER: &str = "control_held_by_user";
@@ -52,6 +62,25 @@ pub enum InputError {
     DisplayMismatch,
     /// The daemon could not be reached or failed.
     Driver(DriverError),
+}
+
+/// What the daemon returned for one agent input: the output of `exec`, `ui_tree` or
+/// `screenshot`, empty for the other kinds. Untrusted; never stored, only passed to the caller.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct AgentOutput {
+    /// The output bytes.
+    pub result: Vec<u8>,
+    /// Media type of `result`; empty when `result` is empty.
+    pub content_type: String,
+}
+
+impl std::fmt::Debug for AgentOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentOutput")
+            .field("bytes", &self.result.len())
+            .field("content_type", &self.content_type)
+            .finish()
+    }
 }
 
 /// What the viewer sends toward an agent's desktop, in order.
@@ -162,8 +191,10 @@ pub trait DesktopDriver: Send + Sync {
         agent_id: &str,
         held_by_user: bool,
     ) -> Result<(), DriverError>;
-    /// Performs one input action on the agent's desktop, once the daemon has checked its token.
-    async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError>;
+    /// Performs one input action on the agent's desktop, once the daemon has checked its token,
+    /// and returns what the daemon answered with.
+    async fn agent_input(&self, vm: &VmSpec, input: &AgentInput)
+        -> Result<AgentOutput, InputError>;
     /// Waits until the VM's daemon completes an mTLS call, so a VM is RUNNING only once its
     /// desktops can be reached. An error when it does not within the driver's cap.
     async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError>;
@@ -211,7 +242,7 @@ impl GrpcDesktopDriver {
     }
 
     async fn client(&self, vm: &VmSpec) -> Result<DesktopClient<Channel>, DriverError> {
-        Ok(DesktopClient::new(self.dialer.connect(vm).await?))
+        Ok(desktop_client(self.dialer.connect(vm).await?))
     }
 
     async fn publish_keys(&self, channel: Channel) {
@@ -221,6 +252,11 @@ impl GrpcDesktopDriver {
 
 /// Relays the runtime's key set (its `signed_key_set` unchanged) to the daemon. A refusal is
 /// only logged: the daemon then checks the token with the keys it already trusts.
+/// A `Desktop` client on `channel` that decodes responses up to [`MAX_DAEMON_RESPONSE_BYTES`].
+fn desktop_client(channel: Channel) -> DesktopClient<Channel> {
+    DesktopClient::new(channel).max_decoding_message_size(MAX_DAEMON_RESPONSE_BYTES)
+}
+
 async fn publish_keys(keys: &KeyState, channel: Channel) {
     if let Err(s) = KeyDistributionClient::new(channel)
         .publish_keys(keys.published())
@@ -263,10 +299,14 @@ impl DesktopDriver for GrpcDesktopDriver {
         dial::wait_ready(self.dialer.as_ref(), vm, self.ready_wait).await
     }
 
-    async fn agent_input(&self, vm: &VmSpec, input: &AgentInput) -> Result<(), InputError> {
+    async fn agent_input(
+        &self,
+        vm: &VmSpec,
+        input: &AgentInput,
+    ) -> Result<AgentOutput, InputError> {
         let channel = self.dialer.connect(vm).await.map_err(InputError::Driver)?;
         self.publish_keys(channel.clone()).await;
-        let res = DesktopClient::new(channel)
+        let res = desktop_client(channel)
             .agent_input(AgentInputRequest {
                 agent_id: input.agent_id.clone(),
                 display: input.display,
@@ -280,7 +320,13 @@ impl DesktopDriver for GrpcDesktopDriver {
             })
             .await;
         match res {
-            Ok(_) => Ok(()),
+            Ok(r) => {
+                let r = r.into_inner();
+                Ok(AgentOutput {
+                    result: r.result,
+                    content_type: r.content_type,
+                })
+            }
             Err(s)
                 if s.code() == tonic::Code::FailedPrecondition && s.message() == HELD_BY_USER =>
             {
@@ -377,7 +423,7 @@ impl DesktopDriver for GrpcDesktopDriver {
             to_rx,
             out_tx,
         ));
-        let mut inbound = DesktopClient::new(channel)
+        let mut inbound = desktop_client(channel)
             .stream_desktop(outbound)
             .await
             .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?

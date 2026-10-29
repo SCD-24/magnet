@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildResponsesBody, createChatgptAdapter } from './openai-chatgpt.js';
-import type { ProviderAuth, ProviderRequest } from './types.js';
+import { IMAGE_OMITTED_TEXT, MAX_IMAGE_BASE64_CHARS } from './types.js';
+import type { NeutralMessage, ProviderAuth, ProviderRequest } from './types.js';
 
 const auth: ProviderAuth = { kind: 'oauth', accessToken: 'at', accountId: 'acct' };
 
@@ -31,6 +32,58 @@ function setup(body: string, status = 200) {
   });
   return { adapter, fetchMock, warn };
 }
+
+describe('buildResponsesBody tool_result images', () => {
+  const shot = (data: string): NeutralMessage[] => [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'c1',
+          content: [
+            { type: 'text', text: 'shot' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+          ],
+          is_error: false,
+        },
+      ],
+    },
+  ];
+  const omitted = [
+    { type: 'function_call_output', call_id: 'c1', output: `shot\n${IMAGE_OMITTED_TEXT}` },
+  ];
+
+  it('emits the tool output then the image as a user input_image item', () => {
+    expect(buildResponsesBody(req({ messages: shot('AAAA'), supportsImages: true })).input).toEqual(
+      [
+        { type: 'function_call_output', call_id: 'c1', output: 'shot' },
+        {
+          type: 'message',
+          role: 'user',
+          content: [
+            { type: 'input_text', text: 'Image returned by tool call c1:' },
+            { type: 'input_image', image_url: 'data:image/png;base64,AAAA' },
+          ],
+        },
+      ],
+    );
+  });
+
+  it('treats an unset supportsImages as text-only (fail closed)', () => {
+    expect(buildResponsesBody(req({ messages: shot('AAAA') })).input).toEqual(omitted);
+  });
+
+  it('falls back to the text placeholder for non-vision models', () => {
+    const body = buildResponsesBody(req({ messages: shot('AAAA'), supportsImages: false }));
+    expect(body.input).toEqual(omitted);
+  });
+
+  it('falls back to the placeholder when over the cap', () => {
+    const big = shot('A'.repeat(MAX_IMAGE_BASE64_CHARS + 1));
+    expect(buildResponsesBody(req({ messages: big, supportsImages: true })).input).toEqual(omitted);
+  });
+});
 
 describe('chatgpt adapter', () => {
   it('posts a streamed stateless request with bearer and account headers', async () => {

@@ -158,6 +158,17 @@ pub fn as_agent(vm: &Vm, id: &str, script: &str) -> Out {
     )
 }
 
+/// `sh -c script` as the agent with the X client environment of its desktop: `DISPLAY` and the
+/// `XAUTHORITY` cookie file `desktop-session` writes in the agent's run directory.
+pub fn as_agent_x(vm: &Vm, id: &str, display: i32, script: &str) -> Out {
+    let user = user_of(id);
+    as_agent(
+        vm,
+        id,
+        &format!("DISPLAY=:{display} XAUTHORITY=/run/magnet/{user}/Xauthority {script}"),
+    )
+}
+
 pub fn show(vm: &Vm, unit: &str, property: &str) -> String {
     exec(vm, &["systemctl", "show", "-p", property, "--value", unit]).must("systemctl show")
 }

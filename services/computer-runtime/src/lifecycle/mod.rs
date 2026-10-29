@@ -61,10 +61,11 @@ use tonic::Status;
 use crate::clock::Clock;
 use crate::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS;
 use crate::control::{Control, LockStore, MemLockStore};
-use crate::desktop::{AgentInput, DesktopDriver, FakeDesktopDriver, InputError};
+use crate::desktop::{AgentInput, AgentOutput, DesktopDriver, FakeDesktopDriver, InputError};
 use crate::driver::{DriverError, VmDriver, VmSpec};
 use crate::execute::{
     finish_durably, release_claim, ActionRequest, ActionStore, Claim, Input, Outcome,
+    MAX_RESULT_BYTES,
 };
 use crate::machine::{VmKind, VmState};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
@@ -334,10 +335,21 @@ impl Lifecycle {
             }
             Err(e) => Err(e),
         };
-        let audit =
-            finish_durably(actions, req, &claim_id, done.is_ok(), self.clock.now_secs()).await;
-        done?;
-        audit.map(|()| Outcome::Executed)
+        let audit = finish_durably(
+            actions,
+            req,
+            &claim_id,
+            done.is_ok(),
+            done.as_ref().ok(),
+            self.clock.now_secs(),
+        )
+        .await;
+        let output = done?;
+        audit?;
+        if output.result.len() > MAX_RESULT_BYTES {
+            return Err(Status::resource_exhausted("result_too_large"));
+        }
+        Ok(Outcome::Executed(output))
     }
 
     /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up
@@ -360,7 +372,7 @@ impl Lifecycle {
         display: i32,
         req: &ActionRequest,
         input: &Input,
-    ) -> Result<(), Status> {
+    ) -> Result<AgentOutput, Status> {
         let input = AgentInput {
             agent_id: req.agent_id.clone(),
             display,

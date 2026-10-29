@@ -63,6 +63,26 @@ describe('memoryCheckpoint', () => {
     expect(loaded?.usage).toEqual({ ...usage, inputTokens: 6 });
   });
 
+  it('stores a screenshot as a detached marker and keeps the result taint', async () => {
+    const shot = round(0, 'Screenshot of the desktop attached.');
+    shot.results = [
+      {
+        ...shot.results[0]!,
+        taint: ['web'],
+        parts: [{ type: 'image', mediaType: 'image/png', dataBase64: 'SECRETPIXELS' }],
+      },
+    ];
+    const first = memoryCheckpoint('k');
+    await first.save(shot, usage);
+    expect(JSON.stringify(first.details.value)).not.toContain('SECRETPIXELS');
+    const loaded = await memoryCheckpoint('k', { details: first.details }).load();
+    const result = loaded?.rounds[0]?.results[0];
+    expect(result?.parts).toBeUndefined();
+    expect(result?.content).toContain('no longer attached');
+    expect(result?.content).not.toContain('desktop attached');
+    expect(result?.taint).toEqual(['web']);
+  });
+
   it('keeps appending after a load instead of starting over', async () => {
     const first = memoryCheckpoint('k');
     await first.save(round(0), usage);

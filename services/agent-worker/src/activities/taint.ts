@@ -4,7 +4,7 @@ const WEB_TOOL_IDS = new Set(['web_fetch', 'web_search']);
 
 /**
  * Taint labels for a round: ["web"] once an earlier tool_result answers a web_fetch/web_search
- * tool_use, else []. An isError result (a Guard BLOCK, an approval timeout) carries fixed text
+ * tool_use, plus the labels a successful tool_result carries itself (fresh VM output), else []. An isError result (a Guard BLOCK, an approval timeout) carries fixed text
  * and no fetched content, so it does not count; a successful result with an {error} body does.
  * Derived from the conversation alone, so retries and approval resumes keep it.
  * @param messages - the conversation so far.
@@ -23,10 +23,15 @@ export function taintOf(
       if (tool !== undefined && WEB_TOOL_IDS.has(tool.toolId)) web.add(b.id);
     }
   }
-  const tainted = messages.some((m) =>
-    m.blocks.some((b) => b.type === 'tool_result' && b.isError !== true && web.has(b.toolUseId)),
-  );
-  return tainted ? ['web'] : [];
+  const labels = new Set<string>();
+  for (const m of messages) {
+    for (const b of m.blocks) {
+      if (b.type !== 'tool_result' || b.isError === true) continue;
+      if (web.has(b.toolUseId)) labels.add('web');
+      for (const t of b.taint ?? []) labels.add(t);
+    }
+  }
+  return [...labels];
 }
 
 /**

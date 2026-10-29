@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildOaiParams, createOpenAICompatAdapter, toOaiMessages } from './openai-compat.js';
 import type { OaiParams, OaiReply } from './openai-compat.js';
 import { StreamStalledError } from './stream-idle.js';
-import type { ProviderAuth, ProviderRequest } from './types.js';
+import { IMAGE_OMITTED_TEXT, MAX_IMAGE_BASE64_CHARS } from './types.js';
+import type { NeutralMessage, ProviderAuth, ProviderRequest } from './types.js';
 
 const auth: ProviderAuth = { kind: 'api_key', apiKey: 'k' };
 const models = { list: vi.fn(async () => ({})) };
@@ -78,6 +79,58 @@ describe('toOaiMessages', () => {
       { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'n', input: {} }] },
     ]);
     expect(out[0]?.content).toBeNull();
+  });
+});
+
+describe('toOaiMessages tool_result images', () => {
+  const shot = (data: string): NeutralMessage[] => [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'c1',
+          content: [
+            { type: 'text', text: 'shot' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+          ],
+          is_error: false,
+        },
+      ],
+    },
+  ];
+  const omitted = [{ role: 'tool', tool_call_id: 'c1', content: `shot\n${IMAGE_OMITTED_TEXT}` }];
+
+  it('sends the tool text, then the image as a following user image_url part', () => {
+    expect(toOaiMessages(shot('AAAA'), true)).toEqual([
+      { role: 'tool', tool_call_id: 'c1', content: 'shot' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Image returned by tool call c1:' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+        ],
+      },
+    ]);
+  });
+
+  it('treats an unset supportsImages as text-only (fail closed)', () => {
+    expect(toOaiMessages(shot('AAAA'))).toEqual(omitted);
+    const p = buildOaiParams('openai', req({ messages: shot('AAAA') }));
+    expect(p.messages.slice(1)).toEqual(omitted);
+  });
+
+  it('falls back to the text placeholder for non-vision models', () => {
+    expect(toOaiMessages(shot('AAAA'), false)).toEqual(omitted);
+  });
+
+  it('falls back to the placeholder when over the cap', () => {
+    expect(toOaiMessages(shot('A'.repeat(MAX_IMAGE_BASE64_CHARS + 1)), true)).toEqual(omitted);
+  });
+
+  it('buildOaiParams honours req.supportsImages', () => {
+    const p = buildOaiParams('openai', req({ messages: shot('AAAA'), supportsImages: false }));
+    expect(p.messages.slice(1)).toEqual(omitted);
   });
 });
 

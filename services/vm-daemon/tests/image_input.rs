@@ -51,12 +51,7 @@ async fn agent_input_with(vm: &Vm, request: AgentInputRequest) -> Result<(), Sta
 
 /// Where the X pointer of the agent's desktop is, read as the agent itself.
 fn pointer(vm: &Vm, id: &str, display: i32) -> String {
-    as_agent(
-        vm,
-        id,
-        &format!("DISPLAY=:{display} xdotool getmouselocation"),
-    )
-    .must("xdotool getmouselocation")
+    as_agent_x(vm, id, display, "xdotool getmouselocation").must("xdotool getmouselocation")
 }
 
 #[tokio::test]
@@ -67,12 +62,7 @@ async fn agent_input_is_refused_and_logged_while_the_user_holds_the_lock() {
     ensure_on(&vm, &id, false, display).await;
     // Xvfb listens before the unix socket check passes; wait until X answers.
     wait_until("the X server to answer", || {
-        as_agent(
-            &vm,
-            &id,
-            &format!("DISPLAY=:{display} xdotool getmouselocation"),
-        )
-        .ok()
+        as_agent_x(&vm, &id, display, "xdotool getmouselocation").ok()
     });
 
     // The agent drives while the lock is free.

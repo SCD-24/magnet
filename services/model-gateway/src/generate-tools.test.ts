@@ -67,6 +67,46 @@ describe('Generate tools and validation', () => {
     ]);
   });
 
+  it('maps tool_result parts (text and image) and prefers them over content', async () => {
+    const generate = vi.fn(async () => okReply);
+    const { handler, adapters } = setup(generate);
+    const parts = [
+      { part: { case: 'text', value: 'shot' } },
+      { part: { case: 'image', value: { mediaType: 'image/png', dataBase64: 'AAAA' } } },
+    ];
+    const messages = [
+      {
+        role: MessageRole.USER,
+        text: '',
+        blocks: [
+          {
+            block: {
+              case: 'toolResult',
+              value: { toolUseId: 'tu1', content: 'ignored', isError: false, parts },
+            },
+          },
+        ],
+      },
+    ];
+    await handler(req({ messages } as unknown as Partial<GenerateRequest>));
+    expect(lastRequest(adapters.anthropic.generate).messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'tu1',
+            content: [
+              { type: 'text', text: 'shot' },
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+            ],
+            is_error: false,
+          },
+        ],
+      },
+    ]);
+  });
+
   it('rejects bad tool schema, bad tool name, too many tools, bad input_json', async () => {
     const { handler } = setup(vi.fn());
     const tool = (name: string, s = '{}') => ({ name, description: '', inputSchemaJson: s });

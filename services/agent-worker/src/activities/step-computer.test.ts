@@ -1,47 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
-import type { AgentTool } from '@magnet/runtime-contracts';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import { allow, ask, base, decided, harness, textRes, useRes, ID } from './step-harness.js';
+import { computerTool, fake, toolResult } from './step-computer-harness.js';
 
-const computerTool: AgentTool = {
-  modelName: 'computer_click',
-  toolRef: 'computer@1:click',
-  toolId: 'c',
-  version: 1,
-  action: 'click',
-  description: 'clicks',
-  inputSchema: { type: 'object' },
-  destination: 'desktop',
-  credentialHandle: 'cred',
-};
 const input = { ...base, tools: [computerTool] };
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-
-function fake(result: string | ConnectError) {
-  const calls: ExecuteInput[] = [];
-  const client: ComputerClient = {
-    executeComputerAction: (i) => {
-      calls.push(i);
-      if (typeof result !== 'string') return Promise.reject(result);
-      return Promise.resolve({
-        status: 'ok',
-        result: new TextEncoder().encode(result),
-        alreadyExecuted: false,
-      });
-    },
-    executeFileAction: () => Promise.reject(new Error('unexpected executeFileAction')),
-  };
-  return { client, calls };
-}
-
-function toolResult(h: ReturnType<typeof harness>) {
-  return h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
-    content: string;
-    isError: boolean;
-  };
-}
 
 describe('computer tool execution after ALLOW', () => {
   it('executes via the runtime and returns its (wrapped) result, not the Guard result', async () => {

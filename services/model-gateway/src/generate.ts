@@ -1,7 +1,12 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import { IntentJudge, MessageRole, ModelGateway, ProviderConnections } from '@magnet/guard-proto';
-import type { ChatMessage, ContentBlock, GenerateRequest } from '@magnet/guard-proto';
+import type {
+  ChatMessage,
+  ContentBlock,
+  GenerateRequest,
+  ToolResultPart,
+} from '@magnet/guard-proto';
 import { requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef } from './config.js';
@@ -14,6 +19,7 @@ import type { GenerateDeps } from './deps.js';
 import { callWithFailover } from './failover.js';
 import type { Attempt } from './failover.js';
 import { createIntentJudge } from './intent-judge.js';
+import { supportsImageInput } from './image-support.js';
 import { createListModels } from './list-models.js';
 import { createResolveModel } from './resolve-model.js';
 import { canonicalTools, prefixHash } from './providers/cache.js';
@@ -23,6 +29,7 @@ import type {
   ParamBlock,
   ProviderReply,
   ProviderRequest,
+  ToolResultPart as ToolResultPartNeutral,
   ToolSchema,
 } from './providers/types.js';
 
@@ -57,6 +64,20 @@ function parseJson(raw: string, what: string): unknown {
   }
 }
 
+function toResultPart(p: ToolResultPart): ToolResultPartNeutral {
+  const v = p.part;
+  if (v.case === 'text') return { type: 'text', text: v.value };
+  if (v.case === 'image') {
+    const source = {
+      type: 'base64' as const,
+      media_type: v.value.mediaType,
+      data: v.value.dataBase64,
+    };
+    return { type: 'image', source };
+  }
+  throw invalid('tool_result part must be text or image');
+}
+
 function toParamBlock(b: ContentBlock): ParamBlock {
   const v = b.block;
   if (v.case === 'text') return { type: 'text', text: v.value };
@@ -65,8 +86,10 @@ function toParamBlock(b: ContentBlock): ParamBlock {
     return { type: 'tool_use', id: v.value.id, name: v.value.name, input };
   }
   if (v.case === 'toolResult') {
-    const { toolUseId, content, isError } = v.value;
-    return { type: 'tool_result', tool_use_id: toolUseId, content, is_error: isError };
+    const { toolUseId, content, isError, parts } = v.value;
+    // Structured parts take precedence over the plain string content.
+    const body = parts !== undefined && parts.length > 0 ? parts.map(toResultPart) : content;
+    return { type: 'tool_result', tool_use_id: toolUseId, content: body, is_error: isError };
   }
   throw invalid('content block must be text, tool_use or tool_result');
 }
@@ -130,6 +153,7 @@ function buildRequest(req: GenerateRequest, ref: ModelRef, maxTokens: number): P
     maxTokens,
     prefixHash: prefixHash(ref.provider, ref.model, req.system, tools),
     taskId: req.taskId,
+    supportsImages: supportsImageInput(ref.provider, ref.model),
   };
 }
 

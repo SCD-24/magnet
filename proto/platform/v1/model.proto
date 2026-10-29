@@ -194,6 +194,27 @@ message ToolResult {
   string content = 2;
   // True when the tool call failed or was denied.
   bool is_error = 3;
+  // Structured result content (text and images). When non-empty it takes
+  // precedence over content.
+  repeated ToolResultPart parts = 4;
+}
+
+// ToolResultPart is one piece of structured tool-result content.
+message ToolResultPart {
+  oneof part {
+    string text = 1;
+    ImageBlock image = 2;
+  }
+}
+
+// ImageBlock is a base64 image, e.g. a PNG screenshot. Images over the
+// gateway size cap, or sent to a model without image input, are replaced by a
+// text placeholder.
+message ImageBlock {
+  // IANA media type, e.g. "image/png".
+  string media_type = 1;
+  // Base64-encoded image bytes.
+  string data_base64 = 2;
 }
 
 // ContentBlock is one piece of message content.

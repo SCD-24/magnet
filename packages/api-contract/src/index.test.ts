@@ -7,6 +7,28 @@ import * as main from './index.js';
 // Type-only self-reference: typecheck fails if the './fixtures' export map entry breaks.
 const sampleFixture: ModelSelectionFixtureName = 'set-model.409.json';
 
+describe('computer first-party tool', () => {
+  const actions = ['move', 'click', 'type', 'key', 'scroll', 'exec', 'ui_tree', 'screenshot'];
+
+  it('is a first-party id, a seed and a default grant over the same actions', () => {
+    expect(main.FIRST_PARTY_TOOL_IDS).toContain('computer');
+    const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'computer');
+    expect(seed?.name).toBe('computer');
+    const schema = seed?.schema as { actions: Record<string, { destination: string }> };
+    expect(Object.keys(schema.actions)).toEqual(actions);
+    expect(Object.keys(seed?.riskClasses ?? {})).toEqual(actions);
+    expect(seed?.riskClasses).toMatchObject({
+      screenshot: 'read',
+      ui_tree: 'read',
+      exec: 'write-reversible',
+      click: 'write-reversible',
+    });
+    for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:computer');
+    const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'computer');
+    expect(grant).toEqual({ tool_id: 'computer', version: 1, actions });
+  });
+});
+
 describe('main entry is browser-safe', () => {
   it('does not export the node-only fixture loader', () => {
     const keys = Object.keys(main);
@@ -51,6 +73,7 @@ describe('main entry is browser-safe', () => {
       'WEB_SEARCH_DESTINATION',
       'WEB_SEARCH_CREDENTIAL_HANDLE',
       'FILES_DESTINATION',
+      'COMPUTER_DESTINATION',
       'FIRST_PARTY_TOOL_SEEDS',
       'WEB_SEARCH_CONNECTION',
       'WEB_SEARCH_MAX_KEY_LENGTH',

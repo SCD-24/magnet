@@ -4,6 +4,7 @@ import { stepUsageSchema } from '@magnet/runtime-contracts';
 import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
 import { Context } from '@temporalio/activity';
 import { z } from 'zod';
+import { detachImages } from './detach-images.js';
 import type { ToolResultBlock } from './tools.js';
 
 const BYTES_PER_KIB = 1024;
@@ -67,6 +68,7 @@ const storedResultSchema = z.object({
   isError: z.boolean(),
   content: z.string().optional(),
   ref: z.string().optional(),
+  taint: z.array(z.string()).optional(),
 });
 const storedRoundSchema = z.object({
   roundIndex: z.number().int().nonnegative(),
@@ -95,13 +97,15 @@ async function toStoredRound(
 ): Promise<StoredRound> {
   const results: StoredRound['results'] = [];
   for (const r of round.results) {
-    const { toolUseId, isError, content } = r;
+    // Image bytes never enter the checkpoint; a restored screenshot reads as detached.
+    const { toolUseId, isError, content, taint } = detachImages(r);
+    const labels = taint === undefined ? {} : { taint };
     if (Buffer.byteLength(content) <= CHECKPOINT_INLINE_LIMIT_BYTES) {
-      results.push({ toolUseId, isError, content });
+      results.push({ toolUseId, isError, content, ...labels });
       continue;
     }
     const ref = await store.put(`${key}/${String(round.roundIndex)}/${toolUseId}`, content);
-    results.push({ toolUseId, isError, ref });
+    results.push({ toolUseId, isError, ref, ...labels });
   }
   return { roundIndex: round.roundIndex, assistant: round.assistant, results };
 }
@@ -115,7 +119,14 @@ async function fromStoredRound(
   for (const r of round.results) {
     const content = r.ref === undefined ? (r.content ?? '') : await store.get(r.ref);
     if (content === undefined) return undefined;
-    results.push({ type: 'tool_result', toolUseId: r.toolUseId, content, isError: r.isError });
+    const labels = r.taint === undefined ? {} : { taint: r.taint };
+    results.push({
+      type: 'tool_result',
+      toolUseId: r.toolUseId,
+      content,
+      isError: r.isError,
+      ...labels,
+    });
   }
   return {
     roundIndex: round.roundIndex,

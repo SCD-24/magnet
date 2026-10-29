@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
-# Agent VM image: a systemd-based Debian with the vm-daemon, Xvfb, x11vnc and Chromium. The
-# vm-daemon creates one Linux user per agent (uid >= 20000, 0700 home) and starts each agent's
-# desktop as a sandboxed systemd service (see services/vm-daemon/src/desktop.rs).
+# Agent VM image: a systemd-based Debian with the vm-daemon, Xvfb, x11vnc and Chromium, xauth
+# (each desktop's per-agent X cookie, see agent-vm/desktop-session.sh), plus the AT-SPI bus and
+# python3-pyatspi/python3-xlib (ui_tree) and ImageMagick (screenshot). The vm-daemon creates one
+# Linux user per agent (uid >= 20000, 0700 home) and starts each agent's desktop as a sandboxed
+# systemd service (see services/vm-daemon/src/desktop.rs).
 # Build from the repo root:  docker build -f deploy/docker/agent-vm.Dockerfile .
 # Build context is narrowed by agent-vm.Dockerfile.dockerignore.
 # The toolchain version matches rust-toolchain.toml. The Rust image is pinned by digest; the Debian
@@ -40,7 +42,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       systemd systemd-sysv udev dbus acl passwd ca-certificates \
-      xvfb x11vnc xdotool chromium \
+      xvfb xauth x11vnc xdotool chromium \
+      at-spi2-core python3-pyatspi python3-xlib imagemagick \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system shared \

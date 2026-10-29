@@ -44,7 +44,7 @@ async fn an_unavailable_desktop_releases_the_decision_and_the_same_request_retri
     e.desktops.succeed_on("ensure");
     assert_eq!(
         run_outcome(&e, &request()).await.unwrap(),
-        Outcome::Executed
+        Outcome::Executed(computer_runtime::desktop::AgentOutput::default())
     );
     assert_eq!(e.desktops.inputs().len(), 1);
     assert_eq!(e.actions.status_of(DECISION).as_deref(), Some("executed"));
@@ -61,7 +61,7 @@ async fn a_store_failure_while_preparing_releases_the_decision_and_the_same_requ
     assert_eq!(e.desktops.inputs().len(), 0);
     assert_eq!(
         run_outcome(&e, &request()).await.unwrap(),
-        Outcome::Executed
+        Outcome::Executed(computer_runtime::desktop::AgentOutput::default())
     );
     assert_eq!(e.desktops.inputs().len(), 1);
     assert_eq!(e.actions.status_of(DECISION).as_deref(), Some("executed"));
@@ -84,7 +84,7 @@ async fn finish_is_retried_and_an_unrecorded_audit_fails_the_call() {
     e.actions.fail_finish(1);
     assert_eq!(
         run_outcome(&e, &request()).await.unwrap(),
-        Outcome::Executed
+        Outcome::Executed(computer_runtime::desktop::AgentOutput::default())
     );
     let kinds: Vec<_> = e.actions.events().iter().map(|ev| ev.event_type).collect();
     assert_eq!(kinds, [EVENT_EXECUTED]);

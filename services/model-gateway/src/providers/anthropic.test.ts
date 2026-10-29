@@ -6,6 +6,7 @@ import {
 } from './anthropic.js';
 import type { AnthropicParams, AnthropicReply } from './anthropic.js';
 import { StreamStalledError } from './stream-idle.js';
+import { IMAGE_OMITTED_TEXT, MAX_IMAGE_BASE64_CHARS } from './types.js';
 import type { ProviderAuth, ProviderRequest } from './types.js';
 
 const auth: ProviderAuth = { kind: 'api_key', apiKey: 'k' };
@@ -68,6 +69,70 @@ describe('buildAnthropicParams', () => {
     expect(blocks[0]).not.toHaveProperty('cache_control');
     expect(blocks[1]).toHaveProperty('cache_control');
     expect(JSON.stringify(p).split('cache_control').length - 1).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('buildAnthropicParams tool_result images', () => {
+  const image = (data: string) => ({
+    type: 'image' as const,
+    source: { type: 'base64' as const, media_type: 'image/png', data },
+  });
+  const resultReq = (data: string, over: Partial<ProviderRequest> = {}) =>
+    req({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'x',
+              content: [{ type: 'text', text: 'shot' }, image(data)],
+              is_error: false,
+            },
+          ],
+        },
+      ],
+      ...over,
+    });
+  const resultContent = (p: AnthropicParams) =>
+    ((p.messages[0]?.content ?? []) as { content: unknown }[])[0]?.content;
+
+  it('passes image blocks through inside tool_result content', () => {
+    expect(
+      resultContent(buildAnthropicParams(resultReq('AAAA', { supportsImages: true }), '5m')),
+    ).toEqual([{ type: 'text', text: 'shot' }, image('AAAA')]);
+  });
+
+  it('treats an unset supportsImages as text-only (fail closed)', () => {
+    const p = buildAnthropicParams(resultReq('AAAA'), '5m');
+    expect(resultContent(p)).toEqual([
+      { type: 'text', text: 'shot' },
+      { type: 'text', text: IMAGE_OMITTED_TEXT },
+    ]);
+  });
+
+  it('replaces the image with a text placeholder for non-vision models', () => {
+    const p = buildAnthropicParams(resultReq('AAAA', { supportsImages: false }), '5m');
+    expect(resultContent(p)).toEqual([
+      { type: 'text', text: 'shot' },
+      { type: 'text', text: IMAGE_OMITTED_TEXT },
+    ]);
+  });
+
+  it('replaces an oversize image with the placeholder; keeps one at the cap', () => {
+    const over = buildAnthropicParams(
+      resultReq('A'.repeat(MAX_IMAGE_BASE64_CHARS + 1), { supportsImages: true }),
+      '5m',
+    );
+    expect(resultContent(over)).toEqual([
+      { type: 'text', text: 'shot' },
+      { type: 'text', text: IMAGE_OMITTED_TEXT },
+    ]);
+    const atCap = buildAnthropicParams(
+      resultReq('A'.repeat(MAX_IMAGE_BASE64_CHARS), { supportsImages: true }),
+      '5m',
+    );
+    expect(JSON.stringify(resultContent(atCap))).toContain('"type":"image"');
   });
 });
 

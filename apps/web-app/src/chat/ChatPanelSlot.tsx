@@ -130,6 +130,7 @@ function ComputerTab(props: ChatPanelProps) {
   return (
     <ComputerSection
       access={props.computer}
+      tools={props.api}
       agentId={agent.id}
       handle={agent.handle}
       stream={props.stream}

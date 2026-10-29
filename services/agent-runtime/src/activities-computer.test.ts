@@ -87,4 +87,19 @@ describe('buildContext computer and files tools', () => {
     const { out } = await run({ computerConfigured: false });
     expect(out.context.computerUnavailable).toBe(true);
   });
+
+  it('marks the run context for computer guidance when a computer tool is granted and enabled', async () => {
+    const { out } = await run({ computerConfigured: true, filesConfigured: true });
+    expect(out.context.computerGuidance).toBe(true);
+  });
+
+  it('gives no computer guidance when no computer tool is granted', async () => {
+    const { out } = await run({ computerConfigured: true, filesConfigured: true }, [described]);
+    expect(out.context.computerGuidance).toBeUndefined();
+  });
+
+  it('gives no computer guidance when the computer is disabled and the tool is filtered', async () => {
+    const { out } = await run({});
+    expect(out.context.computerGuidance).toBeUndefined();
+  });
 });

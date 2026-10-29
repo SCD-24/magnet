@@ -21,6 +21,7 @@ const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringif
 const WEB_FETCH = { tool_id: 'web_fetch', version: 1, actions: ['fetch'] };
 const WEB_SEARCH = { tool_id: 'web_search', version: 1, actions: ['search'] };
 const FILES = { tool_id: 'files', version: 1, actions: ['read', 'write', 'list', 'delete'] };
+const COMPUTER = { tool_id: 'computer', version: 1, actions: ['exec'] };
 const OTHER = { tool_id: 'custom-tool', version: 1, actions: ['go'] };
 const toPut = (t: { tool_id: string; version: number; actions: string[] }): object => ({
   toolId: t.tool_id,
@@ -109,6 +110,16 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
     expect(await grants(id)).toEqual(['custom-tool', 'files', 'web_fetch', 'web_search']);
     await setTools(id, [], 3);
     expect(await grants(id)).toEqual(['custom-tool']);
+  });
+
+  it('adds and removes the computer grant with the allowlist', async () => {
+    const id = await create([WEB_FETCH, FILES]);
+    await setTools(id, [WEB_FETCH, FILES, COMPUTER], 1);
+    expect(await grants(id)).toEqual(['computer', 'files', 'web_fetch']);
+    await setTools(id, [WEB_FETCH, FILES], 2);
+    expect(await grants(id)).toEqual(['files', 'web_fetch']);
+    await setTools(id, [WEB_FETCH, FILES, COMPUTER], 3);
+    expect(await grants(id)).toEqual(['computer', 'files', 'web_fetch']);
   });
 
   it('keeps an existing first-party grant as it is and does not duplicate it', async () => {
@@ -241,7 +252,7 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       }
     };
 
-    it('is created with a default agent and ListGrants returns its three allow grants', async () => {
+    it('is created with a default agent and ListGrants returns its four allow grants', async () => {
       const id = await create(DEFAULT_AGENT_TOOLS.map((t) => ({ ...t, actions: [...t.actions] })));
       const found = await rules(id);
       expect(found).toHaveLength(1);
@@ -257,6 +268,7 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       const list = await createPrincipalsHandlers(pool).listGrants({ userId: user, agentId: id });
       const granted = (list.grants ?? []).map((g) => `${g.toolId}:${g.mode}`).sort();
       expect(granted).toEqual([
+        `computer:${GrantMode.ALLOW}`,
         `files:${GrantMode.ALLOW}`,
         `web_fetch:${GrantMode.ALLOW}`,
         `web_search:${GrantMode.ALLOW}`,

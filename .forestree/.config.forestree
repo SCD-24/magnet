@@ -3270,11 +3270,6 @@
       "to": "event-log"
     },
     {
-      "from": "agent-worker",
-      "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction)",
-      "to": "computer-runtime"
-    },
-    {
       "from": "computer-runtime",
       "protocol": "SQL (computer schema: vm, desktop)",
       "to": "operational-store"
@@ -3323,6 +3318,11 @@
       "from": "policy-engine",
       "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)",
       "to": "operational-store"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)",
+      "to": "computer-runtime"
     }
   ],
   "definitions": [

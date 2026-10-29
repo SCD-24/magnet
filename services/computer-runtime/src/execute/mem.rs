@@ -10,10 +10,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use super::{
-    check, event_payload, result_summary, ActionRequest, ActionStore, Claim, Decision, Reason,
-    EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
+    check, event_payload, result_summary, with_output, ActionRequest, ActionStore, Claim, Decision,
+    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
     STATUS_EXECUTED, STATUS_FAILED, STATUS_RELEASED, STATUS_STARTED,
 };
+use crate::desktop::AgentOutput;
 use crate::store::StoreError;
 
 /// A recorded audit event of the in-memory store.
@@ -200,6 +201,7 @@ impl ActionStore for MemActions {
         req: &ActionRequest,
         claim_id: &str,
         executed: bool,
+        output: Option<&AgentOutput>,
         now: i64,
     ) -> Result<(), StoreError> {
         let mut g = self.0.lock().unwrap();
@@ -220,7 +222,7 @@ impl ActionStore for MemActions {
         g.events.push(MemEvent {
             user_id: req.user_id.clone(),
             event_type,
-            payload: event_payload(req, reason),
+            payload: with_output(event_payload(req, reason), output.filter(|_| executed)),
             at: now,
         });
         Ok(())

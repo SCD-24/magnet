@@ -38,6 +38,7 @@ describe.skipIf(!hasDb)('seedAgent (requires DATABASE_URL)', () => {
     }));
     expect(tools).toEqual(DEFAULT_AGENT_TOOLS);
     expect(grants).toEqual([
+      { tool_id: 'computer', mode: 'allow' },
       { tool_id: 'files', mode: 'allow' },
       { tool_id: 'web_fetch', mode: 'allow' },
       { tool_id: 'web_search', mode: 'allow' },
