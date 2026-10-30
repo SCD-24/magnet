@@ -299,3 +299,31 @@ describe('putAgentTools', () => {
     await expect(api.putAgentTools('A1', grants, 3)).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe('setDefaultAgent', () => {
+  const NEW_DEFAULT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+
+  it('PUTs the agent id to /v1/me/default-agent and returns the parsed response', async () => {
+    reply(200, { defaultAgentId: NEW_DEFAULT });
+    await expect(api.setDefaultAgent(NEW_DEFAULT)).resolves.toEqual({
+      defaultAgentId: NEW_DEFAULT,
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/me/default-agent');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ agentId: NEW_DEFAULT });
+  });
+
+  it('keeps agent_archived as an ApiError reason', async () => {
+    reply(409, { code: 'agent_archived' });
+    await expect(api.setDefaultAgent(NEW_DEFAULT)).rejects.toMatchObject({
+      status: 409,
+      reason: 'agent_archived',
+    });
+  });
+
+  it('rejects a response that breaks the contract', async () => {
+    reply(200, { defaultAgentId: 'nope' });
+    await expect(api.setDefaultAgent(NEW_DEFAULT)).rejects.toThrow();
+  });
+});

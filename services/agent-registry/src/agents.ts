@@ -186,7 +186,7 @@ export async function archiveAgentTx(client: pg.PoolClient, req: unknown): Promi
   if (agent.status === ARCHIVED) return toAgent(agent);
   requireActive(agent.active_definition_version, expectedVersion);
   const user = await client.query<{ default_agent_id: string | null }>(
-    'SELECT default_agent_id FROM registry."user" WHERE id = $1',
+    'SELECT default_agent_id FROM registry."user" WHERE id = $1 FOR UPDATE',
     [userId],
   );
   if (user.rows[0]?.default_agent_id === agentId) {

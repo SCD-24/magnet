@@ -22,6 +22,7 @@ Agents cannot be created or renamed to `@here`, `@everyone` or `@all` (any case)
 | RenameHandle            | platform-api                                |
 | ArchiveAgent            | platform-api                                |
 | UnarchiveAgent          | platform-api                                |
+| SetDefaultAgent         | platform-api                                |
 | ResolveHandle           | channel-gateway, platform-api               |
 | CreateDefinitionVersion | platform-api                                |
 | GetDefinition           | platform-api, agent-runtime, task-scheduler |
@@ -44,6 +45,8 @@ Agents cannot be created or renamed to `@here`, `@everyone` or `@all` (any case)
 An archived agent stops receiving work: the `Agents` runtime view (`GetAgent`, `ResolveHandle`, `GetDefaultAgent`, `ListAgents`) and `AgentAdmin.GetAgent`/`ListAgents`/`ResolveHandle` treat it as NotFound / leave it out, unless the request sets `include_archived` (`GetAgent`, `ListAgents`), and `ListTriggerSources` only returns `active` agents, so its routines stop firing.
 
 `UnarchiveAgent(user_id, agent_id, expected_version)` (issue #344, platform-api only) reverses it: the row is locked, an agent that is not archived is returned unchanged (idempotent), otherwise `expected_version` must equal the active definition version (`Aborted version_conflict`), then `status` becomes `active` and `archived_at` is cleared. An unknown agent or one owned by another user is `NotFound` (tenant isolation). The agent is routable and listed again, and its routines fire again.
+
+`SetDefaultAgent(user_id, agent_id)` (platform-api only) makes an active agent owned by the user their default (`registry."user".default_agent_id`). The user row is locked `FOR UPDATE` (`ArchiveAgent` locks it too, so the two cannot interleave and leave an archived default). The agent that is already the default is returned unchanged (idempotent). An unknown agent or one owned by another user is `NotFound`; an archived agent is `FailedPrecondition not_active`. Once another agent is the default, the old default can be archived.
 
 ### Permanently deleting an archived agent
 

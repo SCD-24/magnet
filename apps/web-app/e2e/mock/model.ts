@@ -27,6 +27,7 @@ import { resetComputer } from './computer.js';
 import { resetOverview } from './usage.js';
 import { resetWebSearch } from './webSearch.js';
 import { resetSharedFiles } from './sharedFiles.js';
+import { resetDefaultAgent } from './api.js';
 import {
   isSeededAgentMessage,
   resetThread,
@@ -316,6 +317,7 @@ function resetAll(): void {
     resetComputer,
     resetOverview,
     resetWebSearch,
+    resetDefaultAgent,
   ]) {
     reset();
   }

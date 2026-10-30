@@ -6,6 +6,8 @@ import {
   GetAgentToolsResponse,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
+  SetDefaultAgentRequest,
+  SetDefaultAgentResponse,
   StaleModelSelectionBody,
   UpdateAgentProfile,
 } from '@magnet/api-contract';
@@ -76,6 +78,11 @@ export interface AgentsApi {
   archiveAgent(agentId: string, expectedVersion: number): Promise<Agent>;
   /** Restores an archived agent and returns it; {@link ProfileConflictError} on a stale version. */
   unarchiveAgent(agentId: string, expectedVersion: number): Promise<Agent>;
+  /**
+   * Makes the agent the user's default (PUT /v1/me/default-agent) and returns the new default's
+   * id. Rejects with an ApiError: 404 `not_found`, or 409 `agent_archived` for an archived agent.
+   */
+  setDefaultAgent(agentId: string): Promise<SetDefaultAgentResponse>;
   /** Permanently deletes an archived agent and its data; 409 `not_archived` otherwise. */
   deleteAgentPermanently(agentId: string): Promise<void>;
   /**
@@ -130,6 +137,12 @@ async function unarchive(config: ApiConfig, agentId: string, version: number): P
   } catch (err) {
     throw asConflict(err);
   }
+}
+
+async function setDefault(config: ApiConfig, agentId: string): Promise<SetDefaultAgentResponse> {
+  const body = SetDefaultAgentRequest.parse({ agentId });
+  const url = `${config.apiUrl}/v1/me/default-agent`;
+  return SetDefaultAgentResponse.parse(await send<unknown>(config, url, body, 'PUT'));
 }
 
 async function deletePermanently(config: ApiConfig, agentId: string): Promise<void> {
@@ -196,6 +209,7 @@ export function agentsApi(config: ApiConfig): AgentsApi {
       AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
     archiveAgent: (agentId, expectedVersion) => archive(config, agentId, expectedVersion),
     unarchiveAgent: (agentId, expectedVersion) => unarchive(config, agentId, expectedVersion),
+    setDefaultAgent: (agentId) => setDefault(config, agentId),
     deleteAgentPermanently: (agentId) => deletePermanently(config, agentId),
     updateAgentProfile: (agentId, version, patch) => updateProfile(config, agentId, version, patch),
   };

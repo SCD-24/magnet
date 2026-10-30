@@ -25,6 +25,7 @@ import type pg from 'pg';
 import { BOOTSTRAP_PATH, handleBootstrap } from './agent-bootstrap.js';
 import { AGENT_ARCHIVE_PATH, archiveAgent } from './agent-archive.js';
 import { AGENT_UNARCHIVE_PATH, unarchiveAgent } from './agent-unarchive.js';
+import { DEFAULT_AGENT_PATH, dispatchDefaultAgent } from './agent-default.js';
 import { createAgent } from './agent-create.js';
 import { AGENT_PERMANENT_PATH, deleteAgentPermanently } from './agent-delete.js';
 import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
@@ -187,7 +188,7 @@ function isAgentCreatePath(path: string): boolean {
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isFeatureRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
-  if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path);
+  if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path) || path === DEFAULT_AGENT_PATH;
   if (req.method === 'PATCH') return AGENT_PATH.test(path);
   if (req.method === 'DELETE') {
     return AGENT_ARCHIVE_PATH.test(path) || AGENT_PERMANENT_PATH.test(path);
@@ -316,6 +317,7 @@ function dispatchRouted(
   return (
     dispatchAgentToolPermissions(deps, c.userId, req, path, res) ??
     dispatchAgentTools(deps, c.userId, req, path, res) ??
+    dispatchDefaultAgent(deps, c.userId, req, path, res) ??
     dispatchFeature(deps, c, req, path, q, res)
   );
 }

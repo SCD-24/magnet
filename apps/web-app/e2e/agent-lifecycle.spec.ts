@@ -10,7 +10,8 @@ const FIRST_ROW = '@triage-bot';
 const ARCHIVE = 'Archive agent';
 const UNARCHIVE = 'Unarchive agent';
 const DELETE = 'Delete permanently…';
-const DEFAULT_REASON = "This is your default agent and can't be deleted.";
+const DEFAULT_REASON =
+  'This is your default agent. Make another agent the default to archive or delete it.';
 const DIALOG = 'Delete agent permanently';
 
 test.beforeEach(async ({ request }) => {

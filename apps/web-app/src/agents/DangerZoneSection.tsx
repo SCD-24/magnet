@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { Agent } from '../api';
 import { DEFAULT_AGENT_REASON } from '../chat/defaultAgentReason';
 import { formatHandle } from '../chat/handle';
@@ -84,6 +84,83 @@ function Intro({ agent }: { agent: Agent }) {
       {formatHandle(agent.handle)} is archived. Unarchive it to use it again, or delete it
       permanently.
     </p>
+  );
+}
+
+/** Help under the Make default agent button. */
+export const DEFAULT_AGENT_HELP =
+  "Messages from Slack, Teams, SMS or email that don't @mention an agent go to your default agent.";
+
+/** Props of DefaultAgentSection. */
+export interface DefaultAgentSectionProps {
+  agent: Agent;
+  /** Whether this is the user's default agent. */
+  isDefault: boolean;
+  onMakeDefault: () => void;
+}
+
+/**
+ * Focuses the default note once this agent turns default, so the change is announced. A note
+ * that is already default on first render does not take focus.
+ * @param isDefault - whether this agent is the default now.
+ * @returns the ref for the note element.
+ */
+function useFocusNoteWhenMadeDefault(isDefault: boolean) {
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  const wasDefault = useRef(isDefault);
+  useEffect(() => {
+    if (isDefault && !wasDefault.current) noteRef.current?.focus();
+    wasDefault.current = isDefault;
+  }, [isDefault]);
+  return noteRef;
+}
+
+function DefaultControl(props: { isDefault: boolean; helpId: string; onMakeDefault: () => void }) {
+  const noteRef = useFocusNoteWhenMadeDefault(props.isDefault);
+  if (props.isDefault) {
+    return (
+      <p ref={noteRef} role="status" tabIndex={-1} className="settings-help">
+        This is your default agent.
+      </p>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="button"
+      aria-describedby={props.helpId}
+      onClick={props.onMakeDefault}
+    >
+      Make default agent
+    </button>
+  );
+}
+
+/**
+ * Overview section outside the Danger zone: a Make default agent button for an active agent, or
+ * a note that it already is the default. Archived agents get neither.
+ * A failed make-default is reported by the Danger zone, which shows the lifecycle's last failure.
+ * @param props - the agent, its default flag and the callback.
+ * @returns the section, or nothing for an archived agent.
+ */
+export function DefaultAgentSection(props: DefaultAgentSectionProps) {
+  const helpId = useId();
+  if (props.agent.status === 'archived') return null;
+  return (
+    <section className="settings-section" aria-labelledby="default-agent-heading">
+      <h3 id="default-agent-heading" tabIndex={-1} data-panel-section="default-agent">
+        Default agent
+      </h3>
+      <DefaultControl
+        key={props.agent.id}
+        isDefault={props.isDefault}
+        helpId={helpId}
+        onMakeDefault={props.onMakeDefault}
+      />
+      <p id={helpId} className="settings-help">
+        {DEFAULT_AGENT_HELP}
+      </p>
+    </section>
   );
 }
 

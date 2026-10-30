@@ -46,6 +46,7 @@ type BodyProps = AppProps & {
   onAgentSaved: SessionControl['replaceAgent'];
   onAgentPlaced: SessionControl['placeAgent'];
   onAgentRemoved: SessionControl['removeAgent'];
+  onDefaultChanged: SessionControl['setDefaultAgentId'];
   settingsOpen: boolean;
   onSettingsOpen: (open: boolean) => void;
   refreshing: boolean;
@@ -164,8 +165,8 @@ function sessionChatProps(session: BodyProps['session']) {
 }
 
 function agentCallbacks(props: BodyProps) {
-  const { onAgentChanged, onAgentSaved, onAgentPlaced, onAgentRemoved } = props;
-  return { onAgentChanged, onAgentSaved, onAgentPlaced, onAgentRemoved };
+  const { onAgentChanged, onAgentSaved, onAgentPlaced, onAgentRemoved, onDefaultChanged } = props;
+  return { onAgentChanged, onAgentSaved, onAgentPlaced, onAgentRemoved, onDefaultChanged };
 }
 
 function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }) {
@@ -295,6 +296,7 @@ function agentEditProps(control: SessionControl) {
     onAgentSaved: control.replaceAgent,
     onAgentPlaced: control.placeAgent,
     onAgentRemoved: control.removeAgent,
+    onDefaultChanged: control.setDefaultAgentId,
   };
 }
 

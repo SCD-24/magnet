@@ -33,6 +33,7 @@ import { resolveHandle } from './handles.js';
 import { purgeAgentTx } from './purge.js';
 import { getToolPermissionsTx, setToolPermissionsTx } from './tool-permissions.js';
 import { listTriggerSources } from './trigger-sources.js';
+import { setDefaultAgentTx } from './default-agent.js';
 import { unarchiveAgentTx } from './unarchive.js';
 
 const ids = (...services: string[]): readonly string[] => services.map(spiffeId);
@@ -46,6 +47,7 @@ export const ALLOWED_CALLERS = {
   renameHandle: PLATFORM,
   archiveAgent: PLATFORM,
   unarchiveAgent: PLATFORM,
+  setDefaultAgent: PLATFORM,
   purgeAgent: PLATFORM,
   resolveHandle: ids('channel-gateway', 'platform-api'),
   createDefinitionVersion: PLATFORM,
@@ -104,12 +106,13 @@ function unscopedHandlers(pool: pg.Pool) {
   };
 }
 
-/** Archive, unarchive and permanent-delete handlers. */
+/** Archive, unarchive, set-default and permanent-delete handlers. */
 function retirementHandlers(scoped: ReturnType<typeof scopedFor>) {
   const a = ALLOWED_CALLERS;
   return {
     archiveAgent: scoped(a.archiveAgent, archiveAgentTx),
     unarchiveAgent: scoped(a.unarchiveAgent, unarchiveAgentTx),
+    setDefaultAgent: scoped(a.setDefaultAgent, setDefaultAgentTx),
     purgeAgent: scoped(a.purgeAgent, purgeAgentTx),
   };
 }

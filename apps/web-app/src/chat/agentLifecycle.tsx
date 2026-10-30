@@ -17,6 +17,8 @@ export interface LifecycleProps {
   onAgentPlaced?: (agent: Agent) => void;
   /** Drops a permanently deleted agent from the session. */
   onAgentRemoved?: (id: string) => void;
+  /** Records the new default agent in the session once the server has accepted it. */
+  onDefaultChanged?: (agentId: string) => void;
 }
 
 /** The selection the lifecycle follows: deleting the open agent opens another one. */
@@ -25,11 +27,13 @@ export interface LifecycleSelection {
   select: (id: string) => void;
 }
 
-/** Archive, unarchive and delete of agents, with the confirmation state of the delete dialog. */
+/** Archive, unarchive, make-default and delete of agents, with the confirmation state of the delete dialog. */
 export interface AgentLifecycle {
   defaultAgentId?: string;
   archive: (id: string) => void;
   unarchive: (id: string) => void;
+  /** Makes an active agent the user's default; a failure shows through `errorFor`. */
+  makeDefault: (id: string) => void;
   /** Opens the permanent-delete confirmation; only archived agents can be deleted. */
   askDelete: (id: string) => void;
   /** Agent awaiting delete confirmation, if any. */
@@ -44,6 +48,7 @@ export interface AgentLifecycle {
 const CONFLICT = 409;
 const STALE_TEXT = 'This agent changed elsewhere. It has been refreshed; try again.';
 const FAILED_TEXT = 'Could not update the agent. Try again.';
+const DEFAULT_ARCHIVED_TEXT = 'This agent is archived, so it cannot be the default agent.';
 const DELETE_FAILED_TEXT = 'Could not delete the agent. Try again.';
 const NOT_ARCHIVED_TEXT =
   'This agent is no longer archived, so it cannot be deleted. Close this dialog and archive it again.';
@@ -56,6 +61,7 @@ interface Failure {
 function failureText(err: unknown): string {
   if (err instanceof ProfileConflictError) return STALE_TEXT;
   if (err instanceof ApiError && err.reason === 'default_agent') return DEFAULT_AGENT_REASON;
+  if (err instanceof ApiError && err.reason === 'agent_archived') return DEFAULT_ARCHIVED_TEXT;
   return FAILED_TEXT;
 }
 
@@ -69,8 +75,14 @@ function findAgent(props: LifecycleProps, id: string): Agent | undefined {
   return [...props.agents, ...(props.archivedAgents ?? [])].find((agent) => agent.id === id);
 }
 
-/** Runs an archive or unarchive call for an agent and keeps the last failure. */
-function useRun(props: LifecycleProps) {
+interface FailureState {
+  errorFor: (agentId: string) => string;
+  clear: () => void;
+  onFailure: (agentId: string, err: unknown) => void;
+}
+
+/** Keeps the last failure of a lifecycle call and reports it per agent. */
+function useFailure(props: LifecycleProps): FailureState {
   const { onUnauthorized, onAgentPlaced } = props;
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
   const onFailure = (agentId: string, err: unknown): void => {
@@ -79,19 +91,34 @@ function useRun(props: LifecycleProps) {
     setFailure({ agentId, text: failureText(err) });
     return undefined;
   };
+  const errorFor = (agentId: string): string => (failure?.agentId === agentId ? failure.text : '');
+  return { errorFor, clear: () => setFailure(undefined), onFailure };
+}
+
+/** Runs archive, unarchive and make-default calls and keeps the last failure. */
+function useRun(props: LifecycleProps) {
+  const { errorFor, clear, onFailure } = useFailure(props);
   const run = (id: string, call: Call): void => {
     const agent = findAgent(props, id);
     if (!agent) return;
-    setFailure(undefined);
+    clear();
     Promise.resolve()
       .then(() => call(agent.id, agent.version ?? 0))
       .then(
-        (saved) => onAgentPlaced?.(saved),
+        (saved) => props.onAgentPlaced?.(saved),
         (err: unknown) => onFailure(agent.id, err),
       );
   };
-  const errorFor = (agentId: string): string => (failure?.agentId === agentId ? failure.text : '');
-  return { run, errorFor };
+  const makeDefault = (id: string): void => {
+    clear();
+    Promise.resolve()
+      .then(() => props.api.setDefaultAgent(id))
+      .then(
+        (saved) => props.onDefaultChanged?.(saved.defaultAgentId),
+        (err: unknown) => onFailure(id, err),
+      );
+  };
+  return { run, makeDefault, errorFor };
 }
 
 /** Opens another agent once the open one has been deleted. */
@@ -113,13 +140,13 @@ export function useAgentLifecycle(
   props: LifecycleProps,
   selection: LifecycleSelection,
 ): AgentLifecycle {
-  const { api } = props;
   const [deleting, setDeleting] = useState<Agent | undefined>(undefined);
-  const { run, errorFor } = useRun(props);
+  const { run, makeDefault, errorFor } = useRun(props);
   return {
     defaultAgentId: props.defaultAgentId,
-    archive: (id) => run(id, (agentId, version) => api.archiveAgent(agentId, version)),
-    unarchive: (id) => run(id, (agentId, version) => api.unarchiveAgent(agentId, version)),
+    archive: (id) => run(id, (agentId, version) => props.api.archiveAgent(agentId, version)),
+    unarchive: (id) => run(id, (agentId, version) => props.api.unarchiveAgent(agentId, version)),
+    makeDefault,
     askDelete: (id) => {
       const agent = findAgent(props, id);
       if (agent?.status === 'archived') setDeleting(agent);

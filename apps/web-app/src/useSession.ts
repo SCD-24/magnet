@@ -151,6 +151,8 @@ export interface SessionControl extends Session {
   placeAgent: (agent: Agent) => void;
   /** Drops a permanently deleted agent from the ready session. */
   removeAgent: (id: string) => void;
+  /** Records a new default agent in the ready session; the lists keep their order. */
+  setDefaultAgentId: (id: string) => void;
   /** Reloads after a failed load: shows loading, then ready or error. No-op outside the error phase. */
   retry: () => void;
   /**
@@ -268,7 +270,7 @@ function useRefreshProviders(
 
 type AgentEdits = Pick<
   SessionControl,
-  'applyAgent' | 'replaceAgent' | 'addAgent' | 'placeAgent' | 'removeAgent'
+  'applyAgent' | 'replaceAgent' | 'addAgent' | 'placeAgent' | 'removeAgent' | 'setDefaultAgentId'
 >;
 
 /** `session` with the agent moved to the list its status names (an archived agent last). */
@@ -296,7 +298,11 @@ function useAgentPlacement(setSession: Dispatch<SetStateAction<Session>>) {
     (id: string) => setSession((s) => (s.phase === 'ready' ? withoutAgent(s, id) : s)),
     [setSession],
   );
-  return { placeAgent, removeAgent };
+  const setDefaultAgentId = useCallback(
+    (id: string) => setSession((s) => (s.phase === 'ready' ? { ...s, defaultAgentId: id } : s)),
+    [setSession],
+  );
+  return { placeAgent, removeAgent, setDefaultAgentId };
 }
 
 function withoutAgent(session: Session, id: string): Session {

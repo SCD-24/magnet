@@ -274,4 +274,28 @@ describe('App', () => {
     expect(second.threadId).not.toBe(first.threadId);
     expect(second.targetAgentId).toBe('A2');
   });
+
+  it('makes the chosen agent the default so the old default can be archived', async () => {
+    const api = makeApi([ATLAS, BOLT], 'A1');
+    api.setDefaultAgent.mockResolvedValueOnce({ defaultAgentId: 'A2' });
+    renderApp(api);
+    await findComposer();
+    const rail = within(screen.getByRole('navigation', { name: 'Agents' }));
+    fireEvent.contextMenu(rail.getByRole('button', { name: /^@bolt/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Open details' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Make default agent' }));
+    });
+    expect(api.setDefaultAgent).toHaveBeenCalledWith('A2');
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Make default agent' })).not.toBeInTheDocument(),
+    );
+    fireEvent.click(rail.getByRole('button', { name: /^@atlas/ }));
+    const zone = within(screen.getByRole('region', { name: 'Danger zone' }));
+    expect(zone.getByRole('button', { name: 'Archive agent' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+  });
 });

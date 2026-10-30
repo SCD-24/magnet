@@ -2716,6 +2716,11 @@
                   "desc": "Set the per-action permission (allow | ask | deny) for one of an agent's tools",
                   "method": "PUT",
                   "path": "/v1/agents/:id/tools/:toolId/permissions"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/me/default-agent"
                 }
               ]
             },

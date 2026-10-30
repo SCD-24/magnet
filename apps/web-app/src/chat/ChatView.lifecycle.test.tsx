@@ -7,6 +7,8 @@ import { ChatView } from './ChatView';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active', version: 3 };
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 4 };
+const DEFAULT_REASON =
+  'This is your default agent. Make another agent the default to archive or delete it.';
 const CRUX: Agent = { id: 'A3', handle: 'crux', status: 'archived', version: 5 };
 
 function fakeApi(): Api {
@@ -160,11 +162,10 @@ describe('ChatView agent menu lifecycle', () => {
   it('turns both lifecycle entries off for the first agent, with the reason', async () => {
     const { api } = await renderChat();
     openMenu('@atlas');
-    const reason = "This is your default agent and can't be deleted.";
     expect(item('Archive agent')).toHaveAttribute('aria-disabled', 'true');
-    expect(item('Archive agent')).toHaveAccessibleDescription(reason);
+    expect(item('Archive agent')).toHaveAccessibleDescription(DEFAULT_REASON);
     expect(item('Delete permanently…')).toHaveAttribute('aria-disabled', 'true');
-    expect(item('Delete permanently…')).toHaveAccessibleDescription(reason);
+    expect(item('Delete permanently…')).toHaveAccessibleDescription(DEFAULT_REASON);
     fireEvent.click(item('Archive agent'));
     expect(api.archiveAgent).not.toHaveBeenCalled();
   });
@@ -347,11 +348,10 @@ describe('ChatView agent panel Danger zone', () => {
     const archive = zone.getByRole('button', { name: 'Archive agent' });
     expect(archive).toHaveAttribute('aria-disabled', 'true');
     const remove = zone.getByRole('button', { name: 'Delete permanently…' });
-    const reason = "This is your default agent and can't be deleted.";
-    expect(archive).toHaveAccessibleDescription(reason);
+    expect(archive).toHaveAccessibleDescription(DEFAULT_REASON);
     expect(remove).toHaveAttribute('aria-disabled', 'true');
-    expect(remove).toHaveAccessibleDescription(reason);
-    expect(zone.getAllByText(reason).length).toBeGreaterThan(0);
+    expect(remove).toHaveAccessibleDescription(DEFAULT_REASON);
+    expect(zone.getAllByText(DEFAULT_REASON).length).toBeGreaterThan(0);
   });
 
   it('returns focus to the Delete button when the dialog closes', async () => {

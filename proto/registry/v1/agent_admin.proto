@@ -42,6 +42,10 @@ service AgentAdmin {
   // a stale expected_version is Aborted (version_conflict); an unknown agent or one owned by another
   // user is NotFound. Caller is platform-api.
   rpc UnarchiveAgent(UnarchiveAgentRequest) returns (Agent);
+  // SetDefaultAgent makes an active agent owned by the user their default agent. The agent that is
+  // already the default is a no-op. An unknown agent or one owned by another user is NotFound; an
+  // archived agent is FailedPrecondition not_active. Caller is platform-api.
+  rpc SetDefaultAgent(SetDefaultAgentRequest) returns (Agent);
   // PurgeAgent permanently deletes an already archived agent: its registry row, definitions,
   // handle claim, deployments, evals, notification prefs and agent requests, and appends an
   // agent.deleted event (which agent-runtime uses to cancel the agent's running tasks). An
@@ -107,6 +111,12 @@ message ArchiveAgentRequest {
   string agent_id = 2;
   // The active_definition_version the caller last saw.
   int32 expected_version = 3;
+}
+
+// SetDefaultAgentRequest identifies the agent to make the user's default.
+message SetDefaultAgentRequest {
+  string user_id = 1;
+  string agent_id = 2;
 }
 
 // UnarchiveAgentRequest identifies the archived agent to restore.

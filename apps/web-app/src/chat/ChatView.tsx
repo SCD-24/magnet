@@ -38,6 +38,7 @@ export interface ChatViewProps {
   onAgentPlaced?: (agent: Agent) => void;
   /** Drops a permanently deleted agent; enables the lifecycle UI. */
   onAgentRemoved?: (id: string) => void;
+  onDefaultChanged?: (agentId: string) => void;
   api: Api;
   stream: StreamFactory;
   newId: () => string;

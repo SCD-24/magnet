@@ -57,6 +57,7 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     updateAgentProfile: jest.fn(),
     archiveAgent: jest.fn(),
     unarchiveAgent: jest.fn(),
+    setDefaultAgent: jest.fn(),
     putAgentTools: jest.fn(),
   };
 }

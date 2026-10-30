@@ -125,6 +125,17 @@ describe('useSession.replaceAgent', () => {
   });
 });
 
+describe('useSession.setDefaultAgentId', () => {
+  it('records the new default in the ready session', async () => {
+    const getMe = jest.fn().mockResolvedValue({ defaultAgentId: 'A1' });
+    const { result } = setup(getMe);
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    expect(result.current.defaultAgentId).toBe('A1');
+    act(() => result.current.setDefaultAgentId('A2'));
+    expect(result.current.defaultAgentId).toBe('A2');
+  });
+});
+
 describe('useSession archived agents', () => {
   async function ready() {
     const agents = [

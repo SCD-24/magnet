@@ -1,6 +1,6 @@
 import { AgentUsageSection } from '../agents/AgentUsageSection';
 import { EffectiveModelSection } from '../agents/EffectiveModelSection';
-import { DangerZoneSection } from '../agents/DangerZoneSection';
+import { DangerZoneSection, DefaultAgentSection } from '../agents/DangerZoneSection';
 import { ProfileSection } from '../agents/ProfileSection';
 import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
@@ -68,6 +68,18 @@ function AgentProfile({ agent, api, onAgentSaved, onUnauthorized }: ChatPanelPro
   );
 }
 
+/** Make default agent (or the default note), when the session can change agents. */
+function AgentDefault({ agent, lifecycle }: ChatPanelProps) {
+  if (!lifecycle) return null;
+  return (
+    <DefaultAgentSection
+      agent={agent}
+      isDefault={agent.id === lifecycle.defaultAgentId}
+      onMakeDefault={() => lifecycle.makeDefault(agent.id)}
+    />
+  );
+}
+
 /** Archive, Unarchive and Delete of the agent, when the session can change agents. */
 function AgentDangerZone({ agent, lifecycle }: ChatPanelProps) {
   if (!lifecycle) return null;
@@ -120,6 +132,7 @@ function OverviewTab(props: ChatPanelProps) {
       />
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
+      <AgentDefault {...props} />
       <AgentDangerZone {...props} />
     </>
   );

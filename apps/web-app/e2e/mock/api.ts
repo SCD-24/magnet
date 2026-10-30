@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   STATUS_ACCEPTED,
+  STATUS_CONFLICT,
   STATUS_NOT_FOUND,
   STATUS_OK,
   STATUS_UNAUTHORIZED,
@@ -34,13 +35,26 @@ const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 const AGENT_ID = /^\/v1\/agents\/([^/:]+)$/;
 const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
 
+let chosenDefaultId: string | undefined;
+
+/** Forgets a default agent chosen through PUT /v1/me/default-agent. */
+export function resetDefaultAgent(): void {
+  chosenDefaultId = undefined;
+}
+
+/** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
+function currentDefaultId(): string | undefined {
+  const listed = getAgents() as { id: string }[];
+  const chosen = listed.find((agent) => agent.id === chosenDefaultId);
+  return (chosen ?? listed[0])?.id;
+}
+
 function me(): unknown {
   const agentBootstrap = bootstrapOnMe();
-  const first = getAgents()[0] as { id: string } | undefined;
   return {
     userId: 'e2e-user-id',
     username: 'e2e-user',
-    defaultAgentId: first?.id ?? null,
+    defaultAgentId: currentDefaultId() ?? null,
     modelProvidersReady: true,
     agentBootstrap,
   };
@@ -83,7 +97,7 @@ function handleAgentWrite(req: IncomingMessage, res: ServerResponse, pathname: s
 
 const LIFECYCLE = {
   agents: getAgents,
-  defaultAgentId: () => (getAgents()[0] as { id: string } | undefined)?.id,
+  defaultAgentId: currentDefaultId,
 };
 
 function respond(res: ServerResponse, url: URL): void {
@@ -98,6 +112,21 @@ function parseJson(raw: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+function setDefault(res: ServerResponse, raw: string): void {
+  const id = (parseJson(raw) as { agentId?: string } | undefined)?.agentId;
+  const agent = (getAgents() as { id: string }[]).find((a) => a.id === id);
+  if (!agent) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  if (isArchived(agent)) return sendJson(res, STATUS_CONFLICT, { code: 'agent_archived' });
+  chosenDefaultId = agent.id;
+  sendJson(res, STATUS_OK, { defaultAgentId: agent.id });
+}
+
+function handleDefaultAgent(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  if (req.method !== 'PUT' || pathname !== '/v1/me/default-agent') return false;
+  void readBody(req).then((raw) => setDefault(res, raw));
+  return true;
 }
 
 function handleMessages(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
@@ -157,6 +186,7 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleComputer(req, res, url) || handleWebSearch(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRooms(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname)) return true;
+  if (handleDefaultAgent(req, res, url.pathname)) return true;
   if (handleLifecycle(req, res, url, LIFECYCLE)) return true;
   if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {
     return true;
