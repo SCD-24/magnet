@@ -11,6 +11,8 @@ import { createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type { GuardClient } from './agent-message-guard.js';
 import type { Config } from './config.js';
+import { spireEntriesFromConfig } from './spire-entries.js';
+import type { SpireEntries } from './spire-entries.js';
 
 /** Config narrowed to the keys the runtime needs. */
 export type RuntimeConfig = Config & {
@@ -131,6 +133,7 @@ export interface GrpcClients {
   tools: ReturnType<typeof toolCatalogClient>;
   providerConnections: ReturnType<typeof providerConnectionsClient>;
   guard: GuardClient | ReturnType<typeof guardClient>;
+  spire: SpireEntries;
 }
 
 /**
@@ -154,5 +157,6 @@ export function grpcClients(
     tools: toolCatalogClient(config, logger),
     providerConnections: providerConnectionsClient(config),
     guard,
+    spire: spireEntriesFromConfig(config, logger),
   };
 }

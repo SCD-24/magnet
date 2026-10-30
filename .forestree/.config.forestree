@@ -3329,6 +3329,11 @@
       "from": "agent-worker",
       "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)",
       "to": "computer-runtime"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)",
+      "to": "workload-identity"
     }
   ],
   "definitions": [

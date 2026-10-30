@@ -34,7 +34,8 @@
     "afa687c1",
     "1ea77bac",
     "888774ca",
-    "a49b24ff"
+    "a49b24ff",
+    "0593b416"
   ],
   "dismissals": [],
   "decisions": [
@@ -399,6 +400,36 @@
         "via": "elicitation",
         "at": "2026-10-18T19:30:30.860Z",
         "verified": false
+      }
+    },
+    {
+      "id": "0593b416",
+      "title": "agent-worker fetches per-agent SVIDs from Workload Identity (SPIRE Delegated Identity API), undeclared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-10-30T11:33:55.986Z",
+        "verified": false
+      }
+    }
+  ],
+  "acceptances": [
+    {
+      "id": "0593b416",
+      "title": "agent-worker fetches per-agent SVIDs from Workload Identity (SPIRE Delegated Identity API), undeclared",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "workload-identity"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "workload-identity",
+          "protocol": "SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)"
+        }
       }
     }
   ]

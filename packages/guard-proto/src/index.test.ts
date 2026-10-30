@@ -31,6 +31,12 @@ import {
   RoomSchema,
   RoomMemberSchema,
   WakePolicy,
+  EntrySchema,
+  EntryService,
+  DelegatedIdentity,
+  CountEntriesRequestSchema,
+  SelectorSchema,
+  SPIFFEIDSchema,
 } from './index.js';
 import { AgentSchema as PlatformAgentSchema } from './gen/platform/v1/registry_pb.js';
 
@@ -289,5 +295,31 @@ describe('runtime.v1 rooms', () => {
     expect(outMember.wake).toBe(WakePolicy.ALL);
     expect(WakePolicy.UNSPECIFIED).toBe(0);
     expect(RoomSchema.typeName).toBe('runtime.v1.Room');
+  });
+});
+
+describe('spire.api', () => {
+  it('round-trips a SPIRE Entry', () => {
+    const entry = create(EntrySchema, {
+      id: 'e1',
+      spiffeId: create(SPIFFEIDSchema, { trustDomain: 'example.org', path: '/ns/a' }),
+      selectors: [create(SelectorSchema, { type: 'k8s', value: 'ns:a' })],
+      x509SvidTtl: 3600,
+    });
+    const out = fromBinary(EntrySchema, toBinary(EntrySchema, entry));
+    expect(out.id).toBe('e1');
+    expect(out.spiffeId?.path).toBe('/ns/a');
+    expect(out.selectors[0]?.type).toBe('k8s');
+    expect(out.x509SvidTtl).toBe(3600);
+    expect(EntrySchema.typeName).toBe('spire.api.types.Entry');
+  });
+
+  it('exposes the Entry and DelegatedIdentity service descriptors', () => {
+    expect(EntryService.typeName).toBe('spire.api.server.entry.v1.Entry');
+    expect(EntryService.method.countEntries.input).toBe(CountEntriesRequestSchema);
+    expect(DelegatedIdentity.typeName).toBe(
+      'spire.api.agent.delegatedidentity.v1.DelegatedIdentity',
+    );
+    expect(DelegatedIdentity.method.subscribeToX509SVIDs.methodKind).toBe('server_streaming');
   });
 });

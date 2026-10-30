@@ -69,6 +69,8 @@ export const configSchema = z
     ),
     /** Policy Guard URL (mTLS as agent-runtime); the send_agent_message tool is off (and agents are told so) when unset. */
     GUARD_URL: z.string().min(1).optional(),
+    /** SPIRE server Entry API address (`unix:///path` admin socket or http(s) URL); per-agent SPIRE entries are not registered when unset. */
+    SPIRE_SERVER_ADDRESS: z.string().min(1).optional(),
     /** Computer Runtime URL (as set on agent-worker); computer tools are not offered when unset. */
     COMPUTER_URL: z.string().min(1).optional(),
     /** True only where computer-runtime drives real VMs; otherwise computer tools are not offered. */

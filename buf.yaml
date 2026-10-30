@@ -6,6 +6,9 @@ modules:
 lint:
   use:
     - STANDARD
+  # Vendored upstream protos (spiffe/spire-api-sdk) keep their own layout; STANDARD lint fails on it.
+  ignore:
+    - proto/spire
   # Contract names (PolicyGuard, ActionRequest, ActionOutcome, KeySet) are fixed by
   # docs/architecture/interactions; keep them instead of the STANDARD *Service / *Request names.
   except:

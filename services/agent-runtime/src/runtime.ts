@@ -158,10 +158,10 @@ function runtimeActivities(
   computer: { computerConfigured: boolean; filesConfigured: boolean },
   config: RuntimeConfig,
 ) {
-  const { agents, memory, tools, guard, providerConnections } = clients;
+  const { agents, memory, tools, guard, providerConnections, spire } = clients;
   warnWebSearchUnreachable(config, providerConnections, logger);
   return createRuntimeActivities({
-    ...{ pool, memory, agents, logger, agentMessageLimits: limits, ...computer },
+    ...{ pool, memory, agents, logger, agentMessageLimits: limits, spire, ...computer },
     alerts: logAlerts(logger),
     ...(config.WEB_SEARCH_PROVIDER === undefined
       ? {}
@@ -280,7 +280,7 @@ export async function startRuntime(
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
   const deps = {
     ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
-    agents: clients.agents,
+    ...{ agents: clients.agents, spire: clients.spire },
     ...wakeSettings(config, logger, pool),
     ...(clients.guard ? { guard: clients.guard } : {}),
   };

@@ -172,6 +172,8 @@ services:
         condition: 'service_started'
       postgres:
         condition: 'service_healthy'
+      spire-server:
+        condition: 'service_healthy'
       temporal:
         condition: 'service_started'
       tls-init:
@@ -189,6 +191,7 @@ services:
       RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       RUNTIME_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       RUNTIME_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      SPIRE_SERVER_ADDRESS: 'unix:///tmp/spire-server/private/api.sock'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
@@ -197,6 +200,7 @@ services:
       - '4030:4030'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/agent-runtime:/var/run/magnet/tls:ro'
+      - 'spire-server-socket:/tmp/spire-server/private'
     healthcheck:
       test:
         - 'CMD'
@@ -223,6 +227,8 @@ services:
         condition: 'service_healthy'
       postgres:
         condition: 'service_healthy'
+      spire-agent:
+        condition: 'service_started'
       temporal:
         condition: 'service_started'
       tls-init:
@@ -233,18 +239,22 @@ services:
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
       COMPUTER_URL: 'https://computer-runtime:4241'
       DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
       PORT: '4040'
       SHARED_FILES_S3_ACCESS_KEY: '${MINIO_ROOT_USER:?set in .env}'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       SHARED_FILES_S3_SECRET_KEY: '${MINIO_ROOT_PASSWORD:?set in .env}'
+      SPIRE_AGENT_ADMIN_SOCKET: '/run/spire/agent/admin/admin.sock'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
     ports:
       - '4040:4040'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/agent-worker:/var/run/magnet/tls:ro'
+      - 'spire-agent-admin:/run/spire/agent/admin'
     healthcheck:
       test:
         - 'CMD'
@@ -627,3 +637,5 @@ services:
 volumes:
   computer-runtime-cold-tier: {}
   computer-runtime-state: {}
+  spire-agent-admin: {}
+  spire-server-socket: {}

@@ -56,6 +56,7 @@ graph TD
     agent-worker -->|SQL (checkpoints)| operational-store
     agent-worker -->|gRPC / protobuf (action request; TS→Rust trust boundary)| policy-engine
     agent-worker -->|Temporal activities| temporal
+    agent-worker -->|SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)| workload-identity
     channel-gateway -->|gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)| agent-registry
     channel-gateway -->|HTTPS mTLS (verified channel messages)| event-ingestion
     channel-gateway -->|Linked channel identity lookup (is sender a verified user?)| identity-provider
@@ -185,6 +186,7 @@ graph TD
 - [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints)`
 - [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request; TS→Rust trust boundary)`
 - [agent-worker → temporal](interactions/agent-worker--temporal.md) via `Temporal activities`
+- [agent-worker → workload-identity](interactions/agent-worker--workload-identity.md) via `SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)`
 - [channel-gateway → agent-registry](interactions/channel-gateway--agent-registry.md) via `gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)`
 - [channel-gateway → event-ingestion](interactions/channel-gateway--event-ingestion.md) via `HTTPS mTLS (verified channel messages)`
 - [channel-gateway → identity-provider](interactions/channel-gateway--identity-provider.md) via `Linked channel identity lookup (is sender a verified user?)`

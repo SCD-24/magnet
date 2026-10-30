@@ -10,6 +10,7 @@ const GUARD_KEYS = [
   'GUARD_TLS_KEY',
   'GUARD_TLS_CA',
   'GUARD_TLS_DIR',
+  'SPIRE_AGENT_ADMIN_SOCKET',
 ] as const;
 
 /** Environment keys for the Computer Runtime connection (URL plus mTLS material). */
@@ -52,6 +53,8 @@ export const configSchema = z
     GUARD_TLS_KEY: z.string().min(1).optional(),
     GUARD_TLS_CA: z.string().min(1).optional(),
     GUARD_TLS_DIR: z.string().min(1).optional(),
+    /** spire-agent admin socket (Delegated Identity API): per-agent SVIDs from SPIRE. */
+    SPIRE_AGENT_ADMIN_SOCKET: z.string().min(1).optional(),
     COMPUTER_URL: z.string().min(1).optional(),
     COMPUTER_TLS_CERT: z.string().min(1).optional(),
     COMPUTER_TLS_KEY: z.string().min(1).optional(),
@@ -116,13 +119,18 @@ export const configSchema = z
       const staticPair = env.GUARD_TLS_CERT !== undefined && env.GUARD_TLS_KEY !== undefined;
       const noStatic = env.GUARD_TLS_CERT === undefined && env.GUARD_TLS_KEY === undefined;
       const base = env.GUARD_URL !== undefined && env.GUARD_TLS_CA !== undefined;
-      return base && (staticPair || noStatic) && (staticPair || env.GUARD_TLS_DIR !== undefined);
+      const perAgent =
+        env.GUARD_TLS_DIR !== undefined || env.SPIRE_AGENT_ADMIN_SOCKET !== undefined;
+      return base && (staticPair || noStatic) && (staticPair || perAgent);
     },
     {
       message:
-        'GUARD_URL and GUARD_TLS_CA must be set with GUARD_TLS_DIR and/or both GUARD_TLS_CERT and GUARD_TLS_KEY',
+        'GUARD_URL and GUARD_TLS_CA must be set with GUARD_TLS_DIR or SPIRE_AGENT_ADMIN_SOCKET and/or both GUARD_TLS_CERT and GUARD_TLS_KEY',
     },
-  );
+  )
+  .refine((env) => env.GUARD_TLS_DIR === undefined || env.SPIRE_AGENT_ADMIN_SOCKET === undefined, {
+    message: 'GUARD_TLS_DIR and SPIRE_AGENT_ADMIN_SOCKET are alternative per-agent SVID sources',
+  });
 
 /** Parsed agent-worker configuration. */
 export type Config = z.output<typeof configSchema>;

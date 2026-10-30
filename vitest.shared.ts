@@ -20,7 +20,14 @@ if (process.env['REQUIRE_INTEGRATION_SERVICES'] === '1') {
 }
 
 /** Suites that need real services; excluded from the unit run, the only ones in the integration run. */
-export const INTEGRATION_TEST_GLOBS = ['**/*.db.test.ts', '**/*.temporal.test.ts'];
+export const INTEGRATION_TEST_GLOBS = [
+  '**/*.db.test.ts',
+  '**/*.temporal.test.ts',
+  // Live compose stack (SPIRE); fails, not skips, under REQUIRE_INTEGRATION_SERVICES=1.
+  '**/spire-delegated.test.ts',
+  // Live compose stack (agent-worker -> Guard with a SPIRE agent SVID); same rule.
+  '**/agent-guard-e2e.test.ts',
+];
 
 const suite = process.env['VITEST_SUITE'] ?? 'unit';
 if (suite !== 'unit' && suite !== 'integration') {

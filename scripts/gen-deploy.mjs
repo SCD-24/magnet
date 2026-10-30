@@ -58,6 +58,15 @@ const DB_BOOTSTRAP = 'db-bootstrap';
 // One-shots in docker-compose.yml a service may name in compose.dependsOn; rendered as a wait for
 // them to complete. computer-cold-tier-init creates the cold-tier marker in the archive volume.
 const COMPOSE_ONE_SHOTS = ['computer-cold-tier-init'];
+// Long-running services in docker-compose.yml a service may name in compose.dependsOn, with the
+// condition to wait for: spire-server has a healthcheck, spire-agent has none.
+const COMPOSE_LONG_RUNNING = {
+  'spire-server': 'service_healthy',
+  'spire-agent': 'service_started',
+};
+const longRunningCondition = (dep) =>
+  Object.hasOwn(COMPOSE_LONG_RUNNING, dep) ? COMPOSE_LONG_RUNNING[dep] : undefined;
+const isComposeOnly = (dep) => COMPOSE_ONE_SHOTS.includes(dep) || !!longRunningCondition(dep);
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
 
 /**
@@ -99,18 +108,18 @@ function checkService(svc, names, ports) {
 }
 
 /**
- * Validate compose.dependsOn: infra or another compose-enabled service; default-stack
- * services must not depend on opt-in ones.
+ * Validate compose.dependsOn: infra, a docker-compose.yml one-shot or allowlisted long-running
+ * service, or another compose-enabled service; default-stack services must not depend on opt-in ones.
  * @param {any[]} services - manifest services.
  * @returns {string[]} problems found.
  */
-function checkDependsOn(services) {
+export function checkDependsOn(services) {
   const byName = new Map(services.filter((s) => s.deploy.compose).map((s) => [s.name, s]));
   const errors = [];
   for (const svc of byName.values()) {
     for (const dep of svc.compose?.dependsOn ?? []) {
       const target = byName.get(dep);
-      if (!INFRA.includes(dep) && !COMPOSE_ONE_SHOTS.includes(dep) && !target) {
+      if (!INFRA.includes(dep) && !isComposeOnly(dep) && !target) {
         errors.push(`${svc.name}: dependsOn ${dep} is neither infra, a one-shot nor a service`);
       } else if (target?.compose?.optIn && !svc.compose?.optIn) {
         errors.push(`${svc.name}: default-stack service depends on opt-in service ${dep}`);
@@ -227,7 +236,9 @@ function composeDependsOn(svc, byName) {
     }
     const target = byName.get(dep);
     const healthy = dep === 'postgres' || (target !== undefined && healthcheck(target));
-    deps[dep] = { condition: healthy ? 'service_healthy' : 'service_started' };
+    deps[dep] = {
+      condition: longRunningCondition(dep) ?? (healthy ? 'service_healthy' : 'service_started'),
+    };
   }
   if (tlsSpec(svc) || secretFilesOf(svc).length > 0) {
     deps[TLS_INIT] = { condition: 'service_completed_successfully' };

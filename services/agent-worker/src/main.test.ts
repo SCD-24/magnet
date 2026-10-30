@@ -11,6 +11,8 @@ import {
 import type { GrpcServer } from '@magnet/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from './config.js';
+import { createAgentGuardClients, createSpireAgentGuardClients } from './guard/client.js';
+import { createSpireSvidSource } from './guard/spire-svids.js';
 import { createModelClient, idleReason, resultStore, start } from './main.js';
 
 const temporal = vi.hoisted(() => ({ close: vi.fn(async () => undefined), shutdown: vi.fn() }));
@@ -44,6 +46,26 @@ vi.mock('@magnet/service-kit', async (importActual) => {
   return { ...actual, createGrpcClient: vi.fn(actual.createGrpcClient) };
 });
 
+const spire = vi.hoisted(() => ({ close: vi.fn() }));
+
+vi.mock('./guard/spire-svids.js', async (importActual) => {
+  const actual = await importActual<typeof import('./guard/spire-svids.js')>();
+  return {
+    ...actual,
+    spireAdminTransport: vi.fn(() => ({})),
+    createSpireSvidSource: vi.fn(() => ({ svidFor: vi.fn(), close: spire.close })),
+  };
+});
+
+vi.mock('./guard/client.js', async (importActual) => {
+  const actual = await importActual<typeof import('./guard/client.js')>();
+  return {
+    ...actual,
+    createAgentGuardClients: vi.fn(actual.createAgentGuardClients),
+    createSpireAgentGuardClients: vi.fn(actual.createSpireAgentGuardClients),
+  };
+});
+
 const FIXTURES = '../../../packages/service-kit/src/__fixtures__/';
 const fxPath = (name: string): string =>
   fileURLToPath(new URL(`${FIXTURES}${name}`, import.meta.url));
@@ -55,6 +77,10 @@ afterEach(async () => {
   await server?.close();
   server = undefined;
   vi.mocked(createGrpcClient).mockClear();
+  vi.mocked(createAgentGuardClients).mockClear();
+  vi.mocked(createSpireAgentGuardClients).mockClear();
+  vi.mocked(createSpireSvidSource).mockClear();
+  spire.close.mockClear();
 });
 
 const tlsEnv = (who: string) => ({
@@ -120,6 +146,44 @@ describe('agent-worker', () => {
       await handle.close();
     }
     expect(temporal.shutdown).toHaveBeenCalled();
+  });
+});
+
+describe('guard resolver', () => {
+  const guardEnv = {
+    ...base,
+    DATABASE_URL: DB_URL,
+    MODEL_GATEWAY_URL: GATEWAY_URL,
+    GUARD_URL: 'https://guard:4101',
+    GUARD_TLS_CA: fxPath('test-ca.crt'),
+  };
+
+  it('uses SPIRE SVIDs when SPIRE_AGENT_ADMIN_SOCKET is set and closes the streams on stop', async () => {
+    const config = configSchema.parse({
+      ...guardEnv,
+      SPIRE_AGENT_ADMIN_SOCKET: '/run/spire/admin.sock',
+    });
+    const handle = await start(config, undefined, logger);
+    expect(createSpireAgentGuardClients).toHaveBeenCalledTimes(1);
+    expect(createAgentGuardClients).not.toHaveBeenCalled();
+    expect(spire.close).not.toHaveBeenCalled();
+    await handle.close();
+    expect(spire.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the GUARD_TLS_DIR files when no SPIRE socket is set', async () => {
+    const config = configSchema.parse({ ...guardEnv, GUARD_TLS_DIR: '/guard-tls' });
+    const handle = await start(config, undefined, logger);
+    try {
+      expect(createAgentGuardClients).toHaveBeenCalledWith(
+        expect.objectContaining({ dir: '/guard-tls' }),
+      );
+      expect(createSpireAgentGuardClients).not.toHaveBeenCalled();
+      expect(createSpireSvidSource).not.toHaveBeenCalled();
+    } finally {
+      await handle.close();
+    }
+    expect(spire.close).not.toHaveBeenCalled();
   });
 });
 

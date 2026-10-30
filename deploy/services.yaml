@@ -300,6 +300,9 @@ services:
         RUNTIME_TLS_CERT: /var/run/magnet/tls/tls.crt
         RUNTIME_TLS_KEY: /var/run/magnet/tls/tls.key
         RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # SPIRE Entry API (spire-server private api.sock): registers and removes the per-agent
+        # SPIRE entries. Helm has a spire subchart, but this key is not wired into helmEnv (yet).
+        SPIRE_SERVER_ADDRESS: unix:///tmp/spire-server/private/api.sock
         WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
         # computer-runtime drives real Firecracker VMs in the default stack, so computer tools are
         # offered (no dependsOn: chat starts while computer-runtime is down).
@@ -308,9 +311,12 @@ services:
       tls:
         prefix: RUNTIME
         mountPath: /var/run/magnet/tls
+      # spire-server's private API socket (volume group 10001, which this service runs as).
+      volumes:
+        - 'spire-server-socket:/tmp/spire-server/private'
       # Deliberately no tool-mcp-registry here: chat must start and work (without catalog tools)
       # while the registry is down or unhealthy; buildContext treats catalog errors as no tools.
-      dependsOn: [postgres, temporal, agent-registry, memory-engine, policy-guard]
+      dependsOn: [postgres, temporal, agent-registry, memory-engine, policy-guard, spire-server]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -386,10 +392,20 @@ services:
         COMPUTER_TLS_CERT: /var/run/magnet/tls/tls.crt
         COMPUTER_TLS_KEY: /var/run/magnet/tls/tls.key
         COMPUTER_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Policy Guard over mTLS with the workload cert (GUARD_TLS_CA only: config rejects
+        # GUARD_TLS_DIR alongside it) and per-agent SVIDs from spire-agent's Delegated Identity
+        # API. Without these every agent tool call fails as 'tool unavailable'. Helm has a spire
+        # subchart, but these keys are not wired into helmEnv (yet).
+        GUARD_URL: https://policy-guard:4201
+        GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
+        SPIRE_AGENT_ADMIN_SOCKET: /run/spire/agent/admin/admin.sock
       tls:
         prefix: COMPUTER
         mountPath: /var/run/magnet/tls
-      dependsOn: [postgres, temporal, model-gateway, minio]
+      # spire-agent's Delegated Identity API socket (volume group 10001, which this service runs as).
+      volumes:
+        - 'spire-agent-admin:/run/spire/agent/admin'
+      dependsOn: [postgres, temporal, model-gateway, minio, spire-agent]
     dependsOnMigrations: true
     deploy:
       kubernetes: true

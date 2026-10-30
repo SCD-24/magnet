@@ -288,6 +288,22 @@ describe('buildServiceList over the real manifest', () => {
     expect(forService('policy-guard').env.EGRESS_KEYS_URL).toBe('https://localhost:4211');
   });
 
+  it('keeps container-only SPIRE socket env off host processes, and the Guard keys that need it', () => {
+    const runtime = forService('agent-runtime').env;
+    expect(runtime.SPIRE_SERVER_ADDRESS).toBeUndefined();
+    expect(runtime.GUARD_URL).toBe('https://localhost:4201');
+    const worker = forService('agent-worker').env;
+    for (const key of ['SPIRE_AGENT_ADMIN_SOCKET', 'GUARD_URL', 'GUARD_TLS_CA']) {
+      expect(worker[key]).toBeUndefined();
+    }
+  });
+
+  it('keeps host computer-runtime Firecracker state and archive dirs (named volumes, not sockets)', () => {
+    const env = forService('computer-runtime', localDotenv({ VM_DRIVER: 'firecracker' })).env;
+    expect(env.FIRECRACKER_STATE_DIR).toBe('/var/lib/magnet/firecracker');
+    expect(env.FIRECRACKER_ARCHIVE_DIR).toBe('/var/lib/magnet/cold-tier');
+  });
+
   it('drops manifest values that are empty', () => {
     const api = forService('platform-api').env;
     expect(api).not.toHaveProperty('GUARD_URL');

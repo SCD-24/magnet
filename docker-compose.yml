@@ -2,13 +2,9 @@
 #
 # Copy .env.example to .env and fill in every value first.
 #
-# SPIRE bootstrap:
-#   1. docker compose up -d spire-server   (SPIRE_JOIN_TOKEN may still be empty)
-#   2. docker compose exec spire-server /opt/spire/bin/spire-server token generate -spiffeID spiffe://magnet.local/dev-agent
-#   3. Put the token in .env as SPIRE_JOIN_TOKEN
-#   4. docker compose --profile spire up -d spire-agent
-#   The agent's key persists in the spire-agent-data volume, so the one-time
-#   token is only consumed once; after `down -v`, generate a new token.
+# SPIRE needs no manual bootstrap: spire-server signs with the dev CA from tls-init (disk
+# UpstreamAuthority), spire-agent attests with its tls-init x509pop cert, and the one-shot
+# spire-bootstrap registers agent-worker as the Delegated Identity API delegate.
 #
 # Vault is persistent (file storage in the vault-data volume) and auto-unsealed; the one-shot
 # vault-init service initialises it on first start. Provider API keys stored in Vault survive
@@ -243,16 +239,40 @@ services:
       - computer-runtime-cold-tier:/cold-tier
     restart: 'no'
 
+  # One-shot: gives the SPIRE socket directories group 10001 (the app user of node-service.Dockerfile,
+  # which agent-worker and agent-runtime run as) and the setgid bit, so the sockets that root
+  # (spire-agent admin.sock) and uid 1000 (spire-server api.sock) create inherit that group at
+  # mode 0770. Group access only: nothing is world-writable. Re-applied on every `up`.
+  spire-socket-init:
+    image: alpine:3.20
+    command:
+      - /bin/sh
+      - -c
+      - chgrp 10001 /agent-admin /server-socket && chmod 2770 /agent-admin /server-socket
+    volumes:
+      - spire-agent-admin:/agent-admin
+      - spire-server-socket:/server-socket
+    restart: 'no'
+
   spire-server:
     image: ghcr.io/spiffe/spire-server:1.11.0
     command: ['-config', '/opt/spire/conf/server/server.conf']
     ports:
       - '8081:8081'
+    depends_on:
+      tls-init:
+        condition: service_completed_successfully
+      spire-socket-init:
+        condition: service_completed_successfully
     volumes:
       - ./infra/spire/server.conf:/opt/spire/conf/server/server.conf:ro
+      # The dev CA copy tls-init hands to uid 1000 (UpstreamAuthority and x509pop CA bundle).
+      - ${MAGNET_TLS_DIR:-./infra/tls/dev}/spire-server:/run/spire/server/upstream:ro,z
       # Must target a directory the image pre-creates owned by its non-root user (uid 1000): a path
       # missing from the image makes a root-owned volume and the server's mkdir fails.
       - spire-server-data:/var/lib/spire/server
+      # Admin API socket, shared with the spire-bootstrap one-shot (same uid 1000 rule).
+      - spire-server-socket:/tmp/spire-server/private
     healthcheck:
       test: ['CMD', '/opt/spire/bin/spire-server', 'healthcheck']
       interval: 5s
@@ -260,20 +280,46 @@ services:
       retries: 10
       start_period: 10s
 
+  # One-shot: registers agent-worker's SPIRE entry (infra/spire/bootstrap.sh) on every `up`.
+  # The spire-server image has no shell, so this image adds its CLI to alpine.
+  spire-bootstrap:
+    build:
+      dockerfile_inline: |
+        FROM ghcr.io/spiffe/spire-server:1.11.0 AS spire
+        FROM alpine:3.20
+        COPY --from=spire /opt/spire/bin/spire-server /usr/local/bin/spire-server
+    image: magnet/spire-bootstrap-dev:1.11.0
+    entrypoint: ['/bin/sh', '/bootstrap.sh']
+    volumes:
+      - ./infra/spire/bootstrap.sh:/bootstrap.sh:ro,z
+      - spire-server-socket:/tmp/spire-server/private
+    depends_on:
+      spire-server:
+        condition: service_healthy
+    restart: 'no'
+
+  # Runs as root with the host PID namespace and the Docker socket so the docker workload
+  # attestor can map a caller's PID to its container labels. label=disable lets it use the
+  # Docker socket under SELinux (relabelling the host socket with :z would break Docker).
   spire-agent:
     image: ghcr.io/spiffe/spire-agent:1.11.0
-    command:
-      - '-config'
-      - '/opt/spire/conf/agent/agent.conf'
-      - '-joinToken'
-      # Empty default so other services can start before a token exists (bootstrap step 1).
-      - '${SPIRE_JOIN_TOKEN:-}'
-    profiles: ['spire']
+    command: ['-config', '/opt/spire/conf/agent/agent.conf']
+    pid: host
+    security_opt: ['label=disable']
     depends_on:
-      - spire-server
+      spire-server:
+        condition: service_healthy
+      tls-init:
+        condition: service_completed_successfully
+      spire-socket-init:
+        condition: service_completed_successfully
     volumes:
       - ./infra/spire/agent.conf:/opt/spire/conf/agent/agent.conf:ro
+      - ${MAGNET_TLS_DIR:-./infra/tls/dev}/spire-agent:/run/spire/agent/x509pop:ro
       - spire-agent-data:/opt/spire/data
+      # Delegated Identity API socket (admin_socket_path); agent-worker mounts this volume.
+      - spire-agent-admin:/run/spire/agent/admin
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   postgres-data:
@@ -282,3 +328,5 @@ volumes:
   vault-init-data:
   spire-server-data:
   spire-agent-data:
+  spire-agent-admin:
+  spire-server-socket:

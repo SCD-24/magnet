@@ -1,6 +1,7 @@
 import { withUserContext } from '@magnet/db';
 import { z } from 'zod';
 import type { EventRow, RoutingDeps } from './routing.js';
+import type { SpireEntries } from './spire-entries.js';
 import { createEventSubscriber, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 
@@ -43,7 +44,10 @@ async function cancelOne(deps: RoutingDeps, workflowId: string): Promise<void> {
  * @param deps - routing dependencies.
  * @param row - the agent.deleted event.
  */
-export async function handleAgentDeleted(deps: RoutingDeps, row: EventRow): Promise<void> {
+export async function handleAgentDeleted(
+  deps: RoutingDeps & { spire?: SpireEntries },
+  row: EventRow,
+): Promise<void> {
   const parsed = payloadSchema.safeParse(row.payload);
   if (!parsed.success) {
     deps.logger.warn({ event: 'agent_deleted.invalid', eventId: row.id }, 'skipping invalid event');
@@ -56,18 +60,21 @@ export async function handleAgentDeleted(deps: RoutingDeps, row: EventRow): Prom
     await cancelOne(deps, workflowId);
     await withUserContext(deps.pool, row.user_id, (c) => c.query(MARK_CANCELLED, [id]));
   }
+  await deps.spire?.removeAgentEntry(parsed.data.agent_id);
 }
 
 /**
  * Create the agent.deleted subscriber: when an archived agent is permanently deleted, cancel
- * its open task workflows.
- * @param deps - pool, LISTEN client factory, clients and logger.
+ * its open task workflows and remove its SPIRE entry.
+ * @param deps - pool, LISTEN client factory, clients, logger and the optional SPIRE entries.
  * @returns start/stop/drain controls.
  */
-export function createAgentDeletedSubscriber(deps: SubscriberDeps): Subscriber {
+export function createAgentDeletedSubscriber(
+  deps: SubscriberDeps & { spire?: SpireEntries },
+): Subscriber {
   return createEventSubscriber(deps, {
     cursorName: AGENT_DELETED_CURSOR_NAME,
     selectSql: SELECT_DELETED,
-    handle: handleAgentDeleted,
+    handle: (routing, row) => handleAgentDeleted({ ...routing, spire: deps.spire }, row),
   });
 }

@@ -11,6 +11,11 @@ const DEFAULT_PG_PORT = '5432';
 const COMPOSE_PG_ADDRESS = /postgres:5432/g;
 const LOCALHOST = 'localhost';
 const UNKNOWN_EXIT_CODE = -1;
+const UNIX_SOCKET_SCHEME = 'unix://';
+const SOCKET_BASENAME = /\.sock$/;
+const VOLUME_SPEC_SEPARATOR = ':';
+/** Keys that only work alongside a dropped key (agent-worker rejects Guard keys without a SVID source). */
+const COUPLED_KEYS = { SPIRE_AGENT_ADMIN_SOCKET: ['GUARD_URL', 'GUARD_TLS_CA'] };
 
 /**
  * Escape a string for use inside a RegExp.
@@ -68,6 +73,24 @@ function localizeHosts(value, hosts) {
 }
 
 /**
+ * Whether a value is a socket address (a `unix://` URL or a `.sock` path) inside a Compose named
+ * volume (a socket shared between containers), which does not exist for a host process. Other
+ * values inside a named volume (state dirs) stay. Bind mounts (`.`, `/` or `$` sources) are excluded.
+ * @param {string} value - env value, optionally a `unix://` address.
+ * @param {any} svc - manifest service.
+ * @returns {boolean} true when the host cannot reach it.
+ */
+function inNamedVolume(value, svc) {
+  const isUnixUrl = value.startsWith(UNIX_SOCKET_SCHEME);
+  if (!isUnixUrl && !SOCKET_BASENAME.test(value)) return false;
+  const target = isUnixUrl ? value.slice(UNIX_SOCKET_SCHEME.length) : value;
+  return (svc.compose?.volumes ?? []).some((spec) => {
+    const [source, mountPath] = spec.split(VOLUME_SPEC_SEPARATOR);
+    return !/^[./$]/.test(source) && restUnder(target, mountPath) !== undefined;
+  });
+}
+
+/**
  * Rewrite a container-network value for a process running on the host.
  * @param {string} value - env value.
  * @param {any} svc - manifest service.
@@ -116,7 +139,8 @@ function manifestEnv(svc, dotenv, ctx) {
 }
 
 /**
- * Compose-only env entries: interpolated against .env, localized, empties dropped.
+ * Compose-only env entries: interpolated against .env, localized, empties dropped. Values inside
+ * a named volume (container-only sockets) are dropped, with the keys COUPLED_KEYS ties to them.
  * @param {any} svc - manifest service.
  * @param {Record<string, string>} dotenv - parsed .env.
  * @param {any} ctx - localization context.
@@ -124,10 +148,14 @@ function manifestEnv(svc, dotenv, ctx) {
  */
 function composeOverrides(svc, dotenv, ctx) {
   const env = {};
+  const dropped = [];
   for (const [key, raw] of Object.entries(svc.compose?.env ?? {})) {
     const value = interpolateFor(raw, dotenv, svc.name);
-    if (value !== '') env[key] = localize(value, svc, ctx);
+    if (value === '') continue;
+    if (inNamedVolume(value, svc)) dropped.push(key);
+    else env[key] = localize(value, svc, ctx);
   }
+  for (const key of dropped) for (const coupled of COUPLED_KEYS[key] ?? []) delete env[coupled];
   return env;
 }
 

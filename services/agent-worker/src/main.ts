@@ -9,8 +9,9 @@ import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { createComputerClient } from './computer/client.js';
 import type { ComputerClient } from './computer/client.js';
-import { createAgentGuardClients } from './guard/client.js';
+import { createAgentGuardClients, createSpireAgentGuardClients } from './guard/client.js';
 import type { GuardClient } from './guard/client.js';
+import { createSpireSvidSource, spireAdminTransport } from './guard/spire-svids.js';
 import { sharedFilesResultStore } from './activities/checkpoint.js';
 import type { ResultStore } from './activities/checkpoint.js';
 import { createActivities } from './activities/index.js';
@@ -28,14 +29,29 @@ export interface Running {
 /** Called when the worker dies after startup. */
 export type FatalHandler = (err: unknown) => void;
 
-function guardResolver(config: Config): ((agentId: string) => GuardClient) | undefined {
-  const { GUARD_URL, GUARD_TLS_CA, GUARD_TLS_DIR } = config;
-  if (!GUARD_URL || !GUARD_TLS_CA || !GUARD_TLS_DIR) return undefined;
-  return createAgentGuardClients({
-    url: GUARD_URL,
-    ca: readFileSync(GUARD_TLS_CA),
-    dir: GUARD_TLS_DIR,
-  });
+/** Per-agent Guard resolver plus the cleanup of whatever it holds open. */
+interface GuardResolver {
+  resolve?: (agentId: string) => GuardClient;
+  close(): void;
+}
+
+const noGuard: GuardResolver = { close: () => undefined };
+
+/** Guard resolver: per-agent SVIDs from SPIRE (SPIRE_AGENT_ADMIN_SOCKET) or GUARD_TLS_DIR files. */
+function guardResolver(config: Config, logger: Logger): GuardResolver {
+  const { GUARD_URL, GUARD_TLS_CA, GUARD_TLS_DIR, SPIRE_AGENT_ADMIN_SOCKET: socket } = config;
+  if (!GUARD_URL || !GUARD_TLS_CA || (!GUARD_TLS_DIR && !socket)) return noGuard;
+  const ca = readFileSync(GUARD_TLS_CA);
+  if (socket) {
+    const svids = createSpireSvidSource({ transport: spireAdminTransport(socket), logger });
+    const resolve = createSpireAgentGuardClients({ url: GUARD_URL, ca, svids });
+    return { resolve, close: () => svids.close() };
+  }
+  if (!GUARD_TLS_DIR) return noGuard;
+  return {
+    resolve: createAgentGuardClients({ url: GUARD_URL, ca, dir: GUARD_TLS_DIR }),
+    close: noGuard.close,
+  };
 }
 
 function computerClient(config: Config): { computerClient?: ComputerClient } {
@@ -94,6 +110,7 @@ async function createWorker(
   gateway: string,
   connection: NativeConnection,
   logger: ReturnType<typeof createLogger>,
+  guardClientFor: GuardResolver['resolve'],
 ): Promise<Worker> {
   return Worker.create({
     connection,
@@ -103,7 +120,7 @@ async function createWorker(
       model: createModelClient(config, gateway),
       pool,
       logger,
-      guardClientFor: guardResolver(config),
+      guardClientFor,
       ...computerClient(config),
       ...resultStore(config),
     }),
@@ -118,17 +135,28 @@ async function startWorker(
 ): Promise<() => Promise<void>> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
   const pool = createPool(url);
+  let guard = noGuard;
   let connection: NativeConnection | undefined;
   let worker: Worker;
   try {
+    guard = guardResolver(config, logger);
     connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
-    worker = await createWorker(config, pool, gateway, connection, logger);
+    worker = await createWorker(config, pool, gateway, connection, logger, guard.resolve);
   } catch (err) {
+    guard.close();
     await connection?.close().catch(() => undefined);
     await pool.end().catch(() => undefined);
     throw err;
   }
-  return runWorker(worker, pool, connection, logger, onFatal);
+  return closingGuard(runWorker(worker, pool, connection, logger, onFatal), guard);
+}
+
+/** Stop the worker, then release the Guard resolver (SPIRE subscriptions). */
+function closingGuard(stop: () => Promise<void>, guard: GuardResolver): () => Promise<void> {
+  return async () => {
+    await stop();
+    guard.close();
+  };
 }
 
 function runWorker(

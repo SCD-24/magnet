@@ -18,6 +18,8 @@ interface Service {
   build?: { context: string; args?: Record<string, string> };
   environment?: Record<string, unknown> | string[];
   volumes?: string[];
+  command?: string[];
+  depends_on?: Record<string, { condition: string }>;
   healthcheck?: { test?: string[] };
 }
 const services = (parse(composeText) as { services: Record<string, Service> }).services;
@@ -434,6 +436,28 @@ describe('docker-compose.yml', () => {
     const paths = [/connection_string\s*=\s*"([^"]+)"/, /keys_path\s*=\s*"([^"]+)"/];
     for (const pattern of paths) {
       expect(pattern.exec(conf)?.[1]?.startsWith(`${dataDir}/`)).toBe(true);
+    }
+  });
+
+  it('shares the SPIRE sockets with the node-service uid via a setgid group, never world-writable', () => {
+    // node-service.Dockerfile runs agent-worker and agent-runtime as app 10001:10001. The sockets are
+    // created by root (agent) and uid 1000 (server) with a 0770 mode, so group 10001 on a setgid
+    // parent directory is what lets those services connect.
+    const dockerfile = read('../deploy/docker/node-service.Dockerfile');
+    const appGid = /USER (\d+):\d+/.exec(dockerfile)?.[1] ?? '';
+    const init = services['spire-socket-init'];
+    const script = (init?.command ?? []).join(' ');
+    expect(script).toContain(`chgrp ${appGid}`);
+    expect(script).toContain('chmod 2770');
+    expect(script).not.toMatch(/777|o\+w|a\+w/);
+    const socketVolumes = ['spire-agent-admin', 'spire-server-socket'];
+    for (const volume of socketVolumes) {
+      expect(init?.volumes?.some((v) => v.startsWith(`${volume}:`))).toBe(true);
+    }
+    for (const name of ['spire-server', 'spire-agent']) {
+      expect(services[name]?.depends_on?.['spire-socket-init']?.condition).toBe(
+        'service_completed_successfully',
+      );
     }
   });
 

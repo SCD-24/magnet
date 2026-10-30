@@ -16,7 +16,7 @@ import { ConnectError } from '@connectrpc/connect';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
-import { guardClientOrUnavailable } from './guard-availability.js';
+import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
 import { computerRequestId } from './request-id.js';
 import { destinationOf, normaliseInput } from './taint.js';
 import { inputError } from './arguments.js';
@@ -172,9 +172,12 @@ async function propose(
   // it cannot succeed, so it is neither proposed nor retried.
   const bad = inputError(tool, call.input);
   if (bad !== undefined) return { result: errorResult(call.toolUseId, bad) };
-  const guard = guardClientOrUnavailable(ctx);
-  if (guard === undefined) return { result: errorResult(call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
-  const out = await proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments);
+  const out = await withGuardOrUnavailable(ctx, (guard) =>
+    proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments),
+  );
+  if (out === GUARD_UNAVAILABLE) {
+    return { result: errorResult(call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
+  }
   // The connector rejected an ALLOWed call before acting: the model corrects it; `executed`
   // stays unset because nothing ran.
   if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
@@ -218,7 +221,12 @@ function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
  * action still runs at most once.
  */
 async function reproposeExpired(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
-  const out = await proposeToGuard(ctx, ctx.guardFor(ctx.agentId), a.call, a.tool, a.requestId);
+  const out = await withGuardOrUnavailable(ctx, (guard) =>
+    proposeToGuard(ctx, guard, a.call, a.tool, a.requestId),
+  );
+  if (out === GUARD_UNAVAILABLE) {
+    return { result: errorResult(a.call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
+  }
   if (out.outcome !== Outcome.ALLOW) return settle(a.call, a.requestId, out, a.resumed);
   return executeComputer(ctx, { ...a, out, retried: true });
 }

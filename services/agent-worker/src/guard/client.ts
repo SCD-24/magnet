@@ -9,6 +9,7 @@ import { ActionKind, ActionRequestSchema, PolicyGuard } from '@magnet/guard-prot
 import type { ActionOutcome } from '@magnet/guard-proto';
 import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import { canonicalize } from './jcs.js';
+import type { AgentSvid, SvidSource } from './spire-svids.js';
 
 /** mTLS material for the Guard connection. */
 export interface GuardTls {
@@ -75,16 +76,22 @@ function loadAgentTls(dir: string, agentId: string, ca: string | Buffer): GuardT
   }
 }
 
-/**
- * Build a per-agent Guard client resolver (mTLS identity = the agent's SVID).
- * @param options - Guard URL, CA, SVID directory.
- * @returns guardClientFor(agentId), caching clients in a bounded LRU.
- */
-export function createAgentGuardClients(
-  options: AgentGuardOptions,
+/** Options for {@link createSpireAgentGuardClients}. */
+export interface SpireAgentGuardOptions {
+  url: string;
+  ca: string | Buffer;
+  /** Per-agent SVIDs from spire-agent's Delegated Identity API. */
+  svids: Pick<SvidSource, 'svidFor'>;
+  maxCached?: number;
+  /** Test seam: builds a client from the agent's TLS material. */
+  create?: (options: GuardClientOptions) => GuardClient;
+}
+
+/** Resolver that validates the agent id and keeps built clients in a bounded LRU. */
+function cachedPerAgent(
+  max: number,
+  build: (agentId: string) => GuardClient,
 ): (agentId: string) => GuardClient {
-  const max = options.maxCached ?? MAX_CACHED_GUARD_CLIENTS;
-  const make = options.create ?? createGuardClient;
   const cache = new Map<string, GuardClient>();
   return (agentId) => {
     if (!ULID_PATTERN.test(agentId)) {
@@ -96,12 +103,56 @@ export function createAgentGuardClients(
       cache.set(agentId, hit);
       return hit;
     }
-    const tls = loadAgentTls(options.dir, agentId, options.ca);
-    const client = make({ url: options.url, tls });
+    const client = build(agentId);
     cache.set(agentId, client);
     if (cache.size > max) cache.delete(cache.keys().next().value as string);
     return client;
   };
+}
+
+/**
+ * Build a per-agent Guard client resolver (mTLS identity = the agent's SVID).
+ * @param options - Guard URL, CA, SVID directory.
+ * @returns guardClientFor(agentId), caching clients in a bounded LRU.
+ */
+export function createAgentGuardClients(
+  options: AgentGuardOptions,
+): (agentId: string) => GuardClient {
+  const make = options.create ?? createGuardClient;
+  return cachedPerAgent(options.maxCached ?? MAX_CACHED_GUARD_CLIENTS, (agentId) =>
+    make({ url: options.url, tls: loadAgentTls(options.dir, agentId, options.ca) }),
+  );
+}
+
+/** Guard client presenting the agent's current SPIRE SVID; rebuilt when the SVID rotates. */
+function spireBackedClient(options: SpireAgentGuardOptions, agentId: string): GuardClient {
+  const make = options.create ?? createGuardClient;
+  let built: { svid: AgentSvid; client: GuardClient } | undefined;
+  return {
+    proposeAction: async (input) => {
+      const svid = await options.svids.svidFor(agentId);
+      if (built?.svid !== svid) {
+        const tls = { cert: svid.cert, key: svid.key, ca: options.ca };
+        built = { svid, client: make({ url: options.url, tls }) };
+      }
+      return built.client.proposeAction(input);
+    },
+  };
+}
+
+/**
+ * Build a per-agent Guard client resolver whose mTLS identity is the agent's SPIRE SVID. The
+ * SVID is fetched on each proposal (missing: non-retryable `MissingAgentSvid` after a bounded
+ * wait), so rotation takes effect on the next call.
+ * @param options - Guard URL, CA, SVID source.
+ * @returns guardClientFor(agentId), caching clients in a bounded LRU.
+ */
+export function createSpireAgentGuardClients(
+  options: SpireAgentGuardOptions,
+): (agentId: string) => GuardClient {
+  return cachedPerAgent(options.maxCached ?? MAX_CACHED_GUARD_CLIENTS, (agentId) =>
+    spireBackedClient(options, agentId),
+  );
 }
 
 /** Temporal activity id when inside an activity, else undefined. */

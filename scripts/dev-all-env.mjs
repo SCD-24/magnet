@@ -12,7 +12,7 @@ const MIN_QUOTED_LENGTH = 2;
 /**
  * Keys that may be empty or absent in `.env`: documented as optional in `.env.example`
  * (POSTGRES_PORT, MAGNET_IMAGE_TAG, SLACK_*), treated as unset when empty by the model-gateway
- * config (MODEL_ALLOWLIST), or the SPIRE bootstrap token (SPIRE_JOIN_TOKEN). MAGNET_TLS_DIR is
+ * config (MODEL_ALLOWLIST). MAGNET_TLS_DIR is
  * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all. OIDC_DISCOVERY_URL is
  * treated as unset when empty (host processes fetch discovery from OIDC_ISSUER itself).
  * COMPUTER_URL may stay unset (the manifest sets it); COMPUTER_TICKET_SECRET is required, as
@@ -28,7 +28,6 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'SLACK_SIGNING_SECRET',
   'SLACK_BOT_TOKEN',
   'MODEL_ALLOWLIST',
-  'SPIRE_JOIN_TOKEN',
   'MAGNET_TLS_DIR',
   'OIDC_DISCOVERY_URL',
   'COMPUTER_URL',

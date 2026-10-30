@@ -12,6 +12,7 @@ import { roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
 import { ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import type { SpireEntries } from './spire-entries.js';
 import { withoutDisabledWebSearch } from './web-search-gate.js';
 import type { WebSearchDeps } from './web-search-gate.js';
 import { describeOrSkip } from './tool-describe.js';
@@ -66,6 +67,8 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   tools?: {
     describeTools(req: { userId: string; refs: ToolRef[] }): Promise<{ tools: DescribedTool[] }>;
   };
+  /** Registers the agent's SPIRE entry before its worker activities run; unset skips it. */
+  spire?: SpireEntries;
   newId?: () => string;
   /** Agent message caps; the contract defaults apply when unset. */
   agentMessageLimits?: AgentMessageLimits;
@@ -294,6 +297,33 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
   };
 }
 
+/**
+ * First activity of a task run: the agent's SPIRE entry is ensured before the worker fetches its
+ * SVID. A failed or timed-out registration is logged, not fatal: chat still works and the
+ * worker's tools degrade to unavailable; the next task retries.
+ */
+function withAgentEntry(
+  spire: SpireEntries | undefined,
+  logger: CapLogger | undefined,
+  buildContext: RuntimeActivities['buildContext'],
+): RuntimeActivities['buildContext'] {
+  return async (req) => {
+    try {
+      await spire?.ensureAgentEntry(req.agentId);
+    } catch (err) {
+      logger?.warn(
+        {
+          event: 'spire.entry.register_failed',
+          agentId: req.agentId,
+          error: err instanceof Error ? err.message : String(err),
+        },
+        'agent SPIRE entry registration failed; continuing without it',
+      );
+    }
+    return buildContext(req);
+  };
+}
+
 function appendTaskEventActivity(
   deps: RuntimeActivityDeps,
   newId: () => string,
@@ -348,7 +378,7 @@ export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActiv
         c.query('UPDATE runtime.task SET status = $1 WHERE id = $2', [status, taskId]),
       );
     },
-    buildContext: buildContextActivity(deps),
+    buildContext: withAgentEntry(deps.spire, deps.logger, buildContextActivity(deps)),
     appendTaskEvent: appendTaskEventActivity(deps, deps.newId ?? ulid),
   };
 }
