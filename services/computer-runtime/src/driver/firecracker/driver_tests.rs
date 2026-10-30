@@ -385,7 +385,7 @@ async fn a_missing_cold_tier_marker_fails_without_touching_volumes_or_archives()
     let cold = layout::archive_dir(&env.cfg, ID).unwrap();
     let unavailable = |e: DriverError| {
         assert!(e.message().contains("cold tier unavailable"), "{e}");
-        assert_eq!(e.kind(), DriverErrorKind::Failed);
+        assert_eq!(e.kind(), DriverErrorKind::ColdTierUnavailable);
     };
     unavailable(d.archive(&spec(ID)).await.unwrap_err());
     assert_eq!(

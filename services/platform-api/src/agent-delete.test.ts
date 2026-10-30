@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { DeleteOwnComputerReason } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
 import { deleteAgentPermanently } from './agent-delete.js';
@@ -32,7 +33,14 @@ function fakeRes(): { res: ServerResponse; sent: Sent } {
 }
 
 function setup(
-  over: { status?: string; memories?: string[][]; purge?: () => Promise<unknown> } = {},
+  over: {
+    status?: string;
+    memories?: string[][];
+    purge?: () => Promise<unknown>;
+    computerDelete?: () => Promise<unknown>;
+    computerVmsAvailable?: boolean;
+    noComputer?: boolean;
+  } = {},
 ) {
   const sql: string[] = [];
   const client = {
@@ -44,7 +52,15 @@ function setup(
   };
   const pages = [...(over.memories ?? [])];
   const calls: string[] = [];
+  const computer = {
+    deleteOwnComputer: vi.fn(() => {
+      calls.push('deleteOwnComputer');
+      return (over.computerDelete ?? (() => Promise.resolve({ vmId: 'vm1', deleted: true })))();
+    }),
+  };
   const deps = {
+    computerVmsAvailable: over.computerVmsAvailable,
+    computer: over.noComputer === true ? undefined : computer,
     pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool,
     agents: {},
     agentAdmin: {
@@ -68,7 +84,7 @@ function setup(
       }),
     },
   };
-  return { deps: deps as unknown as AgentDeleteDeps, mocks: deps, sql, calls };
+  return { deps: deps as unknown as AgentDeleteDeps, mocks: { ...deps, computer }, sql, calls };
 }
 
 describe('deleteAgentPermanently', () => {
@@ -79,6 +95,7 @@ describe('deleteAgentPermanently', () => {
     expect(sent.status).toBe(204);
     expect(t.calls).toEqual([
       'getAgent',
+      'deleteOwnComputer',
       'deleteMemory',
       'deleteMemory',
       'deleteMemory',
@@ -143,5 +160,64 @@ describe('deleteAgentPermanently', () => {
     await deleteAgentPermanently(t.deps, USER, AGENT, res);
     expect(sent.status).toBe(503);
     expect(t.calls).not.toContain('purgeAgent');
+  });
+
+  it('deletes the agent’s own computer with reason AGENT_DELETED for the owner', async () => {
+    const t = setup();
+    const { res } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(t.mocks.computer.deleteOwnComputer).toHaveBeenCalledWith({
+      userId: USER,
+      agentId: AGENT,
+      reason: DeleteOwnComputerReason.AGENT_DELETED,
+    });
+  });
+
+  it('answers 503 and purges nothing when the computer runtime is UNAVAILABLE', async () => {
+    const t = setup({
+      memories: [['m1']],
+      computerDelete: () => Promise.reject(new ConnectError('vm_busy', Code.Unavailable)),
+    });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(503);
+    expect(t.calls).toEqual(['getAgent', 'deleteOwnComputer']);
+    expect(t.sql).toEqual([]);
+  });
+
+  it('fails and purges nothing on a generic computer runtime error', async () => {
+    const t = setup({ computerDelete: () => Promise.reject(new Error('boom')) });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(503);
+    expect(t.calls).not.toContain('purgeAgent');
+    expect(t.calls).not.toContain('deleteMemory');
+    expect(t.sql).toEqual([]);
+  });
+
+  it('purges when the agent had no VM (deleted=false)', async () => {
+    const t = setup({ computerDelete: () => Promise.resolve({ vmId: '', deleted: false }) });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(204);
+    expect(t.calls).toContain('purgeAgent');
+  });
+
+  it('calls the computer delete even when computerVmsAvailable is false', async () => {
+    const t = setup({ computerVmsAvailable: false });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(204);
+    expect(t.mocks.computer.deleteOwnComputer).toHaveBeenCalledTimes(1);
+    expect(t.calls).toContain('purgeAgent');
+  });
+
+  it('skips the computer delete only when no computer client is configured, and still purges', async () => {
+    const t = setup({ noComputer: true });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(204);
+    expect(t.calls).not.toContain('deleteOwnComputer');
+    expect(t.calls).toContain('purgeAgent');
   });
 });

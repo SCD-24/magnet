@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type {
   ComputerSettings,
   ComputerSettingsSaved,
+  ComputerStatus,
   ComputerViewState,
 } from '@magnet/api-contract';
 import { ApiError } from '../api';
@@ -16,10 +17,19 @@ function saved(over: Partial<ComputerSettings> = {}): ComputerSettingsSaved {
   return { ...settings(over), applies_on_next_wake: true };
 }
 
+function status(): ComputerStatus {
+  return { state: 'asleep', eta_seconds: 0, lock_version: 0 };
+}
+
 function setup(first: ComputerSettings = settings(), props: Partial<ComputerPlacementProps> = {}) {
   const getComputerSettings = jest.fn<Promise<ComputerSettings>, [string]>(async () => first);
   const putComputerSettings = jest.fn<Promise<ComputerSettingsSaved>, [string, unknown]>();
-  const api = { getComputerSettings, putComputerSettings } as unknown as ComputerApi;
+  const getComputerStatus = jest.fn<Promise<ComputerStatus>, [string]>(async () => status());
+  const api = {
+    getComputerSettings,
+    putComputerSettings,
+    getComputerStatus,
+  } as unknown as ComputerApi;
   const onUnauthorized = jest.fn();
   const view = (over: Partial<ComputerPlacementProps> = {}) => (
     <ComputerPlacement
@@ -33,13 +43,21 @@ function setup(first: ComputerSettings = settings(), props: Partial<ComputerPlac
     />
   );
   const out = render(view());
-  return { ...out, view, getComputerSettings, putComputerSettings, onUnauthorized };
+  return {
+    ...out,
+    view,
+    getComputerSettings,
+    putComputerSettings,
+    getComputerStatus,
+    onUnauthorized,
+  };
 }
+
+const SETTLE_TICKS = 6;
 
 async function settle(): Promise<void> {
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let tick = 0; tick < SETTLE_TICKS; tick += 1) await Promise.resolve();
   });
 }
 
@@ -268,7 +286,10 @@ describe('ComputerPlacement', () => {
       .fn()
       .mockRejectedValueOnce(new ApiError(502, 'unknown'))
       .mockResolvedValueOnce(settings());
-    const api = { getComputerSettings } as unknown as ComputerApi;
+    const api = {
+      getComputerSettings,
+      getComputerStatus: async () => status(),
+    } as unknown as ComputerApi;
     render(
       <>
         <button type="button">Wake and watch</button>
@@ -284,11 +305,12 @@ describe('ComputerPlacement', () => {
   });
 
   it('signs out on a 401 and shows nothing extra on a 404', async () => {
+    const getComputerStatus = async () => status();
     const getComputerSettings = jest.fn().mockRejectedValue(new ApiError(401, 'unauthorized'));
     const onUnauthorized = jest.fn();
     const { unmount } = render(
       <ComputerPlacement
-        api={{ getComputerSettings } as unknown as ComputerApi}
+        api={{ getComputerSettings, getComputerStatus } as unknown as ComputerApi}
         agentId="a1"
         handle="@bot"
         active
@@ -302,7 +324,7 @@ describe('ComputerPlacement', () => {
     const missing = jest.fn().mockRejectedValue(new ApiError(404, 'not_found'));
     const { container } = render(
       <ComputerPlacement
-        api={{ getComputerSettings: missing } as unknown as ComputerApi}
+        api={{ getComputerSettings: missing, getComputerStatus } as unknown as ComputerApi}
         agentId="a1"
         handle="@bot"
         active

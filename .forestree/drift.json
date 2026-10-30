@@ -35,7 +35,9 @@
     "1ea77bac",
     "888774ca",
     "a49b24ff",
-    "0593b416"
+    "0593b416",
+    "279d9e34",
+    "2bed7b38"
   ],
   "dismissals": [],
   "decisions": [
@@ -412,6 +414,28 @@
         "at": "2026-10-30T11:33:55.986Z",
         "verified": false
       }
+    },
+    {
+      "id": "279d9e34",
+      "title": "DELETE /v1/agents/:id/computer/own is not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-10-30T19:07:52.781Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "2bed7b38",
+      "title": "computer-runtime appends computer.deleted events, not on the edge",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-10-30T19:07:53.408Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -429,6 +453,39 @@
           "from": "agent-worker",
           "to": "workload-identity",
           "protocol": "SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)"
+        }
+      }
+    },
+    {
+      "id": "279d9e34",
+      "title": "DELETE /v1/agents/:id/computer/own is not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/agents/:id/computer/own"
+        }
+      }
+    },
+    {
+      "id": "2bed7b38",
+      "title": "computer-runtime appends computer.deleted events, not on the edge",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "event-log"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "computer-runtime",
+          "to": "event-log",
+          "protocol": "SQL append (computer.state_changed, computer.deleted; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)"
         }
       }
     }

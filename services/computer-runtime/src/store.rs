@@ -7,7 +7,11 @@ use async_trait::async_trait;
 use tonic::Status;
 
 use crate::driver::VmSpec;
-use crate::machine::{VmKind, VmState};
+use crate::machine::{DeleteReason, VmKind, VmState};
+
+mod deleted;
+
+pub use deleted::VmDeleted;
 
 /// Identifies one VM: the user's shared VM, or the isolated VM of one agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +39,8 @@ pub enum VmOp {
     Hibernate,
     /// Moving the snapshot and workspace volume to cold storage (archive or retire).
     Archive,
+    /// Destroying an agent's own VM before its row is deleted.
+    Delete,
 }
 
 impl VmOp {
@@ -48,6 +54,7 @@ impl VmOp {
             Self::Pause => "pause",
             Self::Hibernate => "hibernate",
             Self::Archive => "archive",
+            Self::Delete => "delete",
         }
     }
 
@@ -61,6 +68,7 @@ impl VmOp {
             "pause" => Self::Pause,
             "hibernate" => Self::Hibernate,
             "archive" => Self::Archive,
+            "delete" => Self::Delete,
             _ => return None,
         })
     }
@@ -314,6 +322,20 @@ pub trait VmStore: Send + Sync {
         pending: Option<Pending>,
     ) -> Result<Option<VmRow>, StoreError>;
 
+    /// Deletes the agent's own VM `row` if its stored `version` still equals `row.version`
+    /// (its desktops go with it), appends one `computer.deleted` event, and for
+    /// [`DeleteReason::AgentDeleted`] deletes the agent's settings row, all in one transaction.
+    /// `Ok(false)` when another writer got there first: then nothing changes.
+    async fn delete_vm(
+        &self,
+        row: &VmRow,
+        reason: DeleteReason,
+        now: i64,
+    ) -> Result<bool, StoreError>;
+
+    /// Deletes the agent's settings row, if any.
+    async fn delete_settings(&self, user_id: &str, agent_id: &str) -> Result<(), StoreError>;
+
     /// The agent's live `shared_enabled` setting (`computer.agent_settings`, the same reader as
     /// [`crate::settings::SettingsStore::get`]); `false` when the agent never saved settings.
     async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError>;
@@ -375,22 +397,4 @@ pub trait VmStore: Send + Sync {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::VmOp;
-
-    #[test]
-    fn every_op_round_trips_through_its_stored_value() {
-        for op in [
-            VmOp::Start,
-            VmOp::Reset,
-            VmOp::Wake,
-            VmOp::Pause,
-            VmOp::Hibernate,
-            VmOp::Archive,
-        ] {
-            assert_eq!(VmOp::parse(op.as_str()), Some(op));
-        }
-        assert_eq!(VmOp::Archive.as_str(), "archive");
-        assert_eq!(VmOp::parse("bogus"), None);
-    }
-}
+mod tests;

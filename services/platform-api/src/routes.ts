@@ -48,6 +48,7 @@ import {
 import { handleChannel, isChannelRoute } from './channels.js';
 import { handleComputerControl, isComputerControlRoute, withLiveView } from './computer-control.js';
 import { handleComputer, isComputerRoute } from './computer.js';
+import { handleComputerOwnDelete } from './computer-own.js';
 import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
 import { listThreadEvents } from './events.js';
 import { sendMe } from './me.js';
@@ -278,6 +279,18 @@ function dispatchRead(
   return threadEvents(deps, c, m?.[1] ?? '', q, res);
 }
 
+/** Route to the own-computer delete (DELETE) or the computer status and ticket handler. */
+function dispatchComputer(
+  deps: RoutesDeps,
+  userId: string,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method === 'DELETE') return handleComputerOwnDelete(deps, userId, path, res);
+  return handleComputer(deps, userId, path, req.method, res);
+}
+
 /** Route to the model-provider, routine, computer and room handlers, or null when none matches. */
 function dispatchFeature(
   deps: RoutesDeps,
@@ -297,9 +310,7 @@ function dispatchFeature(
   if (isComputerSettingsRoute(req.method, path)) {
     return handleComputerSettings(deps, c.userId, path, req, res);
   }
-  if (isComputerRoute(req.method, path)) {
-    return handleComputer(deps, c.userId, path, req.method, res);
-  }
+  if (isComputerRoute(req.method, path)) return dispatchComputer(deps, c.userId, req, path, res);
   if (isRoomRoute(req.method, path)) return handleRooms(deps, c.userId, req, path, q, res);
   if (isRoomPauseRoute(req.method, path)) return handleRoomPause(deps, c.userId, path, res);
   return dispatchAgentMemory(deps, c.userId, req, path, q, res);

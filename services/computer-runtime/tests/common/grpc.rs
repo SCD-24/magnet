@@ -6,7 +6,9 @@ use std::sync::Arc;
 use computer_runtime::api::ComputerService;
 use computer_runtime::files::{FileActions, FileLimits, MemFiles, MemObjects};
 use guard_proto::computer::v1::computer_client::ComputerClient;
-use guard_proto::computer::v1::GetStatusRequest;
+use guard_proto::computer::v1::{
+    EnsureRunningRequest, GetStatusRequest, UpdateComputerSettingsRequest,
+};
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use token_verify::keys::KeyState;
@@ -101,5 +103,27 @@ pub fn status(user: &str, agent: &str) -> GetStatusRequest {
     GetStatusRequest {
         user_id: user.into(),
         agent_id: agent.into(),
+    }
+}
+
+pub fn ensure(user: &str, agent: &str) -> EnsureRunningRequest {
+    EnsureRunningRequest {
+        user_id: user.into(),
+        agent_id: agent.into(),
+    }
+}
+
+pub fn update(
+    user: &str,
+    agent: &str,
+    (isolated, shared_enabled): (bool, bool),
+    expected_version: i32,
+) -> UpdateComputerSettingsRequest {
+    UpdateComputerSettingsRequest {
+        user_id: user.into(),
+        agent_id: agent.into(),
+        isolated,
+        shared_enabled,
+        expected_version,
     }
 }

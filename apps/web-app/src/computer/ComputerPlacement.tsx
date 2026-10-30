@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, type FormEvent, type RefObject } from 'react';
-import type { ComputerViewState } from '@magnet/api-contract';
+import type { ComputerViewState, OwnComputer } from '@magnet/api-contract';
 import type { ComputerApi } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import { SkeletonRows } from '../states/Skeleton';
+import { OwnComputerNotice, useOwnDelete, type OwnDeleteControl } from './OwnComputerNotice';
 import { useComputerSettings, type ComputerSettingsControl } from './useComputerSettings';
+import { useComputerStatus } from './useComputerStatus';
 
 /** Props of ComputerPlacement. */
 export interface ComputerPlacementProps {
@@ -173,9 +175,20 @@ function statusText(
 }
 
 /** Polite status line: what a save means for the running computer, or the conflict notice. */
-function StatusLine({ text, warning }: { text: string; warning: boolean }) {
+function StatusLine(props: {
+  text: string;
+  warning: boolean;
+  statusRef: RefObject<HTMLParagraphElement>;
+}) {
+  const { text, warning, statusRef } = props;
   return (
-    <p className="placement-status" data-warning={warning} role="status">
+    <p
+      ref={statusRef}
+      tabIndex={-1}
+      className="placement-status"
+      data-warning={warning}
+      role="status"
+    >
       {text && (
         <span key={text} className="placement-status-text">
           {text}
@@ -217,11 +230,19 @@ function SaveError({ settings }: { settings: ComputerSettingsControl }) {
   );
 }
 
-interface FormProps extends FieldsProps {
-  state: ComputerViewState | undefined;
+function PlacementStatus({ settings, handle, state, owned }: Omit<FormProps, 'agentId'>) {
+  const text = settings.conflicted
+    ? CONFLICT_TEXT
+    : owned.message || statusText(settings, handle, state);
+  return <StatusLine text={text} warning={settings.conflicted} statusRef={owned.statusRef} />;
 }
 
-function PlacementForm({ settings, handle, agentId, state }: FormProps) {
+interface FormProps extends FieldsProps {
+  state: ComputerViewState | undefined;
+  owned: OwnDeleteControl;
+}
+
+function PlacementForm({ settings, handle, agentId, state, owned }: FormProps) {
   const { dirty, saving } = settings;
   const formRef = useRef<HTMLFormElement>(null);
   useKeepFocus(formRef, dirty, saving);
@@ -240,7 +261,7 @@ function PlacementForm({ settings, handle, agentId, state }: FormProps) {
       <Group settings={settings} handle={handle} agentId={agentId} />
       <SaveError settings={settings} />
       <SaveActions settings={settings} />
-      <StatusLine text={statusText(settings, handle, state)} warning={settings.conflicted} />
+      <PlacementStatus {...{ settings, handle, state, owned }} />
     </form>
   );
 }
@@ -264,19 +285,62 @@ function Body(props: FormProps) {
  * @param props - api, agent, handle, tab activity, computer state and the sign-out callback.
  * @returns the placement block, or nothing when the agent has no settings.
  */
-export function ComputerPlacement({
-  api,
-  agentId,
-  handle,
-  active,
-  computerState,
-  onUnauthorized,
-}: ComputerPlacementProps) {
-  const settings = useComputerSettings({ api, agentId, enabled: active, onUnauthorized });
+export function ComputerPlacement(props: ComputerPlacementProps) {
+  const { api, agentId, handle, active, computerState, onUnauthorized } = props;
+  const raw = useComputerSettings({ api, agentId, enabled: active, onUnauthorized });
+  const { own, owned, settings } = useOwnComputer(props, raw);
   if (settings.phase === 'absent') return null;
   return (
     <div className="computer-placement" data-testid="computer-placement">
-      <Body settings={settings} handle={handle} agentId={agentId} state={computerState} />
+      <Body
+        settings={settings}
+        handle={handle}
+        agentId={agentId}
+        state={computerState}
+        owned={owned}
+      />
+      <LeftoverOwn settings={settings} own={own} owned={owned} />
     </div>
   );
+}
+
+/**
+ * The status read for the leftover own computer and the delete that goes with it. A placement
+ * edit or save forgets the delete message, and a saved placement reads the status again because
+ * asleep and offline are not polled.
+ */
+function useOwnComputer(props: ComputerPlacementProps, raw: ComputerSettingsControl) {
+  const { api, agentId, handle, active, onUnauthorized } = props;
+  const polled = useComputerStatus({ api, agentId, enabled: active, onUnauthorized });
+  const own = polled.status?.own_computer;
+  const present = own !== undefined;
+  const refresh = polled.refresh;
+  const owned = useOwnDelete({ api, agentId, handle, present, refresh, onUnauthorized });
+  const { clearMessage } = owned;
+  const settings = {
+    ...raw,
+    edit: (change: Parameters<typeof raw.edit>[0]) => {
+      clearMessage();
+      raw.edit(change);
+    },
+    save: () => {
+      clearMessage();
+      raw.save();
+    },
+  };
+  useEffect(() => {
+    if (raw.justSaved) refresh();
+  }, [raw.justSaved, refresh]);
+  return { own, owned, settings };
+}
+
+/** The leftover notice, only while the saved placement is the shared computer. */
+function LeftoverOwn(props: {
+  settings: ComputerSettingsControl;
+  own: OwnComputer | undefined;
+  owned: OwnDeleteControl;
+}) {
+  const { settings, own, owned } = props;
+  if (!own || settings.phase !== 'ready' || settings.saved?.isolated !== false) return null;
+  return <OwnComputerNotice own={own} remove={owned.remove} busy={owned.busy} />;
 }

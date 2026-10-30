@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import type { Agents, ProviderConnections } from '@magnet/guard-proto';
+import type { Agents, Computer, ProviderConnections } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -10,6 +10,7 @@ import { createRoutes } from './routes.js';
 import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
 const getAgent = vi.fn();
+const deleteOwnComputer = vi.fn(() => Promise.resolve({ vmId: 'v', deleted: true }));
 
 const USER_A = ulid();
 const USER_B = ulid();
@@ -50,6 +51,7 @@ beforeAll(async () => {
       agents: { ...stubAgents(listAgents), getAgent } as unknown as Client<typeof Agents>,
       pool,
       webOrigin: ORIGIN,
+      computer: { deleteOwnComputer } as unknown as Client<typeof Computer>,
     }),
   });
   base = `http://127.0.0.1:${server.port}`;
@@ -373,5 +375,13 @@ describe('routes', () => {
     expect(pre.headers.get('access-control-allow-origin')).toBe(ORIGIN);
     expect(pre.headers.get('access-control-allow-methods')).toContain('PUT');
     expect(pre.headers.get('access-control-allow-methods')).toContain('DELETE');
+  });
+
+  it('DELETE /v1/agents/:id/computer/own is registered behind auth', async () => {
+    const url = `${base}/v1/agents/${ulid()}/computer/own`;
+    expect((await fetch(url, { method: 'DELETE' })).status).toBe(401);
+    const res = await fetch(url, { method: 'DELETE', headers: { authorization: 'Bearer good-a' } });
+    expect(res.status).toBe(204);
+    expect(deleteOwnComputer).toHaveBeenCalledTimes(1);
   });
 });

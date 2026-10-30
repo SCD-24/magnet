@@ -35,6 +35,13 @@ service Computer {
   rpc Sleep(SleepRequest) returns (SleepResponse);
   // Rebuilds the VM from its image (any state to STARTING); the /shared volume is kept.
   rpc Reset(ResetRequest) returns (ResetResponse);
+  // Deletes the agent's own isolated VM; never the user's shared VM. Only the Platform API may
+  // call it; every other caller gets PERMISSION_DENIED. reason UNUSED refuses with
+  // FAILED_PRECONDITION ("own_computer_in_use") while the agent's settings still have
+  // isolated = true; AGENT_DELETED also deletes the agent's computer settings row. A missing VM
+  // row is success (deleted = false). UNAVAILABLE ("vm_busy") while a live claim holds the VM.
+  // Appends one computer.deleted event {vm_id, agent_id, reason} after the row is deleted.
+  rpc DeleteOwnComputer(DeleteOwnComputerRequest) returns (DeleteOwnComputerResponse);
   // Relays the RFB (VNC) byte stream of the agent's desktop through the VM daemon's desktop
   // socket. The first client message names the desktop (user_id, agent_id) and carries no
   // data; every later client message carries bytes for the desktop. The VM must be RUNNING
@@ -245,6 +252,38 @@ message GetStatusResponse {
   ControlLock lock = 10;
   // Bumped on every lock change; 0 while the lock never changed.
   int32 lock_version = 11;
+  // The agent's own isolated VM, present only while the agent's placement is shared and an
+  // isolated VM row still exists for it (so the caller can offer to delete it).
+  OwnComputer own_computer = 12;
+}
+
+message OwnComputer {
+  string vm_id = 1;
+  VmState state = 2;
+  // Unix seconds of the VM's last activity.
+  int64 last_active_at = 3;
+}
+
+// Why the agent's own computer is being deleted.
+enum DeleteOwnComputerReason {
+  DELETE_OWN_COMPUTER_REASON_UNSPECIFIED = 0;
+  // The agent no longer uses an isolated VM: refused while its settings still say isolated.
+  DELETE_OWN_COMPUTER_REASON_UNUSED = 1;
+  // The agent itself is being deleted: its computer settings row is deleted too.
+  DELETE_OWN_COMPUTER_REASON_AGENT_DELETED = 2;
+}
+
+message DeleteOwnComputerRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  DeleteOwnComputerReason reason = 3;
+}
+
+message DeleteOwnComputerResponse {
+  // The deleted VM; empty when there was no isolated VM row.
+  string vm_id = 1;
+  // False when no isolated VM row existed (already deleted).
+  bool deleted = 2;
 }
 
 message SleepRequest {

@@ -243,6 +243,9 @@ describe('routes', () => {
     expect(isComputerRoute('POST', `/v1/agents/${AGENT}/computer`)).toBe(false);
     expect(isComputerRoute('POST', `/v1/agents/${AGENT}/computer/view-ticket`)).toBe(true);
     expect(isComputerRoute('GET', `/v1/agents/${AGENT}/computer/view-ticket`)).toBe(false);
+    expect(isComputerRoute('DELETE', `/v1/agents/${AGENT}/computer/own`)).toBe(true);
+    expect(isComputerRoute('GET', `/v1/agents/${AGENT}/computer/own`)).toBe(false);
+    expect(isComputerRoute('DELETE', `/v1/agents/${AGENT}/computer`)).toBe(false);
   });
 
   it('GET returns the status', async () => {

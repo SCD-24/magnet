@@ -25,6 +25,18 @@ describe('computer contract', () => {
     expect(ComputerStatus.safeParse({ state: 'agent' }).success).toBe(false);
   });
 
+  it('parses a status with an own computer and rejects a bad one', () => {
+    const base = { state: 'agent', eta_seconds: 0, lock_version: 1 };
+    const own = { state: 'asleep', last_active_at: 1_700_000_000 };
+    expect(ComputerStatus.parse({ ...base, own_computer: own }).own_computer).toEqual(own);
+    expect(
+      ComputerStatus.safeParse({ ...base, own_computer: { ...own, state: 'x' } }).success,
+    ).toBe(false);
+    expect(
+      ComputerStatus.safeParse({ ...base, own_computer: { ...own, last_active_at: -1 } }).success,
+    ).toBe(false);
+  });
+
   it('parses a ticket that expires in 60 seconds', () => {
     expect(COMPUTER_VIEW_TICKET_TTL_SECONDS).toBe(60);
     expect(ComputerViewTicket.parse({ ticket: 't', expires_in: 60 }).expires_in).toBe(60);

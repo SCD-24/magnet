@@ -1,44 +1,22 @@
 //! The `Computer` service over a real mTLS gRPC channel (in-memory store and driver).
 mod common;
 
-use common::grpc::{serve, status, AGENT2, OTHER_AGENT, OTHER_USER};
+use common::grpc::{ensure, serve, status, update, AGENT2, OTHER_AGENT, OTHER_USER};
 use common::{AGENT, USER};
 use computer_runtime::machine::VmKind as RowKind;
 use guard_proto::computer::v1::{
-    ComputerSettings, EnsureRunningRequest, GetComputerSettingsRequest, ResetRequest, RestorePath,
-    SleepRequest, UpdateComputerSettingsRequest, VmKind, VmState,
+    ComputerSettings, GetComputerSettingsRequest, ResetRequest, RestorePath, SleepRequest, VmKind,
+    VmState,
 };
 use tonic::Code;
 
 /// An agent nobody owns.
 const STRANGER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
-fn ensure(user: &str, agent: &str) -> EnsureRunningRequest {
-    EnsureRunningRequest {
-        user_id: user.into(),
-        agent_id: agent.into(),
-    }
-}
-
 fn sleep(agent: &str) -> SleepRequest {
     SleepRequest {
         user_id: USER.into(),
         agent_id: agent.into(),
-    }
-}
-
-fn update(
-    user: &str,
-    agent: &str,
-    (isolated, shared_enabled): (bool, bool),
-    expected_version: i32,
-) -> UpdateComputerSettingsRequest {
-    UpdateComputerSettingsRequest {
-        user_id: user.into(),
-        agent_id: agent.into(),
-        isolated,
-        shared_enabled,
-        expected_version,
     }
 }
 

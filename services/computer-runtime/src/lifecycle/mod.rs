@@ -71,6 +71,7 @@ use crate::machine::{VmKind, VmState};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
 
+mod delete;
 mod desktop;
 mod fence;
 mod lease;

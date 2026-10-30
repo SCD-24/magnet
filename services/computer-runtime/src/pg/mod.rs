@@ -7,6 +7,7 @@ use crate::store::StoreError;
 
 mod actions;
 mod control;
+mod delete;
 mod files;
 mod rows;
 mod settings;

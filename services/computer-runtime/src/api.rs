@@ -4,6 +4,7 @@
 #![allow(clippy::result_large_err)]
 
 mod auth;
+mod delete;
 mod execute;
 mod shared;
 mod stream;
@@ -13,7 +14,8 @@ use std::sync::Arc;
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
     AcquireControlRequest, CommitSharedFileRequest, ComputerSettings, ControlLock, ControlResponse,
-    DeleteSharedFileRequest, DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
+    DeleteOwnComputerRequest, DeleteOwnComputerResponse, DeleteSharedFileRequest,
+    DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
     ExecuteComputerActionRequest, ExecuteComputerActionResponse, ExecuteFileActionRequest,
     ExecuteFileActionResponse, GetComputerSettingsRequest, GetControlRequest, GetStatusRequest,
     GetStatusResponse, ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest,
@@ -36,7 +38,7 @@ use crate::shared::SharedFiles;
 use crate::store::VmRow;
 
 use auth::{authorize, ids};
-pub use auth::{check_caller, check_executor, check_vm_caller};
+pub use auth::{check_caller, check_executor, check_platform_api, check_vm_caller};
 use stream::relay;
 
 /// The `Computer` service.
@@ -190,26 +192,7 @@ impl Computer for ComputerService {
         &self,
         request: Request<GetStatusRequest>,
     ) -> Result<Response<GetStatusResponse>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
-        let row = self.lifecycle.status(&place.key).await?;
-        let shared_enabled = self.lifecycle.shared_access(&row, &r.agent_id).await?;
-        let l = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
-        Ok(Response::new(GetStatusResponse {
-            eta_seconds: eta_seconds(&row),
-            restore_path: RestorePath::of(Some(row.state)).to_proto() as i32,
-            shared_enabled,
-            lock: lock_of(l.state) as i32,
-            lock_version: l.version,
-            version: row.version,
-            state: row.state.to_proto() as i32,
-            kind: row.kind.to_proto() as i32,
-            agent_id: row.agent_id.unwrap_or_default(),
-            user_id: row.user_id,
-            vm_id: row.id,
-        }))
+        self.status_of(request).await
     }
 
     type OpenStreamStream = ReceiverStream<Result<OpenStreamResponse, Status>>;
@@ -343,6 +326,13 @@ impl Computer for ComputerService {
         request: Request<DeleteSharedFileRequest>,
     ) -> Result<Response<DeleteSharedFileResponse>, Status> {
         self.delete_shared(request).await
+    }
+
+    async fn delete_own_computer(
+        &self,
+        request: Request<DeleteOwnComputerRequest>,
+    ) -> Result<Response<DeleteOwnComputerResponse>, Status> {
+        self.delete_own(request).await
     }
 
     async fn list_shared_changes(

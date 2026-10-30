@@ -35,6 +35,20 @@ export const ComputerViewState = z.enum(['asleep', 'waking', 'agent', 'user', 'o
 /** Inferred type of {@link ComputerViewState}. */
 export type ComputerViewState = z.infer<typeof ComputerViewState>;
 
+/** State of an agent's own (isolated) VM: `running`, `waking`, `asleep` (paused or hibernated) or `offline`. */
+export const OwnComputerState = z.enum(['running', 'waking', 'asleep', 'offline']);
+/** Inferred type of {@link OwnComputerState}. */
+export type OwnComputerState = z.infer<typeof OwnComputerState>;
+
+/** An agent's own VM that lingers while its settings place the agent on the shared VM. */
+export const OwnComputer = z.object({
+  state: OwnComputerState,
+  /** Unix seconds of the VM's last activity. */
+  last_active_at: z.number().int().min(0),
+});
+/** Inferred type of {@link OwnComputer}. */
+export type OwnComputer = z.infer<typeof OwnComputer>;
+
 /** Response of `GET /v1/agents/{id}/computer`. */
 export const ComputerStatus = z.object({
   state: ComputerViewState,
@@ -49,6 +63,11 @@ export const ComputerStatus = z.object({
    * (the state is then `offline`). Absent or true otherwise.
    */
   available: z.boolean().optional(),
+  /**
+   * The agent's own VM while its settings place it on the shared VM (deletable with
+   * `DELETE /v1/agents/{id}/computer/own`). Absent when there is none.
+   */
+  own_computer: OwnComputer.optional(),
 });
 /** Inferred type of {@link ComputerStatus}. */
 export type ComputerStatus = z.infer<typeof ComputerStatus>;

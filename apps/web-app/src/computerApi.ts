@@ -34,6 +34,11 @@ export interface ComputerApi {
     agentId: string,
     request: PutComputerSettings,
   ): Promise<ComputerSettingsSaved>;
+  /**
+   * Deletes the agent's own computer once its settings no longer use it. Resolves also when there
+   * was none; rejects with a 409 ApiError while the agent uses it again and a 503 while busy.
+   */
+  deleteOwnComputer(agentId: string): Promise<void>;
 }
 
 /** Everything the Computer tab needs to read the status and open the live view. */
@@ -55,14 +60,21 @@ function computerUrl(base: string, agentId: string, suffix = ''): string {
  * @returns the computer client.
  */
 export function computerApi(config: ApiConfig): ComputerApi {
-  const call = (agentId: string, suffix: string, body?: unknown, method?: 'POST' | 'PUT') =>
-    send<unknown>(config, computerUrl(config.apiUrl, agentId, suffix), body, method);
+  const call = (
+    agentId: string,
+    suffix: string,
+    body?: unknown,
+    method?: 'POST' | 'PUT' | 'DELETE',
+  ) => send<unknown>(config, computerUrl(config.apiUrl, agentId, suffix), body, method);
   return {
     getComputerStatus: async (agentId) => ComputerStatus.parse(await call(agentId, '')),
     getComputerSettings: async (agentId) =>
       ComputerSettings.parse(await call(agentId, '/settings')),
     putComputerSettings: async (agentId, request) =>
       ComputerSettingsSaved.parse(await call(agentId, '/settings', request, 'PUT')),
+    deleteOwnComputer: async (agentId) => {
+      await call(agentId, '/own', undefined, 'DELETE');
+    },
     setControl: async (agentId, request) =>
       ComputerControlResponse.parse(await call(agentId, '/control', request, 'POST')),
     createViewTicket: async (agentId) =>

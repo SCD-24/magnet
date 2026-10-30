@@ -1,0 +1,137 @@
+//! Deleting an agent's own (isolated) VM: claim it, destroy it under the lease, then delete the
+//! row, record the deletion and (for a deleted agent) drop its settings in one write.
+
+use tonic::Status;
+
+use crate::driver::DriverErrorKind;
+use crate::machine::{DeleteReason, VmKind};
+use crate::store::{Pending, VmKey, VmOp, VmRow};
+
+use super::lease::{Fault, Leased};
+use super::{driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS};
+
+fn own_computer_in_use() -> Status {
+    Status::failed_precondition("own_computer_in_use")
+}
+
+fn cold_tier_unavailable() -> Status {
+    Status::unavailable("cold_tier_unavailable")
+}
+
+/// The key of `agent_id`'s own VM.
+fn own_key(user_id: &str, agent_id: &str) -> VmKey {
+    VmKey {
+        user_id: user_id.to_string(),
+        kind: VmKind::Isolated,
+        agent_id: Some(agent_id.to_string()),
+    }
+}
+
+impl Lifecycle {
+    /// Deletes `agent_id`'s own (isolated) VM; the user's shared VM is never looked at. Returns
+    /// the deleted VM's id, or `None` when there was none (success: a retry finds nothing).
+    /// `Unused` is refused (`FAILED_PRECONDITION`, `own_computer_in_use`) while the agent's
+    /// settings say isolated, checked again under the claim before the destroy; `AgentDeleted`
+    /// also deletes the agent's settings, with or without a VM. A live claim answers `UNAVAILABLE` (`vm_busy`). Otherwise the VM is claimed
+    /// (`delete`), destroyed under the lease, and its row deleted with one `computer.deleted`
+    /// event. A destroy that fails leaves the row with its claim released, so a retry may
+    /// delete it: `UNAVAILABLE` (`cold_tier_unavailable`) when the cold tier is down.
+    pub async fn delete_own_computer(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        reason: DeleteReason,
+    ) -> Result<Option<String>, Status> {
+        if reason == DeleteReason::Unused && self.settings(user_id, agent_id).await?.isolated {
+            return Err(own_computer_in_use());
+        }
+        let Some(row) = self.store.get(&own_key(user_id, agent_id)).await? else {
+            if reason == DeleteReason::AgentDeleted {
+                self.store.delete_settings(user_id, agent_id).await?;
+            }
+            return Ok(None);
+        };
+        let now = self.clock.now_secs();
+        if row.pending.is_some_and(|p| p.live(now)) {
+            return Err(vm_busy());
+        }
+        let claim = Some(self.claim_until(VmOp::Delete, now));
+        let claimed = self.store.claim(&row, claim).await?.ok_or_else(vm_busy)?;
+        self.recheck_unused(&claimed, user_id, agent_id, reason)
+            .await?;
+        let spec = claimed.spec();
+        let destroyed = self.leased(claimed, self.driver.destroy(&spec)).await;
+        self.finish_delete(destroyed, reason).await?;
+        Ok(Some(row.id))
+    }
+
+    /// Re-reads the settings of an `Unused` delete under its claim, so an agent switched back to
+    /// its own computer since the first check keeps it: the claim is released (the row stays
+    /// claimable) and `FAILED_PRECONDITION` (`own_computer_in_use`) returned. A failed read
+    /// releases the claim too.
+    async fn recheck_unused(
+        &self,
+        claimed: &VmRow,
+        user_id: &str,
+        agent_id: &str,
+        reason: DeleteReason,
+    ) -> Result<(), Status> {
+        if reason != DeleteReason::Unused {
+            return Ok(());
+        }
+        let refused = match self.settings(user_id, agent_id).await {
+            Ok(settings) => settings.isolated.then(own_computer_in_use),
+            Err(e) => Some(e),
+        };
+        let Some(status) = refused else {
+            return Ok(());
+        };
+        self.release_logged(claimed, &[]).await;
+        Err(status)
+    }
+
+    /// Ends a delete after its destroy: deletes the row on success; on a driver error releases
+    /// the claim so the delete may be retried; past the deadline or with the lease lost, fails
+    /// the VM as every other driver call does.
+    async fn finish_delete(&self, destroyed: Leased, reason: DeleteReason) -> Result<(), Status> {
+        let Leased { row, unseen, done } = destroyed;
+        let e = match done {
+            Ok(()) => return self.remove_row(row, reason, &unseen).await,
+            Err(Fault::Driver(e)) => e,
+            Err(Fault::Timeout) => return Err(self.abandon(&row, VmOp::Delete, &unseen).await),
+            Err(Fault::LeaseLost) => {
+                return Err(self.lease_lost(&row, VmOp::Delete, &unseen).await);
+            }
+        };
+        self.release_logged(&row, &unseen).await;
+        if e.kind() == DriverErrorKind::ColdTierUnavailable {
+            tracing::warn!(error = %e, vm_id = %row.id, "vm not deleted: cold tier unavailable");
+            return Err(cold_tier_unavailable());
+        }
+        Err(driver_status(&e))
+    }
+
+    /// Deletes the destroyed VM's row (CAS on `ours`), on a later version when that one carries
+    /// a renewal this holder `sent` but never saw land. `UNAVAILABLE` (`vm_busy`) when the row
+    /// moved on.
+    async fn remove_row(
+        &self,
+        mut ours: VmRow,
+        reason: DeleteReason,
+        sent: &[Pending],
+    ) -> Result<(), Status> {
+        for _ in 0..MAX_ATTEMPTS {
+            let now = self.clock.now_secs();
+            if self.store.delete_vm(&ours, reason, now).await? {
+                tracing::info!(vm_id = %ours.id, reason = reason.as_str(), "vm deleted");
+                return Ok(());
+            }
+            match self.adopt(&ours, sent).await? {
+                Some(current) => ours = current,
+                None => break,
+            }
+        }
+        tracing::warn!(vm_id = %ours.id, "vm destroyed but its row moved on: row not deleted");
+        Err(vm_busy())
+    }
+}

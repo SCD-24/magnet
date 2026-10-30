@@ -215,6 +215,9 @@ impl VmDriver for FirecrackerDriver {
         self.run("restore_archived", vm, self.restore_archived_locked(vm))
             .await
     }
+    async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.run("destroy", vm, self.destroy_locked(vm)).await
+    }
     /// Reads the VM's identity expiry record ([`renewal::due`]); needs no lock, since the
     /// record is replaced by a rename.
     async fn renewal_due(&self, vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {

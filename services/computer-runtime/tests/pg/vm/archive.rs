@@ -119,6 +119,10 @@ impl VmDriver for ClaimProbe {
         self.record("archive", vm).await;
         self.inner.archive(vm).await
     }
+    async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.record("destroy", vm).await;
+        self.inner.destroy(vm).await
+    }
     async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.restore_archived(vm).await
     }

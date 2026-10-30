@@ -15,7 +15,7 @@ use super::{DriverError, Observe, Observed, VmDriver, VmSpec, VmmState};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriverCall {
     /// Operation name: `start`, `pause`, `resume`, `hibernate`, `restore`, `reset`, `stop`,
-    /// `archive` or `restore_archived`.
+    /// `archive`, `restore_archived` or `destroy`.
     pub op: &'static str,
     /// The VM the call was for.
     pub vm_id: String,
@@ -86,6 +86,7 @@ impl FakeVm {
                 self.archived_snapshot |= self.snapshot;
                 self.snapshot = false;
             }
+            "destroy" => *self = Self::default(),
             _ => unreachable!("unknown driver op {op}"),
         }
     }
@@ -120,6 +121,7 @@ pub struct FakeDriver {
     calls: Mutex<Vec<DriverCall>>,
     failing: Mutex<HashSet<&'static str>>,
     failing_after: Mutex<HashSet<&'static str>>,
+    cold_tier_down: Mutex<HashSet<&'static str>>,
     delay: Mutex<Duration>,
     vms: Mutex<HashMap<String, FakeVm>>,
     renewals: Mutex<HashSet<String>>,
@@ -156,10 +158,17 @@ impl FakeDriver {
         self.failing_after.lock().unwrap().insert(op);
     }
 
+    /// Makes every `op` call fail, changing nothing, with
+    /// [`super::DriverErrorKind::ColdTierUnavailable`] until `succeed_on` is called for it.
+    pub fn fail_cold_tier_on(&self, op: &'static str) {
+        self.cold_tier_down.lock().unwrap().insert(op);
+    }
+
     /// Stops failing `op`, whether it fails before or after taking effect.
     pub fn succeed_on(&self, op: &'static str) {
         self.failing.lock().unwrap().remove(op);
         self.failing_after.lock().unwrap().remove(op);
+        self.cold_tier_down.lock().unwrap().remove(op);
     }
 
     /// Makes [`VmDriver::renewal_due`] answer due for `vm_id` until its next successful reset.
@@ -200,6 +209,11 @@ impl FakeDriver {
         });
         if self.failing.lock().unwrap().contains(op) {
             return Err(DriverError::new(format!("{op} failed")));
+        }
+        if self.cold_tier_down.lock().unwrap().contains(op) {
+            return Err(DriverError::cold_tier_unavailable(format!(
+                "{op}: cold tier unavailable"
+            )));
         }
         let mut vms = self.vms.lock().unwrap();
         let mut next = vms.get(&vm.id).cloned().unwrap_or_default();
@@ -247,6 +261,9 @@ impl VmDriver for FakeDriver {
     async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("restore_archived", vm).await
     }
+    async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.run("destroy", vm).await
+    }
     /// Not recorded as a call.
     async fn renewal_due(&self, vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
         let due = self.renewals.lock().unwrap().contains(&vm.id);
@@ -275,3 +292,60 @@ impl Observe for FakeDriver {
 #[cfg(test)]
 #[path = "fake_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod destroy_tests {
+    use super::{DriverError, FakeDriver, Observe, Observed, VmDriver, VmSpec};
+    use crate::machine::VmKind;
+
+    fn spec(id: &str) -> VmSpec {
+        VmSpec {
+            id: id.into(),
+            user_id: "user".into(),
+            kind: VmKind::Shared,
+            agent_id: None,
+            image_version: "img".into(),
+        }
+    }
+
+    async fn run(d: &FakeDriver, op: &str, vm: &VmSpec) -> Result<(), DriverError> {
+        match op {
+            "start" => d.start(vm).await,
+            "pause" => d.pause(vm).await,
+            "hibernate" => d.hibernate(vm).await,
+            "archive" => d.archive(vm).await,
+            _ => unreachable!("{op}"),
+        }
+    }
+
+    /// Destroy succeeds from running, paused, hibernated, archived and failed (a start that
+    /// failed after taking effect), strict or not, and leaves nothing; a second one succeeds.
+    #[tokio::test]
+    async fn destroy_clears_the_vm_from_every_state_idempotently() {
+        let states: [(&str, &[&str]); 5] = [
+            ("running", &["start"]),
+            ("paused", &["start", "pause"]),
+            ("hibernated", &["start", "pause", "hibernate"]),
+            ("archived", &["start", "pause", "hibernate", "archive"]),
+            ("failed", &["start"]),
+        ];
+        for d in [FakeDriver::new(), FakeDriver::strict()] {
+            for (name, ops) in states {
+                let vm = spec(name);
+                if name == "failed" {
+                    d.fail_after("start");
+                }
+                for op in ops {
+                    let _ = run(&d, op, &vm).await;
+                }
+                d.succeed_on("start");
+                for round in 0..2 {
+                    assert_eq!(d.destroy(&vm).await, Ok(()), "{name}, round {round}");
+                    assert_eq!(d.observe(&vm).await.unwrap(), Observed::default(), "{name}");
+                    assert!(!d.has_vmm(&vm).await.unwrap() && !d.has_snapshot(&vm).await.unwrap());
+                }
+            }
+            assert_eq!(d.count("destroy"), 2 * states.len());
+        }
+    }
+}

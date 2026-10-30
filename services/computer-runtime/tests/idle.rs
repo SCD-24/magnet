@@ -321,6 +321,9 @@ impl VmDriver for HangingDriver {
     async fn archive(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.archive(vm).await
     }
+    async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.inner.destroy(vm).await
+    }
     async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.restore_archived(vm).await
     }

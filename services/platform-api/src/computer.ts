@@ -3,7 +3,12 @@ import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { COMPUTER_VIEW_TICKET_TTL_SECONDS } from '@magnet/api-contract';
-import type { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
+import type {
+  ComputerStatus,
+  ComputerViewTicket,
+  OwnComputer,
+  OwnComputerState,
+} from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
@@ -16,6 +21,8 @@ import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of an agent's computer status (GET); capture 1 is the agent id. */
 export const AGENT_COMPUTER_PATH = /^\/v1\/agents\/([^/]+)\/computer$/;
+/** Path of an agent's own computer (DELETE); capture 1 is the agent id. */
+export const OWN_COMPUTER_PATH = /^\/v1\/agents\/([^/]+)\/computer\/own$/;
 /** Path that issues a stream ticket (POST); capture 1 is the agent id. */
 export const VIEW_TICKET_PATH = /^\/v1\/agents\/([^/]+)\/computer\/view-ticket$/;
 
@@ -62,6 +69,7 @@ const HTTP_UNAVAILABLE = 503;
 const NONCE_BYTES = 16;
 const MS_PER_SECOND = 1000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
 /**
  * Whether a request is one of the computer routes.
@@ -70,6 +78,7 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
  */
 export function isComputerRoute(method: string | undefined, path: string): boolean {
   if (AGENT_COMPUTER_PATH.test(path)) return method === 'GET';
+  if (OWN_COMPUTER_PATH.test(path)) return method === 'DELETE';
   return VIEW_TICKET_PATH.test(path) && method === 'POST';
 }
 
@@ -137,14 +146,35 @@ export interface RuntimeStatus {
   lock: ControlLock;
   lockVersion: number;
   etaSeconds: number;
+  /** The agent's own VM, when the runtime reports one next to a shared placement. */
+  ownComputer?: { state: VmState; lastActiveAt: bigint } | undefined;
 }
+
+const OWN_STATES: Partial<Record<VmState, OwnComputerState>> = {
+  [VmState.RUNNING]: 'running',
+  [VmState.STARTING]: 'waking',
+  [VmState.PAUSED]: 'asleep',
+  [VmState.HIBERNATED]: 'asleep',
+};
+
+function ownStatus({ ownComputer: own }: RuntimeStatus): { own_computer?: OwnComputer } {
+  if (own === undefined) return {};
+  const state = OWN_STATES[own.state] ?? 'offline';
+  return { own_computer: { state, last_active_at: Math.max(0, Number(own.lastActiveAt)) } };
+}
+
+const baseStatus = (s: RuntimeStatus) => ({
+  ...ownStatus(s),
+  eta_seconds: Math.max(0, s.etaSeconds),
+  lock_version: Math.max(0, s.lockVersion),
+});
 
 /**
  * Map the Computer Runtime's VM state and lock to what the viewer sees.
  * @param s - runtime status.
  */
 export function toViewStatus(s: RuntimeStatus): ComputerStatus {
-  const base = { eta_seconds: Math.max(0, s.etaSeconds), lock_version: Math.max(0, s.lockVersion) };
+  const base = baseStatus(s);
   switch (s.state) {
     case VmState.STARTING:
       return { ...base, state: 'waking' };
@@ -166,7 +196,7 @@ export function toViewStatus(s: RuntimeStatus): ComputerStatus {
   }
 }
 
-/** A desktop's VM and input lock, as the runtime reports them. */
+/** A desktop's VM and input lock, as the runtime reports them; `vmId` is empty without a VM. */
 export interface DesktopStatus extends RuntimeStatus {
   vmId: string;
 }
@@ -178,22 +208,23 @@ export interface DesktopStatus extends RuntimeStatus {
  * @param computer - Computer Runtime client.
  * @param userId - owner.
  * @param agentId - agent.
+ * @param allowNoVm - answer a VM that was never started (reported only next to an own VM) with an
+ *   empty `vmId`; otherwise it throws ConnectError NotFound, as when there is no own VM.
  */
 export async function getDesktopStatus(
   computer: Client<typeof Computer>,
   userId: string,
   agentId: string,
+  allowNoVm = false,
 ): Promise<DesktopStatus> {
-  const vm = await computer.getStatus({ userId, agentId }, { timeoutMs: COMPUTER_RPC_TIMEOUT_MS });
-  const { vmId, state, etaSeconds } = vm;
-  if (vm.kind !== VmKind.SHARED) {
-    return { vmId, state, etaSeconds, lock: vm.lock, lockVersion: vm.lockVersion };
+  const vm = await computer.getStatus({ userId, agentId }, RPC);
+  const { vmId, state, etaSeconds, ownComputer } = vm;
+  if (vmId === '' && !allowNoVm) throw new ConnectError('vm_not_found', Code.NotFound);
+  if (vm.kind !== VmKind.SHARED || vmId === '') {
+    return { vmId, state, etaSeconds, lock: vm.lock, lockVersion: vm.lockVersion, ownComputer };
   }
-  const control = await computer.getControl(
-    { userId, agentId },
-    { timeoutMs: COMPUTER_RPC_TIMEOUT_MS },
-  );
-  return { vmId, state, etaSeconds, lock: control.lock, lockVersion: control.lockVersion };
+  const { lock, lockVersion } = await computer.getControl({ userId, agentId }, RPC);
+  return { vmId, state, etaSeconds, lock, lockVersion, ownComputer };
 }
 
 /** Status of a desktop whose VM was never started: asleep, to be woken by the first view. */
@@ -220,7 +251,8 @@ export async function readStatus(
   agentId: string,
 ): Promise<ComputerStatus> {
   try {
-    return toViewStatus(await getDesktopStatus(computer, userId, agentId));
+    const st = await getDesktopStatus(computer, userId, agentId, true);
+    return st.vmId === '' ? { ...NEVER_STARTED, ...ownStatus(st) } : toViewStatus(st);
   } catch (err) {
     return err instanceof ConnectError && err.code === Code.NotFound ? NEVER_STARTED : UNREACHABLE;
   }
@@ -298,8 +330,8 @@ async function issueTicket(
   }
 }
 
-/** Send the error for a caller who does not own the agent; true when it did. */
-async function refuseNonOwner(
+/** Send the error for a caller who does not own the agent; true when it did. Exported for the own-computer route. */
+export async function refuseNonOwner(
   deps: ComputerDeps,
   userId: string,
   agentId: string,

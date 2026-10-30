@@ -129,6 +129,36 @@ impl VmKind {
     }
 }
 
+/// Why an agent's own (isolated) VM is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteReason {
+    /// The agent no longer uses an isolated VM.
+    Unused,
+    /// The agent itself is being deleted; its settings go too.
+    AgentDeleted,
+}
+
+impl DeleteReason {
+    /// The value recorded in the `computer.deleted` event.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unused => "unused",
+            Self::AgentDeleted => "agent_deleted",
+        }
+    }
+
+    /// Maps a protobuf enum value; `None` for unspecified or unknown values.
+    #[must_use]
+    pub fn from_proto(v: i32) -> Option<Self> {
+        match pb::DeleteOwnComputerReason::try_from(v).ok()? {
+            pb::DeleteOwnComputerReason::Unused => Some(Self::Unused),
+            pb::DeleteOwnComputerReason::AgentDeleted => Some(Self::AgentDeleted),
+            pb::DeleteOwnComputerReason::Unspecified => None,
+        }
+    }
+}
+
 /// An edge of the state machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transition {

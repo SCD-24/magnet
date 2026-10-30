@@ -81,4 +81,5 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/agents/:id/tools/:toolId/permissions` | Read a tool's per-action permission levels for an agent |
 | **PUT** | `/v1/agents/:id/tools/:toolId/permissions` | Set the per-action permission (allow \| ask \| deny) for one of an agent's tools |
 | **PUT** | `/v1/me/default-agent` |  |
+| **DELETE** | `/v1/agents/:id/computer/own` |  |
 <!-- generated:end comp:platform-api -->

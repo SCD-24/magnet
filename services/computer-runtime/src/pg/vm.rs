@@ -1,6 +1,6 @@
 //! `VmStore` over `computer.vm` and `computer.desktop`.
 
-use crate::machine::VmState;
+use crate::machine::{DeleteReason, VmState};
 use crate::settings::SettingsStore;
 use crate::store::{
     DesktopRow, DesktopState, IdleVm, NewVm, Pending, StoreError, VmKey, VmRow, VmStore,
@@ -155,6 +155,19 @@ impl VmStore for PgStore {
             .map(|r| row_of(&r))
             .transpose()
             .map_err(|e| backend(&e))
+    }
+
+    async fn delete_vm(
+        &self,
+        row: &VmRow,
+        reason: DeleteReason,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        self.delete_own_vm(row, reason, now).await
+    }
+
+    async fn delete_settings(&self, user_id: &str, agent_id: &str) -> Result<(), StoreError> {
+        self.delete_agent_settings(user_id, agent_id).await
     }
 
     async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {

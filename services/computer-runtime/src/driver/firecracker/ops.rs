@@ -184,6 +184,20 @@ impl FirecrackerDriver {
         Ok(())
     }
 
+    /// Fails first without the cold tier ([`archive::cold_tier`]), which may hold an archive.
+    /// Then kills any VMM, deletes the VM's whole directory ([`VmLayout::vm_dir`]: volume,
+    /// volume id, snapshot (consumed or not), rootfs and kernel copies, config drive, identity
+    /// expiry, run dir), discards its archive and removes its interrupted archives. Missing
+    /// files are not errors.
+    pub(super) async fn destroy_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        let layout = self.layout(vm)?;
+        archive::cold_tier(&self.cfg)?;
+        self.kill(&layout).await?;
+        files::remove(layout.vm_dir()).await?;
+        archive::discard(&self.cfg, &vm.id).await?;
+        archive::clean_tmp(&self.cfg, &vm.id).await
+    }
+
     /// Brings the archive back ([`Self::bring_back`]); the archive is deleted once the VM is
     /// up.
     pub(super) async fn restore_archived_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
@@ -317,3 +331,168 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "hibernate_tests.rs"]
 mod hibernate_tests;
+
+#[cfg(test)]
+mod destroy_tests {
+    use std::path::PathBuf;
+
+    use super::super::archive::{self, tests::env, tests::hibernated};
+    use super::super::config::FirecrackerConfig;
+    use super::super::layout::{self as paths, VmLayout};
+    use super::super::process::tests::assert_killed;
+    use super::super::tests::{driver, layout, register_stand_in, spec, ID};
+    use super::super::FirecrackerDriver;
+    use crate::driver::{Observe, Observed, VmDriver, VmmState};
+
+    /// Another VM, whose files and archive destroy must never touch.
+    const OTHER: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCE";
+
+    /// Where VM `ID` is when destroy is called.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Start {
+        Running,
+        Paused,
+        Hibernated,
+        Archived,
+        Failed,
+    }
+
+    /// Every state destroy is called from.
+    const STARTS: [Start; 5] = [
+        Start::Running,
+        Start::Paused,
+        Start::Hibernated,
+        Start::Archived,
+        Start::Failed,
+    ];
+
+    /// Brings VM `ID` to `start`; returns the pid of the registered VMM, if any.
+    async fn bring(d: &FirecrackerDriver, l: &VmLayout, start: Start) -> Option<u32> {
+        let snapshot = matches!(start, Start::Hibernated | Start::Archived);
+        hibernated(l, snapshot);
+        match start {
+            Start::Running => Some(register_stand_in(d, l, VmmState::Running)),
+            Start::Paused => Some(register_stand_in(d, l, VmmState::Paused)),
+            Start::Hibernated => None,
+            Start::Archived => {
+                d.archive(&spec(ID)).await.unwrap();
+                None
+            }
+            Start::Failed => {
+                // A crashed VMM: still registered, its process gone, its files left behind.
+                std::fs::write(l.rootfs(), b"rootfs").unwrap();
+                std::fs::create_dir_all(l.snapshot_consumed()).unwrap();
+                let pid = register_stand_in(d, l, VmmState::Running);
+                let pid_t = libc::pid_t::try_from(pid).unwrap();
+                // SAFETY: kill(2) takes plain integers and touches no memory of this process.
+                assert_eq!(unsafe { libc::kill(pid_t, libc::SIGKILL) }, 0);
+                Some(pid)
+            }
+        }
+    }
+
+    /// The VM's own files destroy removes, ending with its root and per-VM directory.
+    fn owned(l: &VmLayout) -> Vec<PathBuf> {
+        vec![
+            l.workspace(),
+            l.volume_id(),
+            l.snapshot_dir(),
+            l.snapshot_consumed(),
+            l.rootfs(),
+            l.config_drive(),
+            l.identity_expiry(),
+            l.kernel(),
+            l.run_dir(),
+            l.root().to_path_buf(),
+            l.vm_dir().to_path_buf(),
+        ]
+    }
+
+    /// The cold-storage directory an interrupted archive of `id` leaves behind.
+    fn tmp_dir(cfg: &FirecrackerConfig, id: &str) -> PathBuf {
+        cfg.archive_dir.join(format!("{id}.tmp-x"))
+    }
+
+    /// Files a boot leaves beside the volume (config drive, identity expiry, kernel copy, run
+    /// dir) and an interrupted archive's `.tmp-` directory of both this VM and `OTHER`.
+    fn leave_leftovers(cfg: &FirecrackerConfig, l: &VmLayout) {
+        for file in [l.config_drive(), l.identity_expiry(), l.kernel()] {
+            std::fs::write(file, b"left").unwrap();
+        }
+        std::fs::create_dir_all(l.run_dir()).unwrap();
+        for id in [ID, OTHER] {
+            std::fs::create_dir_all(tmp_dir(cfg, id)).unwrap();
+        }
+    }
+
+    /// Nothing of VM `ID` is left: no local file, archive, `.tmp-` directory or registry entry.
+    async fn assert_destroyed(
+        d: &FirecrackerDriver,
+        cfg: &FirecrackerConfig,
+        l: &VmLayout,
+        at: &str,
+    ) {
+        let left: Vec<_> = owned(l).into_iter().filter(|p| p.exists()).collect();
+        assert!(left.is_empty(), "{at}: left {left:?}");
+        let cold = paths::archive_dir(cfg, ID).unwrap();
+        assert!(!cold.exists(), "{at}: archive left");
+        assert!(!tmp_dir(cfg, ID).exists(), "{at}: interrupted archive left");
+        assert!(!d.registry().contains_key(ID), "{at}: still registered");
+        assert_eq!(d.observe(&spec(ID)).await.unwrap(), Observed::default());
+    }
+
+    /// From each state, destroy kills any VMM, removes the VM's whole directory (volume,
+    /// snapshot, rootfs, config drive, identity expiry, kernel, run dir), discards the cold
+    /// archive and any interrupted one, and leaves no registry entry; a second destroy
+    /// succeeds. A second VM's archive and interrupted archive stay.
+    #[tokio::test]
+    async fn destroy_removes_the_vm_for_good_from_every_state() {
+        for start in STARTS {
+            let env = env();
+            let d = driver(&env).await;
+            let l = layout(&env);
+            let other = VmLayout::new(&env.cfg, OTHER).unwrap();
+            hibernated(&other, true);
+            d.archive(&spec(OTHER)).await.unwrap();
+            let pid = bring(&d, &l, start).await;
+            assert!(start != Start::Archived || archive::archived(&env.cfg, &l).unwrap());
+            leave_leftovers(&env.cfg, &l);
+
+            for round in 0..2 {
+                d.destroy(&spec(ID)).await.unwrap();
+                assert_destroyed(&d, &env.cfg, &l, &format!("{start:?} round {round}")).await;
+            }
+            if let Some(pid) = pid {
+                assert_killed(pid).await;
+            }
+            assert!(archive::archived(&env.cfg, &other).unwrap(), "{start:?}");
+            assert!(
+                tmp_dir(&env.cfg, OTHER).exists(),
+                "{start:?}: other's tmp dir"
+            );
+        }
+    }
+
+    /// Without the cold-tier marker an archive may sit on an unmounted tier: destroy fails
+    /// before touching anything, so it never reports a VM gone whose archive survives.
+    #[tokio::test]
+    async fn destroy_without_the_cold_tier_fails_and_keeps_everything() {
+        let env = env();
+        let d = driver(&env).await;
+        let l = layout(&env);
+        hibernated(&l, true);
+        std::fs::remove_file(env.cfg.archive_dir.join(archive::COLD_TIER_MARKER)).unwrap();
+        let err = d.destroy(&spec(ID)).await.unwrap_err();
+        assert!(err.message().contains("cold tier unavailable"), "{err}");
+        assert!(owned(&l).iter().take(3).all(|p| p.exists()));
+    }
+
+    /// A VM never seen destroys cleanly: there is nothing to remove.
+    #[tokio::test]
+    async fn destroy_of_a_vm_never_seen_succeeds() {
+        let env = env();
+        let d = driver(&env).await;
+        d.destroy(&spec(ID)).await.unwrap();
+        assert_eq!(d.observe(&spec(ID)).await.unwrap(), Observed::default());
+    }
+}

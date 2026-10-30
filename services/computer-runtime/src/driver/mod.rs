@@ -48,6 +48,8 @@ pub enum DriverErrorKind {
     /// `restore_archived` found nothing in cold storage (and no VMM): only a reset, which
     /// rebuilds the VM from its image, brings it back.
     NothingArchived,
+    /// The cold tier (archive storage) is not available; retrying once it is back may succeed.
+    ColdTierUnavailable,
 }
 
 /// A driver operation failed.
@@ -76,6 +78,15 @@ impl DriverError {
         }
     }
 
+    /// The cold tier is not available ([`DriverErrorKind::ColdTierUnavailable`]).
+    #[must_use]
+    pub fn cold_tier_unavailable(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: DriverErrorKind::ColdTierUnavailable,
+        }
+    }
+
     /// What the failure means for the caller.
     #[must_use]
     pub fn kind(&self) -> DriverErrorKind {
@@ -100,7 +111,8 @@ impl std::error::Error for DriverError {}
 /// Controls the machine behind a VM row. Operations must be idempotent.
 ///
 /// A VM owns a persistent workspace volume that outlives its VMM (the hypervisor process):
-/// every operation keeps it, and only `archive` moves it, to cold storage.
+/// every operation but two keeps it: `archive` moves it to cold storage, and `destroy` removes
+/// it for good.
 #[async_trait]
 pub trait VmDriver: Send + Sync {
     /// Boots the VM from its image with its workspace volume, creating the volume on the first
@@ -130,6 +142,9 @@ pub trait VmDriver: Send + Sync {
     /// archived, else cold-boots from the image with the restored volume. Ends running. Fails
     /// with [`DriverErrorKind::NothingArchived`] when there is no archive and no VMM.
     async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Kills any VMM, deletes the workspace volume, the snapshot and the rootfs copy, and
+    /// discards the cold archive: the VM is gone for good. `Ok` when nothing is left.
+    async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError>;
     /// Why the VM's running (or paused) guest must be cold-booted (`reset`) before it is used,
     /// if it must: a guest keeps the identity it booted with, so only a cold boot renews one
     /// that expires soon. `None` (the default) for a driver whose guests need no renewal.

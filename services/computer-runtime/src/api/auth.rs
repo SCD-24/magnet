@@ -3,7 +3,9 @@
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Status};
 
-use crate::config::{AGENT_WORKER_WORKLOAD, ALLOWED_CALLERS, VM_WORKLOAD_PREFIX};
+use crate::config::{
+    AGENT_WORKER_WORKLOAD, ALLOWED_CALLERS, PLATFORM_API_WORKLOAD, VM_WORKLOAD_PREFIX,
+};
 
 /// Length of a ULID string.
 const ULID_LEN: usize = 26;
@@ -25,6 +27,15 @@ pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
 /// Refuses every workload except the Agent Worker, the only caller of `ExecuteComputerAction`.
 pub fn check_executor(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == AGENT_WORKER_WORKLOAD {
+        Ok(())
+    } else {
+        Err(Status::permission_denied("caller_not_allowed"))
+    }
+}
+
+/// Refuses every workload except the Platform API, the only caller of `DeleteOwnComputer`.
+pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
+    if peer.workload() == PLATFORM_API_WORKLOAD {
         Ok(())
     } else {
         Err(Status::permission_denied("caller_not_allowed"))
@@ -109,6 +120,20 @@ mod tests {
         ] {
             let err = check_executor(&id(uri)).unwrap_err();
             assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
+        }
+    }
+
+    #[test]
+    fn only_the_platform_api_may_delete_an_own_computer() {
+        let id = |uri: &str| SpiffeId::parse(uri).unwrap();
+        assert!(check_platform_api(&id("spiffe://magnet.local/platform-api")).is_ok());
+        for uri in [
+            "spiffe://magnet.local/agent-runtime",
+            "spiffe://magnet.local/agent-worker",
+        ] {
+            let err = check_platform_api(&id(uri)).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
+            assert_eq!(err.message(), "caller_not_allowed");
         }
     }
 

@@ -102,7 +102,7 @@ pub fn cold_tier(cfg: &FirecrackerConfig) -> Result<(), DriverError> {
     if marker.is_file() {
         Ok(())
     } else {
-        Err(DriverError::new(format!(
+        Err(DriverError::cold_tier_unavailable(format!(
             "cold tier unavailable: {} is missing",
             marker.display()
         )))
@@ -277,7 +277,7 @@ async fn remove_archive(dir: &Path) -> Result<(), DriverError> {
 
 /// Removes `<vm_id>.tmp-*` directories of interrupted archive calls. VM ids contain no `.`,
 /// so the prefix never matches another VM's.
-async fn clean_tmp(cfg: &FirecrackerConfig, vm_id: &str) -> Result<(), DriverError> {
+pub(crate) async fn clean_tmp(cfg: &FirecrackerConfig, vm_id: &str) -> Result<(), DriverError> {
     let prefix = format!("{vm_id}.tmp-");
     let entries =
         std::fs::read_dir(&cfg.archive_dir).map_err(|e| files::io_err(&cfg.archive_dir, &e))?;

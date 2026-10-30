@@ -2,7 +2,8 @@ import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
-import type { MemoryAdmin } from '@magnet/guard-proto';
+import { DeleteOwnComputerReason } from '@magnet/guard-proto';
+import type { Computer, MemoryAdmin } from '@magnet/guard-proto';
 import { sendError } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -28,6 +29,8 @@ export interface AgentDeleteDeps extends AgentModelDeps {
   pool: pg.Pool;
   /** memory-engine client; when absent the agent's memories are not cleared (dev only). */
   memoryAdmin?: Client<typeof MemoryAdmin> | undefined;
+  /** Computer Runtime client; when absent no VM is deleted (dev only). */
+  computer?: Pick<Client<typeof Computer>, 'deleteOwnComputer'> | undefined;
 }
 
 // A room whose lead is the agent loses its lead first (the room policy needs the lead to be a
@@ -55,6 +58,29 @@ async function clearMemories(
     for (const item of page.items) {
       await admin.deleteMemory({ userId, agentId, memoryId: item.id });
     }
+  }
+}
+
+/**
+ * Delete the agent's own VM (and its computer settings) before anything irreversible; answers 503
+ * `computer_unavailable` and returns false on any failure. Skipped only when no Computer Runtime client is configured
+ * (COMPUTER_URL unset), where no VM can exist; independent of `computerVmsAvailable`.
+ */
+async function deleteComputer(
+  deps: AgentDeleteDeps,
+  ids: { userId: string; agentId: string },
+  res: ServerResponse,
+): Promise<boolean> {
+  if (deps.computer === undefined) return true;
+  try {
+    await deps.computer.deleteOwnComputer({
+      ...ids,
+      reason: DeleteOwnComputerReason.AGENT_DELETED,
+    });
+    return true;
+  } catch {
+    sendError(res, HTTP_UNAVAILABLE, 'computer_unavailable', 'computer runtime unavailable');
+    return false;
   }
 }
 
@@ -110,12 +136,12 @@ async function purge(
 
 /**
  * Handle `DELETE /v1/agents/:id/permanent`: permanently delete one of the caller's ARCHIVED
- * agents. Its memories, routines and room memberships/leads are removed, then the registry
+ * agents. Its own VM is deleted first, then its memories, routines and room memberships/leads are removed, then the registry
  * deletes the agent (definitions, handle claim, deployments) and appends an `agent.deleted`
  * event, on which agent-runtime cancels the agent's running tasks. Messages and events it
  * authored stay, attributed to a deleted agent. Answers 204, 400 `invalid_id`, 404 `not_found`
  * (unknown, another user's, or already deleted), 409 `not_archived`, and 503
- * `agent_admin_unavailable`/`registry_unavailable`. A failure part-way is safe to retry.
+ * `agent_admin_unavailable`/`registry_unavailable`/`computer_unavailable`. A failure part-way is safe to retry.
  * @param deps - registry clients, memory client and pool.
  * @param userId - authenticated caller.
  * @param agentId - agent id from the path.
@@ -136,6 +162,7 @@ export async function deleteAgentPermanently(
   }
   const ids = { userId, agentId };
   if (!(await isArchived(deps, admin, ids, res))) return;
+  if (!(await deleteComputer(deps, ids, res))) return;
   try {
     if (deps.memoryAdmin !== undefined) await clearMemories(deps.memoryAdmin, userId, agentId);
     await clearOwnedRows(deps.pool, userId, agentId);

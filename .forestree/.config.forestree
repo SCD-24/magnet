@@ -2721,6 +2721,11 @@
                   "desc": "",
                   "method": "PUT",
                   "path": "/v1/me/default-agent"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/agents/:id/computer/own"
                 }
               ]
             },
@@ -3281,11 +3286,6 @@
       "to": "operational-store"
     },
     {
-      "from": "computer-runtime",
-      "protocol": "SQL append (computer.state_changed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)",
-      "to": "event-log"
-    },
-    {
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
@@ -3334,6 +3334,11 @@
       "from": "agent-worker",
       "protocol": "SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)",
       "to": "workload-identity"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL append (computer.state_changed, computer.deleted; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)",
+      "to": "event-log"
     }
   ],
   "definitions": [

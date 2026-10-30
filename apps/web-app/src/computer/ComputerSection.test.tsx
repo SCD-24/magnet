@@ -81,6 +81,7 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
       setControl,
       getComputerSettings,
       putComputerSettings,
+      deleteOwnComputer: jest.fn(),
     },
     streamUrl: 'ws://h/v1/computer/stream',
     getToken: () => 'tok',

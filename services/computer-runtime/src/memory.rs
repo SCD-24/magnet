@@ -10,17 +10,18 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
-use crate::machine::{VmKind, VmState};
+use crate::machine::{DeleteReason, VmKind, VmState};
 use crate::settings::{apply, Change, Settings, SettingsChange, SettingsStore};
 use crate::store::{
-    DesktopRow, DesktopState, IdleVm, NewVm, Pending, StateChange, StoreError, VmKey, VmOp, VmRow,
-    VmStore,
+    DesktopRow, DesktopState, IdleVm, NewVm, Pending, StateChange, StoreError, VmDeleted, VmKey,
+    VmOp, VmRow, VmStore,
 };
 
 #[derive(Default)]
 struct Inner {
     rows: Vec<VmRow>,
     events: Vec<StateChange>,
+    deleted: Vec<VmDeleted>,
     desktops: Vec<DesktopRow>,
     /// `(user_id, agent_id)` pairs that exist; an isolated VM needs its pair here.
     agents: HashSet<(String, String)>,
@@ -147,6 +148,12 @@ impl MemStore {
     #[must_use]
     pub fn events(&self) -> Vec<StateChange> {
         self.0.lock().unwrap().events.clone()
+    }
+
+    /// Every `computer.deleted` event appended so far, in order.
+    #[must_use]
+    pub fn deleted_events(&self) -> Vec<VmDeleted> {
+        self.0.lock().unwrap().deleted.clone()
     }
 
     /// Every `computer.settings_changed` event appended so far, in order.
@@ -289,6 +296,41 @@ impl VmStore for MemStore {
             (Some(WriteFault::Committed), Some(_)) => Err(injected(Write::Claim)),
             (_, landed) => Ok(landed),
         }
+    }
+
+    async fn delete_vm(
+        &self,
+        row: &VmRow,
+        reason: DeleteReason,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let before = g.rows.len();
+        g.rows
+            .retain(|r| !(r.id == row.id && r.user_id == row.user_id && r.version == row.version));
+        if g.rows.len() == before {
+            return Ok(false);
+        }
+        g.desktops.retain(|d| d.vm_id != row.id);
+        let agent_id = row.agent_id.clone().unwrap_or_default();
+        if reason == DeleteReason::AgentDeleted {
+            g.settings.remove(&(row.user_id.clone(), agent_id.clone()));
+        }
+        g.deleted.push(VmDeleted {
+            vm_id: row.id.clone(),
+            user_id: row.user_id.clone(),
+            agent_id,
+            reason,
+            at: now,
+        });
+        Ok(true)
+    }
+
+    async fn delete_settings(&self, user_id: &str, agent_id: &str) -> Result<(), StoreError> {
+        let mut g = self.0.lock().unwrap();
+        g.settings
+            .remove(&(user_id.to_string(), agent_id.to_string()));
+        Ok(())
     }
 
     async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
