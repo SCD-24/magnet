@@ -1,9 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { optionalDeps, start } from './main.js';
+import { createLogger } from '@magnet/service-kit';
+import { assertGuardWired, optionalDeps, start } from './main.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+const fullModeEnv = {
+  PORT: 0,
+  LOG_LEVEL: 'silent',
+  DATABASE_URL: 'postgres://unused@127.0.0.1:1/magnet',
+  OIDC_ISSUER: 'http://issuer.test/realms/magnet',
+  OIDC_AUDIENCE: 'magnet-api',
+  REGISTRY_URL: 'http://registry.test:4101',
+  WEB_ORIGIN: 'http://localhost:5173',
+} as const;
+const guardTrio = { GUARD_TLS_CERT: 'cert.pem', GUARD_TLS_KEY: 'key.pem', GUARD_TLS_CA: 'ca.pem' };
 
 describe('platform-api', () => {
   it('serves /healthz and 404s unknown paths', async () => {
@@ -17,6 +29,35 @@ describe('platform-api', () => {
     } finally {
       await handle.close();
     }
+  });
+});
+
+describe('guard wiring', () => {
+  it('refuses to start full mode with the GUARD_TLS_* trio and no GUARD_URL', () => {
+    expect(() => start({ ...fullModeEnv, ...guardTrio })).toThrow(/GUARD_URL/);
+  });
+
+  it('accepts the trio together with GUARD_URL', () => {
+    const logger = createLogger('platform-api', 'silent');
+    const error = vi.spyOn(logger, 'error');
+    const config = {
+      PORT: 0,
+      LOG_LEVEL: 'silent',
+      ...guardTrio,
+      GUARD_URL: 'https://policy-guard:4201',
+    };
+    expect(() => assertGuardWired(config, logger)).not.toThrow();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('logs guard.disabled and does not throw when neither GUARD_URL nor the trio is set', () => {
+    const logger = createLogger('platform-api', 'silent');
+    const error = vi.spyOn(logger, 'error');
+    expect(() => assertGuardWired({ PORT: 0, LOG_LEVEL: 'silent' }, logger)).not.toThrow();
+    expect(error).toHaveBeenCalledWith(
+      { event: 'guard.disabled' },
+      'approvals and rules routes will answer 502',
+    );
   });
 });
 

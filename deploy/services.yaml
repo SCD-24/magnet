@@ -66,6 +66,7 @@ services:
       REGISTRY_URL: http://agent-registry:4101
       WEB_ORIGIN: http://localhost:5173
       # Production-required together (GUARD_URL set => TLS trio required); empty here.
+      # The GUARD_TLS_* trio without GUARD_URL is refused at startup (main.ts assertGuardWired).
       GUARD_URL: ''
       GUARD_TLS_CERT: ''
       GUARD_TLS_KEY: ''

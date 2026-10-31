@@ -217,6 +217,24 @@ export function optionalDeps(
 }
 
 /**
+ * Full-mode guard check: the GUARD_TLS_* trio without GUARD_URL is refused, and a missing guard
+ * is logged so approvals and rules answer 502 knowingly. Config keeps the base env startable.
+ * @param config - parsed service configuration.
+ * @param logger - service logger.
+ * @throws Error when the GUARD_TLS_* trio is set and GUARD_URL is not.
+ */
+export function assertGuardWired(config: Config, logger: Logger): void {
+  const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
+  if (url) return;
+  if (cert && key && ca) {
+    throw new Error(
+      'GUARD_URL is unset but GUARD_TLS_* is set: approvals would answer 502 guard_unavailable',
+    );
+  }
+  logger.error({ event: 'guard.disabled' }, 'approvals and rules routes will answer 502');
+}
+
+/**
  * Start platform-api. Without full configuration only /healthz is served.
  * @param config - parsed service configuration.
  * @returns the running HTTP server handle.
@@ -234,6 +252,7 @@ export function start(config: Config): Promise<HttpServer> {
     };
     return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   }
+  assertGuardWired(config, logger);
   const full = { db, issuer, audience, registry, origin };
   return startFull(config, logger, { ...full, ...optionalDeps(config) });
 }
