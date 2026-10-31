@@ -59,3 +59,17 @@ export function computerRequestId(parts: RequestIdParts): string {
   }
   return out;
 }
+
+/** Salt that keeps a connector tool's id apart from a computer action with identical parts. */
+const CONNECTOR_SALT = 'connector';
+
+/**
+ * Deterministic ULID-format request id of a connector tool call, derived like
+ * {@link computerRequestId} so the Guard replays a retried call instead of dispatching it again.
+ * @param parts - identity of the call within the task; destination is what the Guard hashes.
+ * @returns a 26-character Crockford base32 ULID-shaped id.
+ */
+export function connectorRequestId(parts: RequestIdParts): string {
+  const salt = parts.salt === undefined ? CONNECTOR_SALT : `${CONNECTOR_SALT}:${parts.salt}`;
+  return computerRequestId({ ...parts, salt });
+}

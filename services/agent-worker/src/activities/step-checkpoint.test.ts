@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
-import { memoryCheckpoint } from './checkpoint.js';
+import { memoryCheckpoint, memoryResultStore, unavailableResultStore } from './checkpoint.js';
+import type { ResultStore } from './checkpoint.js';
 import type { GenerateResult } from './index.js';
 import { allow, base, harness, textRes, useRes } from './step-harness.js';
+import type { OutcomeInit } from './step-harness.js';
 
 const priced = (res: GenerateResult): GenerateResult => ({
   ...res,
@@ -12,10 +14,17 @@ const priced = (res: GenerateResult): GenerateResult => ({
 });
 const unavailable = () => new ConnectError('gateway down', Code.Unavailable);
 
-function setup(responses: Parameters<typeof harness>[0], input: RunAgentStepInput = base) {
+function setup(
+  responses: Parameters<typeof harness>[0],
+  input: RunAgentStepInput = base,
+  outcomes: (OutcomeInit | Error)[] = [allow('ok')],
+  store: ResultStore = memoryResultStore(),
+) {
   const details = { value: undefined as unknown };
-  const h = harness(responses, [allow('ok')], undefined, {
-    checkpoint: (key) => memoryCheckpoint(key, { details }),
+  // One store and one set of heartbeat details behind every attempt, like a retried activity.
+  const h = harness(responses, outcomes, undefined, {
+    resultStore: store,
+    checkpoint: (key) => memoryCheckpoint(key, { details, store }),
   });
   return { ...h, details, input };
 }
@@ -85,5 +94,57 @@ describe('runAgentStep round checkpoints', () => {
     await expect(h.acts.runAgentStep(base)).rejects.toBeDefined();
     const res = await h.acts.runAgentStep(base);
     expect(res.kind).toBe('replied');
+  });
+});
+
+describe('runAgentStep round intents', () => {
+  // The Guard dispatched the action, then the worker died before the round was checkpointed.
+  const died = new Error('worker lost');
+
+  it('re-proposes the frozen tool uses on a retry without calling the model again', async () => {
+    const h = setup([priced(useRes('echo')), priced(textRes('done'))], base, [died, allow('ok')]);
+    await expect(h.acts.runAgentStep(base)).rejects.toThrow('worker lost');
+    expect(h.requests).toHaveLength(1);
+    const res = await h.acts.runAgentStep(base);
+    expect(res.kind).toBe('replied');
+    expect(h.requests).toHaveLength(2);
+    expect(h.proposed).toHaveLength(2);
+    // Same tool, same arguments; request ids are not deterministic yet.
+    const sameAction = (i: number) => ({ ...h.proposed[i], requestId: undefined });
+    expect(sameAction(1)).toEqual(sameAction(0));
+    // The retried call sees the frozen round, as the first attempt would have.
+    expect(h.requests[1]?.messages.length).toBe(h.requests[0]!.messages.length + 2);
+  });
+
+  it('records the frozen call once, by the attempt that ends the step', async () => {
+    const h = setup([priced(useRes('echo')), priced(textRes('done'))], base, [died, allow('ok')]);
+    await expect(h.acts.runAgentStep(base)).rejects.toBeDefined();
+    expect(recorded(h)).toHaveLength(0);
+    await h.acts.runAgentStep(base);
+    const events = recorded(h);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ inputTokens: 2, outputTokens: 4, costUsdMicros: 200 });
+  });
+
+  it('calls the model again without a shared-files store', async () => {
+    const h = setup(
+      [priced(useRes('echo')), priced(useRes('echo')), priced(textRes('done'))],
+      base,
+      [died, allow('ok')],
+      unavailableResultStore(),
+    );
+    await expect(h.acts.runAgentStep(base)).rejects.toBeDefined();
+    expect(recorded(h)).toHaveLength(1);
+    await h.acts.runAgentStep(base);
+    expect(h.requests).toHaveLength(3);
+  });
+
+  it('fails the attempt before any proposal when the intent cannot be saved', async () => {
+    const store = { ...memoryResultStore(), put: () => Promise.reject(new Error('s3 down')) };
+    const h = setup([priced(useRes('echo')), priced(textRes('done'))], base, [allow('ok')], store);
+    await expect(h.acts.runAgentStep(base)).rejects.toThrow('s3 down');
+    expect(h.proposed).toHaveLength(0);
+    // Nothing carries the call on to a retry, so this attempt records it.
+    expect(recorded(h)).toHaveLength(1);
   });
 });

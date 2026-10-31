@@ -103,6 +103,7 @@ pub fn action_outcome(
         approval_id: approval_id.to_string(),
         result: Vec::new(),
         execution_token: String::new(),
+        replayed: false,
     }
 }
 

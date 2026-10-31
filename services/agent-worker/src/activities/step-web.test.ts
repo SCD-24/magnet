@@ -149,7 +149,10 @@ describe('web tool proposals', () => {
     const h2 = harness([textRes('final')], [allow('res')]);
     await h2.acts.runAgentStep({ ...input, resume: res.state });
     expect(h2.proposed).toHaveLength(1);
-    expect(h2.proposed[0]).toMatchObject({ requestId: 'req1', taint: ['web'] });
+    expect(h2.proposed[0]).toMatchObject({
+      requestId: h1.proposed[1]?.requestId,
+      taint: ['web'],
+    });
   });
 
   it('never writes fetched text to event_log.event', async () => {

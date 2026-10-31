@@ -17,7 +17,7 @@ import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
-import { computerRequestId } from './request-id.js';
+import { computerRequestId, connectorRequestId } from './request-id.js';
 import { destinationOf, normaliseInput } from './taint.js';
 import { inputError } from './arguments.js';
 import {
@@ -40,6 +40,9 @@ export {
 
 const TIMEOUT_TEXT = 'approval not granted in time';
 const RESULT_TOO_LARGE_TEXT = 'result_too_large: output too large; narrow the command';
+/** Tool result when the Guard replays an ALLOW of a dispatched tool: its result is not returned. */
+const ALREADY_EXECUTED_TEXT =
+  'already_executed: this action ran in an earlier attempt; its result is unavailable';
 /** Tool result when the agent has no Guard client (no Guard connection or no SVID). */
 export const TOOL_UNAVAILABLE_TEXT = 'tool unavailable in this environment';
 
@@ -118,6 +121,20 @@ function settle(
   return { result: errorResult(id, `action not permitted (${name}): ${out.reason}`) };
 }
 
+/**
+ * A connector ALLOW the Guard replayed ran in an earlier attempt, so the result is not here: the
+ * model gets an error instead of an empty result. An absent `replayed` (older Guard) is false.
+ */
+function connectorSettle(
+  call: Call,
+  requestId: string,
+  out: ActionOutcome,
+  resumed: boolean,
+): Settled {
+  if (out.replayed === true) return { result: errorResult(call.toolUseId, ALREADY_EXECUTED_TEXT) };
+  return settle(call, requestId, out, resumed);
+}
+
 /** Fields of every Guard proposal that come from the step, not the tool use. */
 function proposalBase(ctx: ToolContext) {
   return {
@@ -184,7 +201,7 @@ async function propose(
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
   ctx.executed = true;
   if (!isComputerTool(tool.toolRef) && !isFilesTool(tool.toolRef)) {
-    return settle(call, requestId, out, resumed);
+    return connectorSettle(call, requestId, out, resumed);
   }
   // The Guard only decided; the Computer Runtime re-checks the decision and carries it out.
   return executeComputer(ctx, { call, requestId, out, resumed, tool, retried: false });
@@ -281,7 +298,11 @@ async function executeFailed(
   throw err;
 }
 
-/** Request id of a tool use: deterministic for computer and files tools, fresh for the rest. */
+/**
+ * Request id of a tool use: deterministic per task, round, ordinal and action for computer, files
+ * and connector tools, so a retried step re-derives the id the Guard already recorded. Fresh for
+ * unknown tools and non-object input. Connector ids hash the destination the Guard hashes.
+ */
 function requestIdFor(
   ctx: ToolContext,
   call: Call,
@@ -289,21 +310,20 @@ function requestIdFor(
   salt: string | undefined,
 ): string {
   const tool = ctx.tools.find((t) => t.modelName === call.modelName);
-  const runtimeTool =
-    tool !== undefined && (isComputerTool(tool.toolRef) || isFilesTool(tool.toolRef));
-  if (tool === undefined || !runtimeTool || !isJsonObject(call.input)) {
-    return ctx.newRequestId();
-  }
-  return computerRequestId({
+  if (tool === undefined || !isJsonObject(call.input)) return ctx.newRequestId();
+  const runtimeTool = isComputerTool(tool.toolRef) || isFilesTool(tool.toolRef);
+  const input = runtimeTool ? call.input : normaliseInput(tool, call.input);
+  const parts = {
     taskId: ctx.taskId,
     round: ctx.round ?? 0,
     ordinal,
     ...(salt === undefined ? {} : { salt }),
     toolRef: tool.toolRef,
-    arguments: call.input,
-    destination: tool.destination,
+    arguments: input,
+    destination: runtimeTool ? tool.destination : (destinationOf(tool, input) ?? ''),
     credentialHandle: tool.credentialHandle,
-  });
+  };
+  return runtimeTool ? computerRequestId(parts) : connectorRequestId(parts);
 }
 
 function isJsonObject(input: unknown): input is { [key: string]: JsonValue } {

@@ -1,19 +1,59 @@
 import { withUserContext } from '@magnet/db';
 import type { ModelMessage, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
-import type { StepUsage } from '@magnet/runtime-contracts';
-import { heartbeatCheckpoint, inActivity } from './checkpoint.js';
-import type { CheckpointRound, CheckpointState, StepCheckpoint } from './checkpoint.js';
+import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
+import { stepUsageSchema } from '@magnet/runtime-contracts';
+import { z } from 'zod';
+import { heartbeatCheckpoint, inActivity, unavailableResultStore } from './checkpoint.js';
+import type {
+  CheckpointRound,
+  CheckpointState,
+  ResultStore,
+  StepCheckpoint,
+} from './checkpoint.js';
 import type { StepBudget } from './budget.js';
 import { persist } from './step-events.js';
-import type { ActivityDeps, Loop } from './step.js';
-import type { ToolContext, ToolResultBlock } from './tools.js';
-import { addStepUsage, fromStepUsage, newUsageTotal, toStepUsage } from './usage.js';
+import type { ActivityDeps, GenerateResult, Loop } from './step.js';
+import { finalText } from './final-reply.js';
+import { toModelBlocks } from './tools.js';
+import type { ToolContext, ToolResultBlock, ToolUseBlock } from './tools.js';
+import { addStepUsage, addUsage, fromStepUsage, newUsageTotal, toStepUsage } from './usage.js';
 import type { UsageTotal } from './usage.js';
+
+/** The model output of a round, frozen before its tools run so a retry proposes the same tool uses. */
+export interface RoundIntent {
+  /** Zero-based index of the round within the step. */
+  roundIndex: number;
+  /** Length of the conversation the round's model call answered (the tool context's round). */
+  round: number;
+  /** The assistant message (text and tool_use blocks) of the round. */
+  assistant: ModelBlock[];
+  /** Usage of the model call behind the round, paid by the attempt that froze it. */
+  usage: StepUsage;
+}
+
+/** A step checkpoint that also freezes each round's model output in the result store. */
+export interface StepProgress extends StepCheckpoint {
+  /** Durably freeze a round's output; false when the result store keeps nothing (nothing frozen). */
+  saveIntent(intent: RoundIntent): Promise<boolean>;
+  /** The frozen output of round `roundIndex`, or undefined when none is readable. */
+  loadIntent(roundIndex: number): Promise<RoundIntent | undefined>;
+}
+
+/** What a round's model call asked for: the final reply, or tool uses to run. */
+export type Turn =
+  { kind: 'final'; text: string } | { kind: 'tools'; blocks: ModelBlock[]; uses: ToolUseBlock[] };
+
+const storedIntentSchema = z.object({
+  roundIndex: z.number().int().nonnegative(),
+  round: z.number().int().nonnegative(),
+  assistant: z.array(z.object({ type: z.string() }).passthrough()),
+  usage: stepUsageSchema,
+});
 
 /** Checkpointing of a step attempt: where it saves, and what earlier attempts already paid. */
 export interface Progress {
-  checkpoint: StepCheckpoint;
+  checkpoint: StepProgress;
   /** Usage of the calls behind the checkpointed rounds, made by earlier attempts. */
   carried: StepUsage | undefined;
   /** Whether an action already ran before the first round (a resumed tool use no checkpoint covers). */
@@ -85,14 +125,145 @@ export async function checkpointRound(
   ctx.executed = progress.startExecuted;
 }
 
+/** The tool uses among a round's assistant blocks. */
+function toolUses(blocks: ModelBlock[]): ToolUseBlock[] {
+  return blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');
+}
+
+function parseIntent(text: string | undefined, roundIndex: number): RoundIntent | undefined {
+  if (text === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const parsed = storedIntentSchema.safeParse(value);
+  if (!parsed.success || parsed.data.roundIndex !== roundIndex) return undefined;
+  return { ...parsed.data, assistant: parsed.data.assistant as unknown as ModelBlock[] };
+}
+
+/** Result-store key of a round's intent: deterministic, so a retry finds it with nothing else. */
+function intentKeyOf(stepKey: string, roundIndex: number): string {
+  return `${stepKey}/intent/${String(roundIndex)}`;
+}
+
+/** Remove what is stored under `keys`; one that is missing or fails to go is left alone. */
+async function removeAll(store: ResultStore, keys: string[]): Promise<void> {
+  const refs = keys.flatMap((k) => store.refOf(k) ?? []);
+  await Promise.all(refs.map((ref) => store.remove(ref).catch(() => undefined)));
+}
+
+/**
+ * Add round intents to a checkpoint. Each is put in the result store under the deterministic key
+ * `<step key>/intent/<roundIndex>` and found again through `refOf` of that key, since a retry has no
+ * reference to go by (the heartbeat details may be lost). Discard removes them with the checkpoint:
+ * every intent of the step has an index up to the highest one touched, so discard finds them all.
+ */
+export function withIntents(base: StepCheckpoint, store: ResultStore, key: string): StepProgress {
+  let highest = -1;
+  return {
+    ...base,
+    async saveIntent(intent) {
+      // Known gap: without a shared-files store nothing is frozen; a retry calls the model again.
+      if (store.refOf(intentKeyOf(key, intent.roundIndex)) === undefined) return false;
+      highest = Math.max(highest, intent.roundIndex);
+      await store.put(intentKeyOf(key, intent.roundIndex), JSON.stringify(intent));
+      return true;
+    },
+    async loadIntent(roundIndex) {
+      highest = Math.max(highest, roundIndex);
+      const ref = store.refOf(intentKeyOf(key, roundIndex));
+      return ref === undefined ? undefined : parseIntent(await store.get(ref), roundIndex);
+    },
+    async discard() {
+      const keys = Array.from({ length: highest + 1 }, (_, i) => intentKeyOf(key, i));
+      highest = -1;
+      await Promise.all([base.discard(), removeAll(store, keys)]);
+    },
+  };
+}
+
+/**
+ * Freeze a round's model output before its tools run, and wait until it is durable: a retry then
+ * proposes the same tool uses instead of calling the model again. A failed save fails the attempt
+ * before any tool runs. Once frozen, the call is carried by the intent, so `unsaved` (restored to
+ * `unsavedBefore`, its value before the call) no longer counts it.
+ */
+async function freezeIntent(
+  state: RoundState,
+  intent: Omit<RoundIntent, 'usage'>,
+  reply: GenerateResult,
+  unsavedBefore: StepUsage,
+): Promise<void> {
+  if (state.progress === undefined) return;
+  const usage = newUsageTotal();
+  addUsage(usage, reply);
+  const frozen = await state.progress.checkpoint.saveIntent({
+    ...intent,
+    usage: toStepUsage(usage),
+  });
+  if (frozen) state.unsaved = fromStepUsage(unsavedBefore);
+}
+
+/**
+ * The round's output frozen by an earlier attempt, if any. The dead attempt paid its call, so its
+ * usage is carried on like the checkpointed rounds' (counted once, by the attempt that ends the step).
+ */
+async function thawIntent(state: RoundState, roundIndex: number): Promise<Turn | undefined> {
+  const { progress } = state;
+  const intent = await progress?.checkpoint.loadIntent(roundIndex);
+  // An intent that answered another conversation than this one would replay the wrong tool uses.
+  if (progress === undefined || intent?.round !== state.messages.length) return undefined;
+  const carried = fromStepUsage(progress.carried);
+  addStepUsage(carried, intent.usage);
+  progress.carried = toStepUsage(carried);
+  addStepUsage(state.total, intent.usage);
+  return { kind: 'tools', blocks: intent.assistant, uses: toolUses(intent.assistant) };
+}
+
+/**
+ * The round's model output: frozen by an earlier attempt, else the budgeted `call`, frozen before
+ * any of its tool uses runs.
+ */
+export async function modelTurn(
+  state: RoundState,
+  roundIndex: number,
+  call: () => Promise<GenerateResult>,
+): Promise<Turn> {
+  const thawed = await thawIntent(state, roundIndex);
+  if (thawed !== undefined) return thawed;
+  const unsavedBefore = toStepUsage(state.unsaved);
+  const res = await call();
+  const blocks = toModelBlocks(res.blocks, res.text);
+  const uses = toolUses(blocks);
+  if (res.stopReason !== 'tool_use' || uses.length === 0) {
+    return { kind: 'final', text: finalText(res) };
+  }
+  const intent = { roundIndex, round: state.messages.length, assistant: blocks };
+  await freezeIntent(state, intent, res, unsavedBefore);
+  return { kind: 'tools', blocks, uses };
+}
+
+/** The running activity's heartbeat checkpoint, unless one is injected (none outside an activity). */
+function heartbeatOf(
+  deps: ActivityDeps,
+  key: string,
+  store: ResultStore,
+): StepCheckpoint | undefined {
+  if (deps.checkpoint !== undefined || !inActivity()) return undefined;
+  return heartbeatCheckpoint(key, store);
+}
+
 /** The checkpoint of this step: the injected one, else the running activity's heartbeat details. */
 export function checkpointFor(
   deps: ActivityDeps,
   input: RunAgentStepInput,
-): StepCheckpoint | undefined {
+): StepProgress | undefined {
   const key = `${input.taskId}:${String(input.resume?.messages.length ?? 0)}`;
-  if (deps.checkpoint !== undefined) return deps.checkpoint(key);
-  return inActivity() ? heartbeatCheckpoint(key, deps.resultStore) : undefined;
+  const store = deps.resultStore ?? unavailableResultStore();
+  const checkpoint = deps.checkpoint?.(key) ?? heartbeatOf(deps, key, store);
+  return checkpoint === undefined ? undefined : withIntents(checkpoint, store, key);
 }
 
 /** Persist the final reply of a step (a suspension is returned as it is) and drop its checkpoint. */

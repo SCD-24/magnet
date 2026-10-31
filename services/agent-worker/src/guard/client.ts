@@ -184,8 +184,10 @@ function buildTransport(options: GuardClientOptions): Transport {
 }
 
 /**
- * Create a Guard client. Errors propagate (no fallback) so Temporal retries
- * with the same request id. Arguments and justification are never logged.
+ * Create a Guard client. Errors propagate (no fallback) so Temporal retries. Connector, computer
+ * and files request ids are deterministic per task, round, ordinal and action, so a retry
+ * re-proposes under the same id and the Guard replays its recorded decision; send_agent_message
+ * and non-object inputs use a fresh id. Arguments and justification are never logged.
  * @param options - Guard URL and mTLS material (or an injected transport).
  * @returns a client exposing proposeAction.
  */

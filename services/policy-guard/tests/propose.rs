@@ -16,9 +16,11 @@ async fn allow_dispatches_once_and_replay_does_not() {
         .await
         .unwrap();
     assert_eq!(first.outcome(), Outcome::Allow);
+    assert!(!first.replayed);
     assert_eq!(h.dispatches(), 1);
     let again = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(again.outcome(), Outcome::Allow);
+    assert!(again.replayed);
     assert_eq!(h.dispatches(), 1);
     seed.cleanup().await;
 }

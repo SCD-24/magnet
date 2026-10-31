@@ -35,7 +35,7 @@ describe('runAgentStep tool loop', () => {
     const res = await h.acts.runAgentStep(base);
     expect(res.kind).toBe('replied');
     expect(h.proposed[0]).toMatchObject({
-      requestId: 'req0',
+      requestId: expect.stringMatching(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/) as unknown,
       taskId: ID,
       agentId: ID,
       definitionVersion: '3',
@@ -78,11 +78,19 @@ describe('runAgentStep tool loop', () => {
     const res = awaiting(await h.acts.runAgentStep(base));
     expect(res.approvalIds).toEqual(['ap1']);
     expect(res.state.pending).toEqual([
-      { toolUseId: 'u1', modelName: 'echo', input: { a: 1 }, requestId: 'req1' },
+      { toolUseId: 'u1', modelName: 'echo', input: { a: 1 }, requestId: h.proposed[1]?.requestId },
     ]);
     expect(res.state.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
     expect(res.state.messages[2]?.blocks).toHaveLength(1);
     expect(JSON.parse(JSON.stringify(res.state))).toEqual(res.state);
+  });
+
+  it('fails non-retryably when the Guard reports a request id conflict', async () => {
+    const conflict = new ConnectError('request_id_conflict', Code.InvalidArgument);
+    const h = harness([useRes('echo')], [conflict]);
+    const err: unknown = await h.acts.runAgentStep(base).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect(err).toMatchObject({ nonRetryable: true, type: 'RequestIdConflict' });
   });
 
   it('resumes approved: re-sends the same request id then replies', async () => {
@@ -91,7 +99,7 @@ describe('runAgentStep tool loop', () => {
     const h2 = harness([textRes('final')], [allow('res')]);
     const res = await h2.acts.runAgentStep({ ...base, resume: state });
     expect(res.kind).toBe('replied');
-    expect(h2.proposed[0]?.requestId).toBe('req0');
+    expect(h2.proposed[0]?.requestId).toBe(h1.proposed[0]?.requestId);
     const results = h2.requests[0]?.messages.at(-1)?.blocks ?? [];
     expect(results[0]?.block.case).toBe('toolResult');
   });

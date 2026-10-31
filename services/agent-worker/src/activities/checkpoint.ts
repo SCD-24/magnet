@@ -49,6 +49,11 @@ export interface ResultStore {
   get(ref: string): Promise<string | undefined>;
   /** Forget a stored result; a missing reference is not an error. */
   remove(ref: string): Promise<void>;
+  /**
+   * The reference `put(key, …)` returns, so content is found again by its key alone (a retry has
+   * nothing else to go by). Undefined when the store keeps nothing.
+   */
+  refOf(key: string): string | undefined;
 }
 
 /** Progress of one running step attempt that survives the attempt (a retry reads it back). */
@@ -247,6 +252,7 @@ export function memoryResultStore(): ResultStore & { size(): number } {
       items.delete(ref);
       return Promise.resolve();
     },
+    refOf: (key) => key,
     size: () => items.size,
   };
 }
@@ -272,9 +278,11 @@ async function readText(store: SharedFilesStore, objectKey: string): Promise<str
 export function sharedFilesResultStore(store: SharedFilesStore): ResultStore {
   const objectKey = (ref: string): string | undefined =>
     REF_PATTERN.test(ref) ? `${CHECKPOINT_OBJECT_PREFIX}/${ref}` : undefined;
+  const refOf = (key: string): string => createHash('sha256').update(key).digest('hex');
   return {
+    refOf,
     async put(key, content) {
-      const ref = createHash('sha256').update(key).digest('hex');
+      const ref = refOf(key);
       await store.put(
         `${CHECKPOINT_OBJECT_PREFIX}/${ref}`,
         Buffer.from(content, 'utf8'),
@@ -302,6 +310,7 @@ export function unavailableResultStore(): ResultStore {
     put: () => Promise.reject(new Error('step checkpoint: no shared-files store is configured')),
     get: () => Promise.resolve(undefined),
     remove: () => Promise.resolve(),
+    refOf: () => undefined,
   };
 }
 

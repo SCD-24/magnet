@@ -138,6 +138,27 @@ describe('computer tool execution after ALLOW', () => {
     expect(ids[2]).not.toBe(ids[0]);
   });
 
+  it('derives the same connector request id across attempts, a different one per ordinal or args', async () => {
+    const proposeIds = async (uses: string[]): Promise<(string | undefined)[]> => {
+      const res = useRes('echo', 'echo');
+      const blocks = (res.blocks ?? []).map((b) => b.block.value as { inputJson: string });
+      uses.forEach((json, i) => {
+        if (blocks[i] !== undefined) blocks[i].inputJson = json;
+      });
+      const h = harness([res, textRes('done')], [allow('ok')]);
+      await h.acts.runAgentStep(base);
+      return h.proposed.map((p) => p.requestId);
+    };
+    const [first, second] = await proposeIds(['{"a":1}', '{"a":1}']);
+    const [retryFirst, retrySecond] = await proposeIds(['{"a":1}', '{"a":1}']);
+    const [, changed] = await proposeIds(['{"a":1}', '{"a":2}']);
+    expect(first).toMatch(ULID);
+    expect(retryFirst).toBe(first);
+    expect(retrySecond).toBe(second);
+    expect(second).not.toBe(first);
+    expect(changed).not.toBe(second);
+  });
+
   it('gives each tool use in a round its own request id', async () => {
     const { client, calls } = fake('x');
     const h = harness(
@@ -243,5 +264,19 @@ describe('computer tool execution after ALLOW', () => {
     await h.acts.runAgentStep(base);
     expect(calls).toHaveLength(0);
     expect(toolResult(h).content).toContain('guard result');
+    expect(toolResult(h).isError).toBe(false);
+  });
+
+  it('answers a replayed connector ALLOW with an already_executed error and counts it as executed', async () => {
+    const h = harness(
+      [useRes('echo'), new Error('model down')],
+      [{ outcome: Outcome.ALLOW, replayed: true }],
+    );
+    const err: unknown = await h.acts.runAgentStep(base).catch((e: unknown) => e);
+    expect(toolResult(h)).toMatchObject({
+      isError: true,
+      content: 'already_executed: this action ran in an earlier attempt; its result is unavailable',
+    });
+    expect(err).toMatchObject({ type: 'ToolStepFailedAfterExecution', nonRetryable: true });
   });
 });

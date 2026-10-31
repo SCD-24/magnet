@@ -13,7 +13,7 @@ use super::decide::Evaluated;
 use super::propose::Call;
 use crate::clients::ClientError;
 use crate::eval::{is_runtime_executed, parse_destination, Decision, RiskClass};
-use crate::store::{self, is_unique_violation, NewDecision, NewToken, Tx};
+use crate::store::{self, is_unique_violation, DecisionRow, NewDecision, NewToken, Tx};
 use crate::token::{self, Minted};
 
 /// Issuer claim of execution tokens.
@@ -126,7 +126,7 @@ impl Call<'_> {
         // A computer or files action is never dispatched to the executor: the agent worker
         // executes it through the Computer Runtime's `ExecuteComputerAction` /
         // `ExecuteFileAction`, which re-check this decision.
-        if self.req.kind != ActionKind::ToolCall as i32 || is_runtime_executed(&self.req.tool_ref) {
+        if !self.is_dispatched() {
             return self.commit_allow_runtime(ev, approval_id).await;
         }
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
@@ -243,7 +243,19 @@ impl Call<'_> {
         if row.action_hash != self.hash {
             return Err(Status::invalid_argument("request_id_conflict"));
         }
-        self.with_action_token(from_row(&row, ""), row.decided_at)
+        self.with_action_token(self.replay(&row), row.decided_at)
+    }
+
+    /// True when an ALLOW of this request is dispatched to the executor by the guard.
+    pub(super) fn is_dispatched(&self) -> bool {
+        self.req.kind == ActionKind::ToolCall as i32 && !is_runtime_executed(&self.req.tool_ref)
+    }
+
+    /// Replay of a recorded decision; `replayed` is set on an ALLOW the guard dispatched.
+    pub(super) fn replay(&self, row: &DecisionRow) -> ActionOutcome {
+        let mut out = from_row(row, "");
+        out.replayed = row.outcome == "allow" && self.is_dispatched();
+        out
     }
 
     /// Notes on the committed ALLOW that its dispatch was rejected as invalid arguments (the

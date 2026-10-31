@@ -12,7 +12,9 @@ import {
   sharedFilesResultStore,
   unavailableResultStore,
 } from './checkpoint.js';
-import type { CheckpointRound } from './checkpoint.js';
+import type { CheckpointRound, ResultStore } from './checkpoint.js';
+import { withIntents } from './step-checkpoint.js';
+import type { RoundIntent } from './step-checkpoint.js';
 
 const heartbeat = vi.fn();
 let heartbeatDetails: unknown;
@@ -238,6 +240,52 @@ describe('without a shared-files store', () => {
     await expect(cp.save(round(2), usage)).rejects.toThrow('earlier round');
     const loaded = await memoryCheckpoint('k', { details: cp.details }).load();
     expect(loaded?.rounds.map((r) => r.roundIndex)).toEqual([0]);
+  });
+});
+
+describe('round intents', () => {
+  const intent = (roundIndex: number): RoundIntent => ({
+    roundIndex,
+    round: 1 + 2 * roundIndex,
+    assistant: round(roundIndex).assistant,
+    usage,
+  });
+  const intents = (store: ResultStore, key = 'k') =>
+    withIntents(memoryCheckpoint(key, { store }), store, key);
+
+  it('are read back by key in a later attempt with a fresh store client, and removed on discard', async () => {
+    const bucket = fakeBucket();
+    const first = intents(sharedFilesResultStore(bucket.client()));
+    await first.saveIntent(intent(0));
+    await first.saveIntent(intent(1));
+    const retry = intents(sharedFilesResultStore(bucket.client()));
+    expect(await retry.loadIntent(1)).toEqual(intent(1));
+    expect(await retry.loadIntent(2)).toBeUndefined();
+    const other = intents(sharedFilesResultStore(bucket.client()), 'other');
+    expect(await other.loadIntent(1)).toBeUndefined();
+    // The retry only looked at rounds 1 and 2, yet removes the intent of round 0 as well.
+    await retry.discard();
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it('ignore an unreadable intent', async () => {
+    const store = memoryResultStore();
+    await store.put('k/intent/0', 'not json');
+    await store.put('k/intent/1', JSON.stringify(intent(2)));
+    const cp = intents(store);
+    expect(await cp.loadIntent(0)).toBeUndefined();
+    expect(await cp.loadIntent(1)).toBeUndefined();
+  });
+
+  it('are not frozen without a shared-files store (a known gap: a retry calls the model again)', async () => {
+    const cp = intents(unavailableResultStore());
+    await expect(cp.saveIntent(intent(0))).resolves.toBe(false);
+    expect(await cp.loadIntent(0)).toBeUndefined();
+  });
+
+  it('fail the save when the store cannot keep them', async () => {
+    const store = { ...memoryResultStore(), put: () => Promise.reject(new Error('s3 down')) };
+    await expect(intents(store).saveIntent(intent(0))).rejects.toThrow('s3 down');
   });
 });
 

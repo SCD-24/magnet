@@ -53,7 +53,7 @@ describe('runAgentStep send_agent_message', () => {
     const res = messages(await h.acts.runAgentStep(withMsg));
     expect(h.proposed.map((p) => p.toolRef)).toEqual(['echo@1:run', 'echo@1:run']);
     expect(res.calls.map((c) => c.toolUseId)).toEqual(['m1']);
-    expect(res.calls[0]?.requestId).toBe('req1');
+    expect(res.calls[0]?.requestId).toBe('req0');
     expect(res.approvalIds).toEqual(['ap9']);
     expect(res.state.pending.map((p) => p.toolUseId)).toEqual(['e2']);
     expect(res.state.messages.at(-1)?.blocks).toHaveLength(1);

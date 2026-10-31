@@ -17,17 +17,23 @@ import type { GuardClient } from '../guard/client.js';
 import { createStepBudget } from './budget.js';
 import type { CatalogueModel } from './budget.js';
 import type { ResultStore, StepCheckpoint } from './checkpoint.js';
-import { checkpointFor, checkpointRound, finish, restore, roundRecord } from './step-checkpoint.js';
-import type { RoundState } from './step-checkpoint.js';
+import {
+  checkpointFor,
+  checkpointRound,
+  finish,
+  modelTurn,
+  restore,
+  roundRecord,
+} from './step-checkpoint.js';
+import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import { mergedTaint } from './taint.js';
 import { detachMessages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
-import { finalText } from './final-reply.js';
 import { toBlockInit } from './block-init.js';
 import type { BlockInit } from './block-init.js';
-import { resumePending, runToolUses, toModelBlocks } from './tools.js';
+import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
   addStepUsage,
@@ -270,7 +276,7 @@ async function startState(
   ctx: ToolContext,
   deps: ActivityDeps,
   input: RunAgentStepInput,
-  checkpoint: StepCheckpoint | undefined,
+  checkpoint: StepProgress | undefined,
 ): Promise<RoundState> {
   const messages = await startMessages(ctx, input);
   const startExecuted = ctx.executed === true;
@@ -292,7 +298,7 @@ async function loop(
   ctx: ToolContext,
   deps: ActivityDeps,
   input: RunAgentStepInput,
-  checkpoint: StepCheckpoint | undefined,
+  checkpoint: StepProgress | undefined,
 ): Promise<Loop> {
   const state = await startState(ctx, deps, input, checkpoint);
   const stopKeepAlive = checkpoint?.keepAlive();
@@ -347,16 +353,12 @@ async function rounds(
 ): Promise<Loop> {
   const { messages, total } = state;
   for (let round = state.firstRound; round < MAX_TOOL_ROUNDS; round++) {
-    const res = await budgetedCall(deps, input, state);
-    const blocks = toModelBlocks(res.blocks, res.text);
-    const uses = blocks.filter((b): b is ToolUseBlock => b.type === 'tool_use');
-    if (res.stopReason !== 'tool_use' || uses.length === 0) {
-      return finalLoop(ctx, state, input, finalText(res));
-    }
+    const turn = await modelTurn(state, round, () => budgetedCall(deps, input, state));
+    if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text);
     const before = messages.length;
     ctx.round = before;
     ctx.taint = mergedTaint(messages, ctx.tools, input.taint);
-    const waiting = await toolRound(ctx, messages, blocks, uses);
+    const waiting = await toolRound(ctx, messages, turn.blocks, turn.uses);
     if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
   }

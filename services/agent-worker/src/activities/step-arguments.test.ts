@@ -136,7 +136,6 @@ describe('a connector rejection reported by the Guard', () => {
   it.each([
     ['a dependency outage', new ConnectError('dependency_unavailable', Code.Unavailable)],
     ['a dependency error', new ConnectError('dependency_error', Code.Internal)],
-    ['a request id conflict', new ConnectError('request_id_conflict', Code.InvalidArgument)],
   ])('keeps failing the activity (for retry) on %s', async (_name, err) => {
     const h = harness([use('web__fetch', { url: 'https://a.example/x' }), textRes('x')], [err]);
     await expect(h.acts.runAgentStep(input)).rejects.toBe(err);

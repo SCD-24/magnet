@@ -117,6 +117,8 @@ message ActionOutcome {
   // Set only on ALLOW of a runtime-executed tool (computer@, files@). A bearer credential: never
   // log or persist it.
   string execution_token = 7;
+  // True when this ALLOW is a replay of an earlier dispatched decision under the same request_id.
+  bool replayed = 8;
 }
 
 // DecideApprovalRequest carries a user decision.

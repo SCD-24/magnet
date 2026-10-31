@@ -1,5 +1,6 @@
 import { CONTROL_HELD_REASON } from '@magnet/runtime-contracts';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { ApplicationFailure } from '@temporalio/activity';
 
 /** gRPC codes by which the runtime refuses an action (nothing ran); the model sees an error. */
 export const REFUSAL_CODES = new Set([
@@ -55,14 +56,34 @@ export function isInvalidToolArguments(err: unknown): boolean {
 /** What the model is told when the connector rejected the arguments of an ALLOWed call. */
 export const REJECTED_ARGUMENTS_TEXT = 'invalid_arguments: the tool rejected the arguments';
 
+/** Application failure type of a Guard `request_id_conflict`, which no retry can resolve. */
+export const REQUEST_ID_CONFLICT_FAILURE = 'RequestIdConflict';
+
+/**
+ * Whether the Guard answered that the request id was already used for a different action.
+ * @param err - a caught error.
+ * @returns true for the request-id-conflict status.
+ */
+export function isRequestIdConflict(err: unknown): err is ConnectError {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.InvalidArgument &&
+    err.rawMessage === 'request_id_conflict'
+  );
+}
+
 /**
  * Catch handler for a Guard proposal: a connector rejection of the arguments becomes undefined
- * (a tool error for the model); any other failure is a dependency failure and keeps
- * propagating, so Temporal retries the activity.
+ * (a tool error for the model); a request id conflict is a non-retryable failure (the same id
+ * would conflict again); any other failure is a dependency failure and keeps propagating, so
+ * Temporal retries the activity.
  * @param err - the proposal's failure.
  * @returns undefined for an invalid-arguments rejection.
  */
 export function rejectedArguments(err: unknown): undefined {
+  if (isRequestIdConflict(err)) {
+    throw ApplicationFailure.nonRetryable(err.rawMessage, REQUEST_ID_CONFLICT_FAILURE);
+  }
   if (!isInvalidToolArguments(err)) throw err;
   return undefined;
 }

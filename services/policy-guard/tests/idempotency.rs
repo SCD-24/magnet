@@ -96,6 +96,8 @@ async fn unexpired_allow_is_replayed_without_a_new_row() {
         .unwrap();
     assert_eq!(again.outcome(), Outcome::Allow);
     assert_eq!(again.decision_id, first.decision_id);
+    // A computer action is never dispatched, so its replay is not flagged.
+    assert!(!again.replayed);
     assert_eq!(allows(&seed, &req.request_id).await, (1, 1));
     seed.cleanup_with_executions().await;
 }
@@ -114,6 +116,8 @@ async fn expired_never_executed_allow_is_superseded_under_the_same_request_id() 
         .unwrap();
     assert_eq!(fresh.outcome(), Outcome::Allow);
     assert_ne!(fresh.decision_id, first.decision_id);
+    // A fresh decision is not a replay, even when it supersedes an earlier one.
+    assert!(!fresh.replayed);
     assert_eq!(allows(&seed, &req.request_id).await, (2, 1));
     // The fresh decision is the live one from now on.
     let replay = propose_action(&h.deps, &seed.agent, req.clone())
