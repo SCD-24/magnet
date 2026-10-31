@@ -3,6 +3,7 @@ import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
+import { createRuntimeActivities } from './activities.js';
 import { wakeAgent } from './agent-wake.js';
 import { createTask } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -10,6 +11,7 @@ import type { EventRow, RoutingDeps } from './routing.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const ACTIVE_VERSION = 7;
+const NEWER_ACTIVE_VERSION = 8;
 
 /** A routed task is pinned to its owner's active definition version (#350): the Policy Guard blocks any proposal of a task without one. */
 describe.skipIf(!DATABASE_URL)('routed tasks pin the agent definition version (postgres)', () => {
@@ -42,6 +44,15 @@ describe.skipIf(!DATABASE_URL)('routed tasks pin the agent definition version (p
         [eventId, agentId],
       );
       return res.rows[0]?.definition_version;
+    });
+
+  const taskIdOf = (eventId: string): Promise<string> =>
+    withUserContext(runtime, userId, async (c) => {
+      const res = await c.query<{ id: string }>(
+        'SELECT id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2',
+        [eventId, agentId],
+      );
+      return res.rows[0]?.id ?? '';
     });
 
   afterAll(async () => {
@@ -92,6 +103,29 @@ describe.skipIf(!DATABASE_URL)('routed tasks pin the agent definition version (p
       bare.agents.getAgent = vi.fn().mockResolvedValue({ id: agentId });
       await createTask(bare, row, { threadId: ulid(), text: 'hi', mentions: [] }, agentId);
       expect(await versionOf(row.id)).toBeNull();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'buildContext loads the pinned version when the agent has since moved on',
+    async () => {
+      const row = rowOf();
+      const threadId = ulid();
+      await createTask(deps(), row, { threadId, text: 'hi', mentions: [] }, agentId);
+      const taskId = await taskIdOf(row.id);
+      const getAgent = vi
+        .fn()
+        .mockImplementation(({ definitionVersion }: { definitionVersion?: number }) =>
+          Promise.resolve({
+            ...{ instructions: 'i', modelClass: 'triage' },
+            definitionVersion: String(definitionVersion ?? NEWER_ACTIVE_VERSION),
+          }),
+        );
+      const memory = { buildContext: vi.fn().mockResolvedValue({ turns: [], memoryItems: [] }) };
+      const acts = createRuntimeActivities({ pool: runtime, memory, agents: { getAgent } });
+      const out = await acts.buildContext({ userId, agentId, threadId, taskId });
+      expect(out.definitionVersion).toBe(String(ACTIVE_VERSION));
     },
     TIMEOUT_MS,
   );

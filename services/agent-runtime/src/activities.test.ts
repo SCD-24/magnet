@@ -101,6 +101,60 @@ describe('buildContext tools', () => {
   });
 });
 
+describe('buildContext pinned definition version', () => {
+  const PINNED = 3;
+  const versioned = (version: number) => ({
+    instructions: `v${String(version)} instructions`,
+    modelClass: 'triage',
+    definitionVersion: String(version),
+    tools: [{ toolId: `T${String(version)}`, version, actions: ['send'] }],
+  });
+  const run = async (taskId?: string, pin: unknown = PINNED) => {
+    const { pool, calls } = fakePool({
+      handler: (sql) => (sql.includes('runtime.task') ? [{ definition_version: pin }] : undefined),
+    });
+    const getAgent = vi
+      .fn()
+      .mockImplementation(({ definitionVersion }: { definitionVersion?: number }) =>
+        Promise.resolve(versioned(definitionVersion ?? PINNED + 1)),
+      );
+    const t = { describeTools: vi.fn().mockResolvedValue({ tools: [] }) };
+    const acts = createRuntimeActivities({ pool, memory, agents: { getAgent }, tools: t });
+    const out = await acts.buildContext({
+      ...{ userId: USER, agentId: AGENT, threadId: TASK },
+      ...(taskId === undefined ? {} : { taskId }),
+    });
+    return { out, getAgent, calls, describeTools: t.describeTools };
+  };
+
+  it('loads the version the task is pinned to, not the active one', async () => {
+    const { out, getAgent, calls, describeTools } = await run(TASK);
+    expect(calls.some((c) => c.params.includes(TASK))).toBe(true);
+    expect(getAgent).toHaveBeenCalledWith({
+      ...{ userId: USER, agentId: AGENT },
+      definitionVersion: PINNED,
+    });
+    expect(out.definitionVersion).toBe('3');
+    expect(out.instructions).toBe('v3 instructions');
+    expect(describeTools).toHaveBeenCalledWith({
+      userId: USER,
+      refs: [{ toolId: 'T3', version: PINNED, actions: ['send'] }],
+    });
+  });
+
+  it('without a taskId (workflow in flight at deploy) asks for the active definition', async () => {
+    const { out, getAgent } = await run();
+    expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT });
+    expect(out.definitionVersion).toBe('4');
+  });
+
+  it('with a null pin asks for the active definition', async () => {
+    const { out, getAgent } = await run(TASK, null);
+    expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT });
+    expect(out.definitionVersion).toBe('4');
+  });
+});
+
 describe('buildContext model', () => {
   const run = async (extra: object): Promise<{ model?: unknown }> => {
     const { pool } = fakePool();

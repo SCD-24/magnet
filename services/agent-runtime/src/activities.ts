@@ -40,7 +40,7 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
     }>;
   };
   agents: {
-    getAgent(req: { userId: string; agentId: string }): Promise<{
+    getAgent(req: { userId: string; agentId: string; definitionVersion?: number }): Promise<{
       instructions: string;
       modelClass: string;
       definitionVersion?: string;
@@ -270,14 +270,28 @@ async function turnsView(
   return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
 }
 
+/** The agent at the definition version the task was pinned to; the active one when unpinned. */
+async function loadAgent(
+  deps: RuntimeActivityDeps,
+  ids: { userId: string; agentId: string },
+  taskId: string | undefined,
+) {
+  const sql = 'SELECT definition_version FROM runtime.task WHERE id = $1';
+  const pin = (c: pg.PoolClient) => c.query<{ definition_version: number | null }>(sql, [taskId]);
+  const found =
+    taskId === undefined ? undefined : await withUserContext(deps.pool, ids.userId, pin);
+  const definitionVersion = found?.rows[0]?.definition_version ?? undefined;
+  return deps.agents.getAgent({ ...ids, ...(definitionVersion ? { definitionVersion } : {}) });
+}
+
 /** Rooms hand off by @mention: no send_agent_message tool and no teammate roster there. */
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messagingOn = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
-  return async ({ userId, agentId, threadId }) => {
+  return async ({ userId, agentId, threadId, taskId }) => {
     const req = { userId, agentId, threadId };
     const [thread, agent, page] = await Promise.all([
       readThread(deps, req),
-      deps.agents.getAgent({ userId, agentId }),
+      loadAgent(deps, { userId, agentId }, taskId),
       readRosterPage(deps, userId),
     ]);
     const model = pinnedModel(agent);

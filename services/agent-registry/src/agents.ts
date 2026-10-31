@@ -272,7 +272,7 @@ function toToolRefs(tools: ToolSpecRow[] | null): ToolRef[] {
 }
 
 const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
-  a.active_definition_version AS definition_version,
+  d.version AS definition_version,
   d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class,
   d.spec->'model'->>'provider' AS model_provider, d.spec->'model'->>'id' AS model_id,
   d.spec->>'name' AS name, d.spec->>'description' AS description,
@@ -280,6 +280,11 @@ const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   FROM registry.agent a
   LEFT JOIN registry.agent_definition d
     ON d.agent_id = a.id AND d.version = a.active_definition_version`;
+/** GetAgent variant: $3 pins the definition version (0 keeps the active one). */
+const SELECT_AGENT_PINNED = SELECT_AGENT.replace(
+  'd.version = a.active_definition_version',
+  'd.version = COALESCE(NULLIF($3::int, 0), a.active_definition_version)',
+);
 
 function requireUlid(value: string, name: string): void {
   if (!ulidSchema.safeParse(value).success) {
@@ -293,21 +298,7 @@ function requireUserId(value: string): void {
   }
 }
 
-interface RuntimeAgentOut {
-  id: string;
-  handle: string;
-  status: string;
-  definitionVersion: string;
-  instructions: string;
-  modelClass: string;
-  modelProvider: string;
-  modelId: string;
-  name: string;
-  description: string;
-  tools: ToolRef[];
-}
-
-function toRuntimeAgent(row: RuntimeAgentRow): RuntimeAgentOut {
+function toRuntimeAgent(row: RuntimeAgentRow) {
   return {
     id: row.id,
     handle: row.handle ?? '',
@@ -329,10 +320,11 @@ async function one(
   where: string,
   params: unknown[],
   includeArchived = false,
+  select = SELECT_AGENT,
 ): Promise<ReturnType<typeof toRuntimeAgent>> {
   const filter = includeArchived ? '' : NOT_ARCHIVED;
   const res = await withUserContext(pool, userId, (c) =>
-    c.query<RuntimeAgentRow>(`${SELECT_AGENT} WHERE ${where}${filter}`, params),
+    c.query<RuntimeAgentRow>(`${select} WHERE ${where}${filter}`, params),
   );
   const row = res.rows[0];
   if (row === undefined) throw new ConnectError('agent not found', Code.NotFound);
@@ -364,12 +356,14 @@ async function list(
 
 function getOne(
   pool: pg.Pool,
-  req: { userId: string; agentId: string; includeArchived: boolean },
+  req: { userId: string; agentId: string; includeArchived: boolean; definitionVersion: number },
 ): Promise<ReturnType<typeof toRuntimeAgent>> {
   requireUserId(req.userId);
   requireUlid(req.agentId, 'agentId');
-  const where = 'a.id = $1 AND a.owner_id = $2';
-  return one(pool, req.userId, where, [req.agentId, req.userId], req.includeArchived);
+  // A pinned version that has no definition row is NotFound; 0 keeps the active-version view.
+  const where = 'a.id = $1 AND a.owner_id = $2 AND ($3::int = 0 OR d.version IS NOT NULL)';
+  const params = [req.agentId, req.userId, req.definitionVersion];
+  return one(pool, req.userId, where, params, req.includeArchived, SELECT_AGENT_PINNED);
 }
 
 /**

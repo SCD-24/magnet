@@ -98,6 +98,8 @@ message GetAgentRequest {
   string agent_id = 2;
   // Return the agent even when archived (default: archived agents are NotFound).
   bool include_archived = 3;
+  // Definition version to serve (0 = the agent's active version). Unknown version is NotFound.
+  int32 definition_version = 4;
 }
 
 // ResolveHandleRequest identifies the handle.

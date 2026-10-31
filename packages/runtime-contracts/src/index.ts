@@ -224,7 +224,13 @@ export interface RuntimeActivities {
     status: string;
     error?: string;
   }): Promise<void>;
-  buildContext(input: { userId: string; agentId: string; threadId: string }): Promise<{
+  buildContext(input: {
+    userId: string;
+    agentId: string;
+    threadId: string;
+    /** The task whose pinned definition version is loaded; unset loads the active one. */
+    taskId?: string;
+  }): Promise<{
     context: RunContext;
     instructions: string;
     modelClass: string;
