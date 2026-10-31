@@ -115,23 +115,19 @@ async function deleteEntries(client: SpireEntryClient, agentId: string): Promise
 /**
  * SPIRE entry registration over an Entry API client.
  * @param deps - the Entry API client and the logger.
- * @returns ensure/remove operations; ensure is remembered per agent until it is removed.
+ * @returns ensure/remove operations; ensure calls the server every time, so an entry the server lost is recreated.
  */
 export function createSpireEntries(deps: {
   client: SpireEntryClient;
   logger: Logger;
 }): SpireEntries {
   const { client, logger } = deps;
-  const registered = new Set<string>();
   return {
     async ensureAgentEntry(agentId) {
-      if (registered.has(agentId)) return;
       await withTimeout('ensure entry', () => createEntry(client, agentId));
-      registered.add(agentId);
       logger.info({ event: 'spire.entry_ensured', agentId }, 'agent SPIRE entry registered');
     },
     async removeAgentEntry(agentId) {
-      registered.delete(agentId);
       if (!(await withTimeout('remove entry', () => deleteEntries(client, agentId)))) return;
       logger.info({ event: 'spire.entry_removed', agentId }, 'agent SPIRE entry removed');
     },

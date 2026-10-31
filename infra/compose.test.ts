@@ -461,7 +461,7 @@ describe('docker-compose.yml', () => {
     }
   });
 
-  it('gives spire-server an exec-form healthcheck (the image has no shell)', () => {
+  it('gives spire-server an exec-form healthcheck', () => {
     const test = services['spire-server']?.healthcheck?.test ?? [];
     expect(test[0]).toBe('CMD');
     expect(test).toContain('/opt/spire/bin/spire-server');

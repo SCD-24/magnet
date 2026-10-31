@@ -254,8 +254,49 @@ services:
       - spire-server-socket:/server-socket
     restart: 'no'
 
+  # One-shot: wipes spire-agent's cached state when it does not trust the dev CA
+  # (infra/spire/preflight.sh), so a volume from an older setup recovers without `down -v`.
+  # Nothing is wiped while spire-agent is running: it mounts the agent's admin socket volume
+  # read-only and tests the socket with socat.
+  spire-agent-preflight:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.20
+        RUN apk add --no-cache socat
+    image: magnet/spire-agent-preflight-dev:3.20
+    entrypoint: ['/bin/sh', '/preflight.sh', 'agent']
+    volumes:
+      - ./infra/spire/preflight.sh:/preflight.sh:ro,z
+      - ${MAGNET_TLS_DIR:-./infra/tls/dev}/spire-server/ca.crt:/run/spire/dev-ca.crt:ro,z
+      - spire-agent-data:/opt/spire/data
+      - spire-agent-admin:/run/spire/agent/admin:ro
+    depends_on:
+      tls-init:
+        condition: service_completed_successfully
+      spire-socket-init:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  # spire-server with a shell: its entrypoint runs `preflight.sh server`, which wipes a datastore
+  # whose bundle lacks the dev CA (state from an older setup), then execs spire-server as PID 1.
+  # A failed check never blocks the start. The upstream image has no shell, so this copies
+  # /opt/spire into alpine (plus sqlite for the check) with the upstream uid-1000-owned dirs.
   spire-server:
-    image: ghcr.io/spiffe/spire-server:1.11.0
+    build:
+      dockerfile_inline: |
+        FROM ghcr.io/spiffe/spire-server:1.11.0 AS spire
+        FROM alpine:3.20
+        RUN apk add --no-cache sqlite && mkdir -p /var/lib/spire/server /tmp/spire-server/private /run/spire/server/private /etc/spire/server && chown -R 1000:1000 /var/lib/spire /tmp/spire-server /run/spire /etc/spire
+        COPY --from=spire --chown=1000:1000 /opt/spire /opt/spire
+        USER 1000:1000
+        WORKDIR /opt/spire
+        ENTRYPOINT ["/opt/spire/bin/spire-server", "run"]
+    image: magnet/spire-server-dev:1.11.0
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '/bin/sh /preflight.sh server || echo "spire-preflight (server): warning: check exited $$?; starting spire-server anyway"; exec /opt/spire/bin/spire-server run "$$@"'
+      - spire-server
     command: ['-config', '/opt/spire/conf/server/server.conf']
     ports:
       - '8081:8081'
@@ -266,7 +307,9 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./infra/spire/server.conf:/opt/spire/conf/server/server.conf:ro
-      # The dev CA copy tls-init hands to uid 1000 (UpstreamAuthority and x509pop CA bundle).
+      - ./infra/spire/preflight.sh:/preflight.sh:ro,z
+      # The dev CA copy tls-init hands to uid 1000 (UpstreamAuthority, x509pop CA bundle and the
+      # preflight check).
       - ${MAGNET_TLS_DIR:-./infra/tls/dev}/spire-server:/run/spire/server/upstream:ro,z
       # Must target a directory the image pre-creates owned by its non-root user (uid 1000): a path
       # missing from the image makes a root-owned volume and the server's mkdir fails.
@@ -304,6 +347,8 @@ services:
   spire-agent:
     image: ghcr.io/spiffe/spire-agent:1.11.0
     command: ['-config', '/opt/spire/conf/agent/agent.conf']
+    # Bounded: a persistent failure (e.g. untrusted CA) stops after 5 retries instead of looping.
+    restart: 'on-failure:5'
     pid: host
     security_opt: ['label=disable']
     depends_on:
@@ -313,9 +358,13 @@ services:
         condition: service_completed_successfully
       spire-socket-init:
         condition: service_completed_successfully
+      spire-agent-preflight:
+        condition: service_completed_successfully
     volumes:
       - ./infra/spire/agent.conf:/opt/spire/conf/agent/agent.conf:ro
       - ${MAGNET_TLS_DIR:-./infra/tls/dev}/spire-agent:/run/spire/agent/x509pop:ro
+      # Only the dev CA certificate (never ca.key); same CA as the server's UpstreamAuthority.
+      - ${MAGNET_TLS_DIR:-./infra/tls/dev}/spire-server/ca.crt:/run/spire/agent/bootstrap/ca.crt:ro,z
       - spire-agent-data:/opt/spire/data
       # Delegated Identity API socket (admin_socket_path); agent-worker mounts this volume.
       - spire-agent-admin:/run/spire/agent/admin

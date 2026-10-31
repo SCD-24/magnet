@@ -64,11 +64,12 @@ describe('ensureAgentEntry', () => {
     await expect(t.spire.ensureAgentEntry(AGENT)).resolves.toBeUndefined();
   });
 
-  it('calls the server once per agent however often it is ensured', async () => {
+  it('recreates the entry on a later ensure after the server lost it', async () => {
     const t = fakeClient();
     await t.spire.ensureAgentEntry(AGENT);
+    // The SPIRE datastore is reset here: the entry is gone, so the next ensure must create it again.
     await t.spire.ensureAgentEntry(AGENT);
-    expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(1);
+    expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(2);
   });
 
   it('throws on any other status and retries on the next call', async () => {
@@ -199,7 +200,7 @@ describe('buildContext', () => {
     await activities.buildContext(req);
     await activities.buildContext(req);
     await activities.buildContext(req);
-    expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(2);
+    expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(3);
   });
 });
 
