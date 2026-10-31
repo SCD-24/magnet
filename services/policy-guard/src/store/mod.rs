@@ -10,9 +10,9 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 
 pub use approvals::{
-    consume_approval, decide_approval, insert_approval, insert_token, mark_expired,
-    pending_channel_codes_in, AgentApprovalRow, ApprovalDetail, ApprovalRow, ChannelCodeRow,
-    NewApproval, NewToken,
+    consume_approval, decide_approval, insert_approval, insert_token, mark_expired, mark_signalled,
+    pending_channel_codes_in, unsignalled_approvals, AgentApprovalRow, ApprovalDetail, ApprovalRow,
+    ChannelCodeRow, NewApproval, NewToken, UnsignalledApproval,
 };
 pub use decisions::{
     insert_decision, insert_event, latest_decision_in, lock_request, DecisionRow, NewDecision,

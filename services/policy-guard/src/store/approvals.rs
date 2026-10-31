@@ -326,6 +326,57 @@ pub async fn mark_expired(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::
     Ok(res.rows_affected() == 1)
 }
 
+/// Records that the decision signal reached the workflow; false when already recorded.
+pub async fn mark_signalled(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
+        "UPDATE policy.approval SET signalled_at = now() \
+         WHERE id = $1::text AND signalled_at IS NULL",
+    )
+    .bind(approval_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
+/// A decided approval whose workflow signal is unconfirmed.
+#[derive(Debug, Clone)]
+pub struct UnsignalledApproval {
+    /// Approval id.
+    pub id: String,
+    /// Owning user.
+    pub user_id: String,
+    /// Task the approval belongs to.
+    pub task_id: String,
+    /// `approved` or `denied`.
+    pub status: String,
+}
+
+/// Decided approvals across all users whose signal is unconfirmed (oldest first, at most
+/// `limit`), via `policy.unsignalled_approvals`: the only cross-user read of `policy.approval`.
+/// Runs outside any tenant transaction, so it never sets `app.user_id`.
+pub async fn unsignalled_approvals(
+    store: &Store,
+    limit: i32,
+) -> Result<Vec<UnsignalledApproval>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id::text AS id, user_id::text AS user_id, task_id::text AS task_id, status \
+         FROM policy.unsignalled_approvals($1)",
+    )
+    .bind(limit)
+    .fetch_all(&store.pool)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(UnsignalledApproval {
+                id: r.try_get("id")?,
+                user_id: r.try_get("user_id")?,
+                task_id: r.try_get("task_id")?,
+                status: r.try_get("status")?,
+            })
+        })
+        .collect()
+}
+
 /// Consumes an approved approval; false when another call already did.
 pub async fn consume_approval(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(

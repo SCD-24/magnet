@@ -204,7 +204,7 @@ pub async fn decide(
     }
     record_strict(d, &actor, &ap, (req.approve, Some(channel.name()))).await?;
     limiter.refund(&req.user_id);
-    signal(d, &ap, req.approve).await;
+    signal(d, &actor, &ap, req.approve).await;
     Ok(DecideApprovalResponse {
         approval_id: ap.id,
         approved: req.approve,

@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use policy_guard::api::{Deps, Guard};
+use policy_guard::api::{run_resignal_loop, Deps, Guard};
 use policy_guard::clients::TemporalSignals;
 use policy_guard::clients::{warn_if_plaintext, GrpcClients};
 use policy_guard::config::{
@@ -70,6 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             &cfg.temporal_namespace,
         )?),
     });
+    tokio::spawn(run_resignal_loop(deps.clone()));
     let keys_client = Arc::new(GrpcClients::connect(&cfg.egress_keys_url, &tls)?);
     tokio::spawn(run_push_loop(
         "egress-proxy",

@@ -63,6 +63,15 @@ async fn slack_approves_write_reversible_and_signals() {
     assert_eq!(out.approval_id, id);
     assert!(out.approved);
     assert_eq!(h.signals.sent.lock().unwrap().len(), 1);
+    let mut tx = seed.tx().await;
+    let (signalled,): (bool,) =
+        sqlx::query_as("SELECT signalled_at IS NOT NULL FROM policy.approval WHERE id = $1::text")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert!(signalled);
     let again = req(&seed, "slack", &code, true);
     let err = decide_channel_approval(&h.deps, &lim, again)
         .await

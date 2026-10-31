@@ -231,16 +231,34 @@ async fn settle(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) -> 
     record(d, actor, ap, (approve, None)).await
 }
 
-/// The decision is already committed, so a failed signal is only logged.
-pub(super) async fn signal(d: &Deps, ap: &ApprovalDetail, approve: bool) {
+/// The decision is already committed, so a failed signal is only logged. A delivered signal is
+/// recorded on the approval; a failure to record it is logged too.
+pub(super) async fn signal(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) {
     let sent = d
         .signals
         .signal_approval(&ap.task_id, &ap.id, approve)
         .await;
-    if let Err(e) = sent {
-        tracing::warn!(
+    match sent {
+        Ok(()) => record_signalled(d, actor, ap).await,
+        Err(e) => tracing::warn!(
             error = %e, approval_id = %ap.id, task_id = %ap.task_id,
             "approval signal failed after commit"
+        ),
+    }
+}
+
+/// Marks the approval as signalled in its own transaction; failures are logged, never returned.
+async fn record_signalled(d: &Deps, actor: &Actor, ap: &ApprovalDetail) {
+    let marked = async {
+        let mut tx = d.store.begin(&actor.user_id).await?;
+        store::mark_signalled(&mut tx, &ap.id).await?;
+        tx.commit().await
+    }
+    .await;
+    if let Err(e) = marked {
+        tracing::warn!(
+            error = %e, approval_id = %ap.id, task_id = %ap.task_id,
+            "recording approval signal delivery failed"
         );
     }
 }
@@ -264,7 +282,7 @@ pub async fn decide(
     if needs {
         settle(d, &actor, &ap, req.approve).await?;
     }
-    signal(d, &ap, req.approve).await;
+    signal(d, &actor, &ap, req.approve).await;
     Ok(DecideApprovalResponse {
         approval_id: ap.id,
         approved: req.approve,

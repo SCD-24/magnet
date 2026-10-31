@@ -98,6 +98,13 @@ impl Ctx {
         v
     }
 
+    /// True when the guard has recorded a delivered signal for the approval.
+    async fn signalled(&self, id: &str) -> bool {
+        let sql =
+            "SELECT (signalled_at IS NOT NULL)::text FROM policy.approval WHERE id = $1::text";
+        self.scalar(sql, id).await == "true"
+    }
+
     fn signals(&self) -> Vec<(String, String, bool)> {
         self.h.signals.sent.lock().unwrap().clone()
     }
@@ -117,6 +124,7 @@ async fn approve_then_repropose_allows_and_consumes() {
     let res = c.decide((&id, &hash), true, USER_TOKEN).await.unwrap();
     assert!(res.approved);
     assert_eq!(c.signals(), vec![(c.seed.task.clone(), id.clone(), true)]);
+    assert!(c.signalled(&id).await);
     let ev = "SELECT count(*)::text FROM event_log.event WHERE type = 'approval.decided' \
               AND task_id = $1::text";
     assert_eq!(c.scalar(ev, &c.seed.task).await, "1");
@@ -230,9 +238,11 @@ async fn signal_failure_after_commit_is_not_an_error() {
             .approved
     );
     assert_eq!(c.signals().len(), 0);
+    assert!(!c.signalled(&id).await);
     c.h.signals.fail.store(false, Ordering::SeqCst);
     c.decide((&id, &hash), true, USER_TOKEN).await.unwrap();
     assert_eq!(c.signals().len(), 1);
+    assert!(c.signalled(&id).await);
     c.seed.cleanup().await;
 }
 

@@ -14,6 +14,7 @@ mod list_approvals;
 mod propose;
 mod record;
 mod record_ask;
+mod resignal;
 mod resume;
 
 use std::sync::Arc;
@@ -34,6 +35,7 @@ pub use channel_approval::{decide as decide_channel_approval, AttemptLimiter};
 pub use control_token::handle as issue_control_token;
 pub use list_approvals::handle as list_agent_approvals;
 pub use propose::handle as propose_action;
+pub use resignal::{resignal_once, run_resignal_loop};
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
 use crate::config::{AGENT_RUNTIME_WORKLOAD, CHANNEL_GATEWAY_WORKLOAD, PLATFORM_API_WORKLOAD};

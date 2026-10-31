@@ -39,6 +39,16 @@ pub const KEY_PUSH_INTERVAL: Duration = Duration::from_secs(60);
 pub const KEY_PUSH_BACKOFF_MIN: Duration = Duration::from_secs(1);
 /// Largest retry delay after failed key pushes.
 pub const KEY_PUSH_BACKOFF_MAX: Duration = Duration::from_secs(30);
+/// Interval between sweeps for decided approvals whose workflow signal is unconfirmed.
+pub const RESIGNAL_INTERVAL: Duration = Duration::from_secs(15);
+/// Most unconfirmed approvals re-signalled per sweep.
+pub const RESIGNAL_BATCH: i32 = 100;
+/// Longest one sweep may take before it counts as a failure.
+pub const RESIGNAL_TIMEOUT: Duration = Duration::from_secs(60);
+/// First retry delay after a failed sweep.
+pub const RESIGNAL_BACKOFF_MIN: Duration = Duration::from_secs(5);
+/// Largest retry delay after failed sweeps.
+pub const RESIGNAL_BACKOFF_MAX: Duration = Duration::from_secs(120);
 
 /// A required environment variable is missing or malformed.
 #[derive(Debug)]
