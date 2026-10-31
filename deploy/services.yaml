@@ -107,9 +107,11 @@ services:
         WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
         # Tool catalogue admin (tool-mcp-registry ToolAdmin over mTLS; caller SPIFFE id platform-api).
         # The GUARD_TLS_* trio is the client certificate platform-api presents to every https://
-        # gRPC upstream; tls-init generates it. The clients connect lazily, so platform-api still
-        # starts (and the tools routes answer an upstream error) when the registry is down.
+        # gRPC upstream (Policy Guard for approval decisions and policy rules, tool-mcp-registry);
+        # tls-init generates it. The clients connect lazily, so platform-api still starts (and the
+        # tools routes answer an upstream error) when the registry or the guard is down.
         TOOL_REGISTRY_URL: https://tool-mcp-registry:4111
+        GUARD_URL: https://policy-guard:4201
         GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
         GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
         GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem

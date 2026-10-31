@@ -275,13 +275,17 @@ describe('docker-compose.yml', () => {
       ).toBe(true);
     }
     // platform-api presents its GUARD_TLS_* client certificate (SPIFFE id platform-api, the
-    // caller tool-mcp-registry's ToolAdmin allows).
-    const api = Object.fromEntries(envEntries(generated['platform-api'] as Service));
+    // caller Policy Guard's approval and policy-rule RPCs and tool-mcp-registry's ToolAdmin allow).
+    const apiSvc = generated['platform-api'] as Service & {
+      depends_on?: Record<string, unknown>;
+    };
+    const api = Object.fromEntries(envEntries(apiSvc));
     for (const key of ['GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA']) {
       expect(api[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
     }
-    // Without GUARD_URL the trio only enables mTLS for the https:// upstreams.
-    expect(api).not.toHaveProperty('GUARD_URL');
+    // GUARD_URL builds the Policy Guard client; it connects lazily, so no dependsOn.
+    expect(api.GUARD_URL).toBe('https://policy-guard:4201');
+    expect(apiSvc.depends_on ?? {}).not.toHaveProperty('policy-guard');
   });
 
   it('gives tool-mcp-registry a dev default DB password so an existing .env keeps working (#335)', () => {

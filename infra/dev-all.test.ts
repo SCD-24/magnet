@@ -305,10 +305,13 @@ describe('buildServiceList over the real manifest', () => {
   });
 
   it('drops manifest values that are empty', () => {
+    // agent-worker's MODEL_GATEWAY_TLS_* are '' in the manifest env (unset; not in .env.example
+    // or compose.env), so they are dropped rather than passed to the host process as ''.
+    expect(forService('agent-worker').env).not.toHaveProperty('MODEL_GATEWAY_TLS_CERT');
     const api = forService('platform-api').env;
-    expect(api).not.toHaveProperty('GUARD_URL');
     // Set (not empty) for the default stack, localized for the host process (#335): the
     // platform-api client cert (GUARD_TLS_*) is mapped to the dev:all TLS directory.
+    expect(api.GUARD_URL).toBe('https://localhost:4201');
     expect(api.GUARD_TLS_CERT).toBe(join(defaultTlsBase, 'platform-api', 'tls.crt'));
     expect(api.GUARD_TLS_CA).toBe(join(defaultTlsBase, 'platform-api', 'bundle.pem'));
     expect(api.TOOL_REGISTRY_URL).toBe('https://localhost:4111');
