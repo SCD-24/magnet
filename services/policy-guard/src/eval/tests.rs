@@ -916,6 +916,120 @@ fn control_held_by_user_still_blocks_a_computer_read() {
     assert_eq!(d.reason, "control_held_by_user");
 }
 
+/// A tainted computer action on `dest` with the judge ALLOW, the given risk, rules and control lock.
+fn tainted_computer_eval(
+    tool_ref: &str,
+    dest: &str,
+    risk: RiskClass,
+    rules: &[Rule],
+    held: bool,
+) -> Decision {
+    let c = Case::new();
+    let domains = vec![dest.to_string()];
+    let taint = vec!["web".to_string()];
+    let ctx = EvalCtx {
+        agent_id: "AGENT",
+        tool_ref,
+        destination: dest,
+        host: None,
+        arguments: &c.args,
+        taint: &taint,
+        justification: "",
+        mode: AgentMode::Normal,
+        risk,
+        allowed_domains: &domains,
+        credential_handle: "",
+        destination_arg: "",
+        grant: c.grant.as_ref(),
+        rules,
+        approved: false,
+        control_held_by_user: held,
+        unattended: false,
+    };
+    evaluate(&ctx, JudgeResult::Allow)
+}
+
+#[test]
+fn tainted_computer_reversible_write_with_allow_rule_is_allowed() {
+    let rules = [rule(RuleMode::Allow, Scope::User, None)];
+    let d = tainted_computer_eval(
+        "computer@1:type",
+        INTERNAL_COMPUTER_DESTINATION,
+        RiskClass::WriteReversible,
+        &rules,
+        false,
+    );
+    assert_eq!(stage_of(&d), (Outcome::Allow, "user_rules"));
+    assert_eq!(d.reason, "rule_allow");
+}
+
+#[test]
+fn tainted_computer_exec_without_rule_follows_the_judge() {
+    let d = tainted_computer_eval(
+        "computer@1:exec",
+        INTERNAL_COMPUTER_DESTINATION,
+        RiskClass::WriteReversible,
+        &[],
+        false,
+    );
+    assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
+}
+
+#[test]
+fn tainted_computer_write_to_other_internal_destination_asks() {
+    let args = json!({});
+    let domains = vec!["internal:other".to_string()];
+    let taint = vec!["web".to_string()];
+    let ctx = EvalCtx {
+        agent_id: "AGENT",
+        tool_ref: "computer@1:type",
+        destination: "internal:other",
+        host: None,
+        arguments: &args,
+        taint: &taint,
+        justification: "",
+        mode: AgentMode::Normal,
+        risk: RiskClass::WriteReversible,
+        allowed_domains: &domains,
+        credential_handle: "",
+        destination_arg: "",
+        grant: None,
+        rules: &[],
+        approved: false,
+        control_held_by_user: false,
+        unattended: false,
+    };
+    let d = apply_taint(&ctx, Decision::allow(STAGE_GRANT, "grant_allow"));
+    assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
+    assert_eq!(d.reason, "tainted_input");
+}
+
+#[test]
+fn tainted_computer_irreversible_write_still_asks() {
+    let d = tainted_computer_eval(
+        "computer@1:type",
+        INTERNAL_COMPUTER_DESTINATION,
+        RiskClass::WriteIrreversible,
+        &[],
+        false,
+    );
+    assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
+    assert_eq!(d.reason, "tainted_input");
+}
+
+#[test]
+fn tainted_computer_write_still_blocked_while_user_drives() {
+    let d = tainted_computer_eval(
+        "computer@1:type",
+        INTERNAL_COMPUTER_DESTINATION,
+        RiskClass::WriteReversible,
+        &[],
+        true,
+    );
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "control_held_by_user");
+}
+
 #[test]
 fn internal_computer_destination_is_bound_to_the_computer_tool() {
     let computer = vec!["internal:computer".to_string()];

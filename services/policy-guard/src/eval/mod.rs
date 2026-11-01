@@ -322,11 +322,22 @@ pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision
     apply_taint(ctx, judged)
 }
 
-/// Taint tightens a non-READ ALLOW to ASK unless the action is approved. The narrow exemption is
-/// a `WriteReversible` action on `internal:files`, which stays ALLOW. When unapproved, irreversible
-/// writes (including `files@1:delete`), spend, other `internal:*` destinations and external
-/// destinations ask: taint tracking can miss a path, and a future internal tool must not reopen the
-/// hole.
+/// Whether the action is a `WriteReversible` on one of the sandboxes exempt from the taint ASK:
+/// `internal:files` or `internal:computer`.
+fn is_taint_exempt(ctx: &EvalCtx<'_>) -> bool {
+    ctx.risk == RiskClass::WriteReversible
+        && matches!(
+            ctx.destination,
+            INTERNAL_FILES_DESTINATION | INTERNAL_COMPUTER_DESTINATION
+        )
+}
+
+/// Taint tightens a non-READ ALLOW to ASK unless the action is approved. The narrow exemptions are
+/// a `WriteReversible` action on `internal:files` and on `internal:computer`, which stay ALLOW. The
+/// computer exemption is a user decision: `internal:computer` is the agent's own sandboxed VM, and
+/// its internet egress still goes through the Egress Proxy. When unapproved, irreversible writes
+/// (including `files@1:delete`), spend, other `internal:*` destinations and external destinations
+/// ask: taint tracking can miss a path, and a future internal tool must not reopen the hole.
 #[must_use]
 pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
     if d.outcome == Outcome::Allow
@@ -334,7 +345,7 @@ pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
         && !ctx.taint.is_empty()
         && ctx.risk != RiskClass::Read
     {
-        if ctx.risk == RiskClass::WriteReversible && ctx.destination == INTERNAL_FILES_DESTINATION {
+        if is_taint_exempt(ctx) {
             return d;
         }
         return Decision::ask(STAGE_TAINT, "tainted_input");
