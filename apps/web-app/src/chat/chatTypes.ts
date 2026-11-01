@@ -188,8 +188,10 @@ export interface Turn {
   threadId?: string;
   /** On an 'agent-message' turn, the thread the sender's task ran in; absent when unknown. */
   senderThreadId?: string;
-  /** Delegation or handoff, derived from the hop of an 'agent-message' turn. */
+  /** How an 'agent-message' turn reads: delegation, result, reply, handoff (room) or message. */
   kind?: MessageKind;
+  /** Id of the message an 'agent-message' turn answers; absent if none. */
+  inReplyTo?: string;
   /** ISO time the agent replied, taken from the reply event when it carries one. */
   at?: string;
   /** 'user' turns: true once the turn's message.received event was applied (sent or loaded). */

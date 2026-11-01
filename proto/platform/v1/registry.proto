@@ -68,6 +68,8 @@ message Agent {
   string name = 10;
   // Active definition spec.description; empty when absent.
   string description = 11;
+  // Active definition collaboration.can_delegate_to: agent ids this agent may delegate to.
+  repeated string can_delegate_to = 12;
 }
 
 // AgentToolRef pins a tool version and the actions an agent may use.

@@ -105,6 +105,7 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     // A dedicated owner keeps this agent out of userA's list assertions.
     const owner = unique();
     const id = unique();
+    const pinnedMate = unique();
     await withUserContext(pool, owner, (c) =>
       c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
         owner,
@@ -115,7 +116,15 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     await withUserContext(pool, owner, async (c) => {
       await c.query(
         'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 2, $2)',
-        [id, JSON.stringify({ instructions: 'be bold', model_class: 'coordinator', tools: [] })],
+        [
+          id,
+          JSON.stringify({
+            instructions: 'be bold',
+            model_class: 'coordinator',
+            tools: [],
+            collaboration: { can_delegate_to: [pinnedMate] },
+          }),
+        ],
       );
       await c.query('UPDATE registry.agent SET active_definition_version = 2 WHERE id = $1', [id]);
     });
@@ -123,9 +132,11 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect(pinned.definitionVersion).toBe('1');
     expect(pinned.instructions).toBe('be nice');
     expect(pinned.tools[0]?.toolId).toBe('tool-x');
+    expect(pinned.canDelegateTo).toEqual([]);
     const active = await client.getAgent({ userId: owner, agentId: id, definitionVersion: 0 });
     expect(active.definitionVersion).toBe('2');
     expect(active.instructions).toBe('be bold');
+    expect(active.canDelegateTo).toEqual([pinnedMate]);
     expect(active.tools).toHaveLength(0);
     const missing = await client
       .getAgent({ userId: owner, agentId: id, definitionVersion: 9 })

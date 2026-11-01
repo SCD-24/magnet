@@ -69,6 +69,8 @@ impl Call<'_> {
         self.persist_decision(tx, id, &ev.decision).await?;
         let kind = if self.req.kind == ActionKind::Message as i32 {
             "MESSAGE"
+        } else if self.req.kind == ActionKind::Delegate as i32 {
+            "DELEGATE"
         } else {
             "TOOL_CALL"
         };

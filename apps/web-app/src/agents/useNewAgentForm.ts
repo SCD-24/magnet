@@ -6,6 +6,10 @@ import { roleOption } from './agentRoles';
 import { findOwn, ownMessage, TAKEN_BY_OTHER, type OwnAgent } from './ownAgents';
 
 const FAILED = 'Could not create the agent. Check the details and try again.';
+const DELEGATES_FAILED =
+  'The agent was created, but its delegation targets could not be saved. Set them from its panel.';
+/** Definition version of an agent that was just created. */
+const FIRST_VERSION = 1;
 
 /** Inputs of {@link useNewAgentForm}. */
 export interface NewAgentFormDeps {
@@ -26,6 +30,10 @@ interface FormState {
   titleEdited: boolean;
   /** Model chosen by the user (encoded pin); null follows the role's default. */
   model: string | null;
+  /** Agents picked as delegation targets; used only for a coordinator. */
+  delegates: string[];
+  /** The agent that was created while saving its delegation targets failed. */
+  createdAgent: Agent | null;
   /** Handle the server reported as taken. */
   serverTaken: string | null;
   submitting: boolean;
@@ -39,6 +47,8 @@ const INITIAL: FormState = {
   handleEdited: false,
   titleEdited: false,
   model: null,
+  delegates: [],
+  createdAgent: null,
   serverTaken: null,
   submitting: false,
   error: '',
@@ -67,6 +77,13 @@ export interface NewAgentForm {
   setHandle: (handle: string) => void;
   setTitle: (title: string) => void;
   setModel: (model: string) => void;
+  /** Agents picked as delegation targets. */
+  delegates: string[];
+  setDelegates: (ids: string[]) => void;
+  /** The created agent whose delegation targets could not be saved, until the user continues. */
+  createdAgent: Agent | null;
+  /** Hands the created agent to the session, after a failed delegation save. */
+  finish: () => void;
   submit: () => void;
 }
 
@@ -128,6 +145,36 @@ function onCreateFailed(handle: string, patch: Patch, onUnauthorized: () => void
   };
 }
 
+/** Hands a created agent on; a coordinator's picked delegation targets are saved first. */
+function afterCreate(state: FormState, deps: NewAgentFormDeps, patch: Patch) {
+  return async (agent: Agent): Promise<void> => {
+    if (state.role !== 'coordinator' || state.delegates.length === 0) return deps.onCreated(agent);
+    try {
+      const version = agent.version ?? FIRST_VERSION;
+      await deps.api.putAgentDelegates(agent.id, state.delegates, version);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unauthorized') return deps.onUnauthorized();
+      return patch({ submitting: false, createdAgent: agent, error: DELEGATES_FAILED });
+    }
+    deps.onCreated(agent);
+  };
+}
+
+function submitFor(
+  form: { state: FormState; model: string; valid: boolean },
+  deps: NewAgentFormDeps,
+  patch: Patch,
+): () => void {
+  const { state, model, valid } = form;
+  return () => {
+    if (!valid || state.role === null) return;
+    patch({ submitting: true, error: '' });
+    const input = buildInput({ ...state, role: state.role, model });
+    const failed = onCreateFailed(input.handle, patch, deps.onUnauthorized);
+    deps.api.createAgent(input).then(afterCreate(state, deps, patch), failed);
+  };
+}
+
 function pickRoleFor(state: FormState, patch: Patch): (role: NewAgentRole) => void {
   return (role) => {
     const option = roleOption(role);
@@ -143,6 +190,7 @@ function setters(patch: Patch) {
     setHandle: (handle: string) => patch({ handle, handleEdited: true, error: '' }),
     setTitle: (title: string) => patch({ title, titleEdited: true }),
     setModel: (model: string) => patch({ model }),
+    setDelegates: (delegates: string[]) => patch({ delegates }),
     clearTaken: () => patch({ serverTaken: null }),
   };
 }
@@ -158,13 +206,8 @@ export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
   const catalog = useModels(api, onUnauthorized);
   const model = state.model ?? defaultModelValue(catalog);
   const { handleError, ownMatch, ok } = handleStatus(state, ownAgents);
-  const valid = state.role !== null && ok && !state.submitting;
-  const submit = (): void => {
-    if (!valid || state.role === null) return;
-    patch({ submitting: true, error: '' });
-    const input = buildInput({ ...state, role: state.role, model });
-    api.createAgent(input).then(onCreated, onCreateFailed(input.handle, patch, onUnauthorized));
-  };
+  const valid = state.role !== null && ok && !state.submitting && state.createdAgent === null;
+  const submit = submitFor({ state, model, valid }, deps, patch);
   return {
     ...state,
     model,
@@ -174,6 +217,7 @@ export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
     valid,
     pickRole: pickRoleFor(state, patch),
     ...setters(patch),
+    finish: () => state.createdAgent && onCreated(state.createdAgent),
     submit,
   };
 }

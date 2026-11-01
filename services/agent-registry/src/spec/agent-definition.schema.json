@@ -34,6 +34,18 @@
         }
       }
     },
+    "collaboration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "can_delegate_to": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" }
+        }
+      }
+    },
     "triggers": {
       "type": "object",
       "additionalProperties": false,

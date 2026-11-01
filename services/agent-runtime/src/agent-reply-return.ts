@@ -75,9 +75,13 @@ function failedAnswer(row: EventRow): Answer | undefined {
   return { taskId: parsed.data.taskId, agentId: parsed.data.agentId, taint: [] };
 }
 
-/** Whether `source` is a direct, first message to the answering agent (not a room, not a reply). */
+/**
+ * Whether `source` is a direct, first message to the answering agent (not a room, not a reply,
+ * not a delegation: a delegated task's result goes back through the coordinator workflow).
+ */
 function isDirectAsk(source: AgentMessageEventPayload, row: EventRow, answer: Answer): boolean {
   if (source.userId !== row.user_id || source.recipientAgentId !== answer.agentId) return false;
+  if (source.kind !== undefined && source.kind !== 'message') return false;
   return source.roomId === undefined && source.inReplyTo === undefined;
 }
 
@@ -129,7 +133,7 @@ const CONTINUATION_MASK = 0xc0;
 const CONTINUATION_TAG = 0x80;
 
 /** The text cut to the agent message size cap at a character boundary. */
-function clipped(text: string): string {
+export function clipped(text: string): string {
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= MAX_AGENT_MESSAGE_TEXT_BYTES) return text;
   let end = MAX_AGENT_MESSAGE_TEXT_BYTES;

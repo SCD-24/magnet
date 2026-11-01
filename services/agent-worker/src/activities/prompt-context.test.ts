@@ -96,6 +96,32 @@ describe('promptContext messaging sentence', () => {
   });
 });
 
+describe('promptContext delegation block', () => {
+  it('is absent unless the agent can delegate', () => {
+    expect(promptContext(base)).toBe('');
+  });
+
+  it('lists the targets and tells the agent how to fan out', () => {
+    const text = promptContext({ ...base, delegation: { handles: ['researcher', '@writer'] } });
+    expect(text).toContain('<delegation_targets>');
+    expect(text).toContain('- @researcher\n- @writer\n</delegation_targets>');
+    expect(text).toContain('call delegate_task once per teammate in the same turn');
+    expect(text).toContain('all results arrive before your next turn');
+    expect(text).toContain("teammate's final answer");
+  });
+
+  it('sits after the teammates block', () => {
+    const text = promptContext({
+      ...base,
+      teammates: [],
+      delegation: { handles: ['a'] },
+    });
+    const parts = text.split('\n\n');
+    expect(parts[0]).toContain('<teammates>');
+    expect(parts[1]).toContain('<delegation_targets>');
+  });
+});
+
 describe('handles render with a single @', () => {
   it.each(['coord', '@coord', '@@coord'])('never doubles the @ for stored handle %s', (stored) => {
     const context: RunContext = {

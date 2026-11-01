@@ -4,13 +4,14 @@ import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
+import type pg from 'pg';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { guardArguments, propose } from './agent-message-guard.js';
 import type { GuardClient } from './agent-message-guard.js';
 import { guardErrorCode, isTransientGuardError, noteGuardFailure } from './guard-error.js';
 import type { AlertRecorder } from './guard-error.js';
-import { createTaskFromSeed } from './routing.js';
+import { createTaskFromSeed, insertDelegatedTask } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 
 /**
@@ -223,6 +224,52 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
       ...(w.taint.length === 0 ? {} : { taint: [...w.taint] }),
     },
   });
+}
+
+/** A delegation a Guard DELEGATE ALLOW cleared, whose child task is to be created. */
+export interface DelegatedTask {
+  /** The delegation's agent.message event row; (row.id, recipientAgentId) is the idempotency key. */
+  row: EventRow;
+  senderAgentId: string;
+  recipientAgentId: string;
+  parentTaskId: string;
+  /** The parent task's delegation_depth + 1. */
+  delegationDepth: number;
+  hop: number;
+  correlationId: string;
+  /** The child task's thread: the delegation message id. */
+  threadId: string;
+  /** The delegate's active definition version (see activeVersionOf); null when unset. */
+  definitionVersion: number | null;
+}
+
+/**
+ * Create (idempotently) a delegated child task on the caller's transaction, the one that wrote
+ * the delegation row and its event, so no reader ever sees that event without the child task:
+ * its parent link, depth and requester, with a generic goal (never the task text). Never starts
+ * its workflow: the coordinator workflow starts it as a Temporal child. Call only after the
+ * Guard allowed the DELEGATE proposal.
+ * @param c - a client inside the caller's user-scoped transaction.
+ * @param deps - id generator.
+ * @param d - the delegation.
+ * @returns the child task id (the same one on a repeat); undefined when a task that is not this
+ *   parent's child already holds the delegation event's key.
+ */
+export async function createDelegatedTask(
+  c: pg.PoolClient,
+  deps: Pick<RoutingDeps, 'newId'>,
+  d: DelegatedTask,
+): Promise<string | undefined> {
+  const { senderAgentId } = d;
+  const created = await insertDelegatedTask(c, deps, {
+    ...{ row: d.row, agentId: d.recipientAgentId, parentTaskId: d.parentTaskId },
+    // Never the text: task rows are readable by roles that must not see it.
+    goal: `Complete a task delegated by agent ${senderAgentId}`,
+    requestedBy: `agent:${senderAgentId}`,
+    ...{ hop: d.hop, correlationId: d.correlationId, delegationDepth: d.delegationDepth },
+    ...{ definitionVersion: d.definitionVersion, input: { threadId: d.threadId } },
+  });
+  return created?.taskId;
 }
 
 /**

@@ -1,0 +1,166 @@
+/*
+ * Temporal test harness for task-workflow-delegation.temporal.test.ts: a time-skipping
+ * environment whose agent-runtime worker also serves the delegation activities, so delegated
+ * child task workflows run on the same workers. Test-only (excluded from the build).
+ */
+import { fileURLToPath } from 'node:url';
+import type {
+  CollectDelegationResultInput,
+  CollectDelegationResultResult,
+  PrepareDelegationInput,
+  PrepareDelegationResult,
+  RunAgentStepInput,
+  RuntimeActivities,
+} from '@magnet/runtime-contracts';
+import { timeSkippingOptions } from '../__fixtures__/temporal.js';
+
+const TESTING_MODULE = '@temporalio/testing';
+const WORKER_MODULE = '@temporalio/worker';
+
+/** A replaceable activity implementation plus the inputs it was called with. */
+export interface Stub<I, O> {
+  impl: (i: I) => Promise<O>;
+  inputs: I[];
+}
+
+interface Handle {
+  signal(name: string, arg: unknown): Promise<void>;
+  result(): Promise<unknown>;
+  cancel(): Promise<void>;
+  describe(): Promise<{ status: { name: string } }>;
+}
+
+export interface DelegationHarness {
+  step: Stub<RunAgentStepInput, unknown>;
+  prepare: Stub<PrepareDelegationInput, PrepareDelegationResult>;
+  collect: Stub<CollectDelegationResultInput, CollectDelegationResultResult>;
+  /** `<taskId>:status:<status>` per setTaskStatus call, in order. */
+  statuses: string[];
+  /** Resolves once the task records the status (now or later). */
+  statusReached(taskId: string, status: string): Promise<void>;
+  /** Start the coordinator task 'T' (owner 'A', thread 'TH') under a fresh workflow id. */
+  start(): Promise<Handle>;
+  handleOf(workflowId: string): Handle;
+  close(): Promise<void>;
+}
+
+const input = {
+  taskId: 'T',
+  userId: 'U',
+  ownerAgentId: 'A',
+  threadId: 'TH',
+  sourceEventId: 'E',
+  mode: 'normal',
+  userText: 'hello',
+};
+
+function stub<I, O>(impl: (i: I) => Promise<O>): Stub<I, O> {
+  return { impl, inputs: [] };
+}
+
+function recorded<I, O>(s: Stub<I, O>): (i: I) => Promise<O> {
+  return (i) => {
+    s.inputs.push(i);
+    return s.impl(i);
+  };
+}
+
+function statusTracker(): Pick<DelegationHarness, 'statuses' | 'statusReached'> & {
+  record(key: string): void;
+} {
+  const statuses: string[] = [];
+  const waiters: { key: string; resolve: () => void }[] = [];
+  return {
+    statuses,
+    statusReached: (taskId, status) =>
+      new Promise<void>((resolve) => {
+        const key = `${taskId}:status:${status}`;
+        if (statuses.includes(key)) resolve();
+        else waiters.push({ key, resolve });
+      }),
+    record(key) {
+      statuses.push(key);
+      for (const w of waiters.filter((x) => x.key === key)) w.resolve();
+    },
+  };
+}
+
+function runtimeActivities(
+  h: Pick<DelegationHarness, 'prepare' | 'collect'>,
+  record: (key: string) => void,
+): Required<RuntimeActivities> {
+  return {
+    sendAgentMessage: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
+    prepareDelegation: recorded(h.prepare),
+    collectDelegationResult: recorded(h.collect),
+    setTaskStatus: (i) => {
+      record(`${i.taskId}:status:${i.status}`);
+      return Promise.resolve();
+    },
+    buildContext: () =>
+      Promise.resolve({
+        context: { turns: [], memoryItems: [] },
+        instructions: 'i',
+        modelClass: 'triage',
+        tools: [],
+        definitionVersion: '7',
+      }),
+    appendTaskEvent: () => Promise.resolve({ eventId: 'EV' }),
+  };
+}
+
+type Worker = { run(): Promise<void>; shutdown(): void };
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function startWorkers(env: any, queues: Record<string, object>): Promise<Worker[]> {
+  const workerMod: any = await import(WORKER_MODULE);
+  /* eslint-enable @typescript-eslint/no-explicit-any */
+  const workflowsPath = fileURLToPath(new URL('./task-workflow.ts', import.meta.url));
+  const create = ([taskQueue, activities]: [string, object]): Promise<Worker> =>
+    workerMod.Worker.create({
+      connection: env.nativeConnection,
+      taskQueue,
+      workflowsPath,
+      activities,
+    });
+  return Promise.all(Object.entries(queues).map(create));
+}
+
+/**
+ * Start a time-skipping environment with agent-runtime and agent-worker workers.
+ * @returns the harness; call close() in teardown.
+ */
+export async function startDelegationHarness(): Promise<DelegationHarness> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const testing: any = await import(TESTING_MODULE);
+  const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
+  const tracker = statusTracker();
+  const rejected = (): Promise<never> => Promise.reject(new Error('unset'));
+  const step = stub<RunAgentStepInput, unknown>(rejected);
+  const prepare = stub<PrepareDelegationInput, PrepareDelegationResult>(rejected);
+  const collect = stub<CollectDelegationResultInput, CollectDelegationResultResult>(rejected);
+  const workers = await startWorkers(env, {
+    'agent-runtime': runtimeActivities({ prepare, collect }, (k) => tracker.record(k)),
+    'agent-worker': { runAgentStep: recorded(step) },
+  });
+  const running = Promise.all(workers.map((w) => w.run()));
+  let runs = 0;
+  return {
+    ...{ step, prepare, collect, statuses: tracker.statuses, statusReached: tracker.statusReached },
+    start: () => {
+      runs += 1;
+      const workflowId = `dwf-${String(runs)}`;
+      return env.workflowClient.start('taskWorkflow', {
+        taskQueue: 'agent-runtime',
+        workflowId,
+        args: [input],
+      });
+    },
+    handleOf: (workflowId) => env.workflowClient.getHandle(workflowId),
+    close: async () => {
+      for (const w of workers) w.shutdown();
+      await running;
+      await env.teardown();
+    },
+  };
+}

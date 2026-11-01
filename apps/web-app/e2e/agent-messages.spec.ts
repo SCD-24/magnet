@@ -45,6 +45,7 @@ function message(
     id,
     correlation: `corr-${id}`,
     hop: 0,
+    kind: 'delegation',
     from: SENDER_ID,
     to: RECIPIENT_ID,
     text,
@@ -104,6 +105,7 @@ async function checkHistory({ page, request }: { page: Page; request: Request })
   const seed = {
     id: 'hist-1',
     hop: 0,
+    kind: 'delegation',
     sender_agent_id: SENDER_ID,
     recipient_agent_id: RECIPIENT_ID,
   };
@@ -213,7 +215,8 @@ async function checkHostile({ page, request }: { page: Page; request: Request })
 }
 
 async function checkUnknown({ app, errors, page }: Opened): Promise<void> {
-  // Unknown senders carry a sender thread, so no link proves the unknown-sender guard.
+  // Unknown senders carry a sender thread, so no link proves the unknown-sender guard. The
+  // known sender's delegation (ghost-2) records the viewed thread as its sender thread, so it links.
   const withThread = (m: AgentMessageFixture) =>
     ({ ...item(app.threadId, m), sender_thread_id: SENDER_THREAD_ID }) as never;
   app.push(withThread(message('ghost-1', 'From nowhere.', { from: 'deleted-agent' })));
@@ -224,7 +227,30 @@ async function checkUnknown({ app, errors, page }: Opened): Promise<void> {
   await expect(headers.nth(0)).toContainText(`an agent delegated to ${RECIPIENT}`);
   await expect(headers.nth(ONE)).toContainText(`${SENDER} delegated to an agent`);
   await expect(headers.nth(TWO)).toContainText('an agent delegated to an agent');
-  await expect(cards(page).getByRole('button', { name: CHAT_LINK })).toHaveCount(0);
+  await expect(cards(page).getByRole('button', { name: CHAT_LINK })).toHaveCount(ONE);
+  await expect(cards(page).nth(ONE).getByRole('button', { name: CHAT_LINK })).toHaveCount(ONE);
+  expect(errors).toEqual([]);
+}
+
+async function checkLabels({ app, errors, page }: Opened): Promise<void> {
+  const back = { from: RECIPIENT_ID, to: SENDER_ID };
+  app.deliver([
+    message('lab-1', 'Reply text.', { ...back, hop: 2, kind: 'message', in_reply_to: 'lab-0' }),
+    message('lab-2', 'Result text.', {
+      ...back,
+      hop: 1,
+      kind: 'delegation_result',
+      in_reply_to: 'lab-0',
+    }),
+    message('lab-3', 'Plain text.', { kind: undefined }),
+  ]);
+  const headers = cards(page).locator(HEADER);
+  await expect(headers).toHaveCount(THREE);
+  await expect(headers.nth(0)).toContainText(`${RECIPIENT} replied to ${SENDER}`);
+  await expect(headers.nth(0)).not.toContainText('handed off');
+  await expect(headers.nth(ONE)).toContainText(`Result from ${RECIPIENT}`);
+  await expect(headers.nth(TWO)).toContainText(`${SENDER} messaged ${RECIPIENT}`);
+  await expectNoSeriousViolations(page, THREAD_ROOT);
   expect(errors).toEqual([]);
 }
 
@@ -271,6 +297,10 @@ function scenarios(): void {
 function accessibility(): void {
   test('Enter, Space and click toggle the text, and axe finds nothing', async ({ page, request }) =>
     checkToggle(await open(page, request)));
+  test('a reply, a result and a plain message each read with their own label', async ({
+    page,
+    request,
+  }) => checkLabels(await open(page, request)));
   test('the header names both agents for assistive technology', async ({ page, request }) =>
     checkName(await open(page, request)));
   test('nothing offers to send an agent-to-agent message', async ({ page, request }) =>

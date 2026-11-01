@@ -1,4 +1,5 @@
 import { isAgentBudgetRoute } from './agent-budget.js';
+import { isAgentDelegatesRoute } from './agent-delegates.js';
 import { isAgentMemoryRoute } from './agent-memory.js';
 import { isAgentToolPermissionsRoute } from './agent-tool-permissions.js';
 import { isAgentToolsRoute } from './agent-tools.js';
@@ -25,6 +26,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isAgentMemoryRoute(method, path) ||
     isAgentToolPermissionsRoute(method, path) ||
     isAgentToolsRoute(method, path) ||
+    isAgentDelegatesRoute(method, path) ||
     isChannelRoute(method, path) ||
     isModelProviderRoute(method, path) ||
     isRoutineRoute(method, path) ||

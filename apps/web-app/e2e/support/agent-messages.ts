@@ -25,25 +25,36 @@ export interface AgentMessageFixture {
   to: string;
   text: string;
   minutes?: number;
+  /** Message kind; absent means a plain message. */
+  kind?: 'message' | 'delegation' | 'delegation_result';
+  in_reply_to?: string;
+  /** True for a room message (room_id equals the thread id), which keeps the hop wording. */
+  room?: boolean;
 }
 
 /**
- * One agent message as the stream and history deliver it.
+ * One agent message as the stream and history deliver it. A delegation sent by the open agent is
+ * written in a new child thread (its own id) and records the viewed thread as the sender thread.
  * @param threadId - thread the message belongs to.
  * @param m - the message.
  * @returns the thread item.
  */
 export function item(threadId: string, m: AgentMessageFixture) {
   const MINUTE = 60_000;
+  const fromViewed = m.kind === 'delegation' && !m.room && m.from === SENDER_ID;
   return {
     type: 'agent_message',
     id: m.id,
-    thread_id: threadId,
+    thread_id: fromViewed ? `thread-${m.id}` : threadId,
+    ...(fromViewed ? { sender_thread_id: threadId } : {}),
     sender_agent_id: m.from,
     recipient_agent_id: m.to,
     correlation_id: m.correlation,
     hop: m.hop,
     text: m.text,
+    ...(m.kind ? { kind: m.kind } : {}),
+    ...(m.in_reply_to ? { in_reply_to: m.in_reply_to } : {}),
+    ...(m.room ? { room_id: threadId } : {}),
     created_at: new Date(BASE_TIME + (m.minutes ?? 0) * MINUTE).toISOString(),
   };
 }
@@ -56,6 +67,7 @@ function reply(n: number): AgentMessageFixture {
     id: `msg-0${String(n + ONE)}`,
     correlation: 'chain-1',
     hop: 1,
+    in_reply_to: 'msg-01',
     from: RECIPIENT_ID,
     to: SENDER_ID,
     text: `Reply number ${String(n)} from second-bot.`,
@@ -63,16 +75,24 @@ function reply(n: number): AgentMessageFixture {
   };
 }
 
-/** A delegation (hop 0) from A to B answered by three replies, then a separate handoff. */
+/** A delegation (hop 0) from A to B answered by three replies, then a separate room handoff. */
 export function chainFixture(): AgentMessageFixture[] {
   const forward = { from: SENDER_ID, to: RECIPIENT_ID };
   return [
-    { id: 'msg-01', correlation: 'chain-1', hop: 0, ...forward, text: ROOT_TEXT },
+    {
+      id: 'msg-01',
+      correlation: 'chain-1',
+      hop: 0,
+      kind: 'delegation',
+      ...forward,
+      text: ROOT_TEXT,
+    },
     ...Array.from({ length: REPLY_COUNT }, (_, index) => reply(index + 1)),
     {
       id: 'msg-05',
       correlation: 'chain-2',
       hop: 1,
+      room: true,
       ...forward,
       text: HANDOFF_TEXT,
       minutes: 10,

@@ -219,7 +219,7 @@ async fn unsupported_kind_is_blocked() {
         return;
     };
     let mut req = seed.request();
-    req.kind = ActionKind::Delegate as i32;
+    req.kind = ActionKind::Handoff as i32;
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(out.outcome(), Outcome::Block);
     assert_eq!(out.stage, "kind");

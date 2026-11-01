@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
+import { fakePool } from '@magnet/db/testing';
 import { createRuntimeActivities } from './activities.js';
 import type { DescribedTool, RuntimeActivityDeps, ToolRef } from './activities.js';
 
@@ -163,5 +164,80 @@ describe('buildContext messaging flag', () => {
       input: {},
     });
     expect(res).toEqual({ status: 'rejected', error: 'agent messaging is not available' });
+  });
+});
+
+describe('buildContext delegate_task', () => {
+  const GONE = 'GONE';
+  const agentWith = (canDelegateTo: string[]) => ({
+    getAgent: vi.fn(({ agentId }: { agentId: string }) => {
+      if (agentId === GONE) return Promise.reject(new Error('not found'));
+      return Promise.resolve({
+        instructions: 'i',
+        modelClass: 'triage',
+        handle: `@${agentId}`,
+        canDelegateTo,
+      });
+    }),
+    resolveHandle: vi.fn(),
+  });
+  const run = async (canDelegateTo: string[], extra: Partial<RuntimeActivityDeps> = { guard }) => {
+    const acts = createRuntimeActivities({
+      pool,
+      memory,
+      agents: agentWith(canDelegateTo),
+      ...extra,
+    });
+    return acts.buildContext({ userId: USER, agentId: AGENT, threadId: THREAD });
+  };
+
+  it('offers the tool and the resolved handles, skipping targets that no longer resolve', async () => {
+    const out = await run(['a', GONE, 'b']);
+    expect(out.tools.map((t) => t.toolRef)).toContain('magnet.delegate');
+    expect(out.context.delegation).toEqual({ handles: ['@a', '@b'] });
+  });
+
+  it('does not offer it with no targets', async () => {
+    const out = await run([]);
+    expect(out.tools.map((t) => t.action)).not.toContain('delegate_task');
+    expect(out.context.delegation).toBeUndefined();
+  });
+
+  it('does not offer it when every target is gone', async () => {
+    const out = await run([GONE]);
+    expect(out.context.delegation).toBeUndefined();
+  });
+
+  it('does not offer it without the Guard', async () => {
+    const out = await run(['a'], {});
+    expect(out.tools).toEqual([]);
+    expect(out.context.delegation).toBeUndefined();
+  });
+
+  it('does not offer it in a room', async () => {
+    const roomPool = fakePool({
+      handler: (text) => {
+        if (text.includes('FROM runtime.room WHERE')) {
+          return [{ lead_agent_id: AGENT, archived_at: null }];
+        }
+        if (text.includes('FROM runtime.room_member'))
+          return [{ agent_id: AGENT, wake: 'mention' }];
+        return [];
+      },
+    }).pool;
+    const out = await run(['a'], { guard, pool: roomPool });
+    expect(out.tools.map((t) => t.action)).not.toContain('delegate_task');
+    expect(out.context.delegation).toBeUndefined();
+  });
+
+  it('registers both delegation activities, rejecting when unwired', async () => {
+    const wired = createRuntimeActivities({ pool, memory, agents: agentWith([]), guard });
+    expect(wired.prepareDelegation).toBeTypeOf('function');
+    expect(wired.collectDelegationResult).toBeTypeOf('function');
+    const bare = createRuntimeActivities({ pool, memory, agents: agentWith([]) });
+    await expect(bare.prepareDelegation?.({} as never)).resolves.toEqual({
+      status: 'rejected',
+      error: 'delegation is not available',
+    });
   });
 });

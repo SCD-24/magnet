@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Discriminator of an agent-to-agent message item in thread history and on the stream. */
 const AGENT_MESSAGE_ITEM_TYPE = 'agent_message';
 
+/** Kinds of agent-to-agent message item; mirrors runtime.agent_message.kind. */
+const AGENT_MESSAGE_ITEM_KINDS = ['message', 'delegation', 'delegation_result'] as const;
+
 /**
  * One agent-to-agent message as GET /v1/threads/{id}/events and the /v1/stream event frames
  * return it. `id` is the id of the underlying agent.message event, so it orders and pages with
@@ -21,6 +24,10 @@ export const AgentMessageItem = z.object({
   room_id: z.string().min(1).optional(),
   /** The thread the sender's task ran in; absent on older rows and when unknown. */
   sender_thread_id: z.string().min(1).optional(),
+  /** Message kind; absent on older rows and means 'message'. */
+  kind: z.enum(AGENT_MESSAGE_ITEM_KINDS).optional(),
+  /** Id of the message this one answers (a delegation result names its delegation); null/absent if none. */
+  in_reply_to: z.string().min(1).nullish(),
   text: z.string(),
   created_at: z.string().datetime({ offset: true }),
 });

@@ -38,6 +38,8 @@ const row = (id: string, type: string) => ({
   m_text: null,
   m_created_at: null,
   m_sender_thread_id: null,
+  m_kind: null,
+  m_in_reply_to: null,
 });
 
 const agentRow = (senderThreadId: string | null) => ({
@@ -84,5 +86,28 @@ describe('listThreadEvents', () => {
     const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
     expect(items).toHaveLength(1);
     expect(items[0]).not.toHaveProperty('sender_thread_id');
+  });
+
+  it('selects kind and in_reply_to and requests delegation rows by senderThreadId', async () => {
+    const { pool, calls } = setup();
+    await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    const q = calls.find((c) => c.text.includes('event_log.event'));
+    expect(q?.text).toContain('m.kind AS m_kind');
+    expect(q?.text).toContain('m.in_reply_to AS m_in_reply_to');
+    expect(q?.text).toContain("m.kind = 'delegation' AND e.payload->>'senderThreadId' = $1");
+  });
+
+  it('maps kind and in_reply_to onto the agent message item', async () => {
+    const reply = { ...agentRow(null), m_kind: 'delegation_result', m_in_reply_to: 'D1' };
+    const { pool } = setup([reply]);
+    const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    expect(items[0]).toMatchObject({ kind: 'delegation_result', in_reply_to: 'D1' });
+  });
+
+  it('omits kind for an ordinary message and in_reply_to when null', async () => {
+    const { pool } = setup([{ ...agentRow(null), m_kind: 'message' }]);
+    const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    expect(items[0]).not.toHaveProperty('kind');
+    expect(items[0]).not.toHaveProperty('in_reply_to');
   });
 });

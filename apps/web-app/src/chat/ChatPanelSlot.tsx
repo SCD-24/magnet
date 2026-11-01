@@ -1,4 +1,5 @@
 import { AgentUsageSection } from '../agents/AgentUsageSection';
+import { DelegatesSection } from '../agents/DelegatesSection';
 import { EffectiveModelSection } from '../agents/EffectiveModelSection';
 import { DangerZoneSection, DefaultAgentSection } from '../agents/DangerZoneSection';
 import { ProfileSection } from '../agents/ProfileSection';
@@ -68,6 +69,19 @@ function AgentProfile({ agent, api, onAgentSaved, onUnauthorized }: ChatPanelPro
   );
 }
 
+/** Who the agent may delegate tasks to, chosen among the user's other agents. */
+function AgentDelegates({ agent, agents, api, onUnauthorized }: ChatPanelProps) {
+  return (
+    <DelegatesSection
+      key={agent.id}
+      api={api}
+      agent={agent}
+      agents={agents}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
 /** Make default agent (or the default note), when the session can change agents. */
 function AgentDefault({ agent, lifecycle }: ChatPanelProps) {
   if (!lifecycle) return null;
@@ -116,7 +130,7 @@ function ModelStatus(props: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, web search notice, Model, 30-day usage, Notifications and Danger zone. */
+/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
   return (
@@ -130,6 +144,7 @@ function OverviewTab(props: ChatPanelProps) {
         onUnauthorized={onUnauthorized}
         onAgentChanged={onAgentChanged}
       />
+      <AgentDelegates {...props} />
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
       <AgentDefault {...props} />

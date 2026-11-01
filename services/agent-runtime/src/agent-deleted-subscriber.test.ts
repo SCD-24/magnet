@@ -45,6 +45,13 @@ describe('agent.deleted subscriber', () => {
     expect(select?.params).toEqual([AGENT]);
   });
 
+  it('selects tasks waiting on delegations so a fan-in coordinator is cancelled too', async () => {
+    const t = setup([{ id: 'T1', workflow_id: 'w1' }]);
+    await handleAgentDeleted(t.deps, row({ agent_id: AGENT }));
+    const select = t.queries.find((q) => q.sql.includes('SELECT id, workflow_id'));
+    expect(select?.sql).toContain("'awaiting_delegations'");
+  });
+
   it('skips an invalid payload', async () => {
     const t = setup([{ id: 'T1', workflow_id: 'w1' }]);
     await handleAgentDeleted(t.deps, row({ nope: 1 }));

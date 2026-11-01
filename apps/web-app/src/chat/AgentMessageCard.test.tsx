@@ -69,9 +69,45 @@ describe('AgentMessageCard', () => {
     expect(header?.querySelectorAll('.agent-avatar')).toHaveLength(2);
   });
 
-  it('uses the handoff verb for a handoff', () => {
+  it('uses the handoff verb for a room handoff', () => {
     const { container } = renderCard(turn('M1', 'x', { kind: 'handoff' }));
     expect(container.querySelector('.agent-message-header')).toHaveTextContent('handed off to');
+  });
+
+  it('reads a delegation result as "Result from" the sender', () => {
+    const { container } = renderCard(
+      turn('M1', 'done', {
+        kind: 'delegation_result',
+        senderAgentId: 'A2',
+        recipientAgentId: 'A1',
+      }),
+    );
+    expect(container.querySelector('.agent-message-header')).toHaveTextContent('Result from @bob');
+    expect(container.querySelector('.agent-message-header')).not.toHaveTextContent('@alice');
+  });
+
+  it('labels a reply and a plain message', () => {
+    const reply = renderCard(turn('M1', 'x', { kind: 'reply', inReplyTo: 'M0' }));
+    expect(reply.container.querySelector('.agent-message-header')).toHaveTextContent(
+      '@alice replied to @bob',
+    );
+    reply.unmount();
+    const plain = renderCard(turn('M2', 'x', { kind: 'message' }));
+    expect(plain.container.querySelector('.agent-message-header')).toHaveTextContent(
+      '@alice messaged @bob',
+    );
+  });
+
+  it('keeps "Result from" on a result inside a chain and "replied to" on other replies', () => {
+    renderCard(turn('M1', 'go'), [
+      turn('R1', 'ok', { kind: 'delegation_result', senderAgentId: 'A2', recipientAgentId: 'A1' }),
+      turn('R2', 'more', { kind: 'message', senderAgentId: 'A2', recipientAgentId: 'A1' }),
+    ]);
+    const [first, second] = replyItems();
+    expect(first.querySelector('.agent-message-header')).toHaveTextContent('Result from @bob');
+    expect(second.querySelector('.agent-message-header')).toHaveTextContent(
+      '@bob replied to @alice',
+    );
   });
 
   it('falls back to a neutral label for unknown agents', () => {

@@ -1,0 +1,239 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { ActionKind, Outcome } from '@magnet/guard-proto';
+import type { ActionOutcome } from '@magnet/guard-proto';
+import {
+  DEFAULT_AGENT_MESSAGE_LIMITS,
+  DELEGATE_TOOL_REF,
+  MAX_DELEGATION_DEPTH,
+} from '@magnet/runtime-contracts';
+import type { CollectDelegationResultInput } from '@magnet/runtime-contracts';
+import type pg from 'pg';
+import { describe, expect, it, vi } from 'vitest';
+import type { MessageProposal } from './agent-message-guard.js';
+import { collectDelegationResult } from './delegation-result.js';
+import { prepareDelegation } from './delegation.js';
+
+const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+const LEAD = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
+const WORKER = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
+const OTHER = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
+const REQ = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
+const CORR = '01ARZ3NDEKTSV4RRFFQ69G5FB2';
+const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
+const CHILD = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
+const MESSAGE = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
+const TASK_TEXT = 'summarize the quarterly report';
+const ERROR_TEXT = 'ECONNREFUSED 10.0.0.7 secret-token';
+
+interface Parent {
+  hop: number;
+  correlation_id: string | null;
+  delegation_depth: number;
+  thread_id: string | null;
+}
+
+const PARENT: Parent = { hop: 0, correlation_id: null, delegation_depth: 0, thread_id: THREAD };
+
+/** A fake pool answering only the reads the checks make; it records every statement. */
+function fakePool(rowsFor: (sql: string) => unknown[]) {
+  const sql: string[] = [];
+  const query = vi.fn((text: string) => {
+    sql.push(text);
+    const r = rowsFor(text);
+    return Promise.resolve({ rows: r, rowCount: r.length });
+  });
+  const client = { query, release: vi.fn() };
+  return { pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool, sql };
+}
+
+const handles: Record<string, string> = { worker: WORKER, lead: LEAD, other: OTHER };
+
+function setup(opts: { parent?: Parent | null; room?: boolean; outcome?: ActionOutcome } = {}) {
+  const parent = opts.parent === undefined ? PARENT : opts.parent;
+  const db = fakePool((text) => {
+    if (text.includes('t.delegation_depth')) return parent === null ? [] : [parent];
+    if (opts.room === true && text.includes('lead_agent_id')) {
+      return [{ lead_agent_id: null, archived_at: null }];
+    }
+    return [];
+  });
+  const proposals: MessageProposal[] = [];
+  const outcome =
+    opts.outcome ?? ({ outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome);
+  const proposeAction = vi.fn((p: MessageProposal) => {
+    proposals.push(p);
+    return Promise.resolve(outcome);
+  });
+  const agents = {
+    resolveHandle: vi.fn(({ handle }: { handle: string }) => {
+      const id = handles[handle.replace(/^@/, '')];
+      return id === undefined
+        ? Promise.reject(new ConnectError('no such handle', Code.NotFound))
+        : Promise.resolve({ id });
+    }),
+    getAgent: vi.fn(() => Promise.resolve({ handle: 'lead', canDelegateTo: [WORKER] })),
+  };
+  const prepare = prepareDelegation({
+    pool: db.pool,
+    agents,
+    guard: { proposeAction },
+    newId: () => MESSAGE,
+  });
+  return { prepare, proposals, sql: db.sql };
+}
+
+const request = (input: unknown, taint?: string[]) => ({
+  ...{ userId: USER, taskId: TASK, senderAgentId: LEAD, definitionVersion: '3', requestId: REQ },
+  ...{ input, threadId: THREAD },
+  ...(taint === undefined ? {} : { taint }),
+});
+
+const call = (recipient: string) => request({ recipient, task: TASK_TEXT });
+
+describe('prepareDelegation refusals', () => {
+  it.each<[string, unknown, string]>([
+    ['invalid input', { recipient: '@worker' }, 'invalid delegate_task input'],
+    ['an unknown recipient', { recipient: '@nobody', task: TASK_TEXT }, 'unknown recipient agent'],
+    [
+      'the sender itself',
+      { recipient: '@lead', task: TASK_TEXT },
+      'cannot delegate a task to yourself',
+    ],
+    [
+      'a recipient outside the delegation targets',
+      { recipient: '@other', task: TASK_TEXT },
+      'recipient is not one of your delegation targets',
+    ],
+  ])('refuses %s without asking the Guard or writing', async (_why, input, error) => {
+    const s = setup();
+    expect(await s.prepare(request(input))).toEqual({ status: 'rejected', error });
+    expect(s.proposals).toEqual([]);
+    expect(s.sql.some((q) => q.includes('INSERT'))).toBe(false);
+  });
+
+  it('refuses a task that is not the sender task', async () => {
+    const s = setup({ parent: null });
+    expect(await s.prepare(call('@worker'))).toEqual({ status: 'rejected', error: 'unknown task' });
+  });
+
+  it('refuses a delegation past the depth limit', async () => {
+    const s = setup({ parent: { ...PARENT, delegation_depth: MAX_DELEGATION_DEPTH } });
+    const res = await s.prepare(call('@worker'));
+    expect(res).toEqual({
+      status: 'rejected',
+      error: `delegation depth limit of ${String(MAX_DELEGATION_DEPTH)} reached`,
+    });
+    expect(s.proposals).toEqual([]);
+  });
+
+  it('lets a delegation one level below the depth limit reach the Guard', async () => {
+    const blocked = { outcome: Outcome.BLOCK, approvalId: '', reason: 'r' } as ActionOutcome;
+    const parent = { ...PARENT, delegation_depth: MAX_DELEGATION_DEPTH - 1 };
+    const s = setup({ parent, outcome: blocked });
+    await s.prepare(call('@worker'));
+    expect(s.proposals).toHaveLength(1);
+  });
+
+  it('refuses a delegation over the hop limit', async () => {
+    const maxHops = DEFAULT_AGENT_MESSAGE_LIMITS.maxHops;
+    const s = setup({ parent: { ...PARENT, hop: maxHops, correlation_id: CORR } });
+    const res = await s.prepare(call('@worker'));
+    expect(res).toMatchObject({ status: 'rejected', error: expect.stringContaining('hop_limit') });
+    expect(s.proposals).toEqual([]);
+  });
+
+  it('refuses a delegation from a room task', async () => {
+    const s = setup({ room: true });
+    expect(await s.prepare(call('@worker'))).toEqual({
+      status: 'rejected',
+      error: 'delegate_task is not available in rooms',
+    });
+    expect(s.proposals).toEqual([]);
+  });
+});
+
+describe('prepareDelegation Guard', () => {
+  it('proposes DELEGATE with hashes only, the taint and the stable request id; ASK awaits approval', async () => {
+    const ask = { outcome: Outcome.ASK, approvalId: 'appr-1', reason: '' } as ActionOutcome;
+    const s = setup({ outcome: ask });
+    const input = request(
+      { recipient: '@worker', task: TASK_TEXT, acceptance_criteria: 'one page' },
+      ['web'],
+    );
+    expect(await s.prepare(input)).toEqual({ status: 'awaiting_approval', approvalId: 'appr-1' });
+    expect(await s.prepare(input)).toEqual({ status: 'awaiting_approval', approvalId: 'appr-1' });
+    expect(s.proposals.map((p) => p.requestId)).toEqual([REQ, REQ]);
+    const [p] = s.proposals;
+    expect(p).toMatchObject({
+      ...{ kind: ActionKind.DELEGATE, toolRef: DELEGATE_TOOL_REF, destination: `agent:${WORKER}` },
+      ...{ taskId: TASK, agentId: LEAD, definitionVersion: '3', taint: ['web'] },
+    });
+    const args = JSON.parse(new TextDecoder().decode(p?.arguments)) as Record<string, unknown>;
+    expect(Object.keys(args)).toEqual([
+      'acceptance_criteria_sha256',
+      'recipient_agent_id',
+      'task_sha256',
+    ]);
+    expect(JSON.stringify(args)).not.toContain('quarterly');
+    expect(s.sql.some((q) => q.includes('INSERT'))).toBe(false);
+  });
+
+  it('a BLOCK is rejected with the fixed text and the reason, and writes nothing', async () => {
+    const block = { outcome: Outcome.BLOCK, approvalId: '', reason: 'delegate_target_not_allowed' };
+    const s = setup({ outcome: block as ActionOutcome });
+    expect(await s.prepare(call('@worker'))).toEqual({
+      status: 'rejected',
+      error: 'delegation not permitted (BLOCK): delegate_target_not_allowed',
+    });
+    expect(s.sql.some((q) => q.includes('INSERT'))).toBe(false);
+  });
+});
+
+describe('collectDelegationResult', () => {
+  const base: CollectDelegationResultInput = {
+    ...{ userId: USER, taskId: TASK, senderAgentId: LEAD, messageId: MESSAGE },
+    ...{ childTaskId: CHILD, recipientAgentId: WORKER, recipientHandle: '@worker' },
+    ...{ outcome: 'completed', threadId: THREAD },
+  };
+
+  function collector(reply: unknown) {
+    const db = fakePool((text) =>
+      text.includes("type = 'agent.reply'") ? [{ payload: reply }] : [],
+    );
+    const getAgent = vi.fn(() => Promise.resolve({ handle: '@fromregistry' }));
+    const collect = collectDelegationResult({
+      pool: db.pool,
+      agents: { getAgent },
+      newId: () => MESSAGE,
+    });
+    return { collect, sql: db.sql, getAgent };
+  }
+
+  it('a failed child returns the fixed text, never its error, and writes nothing', async () => {
+    const c = collector({ taskId: CHILD, threadId: MESSAGE, agentId: WORKER, text: ERROR_TEXT });
+    const res = await c.collect({ ...base, outcome: 'failed' });
+    expect(res).toEqual({ content: '@worker could not complete the task (failed)', isError: true });
+    expect(c.sql).toEqual([]);
+  });
+
+  it('a timed-out child returns the fixed cancel text; the handle comes from the registry when unnamed', async () => {
+    const c = collector(undefined);
+    const res = await c.collect({ ...base, recipientHandle: undefined, outcome: 'timed_out' });
+    expect(res).toEqual({
+      content: '@fromregistry did not finish within 60 minutes; the task was cancelled',
+      isError: true,
+    });
+  });
+
+  it.each([
+    ['another task', { taskId: OTHER, threadId: MESSAGE, agentId: WORKER, text: 'x' }],
+    ['another agent', { taskId: CHILD, threadId: MESSAGE, agentId: OTHER, text: 'x' }],
+    ['no reply', undefined],
+  ])('a reply naming %s is refused as a failure and writes nothing', async (_why, reply) => {
+    const c = collector(reply);
+    const res = await c.collect(base);
+    expect(res).toEqual({ content: '@worker could not complete the task (failed)', isError: true });
+    expect(c.sql.some((q) => q.includes('INSERT'))).toBe(false);
+  });
+});

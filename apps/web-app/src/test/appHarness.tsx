@@ -32,6 +32,9 @@ export function baseAppApi<T extends object = Record<never, never>>(overrides: T
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
+    getAgentDelegates: jest
+      .fn()
+      .mockResolvedValue({ agent_id: 'A', version: 1, can_delegate_to: [] }),
     ...overrides,
   };
 }

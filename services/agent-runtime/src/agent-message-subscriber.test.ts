@@ -79,6 +79,23 @@ describe('agent-message subscriber', () => {
     expect(userText).toContain(`Your final answer is sent back to @${SENDER} automatically.`);
   });
 
+  it.each(['delegation', 'delegation_result'])('never wakes anyone for a %s', async (kind) => {
+    const m = message();
+    const db = fakeDb([{ ...m, payload: { ...m.payload, kind } }]);
+    const t = fakeTemporal();
+    await subscriber(db, t).sub.drain();
+    expect(db.tasks.size).toBe(0);
+    expect(t.started.size).toBe(0);
+    expect(db.cursors.get(AGENT_MESSAGE_CURSOR_NAME)).toBe(m.eventId);
+  });
+
+  it('still wakes the recipient for an explicit kind message', async () => {
+    const m = message();
+    const db = fakeDb([{ ...m, payload: { ...m.payload, kind: 'message' } }]);
+    await subscriber(db, fakeTemporal()).sub.drain();
+    expect(db.tasks.size).toBe(1);
+  });
+
   it('names the sender handle when the registry returns one', async () => {
     const m = message();
     const t = fakeTemporal();

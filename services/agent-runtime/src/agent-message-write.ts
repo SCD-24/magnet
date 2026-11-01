@@ -1,9 +1,13 @@
 import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES, agentMessageEventPayloadSchema } from '@magnet/runtime-contracts';
-import type { SendAgentMessageInput } from '@magnet/runtime-contracts';
+import type { AGENT_MESSAGE_KINDS, SendAgentMessageInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
 const EVENT_TRUST = 'untrusted';
+const DEFAULT_KIND: AgentMessageKind = 'message';
+
+/** Kind of an agent message row: an ordinary message, a delegation or a delegation result. */
+export type AgentMessageKind = (typeof AGENT_MESSAGE_KINDS)[number];
 
 export interface Scope {
   hop: number;
@@ -14,8 +18,8 @@ export interface Scope {
 
 const INSERT_MESSAGE = `INSERT INTO runtime.agent_message
   (id, user_id, sender_agent_id, recipient_agent_id, thread_id, correlation_id, in_reply_to,
-   idempotency_key, hop, sender_task_id, text, priority, event_id, room_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+   idempotency_key, hop, sender_task_id, text, priority, event_id, room_id, kind)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
   ON CONFLICT (user_id, sender_agent_id, idempotency_key) DO NOTHING RETURNING id`;
 
 export const SELECT_EXISTING = `SELECT id FROM runtime.agent_message
@@ -41,6 +45,8 @@ export interface WriteArgs {
   roomId: string | null;
   /** `rootId` is the conversation root when the sender task has none: the send's first message. */
   ids: { messageId: string; eventId: string; rootId: string };
+  /** The row's kind; 'message' when unset (an ordinary message's event carries no kind). */
+  kind?: AgentMessageKind;
 }
 
 /** The row's derived lineage: thread, correlation id and hop. */
@@ -61,6 +67,11 @@ export function lineageOf(w: WriteArgs, scope: Scope): Lineage {
   };
 }
 
+/** The event's kind field: absent for an ordinary message, so its event stays unchanged. */
+function kindField(w: WriteArgs): { kind?: AgentMessageKind } {
+  return w.kind === undefined || w.kind === DEFAULT_KIND ? {} : { kind: w.kind };
+}
+
 async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Promise<void> {
   const { input, recipientId, priority, ids, roomId } = w;
   const { userId, senderAgentId, taskId, requestId } = input;
@@ -70,8 +81,7 @@ async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Pro
     userId,
     senderAgentId,
     recipientAgentId: recipientId,
-    threadId,
-    correlationId,
+    ...{ threadId, correlationId },
     ...(inReplyTo === null ? {} : { inReplyTo }),
     ...(roomId === null ? {} : { roomId }),
     idempotencyKey: requestId,
@@ -82,6 +92,7 @@ async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Pro
     ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
     // Where the sender's task runs, so the recipient's answer can come back to it.
     ...(input.threadId === undefined ? {} : { senderThreadId: input.threadId }),
+    ...kindField(w),
   });
   await client.query(INSERT_EVENT, [
     ...[ids.eventId, senderAgentId, taskId, EVENT_TYPES.agentMessage, JSON.stringify(payload)],
@@ -99,7 +110,7 @@ export async function insertMessage(
   const inserted = await client.query(INSERT_MESSAGE, [
     ...[ids.messageId, input.userId, input.senderAgentId, recipientId, l.threadId],
     ...[l.correlationId, l.inReplyTo, input.requestId, l.hop, input.taskId, msg.text],
-    ...[priority, ids.eventId, w.roomId],
+    ...[priority, ids.eventId, w.roomId, w.kind ?? DEFAULT_KIND],
   ]);
   if (inserted.rowCount === 0) return false;
   await insertEvent(client, w, l);
@@ -113,6 +124,30 @@ export interface ReturnMessage {
 }
 
 /**
+ * Write one agent.message row and event with the given lineage under the per-user lock, on the
+ * caller's transaction, once per (user, sender, idempotency key). Calls no Guard and applies no
+ * caps: the caller guards. A repeat writes nothing and returns the first message id.
+ * @param client - a client inside the caller's user-scoped transaction.
+ * @param m - the message and its lineage.
+ * @returns the message id and whether the key had already been used.
+ */
+export async function writeReturnMessageTx(
+  client: pg.PoolClient,
+  m: ReturnMessage,
+): Promise<{ messageId: string; duplicate: boolean }> {
+  const { input } = m.args;
+  await client.query(LOCK_USER, [input.userId]);
+  const existing = await client.query<{ id: string }>(SELECT_EXISTING, [
+    ...[input.userId, input.senderAgentId, input.requestId],
+  ]);
+  const firstId = existing.rows[0]?.id;
+  if (firstId !== undefined) return { messageId: firstId, duplicate: true };
+  // Never false for a key under the lock; throwing rolls back.
+  if (!(await insertMessage(client, m.args, m.lineage))) throw new Error('message not written');
+  return { messageId: m.args.ids.messageId, duplicate: false };
+}
+
+/**
  * Write one agent.message row and event with the given lineage under the per-user lock,
  * once per (user, sender, idempotency key). Calls no Guard and applies no caps: the caller
  * guards. A repeat writes nothing and returns the first message id.
@@ -122,16 +157,5 @@ export async function writeReturnMessage(
   pool: pg.Pool,
   m: ReturnMessage,
 ): Promise<{ messageId: string; duplicate: boolean }> {
-  const { input } = m.args;
-  return withUserContext(pool, input.userId, async (client) => {
-    await client.query(LOCK_USER, [input.userId]);
-    const existing = await client.query<{ id: string }>(SELECT_EXISTING, [
-      ...[input.userId, input.senderAgentId, input.requestId],
-    ]);
-    const firstId = existing.rows[0]?.id;
-    if (firstId !== undefined) return { messageId: firstId, duplicate: true };
-    // Never false for a key under the lock; throwing rolls back.
-    if (!(await insertMessage(client, m.args, m.lineage))) throw new Error('message not written');
-    return { messageId: m.args.ids.messageId, duplicate: false };
-  });
+  return withUserContext(pool, m.args.input.userId, (client) => writeReturnMessageTx(client, m));
 }

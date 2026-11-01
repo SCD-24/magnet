@@ -35,6 +35,11 @@ export interface RunContext {
   webSearchUnavailable?: boolean;
   /** True when this turn offers send_agent_message; else the agent must not claim it. Optional for replay. */
   messaging?: boolean;
+  /**
+   * Set when this turn offers delegate_task: the handles of the teammates the agent may delegate
+   * to. Unset otherwise; optional so in-flight workflows replay.
+   */
+  delegation?: { handles: string[] };
 }
 
 /** One turn of a run's conversation context. */

@@ -5,7 +5,9 @@ import { ulid } from 'ulid';
 import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
 import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
+import { COMPUTER_TOOL_PREFIX, withoutDisabledComputer } from './computer-gate.js';
 import { contextFlags } from './context-flags.js';
+import { delegationActivities, delegationOffer } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
 import { readRosterPage, rosterOf } from './context-roster.js';
 import { roomView } from './room-context.js';
@@ -50,6 +52,7 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       handle?: string;
       name?: string;
       description?: string;
+      canDelegateTo?: string[];
     }>;
     /** One page of the user's agents (by handle); unset disables the teammate roster. */
     listAgents?(req: { userId: string; pageSize: number }): Promise<{
@@ -88,11 +91,6 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
    */
   filesConfigured?: boolean;
 }
-
-/** Tool references the Computer Runtime executes. */
-const COMPUTER_TOOL_PREFIX = 'computer@';
-/** Tool references the Computer Runtime executes on the agent's own shared folder. */
-const FILES_TOOL_PREFIX = 'files@';
 
 function toAgentTool(t: DescribedTool): AgentTool | undefined {
   try {
@@ -138,15 +136,14 @@ async function resolveTools(
   return mapped;
 }
 
-/** Pinned model of the agent; undefined unless both provider and id are non-empty. */
-function pinnedModel(agent: {
-  modelProvider?: string;
-  modelId?: string;
-}): { provider: string; id: string } | undefined {
+/** The `model` field of the agent's pinned model; empty unless both provider and id are non-empty. */
+function pinnedModel(agent: { modelProvider?: string; modelId?: string }): {
+  model?: { provider: string; id: string };
+} {
   const { modelProvider: provider, modelId: id } = agent;
   return provider !== undefined && provider !== '' && id !== undefined && id !== ''
-    ? { provider, id }
-    : undefined;
+    ? { model: { provider, id } }
+    : {};
 }
 
 /** Agent messaging is on only when both the Guard and the handle resolver are wired. */
@@ -181,49 +178,6 @@ async function readThread(
   return { room, turns: ctx.turns, memoryItems: ctx.memoryItems };
 }
 
-/** Drops the tools of one runtime-executed family; warns once per task when it dropped any. */
-function withoutFamily(
-  deps: RuntimeActivityDeps,
-  tools: AgentTool[],
-  family: { prefix: string; event: string; message: string; agentId: string },
-): AgentTool[] {
-  const kept = tools.filter((t) => !t.toolRef.startsWith(family.prefix));
-  if (kept.length < tools.length) {
-    deps.logger?.warn(
-      { event: family.event, agentId: family.agentId, filtered: tools.length - kept.length },
-      family.message,
-    );
-  }
-  return kept;
-}
-
-/**
- * Drops computer tools unless the Computer Runtime drives VMs, and files tools unless the
- * Computer Runtime is configured; warns once per task for each family dropped.
- */
-function withoutDisabledComputer(
-  deps: RuntimeActivityDeps,
-  tools: AgentTool[],
-  agentId: string,
-): AgentTool[] {
-  const noComputer =
-    deps.computerConfigured === true
-      ? tools
-      : withoutFamily(deps, tools, {
-          prefix: COMPUTER_TOOL_PREFIX,
-          event: 'computer.disabled',
-          message: 'computer tools not offered: COMPUTER_URL or COMPUTER_VMS_AVAILABLE is not set',
-          agentId,
-        });
-  if (deps.filesConfigured === true) return noComputer;
-  return withoutFamily(deps, noComputer, {
-    prefix: FILES_TOOL_PREFIX,
-    event: 'files.disabled',
-    message: 'files tools not offered: COMPUTER_URL is not set',
-    agentId,
-  });
-}
-
 /** Why web_search was dropped for a user who should have it. */
 type WebSearchFlags = { needsKey: boolean; unavailable: boolean };
 
@@ -254,9 +208,16 @@ function turnFlags(
   deps: RuntimeActivityDeps,
   messaging: boolean,
   found: { tools: AgentTool[]; webSearch: WebSearchFlags },
+  handles?: string[],
 ): ReturnType<typeof contextFlags> {
   const computer = found.tools.some((t) => t.toolRef.startsWith(COMPUTER_TOOL_PREFIX));
-  return contextFlags(deps.computerConfigured === true, messaging, found.webSearch, computer);
+  return contextFlags(
+    deps.computerConfigured === true,
+    messaging,
+    found.webSearch,
+    computer,
+    handles,
+  );
 }
 
 /** The turns of the context: a room's attributed transcript and members, or the plain turns. */
@@ -294,19 +255,19 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       loadAgent(deps, { userId, agentId }, taskId),
       readRosterPage(deps, userId),
     ]);
-    const model = pinnedModel(agent);
     const messaging = messagingOn && thread.room === undefined;
     const found = await contextTools(deps, req, agent.tools ?? [], messaging);
+    const offer = await delegationOffer(deps.agents, messaging, { userId, agent, found });
     return {
       context: {
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
         ...rosterOf(page, agentId, agent, thread.room === undefined),
-        ...turnFlags(deps, messaging, found),
+        ...turnFlags(deps, messaging, found, offer.handles),
       },
       ...{ instructions: agent.instructions, modelClass: agent.modelClass },
-      ...{ tools: found.tools, definitionVersion: agent.definitionVersion ?? '' },
-      ...(model === undefined ? {} : { model }),
+      ...{ tools: offer.tools, definitionVersion: agent.definitionVersion ?? '' },
+      ...pinnedModel(agent),
     };
   };
 }
@@ -383,6 +344,7 @@ export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActiv
   const messaging = messagingDeps(deps, deps.newId ?? ulid);
   warnDisabledTools(deps);
   return {
+    ...delegationActivities({ messaging, getAgent: (r) => deps.agents.getAgent(r) }),
     sendAgentMessage:
       messaging === undefined
         ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not available' })

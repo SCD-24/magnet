@@ -103,16 +103,18 @@ fn caller_of<T>(request: &Request<T>) -> Result<String, Status> {
     Ok(id.to_string())
 }
 
-/// The agent a single proposal acts for: the agent runtime may only propose messages, on
-/// behalf of the request's agent; any other peer must be that agent itself.
+/// The agent a single proposal acts for: the agent runtime may only propose messages and
+/// delegations, on behalf of the request's agent; any other peer must be that agent itself.
 fn proposer_of(peer: &SpiffeId, req: &ActionRequest) -> Result<String, Status> {
+    let runtime_only =
+        req.kind == ActionKind::Message as i32 || req.kind == ActionKind::Delegate as i32;
     if peer.workload() == AGENT_RUNTIME_WORKLOAD {
-        if req.kind == ActionKind::Message as i32 {
+        if runtime_only {
             return Ok(req.agent_id.clone());
         }
         return Err(Status::permission_denied("caller_not_allowed"));
     }
-    if req.kind == ActionKind::Message as i32 {
+    if runtime_only {
         return Err(Status::permission_denied("caller_not_allowed"));
     }
     peer.agent_id()
@@ -226,24 +228,27 @@ mod tests {
     }
 
     #[test]
-    fn agent_runtime_may_only_propose_messages_for_the_request_agent() {
+    fn agent_runtime_may_only_propose_messages_and_delegations_for_the_request_agent() {
         let rt = "spiffe://magnet.local/agent-runtime";
         assert_eq!(proposer(rt, ActionKind::Message).unwrap(), "AGENT");
+        assert_eq!(proposer(rt, ActionKind::Delegate).unwrap(), "AGENT");
         let err = proposer(rt, ActionKind::ToolCall).unwrap_err();
         assert_eq!(err.code(), tonic::Code::PermissionDenied);
         assert_eq!(err.message(), "caller_not_allowed");
     }
 
     #[test]
-    fn agents_propose_tool_calls_as_themselves_but_never_messages() {
+    fn agents_propose_tool_calls_as_themselves_but_never_messages_or_delegations() {
         let agent = "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV";
         assert_eq!(
             proposer(agent, ActionKind::ToolCall).unwrap(),
             "01ARZ3NDEKTSV4RRFFQ69G5FAV"
         );
-        let err = proposer(agent, ActionKind::Message).unwrap_err();
-        assert_eq!(err.code(), tonic::Code::PermissionDenied);
-        assert_eq!(err.message(), "caller_not_allowed");
+        for kind in [ActionKind::Message, ActionKind::Delegate] {
+            let err = proposer(agent, kind).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::PermissionDenied);
+            assert_eq!(err.message(), "caller_not_allowed");
+        }
         let err = proposer("spiffe://magnet.local/egress-proxy", ActionKind::Message).unwrap_err();
         assert_eq!(err.code(), tonic::Code::PermissionDenied);
     }

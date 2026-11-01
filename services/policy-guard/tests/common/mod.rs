@@ -69,6 +69,7 @@ impl Principals for FakePrincipals {
             user_id: req.user_id,
             status: "active".into(),
             active_definition_version: DEF_VERSION.to_string(),
+            can_delegate_to: vec![],
         })
     }
 
@@ -107,6 +108,7 @@ impl Principals for DbPrincipals {
             user_id: req.user_id,
             status: "active".into(),
             active_definition_version: DEF_VERSION.to_string(),
+            can_delegate_to: vec![],
         })
     }
 

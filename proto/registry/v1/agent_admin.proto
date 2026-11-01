@@ -32,6 +32,10 @@ service AgentAdmin {
   // spec.description and spec.instructions replaced (model and tools carried over exactly);
   // caller is platform-api.
   rpc UpdateAgentProfile(UpdateAgentProfileRequest) returns (UpdateAgentProfileResponse);
+  // SetDelegationTargets creates and activates a new definition version with only
+  // collaboration.can_delegate_to replaced (the agents this agent may delegate tasks to); the
+  // ids must be active agents of the same user, other than the agent itself. Caller is platform-api.
+  rpc SetDelegationTargets(SetDelegationTargetsRequest) returns (SetDelegationTargetsResponse);
   // ArchiveAgent soft-deletes an agent: status becomes 'archived', so it stops receiving messages,
   // routines and mentions. Definitions, history and the handle claim are kept. Archiving an
   // archived agent is a no-op; the user's default agent cannot be archived (FailedPrecondition
@@ -263,6 +267,24 @@ message UpdateAgentProfileRequest {
 }
 
 message UpdateAgentProfileResponse {
+  Agent agent = 1;
+  Definition definition = 2;
+  // Unset when unchanged.
+  Deployment deployment = 3;
+  bool changed = 4;
+}
+
+// SetDelegationTargetsRequest replaces the delegation targets of the active definition.
+message SetDelegationTargetsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 3;
+  // The complete new target list (agent ids), max 8, unique; empty removes every target.
+  repeated string can_delegate_to = 4;
+}
+
+message SetDelegationTargetsResponse {
   Agent agent = 1;
   Definition definition = 2;
   // Unset when unchanged.

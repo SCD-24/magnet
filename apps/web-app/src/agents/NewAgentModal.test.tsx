@@ -13,6 +13,12 @@ const MODELS = [
   },
 ];
 const CREATED: Agent = { id: 'N1', handle: '@dev-agent', status: 'active' };
+const WORKER_A = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
+const WORKER_B = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
+const WORKERS: Agent[] = [
+  { id: WORKER_A, handle: '@worker-a', status: 'active' },
+  { id: WORKER_B, handle: '@worker-b', status: 'active' },
+];
 
 interface Extra {
   archivedAgents?: Agent[];
@@ -245,5 +251,48 @@ describe('NewAgentModal', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Custom/ }));
     await act(async () => fireEvent.click(create()));
     expect(api.createAgent).toHaveBeenCalledWith({ handle: 'my-agent', role: 'custom' });
+  });
+
+  it('offers the delegates picker for a coordinator only, and PUTs the picks after create', async () => {
+    const created: Agent = { id: 'N2', handle: '@coordinator', status: 'active', version: 1 };
+    const putAgentDelegates = jest.fn().mockResolvedValue({});
+    const createAgent = jest.fn().mockResolvedValue(created);
+    const { onCreated } = setup({ createAgent, putAgentDelegates }, WORKERS);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    expect(screen.queryByRole('group', { name: 'Can delegate to' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /Coordinator/ }));
+    expect(screen.getByRole('group', { name: 'Can delegate to' })).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox', { name: '@worker-b' }));
+    await act(async () => fireEvent.click(create()));
+    expect(putAgentDelegates).toHaveBeenCalledWith('N2', [WORKER_B], 1);
+    expect(createAgent.mock.invocationCallOrder[0]).toBeLessThan(
+      putAgentDelegates.mock.invocationCallOrder[0]!,
+    );
+    expect(onCreated).toHaveBeenCalledWith(created);
+  });
+
+  it('does not PUT when a coordinator picked no targets, or for another role', async () => {
+    const putAgentDelegates = jest.fn();
+    const { onCreated } = setup({ putAgentDelegates }, WORKERS);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Coordinator/ }));
+    await act(async () => fireEvent.click(create()));
+    expect(putAgentDelegates).not.toHaveBeenCalled();
+    expect(onCreated).toHaveBeenCalledWith(CREATED);
+  });
+
+  it('keeps the created agent and offers Open agent when saving the targets fails', async () => {
+    const putAgentDelegates = jest.fn().mockRejectedValue(new ApiError(400, 'unknown'));
+    const { onCreated, api } = setup({ putAgentDelegates }, WORKERS);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Coordinator/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '@worker-a' }));
+    await act(async () => fireEvent.click(create()));
+    expect(screen.getByText(/agent was created, but its delegation targets/)).toBeVisible();
+    expect(onCreated).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open agent' }));
+    expect(onCreated).toHaveBeenCalledWith(CREATED);
+    expect(api.createAgent).toHaveBeenCalledTimes(1);
   });
 });

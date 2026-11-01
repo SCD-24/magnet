@@ -140,10 +140,10 @@ describe('sendAgentMessage allowed', () => {
     expect(s.events).toHaveLength(1);
     const p = s.messages[0]?.params;
     // id, user, sender, recipient, thread, correlation, in_reply_to, key, hop, task, text, prio,
-    // event, room (null for a direct message)
+    // event, room (null for a direct message), kind
     expect(p).toEqual([
       ...[ID0, USER, SENDER, RECIPIENT, ID0, ID0, null],
-      ...[REQ, 0, TASK, TEXT, 'normal', ID1, null],
+      ...[REQ, 0, TASK, TEXT, 'normal', ID1, null, 'message'],
     ]);
     const e = s.events[0]?.params ?? [];
     expect(e.slice(0, 4)).toEqual([ID1, SENDER, TASK, EVENT_TYPES.agentMessage]);

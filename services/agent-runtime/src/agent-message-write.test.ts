@@ -132,4 +132,21 @@ describe('writeReturnMessage', () => {
     expect(s.messages[0]?.params.slice(4, 9)).toEqual([THREAD, CORR, PARENT, REQ, 2]);
     expect(payloadOf(s)).toMatchObject({ threadId: THREAD, hop: 2, senderThreadId: SENDER_THREAD });
   });
+
+  it("writes the row's kind, and names it on the event only when it is not 'message'", async () => {
+    const plain = setup();
+    await plain.send(input());
+    expect(plain.messages[0]?.params[14]).toBe('message');
+    expect(payloadOf(plain)).not.toHaveProperty('kind');
+    const s = setup();
+    const args = {
+      ...{ input: input(), msg: { text: TEXT }, recipientId: RECIPIENT, priority: 'normal' },
+      ...{ roomId: null, ids: { messageId: ID0, eventId: ID1, rootId: ID0 } },
+      kind: 'delegation' as const,
+    };
+    const lineage = { threadId: ID0, correlationId: CORR, hop: 0, inReplyTo: null };
+    await writeReturnMessage(s.pool, { args, lineage });
+    expect(s.messages[0]?.params[14]).toBe('delegation');
+    expect(agentMessageEventPayloadSchema.parse(payloadOf(s)).kind).toBe('delegation');
+  });
 });

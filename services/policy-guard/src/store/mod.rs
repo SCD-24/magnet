@@ -51,6 +51,8 @@ pub struct TaskPrincipal {
     pub goal: Option<String>,
     /// Agent-message hops from the user's own request (0 when started by a user or routine).
     pub hop: i32,
+    /// Delegations between the user's own task and this one (0 for a top-level task).
+    pub delegation_depth: i32,
     /// Origin recorded by the creator (`user`, `scheduler`, `agent:<id>`).
     pub requested_by: Option<String>,
     /// Routine that created the task, if any.
@@ -110,7 +112,7 @@ impl Store {
     ) -> Result<Option<TaskPrincipal>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT user_id::text AS user_id, owner_agent_id::text AS owner, mode, \
-             definition_version, goal, hop, requested_by, routine_id::text AS routine_id \
+             definition_version, goal, hop, delegation_depth, requested_by, routine_id::text AS routine_id \
              FROM policy.task_principal(($1::text)::public.ulid)",
         )
         .bind(task_id)
@@ -124,6 +126,9 @@ impl Store {
                 definition_version: r.try_get("definition_version")?,
                 goal: r.try_get("goal")?,
                 hop: r.try_get::<Option<i32>, _>("hop")?.unwrap_or(0),
+                delegation_depth: r
+                    .try_get::<Option<i32>, _>("delegation_depth")?
+                    .unwrap_or(0),
                 requested_by: r.try_get("requested_by")?,
                 routine_id: r.try_get("routine_id")?,
             })
@@ -144,6 +149,7 @@ mod tests {
             definition_version: None,
             goal: Some("g".into()),
             hop,
+            delegation_depth: 0,
             requested_by: requested_by.map(str::to_string),
             routine_id: routine.map(str::to_string),
         }

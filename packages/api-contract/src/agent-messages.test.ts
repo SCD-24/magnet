@@ -56,6 +56,18 @@ describe('AgentMessageItem', () => {
     expect(AgentMessageItem.safeParse(rest).success).toBe(false);
   });
 
+  it('accepts a kind and a nullable in_reply_to, and rejects an unknown kind', () => {
+    expect(AgentMessageItem.parse(valid).kind).toBeUndefined();
+    const result = {
+      ...valid,
+      kind: 'delegation_result',
+      in_reply_to: '01JZ0000000000000000000A02',
+    };
+    expect(AgentMessageItem.parse(result)).toMatchObject({ kind: 'delegation_result' });
+    expect(AgentMessageItem.safeParse({ ...valid, in_reply_to: null }).success).toBe(true);
+    expect(AgentMessageItem.safeParse({ ...valid, kind: 'other' }).success).toBe(false);
+  });
+
   it('wraps in a stream frame', () => {
     expect(AgentMessageStreamFrame.safeParse({ type: 'event', event: valid }).success).toBe(true);
     expect(AgentMessageStreamFrame.safeParse({ type: 'ready', event: valid }).success).toBe(false);

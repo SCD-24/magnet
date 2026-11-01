@@ -137,6 +137,9 @@ async function handleAgentMessage(deps: RoutingDeps, row: EventRow): Promise<voi
     skip(deps, 'agent_message.invalid', row);
     return;
   }
+  // A delegation or its result never wakes anyone: the coordinator workflow runs the child task.
+  const { kind } = parsed.data;
+  if (kind !== undefined && kind !== 'message') return;
   await deliver(deps, row, parsed.data);
 }
 

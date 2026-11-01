@@ -1,9 +1,11 @@
 import {
+  AgentDelegatesResponse,
   AgentDetail,
   AgentUsage,
   Agent as ContractAgent,
   AgentToolGrant,
   GetAgentToolsResponse,
+  PutAgentDelegatesRequest,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
   SetDefaultAgentRequest,
@@ -70,6 +72,19 @@ export interface AgentsApi {
     expectedVersion: number,
     acknowledge?: boolean,
   ): Promise<PutAgentToolsResponse>;
+  /** The agents this agent may delegate tasks to, with the definition version they were read at. */
+  getAgentDelegates(agentId: string): Promise<AgentDelegatesResponse>;
+  /**
+   * Replaces the agent's delegation targets (at most 8 unique agent ids), saving a new definition
+   * version, and returns the saved list. Rejects with a ZodError, without calling the API, when
+   * the list breaks the contract, with a {@link ProfileConflictError} on 409 `version_conflict`
+   * and with an ApiError on any other refusal (400 for ids the registry rejects).
+   */
+  putAgentDelegates(
+    agentId: string,
+    targetIds: readonly string[],
+    expectedVersion: number,
+  ): Promise<AgentDelegatesResponse>;
   /**
    * Archives the agent so it stops receiving messages, routines and mentions, and returns it as the
    * server now has it. Rejects with a {@link ProfileConflictError} on 409 `version_conflict` and
@@ -174,6 +189,29 @@ async function putTools(
   return PutAgentToolsResponse.parse(await send<unknown>(config, url, request, 'PUT'));
 }
 
+async function getDelegates(config: ApiConfig, agentId: string): Promise<AgentDelegatesResponse> {
+  const url = agentUrl(config.apiUrl, agentId, '/delegates');
+  return AgentDelegatesResponse.parse(await send<unknown>(config, url));
+}
+
+async function putDelegates(
+  config: ApiConfig,
+  agentId: string,
+  targetIds: readonly string[],
+  expectedVersion: number,
+): Promise<AgentDelegatesResponse> {
+  const request = PutAgentDelegatesRequest.parse({
+    expected_version: expectedVersion,
+    can_delegate_to: targetIds,
+  });
+  const url = agentUrl(config.apiUrl, agentId, '/delegates');
+  try {
+    return AgentDelegatesResponse.parse(await send<unknown>(config, url, request, 'PUT'));
+  } catch (err) {
+    throw asConflict(err);
+  }
+}
+
 async function updateProfile(
   config: ApiConfig,
   agentId: string,
@@ -205,6 +243,9 @@ export function agentsApi(config: ApiConfig): AgentsApi {
     getAgentTools: (agentId) => getTools(config, agentUrl(base, agentId, '/tools')),
     putAgentTools: (agentId, tools, version, acknowledge) =>
       putTools(config, agentId, tools, version, acknowledge),
+    getAgentDelegates: (agentId) => getDelegates(config, agentId),
+    putAgentDelegates: (agentId, targetIds, version) =>
+      putDelegates(config, agentId, targetIds, version),
     getAgentUsage: async (agentId) =>
       AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
     archiveAgent: (agentId, expectedVersion) => archive(config, agentId, expectedVersion),

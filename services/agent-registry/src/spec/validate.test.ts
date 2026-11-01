@@ -87,6 +87,26 @@ describe('validateSpec', () => {
       expect(bad({ event_filters: [f] })).toBeUndefined();
     });
   });
+  describe('collaboration', () => {
+    const ULID_A = '01HZX3K9N2Q5R7T8V0W1Y2Z3A4';
+    const ULID_B = '01HZX3K9N2Q5R7T8V0W1Y2Z3A5';
+    const withTargets = (ids: unknown) => ({ ...base, collaboration: { can_delegate_to: ids } });
+    it('accepts up to 8 unique ulids and an absent field', () => {
+      expect(validateSpec(withTargets([ULID_A, ULID_B])).collaboration?.can_delegate_to).toEqual([
+        ULID_A,
+        ULID_B,
+      ]);
+      expect(validateSpec({ ...base, collaboration: {} })).toBeDefined();
+    });
+    it('rejects duplicates, more than 8, non-ulids and unknown keys', () => {
+      const nine = Array.from({ length: 9 }, (_, i) => `01HZX3K9N2Q5R7T8V0W1Y2Z3A${i}`);
+      for (const bad of [withTargets([ULID_A, ULID_A]), withTargets(nine), withTargets(['nope'])]) {
+        expect(codeOf(() => validateSpec(bad))).toBe(Code.InvalidArgument);
+      }
+      const extra = { ...base, collaboration: { can_delegate_to: [], other: 1 } };
+      expect(codeOf(() => validateSpec(extra))).toBe(Code.InvalidArgument);
+    });
+  });
   it('rejects malformed JSON bytes', () => {
     expect(codeOf(() => parseSpec(new TextEncoder().encode('{nope')))).toBe(Code.InvalidArgument);
   });
@@ -101,6 +121,10 @@ describe('isRisky', () => {
     expect(isRisky(base, { ...base, instructions: 'other', description: 'd', name: 'b' })).toBe(
       false,
     );
+  });
+  it('a can_delegate_to change is not risky', () => {
+    const next = { ...base, collaboration: { can_delegate_to: ['01HZX3K9N2Q5R7T8V0W1Y2Z3A4'] } };
+    expect(isRisky(base, next)).toBe(false);
   });
   it('tool change is risky', () => {
     expect(isRisky(base, { ...base, tools: [] })).toBe(true);

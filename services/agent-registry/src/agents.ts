@@ -246,6 +246,7 @@ interface RuntimeAgentRow {
   name: string | null;
   description: string | null;
   tools: ToolSpecRow[] | null;
+  can_delegate_to: string[] | null;
 }
 
 interface ToolSpecRow {
@@ -276,7 +277,10 @@ const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class,
   d.spec->'model'->>'provider' AS model_provider, d.spec->'model'->>'id' AS model_id,
   d.spec->>'name' AS name, d.spec->>'description' AS description,
-  CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools' ELSE '[]'::jsonb END AS tools
+  CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools' ELSE '[]'::jsonb END AS tools,
+  CASE WHEN jsonb_typeof(d.spec->'collaboration'->'can_delegate_to') = 'array'
+    THEN ARRAY(SELECT jsonb_array_elements_text(d.spec->'collaboration'->'can_delegate_to'))
+    ELSE ARRAY[]::text[] END AS can_delegate_to
   FROM registry.agent a
   LEFT JOIN registry.agent_definition d
     ON d.agent_id = a.id AND d.version = a.active_definition_version`;
@@ -311,6 +315,7 @@ function toRuntimeAgent(row: RuntimeAgentRow) {
     name: row.name ?? '',
     description: row.description ?? '',
     tools: toToolRefs(row.tools),
+    canDelegateTo: row.can_delegate_to ?? [],
   };
 }
 

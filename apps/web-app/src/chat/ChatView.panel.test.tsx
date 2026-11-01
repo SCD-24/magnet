@@ -36,6 +36,9 @@ async function renderChat(onAgentChanged = jest.fn()) {
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listAllRoutines: jest.fn().mockResolvedValue([]),
+    getAgentDelegates: jest
+      .fn()
+      .mockResolvedValue({ agent_id: 'A1', version: 1, can_delegate_to: [] }),
     getNotificationPrefs: jest
       .fn()
       .mockImplementation(async (id: string) => (id === 'A2' ? BOLT_PREFS : PREFS)),
@@ -250,6 +253,7 @@ describe('ChatView agent panel placeholder sections', () => {
       'Profile',
       'Current model',
       'Model for @atlas',
+      'Delegation',
       'Usage, last 30 days',
       'Notifications for @atlas',
     ]);

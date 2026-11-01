@@ -1,10 +1,18 @@
 import { z } from 'zod';
 import { ulid, userUlid } from './ulid.js';
+import type {
+  DelegateCall,
+  PrepareDelegationInput,
+  PrepareDelegationResult,
+  CollectDelegationResultInput,
+  CollectDelegationResultResult,
+} from './delegation.js';
 import type { RunContext } from './run-context.js';
 import type { JsonValue, StepState } from './step-state.js';
 
 export * from './agent-message.js';
 export * from './control.js';
+export * from './delegation.js';
 export * from './room-events.js';
 export * from './run-context.js';
 export * from './step-state.js';
@@ -173,6 +181,15 @@ export type StepResult =
       /** Approvals of other tool calls in the same round that still need a decision. */
       approvalIds: string[];
       state: StepState;
+    }
+  | {
+      kind: 'delegations';
+      calls: DelegateCall[];
+      /** send_agent_message calls of the same round, run as in agent_messages. */
+      messageCalls: AgentMessageCall[];
+      /** Approvals of other tool calls in the same round that still need a decision. */
+      approvalIds: string[];
+      state: StepState;
     };
 
 /** Task execution mode. */
@@ -218,6 +235,12 @@ export type SendAgentMessageResult =
 /** Activities implemented by agent-runtime. */
 export interface RuntimeActivities {
   sendAgentMessage(input: SendAgentMessageInput): Promise<SendAgentMessageResult>;
+  /** Optional until agent-runtime implements delegation; callers must not call it when unset. */
+  prepareDelegation?(input: PrepareDelegationInput): Promise<PrepareDelegationResult>;
+  /** Optional until agent-runtime implements delegation; callers must not call it when unset. */
+  collectDelegationResult?(
+    input: CollectDelegationResultInput,
+  ): Promise<CollectDelegationResultResult>;
   setTaskStatus(input: {
     userId: string;
     taskId: string;

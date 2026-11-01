@@ -8,6 +8,9 @@ const AGENT_MESSAGE_EVENT = 'agent.message';
 /** Event type of a refused or dropped agent message; its payload carries ids and counts only. */
 const AGENT_MESSAGE_DROPPED_EVENT = 'agent.message.dropped';
 
+/** runtime.agent_message.kind of a delegation row, shown in its sender's (parent) thread. */
+const DELEGATION_KIND = 'delegation';
+
 /** One event_log.event row as exposed to clients. */
 export interface EventRow {
   id: string;
@@ -35,19 +38,28 @@ interface JoinedRow extends EventRow {
   m_text: string | null;
   m_created_at: Date | null;
   m_sender_thread_id: string | null;
+  m_kind: string | null;
+  m_in_reply_to: string | null;
 }
 
 const JOINED_SELECT = `SELECT e.id, e.agent_id, e.task_id, e.type, e.payload, e.occurred_at, e.source,
     e.trust, m.id AS m_id, m.thread_id AS m_thread_id, m.sender_agent_id AS m_sender_agent_id,
     m.recipient_agent_id AS m_recipient_agent_id, m.correlation_id AS m_correlation_id,
     m.hop AS m_hop, m.room_id AS m_room_id, m.text AS m_text, m.created_at AS m_created_at,
-    e.payload->>'senderThreadId' AS m_sender_thread_id
+    e.payload->>'senderThreadId' AS m_sender_thread_id, m.kind AS m_kind,
+    m.in_reply_to AS m_in_reply_to
   FROM event_log.event e
   LEFT JOIN runtime.agent_message m ON m.event_id = e.id`;
 
 function toEventRow(r: JoinedRow): EventRow {
   const { id, agent_id, task_id, type, payload, occurred_at, source, trust } = r;
   return { id, agent_id, task_id, type, payload, occurred_at, source, trust };
+}
+
+/** The kind key of an agent message item; absent for an ordinary message (absent means 'message'). */
+function kindField(kind: string | null | undefined): Pick<AgentMessageItem, 'kind'> {
+  if (kind == null || kind === 'message') return {};
+  return { kind: kind as NonNullable<AgentMessageItem['kind']> };
 }
 
 /** The agent message of a joined row, or undefined when its message row is not visible. */
@@ -69,6 +81,8 @@ function toAgentMessageItem(r: JoinedRow): AgentMessageItem | undefined {
     hop: m_hop,
     ...(r.m_room_id === null ? {} : { room_id: r.m_room_id }),
     ...(r.m_sender_thread_id === null ? {} : { sender_thread_id: r.m_sender_thread_id }),
+    ...kindField(r.m_kind),
+    ...(r.m_in_reply_to == null ? {} : { in_reply_to: r.m_in_reply_to }),
     text: m_text,
     created_at: m_created_at.toISOString(),
   };
@@ -137,7 +151,8 @@ export async function listEventsAfter(
 /**
  * List a thread's message, task and agent-message items in event-id order, under the user's RLS
  * context. An agent.message event is returned as an AgentMessageItem (with its text) and only
- * when its runtime.agent_message row is visible; its id is the event id, so the cursor pages
+ * when its runtime.agent_message row is visible (a delegation row also appears in the thread named
+ * by its payload senderThreadId, the delegating parent's thread); its id is the event id, so the cursor pages
  * across all item kinds.
  * @param pool - connection pool.
  * @param userId - tenant ULID.
@@ -159,6 +174,8 @@ export async function listThreadEvents(
           OR e.type LIKE 'task.%'
           OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND m.thread_id = $1)
         ))
+        OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL
+          AND m.kind = '${DELEGATION_KIND}' AND e.payload->>'senderThreadId' = $1)
         OR (e.type LIKE 'room.%' AND (e.payload->>'roomId' = $1 OR e.payload->>'room_id' = $1))
       )
       AND ($2::text IS NULL OR e.id > $2)

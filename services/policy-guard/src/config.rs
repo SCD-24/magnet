@@ -10,10 +10,14 @@ pub const TLS_ENV_PREFIX: &str = "GUARD";
 pub const GUARD_SPIFFE_ID: &str = "spiffe://magnet.local/policy-guard";
 /// Workload path of the only service allowed to call the approval RPCs.
 pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
-/// Workload path of the agent runtime, allowed to propose agent messages.
+/// Workload path of the agent runtime, allowed to propose agent messages and delegations.
 pub const AGENT_RUNTIME_WORKLOAD: &str = "/agent-runtime";
 /// Tool ref that agent-message rules and approvals are evaluated under.
 pub const AGENT_MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
+/// Tool ref that delegation rules and approvals are evaluated under.
+pub const DELEGATE_TOOL_REF: &str = "magnet.delegate";
+/// Deepest a delegated task may sit below the user's own task.
+pub const MAX_DELEGATION_DEPTH: i32 = 2;
 /// Workload path of the channel gateway, allowed to relay channel approvals.
 pub const CHANNEL_GATEWAY_WORKLOAD: &str = "/channel-gateway";
 /// Default lifetime of a pending approval in seconds.

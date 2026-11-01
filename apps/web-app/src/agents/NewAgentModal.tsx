@@ -6,6 +6,7 @@ import { formatHandle } from '../chat/handle';
 import { ModelCombobox } from '../settings/ModelCombobox';
 import { defaultModelValue, useNewAgentForm, type NewAgentForm } from './useNewAgentForm';
 import { HANDLE_MAX, TITLE_MAX } from './agentHandle';
+import { DelegatePicker, delegateOptions } from './DelegatesSection';
 import { RoleCards } from './RoleCards';
 import { OwnedHandleActions, type OwnedHandleActionsProps } from './OwnedHandleActions';
 import { ownAgentsOf } from './ownAgents';
@@ -123,7 +124,29 @@ function ModelField({ form }: { form: NewAgentForm }) {
   );
 }
 
+function DelegatesField({ form, agents }: { form: NewAgentForm; agents: readonly Agent[] }) {
+  if (form.role !== 'coordinator') return null;
+  return (
+    <DelegatePicker
+      idPrefix="new-agent-delegates"
+      options={delegateOptions(agents, null)}
+      selected={form.delegates}
+      disabled={form.submitting || form.createdAgent !== null}
+      onChange={form.setDelegates}
+    />
+  );
+}
+
 function Actions({ form, onClose }: { form: NewAgentForm; onClose: () => void }) {
+  if (form.createdAgent) {
+    return (
+      <div className="new-agent-actions">
+        <button type="button" className="button button-primary" onClick={form.finish}>
+          Open agent
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="new-agent-actions">
       <button type="button" className="button" onClick={onClose}>
@@ -154,11 +177,12 @@ function RoleField({ form }: { form: NewAgentForm }) {
 
 interface FormViewProps {
   form: NewAgentForm;
+  agents: readonly Agent[];
   owned: OwnedProps;
   onClose: () => void;
 }
 
-function NewAgentFormView({ form, owned, onClose }: FormViewProps) {
+function NewAgentFormView({ form, agents, owned, onClose }: FormViewProps) {
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     form.submit();
@@ -170,6 +194,7 @@ function NewAgentFormView({ form, owned, onClose }: FormViewProps) {
       <OwnedActions form={form} owned={owned} />
       <TitleField form={form} />
       <ModelField form={form} />
+      <DelegatesField form={form} agents={agents} />
       <p id={FORM_ERROR_ID} role="alert" className="field-error">
         {form.error}
       </p>
@@ -234,6 +259,7 @@ export function NewAgentModal(props: NewAgentModalProps) {
   const ownAgents = ownAgentsOf(agents, archivedAgents, hiddenIds ?? NONE);
   const form = useNewAgentForm({ api, ownAgents, onUnauthorized, onCreated });
   const { owned, deleting, afterDelete, cancelDelete, deleted } = useOwned(props, form);
+  const close = form.createdAgent ? form.finish : onClose;
   if (deleting) {
     const delProps = { api, agent: deleting, onUnauthorized, onClose: cancelDelete };
     return <DeleteOwned {...delProps} onDeleted={deleted} />;
@@ -244,9 +270,9 @@ export function NewAgentModal(props: NewAgentModalProps) {
       closeLabel="Close"
       className="new-agent-modal"
       initialFocus={afterDelete ? '#new-agent-handle' : '[role="radio"]'}
-      onClose={onClose}
+      onClose={close}
     >
-      <NewAgentFormView form={form} owned={owned} onClose={onClose} />
+      <NewAgentFormView form={form} agents={agents} owned={owned} onClose={close} />
     </SettingsModal>
   );
 }

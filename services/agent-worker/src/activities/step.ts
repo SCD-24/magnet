@@ -5,7 +5,6 @@ import type {
   ModelBlock,
   ModelMessage,
   RunAgentStepInput,
-  StepResult,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -33,6 +32,8 @@ import { detachMessages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
 import { toBlockInit } from './block-init.js';
 import type { BlockInit } from './block-init.js';
+import { suspensionOf } from './step-suspend.js';
+import type { Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -166,10 +167,6 @@ export function buildGenerateRequest(
   };
 }
 
-type Suspended = Extract<
-  StepResult,
-  { kind: 'awaiting_approval' | 'awaiting_control' | 'agent_messages' }
->;
 export type Loop = { kind: 'final'; result: StepOutcome; taint: string[] } | Suspended;
 
 function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext {
@@ -215,18 +212,7 @@ async function toolRound(
   messages.push({ role: 'assistant', blocks });
   const done = await runToolUses(ctx, uses);
   if (done.results.length > 0) messages.push({ role: 'user', blocks: done.results });
-  const state = { messages, pending: done.pending };
-  if (done.messageCalls.length > 0) {
-    return {
-      kind: 'agent_messages',
-      calls: done.messageCalls,
-      approvalIds: done.approvalIds,
-      state,
-    };
-  }
-  if (done.pending.length === 0) return undefined;
-  if (done.approvalIds.length === 0) return { kind: 'awaiting_control', state };
-  return { kind: 'awaiting_approval', approvalIds: done.approvalIds, state };
+  return suspensionOf(done, messages);
 }
 
 /** Once an action ran, failures become non-retryable so no retry re-proposes it. */

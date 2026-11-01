@@ -17,6 +17,7 @@ export {
   PutAgentBudget,
 } from './agent-budget.js';
 export * from './agent-memory.js';
+export * from './agent-delegates.js';
 export * from './agent-tools.js';
 export * from './agent-tool-permissions.js';
 export * from './first-party-tools.js';

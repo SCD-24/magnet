@@ -15,8 +15,11 @@ export interface AgentMessageFrameInput {
   senderHandle?: string;
   /** The message id, carried on the envelope when set. */
   messageId?: string;
-  /** `message`: a send_agent_message delivery; `reply`: an answer to an earlier message. */
-  kind?: 'message' | 'reply';
+  /**
+   * `message`: a send_agent_message delivery; `reply`: an answer to an earlier message;
+   * `delegation`: a task delegated to the recipient; `delegation_result`: a delegate's result.
+   */
+  kind?: 'message' | 'reply' | 'delegation' | 'delegation_result';
 }
 
 /** Escape markup characters so the text cannot close or forge the envelope. */
@@ -47,6 +50,12 @@ function kindLine(input: AgentMessageFrameInput): string | undefined {
   if (input.kind === undefined) return undefined;
   const handle = senderName(input).replace(/["<>]/g, '');
   if (input.kind === 'reply') return `This is @${handle}'s answer to your earlier message.`;
+  if (input.kind === 'delegation') {
+    return `@${handle} delegated this task to you. Your final answer is returned to @${handle} automatically.`;
+  }
+  if (input.kind === 'delegation_result') {
+    return `This is @${handle}'s result for the task you delegated.`;
+  }
   return `Your final answer is sent back to @${handle} automatically.`;
 }
 

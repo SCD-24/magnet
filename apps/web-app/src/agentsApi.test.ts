@@ -300,6 +300,48 @@ describe('putAgentTools', () => {
   });
 });
 
+describe('agent delegates', () => {
+  const T1 = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const T2 = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+  const body = {
+    agent_id: T1,
+    version: 4,
+    can_delegate_to: [{ agent_id: T2, handle: 'dev-agent' }],
+  };
+
+  it('GETs the targets with their handles', async () => {
+    reply(200, body);
+    await expect(api.getAgentDelegates(T1)).resolves.toEqual(body);
+    expect(fetchMock.mock.calls[0]![0]).toBe(`http://api/v1/agents/${T1}/delegates`);
+  });
+
+  it('PUTs the complete list with the expected version', async () => {
+    reply(200, body);
+    await expect(api.putAgentDelegates(T1, [T2], 3)).resolves.toEqual(body);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`http://api/v1/agents/${T1}/delegates`);
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ expected_version: 3, can_delegate_to: [T2] });
+  });
+
+  it('rejects duplicate ids and more than 8 targets without calling the API', async () => {
+    await expect(api.putAgentDelegates(T1, [T2, T2], 3)).rejects.toThrow();
+    const nine = Array.from({ length: 9 }, (_, i) => `01ARZ3NDEKTSV4RRFFQ69G5FA${String(i)}`);
+    await expect(api.putAgentDelegates(T1, nine, 3)).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('maps a 409 version_conflict to a ProfileConflictError carrying the current agent', async () => {
+    reply(409, { code: 'version_conflict', message: 'stale', agent: ARCHIVED });
+    await expect(api.putAgentDelegates(T1, [T2], 3)).rejects.toBeInstanceOf(ProfileConflictError);
+  });
+
+  it('surfaces a 400 refusal as an ApiError', async () => {
+    reply(400, { code: 'invalid_delegate' });
+    await expect(api.putAgentDelegates(T1, [T2], 3)).rejects.toMatchObject({ status: 400 });
+  });
+});
+
 describe('setDefaultAgent', () => {
   const NEW_DEFAULT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 

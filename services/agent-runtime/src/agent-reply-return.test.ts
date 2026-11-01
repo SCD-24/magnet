@@ -198,6 +198,7 @@ describe('agent reply return', () => {
     ['a task woken by a reply', { source: { inReplyTo: SENDER_TASK } }],
     ['a task woken by a message to another agent', { source: { recipientAgentId: B } }],
     ['a task that replied explicitly', { answered: true }],
+    ['a delegated task', { source: { kind: 'delegation' } }],
   ])('returns nothing for %s', async (_why, opts) => {
     const g = guardOf(Outcome.ALLOW);
     const r = await run({ ...opts, guard: g.guard });

@@ -13,7 +13,7 @@ use tonic::Status;
 use super::convert::{client_err, is_ulid, store_err};
 use super::propose::Call;
 use crate::clients::ClientError;
-use crate::config::AGENT_MESSAGE_TOOL_REF;
+use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
 use crate::eval::{
     self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
     GrantMode, JudgeResult, Recipient, RiskClass, Stage,
@@ -109,7 +109,10 @@ impl Call<'_> {
     /// Evaluates the proposal, consulting dependencies; `approved` marks a satisfied approval.
     pub(super) async fn decide(&self, approved: bool) -> Result<Evaluated, Status> {
         if self.req.kind == ActionKind::Message as i32 && self.pre.is_none() {
-            return self.decide_message(approved).await;
+            return Self::settle(self.message_decision(approved).await);
+        }
+        if self.req.kind == ActionKind::Delegate as i32 && self.pre.is_none() {
+            return Self::settle(self.delegate_decision(approved).await);
         }
         if self.req.kind != ActionKind::ToolCall as i32 {
             let decision = Decision::block("kind", "kind_not_supported");
@@ -121,18 +124,13 @@ impl Call<'_> {
         }
         match self.facts().await {
             Ok(facts) => self.run(facts, approved).await,
-            Err(Early::Done(decision)) => Ok(Evaluated {
-                decision,
-                risk: None,
-                redirects: None,
-            }),
-            Err(Early::Fail(status)) => Err(status),
+            Err(early) => Self::settle(Err(early)),
         }
     }
 
-    /// Evaluates a message to another agent; text never reaches the guard, only its hash.
-    async fn decide_message(&self, approved: bool) -> Result<Evaluated, Status> {
-        match self.message_decision(approved).await {
+    /// Turns an early stop of an evaluation into its outcome.
+    fn settle(r: Result<Evaluated, Early>) -> Result<Evaluated, Status> {
+        match r {
             Ok(ev) => Ok(ev),
             Err(Early::Done(decision)) => Ok(Evaluated {
                 decision,
@@ -143,67 +141,108 @@ impl Call<'_> {
         }
     }
 
+    /// Evaluates a message to another agent; text never reaches the guard, only its hash.
     async fn message_decision(&self, approved: bool) -> Result<Evaluated, Early> {
         self.check_principal().await?;
-        let owned = match parse_agent_destination(&self.req.destination) {
-            Some(id) if is_ulid(id) => {
-                let lookup = GetAgentPrincipalRequest {
-                    user_id: self.tp.user_id.clone(),
-                    agent_id: id.to_string(),
-                };
-                match self.d.principals.get_agent_principal(lookup).await {
-                    Ok(_) => Recipient::Owned(id),
-                    Err(e @ ClientError::Unavailable(_)) => {
-                        return Err(Early::Fail(client_err(&e)));
-                    }
-                    Err(_) => Recipient::NotOwned(id),
-                }
-            }
-            _ => Recipient::Invalid,
-        };
+        let recipient = self.recipient().await?;
+        let rules = self.load_rules().await?;
+        let ctx = self.agent_ctx(AGENT_MESSAGE_TOOL_REF, &rules, approved);
+        Ok(Self::agent_evaluated(eval::evaluate_message(
+            &ctx, &recipient,
+        )))
+    }
+
+    /// Evaluates a delegation to another agent; the task text never reaches the guard, only its
+    /// hash. The sender's principal supplies its allowed targets, the task its depth.
+    async fn delegate_decision(&self, approved: bool) -> Result<Evaluated, Early> {
+        let sender = self.check_principal().await?;
+        let recipient = self.recipient().await?;
+        let rules = self.load_rules().await?;
+        let ctx = self.agent_ctx(DELEGATE_TOOL_REF, &rules, approved);
+        let (targets, depth) = (&sender.can_delegate_to, self.tp.delegation_depth);
+        Ok(Self::agent_evaluated(eval::evaluate_delegate(
+            &ctx, &recipient, targets, depth,
+        )))
+    }
+
+    fn agent_evaluated(decision: Decision) -> Evaluated {
+        Evaluated {
+            decision,
+            risk: Some(RiskClass::WriteReversible),
+            redirects: None,
+        }
+    }
+
+    async fn load_rules(&self) -> Result<Vec<eval::Rule>, Early> {
         let rules = self.d.store.load_rules(&self.tp.user_id).await;
-        let rules = rules.map_err(|e| Early::Fail(store_err(&e)))?;
-        let ctx = EvalCtx {
+        rules.map_err(|e| Early::Fail(store_err(&e)))
+    }
+
+    /// The `agent:<id>` destination, checked against the user's agents.
+    async fn recipient(&self) -> Result<Recipient<'_>, Early> {
+        let Some(id) = parse_agent_destination(&self.req.destination).filter(|id| is_ulid(id))
+        else {
+            return Ok(Recipient::Invalid);
+        };
+        let lookup = GetAgentPrincipalRequest {
+            user_id: self.tp.user_id.clone(),
+            agent_id: id.to_string(),
+        };
+        match self.d.principals.get_agent_principal(lookup).await {
+            Ok(_) => Ok(Recipient::Owned(id)),
+            Err(e @ ClientError::Unavailable(_)) => Err(Early::Fail(client_err(&e))),
+            Err(_) => Ok(Recipient::NotOwned(id)),
+        }
+    }
+
+    /// The evaluation context of an agent-to-agent action: no grant, no judge, reversible write.
+    fn agent_ctx<'a>(
+        &'a self,
+        tool_ref: &'a str,
+        rules: &'a [eval::Rule],
+        approved: bool,
+    ) -> EvalCtx<'a> {
+        EvalCtx {
             agent_id: &self.req.agent_id,
-            tool_ref: AGENT_MESSAGE_TOOL_REF,
+            tool_ref,
             destination: &self.req.destination,
             host: None,
             arguments: &self.args,
             taint: &self.req.taint,
             justification: &self.req.justification,
-            mode: if self.tp.mode == "proactive" {
-                AgentMode::Proactive
-            } else {
-                AgentMode::Normal
-            },
+            mode: self.mode(),
             risk: RiskClass::WriteReversible,
             allowed_domains: &[],
             credential_handle: "",
             destination_arg: "",
             grant: None,
-            rules: &rules,
+            rules,
             approved,
             control_held_by_user: false,
             unattended: self.req.unattended,
-        };
-        Ok(Evaluated {
-            decision: eval::evaluate_message(&ctx, &owned),
-            risk: Some(RiskClass::WriteReversible),
-            redirects: None,
-        })
+        }
     }
 
-    /// The sending agent must exist and be active.
-    async fn check_principal(&self) -> Result<(), Early> {
+    fn mode(&self) -> AgentMode {
+        if self.tp.mode == "proactive" {
+            AgentMode::Proactive
+        } else {
+            AgentMode::Normal
+        }
+    }
+
+    /// The sending agent must exist and be active; returns its principal.
+    async fn check_principal(&self) -> Result<AgentPrincipal, Early> {
         let req = GetAgentPrincipalRequest {
             user_id: self.tp.user_id.clone(),
             agent_id: self.req.agent_id.clone(),
         };
         let principal = self.d.principals.get_agent_principal(req).await;
-        if dep(principal, "principal_not_found")?.status != STATUS_ACTIVE {
+        let principal = dep(principal, "principal_not_found")?;
+        if principal.status != STATUS_ACTIVE {
             return Err(Early::Done(Decision::block("agent", "agent_not_active")));
         }
-        Ok(())
+        Ok(principal)
     }
 
     async fn principal_and_grants(&self) -> Result<Vec<PbGrant>, Early> {
@@ -280,11 +319,7 @@ impl Call<'_> {
             arguments: &self.args,
             taint: &self.req.taint,
             justification: &self.req.justification,
-            mode: if self.tp.mode == "proactive" {
-                AgentMode::Proactive
-            } else {
-                AgentMode::Normal
-            },
+            mode: self.mode(),
             risk: facts.risk,
             allowed_domains: &facts.domains,
             credential_handle: &self.req.credential_handle,

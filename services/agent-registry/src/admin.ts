@@ -11,6 +11,7 @@ import {
   rejectAgentRequestTx,
 } from './agent-requests.js';
 import { setAgentToolsTx } from './agent-tools.js';
+import { setDelegationTargetsTx } from './delegation-targets.js';
 import {
   archiveAgentTx,
   createAgentTx,
@@ -59,6 +60,7 @@ export const ALLOWED_CALLERS = {
   getToolPermissions: PLATFORM,
   setToolPermissions: PLATFORM,
   updateAgentProfile: PLATFORM,
+  setDelegationTargets: PLATFORM,
   recordEvalResult: ids('evals-analytics'),
   createAgentRequest: ids('policy-guard'),
   listAgentRequests: PLATFORM,
@@ -117,6 +119,15 @@ function retirementHandlers(scoped: ReturnType<typeof scopedFor>) {
   };
 }
 
+/** UpdateAgentProfile and SetDelegationTargets handlers. */
+function profileHandlers(scoped: ReturnType<typeof scopedFor>) {
+  const a = ALLOWED_CALLERS;
+  return {
+    updateAgentProfile: scoped(a.updateAgentProfile, updateAgentProfileTx),
+    setDelegationTargets: scoped(a.setDelegationTargets, setDelegationTargetsTx),
+  };
+}
+
 /** Get/SetToolPermissions handlers. */
 function toolPermissionHandlers(scoped: ReturnType<typeof scopedFor>) {
   const a = ALLOWED_CALLERS;
@@ -147,7 +158,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
     setAgentTools: scoped(a.setAgentTools, setAgentToolsTx),
     ...toolPermissionHandlers(scoped),
-    updateAgentProfile: scoped(a.updateAgentProfile, updateAgentProfileTx),
+    ...profileHandlers(scoped),
     recordEvalResult: scoped(a.recordEvalResult, recordEvalResultTx),
     createAgentRequest: scoped(a.createAgentRequest, createAgentRequestTx),
     listAgentRequests: scoped(a.listAgentRequests, listAgentRequestsTx),

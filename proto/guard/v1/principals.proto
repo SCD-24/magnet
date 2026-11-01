@@ -32,6 +32,8 @@ message AgentPrincipal {
   string status = 3;
   // Definition version currently active for the agent.
   string active_definition_version = 4;
+  // Agent ULIDs this agent may delegate tasks to (active definition's collaboration.can_delegate_to).
+  repeated string can_delegate_to = 5;
 }
 
 // ListGrantsRequest identifies the agent whose grants are listed.

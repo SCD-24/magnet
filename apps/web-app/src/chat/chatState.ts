@@ -2,6 +2,7 @@ import type { ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { AgentMessageItem } from '@magnet/api-contract';
 import { messageKind } from './actionVerb';
+import { belongsToThread } from './messageThread';
 import {
   CANCELLED_REASON,
   STALLED_ID,
@@ -131,7 +132,7 @@ function closeCancelled(state: ChatState, taskId: string): ChatState {
 
 /** True when the event belongs to this thread's conversation (directly or through its tasks). */
 function concerns(state: ChatState, event: ThreadItem, threadId: string): boolean {
-  if (isAgentMessageItem(event)) return event.thread_id === threadId;
+  if (isAgentMessageItem(event)) return belongsToThread(event, threadId);
   const own = text(event.payload, 'threadId');
   if (own !== '') return own === threadId;
   const taskId = text(event.payload, 'taskId') || (event.task_id ?? '');
@@ -307,7 +308,7 @@ function insertByMessageId(turns: Turn[], turn: Turn): Turn[] {
 }
 
 function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: string): ChatState {
-  if (item.thread_id !== threadId || state.seen.includes(item.id)) return state;
+  if (!belongsToThread(item, threadId) || state.seen.includes(item.id)) return state;
   const turn: Turn = {
     id: item.id,
     role: 'agent-message',
@@ -318,7 +319,8 @@ function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: s
     correlationId: item.correlation_id,
     threadId: item.thread_id,
     senderThreadId: item.sender_thread_id,
-    kind: messageKind(item.hop),
+    kind: messageKind(item),
+    ...(item.in_reply_to ? { inReplyTo: item.in_reply_to } : {}),
     at: item.created_at,
   };
   return { ...state, seen: [...state.seen, item.id], turns: insertByMessageId(state.turns, turn) };

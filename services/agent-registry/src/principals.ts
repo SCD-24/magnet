@@ -21,6 +21,7 @@ interface AgentRow {
   owner_id: string;
   status: string | null;
   active_definition_version: number | null;
+  can_delegate_to: string[] | null;
 }
 
 interface GrantRow {
@@ -42,7 +43,14 @@ function parseRequest(req: { userId: string; agentId: string }): z.infer<typeof 
 
 async function findAgent(client: pg.PoolClient, agentId: string): Promise<AgentRow> {
   const res = await client.query<AgentRow>(
-    'SELECT id, owner_id, status, active_definition_version FROM registry.agent WHERE id = $1',
+    `SELECT a.id, a.owner_id, a.status, a.active_definition_version,
+       CASE WHEN jsonb_typeof(d.spec->'collaboration'->'can_delegate_to') = 'array'
+         THEN ARRAY(SELECT jsonb_array_elements_text(d.spec->'collaboration'->'can_delegate_to'))
+         ELSE ARRAY[]::text[] END AS can_delegate_to
+     FROM registry.agent a
+     LEFT JOIN registry.agent_definition d
+       ON d.agent_id = a.id AND d.version = a.active_definition_version
+     WHERE a.id = $1`,
     [agentId],
   );
   const row = res.rows[0];
@@ -88,6 +96,7 @@ export function createPrincipalsHandlers(pool: pg.Pool): PrincipalsHandlers {
         status: row.status ?? '',
         activeDefinitionVersion:
           row.active_definition_version === null ? '' : String(row.active_definition_version),
+        canDelegateTo: row.can_delegate_to ?? [],
       };
     },
     async listGrants(req) {

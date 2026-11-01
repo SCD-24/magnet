@@ -3,6 +3,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import {
   ActionBatchSchema,
   ActionKind,
+  AgentPrincipalSchema,
   ActionRequestSchema,
   AgentAdmin,
   ListAgentApprovalsRequestSchema,
@@ -63,6 +64,14 @@ describe('guard.v1', () => {
   it('exports the batch messages', () => {
     expect(GetToolRisksRequestSchema.typeName).toBe('guard.v1.GetToolRisksRequest');
     expect(ActionBatchSchema.typeName).toBe('guard.v1.ActionBatch');
+  });
+
+  it('carries can_delegate_to as AgentPrincipal field 5', () => {
+    const field = AgentPrincipalSchema.fields.find((f) => f.name === 'can_delegate_to');
+    expect(field?.number).toBe(5);
+    const msg = create(AgentPrincipalSchema, { agentId: 'a1', canDelegateTo: ['a2', 'a3'] });
+    const out = fromBinary(AgentPrincipalSchema, toBinary(AgentPrincipalSchema, msg));
+    expect(out.canDelegateTo).toEqual(['a2', 'a3']);
   });
 });
 

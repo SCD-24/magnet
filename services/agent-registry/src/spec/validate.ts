@@ -30,6 +30,7 @@ export interface AgentSpec {
   tools: AgentToolSpec[];
   triggers?: { crons?: CronTrigger[]; event_filters?: EventFilter[] };
   memory?: object;
+  collaboration?: { can_delegate_to?: string[] };
 }
 
 const ajv = new Ajv2020({ allErrors: true });

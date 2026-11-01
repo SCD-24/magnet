@@ -1,14 +1,10 @@
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import {
-  AGENT_MESSAGE_TOOL_NAME,
-  AGENT_MESSAGE_TOOL_REF,
-  CONTROL_HELD_REASON,
-} from '@magnet/runtime-contracts';
+import { AGENT_MESSAGE_TOOL_NAME, CONTROL_HELD_REASON } from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
   AgentTool,
-  JsonValue,
+  DelegateCall,
   ModelBlock,
   PendingToolUse,
 } from '@magnet/runtime-contracts';
@@ -20,6 +16,7 @@ import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.
 import { computerRequestId, connectorRequestId } from './request-id.js';
 import { destinationOf, normaliseInput } from './taint.js';
 import { inputError } from './arguments.js';
+import { collectBuiltinCall, isJsonObject } from './builtin-calls.js';
 import {
   isControlHeld,
   isDecisionExpired,
@@ -84,6 +81,8 @@ export interface ToolBatch {
   approvalIds: string[];
   /** send_agent_message calls: never proposed here; the task workflow sends them. */
   messageCalls: AgentMessageCall[];
+  /** delegate_task calls: never proposed here; the runtime proposes DELEGATE and the workflow runs them. */
+  delegateCalls: DelegateCall[];
 }
 
 type Call = { toolUseId: string; modelName: string; input: unknown };
@@ -326,46 +325,21 @@ function requestIdFor(
   return runtimeTool ? computerRequestId(parts) : connectorRequestId(parts);
 }
 
-function isJsonObject(input: unknown): input is { [key: string]: JsonValue } {
-  return typeof input === 'object' && input !== null && !Array.isArray(input);
-}
-
-/** Whether a tool use is the built-in send_agent_message tool offered to this step. */
-function isAgentMessage(ctx: ToolContext, use: ToolUseBlock): boolean {
-  return (
-    use.name === AGENT_MESSAGE_TOOL_NAME &&
-    ctx.tools.some((t) => t.modelName === use.name && t.toolRef === AGENT_MESSAGE_TOOL_REF)
-  );
-}
-
-/** A message call carrying the round's taint, which the runtime puts on its Guard proposal. */
-function messageCall(
-  ctx: ToolContext,
-  toolUseId: string,
-  input: { [key: string]: JsonValue },
-): AgentMessageCall {
-  return { toolUseId, requestId: ctx.newRequestId(), input, taint: ctx.taint ?? [] };
-}
-
 /**
- * Propose each tool use to the Guard in order. send_agent_message uses are collected instead:
- * agent-runtime proposes and writes them (it owns the message tables), so the worker never
- * proposes them and never sees the message text in a Guard argument.
+ * Propose each tool use to the Guard in order. send_agent_message and delegate_task uses are
+ * collected instead: agent-runtime proposes and writes them (it owns the message tables), so the
+ * worker never proposes them and never sees their text in a Guard argument.
  * @param ctx - step context.
  * @param uses - tool_use blocks from the model.
- * @returns completed results, pending approvals and their ids, and message calls.
+ * @returns completed results, pending approvals and their ids, and message and delegate calls.
  */
 export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promise<ToolBatch> {
-  const batch: ToolBatch = { results: [], pending: [], approvalIds: [], messageCalls: [] };
+  const batch: ToolBatch = {
+    ...{ results: [], pending: [], approvalIds: [] },
+    ...{ messageCalls: [], delegateCalls: [] },
+  };
   for (const [ordinal, u] of uses.entries()) {
-    if (isAgentMessage(ctx, u)) {
-      if (isJsonObject(u.input)) {
-        batch.messageCalls.push(messageCall(ctx, u.id, u.input));
-      } else {
-        batch.results.push(errorResult(u.id, 'invalid tool input'));
-      }
-      continue;
-    }
+    if (collectBuiltinCall(ctx, u, batch)) continue;
     const call = { toolUseId: u.id, modelName: u.name, input: u.input };
     const s = await propose(ctx, call, requestIdFor(ctx, call, ordinal, undefined), false);
     if ('result' in s) batch.results.push(s.result);

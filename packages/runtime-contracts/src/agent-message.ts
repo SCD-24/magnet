@@ -44,6 +44,9 @@ export const DEFAULT_AGENT_MESSAGE_LIMITS: AgentMessageLimits = {
   maxPerUserPerHour: 200,
 };
 
+/** Kinds of agent message; absent on an agent.message event means 'message'. */
+export const AGENT_MESSAGE_KINDS = ['message', 'delegation', 'delegation_result'] as const;
+
 /** Zod schema of an agent message priority. */
 export const agentPrioritySchema = z.enum(['normal', 'high']);
 
@@ -90,6 +93,8 @@ export const agentMessageEventPayloadSchema = agentMessageSchema
     taint: z.array(z.string()).optional(),
     /** Thread of the sender's task; the recipient's answer is returned there. Absent on older events. */
     senderThreadId: ulid.optional(),
+    /** Message kind; absent on older events = 'message'. */
+    kind: z.enum(AGENT_MESSAGE_KINDS).optional(),
   });
 
 /** Payload of agent.message. */

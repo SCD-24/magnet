@@ -22,6 +22,8 @@ import { installApprovalHandler } from './approval-wait.js';
 import type { ApprovalWaiter } from './approval-wait.js';
 import { installControlHandler } from './control-wait.js';
 import type { ControlWaiter } from './control-wait.js';
+import { APPROVAL_NOT_GRANTED_TEXT, runDelegations } from './delegation-wait.js';
+import type { DelegationActivities, DelegationDeps } from './delegation-wait.js';
 import type { ChannelTaskInput } from '../delivery-types.js';
 import { failureReason, WORKER_SCHEDULE_TO_START_SECONDS } from './failure-reason.js';
 import type { TaskFailure } from './failure-reason.js';
@@ -44,12 +46,18 @@ const WORKER_HEARTBEAT_SECONDS = 30;
 const WORKER_STEP_MAX_MINUTES = 30;
 /** Max worker resumes per task (approval waits and send_agent_message rounds together). */
 const MAX_STEP_ROUNDS = 32;
-const APPROVAL_NOT_GRANTED_TEXT = 'approval not granted in time';
 
 // No scheduleToStartTimeout here: this workflow runs on the same agent-runtime worker that polls
 // AGENT_RUNTIME_QUEUE, so if nobody polls it the workflow is stalled too and a timeout could not
 // record anything. Waiting lets the task resume once agent-runtime is back.
 const runtime = proxyActivities<RuntimeActivities>({
+  taskQueue: AGENT_RUNTIME_QUEUE,
+  startToCloseTimeout: '30s',
+  retry: { maximumAttempts: RUNTIME_MAX_ATTEMPTS },
+});
+
+// Same options as `runtime`; only a 'delegations' step calls these.
+const delegation = proxyActivities<DelegationActivities>({
   taskQueue: AGENT_RUNTIME_QUEUE,
   startToCloseTimeout: '30s',
   retry: { maximumAttempts: RUNTIME_MAX_ATTEMPTS },
@@ -164,13 +172,33 @@ function waitCounter(): () => void {
 }
 
 type Suspension = Exclude<StepResult, { kind: 'replied' }>;
+type Waiters = { approvals: ApprovalWaiter; control: ControlWaiter; countWait: () => void };
+
+/** The task workflow's activities and waits, as a delegations step uses them. */
+function delegationDeps(
+  input: ChannelTaskInput,
+  base: RunAgentStepInput,
+  { approvals, countWait }: Waiters,
+): DelegationDeps {
+  const { userId, taskId } = input;
+  return {
+    acts: delegation,
+    setTaskStatus: (status) => runtime.setTaskStatus({ userId, taskId, status }),
+    runMessages: (step) => runMessages(input, base, step, approvals, countWait),
+    waitApprovals: async (ids) => {
+      countWait();
+      await deliverApprovals(input, ids);
+      await awaitApprovals(input, ids, approvals);
+    },
+  };
+}
 
 /** Wait out whatever suspended the step; returns the state to resume it with. */
 async function resumeState(
   input: ChannelTaskInput,
   base: RunAgentStepInput,
   result: Suspension,
-  waiters: { approvals: ApprovalWaiter; control: ControlWaiter; countWait: () => void },
+  waiters: Waiters,
 ): Promise<StepState> {
   const { approvals, control, countWait } = waiters;
   if (result.kind === 'awaiting_control') {
@@ -179,6 +207,9 @@ async function resumeState(
   }
   if (result.kind === 'agent_messages') {
     return runMessages(input, base, result, approvals, countWait);
+  }
+  if (result.kind === 'delegations') {
+    return runDelegations(input, base, result, delegationDeps(input, base, waiters));
   }
   countWait();
   await deliverApprovals(input, result.approvalIds);

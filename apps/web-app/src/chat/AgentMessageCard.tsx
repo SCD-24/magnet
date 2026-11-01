@@ -56,9 +56,35 @@ interface MessageProps {
   onOpenChat?: (link: AgentChatLink) => void;
 }
 
+interface NamesProps {
+  sender: Endpoint;
+  recipient: Endpoint;
+  verb: string;
+  isResult: boolean;
+}
+
+function Names({ sender, recipient, verb, isResult }: NamesProps) {
+  return (
+    <span className="agent-message-names">
+      <span className="visually-hidden">Agent message: </span>
+      {isResult ? (
+        <>
+          <span className="agent-message-verb">{verb}</span> {sender.handle ?? UNKNOWN_AGENT}
+        </>
+      ) : (
+        <>
+          {sender.handle ?? UNKNOWN_AGENT} <span className="agent-message-verb">{verb}</span>{' '}
+          {recipient.handle ?? UNKNOWN_AGENT}
+        </>
+      )}
+    </span>
+  );
+}
+
 function Header({ turn, agents, verb }: Omit<MessageProps, 'onOpenChat'>) {
   const sender = endpointOf(turn.senderAgentId, agents);
   const recipient = endpointOf(turn.recipientAgentId, agents);
+  const isResult = turn.kind === 'delegation_result';
   return (
     <p className="agent-message-header">
       <AgentAvatar agent={sender.agent} />
@@ -66,11 +92,7 @@ function Header({ turn, agents, verb }: Omit<MessageProps, 'onOpenChat'>) {
         →
       </span>
       <AgentAvatar agent={recipient.agent} />
-      <span className="agent-message-names">
-        <span className="visually-hidden">Agent message: </span>
-        {sender.handle ?? UNKNOWN_AGENT} <span className="agent-message-verb">{verb}</span>{' '}
-        {recipient.handle ?? UNKNOWN_AGENT}
-      </span>
+      <Names sender={sender} recipient={recipient} verb={verb} isResult={isResult} />
     </p>
   );
 }
@@ -174,6 +196,11 @@ function useReplyExpansion({ replies, focusMessageId }: ReplyChainProps) {
   return { expanded, toggle: () => setExpanded((prev) => !prev) };
 }
 
+/** A chain continuation reads 'replied to', except a delegation result, which keeps its label. */
+function replyVerb(turn: Turn): string {
+  return turn.kind === 'delegation_result' ? actionVerb(turn.kind) : REPLY_VERB;
+}
+
 function moreLabel(hidden: number, expanded: boolean): string {
   if (expanded) return 'Hide replies';
   return `Show ${String(hidden)} more ${hidden === 1 ? 'reply' : 'replies'}`;
@@ -188,7 +215,7 @@ function ReplyList({ id, replies, agents, onOpenChat }: ReplyListProps) {
     <ol id={id} className="agent-message-replies" aria-label="Replies">
       {replies.map((reply) => (
         <li key={reply.id} className="agent-message-reply">
-          <Message turn={reply} agents={agents} verb={REPLY_VERB} onOpenChat={onOpenChat} />
+          <Message turn={reply} agents={agents} verb={replyVerb(reply)} onOpenChat={onOpenChat} />
         </li>
       ))}
     </ol>

@@ -2,6 +2,7 @@
 //!
 //! Stage order: always-ask, hard rules, user rules, mode, judge, then taint.
 
+mod delegate;
 mod dest;
 mod hard;
 pub mod matcher;
@@ -14,6 +15,7 @@ use serde_json::Value;
 pub use ::action_hash::{
     action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments,
 };
+pub use delegate::evaluate_delegate;
 pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
 

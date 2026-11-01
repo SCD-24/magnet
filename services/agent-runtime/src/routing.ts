@@ -33,14 +33,22 @@ export interface EventRow {
 export interface AgentsClient {
   /**
    * `definitionVersion` is the agent's active definition version (the registry's Agent view);
-   * `handle` is its handle without @, when the registry returns one.
+   * `handle` is its handle without @, when the registry returns one; `canDelegateTo` lists the
+   * agent ids its active definition may delegate to (absent or empty: none).
    */
-  getAgent(req: {
-    userId: string;
-    agentId: string;
-  }): Promise<{ id: string; definitionVersion?: string; handle?: string }>;
+  getAgent(req: { userId: string; agentId: string }): Promise<{
+    id: string;
+    definitionVersion?: string;
+    handle?: string;
+    canDelegateTo?: string[];
+  }>;
   resolveHandle(req: { userId: string; handle: string }): Promise<{ id: string }>;
   getDefaultAgent(req: { userId: string }): Promise<{ id: string }>;
+}
+
+/** The registry lookup that pins a task to its owner's active definition version. */
+export interface VersionLookup {
+  getAgent(req: { userId: string; agentId: string }): Promise<{ definitionVersion?: string }>;
 }
 
 /** Temporal client surface used to start workflows. */
@@ -112,12 +120,20 @@ const INSERT_TASK = `INSERT INTO runtime.task
   VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
+const INSERT_DELEGATED_TASK = `INSERT INTO runtime.task
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, parent_task_id)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12)
+  ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
+
 const INSERT_CREATED_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, NULL, $2, $3, $4, now(), $5, 'agent-runtime', 'system')`;
 
 const SELECT_TASK =
   'SELECT id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
+
+const SELECT_TASK_PARENT =
+  'SELECT id, parent_task_id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
 
 // Serializes wake-cap checks per conversation so concurrent deliveries cannot overshoot.
 const LOCK_CORRELATION = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
@@ -189,10 +205,17 @@ async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
  * The owner agent's active definition version, to pin on the task: the Guard blocks every
  * proposal of a task whose version is unset (definition_version_unset), and compares the
  * version the worker sends against it. Null when the registry reports none (or no agent).
+ * @param deps - the registry lookup.
+ * @param userId - tenant id.
+ * @param agentId - the task's owner agent.
  */
-async function activeVersionOf(deps: RoutingDeps, seed: TaskSeed): Promise<number | null> {
+export async function activeVersionOf(
+  deps: { agents: VersionLookup },
+  userId: string,
+  agentId: string,
+): Promise<number | null> {
   try {
-    const agent = await deps.agents.getAgent({ userId: seed.row.user_id, agentId: seed.agentId });
+    const agent = await deps.agents.getAgent({ userId, agentId });
     const version = Number.parseInt(agent.definitionVersion ?? '', 10);
     return Number.isSafeInteger(version) ? version : null;
   } catch (error) {
@@ -204,8 +227,8 @@ async function activeVersionOf(deps: RoutingDeps, seed: TaskSeed): Promise<numbe
 /** Record the task.created event for a freshly inserted task, on the caller's transaction. */
 async function recordTaskCreated(
   c: pg.PoolClient,
-  deps: RoutingDeps,
-  seed: TaskSeed,
+  deps: Pick<RoutingDeps, 'newId'>,
+  seed: Pick<TaskSeed, 'row' | 'agentId'> & { input: { threadId: string } },
   taskId: string,
 ): Promise<void> {
   const body = { taskId, ownerAgentId: seed.agentId, threadId: seed.input.threadId };
@@ -222,7 +245,8 @@ async function insertOrFind(
   const newTaskId = deps.newId();
   const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
   params.push(workflowIdFor(newTaskId), row.user_id, row.id);
-  params.push(seed.requestedBy, seed.hop, seed.correlationId, await activeVersionOf(deps, seed));
+  const version = await activeVersionOf(deps, row.user_id, agentId);
+  params.push(seed.requestedBy, seed.hop, seed.correlationId, version);
   return withUserContext(deps.pool, row.user_id, async (c) => {
     if (await wakeCapped(c, seed)) {
       const { wakeCap } = seed;
@@ -237,6 +261,62 @@ async function insertOrFind(
     const found = await c.query<{ id: string }>(SELECT_TASK, [row.id, agentId]);
     return { taskId: found.rows[0]?.id ?? newTaskId, inserted: false };
   });
+}
+
+/** What a delegated child task is created from; the delegation event makes it idempotent. */
+export interface DelegatedTaskSeed {
+  /** The delegation's agent.message event; (row.id, agentId) is the idempotency key. */
+  row: EventRow;
+  /** The delegate (owner of the child task). */
+  agentId: string;
+  /** Stored in runtime.task.goal (never untrusted text). */
+  goal: string;
+  requestedBy: string;
+  hop: number;
+  correlationId: string;
+  parentTaskId: string;
+  delegationDepth: number;
+  /** The delegate's active definition version (see {@link activeVersionOf}); null when unset. */
+  definitionVersion: number | null;
+  /** The child task's thread (for the task.created event). */
+  input: { threadId: string };
+}
+
+/**
+ * Insert (idempotently) a delegated child task and its task.created event on the caller's
+ * transaction, so they commit together with whatever the caller wrote there (the delegation
+ * row and its event); never starts its workflow. A task already holding the key is adopted
+ * only when it is this parent's child: one created for the same event by anything else (an
+ * ordinary wake) is never taken over.
+ * @param c - a client inside the caller's user-scoped transaction.
+ * @param deps - id generator.
+ * @param seed - what the child task is created from.
+ * @returns the child task id (the first one on a repeat) and whether it was inserted now;
+ *   undefined when the task holding the key is not this parent's child.
+ */
+export async function insertDelegatedTask(
+  c: pg.PoolClient,
+  deps: Pick<RoutingDeps, 'newId'>,
+  seed: DelegatedTaskSeed,
+): Promise<{ taskId: string; inserted: boolean } | undefined> {
+  const { row, agentId } = seed;
+  const newTaskId = deps.newId();
+  const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
+  params.push(workflowIdFor(newTaskId), row.user_id, seed.delegationDepth, row.id);
+  params.push(seed.requestedBy, seed.hop, seed.correlationId, seed.definitionVersion);
+  params.push(seed.parentTaskId);
+  const res = await c.query<{ id: string }>(INSERT_DELEGATED_TASK, params);
+  if (res.rows[0] !== undefined) {
+    await recordTaskCreated(c, deps, seed, newTaskId);
+    return { taskId: res.rows[0].id, inserted: true };
+  }
+  const found = await c.query<{ id: string; parent_task_id: string | null }>(SELECT_TASK_PARENT, [
+    row.id,
+    agentId,
+  ]);
+  const existing = found.rows[0];
+  if (existing === undefined || existing.parent_task_id !== seed.parentTaskId) return undefined;
+  return { taskId: existing.id, inserted: false };
 }
 
 async function startWorkflow(deps: RoutingDeps, input: ChannelTaskInput): Promise<void> {

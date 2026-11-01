@@ -71,6 +71,31 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
     expect(res.userId).toBe(userA);
     expect(res.status).toBe('active');
     expect(res.activeDefinitionVersion).toBe('3');
+    expect(res.canDelegateTo).toEqual([]);
+  });
+
+  it('fills canDelegateTo from the ACTIVE definition only', async () => {
+    // Definition rows are undeletable (0011), so this uses its own user and agent and leaves them.
+    const owner = unique();
+    const lead = unique();
+    const mate = unique();
+    await withUserContext(pool, owner, async (c) => {
+      await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [owner, owner]);
+      await c.query(
+        'INSERT INTO registry.agent (id, owner_id, status, active_definition_version) VALUES ($1, $2, $3, 1)',
+        [lead, owner, 'active'],
+      );
+      const insert =
+        'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, $2, $3)';
+      await c.query(insert, [
+        lead,
+        1,
+        JSON.stringify({ collaboration: { can_delegate_to: [mate] } }),
+      ]);
+      await c.query(insert, [lead, 2, JSON.stringify({ collaboration: { can_delegate_to: [] } })]);
+    });
+    const res = await client.getAgentPrincipal({ userId: owner, agentId: lead });
+    expect(res.canDelegateTo).toEqual([mate]);
   });
 
   it('returns NotFound for another user agent', async () => {

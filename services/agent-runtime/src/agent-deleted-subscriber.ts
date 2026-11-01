@@ -16,7 +16,8 @@ const SELECT_DELETED = selectEventsSql(AGENT_DELETED_EVENT, 'system');
 /** Tasks of the deleted agent that may still have a live workflow. */
 const SELECT_OPEN_WORKFLOWS = `SELECT id, workflow_id FROM runtime.task
   WHERE owner_agent_id::text = $1 AND workflow_id IS NOT NULL
-    AND status IN ('queued', 'running', 'awaiting_approval', 'awaiting_control')`;
+    AND status IN ('queued', 'running', 'awaiting_approval', 'awaiting_control',
+      'awaiting_delegations')`;
 const MARK_CANCELLED = "UPDATE runtime.task SET status = 'cancelled' WHERE id = $1";
 
 const payloadSchema = z.object({ agent_id: z.string().min(1) });
