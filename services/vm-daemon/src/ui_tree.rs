@@ -1,0 +1,358 @@
+//! Plain-text rendering of the `ui_tree` helper's records. The helper only collects: it prints
+//! one JSON object holding flat records of the visible accessibility nodes. This module orders
+//! them (page content before browser chrome), formats one line per element, adds the visible
+//! static text and fits everything into [`OUTPUT_MAX_CHARS`], so the worker's text cap never
+//! cuts the output mid-structure. The output is untrusted page content.
+
+use std::fmt::Write as _;
+
+use serde_json::Value;
+
+/// Largest rendered output, in bytes. Below the worker's 6000-character cap on computer text.
+pub const OUTPUT_MAX_CHARS: usize = 5_800;
+/// Longest element value kept, in characters.
+const VALUE_MAX_CHARS: usize = 120;
+/// Longest role, name or window title kept, in characters.
+const NAME_MAX_CHARS: usize = 200;
+/// Longest line of the `Text:` section, in characters.
+const TEXT_LINE_MAX_CHARS: usize = 300;
+/// Marks a value or name cut to its limit.
+const ELLIPSIS: &str = "...";
+/// Heading of the static-text section.
+const TEXT_HEADING: &str = "Text:";
+/// Length of a screen-coordinates box: x, y, width, height.
+const BOUNDS_LEN: usize = 4;
+
+/// One visible accessibility node.
+struct Record {
+    role: String,
+    name: String,
+    value: Option<String>,
+    states: Vec<String>,
+    bounds: [i64; BOUNDS_LEN],
+    /// Static text, listed in the `Text:` section instead of as an element.
+    text: bool,
+    /// Inside the browser's document subtree rather than its chrome.
+    page: bool,
+}
+
+/// What the helper printed.
+struct Collected {
+    focused_title: Option<String>,
+    error: Option<String>,
+    records: Vec<Record>,
+    /// Records the helper left out to fit its own node and byte budgets.
+    dropped: usize,
+}
+
+/// Renders the helper's JSON output as the model-facing text; `Err` when it is not that JSON.
+pub fn render(raw: &[u8]) -> Result<String, String> {
+    let value: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
+    Ok(format_tree(&parse(&value)))
+}
+
+fn parse(v: &Value) -> Collected {
+    let records = v["records"].as_array().map_or(&[][..], Vec::as_slice);
+    let focused = v["focused_window"].as_u64();
+    let title = v["windows"].as_array().and_then(|ws| {
+        ws.iter()
+            .find(|w| focused.is_some() && w["id"].as_u64() == focused)
+            .and_then(|w| w["name"].as_str())
+    });
+    Collected {
+        focused_title: title
+            .map(|t| clean(t, NAME_MAX_CHARS))
+            .filter(|t| !t.is_empty()),
+        error: v["accessibility_error"]
+            .as_str()
+            .map(|e| clean(e, NAME_MAX_CHARS)),
+        records: records.iter().filter_map(record_of).collect(),
+        dropped: v["dropped"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(0),
+    }
+}
+
+/// The `[left, top, width, height]` of a record, or `None` when absent or malformed.
+fn bounds_of(v: &Value) -> Option<[i64; BOUNDS_LEN]> {
+    let b = v["bounds"].as_array()?;
+    if b.len() != BOUNDS_LEN {
+        return None;
+    }
+    let mut bounds = [0; BOUNDS_LEN];
+    for (slot, n) in bounds.iter_mut().zip(b) {
+        *slot = n.as_i64()?;
+    }
+    Some(bounds)
+}
+
+/// The cleaned `(name, value)` of a record; text lines get the longer cap and carry no value.
+fn name_and_value(v: &Value, text: bool) -> (String, Option<String>) {
+    let (name_max, value_max) = if text {
+        (TEXT_LINE_MAX_CHARS, TEXT_LINE_MAX_CHARS)
+    } else {
+        (NAME_MAX_CHARS, VALUE_MAX_CHARS)
+    };
+    let name = clean(v["name"].as_str().unwrap_or(""), name_max);
+    let value = v["value"]
+        .as_str()
+        .map(|s| clean(s, value_max))
+        .filter(|s| !s.is_empty());
+    (name, value)
+}
+
+fn record_of(v: &Value) -> Option<Record> {
+    let bounds = bounds_of(v)?;
+    let text = v["text"].as_bool().unwrap_or(false);
+    let (name, value) = name_and_value(v, text);
+    if text && name.is_empty() {
+        return None;
+    }
+    Some(Record {
+        role: clean(v["role"].as_str()?, NAME_MAX_CHARS),
+        name,
+        value,
+        states: states_of(&v["states"]),
+        bounds,
+        text,
+        page: v["page"].as_bool().unwrap_or(false),
+    })
+}
+
+fn states_of(v: &Value) -> Vec<String> {
+    let all = v.as_array().map_or(&[][..], Vec::as_slice);
+    all.iter()
+        .filter_map(Value::as_str)
+        .map(|s| clean(s, NAME_MAX_CHARS))
+        .collect()
+}
+
+/// One line of text: control characters (newlines included) become spaces, so page text cannot
+/// break a line, and quotes become apostrophes, so it cannot close a quoted name; over-long text
+/// is cut to `max` chars.
+fn clean(s: &str, max: usize) -> String {
+    let flat: String = s
+        .chars()
+        .map(|c| match c {
+            '"' => '\'',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let flat = flat.trim();
+    if flat.chars().count() <= max {
+        return flat.to_string();
+    }
+    let kept: String = flat.chars().take(max).collect();
+    format!("{kept}{ELLIPSIS}")
+}
+
+fn element_line(index: usize, rec: &Record) -> String {
+    let mut line = format!("[{index}] {} \"{}\"", rec.role, rec.name);
+    if let Some(value) = &rec.value {
+        let _ = write!(line, " = {value}");
+    }
+    if !rec.states.is_empty() {
+        let _ = write!(line, " {{{}}}", rec.states.join(","));
+    }
+    let [left, top, width, height] = rec.bounds;
+    let _ = write!(line, " @{left},{top},{width},{height}");
+    line
+}
+
+fn header(c: &Collected) -> String {
+    let mut h = String::from("UI tree");
+    if let Some(t) = &c.focused_title {
+        let _ = write!(h, ", focused window \"{t}\"");
+    }
+    h.push_str("; [n] role \"name\" = value {states} @x,y,w,h in screen pixels");
+    if let Some(e) = &c.error {
+        let _ = write!(h, " (accessibility error: {e})");
+    }
+    h
+}
+
+fn trailer(dropped: usize) -> String {
+    format!("(truncated: {dropped} more elements)")
+}
+
+/// How many of `lines` fit `budget` bytes, each costing its length plus a newline.
+fn fit(lines: &[String], budget: usize) -> usize {
+    let mut used = 0;
+    lines
+        .iter()
+        .take_while(|l| {
+            used += l.len() + 1;
+            used <= budget
+        })
+        .count()
+}
+
+fn append(out: &mut String, lines: &[String]) {
+    for l in lines {
+        out.push('\n');
+        out.push_str(l);
+    }
+}
+
+/// The numbered element lines (page content first) and the text lines (page content first).
+fn split_lines(c: &Collected) -> (Vec<String>, Vec<String>) {
+    let (mut text, mut elements): (Vec<&Record>, Vec<&Record>) =
+        c.records.iter().partition(|r| r.text);
+    elements.sort_by_key(|r| !r.page);
+    text.sort_by_key(|r| !r.page);
+    let lines = (1..)
+        .zip(&elements)
+        .map(|(n, r)| element_line(n, r))
+        .collect();
+    (lines, text.iter().map(|r| r.name.clone()).collect())
+}
+
+/// Header, elements (page content first) and text lines fitted to the output cap minus
+/// `reserve`; also the number of records left out.
+fn layout(c: &Collected, reserve: usize) -> (String, usize) {
+    let mut out = header(c);
+    let (lines, texts) = split_lines(c);
+    let budget = OUTPUT_MAX_CHARS.saturating_sub(reserve + out.len());
+    let shown = fit(&lines, budget);
+    append(&mut out, &lines[..shown]);
+    let used: usize = lines[..shown].iter().map(|l| l.len() + 1).sum();
+    let room = budget - used;
+    let heading_room = room.saturating_sub(TEXT_HEADING.len() + 1);
+    let fits = if shown == lines.len() {
+        fit(&texts, heading_room)
+    } else {
+        0
+    };
+    if fits > 0 {
+        append(&mut out, &[TEXT_HEADING.to_string()]);
+        append(&mut out, &texts[..fits]);
+    }
+    (out, c.dropped + lines.len() - shown + texts.len() - fits)
+}
+
+fn format_tree(c: &Collected) -> String {
+    let reserve = trailer(c.dropped + c.records.len()).len() + 1;
+    let (mut out, mut dropped) = layout(c, if c.dropped > 0 { reserve } else { 0 });
+    if dropped > 0 && c.dropped == 0 {
+        (out, dropped) = layout(c, reserve);
+    }
+    if dropped > 0 {
+        append(&mut out, &[trailer(dropped)]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn render_json(v: &Value) -> String {
+        render(v.to_string().as_bytes()).unwrap()
+    }
+
+    fn button(name: &str, page: bool) -> Value {
+        json!({"role": "push button", "name": name, "bounds": [10, 20, 30, 40], "page": page})
+    }
+
+    fn tree(records: &[Value]) -> Value {
+        json!({"windows": [], "focused_window": null, "records": records, "dropped": 0})
+    }
+
+    #[test]
+    fn element_line_has_index_role_name_value_states_and_bounds() {
+        let rec = json!({
+            "role": "entry", "name": "Search", "value": "rust", "states": ["focused", "checked"],
+            "bounds": [5, 6, 700, 30], "page": true,
+        });
+        let out = render_json(&tree(&[rec, button("Go", true)]));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            lines[1],
+            "[1] entry \"Search\" = rust {focused,checked} @5,6,700,30"
+        );
+        assert_eq!(lines[2], "[2] push button \"Go\" @10,20,30,40");
+    }
+
+    #[test]
+    fn header_names_the_focused_window() {
+        let mut t = tree(&[]);
+        t["windows"] = json!([{"id": 7, "name": "Docs - Chromium"}, {"id": 8, "name": "x"}]);
+        t["focused_window"] = json!(7);
+        assert!(render_json(&t).starts_with("UI tree, focused window \"Docs - Chromium\"; "));
+    }
+
+    #[test]
+    fn long_values_are_cut_and_page_text_cannot_break_the_line() {
+        let long = "v".repeat(VALUE_MAX_CHARS + 50);
+        let rec = json!({
+            "role": "entry", "name": "a\"b\nc", "value": long, "bounds": [0, 0, 1, 1],
+        });
+        let out = render_json(&tree(&[rec]));
+        let line = out.lines().nth(1).unwrap();
+        let cut = format!("{}{ELLIPSIS}", "v".repeat(VALUE_MAX_CHARS));
+        assert_eq!(line, format!("[1] entry \"a'b c\" = {cut} @0,0,1,1"));
+        assert_eq!(out.lines().count(), 2);
+    }
+
+    #[test]
+    fn page_content_comes_before_browser_chrome() {
+        let out = render_json(&tree(&[button("Back", false), button("Buy", true)]));
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines[1].starts_with("[1] push button \"Buy\""), "{out}");
+        assert!(lines[2].starts_with("[2] push button \"Back\""), "{out}");
+    }
+
+    #[test]
+    fn static_text_follows_the_elements_in_a_text_section() {
+        let text =
+            json!({"role": "label", "name": "Hello world", "bounds": [0, 0, 9, 9], "text": true});
+        let out = render_json(&tree(&[text, button("Go", true)]));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[2..], ["Text:", "Hello world"]);
+    }
+
+    #[test]
+    fn output_fits_the_cap_and_counts_what_it_left_out() {
+        let many: Vec<Value> = (0..400)
+            .map(|i| button(&format!("button {i}"), true))
+            .collect();
+        let out = render_json(&tree(&many));
+        assert!(out.len() <= OUTPUT_MAX_CHARS, "{}", out.len());
+        let shown = out.lines().filter(|l| l.starts_with('[')).count();
+        let last = out.lines().last().unwrap();
+        assert_eq!(last, format!("(truncated: {} more elements)", 400 - shown));
+        assert!(shown > 0 && shown < 400);
+    }
+
+    #[test]
+    fn helper_side_drops_are_reported_even_when_everything_else_fits() {
+        let mut t = tree(&[button("Go", true)]);
+        t["dropped"] = json!(12);
+        let out = render_json(&t);
+        assert_eq!(out.lines().last().unwrap(), "(truncated: 12 more elements)");
+        assert!(out.len() <= OUTPUT_MAX_CHARS);
+    }
+
+    #[test]
+    fn text_that_does_not_fit_is_counted_not_cut() {
+        let line = "w".repeat(TEXT_LINE_MAX_CHARS);
+        let texts: Vec<Value> = (0..40)
+            .map(|_| json!({"role": "label", "name": line, "bounds": [0, 0, 1, 1], "text": true}))
+            .collect();
+        let out = render_json(&tree(&texts));
+        assert!(out.len() <= OUTPUT_MAX_CHARS, "{}", out.len());
+        let shown = out.lines().filter(|l| *l == line).count();
+        assert_eq!(
+            out.lines().last().unwrap(),
+            format!("(truncated: {} more elements)", 40 - shown)
+        );
+    }
+
+    #[test]
+    fn non_json_is_an_error() {
+        assert!(render(b"not json").is_err());
+    }
+}

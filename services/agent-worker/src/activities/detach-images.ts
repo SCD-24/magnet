@@ -32,3 +32,36 @@ export function detachMessages(messages: readonly ModelMessage[]): ModelMessage[
     m.blocks.some((b) => detachBlock(b) !== b) ? { ...m, blocks: m.blocks.map(detachBlock) } : m,
   );
 }
+
+/** Detaches the images in one message's blocks, spending `keep.left` on the newest first. */
+function trimBlocks(blocks: readonly ModelBlock[], keep: { left: number }): ModelBlock[] {
+  const newestFirst = [...blocks].reverse().map((b) => {
+    const detached = detachBlock(b);
+    if (detached === b) return b;
+    if (keep.left > 0) {
+      keep.left -= 1;
+      return b;
+    }
+    return detached;
+  });
+  return newestFirst.reverse();
+}
+
+/**
+ * The conversation with all but the newest `keepLast` images replaced by the detached marker.
+ * Newest means latest in the conversation; non-image blocks are kept as they are.
+ * @param messages - the conversation; not mutated.
+ * @param keepLast - how many of the newest images stay attached.
+ * @returns copies of the messages that lost an image; the others unchanged.
+ */
+export function keepRecentImages(
+  messages: readonly ModelMessage[],
+  keepLast: number,
+): ModelMessage[] {
+  const keep = { left: keepLast };
+  const newestFirst = [...messages].reverse().map((m) => {
+    const blocks = trimBlocks(m.blocks, keep);
+    return blocks.some((b, i) => b !== m.blocks[i]) ? { ...m, blocks } : m;
+  });
+  return newestFirst.reverse();
+}

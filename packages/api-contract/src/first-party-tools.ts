@@ -195,10 +195,11 @@ const FILES_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** One `computer` action: input_schema is a strict object over `properties`, all required. */
+/** One `computer` action: input_schema is a strict object over `properties`; all required except `optional`. */
 function computerAction(
   description: string,
   properties: Record<string, unknown> = {},
+  optional: readonly string[] = [],
 ): Record<string, unknown> {
   return {
     description,
@@ -206,7 +207,7 @@ function computerAction(
     input_schema: {
       type: 'object',
       properties,
-      required: Object.keys(properties),
+      required: Object.keys(properties).filter((k) => !optional.includes(k)),
       additionalProperties: false,
     },
   };
@@ -219,9 +220,15 @@ const COMPUTER_SCHEMA: Record<string, unknown> = {
       x: { type: 'integer', description: 'Horizontal pixel position.' },
       y: { type: 'integer', description: 'Vertical pixel position.' },
     }),
-    click: computerAction('Click a mouse button at the current pointer position.', {
-      button: { type: 'string', description: 'Mouse button: 1 left, 2 middle, 3 right.' },
-    }),
+    click: computerAction(
+      'Click a mouse button, optionally at screen coordinates x,y (both required together). Prefer this over move+click.',
+      {
+        button: { type: 'string', description: 'Mouse button: 1 left, 2 middle, 3 right.' },
+        x: { type: 'integer', description: 'Horizontal pixel position; give with y.' },
+        y: { type: 'integer', description: 'Vertical pixel position; give with x.' },
+      },
+      ['x', 'y'],
+    ),
     type: computerAction('Type text into the focused window.', {
       text: { type: 'string', description: 'The text to type.' },
     }),
@@ -281,7 +288,9 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description:
       'You have your own Linux desktop VM. Prefer exec and ui_tree to act and read state; ' +
       'use screenshot to see the screen or verify an outcome. Use move, click, type, key and ' +
-      'scroll only when exec cannot do it.',
+      'scroll only when exec cannot do it. Use ui_tree first and click at the center of an ' +
+      "element's bounds; take screenshots only to verify visually. ui_tree returns a compact " +
+      'flat numbered list: [n] role "name" = value {states} @x,y,w,h.',
     schema: COMPUTER_SCHEMA,
     riskClasses: {
       move: 'write-reversible',

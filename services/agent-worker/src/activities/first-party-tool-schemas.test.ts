@@ -62,6 +62,12 @@ describe('seeded first-party tool input schemas', () => {
     'routines.delete': { routine_id: 'r' },
   };
 
+  it('accepts click with and without coordinates', () => {
+    const click = schemaOf('computer', 'click');
+    expect(inputProblem(click, { button: '1', x: 10, y: 20 })).toBeUndefined();
+    expect(inputProblem(click, { button: '1' })).toBeUndefined();
+  });
+
   it('has a valid sample for every seeded action', () => {
     expect(Object.keys(VALID).sort()).toEqual(allActions.map(([i, a]) => `${i}.${a}`).sort());
   });
@@ -80,6 +86,7 @@ describe('seeded first-party tool input schemas', () => {
     ['files.delete', {}],
     ['computer.exec', {}],
     ['computer.move', { x: 1 }],
+    ['computer.click', {}],
     ['routines.create', { name: 'n' }],
     ['routines.update', { routine_id: 'r' }],
     ['routines.pause', {}],
@@ -95,6 +102,8 @@ describe('seeded first-party tool input schemas', () => {
     ['web_search.search', { query: 'x', count: '5' }],
     ['files.read', { path: 1 }],
     ['files.write', { path: 'a', content: 1 }],
+    ['computer.click', { button: '1', x: 1.5, y: 2 }],
+    ['computer.click', { button: '1', x: '1', y: 2 }],
     ['routines.create', { name: 1, cron: 'c', timezone: 'UTC', prompt: 'p' }],
   ] as const)('%s rejects wrong types %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];

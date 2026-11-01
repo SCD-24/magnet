@@ -48,8 +48,10 @@ const EXEC_UNIT_GRACE_S: i64 = 5;
 pub const UI_TREE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Most accessibility nodes one `ui_tree` returns.
 pub const UI_TREE_MAX_NODES: usize = 1_000;
-/// Largest `ui_tree` JSON, in bytes; the script shrinks its node budget to fit.
+/// Largest `ui_tree` helper JSON, in bytes; the script shrinks its node budget to fit.
 pub const UI_TREE_MAX_BYTES: usize = 256 * 1024;
+/// Milliseconds `xdotool type` waits between characters.
+const TYPE_DELAY_MS: &str = "5";
 /// Wall-clock limit of one `screenshot`.
 pub const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Screenshots are scaled down (never up) to fit this width; it is the Xvfb screen width, so
@@ -75,22 +77,25 @@ const XAUTHORITY_FILE: &str = "Xauthority";
 const AGENT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 /// Signature every PNG starts with.
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-/// Media type of `exec` and `ui_tree` results.
+/// Media type of `exec` and `ui_tree` results (a `ui_tree` result is plain text).
 pub const CONTENT_TYPE_JSON: &str = "application/json";
 /// Media type of `screenshot` results.
 pub const CONTENT_TYPE_PNG: &str = "image/png";
 
 /// The `ui_tree` helper, run as the agent user with `python3 -I -c <script> <max-nodes>
-/// <max-bytes>`: the visible top-level X windows of `$DISPLAY`, the focused X window, and the
-/// AT-SPI accessibility tree of the active frame (else the first one), shrunk to fit the byte
-/// budget. Prints one JSON object.
+/// <max-bytes>`: the visible top-level X windows of `$DISPLAY`, the focused X window, and flat
+/// records of the visible, on-screen AT-SPI nodes of the active frame (else the first one),
+/// document subtree first, shrunk to fit the byte budget. Prints one JSON object that
+/// [`crate::ui_tree::render`] turns into the text result.
 const UI_TREE_SCRIPT: &str = r#"
 import json, sys
 max_nodes, max_bytes = int(sys.argv[1]), int(sys.argv[2])
-sys.setrecursionlimit(max_nodes + 100)
+VISIT_FACTOR, TEXT_CHARS = 4, 400
+sys.setrecursionlimit(max_nodes * VISIT_FACTOR + 100)
 from Xlib import X, display as xdisplay
 d = xdisplay.Display()
-root = d.screen().root
+screen = d.screen()
+root = screen.root
 def title(w):
     try:
         n = w.get_wm_name()
@@ -109,56 +114,93 @@ for w in root.query_tree().children:
         continue
     windows.append({"id": w.id, "name": title(w), "x": g.x, "y": g.y, "width": g.width, "height": g.height})
 focused = getattr(d.get_input_focus().focus, "id", None)
-def tree(limit):
+DOCS = {"document web", "document frame"}
+INTERACTIVE = {"push button", "toggle button", "link", "check box", "radio button", "entry",
+               "password text", "combo box", "list item", "page tab", "slider", "spin button",
+               "menu item", "check menu item", "radio menu item", "menu", "text"}
+LEAVES = INTERACTIVE - {"combo box", "list item", "menu"}
+STATIC = {"label", "static", "heading", "paragraph", "caption"}
+def collect():
     import pyatspi
-    seen, cut = [0], [False]
-    def node(acc):
-        if seen[0] >= limit:
-            cut[0] = True
+    pages, chrome, visited = [], [], [0]
+    def states(st):
+        names = (("focused", pyatspi.STATE_FOCUSED), ("checked", pyatspi.STATE_CHECKED),
+                 ("selected", pyatspi.STATE_SELECTED), ("expanded", pyatspi.STATE_EXPANDED))
+        out = [n for n, s in names if st.contains(s)]
+        return out + ([] if st.contains(pyatspi.STATE_ENABLED) else ["disabled"])
+    def value(acc):
+        try:
+            t = acc.queryText()
+            return t.getText(0, min(t.characterCount, TEXT_CHARS))
+        except Exception:
+            pass
+        try:
+            return str(acc.queryValue().currentValue)
+        except Exception:
             return None
-        seen[0] += 1
-        n = {"role": acc.getRoleName(), "name": acc.name or ""}
+    def on_screen(e):
+        return e.width > 0 and e.height > 0 and e.x + e.width > 0 and e.y + e.height > 0 \
+            and e.x < screen.width_in_pixels and e.y < screen.height_in_pixels
+    def probe(acc):
         try:
-            e = acc.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-            n["bounds"] = [e.x, e.y, e.width, e.height]
+            st = acc.getState()
+            if not (st.contains(pyatspi.STATE_SHOWING) and st.contains(pyatspi.STATE_VISIBLE)):
+                return None
+            return st, acc.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
         except Exception:
-            pass
-        try:
-            if acc.getState().contains(pyatspi.STATE_FOCUSED):
-                n["focused"] = True
-        except Exception:
-            pass
-        kids = []
+            return None
+    def record(acc, role, e, st, page):
+        rec = {"role": role, "name": (acc.name or "")[:TEXT_CHARS], "bounds": [e.x, e.y, e.width, e.height], "page": page}
+        if role in STATIC:
+            rec["text"] = True
+            rec["name"] = rec["name"] or (value(acc) or "")[:TEXT_CHARS]
+            return rec
+        v = value(acc)
+        if v and v != rec["name"]:
+            rec["value"] = v[:TEXT_CHARS]
+        rec["states"] = states(st)
+        return rec
+    def visit(acc, page):
+        visited[0] += 1
+        if visited[0] > max_nodes * VISIT_FACTOR:
+            return
+        probed = probe(acc)
+        if probed is None:
+            return
+        st, e = probed
+        role = acc.getRoleName()
+        page = page or role in DOCS
+        if on_screen(e) and (role in INTERACTIVE or role in STATIC):
+            (pages if page else chrome).append(record(acc, role, e, st, page))
+        if role in LEAVES:
+            return
         for i in range(acc.childCount):
             c = acc.getChildAtIndex(i)
-            if c is None:
-                continue
-            k = node(c)
-            if k is None:
-                break
-            kids.append(k)
-        if kids:
-            n["children"] = kids
-        return n
+            if c is not None:
+                visit(c, page)
     frames = [f for app in pyatspi.Registry.getDesktop(0) if app for f in app if f]
     active = [f for f in frames if f.getState().contains(pyatspi.STATE_ACTIVE)] or frames[:1]
-    return (node(active[0]) if active and limit > 0 else None), cut[0] or (limit == 0 and bool(active))
+    if active:
+        visit(active[0], False)
+    return pages + chrome
+records, error = [], None
+try:
+    records = collect()
+except Exception as e:
+    error = str(e)[:200]
 limit = max_nodes
 while True:
-    result = {"windows": windows, "focused_window": focused, "accessibility": None, "truncated": False}
-    try:
-        result["accessibility"], result["truncated"] = tree(limit)
-    except Exception as e:
-        result["accessibility_error"] = str(e)[:200]
+    result = {"windows": windows, "focused_window": focused, "records": records[:limit], "dropped": max(len(records) - limit, 0)}
+    if error:
+        result["accessibility_error"] = error
     out = json.dumps(result)
     if len(out) <= max_bytes:
         break
     if limit == 0:
-        windows = []
-        result.update(windows=[], accessibility=None, truncated=True)
+        result.update(windows=[], records=[], dropped=len(records))
         out = json.dumps(result)
         break
-    limit //= 2
+    limit = min(limit, len(records)) // 2
 print(out)
 "#;
 
@@ -318,6 +360,41 @@ fn is_int(s: &str) -> bool {
     !s.is_empty() && s.len() <= 5 && s.chars().all(|c| c.is_ascii_digit())
 }
 
+fn is_button(s: &str) -> bool {
+    matches!(s, "1" | "2" | "3")
+}
+
+/// Whether `combo` is a non-empty key combination of at most 64 letters, digits, `_` and `+`.
+fn is_key_combo(combo: &str) -> bool {
+    !combo.is_empty()
+        && combo.len() <= 64
+        && combo
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '+')
+}
+
+/// The `xdotool` argv for a click of button `b`, optionally at `x y`.
+fn click_args(b: &str, at: &[&str]) -> Result<Vec<String>, DesktopError> {
+    let argv: &[&str] = match at {
+        [] => &["click", b],
+        [x, y] if is_int(x) && is_int(y) => &["mousemove", x, y, "click", b],
+        _ => return Err(bad_input("malformed input arguments")),
+    };
+    Ok(argv.iter().map(|s| (*s).to_string()).collect())
+}
+
+/// The `xdotool` argv for one scroll direction (wheel buttons 4 to 7).
+fn scroll_args(dir: &str) -> Result<Vec<String>, DesktopError> {
+    let button = match dir {
+        "up" => "4",
+        "down" => "5",
+        "left" => "6",
+        "right" => "7",
+        _ => return Err(bad_input("malformed input arguments")),
+    };
+    Ok(vec!["click".to_string(), button.to_string()])
+}
+
 /// The `xdotool` argv for one input action; the action is validated, never interpreted by a
 /// shell.
 fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, DesktopError> {
@@ -325,21 +402,12 @@ fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, DesktopError
     let words = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
     match (kind, a.as_slice()) {
         ("move", [x, y]) if is_int(x) && is_int(y) => Ok(words(&["mousemove", x, y])),
-        ("click", [b]) if matches!(*b, "1" | "2" | "3") => Ok(words(&["click", b])),
-        ("scroll", ["up"]) => Ok(words(&["click", "4"])),
-        ("scroll", ["down"]) => Ok(words(&["click", "5"])),
+        ("click", [b, rest @ ..]) if is_button(b) => click_args(b, rest),
+        ("scroll", [dir]) => scroll_args(dir),
         ("type", [text]) if !text.is_empty() && text.len() <= 4_096 => {
-            Ok(words(&["type", "--delay", "20", "--", text]))
+            Ok(words(&["type", "--delay", TYPE_DELAY_MS, "--", text]))
         }
-        ("key", [combo])
-            if !combo.is_empty()
-                && combo.len() <= 64
-                && combo
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '+') =>
-        {
-            Ok(words(&["key", "--", combo]))
-        }
+        ("key", [combo]) if is_key_combo(combo) => Ok(words(&["key", "--", combo])),
         ("move" | "click" | "scroll" | "type" | "key", _) => {
             Err(bad_input("malformed input arguments"))
         }
@@ -642,13 +710,13 @@ impl DesktopManager {
         let out = self
             .run_tool("ui_tree", &cmd, UI_TREE_TIMEOUT, UI_TREE_MAX_BYTES)
             .await?;
-        if serde_json::from_slice::<serde_json::Value>(&out).is_err() {
+        let Ok(text) = crate::ui_tree::render(&out) else {
             return Err(DesktopError::Host(HostError(
                 "ui_tree printed no JSON".into(),
             )));
-        }
+        };
         Ok(InputOutput {
-            result: out,
+            result: text.into_bytes(),
             content_type: CONTENT_TYPE_JSON,
         })
     }
@@ -2081,12 +2149,61 @@ mod tests {
         ])
     }
 
+    fn args_of(kind: &str, args: &[&str]) -> Result<Vec<String>, DesktopError> {
+        xdotool_args(kind, &strings(args))
+    }
+
+    #[test]
+    fn click_with_coordinates_is_one_mousemove_and_click() {
+        assert_eq!(
+            args_of("click", &["1", "640", "400"]),
+            Ok(strings(&["mousemove", "640", "400", "click", "1"]))
+        );
+        assert_eq!(args_of("click", &["3"]), Ok(strings(&["click", "3"])));
+    }
+
+    #[test]
+    fn click_rejects_one_coordinate_and_non_integers() {
+        for args in [
+            &["1", "5"][..],
+            &["1", "5", "-3"],
+            &["1", "5", "x"],
+            &["1", "5", ""],
+            &["4", "5", "6"],
+            &["1", "5", "6", "7"],
+        ] {
+            let err = args_of("click", args);
+            assert!(
+                matches!(err, Err(DesktopError::InvalidArgument(_))),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn scroll_maps_all_four_directions_to_wheel_buttons() {
+        for (direction, button) in [("up", "4"), ("down", "5"), ("left", "6"), ("right", "7")] {
+            assert_eq!(
+                args_of("scroll", &[direction]),
+                Ok(strings(&["click", button]))
+            );
+        }
+        assert!(args_of("scroll", &["sideways"]).is_err());
+    }
+
+    #[test]
+    fn type_waits_five_milliseconds_between_characters() {
+        assert_eq!(
+            args_of("type", &["hi"]),
+            Ok(strings(&["type", "--delay", "5", "--", "hi"]))
+        );
+    }
+
     #[tokio::test]
     async fn ui_tree_runs_the_helper_as_the_agent_on_its_own_display() {
         let host = healthy_host();
         let (m, before) = running(&host).await;
-        let tree =
-            br#"{"windows":[],"focused_window":null,"accessibility":null,"truncated":false}"#;
+        let tree = br#"{"windows":[],"focused_window":null,"records":[],"dropped":0}"#;
         let reply = LimitedReply {
             stdout: tree.to_vec(),
             ..LimitedReply::default()
@@ -2094,7 +2211,8 @@ mod tests {
         host.reply_limited("runuser", reply);
         let out = m.agent_input(AGENT, 3, "ui_tree", &[]).await.unwrap();
         assert_eq!(out.content_type, CONTENT_TYPE_JSON);
-        assert_eq!(out.result, tree);
+        let text = String::from_utf8(out.result).unwrap();
+        assert!(text.starts_with("UI tree; [n] role"), "{text}");
         let call = &host.calls()[before];
         assert_eq!(call.program, "runuser");
         let mut expected = helper_prefix();

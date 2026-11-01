@@ -24,6 +24,13 @@ describe('computer first-party tool', () => {
       click: 'write-reversible',
     });
     for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:computer');
+    const click = schema.actions.click as unknown as {
+      input_schema: { properties: Record<string, { type: string }>; required: string[] };
+    };
+    expect(Object.keys(click.input_schema.properties)).toEqual(['button', 'x', 'y']);
+    expect(click.input_schema.properties.x?.type).toBe('integer');
+    expect(click.input_schema.properties.y?.type).toBe('integer');
+    expect(click.input_schema.required).toEqual(['button']);
     const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'computer');
     expect(grant).toEqual({ tool_id: 'computer', version: 1, actions });
   });

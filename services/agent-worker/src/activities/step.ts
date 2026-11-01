@@ -28,7 +28,7 @@ import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import { mergedTaint } from './taint.js';
-import { detachMessages } from './detach-images.js';
+import { detachMessages, keepRecentImages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
 import { toBlockInit } from './block-init.js';
 import type { BlockInit } from './block-init.js';
@@ -50,6 +50,8 @@ import type { StepOutcome } from './usage.js';
 export const MAX_TOKENS = 0;
 /** Max model calls per step. */
 export const MAX_TOOL_ROUNDS = 8;
+/** Newest screenshots sent with each model call; older ones are sent as the detached marker. */
+export const KEEP_RECENT_SCREENSHOTS = 2;
 const TOO_MANY_ROUNDS_TEXT = 'I stopped after too many tool calls without reaching an answer.';
 /** Temporal failure type when the user has no usable model provider. */
 export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNotConnected;
@@ -311,7 +313,8 @@ async function budgetedCall(
 ): Promise<GenerateResult> {
   const { messages, total, own, budget } = state;
   await budget.check(spentMicros(total));
-  const raw = await generateOrFail(deps, buildGenerateRequest(input, messages));
+  const request = buildGenerateRequest(input, keepRecentImages(messages, KEEP_RECENT_SCREENSHOTS));
+  const raw = await generateOrFail(deps, request);
   const { reply, failure } = await budget.settle(raw);
   addUsage(total, reply);
   addUsage(own, reply);

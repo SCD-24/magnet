@@ -41,6 +41,16 @@ fn exec_args_valid(args: &Value) -> bool {
     command_ok && timeout_ok
 }
 
+/// A `click` carries `x` and `y` together, both integers, or neither.
+fn click_keys(args: &Value) -> Option<&'static [&'static str]> {
+    let is_int = |k: &str| args.get(k).and_then(Value::as_i64).is_some();
+    match (args.get("x"), args.get("y")) {
+        (None, None) => Some(&["button"]),
+        (Some(_), Some(_)) if is_int("x") && is_int("y") => Some(&["button", "x", "y"]),
+        _ => None,
+    }
+}
+
 /// Maps a pinned tool reference and its arguments to a desktop input. `None` for anything this
 /// runtime cannot perform; the daemon validates the values again before touching the host.
 #[must_use]
@@ -49,7 +59,7 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
     let obj = arguments.as_object()?;
     let (kind, keys): (&'static str, &[&str]) = match name {
         "move" => ("move", &["x", "y"]),
-        "click" => ("click", &["button"]),
+        "click" => ("click", click_keys(arguments)?),
         "scroll" => ("scroll", &["direction"]),
         "type" => ("type", &["text"]),
         "key" => ("key", &["combo"]),
@@ -74,6 +84,7 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn tools_map_to_desktop_inputs() {
@@ -105,6 +116,32 @@ mod tests {
                 .kind,
             "scroll"
         );
+    }
+
+    #[test]
+    fn click_takes_optional_integer_coordinates_together() {
+        let click = |a: Value| input_of("computer@1:click", &a);
+        assert_eq!(
+            click(json!({"button": "1"})).map(|i| i.args),
+            Some(vec!["1".to_string()])
+        );
+        assert_eq!(
+            click(json!({"button": "1", "x": 10, "y": 20})),
+            Some(Input {
+                kind: "click",
+                args: vec!["1".into(), "10".into(), "20".into()]
+            })
+        );
+        for bad in [
+            json!({"button": "1", "x": 10}),
+            json!({"button": "1", "y": 20}),
+            json!({"x": 10, "y": 20}),
+            json!({"button": "1", "x": 1.5, "y": 2}),
+            json!({"button": "1", "x": "10", "y": "20"}),
+            json!({"button": "1", "x": 1, "y": 2, "z": 3}),
+        ] {
+            assert_eq!(click(bad), None);
+        }
     }
 
     #[test]

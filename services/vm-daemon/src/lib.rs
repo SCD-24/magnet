@@ -19,6 +19,7 @@ pub mod stream;
 pub mod sync;
 pub mod token;
 pub mod transport;
+mod ui_tree;
 pub mod vsock;
 
 #[cfg(test)]
