@@ -1,0 +1,20 @@
+{
+  "id": "ap-0f490aec43d655f5",
+  "status": "pending",
+  "title": "Policy Guard: user allow rules and computer reads skip the intent judge",
+  "rationale": "Users click \"Always allow\" and the guard still asks: a resolved user-rule allow is sent to the intent judge, which downgrades it to ask (services/policy-guard/src/eval/mod.rs run_stages/finish; live policy_decision rows show judge_ask on computer@1:screenshot with an allow rule present). The user decided: a matching user allow rule skips the judge (taint still applies), and READ actions on internal:computer (screenshots) are allowed without the judge, after hard rules and user rules. This also matches docs/architecture/interactions/policy-engine--model-gateway.md, which already says user_rule decisions never call the judge. Plan set guard-always-allow-and-screenshot implements it. Only the description sentence about the judge exceptions changes.",
+  "components": [
+    {
+      "id": "policy-engine",
+      "name": "Policy Guard",
+      "type": "backend",
+      "description": "A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny → ask → allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. The judge is not called when a user allow rule matches (the user has already decided that kind of action; taint still applies) or for read-only actions on the agent's own computer (internal:computer, e.g. screenshots), which are allowed once hard rules and user rules pass. Exception: on an approved retry (the action already carries a user approval), a judge ask or unavailable result becomes allow and taint is not applied, because the user has already decided that action. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation or handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data (skipped for approved retries), and treats each agent as its own principal, authenticated by its SPIFFE identity."
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-01T12:45:47.428Z"
+}

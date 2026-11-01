@@ -1,0 +1,32 @@
+{
+  "id": "ap-33486f2a603ab919",
+  "status": "pending",
+  "title": "VM actions return size-capped, untrusted results to the agent",
+  "rationale": "Set \"Agents can use their VM (computer tool, hybrid)\" adds computer@1 exec, ui_tree and screenshot. A fresh ExecuteComputerAction now returns result bytes + content_type (application/json for exec/ui_tree, image/png for screenshot), capped at MAX_RESULT_BYTES (4 MiB) in computer-runtime; a replay still returns only the redacted summary, and the audit event records result size and content type, never contents. agent-worker wraps text output with wrapUntrusted (like connector outputs) and sends screenshots as image parts in tool results. This replaces the line in docs/architecture/interactions/agent-worker--computer-runtime.md saying nothing from inside the VM comes back.",
+  "components": [
+    {
+      "id": "computer-runtime",
+      "name": "Agent VMs",
+      "type": "custom"
+    }
+  ],
+  "addConnections": [
+    {
+      "from": "agent-worker",
+      "to": "computer-runtime",
+      "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)"
+    }
+  ],
+  "removeConnections": [
+    {
+      "from": "agent-worker",
+      "to": "computer-runtime"
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-10-29T13:00:12.526Z"
+}

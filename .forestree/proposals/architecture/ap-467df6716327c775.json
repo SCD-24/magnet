@@ -1,0 +1,20 @@
+{
+  "id": "ap-467df6716327c775",
+  "status": "pending",
+  "title": "Agent VMs: FAILED is reset on next use unless a snapshot exists",
+  "rationale": "Accepted drift finding a99c798c (set 32c2705c). computer-runtime now heals a VM row whose VMM is gone: startup and the idle sweep fail a RUNNING (or, after a failed hibernate, PAUSED) row with nothing to recover with reason vmm_lost, and ensure_running resets a FAILED VM on its next use unless the driver holds a local or cold-archived snapshot (then FAILED_PRECONDITION, manual reset). docs/architecture/agent-computer.md:83 still calls FAILED terminal; please update that line too ('failed: the VMM is gone or a driver call failed. The next use resets it, unless a snapshot exists; then the user resets it.').",
+  "components": [
+    {
+      "id": "computer-runtime",
+      "name": "Agent VMs",
+      "type": "custom",
+      "description": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. A VM whose VMM is gone (e.g. after a computer-runtime restart) is failed with reason vmm_lost, and a FAILED VM is reset on its next use unless a local or cold-archived snapshot exists, which a reset would discard; then it stays FAILED until the user resets it. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT)."
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-10-29T15:57:20.204Z"
+}
