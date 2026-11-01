@@ -1,12 +1,22 @@
+import { ErrorResponse, ErrorTimeout } from 'oidc-client-ts';
 import { createAuth, STEP_UP_ACR } from './auth';
 
 const settingsSeen: unknown[] = [];
 const signinRedirect = jest.fn();
 const getUser = jest.fn();
 const signinRedirectCallback = jest.fn();
+const signinSilent = jest.fn();
 const loadedHandlers: Array<(user: unknown) => void> = [];
 
 jest.mock('oidc-client-ts', () => ({
+  ErrorResponse: class ErrorResponse extends Error {
+    readonly error: string | null;
+    constructor(args: { error?: string | null }) {
+      super(args.error ?? 'error');
+      this.error = args.error ?? null;
+    }
+  },
+  ErrorTimeout: class ErrorTimeout extends Error {},
   WebStorageStateStore: class {
     constructor(public settings: unknown) {}
   },
@@ -20,6 +30,7 @@ jest.mock('oidc-client-ts', () => ({
     signinRedirect = signinRedirect;
     getUser = getUser;
     signinRedirectCallback = signinRedirectCallback;
+    signinSilent = signinSilent;
     constructor(settings: unknown) {
       settingsSeen.push(settings);
     }
@@ -80,5 +91,68 @@ describe('createAuth', () => {
     loadedHandlers[loadedHandlers.length - 1]({ access_token: 'fresh', expired: false });
     expect(seen).toHaveBeenCalledWith('fresh');
     expect(auth.getToken()).toBe('fresh');
+  });
+
+  describe('renew', () => {
+    const make = async (
+      user: unknown = { access_token: 'old', refresh_token: 'r', expired: false },
+    ) => {
+      const auth = createAuth({ issuer: 'i', clientId: 'c', origin: 'o' });
+      getUser.mockResolvedValue(user);
+      return auth;
+    };
+
+    afterEach(() => {
+      getUser.mockReset();
+      signinSilent.mockReset();
+    });
+
+    it('shares one silent renewal between concurrent callers and publishes the token', async () => {
+      const auth = await make();
+      const seen = jest.fn();
+      auth.onChange(seen);
+      const fresh = { access_token: 'new', refresh_token: 'r', expired: false };
+      signinSilent.mockImplementationOnce(async () => {
+        loadedHandlers[loadedHandlers.length - 1](fresh);
+        return fresh;
+      });
+      const results = await Promise.all([auth.renew(), auth.renew()]);
+      expect(results).toEqual(['renewed', 'renewed']);
+      expect(signinSilent).toHaveBeenCalledTimes(1);
+      expect(auth.getToken()).toBe('new');
+      expect(seen).toHaveBeenCalledWith('new');
+    });
+
+    it('starts a new renewal once the previous one settled', async () => {
+      const auth = await make();
+      signinSilent.mockResolvedValue({ access_token: 'n', expired: false });
+      await auth.renew();
+      await auth.renew();
+      expect(signinSilent).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects without a user or refresh token, without calling the IdP', async () => {
+      await expect((await make(null)).renew()).resolves.toBe('rejected');
+      await expect((await make({ access_token: 'a', expired: false })).renew()).resolves.toBe(
+        'rejected',
+      );
+      expect(signinSilent).not.toHaveBeenCalled();
+    });
+
+    it('maps IdP rejection to rejected, timeout and other errors to unavailable', async () => {
+      const auth = await make();
+      signinSilent.mockRejectedValueOnce(new ErrorResponse({ error: 'invalid_grant' } as never));
+      await expect(auth.renew()).resolves.toBe('rejected');
+      signinSilent.mockRejectedValueOnce(
+        new ErrorResponse({ error: 'temporarily_unavailable' } as never),
+      );
+      await expect(auth.renew()).resolves.toBe('unavailable');
+      signinSilent.mockRejectedValueOnce(new ErrorResponse({ error: 'server_error' } as never));
+      await expect(auth.renew()).resolves.toBe('unavailable');
+      signinSilent.mockRejectedValueOnce(new ErrorTimeout('slow'));
+      await expect(auth.renew()).resolves.toBe('unavailable');
+      signinSilent.mockRejectedValueOnce(new Error('network'));
+      await expect(auth.renew()).resolves.toBe('unavailable');
+    });
   });
 });

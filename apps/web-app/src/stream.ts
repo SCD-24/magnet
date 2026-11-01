@@ -24,9 +24,13 @@ export type StreamFactory = (handlers: StreamHandlers) => () => void;
 export interface StreamOptions extends StreamHandlers {
   url: string;
   getToken: () => string | null;
-  /** Subscribes to token renewals (returns unsubscribe); the socket reopens on each one. */
+  /** Subscribes to token renewals (returns unsubscribe); a renewal cuts a pending backoff short. */
   onTokenChange?: (cb: () => void) => () => void;
+  /** Renews the credentials after a 4401 close; without it a 4401 is reported via onAuthError. */
+  renew?: () => Promise<RenewOutcome>;
 }
+
+type RenewOutcome = 'renewed' | 'rejected' | 'unavailable';
 
 interface StreamState {
   socket: WebSocket | null;
@@ -38,6 +42,10 @@ interface StreamState {
   lastId: string | null;
   /** Whether the current connection asked the server to replay after `lastId`. */
   resuming: boolean;
+  /** Whether the current connection has received the server's ready frame. */
+  ready: boolean;
+  /** Whether a 4401 was answered with a renewal and no other close or ready frame has followed. */
+  authRetried: boolean;
 }
 
 function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): void {
@@ -49,6 +57,8 @@ function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): 
   }
   if (frame.type === 'ready') {
     state.attempt = 0;
+    state.ready = true;
+    state.authRetried = false;
     // A server that does not report `replayed` predates resume: nothing was replayed.
     const replayed = state.resuming && typeof frame.replayed === 'number';
     if (state.connects > 1 && !replayed) opts.onReconnect();
@@ -65,21 +75,56 @@ function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): 
   }
 }
 
-function handleClose(opts: StreamOptions, state: StreamState, code: number): void {
-  if (state.closed) return;
-  if (code === AUTH_CLOSE_CODE) {
-    opts.onAuthError();
-    return;
-  }
+function scheduleReconnect(opts: StreamOptions, state: StreamState): void {
   const delay = Math.min(BACKOFF_BASE_MS * BACKOFF_FACTOR ** state.attempt, BACKOFF_MAX_MS);
   state.attempt += 1;
   state.timer = setTimeout(() => connect(opts, state), delay);
+}
+
+function handleAuthClose(
+  opts: StreamOptions,
+  state: StreamState,
+  renew: () => Promise<RenewOutcome>,
+): void {
+  if (state.authRetried) {
+    opts.onAuthError();
+    return;
+  }
+  state.authRetried = true;
+  const generation = state.connects;
+  renew()
+    .catch((): RenewOutcome => 'unavailable')
+    .then((outcome) => {
+      if (state.closed || state.connects !== generation) return;
+      if (outcome === 'renewed') connect(opts, state);
+      else if (outcome === 'rejected') opts.onAuthError();
+      else {
+        // No fresh token was obtained, so the next 4401 may still trigger a renewal.
+        state.authRetried = false;
+        scheduleReconnect(opts, state);
+      }
+    });
+}
+
+function handleClose(opts: StreamOptions, state: StreamState, code: number): void {
+  if (state.closed) return;
+  state.ready = false;
+  if (code !== AUTH_CLOSE_CODE) {
+    // The post-renewal socket did not fail on auth, so a later 4401 is a new expiry.
+    state.authRetried = false;
+    scheduleReconnect(opts, state);
+  } else if (opts.renew) {
+    handleAuthClose(opts, state, opts.renew);
+  } else {
+    opts.onAuthError();
+  }
 }
 
 function connect(opts: StreamOptions, state: StreamState): void {
   const socket = new WebSocket(opts.url);
   state.socket = socket;
   state.connects += 1;
+  state.ready = false;
   socket.onopen = () => {
     state.resuming = state.lastId !== null;
     const after = state.lastId === null ? {} : { after: state.lastId };
@@ -90,7 +135,7 @@ function connect(opts: StreamOptions, state: StreamState): void {
 }
 
 function reconnectNow(opts: StreamOptions, state: StreamState): void {
-  if (state.closed) return;
+  if (state.closed || state.ready) return;
   clearTimeout(state.timer);
   if (state.socket) state.socket.onclose = null;
   state.socket?.close();
@@ -99,8 +144,11 @@ function reconnectNow(opts: StreamOptions, state: StreamState): void {
 
 /**
  * Connects to the platform-api stream, authenticates on open and reconnects with capped
- * exponential backoff, resuming from the last event id it saw. Close code 4401 is reported via onAuthError and not retried. A token
- * renewal reopens the socket so it authenticates with the new token.
+ * exponential backoff, resuming from the last event id it saw. Close code 4401 calls `renew`
+ * once and reconnects with the new token on 'renewed'; 'rejected', a second 4401 on the socket
+ * opened right after a renewal, or a missing `renew` is reported via onAuthError and not retried,
+ * and 'unavailable' falls back to the normal backoff. A token change reconnects at once only when
+ * the socket is not ready (cutting a pending backoff short); a ready socket stays open.
  * @param opts - url, token getter and handlers.
  * @returns a function that closes the stream for good.
  */
@@ -113,6 +161,8 @@ export function openStream(opts: StreamOptions): () => void {
     closed: false,
     lastId: null,
     resuming: false,
+    ready: false,
+    authRetried: false,
   };
   connect(opts, state);
   const off = opts.onTokenChange?.(() => reconnectNow(opts, state));

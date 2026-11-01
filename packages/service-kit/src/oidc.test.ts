@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { decodeJwt } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthError, createBearerVerifier } from './oidc.js';
 import { listenEphemeral, testSigningKey } from './testing/index.js';
@@ -69,5 +70,34 @@ describe('createBearerVerifier', () => {
     expect(await reasonOf(v.verify(await sign({ iss: 'http://evil' })))).toBe('invalid');
     expect(await reasonOf(v.verify(undefined))).toBe('missing');
     expect(await reasonOf(v.verify('Bearer nope'))).toBe('malformed');
+  });
+
+  it('carries the token exp on an expired AuthError', async () => {
+    const v = createBearerVerifier({ issuer, audience: AUD });
+    const t = await sign({ exp: '-10s' });
+    const err = await v.verify(t).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AuthError);
+    expect((err as AuthError).exp).toBe(decodeJwt(t).exp);
+  });
+
+  it('maps a JWKS endpoint returning 500 to discovery, not invalid', async () => {
+    let brokenUrl = '';
+    const broken = createServer((req, res) => {
+      if (req.url?.endsWith('openid-configuration')) {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ jwks_uri: `${brokenUrl}/certs` }));
+      } else {
+        res.statusCode = 500;
+        res.end();
+      }
+    });
+    const listening = await listenEphemeral(broken);
+    brokenUrl = listening.url;
+    try {
+      const v = createBearerVerifier({ issuer: brokenUrl, audience: AUD });
+      expect(await reasonOf(v.verify(await sign({ iss: brokenUrl })))).toBe('discovery');
+    } finally {
+      await listening.close();
+    }
   });
 });

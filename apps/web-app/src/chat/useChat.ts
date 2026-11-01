@@ -228,10 +228,9 @@ interface SendArgs {
   setPosting: (posting: boolean) => void;
 }
 
-function postBody(deps: ChatDeps, threadId: string, text: string) {
-  return deps.room === undefined
-    ? { threadId, text, targetAgentId: deps.agent.id }
-    : { threadId, text };
+function postBody(deps: ChatDeps, threadId: string, text: string, targetAgentId?: string) {
+  if (deps.room === undefined) return { threadId, text, targetAgentId: deps.agent.id };
+  return targetAgentId ? { threadId, text, targetAgentId } : { threadId, text };
 }
 
 function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send'] {
@@ -239,7 +238,11 @@ function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send
   return useCallback(
     (text: string) => {
       const quiet = room !== undefined;
-      dispatch({ type: 'sent', turn: { id: `user-${newId()}`, role: 'user', text }, quiet });
+      dispatch({
+        type: 'sent',
+        turn: { id: `user-${newId()}`, role: 'user', text, at: new Date().toISOString() },
+        quiet,
+      });
       setPosting(true);
       api
         .postMessage(postBody(deps, threadId, text))
@@ -277,7 +280,7 @@ function resend(a: SendArgs, id: string, text: string, card: Turn | undefined): 
   const { deps, threadId, dispatch } = a;
   const quiet = deps.room !== undefined;
   return deps.api
-    .postMessage(postBody(deps, threadId, text))
+    .postMessage(postBody(deps, threadId, text, card?.agentId))
     .then(() => undefined)
     .catch((error: unknown) => {
       if (isUnauthorized(error)) deps.onUnauthorized();

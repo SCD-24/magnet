@@ -9,6 +9,8 @@ export class AuthError extends Error {
   constructor(
     public readonly reason: AuthErrorReason,
     message: string,
+    /** Token `exp` as epoch seconds; set only for `expired`. */
+    public readonly exp?: number,
   ) {
     super(message);
     this.name = 'AuthError';
@@ -75,6 +77,14 @@ function toIdentity(p: JWTPayload): VerifiedIdentity {
   return id;
 }
 
+/** Maps a jose verification failure to the AuthError reason it surfaces as. JWKS fetch or parse failures are `discovery`, not a bad token. */
+function reasonFor(err: unknown): AuthErrorReason {
+  if (err instanceof errors.JWTExpired) return 'expired';
+  if (!(err instanceof errors.JOSEError)) return 'discovery';
+  const jwksDown = err instanceof errors.JWKSTimeout || err instanceof errors.JWKSInvalid;
+  return jwksDown || err.code === 'ERR_JOSE_GENERIC' ? 'discovery' : 'invalid';
+}
+
 async function verifyToken(
   token: string,
   keys: Jwks,
@@ -88,8 +98,8 @@ async function verifyToken(
     });
     return toIdentity(payload);
   } catch (err) {
-    const expired = err instanceof errors.JWTExpired;
-    throw new AuthError(expired ? 'expired' : 'invalid', 'token rejected');
+    const exp = err instanceof errors.JWTExpired ? err.payload.exp : undefined;
+    throw new AuthError(reasonFor(err), 'token rejected', exp);
   }
 }
 

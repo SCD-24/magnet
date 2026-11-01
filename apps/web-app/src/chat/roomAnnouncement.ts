@@ -20,13 +20,30 @@ function nameOf(item: AgentPlaceholder): string {
   return formatHandle(item.agent.handle);
 }
 
+/** One agent's pending tasks, grouped in first-seen order. */
+interface AgentTasks {
+  agent: AgentPlaceholder['agent'];
+  phases: AgentPlaceholder['phase'][];
+}
+
+function tasksByAgent(items: AgentPlaceholder[]): AgentTasks[] {
+  const groups = new Map<string, AgentTasks>();
+  for (const item of items) {
+    const group = groups.get(item.agent.id) ?? { agent: item.agent, phases: [] };
+    group.phases.push(item.phase);
+    groups.set(item.agent.id, group);
+  }
+  return [...groups.values()];
+}
+
 function roomStatus(items: AgentPlaceholder[]): string {
   const stalled = items.find((item) => item.phase === 'stalled');
   if (stalled) return failureCopy('stalled', nameOf(stalled)).message;
-  const still = items.find((item) => item.phase === 'still');
-  if (still) return `${nameOf(still)}: ${STILL_WORKING_TEXT}`;
+  const agents = tasksByAgent(items);
+  const still = agents.find((group) => group.phases.every((phase) => phase === 'still'));
+  if (still) return `${formatHandle(still.agent.handle)}: ${STILL_WORKING_TEXT}`;
   if (items.some((item) => item.phase === 'waiting')) return WAITING_TEXT;
-  const names = items.map(nameOf);
+  const names = agents.map((group) => formatHandle(group.agent.handle));
   if (names.length === 1) return thinkingLabel(names[0]);
   return names.length > 1 ? `${names.join(', ')} are thinking…` : '';
 }

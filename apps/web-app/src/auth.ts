@@ -1,8 +1,11 @@
-import { UserManager, WebStorageStateStore, type User } from 'oidc-client-ts';
+import { ErrorResponse, UserManager, WebStorageStateStore, type User } from 'oidc-client-ts';
 
 /** Path the identity provider redirects back to. */
 export const CALLBACK_PATH = '/callback';
 const SCOPE = 'openid profile';
+
+/** OAuth error meaning the refresh token is expired or revoked; other token errors may be transient. */
+const REFRESH_REJECTED_ERROR = 'invalid_grant';
 
 /** Authentication context class reference Keycloak uses for step-up. */
 export const STEP_UP_ACR = 'stepup';
@@ -43,6 +46,15 @@ export interface AuthClient {
   onChange(cb: (token: string | null) => void): () => void;
 }
 
+/** Outcome of a silent renewal: new token, IdP refusal, or transient failure. */
+export type RenewResult = 'renewed' | 'rejected' | 'unavailable';
+
+/** Auth client that can renew its access token without a redirect. */
+export type RenewableAuth = AuthClient & {
+  /** Silently renews the token; concurrent callers share one attempt. */
+  renew(): Promise<RenewResult>;
+};
+
 function tokenOf(user: User | null): string | null {
   return user && !user.expired ? user.access_token : null;
 }
@@ -76,16 +88,37 @@ function createManager(config: AuthConfig): UserManager {
   });
 }
 
+async function renewOnce(
+  manager: UserManager,
+  update: (user: User | null) => string | null,
+): Promise<RenewResult> {
+  const current = await manager.getUser();
+  if (!current?.refresh_token) return 'rejected';
+  try {
+    update(await manager.signinSilent());
+    return 'renewed';
+  } catch (err) {
+    const rejected = err instanceof ErrorResponse && err.error === REFRESH_REJECTED_ERROR;
+    return rejected ? 'rejected' : 'unavailable';
+  }
+}
+
+function shareInflight<T>(run: () => Promise<T>): () => Promise<T> {
+  let inflight: Promise<T> | null = null;
+  return () => (inflight ??= run().finally(() => (inflight = null)));
+}
+
 /**
  * Creates the OIDC client (authorization code + PKCE, silent renew).
  * @param config - issuer, client id and app origin.
  * @returns the auth client.
  */
-export function createAuth(config: AuthConfig): AuthClient {
+export function createAuth(config: AuthConfig): RenewableAuth {
   const manager = createManager(config);
   let token: string | null = null;
   const update = (user: User | null): string | null => (token = tokenOf(user));
   return {
+    renew: shareInflight(() => renewOnce(manager, update)),
     load: async () => update(await manager.getUser()),
     getToken: () => token,
     signIn: () => manager.signinRedirect(),

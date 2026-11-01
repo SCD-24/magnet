@@ -3,9 +3,9 @@ import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { WebSocket } from 'ws';
-import { afterAll, beforeAll, expect } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import { createStream } from './stream.js';
-import type { Stream } from './stream.js';
+import type { Stream, StreamDeps } from './stream.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
 const SHORT_TIMEOUT_MS = 50;
@@ -14,10 +14,21 @@ export interface StreamHarness {
   pool: pg.Pool;
   url: () => string;
   login: (user: string) => Promise<WebSocket>;
+  /** Replaces the stub verifier/directory/logger for the current test; reset after each test. */
+  override: (o: StreamOverrides) => void;
 }
+
+/** Per-test replacements of the harness stubs. */
+export type StreamOverrides = Partial<Pick<StreamDeps, 'verifier' | 'userDirectory' | 'logger'>>;
 
 export function closeCode(ws: WebSocket): Promise<number> {
   return new Promise((resolve) => ws.once('close', (code) => resolve(code)));
+}
+
+export function closeInfo(ws: WebSocket): Promise<{ code: number; reason: string }> {
+  return new Promise((resolve) =>
+    ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() })),
+  );
 }
 
 export function nextFrame(
@@ -36,14 +47,25 @@ export function useStreamServer(users: { a: string; b: string }): StreamHarness 
   let stream: Stream;
   let server: HttpServer;
   let url: string;
+  let overrides: StreamOverrides = {};
+  afterEach(() => {
+    overrides = {};
+  });
 
   beforeAll(async () => {
     const logger = createLogger('test', 'silent');
+    const directory = stubDirectory({ a: users.a, b: users.b });
     stream = createStream({
-      verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: users.a, b: users.b }),
+      get verifier() {
+        return overrides.verifier ?? stubVerifier;
+      },
+      get userDirectory() {
+        return overrides.userDirectory ?? directory;
+      },
+      get logger() {
+        return overrides.logger ?? logger;
+      },
       pool: databaseUrl === undefined ? pool : readerPool,
-      logger,
       authTimeoutMs: SHORT_TIMEOUT_MS,
       ...(databaseUrl === undefined ? {} : { databaseUrl }),
     });
@@ -68,6 +90,9 @@ export function useStreamServer(users: { a: string; b: string }): StreamHarness 
   return {
     pool,
     url: () => url,
+    override: (o) => {
+      overrides = o;
+    },
     login: async (user) => {
       const ws = new WebSocket(url);
       await new Promise((resolve) => ws.once('open', resolve));

@@ -24,9 +24,12 @@ export function applyUserMessage(state: ChatState, event: ApiEvent, threadId: st
     (turn) => turn.role === 'user' && turn.confirmed !== true && turn.text === body,
   );
   if (mine !== -1) {
-    const turns = state.turns.map((turn, i) => (i === mine ? { ...turn, confirmed: true } : turn));
+    const at = event.occurred_at;
+    const confirm = (turn: Turn): Turn => ({ ...turn, confirmed: true, ...(at ? { at } : {}) });
+    const turns = state.turns.map((turn, i) => (i === mine ? confirm(turn) : turn));
     return { ...state, turns };
   }
   const turn: Turn = { id: `user-event-${event.id}`, role: 'user', text: body, confirmed: true };
+  if (event.occurred_at) turn.at = event.occurred_at;
   return { ...state, turns: [...state.turns, turn] };
 }

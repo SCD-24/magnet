@@ -24,7 +24,13 @@ import './routineDialog.css';
 import './computer.css';
 import './chat/markdown.css';
 import { App } from './App';
-import { CALLBACK_PATH, createAuth, type AuthClient, type StepUpState } from './auth';
+import {
+  CALLBACK_PATH,
+  createAuth,
+  type AuthClient,
+  type RenewableAuth,
+  type StepUpState,
+} from './auth';
 import { createApi } from './api';
 import { getEnv, type Env } from './env';
 import { computerApi } from './computerApi';
@@ -33,12 +39,13 @@ import { openStream, type StreamFactory } from './stream';
 
 const SIGN_IN_FAILED = 'Sign-in failed. Try again.';
 
-function streamFor(env: Env, auth: AuthClient): StreamFactory {
+function streamFor(env: Env, auth: RenewableAuth): StreamFactory {
   return (handlers) =>
     openStream({
       url: `${env.platformWsUrl}/v1/stream`,
       getToken: auth.getToken,
       onTokenChange: (cb) => auth.onChange((token) => token && cb()),
+      renew: () => auth.renew(),
       ...handlers,
     });
 }
