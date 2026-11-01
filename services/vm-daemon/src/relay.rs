@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use service_kit::pump::{pump, PumpCause};
 use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
@@ -105,11 +106,11 @@ pub async fn serve(
 
 async fn relay_one(
     name: &'static str,
-    mut io: BoxIo,
+    io: BoxIo,
     dial: Arc<dyn Dial>,
     _permit: OwnedSemaphorePermit,
 ) {
-    let mut upstream = match tokio::time::timeout(DIAL_TIMEOUT, dial.dial()).await {
+    let upstream = match tokio::time::timeout(DIAL_TIMEOUT, dial.dial()).await {
         Ok(Ok(upstream)) => upstream,
         Ok(Err(e)) => {
             tracing::warn!(relay = name, error = %e, "relay target refused the connection");
@@ -120,7 +121,10 @@ async fn relay_one(
             return;
         }
     };
-    if let Err(e) = tokio::io::copy_bidirectional(&mut io, &mut upstream).await {
-        tracing::debug!(relay = name, error = %e, "relayed connection ended with an error");
+    // The first end of stream or error from either side closes both sides, so a half-closed
+    // connection cannot hold its slot.
+    let end = pump(io, upstream, None).await;
+    if end.cause == PumpCause::Error {
+        tracing::debug!(relay = name, "relayed connection ended with an error");
     }
 }

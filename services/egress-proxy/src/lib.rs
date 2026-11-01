@@ -2,9 +2,11 @@
 
 pub mod addr;
 pub mod credentials;
+pub mod decision;
 pub mod forward;
 pub mod proxy;
 pub mod token;
+pub mod vm;
 
 #[cfg(test)]
 mod addr_tests;

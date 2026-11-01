@@ -258,6 +258,11 @@ async fn the_relays_stop_with_the_vmm_and_the_socket_file_stays() {
     let mut guest = UnixStream::connect(&path).await.unwrap();
     let accepted = tokio::time::timeout(WAIT, target.accept()).await;
     let (mut host, _) = accepted.expect("not relayed to the target").unwrap();
+    let expected = format!("MAGNET-VM 1 {}\r\n", l.vm_id());
+    let mut preamble = vec![0u8; expected.len()];
+    let read = tokio::time::timeout(WAIT, host.read_exact(&mut preamble)).await;
+    read.expect("no preamble").unwrap();
+    assert_eq!(preamble, expected.as_bytes());
     guest.write_all(b"x").await.unwrap();
     let byte = tokio::time::timeout(WAIT, host.read_u8()).await;
     assert_eq!(byte.expect("not relayed").unwrap(), b'x');

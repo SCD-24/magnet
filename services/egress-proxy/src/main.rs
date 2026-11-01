@@ -34,6 +34,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let allow_raw = std::env::var(ALLOWLIST_ENV).unwrap_or_default();
     let config = ProxyConfig::from_env()?;
     log_private_allowlist(&config);
+    let vm_port = config.vm.port;
     let proxy_state = Arc::new(ProxyState::with_config(
         state.clone(),
         credential_store(),
@@ -41,6 +42,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config,
     ));
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], proxy_port))).await?;
+    if let Some(port) = vm_port {
+        spawn_vm_listener(port, proxy_state.clone()).await?;
+    }
     tokio::spawn(proxy::serve(listener, proxy_state));
 
     let health_addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -59,6 +63,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .serve_with_shutdown(grpc_addr, shutdown());
     grpc.await?;
     health.await??;
+    Ok(())
+}
+
+/// Guest-VM listener: only enabled when `EGRESS_VM_PROXY_PORT` is set. It must
+/// never be published outside the host's VM network.
+async fn spawn_vm_listener(port: u16, state: Arc<ProxyState>) -> std::io::Result<()> {
+    let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
+    tracing::info!(port, "egress.vm_listener");
+    tokio::spawn(proxy::serve_vm(listener, state));
     Ok(())
 }
 

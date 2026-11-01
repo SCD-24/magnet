@@ -7,6 +7,11 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - `PORT` (4210): `/healthz`.
 - `GRPC_PORT` (4211): mTLS `guard.v1.KeyDistribution`; only `/policy-guard` may publish.
 - `PORT_PROXY` (4212): HTTP forward proxy.
+- `EGRESS_VM_PROXY_PORT` (unset): guest-VM forward proxy listener; unset means no listener. VM mode is never enabled on 4212. This port must never be published outside the host's VM network.
+- `EGRESS_VM_DENYLIST`, `EGRESS_VM_ALLOWLIST` (empty): comma-separated hosts or `*.suffix` patterns (subdomains only) for the VM listener. Deny wins; a non-empty allowlist must match; empty allows every public host.
+- `EGRESS_VM_TUNNEL_IDLE_MS` (300000): a VM tunnel with no bytes in either direction for this long is closed.
+- `EGRESS_VM_MAX_TUNNELS` (512): concurrent VM tunnel cap across all VMs.
+- `EGRESS_IDLE_TIMEOUT_MS` (60000): on both listeners, a connection that does not deliver a complete request head within this time, including an idle keep-alive connection between requests, is closed.
 - `EGRESS_READONLY_ALLOWLIST` (empty): comma-separated hosts (exact, case-insensitive) that tokenless GET/HEAD may reach.
 - `EGRESS_PRIVATE_HOST_ALLOWLIST` (empty): comma-separated exact `host:port` entries allowed to resolve to private addresses (logged at startup as `egress.private_allowlist` when non-empty).
 - `EGRESS_CONNECT_TIMEOUT_MS` (5000), `EGRESS_UPSTREAM_TIMEOUT_MS` (20000): connect and total upstream deadlines. Callers must set their own deadline strictly above this budget so the proxy (which knows the cause) answers first; connector-runner derives its `web_fetch` deadline as this value + 2 s and reads the same env name `EGRESS_UPSTREAM_TIMEOUT_MS`, so keep the two in sync when overriding.
@@ -33,8 +38,19 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - Credential handles allow `[A-Za-z0-9._-]` (max 128), excluding empty, `.` and `..`.
 - 403 bodies are `{"reason": "<code>"}`.
 
+## Guest-VM listener
+
+- Each TCP connection starts with `MAGNET-VM 1 <vm_id>\r\n` (max 80 bytes, within 5 s). A missing or invalid preamble is logged with reason `vm_preamble_invalid` and the connection is closed without an HTTP response. `vm_id` is attribution only, never authorization.
+- `CONNECT host:443` only (other ports → 403 `port_not_allowed`). The host is normalized and checked against the deny/allow lists (403 `destination_denied` / `destination_not_allowed`). IP literals and every address of exactly one lookup must be public, and `localhost` names are refused (403 `destination_private`). Only the checked addresses are dialed, under one `EGRESS_CONNECT_TIMEOUT_MS` deadline (502 `upstream_unreachable`, 504 `upstream_timeout`). Over the tunnel cap → 503 `tunnel_cap`. On success the proxy answers 200 and relays bytes both ways until either side closes or the tunnel idles; no TLS termination, no credentials. Each closed tunnel logs one `egress.tunnel_closed` line (host, port, bytes up/down, duration, cause).
+- Plain requests: GET/HEAD only (403 `method_not_allowed`), absolute-form `http` on port 80 or `https` on 443 (403 `port_not_allowed`), same host policy, forwarded with the same 5 MiB cap, total deadline and `Cookie` stripping as tokenless requests and no redirect following.
+- Execution tokens are never verified and no credential is ever injected on this listener; inbound `Authorization`, `Proxy-Authorization` and `X-Execution-Token` headers are stripped. Userinfo in the request URL (`http://user:pass@host/`) is passed through by the HTTP client as `Authorization: Basic`; that is the VM's own data, not an injected credential. `EGRESS_PRIVATE_HOST_ALLOWLIST` does not apply.
+
+## Decision log
+
+Every request on either listener logs exactly one info line with target `egress.decision`: `decision` (`allow`/`refuse`), `reason` (the refusal code, or `ok`), `method`, `host`, `port`, `status`, `caller` (`service`/`vm`) and `vm_id`. Paths, queries, headers and tokens are never logged.
+
 ## Reason codes
 
-`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`, `credential_host_mismatch`, `destination_private`; non-403: `upstream_timeout` (504), `response_too_large` (502).
+`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`, `credential_host_mismatch`, `destination_private`; VM listener: `destination_denied`, `destination_not_allowed`, `method_not_allowed`, `port_not_allowed`; non-403: `upstream_timeout` (504), `upstream_unreachable` (502), `response_too_large` (502), `tunnel_cap` (503).
 
 Tokens, secrets and the Vault token are never logged; only a hash of `jti` and the reason are.

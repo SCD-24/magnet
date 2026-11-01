@@ -3,6 +3,7 @@
 pub mod mtls;
 #[cfg(test)]
 mod mtls_tests;
+pub mod pump;
 #[cfg(any(test, feature = "test-certs"))]
 pub mod test_certs;
 

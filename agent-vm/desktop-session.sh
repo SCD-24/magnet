@@ -66,7 +66,7 @@ done
 pids="$pids $!"
 
 chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage \
-  --force-renderer-accessibility --window-size=1280,800 about:blank &
+  --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 about:blank &
 pids="$pids $!"
 
 rm -f "$socket"

@@ -22,7 +22,8 @@ const WAIT: Duration = Duration::from_secs(10);
 const REUSE_ATTEMPTS: usize = 20;
 
 /// A TCP target that echoes every connection until dropped; `ended` gets one message per
-/// connection the target has finished with and closed.
+/// connection the target has finished with (closed it, or for a lingering target seen its
+/// end of stream).
 struct Echo {
     addr: SocketAddr,
     ended: mpsc::UnboundedReceiver<()>,
@@ -31,6 +32,16 @@ struct Echo {
 
 impl Echo {
     async fn start() -> Self {
+        Self::spawn(false).await
+    }
+
+    /// Like [`Echo::start`], but after the client's end of stream the target keeps the
+    /// connection open (a keep-alive target) until the target itself is dropped.
+    async fn start_lingering() -> Self {
+        Self::spawn(true).await
+    }
+
+    async fn spawn(linger: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, ended) = mpsc::unbounded_channel();
@@ -41,6 +52,10 @@ impl Echo {
                 conns.spawn(async move {
                     let (mut r, mut w) = sock.split();
                     let _ = tokio::io::copy(&mut r, &mut w).await;
+                    if linger {
+                        let _ = tx.send(());
+                        std::future::pending::<()>().await;
+                    }
                     drop(sock);
                     let _ = tx.send(());
                 });
@@ -112,6 +127,16 @@ async fn closed(sock: &mut TcpStream) -> bool {
         read.expect("the peer kept the connection open"),
         Ok(0) | Err(_)
     )
+}
+
+/// Reads `sock` to its end: the peer must close it cleanly (EOF), not send anything.
+async fn read_eof(sock: &mut TcpStream) {
+    let mut buf = [0u8; 1];
+    let n = tokio::time::timeout(WAIT, sock.read(&mut buf))
+        .await
+        .expect("the peer kept the connection open")
+        .unwrap();
+    assert_eq!(n, 0, "the peer sent data instead of closing");
 }
 
 /// Connects to the relay at `addr` until a byte is echoed back, at most [`REUSE_ATTEMPTS`]
@@ -192,6 +217,26 @@ async fn a_target_that_refuses_closes_the_connection() {
     let relay = Running::start(listener, Arc::new(TcpDial(addr_gone)), 4);
     let mut client = TcpStream::connect(addr).await.unwrap();
     assert!(closed(&mut client).await);
+    relay.finish().await;
+}
+
+#[tokio::test]
+async fn a_client_half_close_closes_both_sides_and_frees_the_slot_though_the_target_stays_open() {
+    let mut echo = Echo::start_lingering().await;
+    let (listener, addr) = relay_listener().await;
+    let relay = Running::start(listener, Arc::new(TcpDial(echo.addr)), 1);
+    let mut client = TcpStream::connect(addr).await.unwrap();
+    assert_eq!(round_trip(&mut client, b"h").await, b"h");
+    client.shutdown().await.unwrap();
+    tokio::time::timeout(WAIT, echo.ended.recv())
+        .await
+        .expect("the target did not see the end of the request")
+        .unwrap();
+    read_eof(&mut client).await;
+    assert!(
+        reused(addr).await,
+        "the half-closed connection kept its slot in {REUSE_ATTEMPTS} connects"
+    );
     relay.finish().await;
 }
 

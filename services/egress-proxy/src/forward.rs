@@ -17,6 +17,7 @@ use tokio::time::{timeout_at, Instant};
 
 use crate::addr::{check_destination, is_private_destination, Route};
 use crate::credentials::Credential;
+use crate::decision::ReasonCode;
 use crate::token::TOKEN_HEADER;
 
 /// Response header naming the URL that produced the response after redirects.
@@ -86,9 +87,10 @@ const STRIPPED: [&str; 5] = [
     "content-length",
 ];
 
-/// A JSON `{"reason": ...}` response.
+/// A JSON `{"reason": ...}` response; also carries the reason as a
+/// [`ReasonCode`] extension for the decision log.
 #[must_use]
-pub fn json_reason(status: StatusCode, reason: &str) -> Response<ProxyBody> {
+pub fn json_reason(status: StatusCode, reason: &'static str) -> Response<ProxyBody> {
     let body = serde_json::json!({ "reason": reason }).to_string();
     let mut resp = Response::new(full(Bytes::from(body)));
     *resp.status_mut() = status;
@@ -96,6 +98,7 @@ pub fn json_reason(status: StatusCode, reason: &str) -> Response<ProxyBody> {
         http::header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
+    resp.extensions_mut().insert(ReasonCode(reason));
     resp
 }
 

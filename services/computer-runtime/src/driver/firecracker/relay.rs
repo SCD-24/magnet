@@ -19,12 +19,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use service_kit::pump::pump;
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpStream, UnixListener, UnixStream};
 use tokio::task::{JoinHandle, JoinSet};
 
 use super::config::FirecrackerConfig;
 use super::files::{self, io_err, remove_now};
 use super::layout::VmLayout;
+use super::vsock;
 use crate::driver::DriverError;
 
 /// Most connections relayed at once per VM and port; a connection over it is closed at once.
@@ -33,6 +36,12 @@ pub const MAX_CONNECTIONS: usize = 64;
 pub const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Pause after a failed accept (such as running out of file descriptors).
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+/// First token of the attribution line written to the egress proxy before any guest byte.
+const PREAMBLE_TAG: &str = "MAGNET-VM";
+/// Version of the attribution line.
+const PREAMBLE_VERSION: u32 = 1;
+/// Terminator of the attribution line.
+const PREAMBLE_END: &str = "\r\n";
 /// Mode of a jailed relay socket: only its owner, the jailer uid, connects.
 const JAILED_SOCKET_MODE: u32 = 0o600;
 
@@ -77,6 +86,7 @@ pub fn bind(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<Relays, Driver
             vm_id: layout.vm_id().to_string(),
             port,
             target: target.to_string(),
+            preamble: port == vsock::EGRESS_PROXY_PORT,
         });
         relays.tasks.push(tokio::spawn(relay.serve(listener)));
     }
@@ -118,6 +128,9 @@ struct Relay {
     vm_id: String,
     port: u32,
     target: String,
+    /// Whether to write [`Relay::preamble_line`] to the target before copying (egress proxy
+    /// only: attribution of the VM, nothing the target must trust).
+    preamble: bool,
 }
 
 impl Relay {
@@ -158,12 +171,20 @@ impl Relay {
         live.spawn(Arc::clone(self).forward(guest));
     }
 
-    /// Connects to the target (bounded by [`TARGET_CONNECT_TIMEOUT`]) and copies both ways
-    /// until either side closes; a target that cannot be reached closes `guest`.
-    async fn forward(self: Arc<Self>, mut guest: UnixStream) {
+    /// The line naming this relay's VM: `MAGNET-VM 1 <vm_id>\r\n`.
+    fn preamble_line(&self) -> String {
+        format!(
+            "{PREAMBLE_TAG} {PREAMBLE_VERSION} {}{PREAMBLE_END}",
+            self.vm_id
+        )
+    }
+
+    /// Connects to the target (bounded by [`TARGET_CONNECT_TIMEOUT`]); `None`, after logging,
+    /// when it cannot be reached.
+    async fn connect(&self) -> Option<TcpStream> {
         let connect = TcpStream::connect(self.target.as_str());
-        let mut host = match tokio::time::timeout(TARGET_CONNECT_TIMEOUT, connect).await {
-            Ok(Ok(host)) => host,
+        match tokio::time::timeout(TARGET_CONNECT_TIMEOUT, connect).await {
+            Ok(Ok(host)) => Some(host),
             Ok(Err(e)) => {
                 tracing::warn!(
                     vm_id = %self.vm_id,
@@ -172,7 +193,7 @@ impl Relay {
                     error = %e,
                     "relay target refused"
                 );
-                return;
+                None
             }
             Err(_) => {
                 tracing::warn!(
@@ -181,17 +202,38 @@ impl Relay {
                     target = %self.target,
                     "relay target connect timed out"
                 );
+                None
+            }
+        }
+    }
+
+    /// Connects to the target, writes the preamble when this relay has one, then copies both
+    /// ways until the first EOF or error on either side and closes both; a target that cannot
+    /// be reached closes `guest`.
+    async fn forward(self: Arc<Self>, guest: UnixStream) {
+        let Some(mut host) = self.connect().await else {
+            return;
+        };
+        if self.preamble {
+            if let Err(e) = host.write_all(self.preamble_line().as_bytes()).await {
+                tracing::debug!(
+                    vm_id = %self.vm_id,
+                    port = self.port,
+                    error = %e,
+                    "relay preamble write failed"
+                );
                 return;
             }
-        };
-        if let Err(e) = tokio::io::copy_bidirectional(&mut guest, &mut host).await {
-            tracing::debug!(
-                vm_id = %self.vm_id,
-                port = self.port,
-                error = %e,
-                "relay connection ended"
-            );
         }
+        let end = pump(guest, host, None).await;
+        tracing::debug!(
+            vm_id = %self.vm_id,
+            port = self.port,
+            up = end.up,
+            down = end.down,
+            cause = ?end.cause,
+            "relay connection ended"
+        );
     }
 }
 

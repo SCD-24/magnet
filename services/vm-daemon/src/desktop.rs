@@ -1065,7 +1065,8 @@ impl DesktopManager {
             return Vec::new();
         }
         vec![
-            // IP reaches loopback only: the egress relay listens there. Set 9 adds Chromium --proxy-server.
+            // IP reaches loopback only: the egress relay listens there. Chromium is launched with
+            // --proxy-server=http://127.0.0.1:3128 (agent-vm/desktop-session.sh) to reach it.
             "IPAddressDeny=any".to_string(),
             "IPAddressAllow=localhost".to_string(),
             // Never binds an IP socket (IPv4/IPv6), so it cannot take 127.0.0.1:3128; unix

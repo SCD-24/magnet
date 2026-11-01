@@ -161,6 +161,11 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(session).toContain('umask 077');
   });
 
+  it('sends Chromium through the egress relay on loopback', () => {
+    // The guest has no NIC: 127.0.0.1:3128 is the vm-daemon relay to the egress proxy.
+    expect(session).toContain('--proxy-server=http://127.0.0.1:3128');
+  });
+
   it('keeps each agent profile under its own 0700 home', () => {
     expect(session).toContain('--user-data-dir="$profile"');
     expect(session).toContain('profile="${HOME:?}/.config/chromium-profile"');

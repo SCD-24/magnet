@@ -5,9 +5,11 @@
 //! failure is 502 `credential_unavailable` (fail closed); an upstream timeout
 //! is 504 `upstream_timeout`; an oversized upstream response is 502
 //! `response_too_large`; `CONNECT` is 405; relative request targets are 400.
+//! The guest-VM listener (CONNECT tunnels, no credentials) lives in `vm_serve`.
 
 use std::collections::{HashMap, HashSet};
-use std::convert::Infallible;
+#[cfg(test)]
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -17,10 +19,7 @@ use http::request::Parts;
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
-use hyper::server::conn::http1;
-use hyper::service::service_fn;
-use hyper_util::rt::TokioIo;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 
 use crate::addr::{
     parse_private_allowlist, HostLookup, OpenResolver, PublicResolver, SystemLookup,
@@ -28,7 +27,14 @@ use crate::addr::{
 use crate::credentials::{parse_cred_pins, CredError, Credential, CredentialStore};
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
 use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
+use crate::vm::VmConfig;
 use token_verify::keys::KeyState;
+
+mod vm_serve;
+#[cfg(test)]
+mod vm_tests;
+
+pub use vm_serve::{serve_vm, Caller};
 
 /// Default proxy listen port (`PORT_PROXY`).
 pub const DEFAULT_PROXY_PORT: u16 = 4212;
@@ -47,6 +53,10 @@ pub const UPSTREAM_TIMEOUT_ENV: &str = "EGRESS_UPSTREAM_TIMEOUT_MS";
 pub const MAX_RESPONSE_ENV: &str = "EGRESS_MAX_RESPONSE_BYTES";
 /// Env var with `handle=host` credential host pins.
 pub const CRED_PINS_ENV: &str = "EGRESS_CRED_HOST_PINS";
+/// Env var with the keep-alive idle / header read timeout in milliseconds.
+pub const IDLE_TIMEOUT_ENV: &str = "EGRESS_IDLE_TIMEOUT_MS";
+/// Default idle / header read timeout.
+const DEFAULT_IDLE_TIMEOUT_MS: u64 = 60_000;
 /// Default connect timeout.
 const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 5_000;
 /// Default total upstream budget. Callers' deadlines must stay strictly above
@@ -76,6 +86,18 @@ pub struct ProxyConfig {
     pub cred_pins: HashMap<String, String>,
     /// Name lookup (injectable; tests never use real DNS).
     pub lookup: Arc<dyn HostLookup>,
+    /// Time a connection may sit without delivering a complete request head
+    /// (also closes idle keep-alive connections).
+    pub idle_timeout: Duration,
+    /// Guest-VM listener settings.
+    pub vm: VmConfig,
+    /// Exact `host:port` entries the VM path may reach privately. Never read
+    /// from the environment (`EGRESS_PRIVATE_HOST_ALLOWLIST` does not apply).
+    pub vm_private_allowlist: HashSet<String>,
+    /// Test only: VM traffic to this name is dialed at this address once
+    /// every policy check passed (loopback test upstreams sit on random ports).
+    #[cfg(test)]
+    pub vm_test_route: Option<(String, SocketAddr)>,
 }
 
 impl Default for ProxyConfig {
@@ -87,6 +109,11 @@ impl Default for ProxyConfig {
             private_allowlist: HashSet::new(),
             cred_pins: HashMap::new(),
             lookup: Arc::new(SystemLookup),
+            idle_timeout: Duration::from_millis(DEFAULT_IDLE_TIMEOUT_MS),
+            vm: VmConfig::from_vars(|_| None).expect("VM defaults parse"),
+            vm_private_allowlist: HashSet::new(),
+            #[cfg(test)]
+            vm_test_route: None,
         }
     }
 }
@@ -120,6 +147,7 @@ impl ProxyConfig {
         let max = positive(get, MAX_RESPONSE_ENV, DEFAULT_MAX_RESPONSE_BYTES)?;
         let private = get(PRIVATE_ALLOWLIST_ENV).unwrap_or_default();
         let pins = get(CRED_PINS_ENV).unwrap_or_default();
+        let idle = positive(get, IDLE_TIMEOUT_ENV, DEFAULT_IDLE_TIMEOUT_MS)?;
         Ok(Self {
             connect_timeout: Duration::from_millis(connect),
             upstream_timeout: Duration::from_millis(upstream),
@@ -127,21 +155,38 @@ impl ProxyConfig {
             private_allowlist: parse_private_allowlist(&private)
                 .map_err(|e| format!("{PRIVATE_ALLOWLIST_ENV}: {e}"))?,
             cred_pins: parse_cred_pins(&pins).map_err(|e| format!("{CRED_PINS_ENV}: {e}"))?,
-            lookup: Arc::new(SystemLookup),
+            idle_timeout: Duration::from_millis(idle),
+            vm: VmConfig::from_vars(get)?,
+            ..Self::default()
         })
     }
 
-    fn client(&self, public: bool) -> Result<reqwest::Client, reqwest::Error> {
-        let builder = reqwest::Client::builder()
+    fn client(&self, public: bool, vm: bool) -> Result<reqwest::Client, reqwest::Error> {
+        let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .connect_timeout(self.connect_timeout);
+        if vm {
+            builder = vm_serve::test_route(self, builder);
+        }
         if public {
             let resolver = PublicResolver::new(self.lookup.clone());
             builder.dns_resolver(Arc::new(resolver)).build()
         } else {
             let resolver = OpenResolver::new(self.lookup.clone());
             builder.dns_resolver(Arc::new(resolver)).build()
+        }
+    }
+}
+
+impl ProxyConfig {
+    fn egress(&self, vm: bool, private_allowlist: HashSet<String>) -> Egress {
+        Egress {
+            public: self.client(true, vm).expect("http client"),
+            private: self.client(false, vm).expect("http client"),
+            private_allowlist,
+            max_response_bytes: self.max_response_bytes,
+            total_timeout: self.upstream_timeout,
         }
     }
 }
@@ -154,6 +199,8 @@ pub struct ProxyState {
     allowlist: HashSet<String>,
     egress: Egress,
     cred_pins: HashMap<String, String>,
+    idle_timeout: Duration,
+    vm: vm_serve::VmState,
 }
 
 impl ProxyState {
@@ -182,13 +229,9 @@ impl ProxyState {
         allowlist: HashSet<String>,
         config: ProxyConfig,
     ) -> Self {
-        let egress = Egress {
-            public: config.client(true).expect("http client"),
-            private: config.client(false).expect("http client"),
-            private_allowlist: config.private_allowlist.clone(),
-            max_response_bytes: config.max_response_bytes,
-            total_timeout: config.upstream_timeout,
-        };
+        let egress = config.egress(false, config.private_allowlist.clone());
+        let vm_egress = config.egress(true, config.vm_private_allowlist.clone());
+        let vm = vm_serve::VmState::new(&config, vm_egress);
         Self {
             keys,
             replay: ReplayCache::default(),
@@ -196,6 +239,8 @@ impl ProxyState {
             allowlist,
             egress,
             cred_pins: config.cred_pins,
+            idle_timeout: config.idle_timeout,
+            vm,
         }
     }
 
@@ -304,28 +349,7 @@ pub async fn handle(state: Arc<ProxyState>, req: Request<Incoming>) -> Response<
     }
 }
 
-async fn serve_conn(state: Arc<ProxyState>, stream: TcpStream) {
-    let svc = service_fn(move |req| {
-        let state = state.clone();
-        async move { Ok::<_, Infallible>(handle(state, req).await) }
-    });
-    let conn = http1::Builder::new().serve_connection(TokioIo::new(stream), svc);
-    if let Err(e) = conn.await {
-        tracing::debug!(error = %e, "proxy connection ended with error");
-    }
-}
-
-/// Accepts connections on `listener` forever.
+/// Accepts connections on the service listener forever.
 pub async fn serve(listener: TcpListener, state: Arc<ProxyState>) {
-    loop {
-        match listener.accept().await {
-            Ok((stream, _)) => {
-                tokio::spawn(serve_conn(state.clone(), stream));
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "proxy accept failed");
-                tokio::time::sleep(ACCEPT_BACKOFF).await;
-            }
-        }
-    }
+    vm_serve::accept_loop(listener, state, false).await;
 }

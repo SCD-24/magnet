@@ -1,12 +1,13 @@
-//! Tests of `relay.rs`: forwarding, ports without a target, the connection cap, ownership of
-//! the socket and teardown.
+//! Tests of `relay.rs`: forwarding, the egress-proxy preamble, full close, ports without a
+//! target, the connection cap, ownership of the socket and teardown.
 
 use std::net::SocketAddr;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
 
 use super::super::config::tests::{base_env, parse};
 use super::super::vsock::{self, tests::Task};
@@ -39,6 +40,79 @@ async fn echo_target() -> EchoTarget {
         addr,
         _task: Task(task),
     }
+}
+
+/// What an [`egress_target`] does with a connection after reading its preamble line.
+#[derive(Clone, Copy)]
+enum Mode {
+    /// Echo until the peer's EOF, then close.
+    Echo,
+    /// Echo until the peer's EOF, then keep the connection open (a keep-alive proxy).
+    Linger,
+    /// Close at once.
+    Close,
+}
+
+/// A TCP target that reads the preamble line of each connection, reports it on `lines`, then
+/// acts per its [`Mode`].
+struct ProxyTarget {
+    addr: SocketAddr,
+    lines: mpsc::UnboundedReceiver<Vec<u8>>,
+    _task: Task,
+}
+
+/// Reads up to and including the first `\n`, byte by byte so no later byte is consumed.
+async fn read_line(stream: &mut TcpStream) -> Vec<u8> {
+    let mut line = Vec::new();
+    loop {
+        let byte = stream.read_u8().await.unwrap();
+        line.push(byte);
+        if byte == b'\n' {
+            return line;
+        }
+    }
+}
+
+async fn serve_proxy_conn(
+    mut stream: TcpStream,
+    mode: Mode,
+    lines: mpsc::UnboundedSender<Vec<u8>>,
+) {
+    let _ = lines.send(read_line(&mut stream).await);
+    if matches!(mode, Mode::Close) {
+        return;
+    }
+    let (mut r, mut w) = stream.split();
+    let _ = tokio::io::copy(&mut r, &mut w).await;
+    if matches!(mode, Mode::Linger) {
+        std::future::pending::<()>().await;
+    }
+}
+
+async fn egress_target(mode: Mode) -> ProxyTarget {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, lines) = mpsc::unbounded_channel();
+    let task = tokio::spawn(async move {
+        let mut conns = JoinSet::new();
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            conns.spawn(serve_proxy_conn(stream, mode, tx.clone()));
+        }
+    });
+    ProxyTarget {
+        addr,
+        lines,
+        _task: Task(task),
+    }
+}
+
+/// A config rooted in `dir` relaying only the object-store port to `target`.
+fn cfg_object_store(dir: &Path, target: &str) -> FirecrackerConfig {
+    let mut env = base_env();
+    env.insert("FIRECRACKER_STATE_DIR", dir.display().to_string());
+    env.insert("FIRECRACKER_OBJECT_STORE_ADDR", target.into());
+    parse(&env).unwrap()
 }
 
 /// A config rooted in `dir` relaying the egress-proxy port to `target`; jailed as `ids`.
@@ -115,7 +189,7 @@ async fn relayed_again(path: &Path) -> UnixStream {
 #[tokio::test]
 async fn a_configured_port_relays_both_ways_and_other_ports_have_no_listener() {
     let dir = tempfile::tempdir().unwrap();
-    let target = echo_target().await;
+    let target = egress_target(Mode::Echo).await;
     let cfg = cfg_in(dir.path(), &target.addr.to_string(), None);
     let l = layout_in(&cfg);
     let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
@@ -143,7 +217,7 @@ async fn a_configured_port_relays_both_ways_and_other_ports_have_no_listener() {
 #[tokio::test]
 async fn connections_over_the_cap_are_closed_and_the_cap_counts_live_ones() {
     let dir = tempfile::tempdir().unwrap();
-    let target = echo_target().await;
+    let target = egress_target(Mode::Echo).await;
     let cfg = cfg_in(dir.path(), &target.addr.to_string(), None);
     let l = layout_in(&cfg);
     let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
@@ -171,7 +245,7 @@ async fn connections_over_the_cap_are_closed_and_the_cap_counts_live_ones() {
 #[tokio::test]
 async fn dropping_the_relays_closes_live_connections_and_keeps_the_file() {
     let dir = tempfile::tempdir().unwrap();
-    let target = echo_target().await;
+    let target = egress_target(Mode::Echo).await;
     let cfg = cfg_in(dir.path(), &target.addr.to_string(), None);
     let l = layout_in(&cfg);
     let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
@@ -223,4 +297,82 @@ async fn a_bind_failure_is_an_error() {
     let l = VmLayout::new(&cfg, ID).unwrap();
     let err = bind(&cfg, &l).unwrap_err();
     assert!(err.message().contains("vsock.sock_4212"), "{err}");
+}
+
+#[tokio::test]
+async fn the_egress_proxy_port_sends_the_preamble_before_any_guest_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut target = egress_target(Mode::Echo).await;
+    let cfg = cfg_in(dir.path(), &target.addr.to_string(), None);
+    let l = layout_in(&cfg);
+    let relays = bind(&cfg, &l).unwrap();
+    let mut guest = UnixStream::connect(l.relay_socket(vsock::EGRESS_PROXY_PORT))
+        .await
+        .unwrap();
+    assert!(
+        relayed(&mut guest).await,
+        "bytes round-trip after the preamble"
+    );
+    let line = tokio::time::timeout(WAIT, target.lines.recv()).await;
+    let expected = format!("MAGNET-VM 1 {ID}\r\n");
+    assert_eq!(line.unwrap().unwrap(), expected.as_bytes());
+    drop(relays);
+}
+
+#[tokio::test]
+async fn the_object_store_port_sends_no_preamble() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = echo_target().await;
+    let cfg = cfg_object_store(dir.path(), &target.addr.to_string());
+    let l = layout_in(&cfg);
+    let relays = bind(&cfg, &l).unwrap();
+    let mut guest = UnixStream::connect(l.relay_socket(vsock::OBJECT_STORE_PORT))
+        .await
+        .unwrap();
+    // The echo target returns every byte it gets: a preamble would come back before the "x".
+    assert!(
+        relayed(&mut guest).await,
+        "the first echoed byte is the guest's own"
+    );
+    drop(relays);
+}
+
+/// REGRESSION: a guest that shuts down its write half used to leave the connection open (a
+/// keep-alive target never closes), so idle connections pinned the cap.
+#[tokio::test]
+async fn a_guest_write_shutdown_closes_the_connection_and_frees_the_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut target = egress_target(Mode::Linger).await;
+    let cfg = cfg_in(dir.path(), &target.addr.to_string(), None);
+    let l = layout_in(&cfg);
+    let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
+    let relays = bind(&cfg, &l).unwrap();
+
+    for _ in 0..MAX_CONNECTIONS {
+        let mut guest = UnixStream::connect(&path).await.unwrap();
+        assert!(relayed(&mut guest).await);
+        guest.shutdown().await.unwrap();
+        closed(&mut guest).await;
+    }
+    for _ in 0..MAX_CONNECTIONS {
+        assert!(target.lines.recv().await.is_some());
+    }
+    let _again = tokio::time::timeout(WAIT, relayed_again(&path))
+        .await
+        .expect("closed connections still pin the cap");
+    drop(relays);
+}
+
+#[tokio::test]
+async fn the_target_closing_closes_the_guest() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = egress_target(Mode::Close).await;
+    let cfg = cfg_in(dir.path(), &target.addr.to_string(), None);
+    let l = layout_in(&cfg);
+    let relays = bind(&cfg, &l).unwrap();
+    let mut guest = UnixStream::connect(l.relay_socket(vsock::EGRESS_PROXY_PORT))
+        .await
+        .unwrap();
+    closed(&mut guest).await;
+    drop(relays);
 }

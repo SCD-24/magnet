@@ -790,6 +790,10 @@ services:
     mtls:
       prefix: EGRESS
       mountPath: /var/run/magnet/tls
+    # VM listener for the agent desktops. Compose only; 4213 is deliberately not in `ports`, so it is never published on the host.
+    compose:
+      env:
+        EGRESS_VM_PROXY_PORT: '4213'
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -862,7 +866,7 @@ services:
         # A separate volume, not inside the state dir; the computer-cold-tier-init one-shot
         # (docker-compose.yml) creates its .magnet-cold-tier marker.
         FIRECRACKER_ARCHIVE_DIR: /var/lib/magnet/cold-tier
-        FIRECRACKER_EGRESS_PROXY_ADDR: egress-proxy:4212
+        FIRECRACKER_EGRESS_PROXY_ADDR: egress-proxy:4213
         FIRECRACKER_OBJECT_STORE_ADDR: minio:9000
         SHARED_FILES_S3_ENDPOINT: http://minio:9000
         SHARED_FILES_S3_ACCESS_KEY: '${MINIO_ROOT_USER:?set in .env}'

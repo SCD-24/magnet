@@ -14,7 +14,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::addr::HostLookup;
 use crate::credentials::{CredError, Credential, CredentialStore};
-use crate::proxy::{serve, ProxyConfig, ProxyState};
+use crate::proxy::{serve, serve_vm, ProxyConfig, ProxyState};
 
 /// Fake DNS: fixed answers, never touches the network.
 pub struct MapLookup(pub HashMap<String, Vec<IpAddr>>);
@@ -151,6 +151,8 @@ impl CredentialStore for MemStore {
 
 pub struct Harness {
     pub proxy: SocketAddr,
+    /// Guest-VM listener sharing the same state.
+    pub vm: SocketAddr,
     pub upstream: SocketAddr,
     pub log: Log,
     pub calls: Calls,
@@ -228,9 +230,14 @@ pub async fn launch(
     let state = ProxyState::with_config(keys, Arc::new(store), allow, config);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy = listener.local_addr().unwrap();
-    tokio::spawn(serve(listener, Arc::new(state)));
+    let vm_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let vm = vm_listener.local_addr().unwrap();
+    let state = Arc::new(state);
+    tokio::spawn(serve(listener, state.clone()));
+    tokio::spawn(serve_vm(vm_listener, state));
     Harness {
         proxy,
+        vm,
         upstream,
         log,
         calls,
