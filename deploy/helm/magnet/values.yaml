@@ -147,6 +147,7 @@ services:
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
       REGISTRY_MTLS_URL: 'https://agent-registry:4101'
       REGISTRY_URL: 'https://agent-registry:4101'
+      SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       TOOL_REGISTRY_URL: ''
       WEB_ORIGIN: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: 'brave'
@@ -154,6 +155,12 @@ services:
       DATABASE_URL:
         path: 'magnet/platform-api/db'
         key: 'database_url'
+      SHARED_FILES_S3_ACCESS_KEY:
+        path: 'magnet/platform-api/s3'
+        key: 'access_key'
+      SHARED_FILES_S3_SECRET_KEY:
+        path: 'magnet/platform-api/s3'
+        key: 'secret_key'
     dependsOnMigrations: true
     replicas: 1
     resources: {}

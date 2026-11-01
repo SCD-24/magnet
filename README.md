@@ -113,7 +113,7 @@ Copy `services/platform-api` to `services/<name>`, rename the package in `packag
 Prerequisites: `kubectl`, `helm`, OpenTofu >= 1.10 (`tofu`), and a cluster with a kubeconfig.
 
 1. Install the add-ons (CloudNativePG, Vault, External Secrets). Either apply `infra/tofu/envs/dev` (copy `backend.hcl.example` to `backend.hcl`, then `tofu init -backend-config=backend.hcl && tofu apply`), or apply `infra/tofu/providers/none` directly for a cluster that needs no remote state. The first apply with an in-cluster dev Vault is two-phase; see `infra/tofu/providers/none/README.md`.
-2. Seed Vault with every path listed in `deploy/services.yaml` (`secretEnv`, `mtls`, `secretFiles`), the `magnet/migrator/db` DSN and the `magnet/postgres/roles` passwords. `deploy/ci/seed-vault.sh` is the reference implementation: it derives the paths from the manifest and generates throw-away values for the kind smoke test. `magnet/postgres/admin` is written by OpenTofu.
+2. Seed Vault with every path listed in `deploy/services.yaml` (`secretEnv`, `mtls`, `secretFiles`), the `magnet/migrator/db` DSN and the `magnet/postgres/roles` passwords. `deploy/ci/seed-vault.sh` is the reference implementation: it derives the paths from the manifest and generates throw-away values for the kind smoke test. `magnet/postgres/admin` is written by OpenTofu. platform-api reads its shared-folder S3 credentials from Vault `magnet/platform-api/s3` (`access_key`, `secret_key`).
 3. Install the chart:
 
    ```sh

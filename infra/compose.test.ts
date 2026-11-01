@@ -357,6 +357,36 @@ describe('docker-compose.yml', () => {
     });
   });
 
+  it('wires SHARED_FILES_S3_* into platform-api for the shared folder, Compose and Kubernetes', () => {
+    const api = generated['platform-api'] as Service & {
+      depends_on?: Record<string, { condition: string }>;
+    };
+    const env = Object.fromEntries(envEntries(api));
+    expect(env.SHARED_FILES_S3_ENDPOINT).toBe('http://minio:9000');
+    expect(env.SHARED_FILES_S3_ACCESS_KEY).toContain('${MINIO_ROOT_USER');
+    expect(env.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_ROOT_PASSWORD');
+    expect(api.depends_on?.['minio-init']).toEqual({
+      condition: 'service_completed_successfully',
+    });
+
+    const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
+      services: Record<
+        string,
+        { env: Record<string, string>; secretEnv: Record<string, { path: string; key: string }> }
+      >;
+    };
+    const k8s = helm.services['platform-api'];
+    expect(k8s?.env.SHARED_FILES_S3_ENDPOINT).toBeTruthy();
+    expect(k8s?.secretEnv.SHARED_FILES_S3_ACCESS_KEY).toEqual({
+      path: 'magnet/platform-api/s3',
+      key: 'access_key',
+    });
+    expect(k8s?.secretEnv.SHARED_FILES_S3_SECRET_KEY).toEqual({
+      path: 'magnet/platform-api/s3',
+      key: 'secret_key',
+    });
+  });
+
   it('runs a persistent file-storage Vault, not dev mode, with its data on a named volume', () => {
     const vault = services.vault as
       (Service & { command?: unknown; entrypoint?: string[] }) | undefined;
