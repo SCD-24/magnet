@@ -144,6 +144,7 @@ describe('ListModels', () => {
       ({
         list: vi.fn(async (p: string) => per[p] ?? { models: [], degraded: false }),
         has: vi.fn(),
+        priceOf: vi.fn(),
       }) as unknown as GenerateDeps['catalog'];
 
     it('lists defaults, then allowlist, then catalogue models, de-duplicated and enriched', async () => {
@@ -205,6 +206,26 @@ describe('ListModels', () => {
       await createListModels(d)(reqOf());
       expect(vi.mocked(catalog!.list).mock.calls.map((c) => c[0])).toEqual(['openai']);
     });
+  });
+
+  it('prices a default alias from the catalogue priceOf, mapping only input and output', async () => {
+    const price = { inputPerMillion: 1, outputPerMillion: 5, cacheReadPerMillion: 0.1 };
+    const priceOf = vi.fn((p: string, _c: Credential, m: string) =>
+      p === 'anthropic' && m === 'claude-haiku-4-5' ? price : undefined,
+    );
+    const catalog = {
+      list: vi.fn(async () => ({ models: [], degraded: false })),
+      has: vi.fn(),
+      priceOf,
+    } as unknown as GenerateDeps['catalog'];
+    const defaults = {
+      frontier: [{ provider: 'anthropic' as const, model: 'claude-haiku-4-5' }],
+      cheap: [],
+    };
+    const { d } = deps(all(), { catalog, defaults, allowlist: new Set() });
+    const res = await createListModels(d)(reqOf());
+    expect(res.models[0]?.pricing).toEqual({ inputPerMillion: 1, outputPerMillion: 5 });
+    expect(priceOf).toHaveBeenCalledWith('anthropic', key, 'claude-haiku-4-5');
   });
 
   it('requires a ULID user_id before touching Vault', async () => {

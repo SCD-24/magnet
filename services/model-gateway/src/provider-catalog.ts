@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Provider } from './config.js';
+import { staticPricing } from './static-pricing.js';
+import type { StaticCacheTtl } from './static-pricing.js';
 import type { Credential } from './vault.js';
 
 /** Default catalogue cache lifetime (1 hour). */
@@ -21,6 +23,8 @@ export interface CatalogPricing {
   outputPerMillion: number;
   /** USD per million cached-read input tokens, when the catalogue lists one. */
   cacheReadPerMillion?: number;
+  /** USD per million cache-write input tokens, when known. */
+  cacheWritePerMillion?: number;
 }
 
 /** One model offered by a provider to the user. */
@@ -48,6 +52,8 @@ export interface ProviderCatalogOptions {
   openrouterBaseUrl: string;
   anthropicBaseUrl?: string;
   openaiBaseUrl?: string;
+  /** Anthropic cache-write TTL that selects the static cache-write price. */
+  anthropicCacheTtl?: StaticCacheTtl;
   logger: { warn(obj: object, msg: string): void };
 }
 
@@ -60,8 +66,9 @@ export interface ProviderCatalog {
    */
   has(provider: Provider, credential: Credential, model: string): Promise<ModelPresence>;
   /**
-   * Pricing of a model from the already-cached catalogue (stale entries included). Never
-   * calls the provider; undefined on a cache miss or when the model has no known price.
+   * Pricing of a model: the already-cached live catalogue price (stale entries included), else
+   * the static first-party price for an api_key Anthropic/OpenAI credential. Never calls the
+   * provider; undefined when neither knows the model.
    */
   priceOf(provider: Provider, credential: Credential, model: string): CatalogPricing | undefined;
   /**
@@ -266,6 +273,22 @@ function cachedPrice(
   return hit?.models.find((m) => m.model === model)?.pricing;
 }
 
+/**
+ * Live cached price, else the static table for a direct api_key credential (subscription
+ * credentials stay unpriced). No fetch, so it works on a cold cache.
+ */
+function priceFor(
+  cache: Map<string, Entry>,
+  ttl: StaticCacheTtl | undefined,
+  provider: Provider,
+  cred: Credential,
+  model: string,
+): CatalogPricing | undefined {
+  const live = cachedPrice(cache, provider, cred, model);
+  if (live !== undefined || cred.kind !== 'api_key') return live;
+  return staticPricing(provider, model, ttl);
+}
+
 /** Max output tokens from the cache only (stale entries included). */
 function cachedMaxOutput(
   cache: Map<string, Entry>,
@@ -327,7 +350,8 @@ export function createProviderCatalog(opts: ProviderCatalogOptions): ProviderCat
 
   return {
     list,
-    priceOf: (provider, cred, model) => cachedPrice(cache, provider, cred, model),
+    priceOf: (provider, cred, model) =>
+      priceFor(cache, opts.anthropicCacheTtl, provider, cred, model),
     maxOutputOf: (provider, cred, model) => cachedMaxOutput(cache, provider, cred, model),
     has: (provider, cred, model) => hasModel(list, provider, cred, model),
   };

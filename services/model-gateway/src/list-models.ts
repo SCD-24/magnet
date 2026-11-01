@@ -7,7 +7,7 @@ import { firstConnected, isUsable, loadConnections } from './connected.js';
 import type { Connected } from './connected.js';
 import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
-import type { CatalogModel } from './provider-catalog.js';
+import type { CatalogModel, CatalogPricing } from './provider-catalog.js';
 
 /** One selectable model, shaped like platform.v1.ModelOption. */
 export interface ModelOptionOut {
@@ -51,14 +51,28 @@ function tagDefaults(
       defaultFor.push(TaskClass.COORDINATOR);
     }
     if (cheap !== undefined && modelKey(cheap) === key) defaultFor.push(TaskClass.TRIAGE);
-    return describeModel(ref, defaultFor, info.get(key));
+    return describeModel(ref, defaultFor, info.get(key), priceFor(deps, connected, ref, info));
   });
+}
+
+/** Live catalogue price for the model, else the catalogue's static fallback for the credential. */
+function priceFor(
+  deps: GenerateDeps,
+  connected: Connected,
+  ref: ModelRef,
+  info: Map<string, CatalogModel>,
+): CatalogPricing | undefined {
+  const live = info.get(modelKey(ref))?.pricing;
+  const cred = connected.get(ref.provider);
+  if (live !== undefined || cred === undefined) return live;
+  return deps.catalog?.priceOf(ref.provider, cred, ref.model);
 }
 
 function describeModel(
   ref: ModelRef,
   defaultFor: TaskClass[],
   known: CatalogModel | undefined,
+  pricing: CatalogPricing | undefined,
 ): ModelOptionOut {
   const out: ModelOptionOut = {
     provider: ref.provider,
@@ -67,7 +81,12 @@ function describeModel(
     defaultFor,
   };
   if (known?.contextLength !== undefined) out.contextLength = known.contextLength;
-  if (known?.pricing !== undefined) out.pricing = known.pricing;
+  if (pricing !== undefined) {
+    out.pricing = {
+      inputPerMillion: pricing.inputPerMillion,
+      outputPerMillion: pricing.outputPerMillion,
+    };
+  }
   return out;
 }
 

@@ -21,7 +21,10 @@ const sub = (): Credential => ({
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status });
 
-function setup(responder: (url: string, init: RequestInit) => Response | Promise<Response>) {
+function setup(
+  responder: (url: string, init: RequestInit) => Response | Promise<Response>,
+  anthropicCacheTtl?: '5m' | '1h',
+) {
   let t = 1_000;
   const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) =>
     responder(String(url), init ?? {}),
@@ -35,6 +38,7 @@ function setup(responder: (url: string, init: RequestInit) => Response | Promise
     openrouterBaseUrl: 'https://or.test/api/v1/',
     anthropicBaseUrl: 'https://ant.test',
     openaiBaseUrl: 'https://oai.test',
+    anthropicCacheTtl,
     logger,
   });
   return { catalog, fetchFn, lines, advance: (ms: number) => void (t += ms) };
@@ -90,6 +94,47 @@ describe('ProviderCatalog', () => {
     advance(10_000);
     expect(catalog.priceOf('openrouter', key(), 'v/m')).toBeDefined();
     expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  describe('priceOf static fallback', () => {
+    it('prices an api_key anthropic model on a cold cache without fetching', () => {
+      const { catalog, fetchFn } = setup(() => json({}));
+      expect(catalog.priceOf('anthropic', key(), 'claude-haiku-4-5')).toEqual({
+        inputPerMillion: 1,
+        outputPerMillion: 5,
+        cacheReadPerMillion: 0.1,
+        cacheWritePerMillion: 1.25,
+      });
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it('resolves a dated id, and leaves an unlisted id unpriced', () => {
+      const { catalog } = setup(() => json({}));
+      expect(catalog.priceOf('anthropic', key(), 'claude-haiku-4-5-20251001')).toMatchObject({
+        inputPerMillion: 1,
+      });
+      expect(catalog.priceOf('anthropic', key(), 'claude-unlisted-9')).toBeUndefined();
+    });
+
+    it('leaves subscription credentials unpriced', () => {
+      const { catalog } = setup(() => json({}));
+      expect(catalog.priceOf('anthropic', sub(), 'claude-haiku-4-5')).toBeUndefined();
+    });
+
+    it('keeps a live cached price and never statically prices openrouter', async () => {
+      const { catalog } = setup(() => json({ data: [orModel('claude-haiku-4-5')] }));
+      expect(catalog.priceOf('openrouter', key(), 'claude-haiku-4-5')).toBeUndefined();
+      await catalog.list('openrouter', key());
+      expect(catalog.priceOf('openrouter', key(), 'claude-haiku-4-5')).toEqual({
+        inputPerMillion: 3,
+        outputPerMillion: 15,
+      });
+    });
+
+    it('uses the 1h write price when anthropicCacheTtl is 1h', () => {
+      const { catalog } = setup(() => json({}), '1h');
+      expect(catalog.priceOf('anthropic', key(), 'claude-haiku-4-5')?.cacheWritePerMillion).toBe(2);
+    });
   });
 
   it('openrouter: maxOutputTokens from top_provider, absent for null or missing', async () => {

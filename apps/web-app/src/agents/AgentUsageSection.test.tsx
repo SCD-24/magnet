@@ -149,6 +149,14 @@ describe('AgentUsageSection', () => {
     expect(totals).toHaveTextContent('at least $3.00');
   });
 
+  it('shows Cost unknown, not at least $0.00, when no call has a known price', async () => {
+    setup(usage([model('mystery', { cost_usd_micros: 0, cost_complete: false })]));
+    const rows = within(await screen.findByRole('table')).getAllByRole('row');
+    expect(within(rows[1] as HTMLElement).getByText('Cost unknown')).toBeInTheDocument();
+    expect(within(totalsList()).getByText('Cost unknown')).toBeInTheDocument();
+    expect(screen.queryByText(/at least/)).not.toBeInTheDocument();
+  });
+
   it('shows an empty state when there were no calls', async () => {
     setup(usage([]));
     expect(await screen.findByText('No model calls yet')).toBeInTheDocument();

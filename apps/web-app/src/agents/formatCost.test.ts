@@ -17,4 +17,8 @@ describe('formatCost', () => {
     expect(formatCost(2_000_000, false)).toBe('at least $2.00');
     expect(formatCost(4_200, false)).toBe('at least $0.0042');
   });
+
+  it('shows Cost unknown when a floor is zero', () => {
+    expect(formatCost(0, false)).toBe('Cost unknown');
+  });
 });

@@ -152,8 +152,8 @@ function Body({ api, agent, onUnauthorized, stream }: AgentUsageSectionProps) {
 
 /**
  * Tokens and cost of the agent over the last 30 days: totals and one row per provider and model. A cost with
- * unknown pricing for some calls is shown as "at least". A failed load shows an inline Retry and
- * leaves the rest of the panel alone.
+ * unknown pricing for some calls is shown as "at least", and one with no known price at all as
+ * "Cost unknown". A failed load shows an inline Retry and leaves the rest of the panel alone.
  * @param props - backend, the agent and unauthorized handler.
  * @returns the section.
  */

@@ -98,6 +98,7 @@ function catalogOf(config: Config, logger: Logger) {
     openrouterBaseUrl: config.OPENROUTER_BASE_URL,
     anthropicBaseUrl: config.ANTHROPIC_BASE_URL,
     openaiBaseUrl: config.OPENAI_BASE_URL,
+    anthropicCacheTtl: config.ANTHROPIC_CACHE_TTL,
     logger,
   });
 }
