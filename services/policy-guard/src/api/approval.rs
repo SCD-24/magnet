@@ -13,7 +13,7 @@ use tonic::Status;
 use super::convert::{is_ulid, new_ulid, store_err};
 use super::Deps;
 use crate::clients::ClientError;
-use crate::eval::parse_destination;
+use crate::eval::{parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION};
 use crate::oidc::{step_up_satisfied, OidcError};
 use crate::store::{self, ApprovalDetail, NewRule};
 use crate::token::unix_now;
@@ -289,10 +289,18 @@ pub async fn decide(
     })
 }
 
-/// Match conditions of the standing rule for an approved action.
+/// Match conditions of the standing rule for an approved action: the tool, plus the destination
+/// host for an external destination. The Computer Runtime's `internal:*` destinations have no
+/// host, so their rule matches on the tool alone.
 fn rule_conditions(ap: &ApprovalDetail) -> Option<Value> {
     let tool_ref = ap.action.get("tool_ref")?.as_str()?;
     let dest = ap.action.get("destination")?.as_str()?;
+    if matches!(
+        dest,
+        INTERNAL_COMPUTER_DESTINATION | INTERNAL_FILES_DESTINATION
+    ) {
+        return Some(json!({"tool_ref": tool_ref}));
+    }
     let host = parse_destination(dest, "GET")?.host;
     Some(json!({"tool_ref": tool_ref, "destination_host": host}))
 }

@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { PolicyGuard } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
-import type { HttpServer } from '@magnet/service-kit';
+import type { HttpServer, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,8 @@ const USER_B = ulid();
 const AGENT = ulid();
 const listAgentApprovals = vi.fn();
 const guard = { listAgentApprovals } as unknown as Client<typeof PolicyGuard>;
+const warn = vi.fn();
+const logger = { warn } as unknown as Logger;
 let server: HttpServer;
 let bare: HttpServer;
 
@@ -30,6 +32,7 @@ const serve = (withGuard: boolean): Promise<HttpServer> =>
       pool: {} as pg.Pool,
       webOrigin: 'https://app.example',
       guard: withGuard ? guard : undefined,
+      logger,
     }),
   });
 
@@ -64,6 +67,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   listAgentApprovals.mockReset();
+  warn.mockReset();
 });
 
 describe('GET /v1/agents/:id/approvals', () => {
@@ -157,6 +161,47 @@ describe('GET /v1/agents/:id/approvals', () => {
     const res = await get(path());
     expect(res.status).toBe(status);
     expect(await res.json()).toEqual({ code: error, message: expect.any(String) });
+  });
+
+  it('logs one warn for a guard failure, with op, code, reason and agent, never the token', async () => {
+    listAgentApprovals.mockImplementation(() =>
+      Promise.reject(new ConnectError('idp_unavailable', Code.Unavailable)),
+    );
+    const res = await get(path());
+    expect(res.status).toBe(502);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'guard.approval_call_failed',
+        op: 'list_agent',
+        code: 'Unavailable',
+        reason: 'idp_unavailable',
+        agentId: AGENT,
+      },
+      'guard call failed',
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('good-a');
+  });
+
+  it('logs non_connect for a plain guard error, with no reason', async () => {
+    listAgentApprovals.mockRejectedValue(new Error('boom'));
+    await get(path());
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'guard.approval_call_failed',
+        op: 'list_agent',
+        code: 'non_connect',
+        agentId: AGENT,
+      },
+      'guard call failed',
+    );
+  });
+
+  it('logs nothing on a successful list', async () => {
+    listAgentApprovals.mockResolvedValue({ approvals: [], nextPageToken: '' });
+    expect((await get(path())).status).toBe(200);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("scopes by the caller's own token, never by the URL", async () => {

@@ -503,6 +503,7 @@ services:
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
       OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
+      OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'
       PORT: '4200'
       PRINCIPALS_URL: 'http://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'

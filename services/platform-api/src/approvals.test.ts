@@ -1,8 +1,14 @@
+import type { PolicyGuard } from '@magnet/guard-proto';
+import { createLogger, startHttpServer } from '@magnet/service-kit';
+import type { HttpServer, Logger } from '@magnet/service-kit';
+import type { Client } from '@connectrpc/connect';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useApprovalsServer } from './approvals-harness.js';
+import { createRoutes } from './routes.js';
+import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
 const USER_A = ulid();
 const USER_B = ulid();
@@ -13,6 +19,47 @@ const { decideApproval, convertApprovalToRule, post, get, url } = useApprovalsSe
 });
 const ok = { approve: true, actionHash: 'abc' };
 const fail = (code: Code, msg = 'x'): Promise<never> => Promise.reject(new ConnectError(msg, code));
+
+const warn = vi.fn();
+const logger = { warn } as unknown as Logger;
+const loggedGuard = {
+  decideApproval,
+  convertApprovalToRule,
+} as unknown as Client<typeof PolicyGuard>;
+let logServer: HttpServer;
+
+beforeAll(async () => {
+  logServer = await startHttpServer({
+    service: 'platform-api',
+    port: 0,
+    host: '127.0.0.1',
+    logger: createLogger('test', 'silent'),
+    handler: createRoutes({
+      verifier: stubVerifier,
+      userDirectory: stubDirectory({ a: USER_A, b: USER_B }),
+      agents: stubAgents(() => ({})),
+      pool,
+      webOrigin: 'https://app.example',
+      guard: loggedGuard,
+      logger,
+    }),
+  });
+});
+
+afterAll(async () => {
+  await logServer.close();
+});
+
+beforeEach(() => {
+  warn.mockReset();
+});
+
+const postLogged = (id: string, body: unknown): Promise<Response> =>
+  fetch(`http://127.0.0.1:${logServer.port}/v1/approvals/${id}/decision`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer good-a', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 
 describe('POST /v1/approvals/:id/decision', () => {
   it('approves, forwarding the bearer token unchanged', async () => {
@@ -91,6 +138,64 @@ describe('POST /v1/approvals/:id/decision', () => {
     expect(noAuth.status).toBe(401);
     const other = await fetch(`${url()}/v1/me`, { method: 'POST' });
     expect(other.status).toBe(404);
+  });
+});
+
+describe('guard failure logging', () => {
+  it('logs one warn for a failed decide, without the token or body', async () => {
+    decideApproval.mockImplementation(() => fail(Code.Unavailable, 'idp_unavailable'));
+    const res = await postLogged('ap1', ok);
+    expect(res.status).toBe(502);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'guard.approval_call_failed',
+        op: 'decide',
+        code: 'Unavailable',
+        reason: 'idp_unavailable',
+        approvalId: 'ap1',
+      },
+      'guard call failed',
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('good-a');
+  });
+
+  it('logs non_connect for a plain error on decide, with no reason', async () => {
+    decideApproval.mockRejectedValue(new Error('boom'));
+    await postLogged('ap1', ok);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { event: 'guard.approval_call_failed', op: 'decide', code: 'non_connect', approvalId: 'ap1' },
+      'guard call failed',
+    );
+  });
+
+  it('logs one warn for a failed convert, while the decision still succeeds', async () => {
+    decideApproval.mockResolvedValue({ approved: true });
+    convertApprovalToRule.mockImplementation(() =>
+      fail(Code.FailedPrecondition, 'not_convertible'),
+    );
+    const res = await postLogged('ap1', { ...ok, alwaysAllow: true });
+    expect(res.status).toBe(200);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'guard.approval_call_failed',
+        op: 'convert',
+        code: 'FailedPrecondition',
+        reason: 'not_convertible',
+        approvalId: 'ap1',
+      },
+      'guard call failed',
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('good-a');
+  });
+
+  it('logs nothing on a successful decision', async () => {
+    decideApproval.mockResolvedValue({ approved: true });
+    convertApprovalToRule.mockResolvedValue({ ruleId: 'r1' });
+    expect((await postLogged('ap1', { ...ok, alwaysAllow: true })).status).toBe(200);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

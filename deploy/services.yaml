@@ -738,6 +738,7 @@ services:
         DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
+        OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
       dependsOn: [postgres, temporal, keycloak]
     dependsOnMigrations: true

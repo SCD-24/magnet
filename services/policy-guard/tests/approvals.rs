@@ -151,17 +151,26 @@ async fn count(seed: &Seed, sql: &str, bind: &str) -> i64 {
 }
 
 #[tokio::test]
-async fn approved_retry_with_failing_judge_still_asks() {
+async fn approved_retry_with_failing_judge_is_allowed_and_consumed() {
     let Some((seed, h)) = setup().await else {
         return;
     };
-    let (req, _) = ask(&h, &seed).await;
+    let (req, approval_id) = ask(&h, &seed).await;
     seed.set_approval_status(&req.request_id, "approved").await;
     h.judge
         .down
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(outcome_of(&h, &seed, &req).await, Outcome::Ask);
-    assert_eq!(h.dispatches(), 0);
+    assert_eq!(outcome_of(&h, &seed, &req).await, Outcome::Allow);
+    assert_eq!(h.dispatches(), 1);
+    let mut tx = seed.tx().await;
+    let (status,): (String,) =
+        sqlx::query_as("SELECT status FROM policy.approval WHERE id = $1::text")
+            .bind(&approval_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(status, "consumed");
     seed.cleanup().await;
 }
 

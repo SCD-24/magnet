@@ -13,8 +13,9 @@ const MIN_QUOTED_LENGTH = 2;
  * Keys that may be empty or absent in `.env`: documented as optional in `.env.example`
  * (POSTGRES_PORT, MAGNET_IMAGE_TAG, SLACK_*), treated as unset when empty by the model-gateway
  * config (MODEL_ALLOWLIST). MAGNET_TLS_DIR is
- * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all. OIDC_DISCOVERY_URL is
- * treated as unset when empty (host processes fetch discovery from OIDC_ISSUER itself).
+ * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all. OIDC_DISCOVERY_URL and
+ * OIDC_JWKS_URL are treated as unset when empty (host processes fetch discovery from OIDC_ISSUER
+ * itself; compose falls back to its default JWKS URL).
  * COMPUTER_URL may stay unset (the manifest sets it); COMPUTER_TICKET_SECRET is required, as
  * platform-api's compose.env requires it. VM_DRIVER, COMPUTER_VMS_AVAILABLE, VM_IMAGE_VERSION and
  * AGENT_VM_IMAGE_DIR default in the manifest or in dev-all-services (VM_DRIVER=fake runs
@@ -30,6 +31,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'MODEL_ALLOWLIST',
   'MAGNET_TLS_DIR',
   'OIDC_DISCOVERY_URL',
+  'OIDC_JWKS_URL',
   'COMPUTER_URL',
   'VM_DRIVER',
   'COMPUTER_VMS_AVAILABLE',

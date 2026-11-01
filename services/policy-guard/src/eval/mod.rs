@@ -252,7 +252,8 @@ pub struct EvalCtx<'a> {
     pub grant: Option<&'a Grant>,
     /// The user's rules.
     pub rules: &'a [Rule],
-    /// An approved approval satisfies only ask / always-ask outcomes.
+    /// An approved approval satisfies ask / always-ask outcomes, a judge ASK or unavailable
+    /// judge, and taint; it never overrides a deny, a block or a judge BLOCK.
     pub approved: bool,
     /// The user holds the agent's computer input lock (`computer.control_lock`); only
     /// consulted for computer tools.
@@ -295,25 +296,32 @@ pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
     })
 }
 
-/// Applies the judge (tightening only) and then taint to a base ALLOW.
+/// Applies the judge (tightening only) and then taint to a base ALLOW. An approval satisfies a
+/// judge ASK or unavailable judge (the base ALLOW stands); a judge BLOCK still blocks.
 #[must_use]
 pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision {
     let judged = match judge {
         JudgeResult::Allow => base,
         JudgeResult::Block => Decision::block(STAGE_JUDGE, "judge_block"),
+        JudgeResult::Ask | JudgeResult::Unavailable if ctx.approved => base,
         JudgeResult::Ask => Decision::ask(STAGE_JUDGE, "judge_ask"),
         JudgeResult::Unavailable => Decision::ask(STAGE_JUDGE, "judge_unavailable"),
     };
     apply_taint(ctx, judged)
 }
 
-/// Taint tightens a non-READ ALLOW to ASK whatever the destination, with one narrow exemption:
-/// a `WriteReversible` action on `internal:files` stays ALLOW. Irreversible writes (including
-/// `files@1:delete`), spend, any other `internal:*` destination and every external destination
-/// still ask: taint tracking can miss a path, and a future internal tool must not reopen the hole.
+/// Taint tightens a non-READ ALLOW to ASK unless the action is approved. The narrow exemption is
+/// a `WriteReversible` action on `internal:files`, which stays ALLOW. When unapproved, irreversible
+/// writes (including `files@1:delete`), spend, other `internal:*` destinations and external
+/// destinations ask: taint tracking can miss a path, and a future internal tool must not reopen the
+/// hole.
 #[must_use]
 pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
-    if d.outcome == Outcome::Allow && !ctx.taint.is_empty() && ctx.risk != RiskClass::Read {
+    if d.outcome == Outcome::Allow
+        && !ctx.approved
+        && !ctx.taint.is_empty()
+        && ctx.risk != RiskClass::Read
+    {
         if ctx.risk == RiskClass::WriteReversible && ctx.destination == INTERNAL_FILES_DESTINATION {
             return d;
         }

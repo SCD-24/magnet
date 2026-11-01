@@ -4,6 +4,7 @@ import type { Client } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import type { PolicyGuard } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 
@@ -11,6 +12,8 @@ import { z } from 'zod';
 export interface ApprovalsDeps {
   pool: pg.Pool;
   guard?: Client<typeof PolicyGuard> | undefined;
+  /** Receives a warning for each failed guard call; absent logs nothing. */
+  logger?: ReturnType<typeof createLogger> | undefined;
 }
 
 /** Match for the decision path. */
@@ -189,6 +192,32 @@ function preconditionFailure(reason: string): Failure {
   return UNAVAILABLE;
 }
 
+/** Which guard call failed, as named in the warning. */
+type GuardOp = 'decide' | 'list_agent' | 'convert';
+
+/**
+ * Log one failed guard call with its Connect code and reason; never the token or body.
+ * @param logger - service logger; absent logs nothing.
+ * @param op - the guard call that failed.
+ * @param target - the approval or agent the call concerned.
+ * @param err - what the guard client threw.
+ */
+function logGuardFailure(
+  logger: ApprovalsDeps['logger'],
+  op: GuardOp,
+  target: { approvalId: string } | { agentId: string },
+  err: unknown,
+): void {
+  const detail =
+    err instanceof ConnectError
+      ? { code: Code[err.code], reason: err.rawMessage }
+      : { code: 'non_connect' };
+  logger?.warn(
+    { event: 'guard.approval_call_failed', op, ...detail, ...target },
+    'guard call failed',
+  );
+}
+
 function guardUnavailable(res: ServerResponse): void {
   sendError(res, HTTP_BAD_GATEWAY, 'guard_unavailable', 'guard unavailable');
 }
@@ -234,6 +263,7 @@ export async function listAgentApprovals(
       nextPageToken: page.nextPageToken === '' ? null : page.nextPageToken,
     });
   } catch (err) {
+    logGuardFailure(deps.logger, 'list_agent', { agentId }, err);
     const { status: code, code: error } = guardFailure(err);
     sendError(res, code, error, error.replace(/_/g, ' '));
   }
@@ -247,6 +277,7 @@ function ruleFailure(err: unknown): string {
 
 async function convert(
   guard: Client<typeof PolicyGuard>,
+  logger: ApprovalsDeps['logger'],
   approvalId: string,
   userOidcToken: string,
 ): Promise<{ ruleId: string | null; ruleError?: string }> {
@@ -254,6 +285,7 @@ async function convert(
     const r = await guard.convertApprovalToRule({ approvalId, userOidcToken });
     return { ruleId: r.ruleId };
   } catch (err) {
+    logGuardFailure(logger, 'convert', { approvalId }, err);
     return { ruleId: null, ruleError: ruleFailure(err) };
   }
 }
@@ -293,10 +325,11 @@ export async function decideApproval(
     const d = await guard.decideApproval({ approvalId, approve, actionHash, userOidcToken });
     const rule =
       d.approved && body.alwaysAllow === true
-        ? await convert(guard, approvalId, userOidcToken)
+        ? await convert(guard, deps.logger, approvalId, userOidcToken)
         : { ruleId: null };
     sendJson(res, HTTP_OK, { approved: d.approved, ...rule });
   } catch (err) {
+    logGuardFailure(deps.logger, 'decide', { approvalId }, err);
     const { status, code } = guardFailure(err);
     sendError(res, status, code, code.replace(/_/g, ' '));
   }

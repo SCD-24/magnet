@@ -298,16 +298,23 @@ fn non_canonical_arguments_rejected() {
 }
 
 #[test]
-fn approval_does_not_satisfy_judge_ask_or_unavailable() {
+fn approval_satisfies_judge_ask_and_taint_but_not_block() {
     let mut c = Case::new();
-    c.approved = true;
     for judge in [JudgeResult::Ask, JudgeResult::Unavailable] {
         assert_eq!(c.eval(judge).outcome, Outcome::Ask);
         assert_eq!(c.eval(judge).stage, STAGE_JUDGE);
     }
-    assert_eq!(c.eval(JudgeResult::Block).outcome, Outcome::Block);
     c.taint = vec!["web".into()];
     assert_eq!(c.eval(JudgeResult::Allow).stage, STAGE_TAINT);
+    c.taint = vec![];
+    c.approved = true;
+    for judge in [JudgeResult::Ask, JudgeResult::Unavailable] {
+        assert_eq!(c.eval(judge).outcome, Outcome::Allow);
+    }
+    assert_eq!(c.eval(JudgeResult::Block).outcome, Outcome::Block);
+    c.taint = vec!["web".into()];
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+    assert_eq!(c.eval(JudgeResult::Ask).outcome, Outcome::Allow);
 }
 
 const MSG_TOOL: &str = "magnet.send_agent_message";
@@ -608,11 +615,9 @@ fn files_delete_asks_every_time_with_the_default_rule() {
 fn tainted_files_delete_asks() {
     let mut c = FilesCase::delete().with_default_rule().tainted();
     assert_eq!(c.eval().reason, "always_ask_rule");
-    // Even an approved always-ask rule leaves the tainted ASK in place, as for any other tool.
+    // An approval satisfies both the always-ask rule and taint, as for any other tool.
     c.approved = true;
-    let d = c.eval();
-    assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
-    assert_eq!(d.reason, "tainted_input");
+    assert_eq!(c.eval().outcome, Outcome::Allow);
     // Without the rule taint still asks.
     let d = FilesCase::delete().tainted().eval();
     assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
