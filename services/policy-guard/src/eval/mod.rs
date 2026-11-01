@@ -7,6 +7,7 @@ mod dest;
 mod hard;
 pub mod matcher;
 mod rules;
+mod sandbox;
 #[cfg(test)]
 mod tests;
 
@@ -278,16 +279,8 @@ fn mode_check(ctx: &EvalCtx<'_>) -> Option<Decision> {
         .then(|| Decision::block(STAGE_MODE, "proactive_write_blocked"))
 }
 
-/// Reason of a READ on `internal:computer` allowed without the judge.
-const REASON_COMPUTER_READ: &str = "computer_read";
-
-/// Whether the action is a READ on the computer tool's `internal:computer` destination.
-fn is_computer_read(ctx: &EvalCtx<'_>) -> bool {
-    ctx.risk == RiskClass::Read && ctx.destination == INTERNAL_COMPUTER_DESTINATION
-}
-
-/// Runs always-ask, hard rules, user rules and mode. A resolved user-rule ALLOW and a computer
-/// READ skip the judge (taint still applies to the former); any other ALLOW needs the judge.
+/// Runs always-ask, hard rules, user rules and mode. A user-rule ALLOW or `sandbox_allow_reason`
+/// match skips the judge (taint applies); any other ALLOW needs it.
 #[must_use]
 pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
     let early = hard::unattended(ctx)
@@ -304,8 +297,8 @@ pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
         let allow = Decision::allow(STAGE_USER_RULES, "rule_allow");
         return Stage::Done(apply_taint(ctx, allow));
     }
-    if is_computer_read(ctx) {
-        return Stage::Done(Decision::allow(STAGE_GRANT, REASON_COMPUTER_READ));
+    if let Some(reason) = sandbox::sandbox_allow_reason(ctx) {
+        return Stage::Done(apply_taint(ctx, Decision::allow(STAGE_GRANT, reason)));
     }
     Stage::NeedsJudge(Decision::allow(STAGE_GRANT, "grant_allow"))
 }
