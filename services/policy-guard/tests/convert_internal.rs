@@ -21,6 +21,11 @@ async fn setup() -> Option<(Seed, Harness)> {
     let h = Harness::new(Store::from_pool(pool));
     *h.principals.grant_mode.lock().unwrap() = GrantMode::Allow;
     h.risk.computer_internal.store(true, Ordering::SeqCst);
+    h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("computer".into(), GrantMode::Allow));
     h.users.link(USER_TOKEN, &seed.user);
     Some((seed, h))
 }
