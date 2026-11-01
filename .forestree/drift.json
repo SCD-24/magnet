@@ -37,7 +37,8 @@
     "a49b24ff",
     "0593b416",
     "279d9e34",
-    "2bed7b38"
+    "2bed7b38",
+    "70a73f6f"
   ],
   "dismissals": [],
   "decisions": [
@@ -436,6 +437,17 @@
         "at": "2026-10-30T19:07:53.408Z",
         "verified": false
       }
+    },
+    {
+      "id": "70a73f6f",
+      "title": "Rule allows and computer reads now skip the intent judge",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-01T13:03:52.997Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -487,6 +499,18 @@
           "to": "event-log",
           "protocol": "SQL append (computer.state_changed, computer.deleted; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)"
         }
+      }
+    },
+    {
+      "id": "70a73f6f",
+      "title": "Rule allows and computer reads now skip the intent judge",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
       }
     }
   ]

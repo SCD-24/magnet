@@ -849,6 +849,73 @@ fn computer_exec_ui_tree_screenshot_follow_grant_lock_and_mode() {
     }
 }
 
+/// A READ `computer@1:screenshot` on `internal:computer` with the given rules and judge result.
+fn computer_read_eval(rules: &[Rule], held: bool, judge: JudgeResult) -> Decision {
+    let c = Case::new();
+    let domains = vec![INTERNAL_COMPUTER_DESTINATION.to_string()];
+    let ctx = EvalCtx {
+        agent_id: "AGENT",
+        tool_ref: "computer@1:screenshot",
+        destination: INTERNAL_COMPUTER_DESTINATION,
+        host: None,
+        arguments: &c.args,
+        taint: &[],
+        justification: "",
+        mode: AgentMode::Normal,
+        risk: RiskClass::Read,
+        allowed_domains: &domains,
+        credential_handle: "",
+        destination_arg: "",
+        grant: c.grant.as_ref(),
+        rules,
+        approved: false,
+        control_held_by_user: held,
+        unattended: false,
+    };
+    evaluate(&ctx, judge)
+}
+
+#[test]
+fn a_resolved_allow_rule_skips_the_judge() {
+    let mut c = Case::new();
+    c.rules.push(rule(RuleMode::Allow, Scope::User, None));
+    let d = c.eval(JudgeResult::Ask);
+    assert_eq!(stage_of(&d), (Outcome::Allow, "user_rules"));
+    assert_eq!(d.reason, "rule_allow");
+    assert_eq!(c.eval(JudgeResult::Block).outcome, Outcome::Allow);
+}
+
+#[test]
+fn an_allow_rule_still_asks_on_tainted_non_read_input() {
+    let mut c = Case::new();
+    c.rules.push(rule(RuleMode::Allow, Scope::User, None));
+    c.taint = vec!["web".into()];
+    let d = c.eval(JudgeResult::Allow);
+    assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
+    assert_eq!(d.reason, "tainted_input");
+}
+
+#[test]
+fn computer_reads_are_allowed_without_the_judge() {
+    let d = computer_read_eval(&[], false, JudgeResult::Ask);
+    assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
+    assert_eq!(d.reason, "computer_read");
+}
+
+#[test]
+fn a_deny_rule_beats_the_computer_read_allowance() {
+    let rules = [rule(RuleMode::Deny, Scope::User, None)];
+    let d = computer_read_eval(&rules, false, JudgeResult::Ask);
+    assert_eq!(stage_of(&d), (Outcome::Block, "user_rules"));
+}
+
+#[test]
+fn control_held_by_user_still_blocks_a_computer_read() {
+    let d = computer_read_eval(&[], true, JudgeResult::Ask);
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "control_held_by_user");
+}
+
 #[test]
 fn internal_computer_destination_is_bound_to_the_computer_tool() {
     let computer = vec!["internal:computer".to_string()];

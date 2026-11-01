@@ -489,3 +489,36 @@ async fn rule_from_approval_is_idempotent() {
     assert_eq!(ids[0], ids[1]);
     seed.cleanup().await;
 }
+
+#[tokio::test]
+async fn distinct_always_allow_approvals_share_one_rule() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let conditions = serde_json::json!({"tool_ref": "mail@1:send"});
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let (_, approval_id) = ask(&h, &seed).await;
+        let rule_id = common::new_id();
+        let rule = policy_guard::store::NewRule {
+            id: &rule_id,
+            user_id: &seed.user,
+            agent_id: &seed.agent,
+            conditions: &conditions,
+            approval_id: &approval_id,
+        };
+        let mut tx = h.deps.store.begin(&seed.user).await.unwrap();
+        ids.push(
+            policy_guard::store::insert_rule_from_approval(&mut tx, &rule)
+                .await
+                .unwrap(),
+        );
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(ids[0], ids[1]);
+    let sql = "SELECT count(*) FROM policy.policy_rule WHERE scope = 'agent' \
+               AND scope_ref = $1::text AND conditions = '{\"tool_ref\": \"mail@1:send\"}'::jsonb \
+               AND mode = 'allow' AND always_ask = false AND expires_at IS NULL";
+    assert_eq!(count(&seed, sql, &seed.agent).await, 1);
+    seed.cleanup().await;
+}

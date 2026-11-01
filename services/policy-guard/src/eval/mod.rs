@@ -265,7 +265,7 @@ pub struct EvalCtx<'a> {
 /// Result of the stages before the judge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stage {
-    /// A tightening stage decided.
+    /// A stage decided: a tightening, or an ALLOW that skips the judge.
     Done(Decision),
     /// Nothing tightened; the judge may still tighten this ALLOW.
     NeedsJudge(Decision),
@@ -276,7 +276,16 @@ fn mode_check(ctx: &EvalCtx<'_>) -> Option<Decision> {
         .then(|| Decision::block(STAGE_MODE, "proactive_write_blocked"))
 }
 
-/// Runs always-ask, hard rules, user rules and mode.
+/// Reason of a READ on `internal:computer` allowed without the judge.
+const REASON_COMPUTER_READ: &str = "computer_read";
+
+/// Whether the action is a READ on the computer tool's `internal:computer` destination.
+fn is_computer_read(ctx: &EvalCtx<'_>) -> bool {
+    ctx.risk == RiskClass::Read && ctx.destination == INTERNAL_COMPUTER_DESTINATION
+}
+
+/// Runs always-ask, hard rules, user rules and mode. A resolved user-rule ALLOW and a computer
+/// READ skip the judge (taint still applies to the former); any other ALLOW needs the judge.
 #[must_use]
 pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
     let early = hard::unattended(ctx)
@@ -289,11 +298,14 @@ pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
     if let Some(d) = rules::tighten(&resolved, ctx.approved).or_else(|| mode_check(ctx)) {
         return Stage::Done(d);
     }
-    Stage::NeedsJudge(if resolved == rules::Resolved::Allow {
-        Decision::allow(STAGE_USER_RULES, "rule_allow")
-    } else {
-        Decision::allow(STAGE_GRANT, "grant_allow")
-    })
+    if resolved == rules::Resolved::Allow {
+        let allow = Decision::allow(STAGE_USER_RULES, "rule_allow");
+        return Stage::Done(apply_taint(ctx, allow));
+    }
+    if is_computer_read(ctx) {
+        return Stage::Done(Decision::allow(STAGE_GRANT, REASON_COMPUTER_READ));
+    }
+    Stage::NeedsJudge(Decision::allow(STAGE_GRANT, "grant_allow"))
 }
 
 /// Applies the judge (tightening only) and then taint to a base ALLOW. An approval satisfies a

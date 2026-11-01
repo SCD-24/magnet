@@ -64,7 +64,33 @@ pub struct NewRule<'a> {
     pub approval_id: &'a str,
 }
 
+/// Takes a transaction lock on the (user, agent, conditions) shape and returns the id of an
+/// existing `allow` rule with that shape, so identical always-allow rules are not inserted twice.
+async fn existing_allow_rule(tx: &mut Tx, r: &NewRule<'_>) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1::text || '|' || $2::text || '|' || \
+         $3::jsonb::text, 1))",
+    )
+    .bind(r.user_id)
+    .bind(r.agent_id)
+    .bind(r.conditions)
+    .execute(&mut **tx)
+    .await?;
+    let row: Option<(String,)> = sqlx::query_as(
+        "SELECT id::text FROM policy.policy_rule WHERE user_id = $1::text AND scope = 'agent' \
+         AND scope_ref = $2 AND conditions = $3 AND mode = 'allow' AND always_ask = false \
+         AND expires_at IS NULL LIMIT 1",
+    )
+    .bind(r.user_id)
+    .bind(r.agent_id)
+    .bind(r.conditions)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(|(id,)| id))
+}
+
 /// Creates an `allow` rule for the approval, or returns the one already created for it.
+/// An identical `allow` rule for the same user, agent and conditions is reused, not duplicated.
 pub async fn insert_rule_from_approval(
     tx: &mut Tx,
     r: &NewRule<'_>,
@@ -80,6 +106,9 @@ pub async fn insert_rule_from_approval(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some((id,)) = existing {
+        return Ok(id);
+    }
+    if let Some(id) = existing_allow_rule(tx, r).await? {
         return Ok(id);
     }
     sqlx::query(
