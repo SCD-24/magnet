@@ -46,6 +46,13 @@ describe('db bootstrap script', () => {
     expect(script).toContain('CREATE EXTENSION IF NOT EXISTS vector');
   });
 
+  it('creates magnet_test idempotently and installs pgvector in it', () => {
+    expect(script).toMatch(
+      /SELECT 'CREATE DATABASE magnet_test OWNER magnet'\s+WHERE NOT EXISTS \(SELECT 1 FROM pg_database WHERE datname = 'magnet_test'\) \\gexec/,
+    );
+    expect(script).toMatch(/\\connect magnet_test\s+CREATE EXTENSION IF NOT EXISTS vector;/);
+  });
+
   it.each(roles)('handles role %s idempotently', (role) => {
     expect(script).toContain(`WHERE rolname = '${role}'`);
     const attrs = role === 'magnet' ? 'LOGIN CREATEROLE CREATEDB' : 'LOGIN';

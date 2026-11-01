@@ -82,9 +82,13 @@ SELECT 'CREATE DATABASE keycloak OWNER keycloak'
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'keycloak') \gexec
 SELECT 'CREATE DATABASE magnet OWNER magnet'
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'magnet') \gexec
+SELECT 'CREATE DATABASE magnet_test OWNER magnet'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'magnet_test') \gexec
 -- pgvector is not a trusted extension; create it as superuser so 0001's
 -- CREATE EXTENSION IF NOT EXISTS is a no-op for the non-superuser migrator.
 \connect magnet
+CREATE EXTENSION IF NOT EXISTS vector;
+\connect magnet_test
 CREATE EXTENSION IF NOT EXISTS vector;
 -- Same for the per-package test databases that `pnpm test` creates (magnet has
 -- CREATEDB): every CREATE DATABASE copies template1, so they inherit vector.

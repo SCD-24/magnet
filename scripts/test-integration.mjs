@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Root integration-test runner: migrates DATABASE_URL, runs only the service-backed Vitest suites
+ * Root integration-test runner: creates and migrates the `<name>_test` database derived from
+ * DATABASE_URL (never DATABASE_URL's own database), runs only the service-backed Vitest suites
  * (`*.db.test.ts`, `*.temporal.test.ts`; VITEST_SUITE=integration) with skip guards forced off,
  * runs policy-guard's and computer-runtime's Rust integration targets, then asserts nothing was skipped.
  * The Rust targets come from `cargo metadata`; a target with `required-features` (for example
@@ -23,6 +24,7 @@ import {
   summarizeDir,
 } from './assert-no-skipped-tests.mjs';
 import { preferRustup } from './rustup-path.mjs';
+import { prepareTestEnv } from './test-db.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_BUFFER = 1024 * 1024 * 256;
@@ -276,8 +278,10 @@ export function runIntegration() {
   }
   preferRustup();
   const reportDir = resolve(root, process.env.INTEGRATION_REPORT_DIR || 'test-results');
+  const prepared = prepareTestEnv(process.env, root);
+  if (!prepared.ok) return { status: 1, summary: undefined };
   const env = {
-    ...process.env,
+    ...prepared.env,
     REQUIRE_INTEGRATION_SERVICES: '1',
     TEMPORAL_TEST_SERVER: process.env.TEMPORAL_TEST_SERVER || '1',
     VITEST_REPORT_DIR: reportDir,
@@ -285,7 +289,6 @@ export function runIntegration() {
   };
   rmSync(reportDir, { recursive: true, force: true });
   mkdirSync(reportDir, { recursive: true });
-  if (exec('pnpm', ['db:migrate'], env) !== 0) return { status: 1, summary: undefined };
   const vitest = exec(
     'pnpm',
     [

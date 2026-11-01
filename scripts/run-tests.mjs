@@ -6,7 +6,8 @@
  * `*.db.test.ts` / `*.temporal.test.ts` suite runs (those belong to `pnpm test:integration`).
  * With test-file arguments (repo-relative): runs each owning package's `test` script scoped to
  * its files, so `pnpm test -- path/to/x.test.ts` works. A package whose files include an
- * integration suite runs with VITEST_SUITE=integration and the caller's environment unchanged.
+ * integration suite runs with VITEST_SUITE=integration and DATABASE_URL pointed at the derived
+ * `<name>_test` database (created and migrated first).
  * TEST_MAX_WORKERS (a count or a share of the cores, default 25%) caps Jest and Vitest workers;
  * the unit run also tests one package at a time and caps cargo's build jobs and test threads to it.
  */
@@ -17,6 +18,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { preferRustup } from './rustup-path.mjs';
+import { prepareTestEnv } from './test-db.mjs';
 
 /** Suffixes of the service-backed Vitest suites (see INTEGRATION_TEST_GLOBS in vitest.shared.ts). */
 const INTEGRATION_SUFFIXES = ['.db.test.ts', '.temporal.test.ts'];
@@ -38,6 +40,16 @@ function unitEnv() {
   const env = { ...process.env, VITEST_SUITE: 'unit' };
   for (const name of SERVICE_VARS) delete env[name];
   return env;
+}
+
+/**
+ * Environment of an integration run: the caller's, with DATABASE_URL replaced by the derived,
+ * migrated `<name>_test` database so no suite touches the database in DATABASE_URL.
+ * @returns {NodeJS.ProcessEnv | undefined} environment, or undefined when the test database could not be prepared.
+ */
+function integrationEnv() {
+  const prepared = prepareTestEnv({ ...process.env, VITEST_SUITE: 'integration' }, root);
+  return prepared.ok ? prepared.env : undefined;
 }
 
 /** Worker cap: a count or a share of the cores (Jest/Vitest syntax). */
@@ -213,7 +225,11 @@ function main(files) {
   const jsFiles = files.filter((file) => !rustFiles.includes(file));
   for (const { dir, script, files: scoped } of groupByRunner(jsFiles)) {
     const integration = scoped.some((f) => INTEGRATION_SUFFIXES.some((s) => f.endsWith(s)));
-    const env = integration ? { ...process.env, VITEST_SUITE: 'integration' } : unitEnv();
+    const env = integration ? integrationEnv() : unitEnv();
+    if (!env) {
+      status = 1;
+      continue;
+    }
     const runEnv = script === E2E_SCRIPT ? e2eEnv(env) : env;
     status = pnpm(['run', script, ...scoped], dir, runEnv) || status;
   }
