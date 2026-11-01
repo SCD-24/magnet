@@ -1,0 +1,123 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Outcome } from '@magnet/guard-proto';
+import type { AgentTool } from '@magnet/runtime-contracts';
+import { fakePool } from '@magnet/db/testing';
+import {
+  executeRoutines,
+  ROUTINES_FAILED_TEXT,
+  ROUTINES_UNATTENDED_TEXT,
+} from '../routines/executor.js';
+import { allow, ask, base, harness, textRes, useRes } from './step-harness.js';
+
+vi.mock('../routines/executor.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../routines/executor.js')>();
+  return { ...actual, executeRoutines: vi.fn(actual.executeRoutines) };
+});
+const execute = vi.mocked(executeRoutines);
+
+const USER = '01HZY000000000000000000AB1';
+const AGENT = '01HZY000000000000000000CD2';
+const listTool: AgentTool = {
+  modelName: 'routines_list',
+  toolRef: 'routines@1:list',
+  toolId: 'routines',
+  version: 1,
+  action: 'list',
+  description: 'lists routines',
+  inputSchema: { type: 'object' },
+  destination: 'internal:routines',
+  credentialHandle: '',
+};
+const createTool: AgentTool = {
+  ...listTool,
+  modelName: 'routines_create',
+  toolRef: 'routines@1:create',
+  action: 'create',
+};
+const input = { ...base, userId: USER, agentId: AGENT, tools: [listTool, createTool] };
+const gatewayDown = new Error('gateway down');
+
+function toolResult(h: ReturnType<typeof harness>) {
+  return h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
+    content: string;
+    isError: boolean;
+  };
+}
+
+describe('routines tool execution after the Guard decides', () => {
+  beforeEach(() => {
+    execute.mockClear();
+  });
+
+  it('runs an ALLOWed call with the step scope and wraps the result as untrusted', async () => {
+    execute.mockResolvedValueOnce({ ok: true, result: { routines: [{ id: 'r1' }] } });
+    const h = harness([useRes('routines_list'), textRes('done')], [allow('')]);
+    await h.acts.runAgentStep({ ...input, unattended: true });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({
+      ...{ userId: USER, agentId: AGENT, unattended: true, action: 'list' },
+      requestId: h.proposed[0]?.requestId,
+    });
+    const r = toolResult(h);
+    expect(r.isError).toBe(false);
+    expect(r.content).toContain('<untrusted_tool_output tool="routines_list">');
+    expect(r.content).toContain('{"routines":[{"id":"r1"}]}');
+  });
+
+  it.each([
+    ['ASK', ask('ap1')],
+    ['BLOCK', { outcome: Outcome.BLOCK, reason: 'no' }],
+  ])('does not execute on a Guard %s', async (_name, outcome) => {
+    const h = harness([useRes('routines_list'), textRes('done')], [outcome]);
+    await h.acts.runAgentStep(input);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('turns a database error into a tool error after rollback instead of failing the step', async () => {
+    const { pool, calls } = fakePool({
+      handler: (sql) => {
+        if (sql.includes('agent_worker_routines')) return new Error('connection reset');
+        return sql.includes('INSERT INTO history.interaction_turn') ? [{ role: 'agent' }] : [];
+      },
+    });
+    const h = harness([useRes('routines_list'), textRes('done')], [allow('')], undefined, { pool });
+    const res = await h.acts.runAgentStep(input);
+    expect(res.kind).toBe('replied');
+    expect(toolResult(h)).toMatchObject({ isError: true, content: ROUTINES_FAILED_TEXT });
+    const sql = calls.map((c) => c.sql);
+    expect(sql.indexOf('ROLLBACK')).toBeGreaterThan(
+      sql.indexOf('SET LOCAL ROLE agent_worker_routines'),
+    );
+  });
+  describe('whether the call counts as executed', () => {
+    /** A later model-round failure is retryable unless an action already committed. */
+    const roundTwoFailure = (h: ReturnType<typeof harness>, unattended = false) =>
+      h.acts.runAgentStep({ ...input, unattended }).catch((e: unknown) => e);
+
+    it('refuses an unattended create before the Guard and stays retryable', async () => {
+      const h = harness([useRes('routines_create'), gatewayDown], [allow('')]);
+      const err = await roundTwoFailure(h, true);
+      expect(h.proposed).toHaveLength(0);
+      expect(execute).not.toHaveBeenCalled();
+      expect(h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value).toMatchObject({
+        isError: true,
+        content: ROUTINES_UNATTENDED_TEXT,
+      });
+      expect(err).not.toMatchObject({ type: 'ToolStepFailedAfterExecution' });
+    });
+
+    it('stays retryable when the routines call fails without a committed change', async () => {
+      execute.mockResolvedValueOnce({ ok: false, text: ROUTINES_FAILED_TEXT });
+      const h = harness([useRes('routines_list'), gatewayDown], [allow('')]);
+      const err = await roundTwoFailure(h);
+      expect(err).not.toMatchObject({ type: 'ToolStepFailedAfterExecution' });
+    });
+
+    it('becomes non-retryable once a routines call committed', async () => {
+      execute.mockResolvedValueOnce({ ok: true, result: { id: 'r1' } });
+      const h = harness([useRes('routines_create'), gatewayDown], [allow('')]);
+      const err = await roundTwoFailure(h);
+      expect(err).toMatchObject({ type: 'ToolStepFailedAfterExecution', nonRetryable: true });
+    });
+  });
+});

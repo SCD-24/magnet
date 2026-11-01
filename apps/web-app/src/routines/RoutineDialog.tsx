@@ -121,7 +121,7 @@ function EventTrigger({ routine }: { routine: RoutineJson }) {
       <code className="routine-trigger" aria-label="Event trigger">
         {JSON.stringify(routine.event_filter)}
       </code>
-      <p className="settings-help">Triggers cannot be changed here. Ask this agent in chat.</p>
+      <p className="settings-help">Triggers cannot be changed here.</p>
     </div>
   );
 }

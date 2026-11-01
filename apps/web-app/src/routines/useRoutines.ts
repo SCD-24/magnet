@@ -2,12 +2,15 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
+  type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import { ApiError } from '../api';
-import type { RoutineJson, RoutinesApi } from '../routinesApi';
+import { ApiError, type ApiEvent, type ThreadItem } from '../api';
+import type { RoutineJson, RoutineRunJson, RoutinesApi } from '../routinesApi';
+import type { StreamFactory } from '../stream';
 import { usePatchState } from '../settings/usePatchState';
 
 const HTTP_CONFLICT = 409;
@@ -43,7 +46,13 @@ export interface RoutinesModel extends Meta {
   reload: () => Promise<void>;
   toggle: (routine: RoutineJson) => Promise<Outcome>;
   remove: (routine: RoutineJson) => Promise<Outcome>;
+  /** Per routine, a counter that changes when its run history should be fetched again. */
+  runsKeys: RunsKeys;
+  /** Remembers which routine the tasks of loaded runs belong to, so their completion is seen. */
+  noteRuns: (routineId: string, runs: readonly RoutineRunJson[]) => void;
 }
+
+type RunsKeys = Record<string, number>;
 
 function statusOf(error: unknown): number {
   return error instanceof ApiError ? error.status : 0;
@@ -138,17 +147,101 @@ function useLoad(ctx: Ctx, attempt: number, patch: (change: Partial<Meta>) => vo
   }, [api, agentId, attempt, setRoutines, onUnauthorized, patch]);
 }
 
+/** Event types after which this agent's routine list (next fire times) has changed. */
+const RELOAD_EVENTS = new Set(['trigger.fired', 'routine.run.skipped', 'agent.reply']);
+/** Event types that add a run to a routine's history. */
+const NEW_RUN_EVENTS = new Set(['trigger.fired', 'routine.run.skipped']);
+/** Event types that end a task, and so a run. */
+const TASK_END_EVENTS = new Set(['task.completed', 'task.failed']);
+
+interface Live {
+  /** Task id -> routine id, from trigger.fired events and loaded runs. */
+  tasks: Map<string, string>;
+  known: ReadonlySet<string>;
+}
+
+interface LiveActions {
+  reload: () => void;
+  bump: (routineId: string) => void;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** Routes one stream item to the list reload and the per-routine run reloads. */
+function onLiveEvent(item: ThreadItem, live: Live, agentId: string, act: LiveActions): void {
+  const event = item as Partial<ApiEvent>;
+  const type = event.type ?? '';
+  const payload = event.payload ?? {};
+  const routineId = text(payload.routineId);
+  const taskId = text(payload.taskId) ?? text(event.task_id);
+  const owner = text(payload.agentId) ?? text(event.agent_id);
+  const mine = owner === agentId || (routineId !== undefined && live.known.has(routineId));
+  const mapped = taskId === undefined ? undefined : live.tasks.get(taskId);
+  if (TASK_END_EVENTS.has(type) && mapped) act.bump(mapped);
+  if (!mine || !RELOAD_EVENTS.has(type)) return;
+  if (type === 'trigger.fired' && routineId && taskId) live.tasks.set(taskId, routineId);
+  act.reload();
+  if (NEW_RUN_EVENTS.has(type) && routineId) act.bump(routineId);
+}
+
+function noteRunsIn(live: Live): RoutinesModel['noteRuns'] {
+  return (routineId, runs) => {
+    for (const run of runs) if (run.task_id) live.tasks.set(run.task_id, routineId);
+  };
+}
+
+function bumpIn(set: Dispatch<SetStateAction<RunsKeys>>): (routineId: string) => void {
+  return (id) => set((keys) => ({ ...keys, [id]: (keys[id] ?? 0) + 1 }));
+}
+
+function liveActionsOf(
+  set: Dispatch<SetStateAction<RunsKeys>>,
+  latest: MutableRefObject<Ctx>,
+): LiveActions {
+  return { bump: bumpIn(set), reload: () => void refresh(latest.current) };
+}
+
+/** One stream subscription: reloads the list and bumps run keys; returns those keys. */
+function useLive(
+  stream: StreamFactory | undefined,
+  ctx: Ctx,
+  routines: readonly RoutineJson[],
+): Pick<RoutinesModel, 'runsKeys' | 'noteRuns'> {
+  const [runsKeys, setRunsKeys] = useState<RunsKeys>({});
+  const live = useRef<Live>({ tasks: new Map(), known: new Set() });
+  const latest = useRef(ctx);
+  latest.current = ctx;
+  live.current.known = new Set(routines.map((routine) => routine.id));
+  const { agentId } = ctx;
+  const noteRuns = useMemo(() => noteRunsIn(live.current), []);
+  useEffect(() => {
+    if (!stream) return undefined;
+    const act = liveActionsOf(setRunsKeys, latest);
+    return stream({
+      onEvent: (item) => onLiveEvent(item, live.current, agentId, act),
+      onAuthError: () => undefined,
+      onReconnect: act.reload,
+    });
+  }, [stream, agentId]);
+  return { runsKeys, noteRuns };
+}
+
 /**
- * Loads the routines of one agent and offers optimistic pause/resume and delete.
+ * Loads the routines of one agent and offers optimistic pause/resume and delete. With a stream
+ * it reloads the list and signals run history reloads when the agent's routines fire.
  * @param api - routines client.
  * @param agentId - agent whose routines are shown.
  * @param onUnauthorized - called when the session ended.
+ * @param stream - live stream; one subscription is opened for the hook's lifetime.
  * @returns the list state and actions.
  */
 export function useRoutines(
   api: RoutinesApi,
   agentId: string,
   onUnauthorized: () => void,
+  stream?: StreamFactory,
 ): RoutinesModel {
   const [routines, setRoutines] = useState<RoutineJson[]>([]);
   const [meta, patch] = usePatchState<Meta>({ phase: 'loading', announcement: '' });
@@ -159,8 +252,9 @@ export function useRoutines(
     [api, agentId, announce, onUnauthorized],
   );
   useLoad(ctx, attempt, patch);
+  const liveState = useLive(stream, ctx, routines);
   const retry = (): void => setAttempt((n) => n + 1);
-  return { ...meta, routines, retry, ...actionsOf(ctx, routines) };
+  return { ...meta, routines, retry, ...liveState, ...actionsOf(ctx, routines) };
 }
 
 function actionsOf(

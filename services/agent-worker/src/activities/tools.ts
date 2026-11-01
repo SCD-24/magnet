@@ -9,8 +9,10 @@ import type {
   PendingToolUse,
 } from '@magnet/runtime-contracts';
 import { ConnectError } from '@connectrpc/connect';
+import type pg from 'pg';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
+import { executeRoutines, isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { GuardClient } from '../guard/client.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
 import { computerRequestId, connectorRequestId } from './request-id.js';
@@ -70,6 +72,8 @@ export interface ToolContext {
   taint?: string[];
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
+  /** User-context pool; the worker runs ALLOWed routines actions on it. */
+  pool: pg.Pool;
   /** Receives `guard.unavailable` warnings; absent = silent. */
   logger?: { warn(obj: object, msg: string): void };
 }
@@ -188,6 +192,9 @@ async function propose(
   // it cannot succeed, so it is neither proposed nor retried.
   const bad = inputError(tool, call.input);
   if (bad !== undefined) return { result: errorResult(call.toolUseId, bad) };
+  const refused =
+    isRoutinesTool(tool.toolRef) && unattendedRefusal(ctx.unattended === true, tool.action);
+  if (refused) return { result: errorResult(call.toolUseId, refused) };
   const out = await withGuardOrUnavailable(ctx, (guard) =>
     proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments),
   );
@@ -198,12 +205,32 @@ async function propose(
   // stays unset because nothing ran.
   if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
-  ctx.executed = true;
-  if (!isComputerTool(tool.toolRef) && !isFilesTool(tool.toolRef)) {
-    return connectorSettle(call, requestId, out, resumed);
+  if (!isRoutinesTool(tool.toolRef)) ctx.executed = true;
+  return settleAllowed(ctx, { call, requestId, out, resumed, tool, retried: false });
+}
+
+/** Settle an ALLOW: from the Guard's result, or by executing it in the worker or the runtime. */
+function settleAllowed(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
+  if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
+  if (!isComputerTool(a.tool.toolRef) && !isFilesTool(a.tool.toolRef)) {
+    return connectorSettle(a.call, a.requestId, a.out, a.resumed);
   }
   // The Guard only decided; the Computer Runtime re-checks the decision and carries it out.
-  return executeComputer(ctx, { call, requestId, out, resumed, tool, retried: false });
+  return executeComputer(ctx, a);
+}
+
+/** Run an ALLOWed routines action in the worker; only a committed result sets `executed`. */
+async function executeRoutinesCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+  const res = await executeRoutines({
+    ...{ pool: ctx.pool, userId: ctx.userId, agentId: ctx.agentId },
+    ...{ unattended: ctx.unattended === true, requestId: a.requestId, action: a.tool.action },
+    input: isJsonObject(a.call.input) ? a.call.input : {},
+    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
+  });
+  if (!res.ok) return { result: errorResult(a.call.toolUseId, res.text) };
+  ctx.executed = true;
+  const bytes = new TextEncoder().encode(JSON.stringify(res.result));
+  return settle(a.call, a.requestId, a.out, a.resumed, bytes);
 }
 
 interface ComputerAllow {

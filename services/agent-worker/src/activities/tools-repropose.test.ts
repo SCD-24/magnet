@@ -4,6 +4,7 @@ import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import { ApplicationFailure } from '@temporalio/activity';
 import { describe, expect, it } from 'vitest';
+import { fakePool } from '@magnet/db/testing';
 import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { computerTool } from './step-computer-harness.js';
@@ -47,6 +48,7 @@ function setup(later: () => Promise<never>): ToolContext {
     guardFor: () => guard,
     computer,
     newRequestId: () => 'req1',
+    pool: fakePool().pool,
   };
 }
 

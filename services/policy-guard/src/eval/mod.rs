@@ -6,6 +6,9 @@ mod delegate;
 mod dest;
 mod hard;
 pub mod matcher;
+mod routines;
+#[cfg(test)]
+mod routines_tests;
 mod rules;
 mod sandbox;
 #[cfg(test)]
@@ -19,6 +22,9 @@ pub use ::action_hash::{
 pub use delegate::evaluate_delegate;
 pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
+pub use routines::{
+    is_routines_tool, is_worker_executed, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOOL_PREFIX,
+};
 
 /// Stage name: always-ask rules.
 pub const STAGE_ALWAYS_ASK: &str = "always_ask";
@@ -67,13 +73,15 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
 pub const INTERNAL_COMPUTER_DESTINATION: &str = "internal:computer";
 
 /// Whether the action targets its own tool's `internal:` destination legitimately: `files@`
-/// on `internal:files` or `computer@` on `internal:computer`, with allowed domains exactly that
+/// on `internal:files`, `computer@` on `internal:computer` or `routines@` on `internal:routines`, with allowed domains exactly that
 /// destination. Any other `internal:*` destination or pairing is invalid.
 fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
     let expected = if is_files_tool(ctx.tool_ref) {
         INTERNAL_FILES_DESTINATION
     } else if is_computer_tool(ctx.tool_ref) {
         INTERNAL_COMPUTER_DESTINATION
+    } else if is_routines_tool(ctx.tool_ref) {
+        INTERNAL_ROUTINES_DESTINATION
     } else {
         return false;
     };

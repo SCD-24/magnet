@@ -148,6 +148,12 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
       'files@1:list',
       'files@1:read',
       'files@1:write',
+      'routines@1:create',
+      'routines@1:delete',
+      'routines@1:list',
+      'routines@1:pause',
+      'routines@1:resume',
+      'routines@1:update',
       'web_fetch@1:fetch',
     ]);
     expect(r.needsKey).toBe(true);

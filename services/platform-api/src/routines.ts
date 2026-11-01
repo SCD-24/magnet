@@ -1,11 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CreateRoutine, UpdateRoutine } from '@magnet/api-contract';
-import type { Routine } from '@magnet/api-contract';
-import { withUserContext } from '@magnet/db';
-import { nextFireAt } from '@magnet/runtime-contracts/schedule';
+import {
+  MAX_ROUTINE_PROMPT_BYTES,
+  RoutineStoreError,
+  createRoutine,
+  deleteRoutine,
+  listRoutines,
+  updateRoutine,
+  withUserContext,
+} from '@magnet/db';
+import type { RoutinePatch } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
-import { ulid } from 'ulid';
 import { z } from 'zod';
 import { ULID, parsePaging } from './paging.js';
 import { readRuns } from './routine-runs.js';
@@ -16,35 +22,9 @@ export const AGENT_ROUTINES_PATH = /^\/v1\/agents\/([^/]+)\/routines$/;
 export const ROUTINE_PATH = /^\/v1\/routines\/([^/]+)$/;
 /** Path of one routine's run history; capture 1 is the routine id (GET). */
 export const ROUTINE_RUNS_PATH = /^\/v1\/routines\/([^/]+)\/runs$/;
-/** Maximum routines one user may own, across all their agents. */
-export const MAX_ROUTINES_PER_USER = 20;
-
 /** Dependencies of the routines endpoints. */
 export interface RoutinesDeps {
   pool: pg.Pool;
-}
-
-/** A routine as the API returns it: the contract shape plus its version and next fire time. */
-export type RoutineJson = Routine & {
-  /** Opaque optimistic-concurrency token; changes on every update. Echo it as `expected_version`. */
-  version: number;
-  /** Next scheduled fire (ISO-8601 UTC); null for event routines and disabled routines. */
-  next_fire_at: string | null;
-};
-
-interface RoutineRow {
-  id: string;
-  agent_id: string;
-  name: string;
-  kind: 'schedule' | 'event';
-  cron: string | null;
-  timezone: string;
-  event_filter: Record<string, unknown> | null;
-  prompt: string;
-  enabled: boolean;
-  created_at: Date;
-  updated_at: Date;
-  version: string;
 }
 
 interface Outcome {
@@ -60,34 +40,12 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 /** Prompt up to 16384 characters, each up to 4 bytes of UTF-8, plus the other fields. */
 const MAX_BODY_BYTES = 80_000;
-/** The table caps a prompt at 16 KiB of UTF-8 (the contract only counts characters). */
-const MAX_PROMPT_BYTES = 16_384;
-const MICROS_PER_SECOND = 1_000_000;
-
-const COLUMNS = `id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
-  created_at, updated_at,
-  (extract(epoch FROM updated_at) * ${String(MICROS_PER_SECOND)})::bigint AS version`;
-const AGENT_OWNED_SQL = 'SELECT 1 FROM registry.agent WHERE id = $1 AND owner_id = $2';
-const LIST_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
-  WHERE user_id = $1 AND agent_id = $2 AND ($3::text IS NULL OR id < $3)
-  ORDER BY id DESC LIMIT $4`;
-const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-const COUNT_SQL = 'SELECT count(*)::int AS n FROM scheduling.routine WHERE user_id = $1';
-const INSERT_SQL = `INSERT INTO scheduling.routine
-  (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10) RETURNING ${COLUMNS}`;
-const LOCK_ROW_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
-  WHERE id = $1 AND user_id = $2 FOR UPDATE`;
-const UPDATE_SQL = `UPDATE scheduling.routine
-  SET name = $3, cron = $4, timezone = $5, event_filter = $6::jsonb, prompt = $7, enabled = $8,
-      updated_at = clock_timestamp()
-  WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`;
-const DELETE_SQL = 'DELETE FROM scheduling.routine WHERE id = $1 AND user_id = $2';
 
 /** Update body: the contract's editable fields plus the optional version the caller last saw. */
 const updateBody = UpdateRoutine.extend({
   expected_version: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 });
+type Update = z.infer<typeof updateBody>;
 
 /**
  * Whether a request is one of the routines routes.
@@ -107,7 +65,6 @@ const fail = (
   extra?: Record<string, unknown>,
 ): Outcome => ({ status, body: { ...extra, code, message } });
 
-const agentNotFound = (): Outcome => fail(HTTP_NOT_FOUND, 'not_found', 'agent not found');
 const routineNotFound = (): Outcome => fail(HTTP_NOT_FOUND, 'not_found', 'routine not found');
 const invalidId = (what: string): Outcome =>
   fail(HTTP_BAD_REQUEST, 'invalid_id', `invalid ${what} id`);
@@ -135,44 +92,24 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-function fireTime(row: RoutineRow, now: Date): string | null {
-  if (row.kind !== 'schedule' || !row.enabled || row.cron === null) return null;
-  try {
-    return nextFireAt(`CRON_TZ=${row.timezone} ${row.cron}`, now).toISOString();
-  } catch {
-    return null;
+/** Map a store failure to the API's error body; anything else is rethrown. */
+function storeFailure(err: unknown): Outcome {
+  if (!(err instanceof RoutineStoreError)) throw err;
+  const { code, message, detail } = err;
+  if (code === 'invalid') return invalidField(detail.field ?? 'body', message);
+  if (code === 'limit') return fail(HTTP_CONFLICT, 'routine_limit', message);
+  if (code === 'conflict') {
+    return fail(HTTP_CONFLICT, 'version_conflict', message, { routine: detail.routine });
   }
+  return fail(HTTP_NOT_FOUND, 'not_found', message);
 }
 
-/**
- * Serialize a stored routine to the public snake_case JSON shape.
- * @param row - routine row.
- * @param now - instant the next fire time is computed after.
- */
-function toJson(row: RoutineRow, now: Date): RoutineJson {
-  return {
-    id: row.id,
-    agent_id: row.agent_id,
-    name: row.name,
-    kind: row.kind,
-    cron: row.cron,
-    timezone: row.timezone,
-    event_filter: row.event_filter,
-    prompt: row.prompt,
-    enabled: row.enabled,
-    created_at: row.created_at.toISOString(),
-    updated_at: row.updated_at.toISOString(),
-    version: Number(row.version),
-    next_fire_at: fireTime(row, now),
-  };
-}
-
-const jsonOrNull = (value: unknown): string | null =>
-  value === null || value === undefined ? null : JSON.stringify(value);
-
-async function ownsAgent(c: pg.PoolClient, userId: string, agentId: string): Promise<boolean> {
-  const r = await c.query(AGENT_OWNED_SQL, [agentId, userId]);
-  return (r.rowCount ?? 0) > 0;
+async function guarded(run: () => Promise<Outcome>): Promise<Outcome> {
+  try {
+    return await run();
+  } catch (err) {
+    return storeFailure(err);
+  }
 }
 
 async function list(
@@ -185,15 +122,14 @@ async function list(
   const paging = parsePaging(q);
   if ('status' in paging) return paging;
   const { after, limit } = paging;
-  return withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
-    if (!(await ownsAgent(c, userId, agentId))) return agentNotFound();
-    const rows = await c.query<RoutineRow>(LIST_SQL, [userId, agentId, after, limit]);
-    const now = new Date();
-    const last = rows.rows[rows.rows.length - 1];
-    const nextAfter = rows.rows.length === limit && last !== undefined ? last.id : null;
-    const routines = rows.rows.map((r) => toJson(r, now));
-    return { status: HTTP_OK, body: { routines, nextAfter } };
-  });
+  return guarded(() =>
+    withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
+      const routines = await listRoutines(c, { userId, agentId, after: after ?? undefined, limit });
+      const last = routines[routines.length - 1];
+      const nextAfter = routines.length === limit && last !== undefined ? last.id : null;
+      return { status: HTTP_OK, body: { routines, nextAfter } };
+    }),
+  );
 }
 
 async function listRuns(
@@ -221,31 +157,29 @@ function parseCreate(agentId: string, raw: unknown): Outcome | { value: CreateRo
   const withAgent = typeof raw === 'object' && raw !== null ? { ...raw, agent_id: agentId } : raw;
   const parsed = CreateRoutine.safeParse(withAgent);
   if (!parsed.success) return invalidBody(parsed.error);
-  if (Buffer.byteLength(parsed.data.prompt) > MAX_PROMPT_BYTES) {
-    return invalidField('prompt', 'prompt must be at most 16384 bytes');
+  if (Buffer.byteLength(parsed.data.prompt) > MAX_ROUTINE_PROMPT_BYTES) {
+    return invalidField(
+      'prompt',
+      `prompt must be at most ${String(MAX_ROUTINE_PROMPT_BYTES)} bytes`,
+    );
   }
   return { value: parsed.data };
 }
 
 async function insert(c: pg.PoolClient, userId: string, v: CreateRoutine): Promise<Outcome> {
-  if (!(await ownsAgent(c, userId, v.agent_id))) return agentNotFound();
-  // Serialise a user's creates so the limit cannot be exceeded by concurrent requests.
-  await c.query(LOCK_SQL, [userId]);
-  const count = await c.query<{ n: number }>(COUNT_SQL, [userId]);
-  if ((count.rows[0]?.n ?? 0) >= MAX_ROUTINES_PER_USER) {
-    const message = `at most ${String(MAX_ROUTINES_PER_USER)} routines per user`;
-    return fail(HTTP_CONFLICT, 'routine_limit', message);
-  }
-  const params = [ulid(), userId, v.agent_id, v.name, v.kind, v.cron ?? null, v.timezone];
-  const inserted = await c.query<RoutineRow>(INSERT_SQL, [
-    ...params,
-    jsonOrNull(v.event_filter),
-    v.prompt,
-    v.enabled,
-  ]);
-  const row = inserted.rows[0];
-  if (row === undefined) throw new Error('routine insert returned no row');
-  return { status: HTTP_CREATED, body: toJson(row, new Date()) };
+  const routine = await createRoutine(c, {
+    userId,
+    agentId: v.agent_id,
+    name: v.name,
+    kind: v.kind,
+    cron: v.cron ?? null,
+    timezone: v.timezone,
+    eventFilter: v.event_filter ?? null,
+    prompt: v.prompt,
+    enabled: v.enabled,
+    promptAuthor: 'user',
+  });
+  return { status: HTTP_CREATED, body: routine };
 }
 
 async function create(
@@ -258,32 +192,13 @@ async function create(
   const parsed = parseCreate(agentId, await readBody(req));
   if (!('value' in parsed)) return parsed;
   const { value } = parsed;
-  return withUserContext(deps.pool, userId, (c) => insert(c, userId, value));
+  return guarded(() => withUserContext(deps.pool, userId, (c) => insert(c, userId, value)));
 }
 
-type Update = z.infer<typeof updateBody>;
-
-/** Merge a patch over the stored row, or return the 400 when the result is not a valid routine. */
-function merged(row: RoutineRow, patch: Update): Outcome | { next: RoutineRow } {
-  const next: RoutineRow = {
-    ...row,
-    name: patch.name ?? row.name,
-    cron: patch.cron === undefined ? row.cron : patch.cron,
-    timezone: patch.timezone ?? row.timezone,
-    event_filter: patch.event_filter === undefined ? row.event_filter : patch.event_filter,
-    prompt: patch.prompt ?? row.prompt,
-    enabled: patch.enabled ?? row.enabled,
-  };
-  if (next.kind === 'schedule' && next.cron === null) {
-    return invalidField('cron', 'cron is required for a schedule routine');
-  }
-  if (next.kind === 'event' && next.event_filter === null) {
-    return invalidField('event_filter', 'event_filter is required for an event routine');
-  }
-  if (Buffer.byteLength(next.prompt) > MAX_PROMPT_BYTES) {
-    return invalidField('prompt', 'prompt must be at most 16384 bytes');
-  }
-  return { next };
+/** Convert the API's snake_case patch to the store's, leaving absent fields absent. */
+function toStorePatch(patch: Update): RoutinePatch {
+  const { event_filter: eventFilter, ...rest } = patch;
+  return eventFilter === undefined ? rest : { ...rest, eventFilter };
 }
 
 async function update(
@@ -299,47 +214,24 @@ async function update(
   if (Object.keys(patch).length === 0) {
     return fail(HTTP_BAD_REQUEST, 'invalid_argument', 'no fields to update');
   }
-  const target = { routineId, expected };
-  return withUserContext(deps.pool, userId, (c) => apply(c, userId, target, patch));
-}
-
-async function apply(
-  c: pg.PoolClient,
-  userId: string,
-  target: { routineId: string; expected: number | undefined },
-  patch: Update,
-): Promise<Outcome> {
-  const found = await c.query<RoutineRow>(LOCK_ROW_SQL, [target.routineId, userId]);
-  const row = found.rows[0];
-  if (row === undefined) return routineNotFound();
-  if (target.expected !== undefined && target.expected !== Number(row.version)) {
-    const extra = { routine: toJson(row, new Date()) };
-    return fail(HTTP_CONFLICT, 'version_conflict', 'routine was changed; reload it', extra);
-  }
-  const result = merged(row, patch);
-  if (!('next' in result)) return result;
-  return save(c, userId, result.next);
-}
-
-async function save(c: pg.PoolClient, userId: string, n: RoutineRow): Promise<Outcome> {
-  const params = [n.id, userId, n.name, n.cron, n.timezone];
-  const saved = await c.query<RoutineRow>(UPDATE_SQL, [
-    ...params,
-    jsonOrNull(n.event_filter),
-    n.prompt,
-    n.enabled,
-  ]);
-  const out = saved.rows[0];
-  if (out === undefined) return routineNotFound();
-  return { status: HTTP_OK, body: toJson(out, new Date()) };
+  const input = { userId, routineId, patch: toStorePatch(patch), promptAuthor: 'user' as const };
+  const withVersion = expected === undefined ? input : { ...input, expectedVersion: expected };
+  return guarded(() =>
+    withUserContext(deps.pool, userId, async (c): Promise<Outcome> => ({
+      status: HTTP_OK,
+      body: await updateRoutine(c, withVersion),
+    })),
+  );
 }
 
 async function remove(deps: RoutinesDeps, userId: string, routineId: string): Promise<Outcome> {
   if (!ULID.test(routineId)) return invalidId('routine');
-  return withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
-    const r = await c.query(DELETE_SQL, [routineId, userId]);
-    return (r.rowCount ?? 0) > 0 ? { status: HTTP_NO_CONTENT } : routineNotFound();
-  });
+  return guarded(() =>
+    withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
+      await deleteRoutine(c, { userId, routineId });
+      return { status: HTTP_NO_CONTENT };
+    }),
+  );
 }
 
 function send(res: ServerResponse, out: Outcome): void {

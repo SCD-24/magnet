@@ -49,6 +49,11 @@ describe('POST /v1/agents', () => {
           version: 1,
           actions: ['move', 'click', 'type', 'key', 'scroll', 'exec', 'ui_tree', 'screenshot'],
         },
+        {
+          tool_id: 'routines',
+          version: 1,
+          actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
+        },
       ]);
     }
   });

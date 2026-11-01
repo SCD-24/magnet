@@ -54,6 +54,12 @@ describe('seeded first-party tool input schemas', () => {
     'computer.exec': { command: 'ls', timeout_s: 5 },
     'computer.ui_tree': {},
     'computer.screenshot': {},
+    'routines.list': {},
+    'routines.create': { name: 'n', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' },
+    'routines.update': { routine_id: 'r', name: 'n' },
+    'routines.pause': { routine_id: 'r' },
+    'routines.resume': { routine_id: 'r' },
+    'routines.delete': { routine_id: 'r' },
   };
 
   it('has a valid sample for every seeded action', () => {
@@ -74,6 +80,10 @@ describe('seeded first-party tool input schemas', () => {
     ['files.delete', {}],
     ['computer.exec', {}],
     ['computer.move', { x: 1 }],
+    ['routines.create', { name: 'n' }],
+    ['routines.update', { routine_id: 'r' }],
+    ['routines.pause', {}],
+    ['routines.delete', {}],
   ] as const)('%s rejects missing required fields %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
@@ -85,6 +95,7 @@ describe('seeded first-party tool input schemas', () => {
     ['web_search.search', { query: 'x', count: '5' }],
     ['files.read', { path: 1 }],
     ['files.write', { path: 'a', content: 1 }],
+    ['routines.create', { name: 1, cron: 'c', timezone: 'UTC', prompt: 'p' }],
   ] as const)('%s rejects wrong types %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
@@ -101,6 +112,9 @@ describe('seeded first-party tool input schemas', () => {
     ['files.read', { path: 'a', offset: -1 }],
     ['files.write', { path: 'a', content: 'c', expected_version: -1 }],
     ['files.delete', { path: 'a', expected_version: -1 }],
+    ['routines.create', { name: '', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' }],
+    ['routines.create', { name: 'x'.repeat(121), cron: 'c', timezone: 'UTC', prompt: 'p' }],
+    ['routines.create', { name: 'n', cron: 'c', timezone: 'UTC', prompt: 'x'.repeat(16385) }],
   ] as const)('%s rejects out-of-range %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();

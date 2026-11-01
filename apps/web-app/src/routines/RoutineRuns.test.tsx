@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '../api';
 import type { RoutineRunJson } from '../routinesApi';
 import { RoutineRuns } from './RoutineRuns';
+import type { StreamHandlers } from '../stream';
 import { RoutinesSection } from './RoutinesSection';
 
 const ROUTINE = {
@@ -162,5 +163,58 @@ describe('RoutineRuns alone', () => {
     render(<RoutineRuns api={api} routine={ROUTINE} onUnauthorized={jest.fn()} />);
     expect(screen.getByText('Loading runs…')).toHaveAttribute('aria-busy', 'true');
     await screen.findByText('No runs yet.');
+  });
+});
+
+describe('run history live updates', () => {
+  async function openLive(first: RoutineRunJson[]) {
+    const api = makeApi();
+    api.listRoutineRuns.mockResolvedValue({ runs: first, nextAfter: null });
+    const handlers: StreamHandlers[] = [];
+    render(
+      <RoutinesSection
+        api={api as never}
+        agent={{ id: 'A1', handle: 'atlas', status: 'active' }}
+        onUnauthorized={jest.fn()}
+        stream={(h) => {
+          handlers.push(h);
+          return jest.fn();
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Run history' }));
+    await waitFor(() => expect(screen.queryByText('Loading runs…')).not.toBeInTheDocument());
+    const emit = (type: string, payload: Record<string, unknown>, task_id: string | null = null) =>
+      act(() =>
+        handlers.forEach((h) => h.onEvent({ id: 'E', type, agent_id: 'A1', task_id, payload })),
+      );
+    return { api, emit };
+  }
+
+  it('reloads the first page quietly when the routine fires', async () => {
+    const { api, emit } = await openLive([]);
+    api.listRoutineRuns.mockResolvedValue({ runs: [DONE], nextAfter: null });
+    await emit('trigger.fired', { agentId: 'A1', routineId: 'R1', taskId: 'T9' }, 'T9');
+    expect(await screen.findByText('Completed')).toBeInTheDocument();
+    expect(api.listRoutineRuns).toHaveBeenCalledTimes(2);
+  });
+
+  it('reloads when a skipped fire carries the routine id', async () => {
+    const { api, emit } = await openLive([]);
+    await emit('routine.run.skipped', { routineId: 'R1', reason: 'overlap' });
+    await waitFor(() => expect(api.listRoutineRuns).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Loading runs…')).not.toBeInTheDocument();
+  });
+
+  it('reloads when a task of a loaded run completes', async () => {
+    const { api, emit } = await openLive([{ ...DONE, status: 'running' }]);
+    await emit('task.completed', { taskId: 'T1' }, 'T1');
+    await waitFor(() => expect(api.listRoutineRuns).toHaveBeenCalledTimes(2));
+  });
+
+  it('ignores the completion of a task no routine started', async () => {
+    const { api, emit } = await openLive([DONE]);
+    await emit('task.completed', { taskId: 'OTHER' }, 'OTHER');
+    expect(api.listRoutineRuns).toHaveBeenCalledTimes(1);
   });
 });

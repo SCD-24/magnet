@@ -180,6 +180,7 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext 
     ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
+    pool: deps.pool,
     ...(deps.logger === undefined ? {} : { logger: deps.logger }),
   };
 }

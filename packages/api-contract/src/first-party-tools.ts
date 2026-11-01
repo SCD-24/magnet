@@ -1,7 +1,20 @@
 import type { AgentToolGrant } from './agent-tools.js';
+import {
+  ROUTINES_DESCRIPTION,
+  ROUTINES_RISK_CLASSES,
+  ROUTINES_SCHEMA,
+} from './first-party-tools-routines.js';
+
+export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
 
 /** Tool ids of the first-party tools every user sees as global catalogue rows. */
-export const FIRST_PARTY_TOOL_IDS = ['web_fetch', 'web_search', 'files', 'computer'] as const;
+export const FIRST_PARTY_TOOL_IDS = [
+  'web_fetch',
+  'web_search',
+  'files',
+  'computer',
+  'routines',
+] as const;
 
 /** Id of one first-party tool. */
 export type FirstPartyToolId = (typeof FIRST_PARTY_TOOL_IDS)[number];
@@ -15,6 +28,11 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
     tool_id: 'computer',
     version: 1,
     actions: ['move', 'click', 'type', 'key', 'scroll', 'exec', 'ui_tree', 'screenshot'],
+  },
+  {
+    tool_id: 'routines',
+    version: 1,
+    actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
   },
 ];
 
@@ -275,5 +293,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       ui_tree: 'read',
       screenshot: 'read',
     },
+  },
+  {
+    id: 'routines',
+    name: 'routines',
+    kind: 'builtin',
+    description: ROUTINES_DESCRIPTION,
+    schema: ROUTINES_SCHEMA,
+    riskClasses: ROUTINES_RISK_CLASSES,
   },
 ];

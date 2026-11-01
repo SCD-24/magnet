@@ -185,6 +185,8 @@ describe('RoutineDialog edit', () => {
   it('edits only name and prompt of an event routine and shows its trigger', async () => {
     const { api } = setup(EVENTFUL);
     expect(screen.getByLabelText('Event trigger')).toHaveTextContent('"type":"mail"');
+    expect(screen.getByText('Triggers cannot be changed here.')).toBeInTheDocument();
+    expect(screen.queryByText(/Ask this agent in chat/)).not.toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Timezone')).not.toBeInTheDocument();
     type('Prompt', 'New prompt');

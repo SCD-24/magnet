@@ -29,6 +29,30 @@ describe('computer first-party tool', () => {
   });
 });
 
+describe('routines first-party tool', () => {
+  const actions = ['list', 'create', 'update', 'pause', 'resume', 'delete'];
+
+  it('is a first-party id, a seed and a default grant over the same actions', () => {
+    expect(main.FIRST_PARTY_TOOL_IDS).toContain('routines');
+    const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'routines');
+    expect(seed?.name).toBe('routines');
+    const schema = seed?.schema as { actions: Record<string, { destination: string }> };
+    expect(Object.keys(schema.actions)).toEqual(actions);
+    expect(seed?.riskClasses).toEqual({
+      list: 'read',
+      create: 'write-reversible',
+      update: 'write-reversible',
+      pause: 'write-reversible',
+      resume: 'write-reversible',
+      delete: 'write-irreversible',
+    });
+    for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:routines');
+    expect(main.ROUTINES_DESTINATION).toBe('internal:routines');
+    const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'routines');
+    expect(grant).toEqual({ tool_id: 'routines', version: 1, actions });
+  });
+});
+
 describe('main entry is browser-safe', () => {
   it('does not export the node-only fixture loader', () => {
     const keys = Object.keys(main);
@@ -76,6 +100,7 @@ describe('main entry is browser-safe', () => {
       'WEB_SEARCH_CREDENTIAL_HANDLE',
       'FILES_DESTINATION',
       'COMPUTER_DESTINATION',
+      'ROUTINES_DESTINATION',
       'FIRST_PARTY_TOOL_SEEDS',
       'WEB_SEARCH_CONNECTION',
       'WEB_SEARCH_MAX_KEY_LENGTH',

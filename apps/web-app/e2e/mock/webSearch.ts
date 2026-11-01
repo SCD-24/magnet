@@ -28,6 +28,10 @@ interface State {
   connectedAt: string;
   /** GET /v1/agents/:id/tools lists web_search for the agents the mock serves. */
   toolEnabled: boolean;
+  /** The agents' tool list holds routines; PUT /v1/agents/:id/tools switches it. */
+  routinesTool: boolean;
+  /** Definition version served by the tools routes; each PUT that changes the tools adds one. */
+  toolsVersion: number;
   /** Every PUT api-key body received, for assertions. */
   saved: string[];
   removals: number;
@@ -39,6 +43,8 @@ const initial = (): State => ({
   hint: null,
   connectedAt: new Date(0).toISOString(),
   toolEnabled: false,
+  routinesTool: false,
+  toolsVersion: 1,
   saved: [],
   removals: 0,
 });
@@ -59,22 +65,53 @@ function listing(): { providers: never[] } & WebSearchListingField {
   return state.legacy ? base : { ...base, webSearch: webSearchStatus() };
 }
 
+const WEB_SEARCH_TOOL = {
+  tool_id: 'web_search',
+  version: 1,
+  actions: ['search'],
+  name: 'Web search',
+  description: 'Search the web.',
+  available: true,
+};
+const ROUTINES_TOOL = {
+  tool_id: 'routines',
+  version: 1,
+  actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
+  name: 'Routines',
+  description: 'Manage recurring routines.',
+  available: true,
+};
+
 function tools(): unknown {
-  return {
-    version: 1,
-    tools: state.toolEnabled
-      ? [
-          {
-            tool_id: 'web_search',
-            version: 1,
-            actions: ['search'],
-            name: 'Web search',
-            description: 'Search the web.',
-            available: true,
-          },
-        ]
-      : [],
-  };
+  const list = [
+    ...(state.toolEnabled ? [WEB_SEARCH_TOOL] : []),
+    ...(state.routinesTool ? [ROUTINES_TOOL] : []),
+  ];
+  return { version: state.toolsVersion, tools: list };
+}
+
+function toolsAgent(path: string): { id: string; handle: string; status: string } | undefined {
+  const id = decodeURIComponent((TOOLS_PATH.exec(path) as RegExpExecArray)[1] as string);
+  return (getAgents() as { id: string; handle: string; status: string }[]).find(
+    (agent) => agent.id === id,
+  );
+}
+
+async function putTools(
+  req: Parameters<Handler>[0],
+  res: Parameters<Handler>[1],
+  agent: { id: string; handle: string; status: string },
+): Promise<void> {
+  const body = JSON.parse((await readBody(req)) || '{}') as { tools?: { tool_id?: string }[] };
+  const next = (body.tools ?? []).some((grant) => grant.tool_id === 'routines');
+  const changed = next !== state.routinesTool;
+  state.routinesTool = next;
+  if (changed) state.toolsVersion += 1;
+  sendJson(res, STATUS_OK, {
+    agent: { ...agent, version: state.toolsVersion },
+    changed,
+    version: state.toolsVersion,
+  });
 }
 
 async function putKey(req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<void> {
@@ -114,11 +151,11 @@ export const handleWebSearch: Handler = (req, res, url) => {
     sendJson(res, STATUS_OK, listing());
     return true;
   }
-  if (req.method === 'GET' && TOOLS_PATH.test(pathname) && state.toolEnabled) {
-    const id = decodeURIComponent((TOOLS_PATH.exec(pathname) as RegExpExecArray)[1] as string);
-    const known = (getAgents() as { id: string }[]).some((agent) => agent.id === id);
-    if (!known) return false;
-    sendJson(res, STATUS_OK, tools());
+  if (TOOLS_PATH.test(pathname) && (req.method === 'GET' || req.method === 'PUT')) {
+    const agent = toolsAgent(pathname);
+    if (!agent) return false;
+    if (req.method === 'PUT') void putTools(req, res, agent);
+    else sendJson(res, STATUS_OK, tools());
     return true;
   }
   if (req.method === 'PUT' && pathname === KEY_PATH) {
@@ -136,7 +173,10 @@ export const handleWebSearch: Handler = (req, res, url) => {
 
 async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<void> {
   const body = JSON.parse((await readBody(req)) || '{}') as Partial<
-    Pick<State, 'available' | 'toolEnabled'> & { connected: boolean; legacy: boolean }
+    Pick<State, 'available' | 'toolEnabled' | 'routinesTool'> & {
+      connected: boolean;
+      legacy: boolean;
+    }
   >;
   if (body.available !== undefined) {
     state.available = body.available;
@@ -144,12 +184,13 @@ async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1
   }
   if (body.legacy !== undefined) state.legacy = body.legacy;
   if (body.toolEnabled !== undefined) state.toolEnabled = body.toolEnabled;
+  if (body.routinesTool !== undefined) state.routinesTool = body.routinesTool;
   if (body.connected !== undefined) state.hint = body.connected ? 'k123' : null;
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
 /**
- * Test-only routes: POST /__mock/web-search with { available?, connected?, toolEnabled?, legacy? }
+ * Test-only routes: POST /__mock/web-search with { available?, connected?, toolEnabled?, routinesTool?, legacy? }
  * sets the web search state (nothing is available by default, so the Settings row is hidden);
  * GET /__mock/web-search returns { saved, removals, connected }. POST /__mock/reset restores the
  * defaults.

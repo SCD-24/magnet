@@ -43,13 +43,15 @@ function noopSaved(): void {
 }
 
 /** Routines of the agent; a run's conversation opens in the agent's chat. */
-function AgentRoutines({ api, selection, onUnauthorized }: ChatPanelProps) {
+function AgentRoutines({ api, stream, selection, onUnauthorized }: ChatPanelProps) {
   const { agent, openAgentChat } = selection;
   const onOpenThread = (threadId: string): void =>
     openAgentChat({ agentId: agent.id, threadId, messageId: '' });
   return (
     <RoutinesSection
       api={api}
+      tools={api}
+      stream={stream}
       agent={agent}
       onUnauthorized={onUnauthorized}
       onOpenThread={onOpenThread}

@@ -224,7 +224,7 @@ describe('PUT /v1/agents/:id/tools/:toolId/permissions', () => {
   });
 
   it('answers 409 for FailedPrecondition with the registry message', async () => {
-    const msg = 'built-in tool levels cannot be changed except files delete';
+    const msg = 'built-in tool levels cannot be changed except files delete and routines delete';
     setToolPermissions.mockRejectedValue(new ConnectError(msg, Code.FailedPrecondition));
     const [status, res] = await call('PUT', path(), body);
     expect(status).toBe(409);

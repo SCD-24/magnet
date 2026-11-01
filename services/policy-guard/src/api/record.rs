@@ -12,7 +12,9 @@ use super::convert::{
 use super::decide::Evaluated;
 use super::propose::Call;
 use crate::clients::ClientError;
-use crate::eval::{is_runtime_executed, parse_destination, Decision, RiskClass};
+use crate::eval::{
+    is_runtime_executed, is_worker_executed, parse_destination, Decision, RiskClass,
+};
 use crate::store::{self, is_unique_violation, DecisionRow, NewDecision, NewToken, Tx};
 use crate::token::{self, Minted};
 
@@ -125,7 +127,8 @@ impl Call<'_> {
     ) -> Result<ActionOutcome, Status> {
         // A computer or files action is never dispatched to the executor: the agent worker
         // executes it through the Computer Runtime's `ExecuteComputerAction` /
-        // `ExecuteFileAction`, which re-check this decision.
+        // `ExecuteFileAction`, which re-check this decision. A routines action is executed by
+        // the agent worker itself, with no token.
         if !self.is_dispatched() {
             return self.commit_allow_runtime(ev, approval_id).await;
         }
@@ -248,7 +251,10 @@ impl Call<'_> {
 
     /// True when an ALLOW of this request is dispatched to the executor by the guard.
     pub(super) fn is_dispatched(&self) -> bool {
-        self.req.kind == ActionKind::ToolCall as i32 && !is_runtime_executed(&self.req.tool_ref)
+        let tool_ref = &self.req.tool_ref;
+        self.req.kind == ActionKind::ToolCall as i32
+            && !is_runtime_executed(tool_ref)
+            && !is_worker_executed(tool_ref)
     }
 
     /// Replay of a recorded decision; `replayed` is set on an ALLOW the guard dispatched.

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type Agent } from '../api';
 import type { RoutineJson } from '../routinesApi';
+import type { StreamFactory, StreamHandlers } from '../stream';
 import { RoutinesSection } from './RoutinesSection';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
@@ -57,6 +58,41 @@ function setup(api = makeApi()) {
   const onUnauthorized = jest.fn();
   render(<RoutinesSection api={api as never} agent={ATLAS} onUnauthorized={onUnauthorized} />);
   return { api, onUnauthorized };
+}
+
+/** A stream whose subscribers the test can feed. */
+function fakeStream() {
+  const handlers: StreamHandlers[] = [];
+  const stream: StreamFactory = (h) => {
+    handlers.push(h);
+    return jest.fn();
+  };
+  const emit = (
+    type: string,
+    payload: Record<string, unknown> = {},
+    agentId: string | null = 'A1',
+  ) => act(() => handlers.forEach((h) => h.onEvent({ id: 'E', type, agent_id: agentId, payload })));
+  const reconnect = () => act(() => handlers.forEach((h) => h.onReconnect()));
+  return { stream, handlers, emit, reconnect };
+}
+
+function setupLive(tools: object[] = []) {
+  const api = makeApi();
+  const live = fakeStream();
+  const toolsApi = {
+    getAgentTools: jest.fn().mockResolvedValue({ version: 1, tools }),
+    putAgentTools: jest.fn(),
+  };
+  render(
+    <RoutinesSection
+      api={api as never}
+      tools={toolsApi as never}
+      stream={live.stream}
+      agent={ATLAS}
+      onUnauthorized={jest.fn()}
+    />,
+  );
+  return { api, ...live };
 }
 
 const loaded = () => screen.findByText('Daily digest');
@@ -271,5 +307,86 @@ describe('RoutinesSection delete', () => {
     fireEvent.click(trigger('Daily digest'));
     fireEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+  });
+});
+
+describe('RoutinesSection live updates', () => {
+  it('subscribes to the stream exactly once', async () => {
+    const { handlers } = setupLive();
+    await loaded();
+    expect(handlers).toHaveLength(1);
+  });
+
+  it.each(['trigger.fired', 'routine.run.skipped', 'agent.reply'])(
+    'reloads the list quietly on %s of this agent',
+    async (type) => {
+      const { api, emit } = setupLive();
+      await loaded();
+      await emit(type, { agentId: 'A1' });
+      await waitFor(() => expect(api.listAllRoutines).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText('Loading routines…')).not.toBeInTheDocument();
+    },
+  );
+
+  it('ignores events of other agents and other types', async () => {
+    const { api, emit } = setupLive();
+    await loaded();
+    await emit('agent.reply', { agentId: 'A2' }, 'A2');
+    await emit('step.model_call', { agentId: 'A1' });
+    expect(api.listAllRoutines).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads the list after a stream reconnect', async () => {
+    const { api, reconnect } = setupLive();
+    await loaded();
+    await reconnect();
+    await waitFor(() => expect(api.listAllRoutines).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('RoutinesSection tool-aware copy', () => {
+  const ROUTINES_TOOL = { tool_id: 'routines', version: 1, actions: [] };
+  const TOOL_OFF =
+    'Use New routine, or turn on the switch above to let this agent set them up from chat.';
+  const TOOL_ON = 'Ask this agent in chat to set up recurring work, or use New routine.';
+  const UNKNOWN = 'Use New routine to set up recurring work.';
+
+  function renderEmpty(getAgentTools?: jest.Mock) {
+    const tools = getAgentTools && { getAgentTools, putAgentTools: jest.fn() };
+    render(
+      <RoutinesSection
+        api={makeApi([]) as never}
+        tools={tools as never}
+        agent={ATLAS}
+        onUnauthorized={jest.fn()}
+      />,
+    );
+  }
+
+  it('mounts the routines tool switch', async () => {
+    setupLive();
+    expect(
+      await screen.findByRole('switch', { name: 'Let this agent manage its routines from chat' }),
+    ).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('tells how to turn the tool on when it is off', async () => {
+    renderEmpty(jest.fn().mockResolvedValue({ version: 1, tools: [] }));
+    expect(await screen.findByText(TOOL_OFF)).toBeInTheDocument();
+  });
+
+  it('suggests asking in chat when the tool is on', async () => {
+    renderEmpty(jest.fn().mockResolvedValue({ version: 1, tools: [ROUTINES_TOOL] }));
+    expect(await screen.findByText(TOOL_ON)).toBeInTheDocument();
+  });
+
+  it('falls back to neutral guidance when the tools fetch failed', async () => {
+    renderEmpty(jest.fn().mockRejectedValue(new Error('boom')));
+    expect(await screen.findByText(UNKNOWN)).toBeInTheDocument();
+  });
+
+  it('falls back to neutral guidance without a tools prop', async () => {
+    renderEmpty();
+    expect(await screen.findByText(UNKNOWN)).toBeInTheDocument();
   });
 });

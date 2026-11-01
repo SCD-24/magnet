@@ -11,6 +11,11 @@ type Entry = { tool_id: string; version: number; actions: string[] };
 const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
 const FILES: Entry = { tool_id: 'files', version: 1, actions: ['read', 'write', 'list', 'delete'] };
 const WEB_FETCH: Entry = { tool_id: 'web_fetch', version: 1, actions: ['fetch'] };
+const ROUTINES: Entry = {
+  tool_id: 'routines',
+  version: 1,
+  actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
+};
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -195,6 +200,20 @@ describe.skipIf(!hasDb)('Get/SetToolPermissions (requires DATABASE_URL)', () => 
     expect(await levels(id, 'files')).toMatchObject({ delete: Level.ASK, write: Level.ALLOW });
   });
 
+  it('toggles the first-party routines delete rule between ask and allow', async () => {
+    const id = await create([ROUTINES, WEB_FETCH]);
+    expect((await levels(id, 'routines')).delete).toBe(Level.ASK);
+    expect((await get(id, 'routines')).actions?.find((a) => a.action === 'delete')?.riskClass).toBe(
+      'write-irreversible',
+    );
+    await set(id, 'routines', [{ action: 'delete', level: Level.ALLOW }]);
+    expect(await ruleModes(id, 'routines@*:delete')).toEqual([]);
+    expect((await levels(id, 'routines')).delete).toBe(Level.ALLOW);
+    await set(id, 'routines', [{ action: 'delete', level: Level.ASK }]);
+    expect(await ruleModes(id, 'routines@*:delete')).toEqual(['ask']);
+    expect(await levels(id, 'routines')).toMatchObject({ delete: Level.ASK, create: Level.ALLOW });
+  });
+
   it('keeps one files delete rule when concurrent Sets ask for it', async () => {
     const id = await create([FILES]);
     await set(id, 'files', [{ action: 'delete', level: Level.ALLOW }]);
@@ -204,11 +223,13 @@ describe.skipIf(!hasDb)('Get/SetToolPermissions (requires DATABASE_URL)', () => 
   });
 
   it('refuses every other first-party change with FailedPrecondition', async () => {
-    const id = await create([FILES, WEB_FETCH]);
+    const id = await create([FILES, WEB_FETCH, ROUTINES]);
     const refused: [string, string, number][] = [
       ['files', 'delete', Level.DENY],
       ['files', 'write', Level.ASK],
       ['web_fetch', 'fetch', Level.ASK],
+      ['routines', 'delete', Level.DENY],
+      ['routines', 'create', Level.ASK],
     ];
     for (const [tool, action, level] of refused) {
       expect(await codeOf(set(id, tool, [{ action, level }])), `${tool}.${action}`).toBe(

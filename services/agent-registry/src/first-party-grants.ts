@@ -3,13 +3,15 @@ import type pg from 'pg';
 import { newId } from './common.js';
 import { syncToolGrants } from './tool-grants.js';
 
-const FILES_TOOL_ID = 'files';
-
 /**
- * Conditions of the default per-agent always-ask rule for `files` deletes. Must match, byte for
- * byte as jsonb, the shape the registry_service RLS policies of migration 0056 admit.
+ * Conditions of the default per-agent always-ask rule for the `delete` action of each first-party
+ * tool that has one, keyed by tool id. Each must match, byte for byte as jsonb, the shape the
+ * registry_service RLS policies of migrations 0056 and 0070 admit.
  */
-export const DEFAULT_FILES_DELETE_RULE_CONDITIONS = '{"tool_ref":"files@*:delete"}';
+export const DEFAULT_DELETE_RULE_CONDITIONS: ReadonlyMap<string, string> = new Map([
+  ['files', '{"tool_ref":"files@*:delete"}'],
+  ['routines', '{"tool_ref":"routines@*:delete"}'],
+]);
 
 /**
  * The first-party tool ids on the allowlist of one definition version.
@@ -42,12 +44,12 @@ async function allowlistedFirstParty(
  * let the agent call the tool. Runs in the caller's transaction, so the allowlist and its
  * grants change together or not at all. A grant for any other tool is left to syncToolGrants, and a
  * first-party grant that already exists (for instance set to `approve`) is kept as it is.
- * A newly inserted `files` grant also seeds the default agent-scope always-ask rule for
- * `files@*:delete`, so every delete asks the user (the Guard denies it outright for unattended
- * runs); the user may relax it per agent later, and a later sync does not resurrect a rule the
- * user removed because it only inserts alongside a newly inserted grant. Removing the `files`
+ * A newly inserted `files` or `routines` grant also seeds the default agent-scope always-ask rule
+ * for its `delete` action, so every delete asks the user (the Guard denies it outright for
+ * unattended runs); the user may relax it per agent later, and a later sync does not resurrect a
+ * rule the user removed because it only inserts alongside a newly inserted grant. Removing that
  * grant removes the default-shaped rule. registry_service may only insert or delete rules of
- * exactly that shape (migration 0056).
+ * exactly those shapes (migrations 0056 and 0070).
  * Grants for user-registered and MCP tools are synced by the same call (syncToolGrants), which
  * is why this is the single entry point of the three call sites.
  * Concurrent syncs are safe: the partial unique index grant_first_party_key (migration 0056)
@@ -68,13 +70,9 @@ export async function syncFirstPartyGrants(
 ): Promise<void> {
   const wanted = await allowlistedFirstParty(client, agentId, version);
   const removed = await removeGrants(client, agentId, ownerId, wanted);
-  if (removed.includes(FILES_TOOL_ID)) {
-    await deleteDefaultDeleteRule(client, agentId, ownerId);
-  }
+  for (const toolId of removed) await deleteDefaultDeleteRule(client, agentId, ownerId, toolId);
   const added = await addGrants(client, agentId, ownerId, wanted);
-  if (added.includes(FILES_TOOL_ID)) {
-    await insertDefaultDeleteRule(client, agentId, ownerId);
-  }
+  for (const toolId of added) await insertDefaultDeleteRule(client, agentId, ownerId, toolId);
   await syncToolGrants(client, agentId, ownerId, version, previous);
 }
 
@@ -113,29 +111,37 @@ async function addGrants(
   return res.rows.map((r) => r.tool_id);
 }
 
+/** Deletes the default delete rule of `toolId`; a tool without one is a no-op. */
 async function deleteDefaultDeleteRule(
   client: pg.PoolClient,
   agentId: string,
   ownerId: string,
+  toolId: string,
 ): Promise<void> {
+  const conditions = DEFAULT_DELETE_RULE_CONDITIONS.get(toolId);
+  if (conditions === undefined) return;
   await client.query(
     `DELETE FROM policy.policy_rule
       WHERE scope = 'agent' AND scope_ref = $1 AND user_id = $2
         AND created_from_approval_id IS NULL AND always_ask AND mode = 'ask'
         AND conditions = $3::jsonb`,
-    [agentId, ownerId, DEFAULT_FILES_DELETE_RULE_CONDITIONS],
+    [agentId, ownerId, conditions],
   );
 }
 
+/** Inserts the default delete rule of `toolId`; a tool without one is a no-op. */
 async function insertDefaultDeleteRule(
   client: pg.PoolClient,
   agentId: string,
   ownerId: string,
+  toolId: string,
 ): Promise<void> {
+  const conditions = DEFAULT_DELETE_RULE_CONDITIONS.get(toolId);
+  if (conditions === undefined) return;
   await client.query(
     `INSERT INTO policy.policy_rule (id, user_id, scope, scope_ref, conditions, mode, always_ask)
      VALUES ($1, $2, 'agent', $3, $4::jsonb, 'ask', true)
      ON CONFLICT DO NOTHING`,
-    [newId(), ownerId, agentId, DEFAULT_FILES_DELETE_RULE_CONDITIONS],
+    [newId(), ownerId, agentId, conditions],
   );
 }

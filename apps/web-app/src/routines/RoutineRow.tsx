@@ -1,5 +1,5 @@
-import { useEffect, useRef, type RefObject } from 'react';
-import type { RoutineJson, RoutinesApi } from '../routinesApi';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import type { RoutineJson, RoutineRunJson, RoutinesApi } from '../routinesApi';
 import { usePatchState } from '../settings/usePatchState';
 import { RoutineRuns } from './RoutineRuns';
 import { formatNextFire, scheduleText, timezoneLabel } from './scheduleText';
@@ -10,7 +10,8 @@ import type { Outcome, RoutinesModel } from './useRoutines';
 export interface RoutineRowProps {
   routine: RoutineJson;
   api: Pick<RoutinesApi, 'listRoutineRuns'>;
-  model: Pick<RoutinesModel, 'toggle' | 'remove'>;
+  model: Pick<RoutinesModel, 'toggle' | 'remove'> &
+    Partial<Pick<RoutinesModel, 'runsKeys' | 'noteRuns'>>;
   onUnauthorized: () => void;
   onOpenThread?: (threadId: string) => void;
   /** Opens the edit dialog for this routine. */
@@ -199,6 +200,16 @@ function RowNotes({ name, state, patch, onDelete }: NotesProps) {
   );
 }
 
+/** Run history props that follow the live stream: the reload key and the task bookkeeping. */
+function useLiveRuns({ routine, model }: RoutineRowProps) {
+  const { runsKeys, noteRuns } = model;
+  const onLoaded = useCallback(
+    (loaded: readonly RoutineRunJson[]) => noteRuns?.(routine.id, loaded),
+    [noteRuns, routine.id],
+  );
+  return { onLoaded, runsKey: runsKeys?.[routine.id] };
+}
+
 /**
  * One routine: summary, pause/resume switch, run history and delete with an inline confirm.
  * @param props - the routine, its actions and handlers.
@@ -209,7 +220,7 @@ export function RoutineRow(props: RoutineRowProps) {
   const { state, patch, deleteRef } = useRowState();
   const { toggle, remove } = useRowActions(props, patch);
   const panelId = `routine-runs-${routine.id}`;
-  const runs = { api, routine, onUnauthorized, onOpenThread };
+  const runs = { api, routine, onUnauthorized, onOpenThread, ...useLiveRuns(props) };
   return (
     <li className="routine-row" aria-busy={state.busy}>
       <RowMain routine={routine} busy={state.busy} onToggle={() => void toggle()} />

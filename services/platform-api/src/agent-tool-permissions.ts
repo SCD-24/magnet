@@ -140,7 +140,7 @@ async function put(c: Call): Promise<void> {
  * Route `GET|PUT /v1/agents/:id/tools/:toolId/permissions`: read and change the level
  * (allow | ask | deny) of each action of a tool on the caller's agent. Registry NotFound answers
  * 404 (unknown or another user's agent, tool not on the allowlist), InvalidArgument 400,
- * FailedPrecondition 409 (built-in tool levels cannot be changed except files delete); an invalid
+ * FailedPrecondition 409 (built-in tool levels cannot be changed except files delete and routines delete); an invalid
  * body or id is 400 and a missing registry client 503. A tool id is a user tool ULID, an MCP tool
  * id (mcp_<server ULID>_<name>) or a built-in id (files, web_fetch, web_search).
  * @param deps - registry AgentAdmin client.

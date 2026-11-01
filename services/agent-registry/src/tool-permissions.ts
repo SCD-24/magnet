@@ -7,16 +7,17 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent } from './agents.js';
 import { newId, notFound, parseInput, ulidSchema, userIdSchema } from './common.js';
+import { DEFAULT_DELETE_RULE_CONDITIONS } from './first-party-grants.js';
 import { TOOL_REF_PART } from './tool-grants.js';
 
 type PermissionsInit = MessageInitShape<typeof ToolPermissionsResponseSchema>;
 
 /** Risk class reported for an action the catalogue has no class for. */
 const UNKNOWN_RISK = 'unknown';
-const FILES_TOOL_ID = 'files';
-const FILES_DELETE_ACTION = 'delete';
+const DELETE_ACTION = 'delete';
 const MAX_ACTIONS = 20;
-const FIRST_PARTY_MESSAGE = 'built-in tool levels cannot be changed except files delete';
+const FIRST_PARTY_MESSAGE =
+  'built-in tool levels cannot be changed except files delete and routines delete';
 const LEVELS = [
   ToolPermissionLevel.ALLOW,
   ToolPermissionLevel.ASK,
@@ -135,8 +136,8 @@ async function describe(
  * A level comes from the agent's registry-shaped per-action rules (agent scope, no approval, no
  * expiry, conditions exactly {"tool_ref":"<tool_id>@*:<action>"}): a deny rule wins over an ask
  * rule, and no rule means allow. risk_class is the class in tools.tool_version for the
- * allowlisted version, or "unknown" when there is none. Works for built-in tools too (files
- * delete is ask by default).
+ * allowlisted version, or "unknown" when there is none. Works for built-in tools too (files and
+ * routines delete are ask by default).
  * @param client - client scoped to the acting user.
  * @param req - request: userId, agentId, toolId.
  * @returns the tool's actions with level and risk class.
@@ -169,8 +170,8 @@ function checkChanges(
   if (!(FIRST_PARTY_TOOL_IDS as readonly string[]).includes(toolId)) return;
   const only = changes.every(
     (c) =>
-      toolId === FILES_TOOL_ID &&
-      c.action === FILES_DELETE_ACTION &&
+      DEFAULT_DELETE_RULE_CONDITIONS.has(toolId) &&
+      c.action === DELETE_ACTION &&
       c.level !== ToolPermissionLevel.DENY,
   );
   if (!only) throw new ConnectError(FIRST_PARTY_MESSAGE, Code.FailedPrecondition);
@@ -219,10 +220,9 @@ async function applyChange(
  * rules: allow = no rule, ask = an always-ask rule, deny = a deny rule; setting an action
  * deletes its existing registry-shaped rule and inserts the new one, all in the caller's
  * transaction. Grants are not touched (the allowlist sync owns them).
- * Built-in (first-party) tools: the registry may only toggle the default files delete rule, so
- * the only accepted change is action "delete" of tool "files" at allow or ask; any other change
- * to a built-in tool is FailedPrecondition ("built-in tool levels cannot be changed except
- * files delete").
+ * Built-in (first-party) tools: the registry may only toggle the default delete rule of a tool
+ * that has one (files, routines), so the only accepted change is action "delete" of such a tool
+ * at allow or ask; any other change to a built-in tool is FailedPrecondition (FIRST_PARTY_MESSAGE).
  * A concurrent Set that already inserted the same rule makes the insert a no-op (the files
  * delete rule has a unique index, migration 0056).
  * @param client - client scoped to the acting user.
@@ -231,7 +231,7 @@ async function applyChange(
  * @throws ConnectError NotFound (unknown or foreign agent, tool not on the allowlist, a
  *   non-built-in tool with no catalogue row visible to the user), InvalidArgument (action not on
  *   the allowlist or containing '@', '*' or ':', level UNSPECIFIED), FailedPrecondition
- *   (built-in tool change other than files delete).
+ *   (built-in tool change other than a files or routines delete).
  */
 export async function setToolPermissionsTx(
   client: pg.PoolClient,

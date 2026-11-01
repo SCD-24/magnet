@@ -13,7 +13,10 @@ use tonic::Status;
 use super::convert::{is_ulid, new_ulid, store_err};
 use super::Deps;
 use crate::clients::ClientError;
-use crate::eval::{parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION};
+use crate::eval::{
+    parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
+    INTERNAL_ROUTINES_DESTINATION,
+};
 use crate::oidc::{step_up_satisfied, OidcError};
 use crate::store::{self, ApprovalDetail, NewRule};
 use crate::token::unix_now;
@@ -297,7 +300,7 @@ fn rule_conditions(ap: &ApprovalDetail) -> Option<Value> {
     let dest = ap.action.get("destination")?.as_str()?;
     if matches!(
         dest,
-        INTERNAL_COMPUTER_DESTINATION | INTERNAL_FILES_DESTINATION
+        INTERNAL_COMPUTER_DESTINATION | INTERNAL_FILES_DESTINATION | INTERNAL_ROUTINES_DESTINATION
     ) {
         return Some(json!({"tool_ref": tool_ref}));
     }

@@ -22,6 +22,7 @@ const RULE_SQL = `INSERT INTO policy.policy_rule
   (id, user_id, scope, scope_ref, conditions, mode, always_ask)
   VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`;
 const DELETE_TOOL_REF = '{"tool_ref":"files@*:delete"}';
+const ROUTINES_DELETE_REF = '{"tool_ref":"routines@*:delete"}';
 
 describe.skipIf(!dbUrl)('first-party default files.delete rule (integration)', () => {
   let c: pg.Client;
@@ -88,6 +89,51 @@ describe.skipIf(!dbUrl)('first-party default files.delete rule (integration)', (
         [randomUlid(), A, 'agent', agent, '{"tool_ref":"computer@*:exec"}', 'ask', true],
         RLS_VIOLATION,
       );
+    } finally {
+      await c.query('ROLLBACK');
+    }
+  });
+
+  it('takes a routines grant and its default delete rule, but no other routines rule', async () => {
+    await c.query('BEGIN');
+    try {
+      const agent = randomUlid();
+      await asRole('registry_service', A);
+      await c.query(GRANT_SQL, [agent, 'routines', A]);
+      await c.query(RULE_SQL, [randomUlid(), A, 'agent', agent, ROUTINES_DELETE_REF, 'ask', true]);
+      await expectDenied(
+        c,
+        RULE_SQL,
+        [randomUlid(), A, 'agent', agent, '{"tool_ref":"routines@*:create"}', 'ask', true],
+        RLS_VIOLATION,
+      );
+      await expectDenied(
+        c,
+        RULE_SQL,
+        [randomUlid(), A, 'agent', agent, ROUTINES_DELETE_REF, 'allow', true],
+        RLS_VIOLATION,
+      );
+    } finally {
+      await c.query('ROLLBACK');
+    }
+  });
+
+  it('keeps one default routines.delete rule per agent', async () => {
+    await c.query('BEGIN');
+    try {
+      const agent = randomUlid();
+      await asRole('registry_service', A);
+      const params = (): unknown[] => [
+        randomUlid(),
+        A,
+        'agent',
+        agent,
+        ROUTINES_DELETE_REF,
+        'ask',
+        true,
+      ];
+      await c.query(RULE_SQL, params());
+      await expectDenied(c, RULE_SQL, params(), PG_UNIQUE_VIOLATION);
     } finally {
       await c.query('ROLLBACK');
     }
@@ -175,7 +221,9 @@ describe.skipIf(!dbUrl)('first-party default files.delete rule (integration)', (
       await c.query(GRANT_SQL, [agent, 'files', A]);
       await c.query(GRANT_SQL, [agent, 'computer', A]);
       await c.query(GRANT_SQL, [agent, 'custom-tool', A]);
+      await c.query(GRANT_SQL, [agent, 'routines', A]);
       await c.query(DEFAULT_RULE_SQL, [randomUlid(), A, agent]);
+      await c.query(RULE_SQL, [randomUlid(), A, 'agent', agent, ROUTINES_DELETE_REF, 'ask', true]);
       await c.query(DEFAULT_RULE_SQL, [randomUlid(), A, sibling]);
       await c.query(
         `INSERT INTO policy.policy_rule

@@ -332,14 +332,15 @@ function deleteSuccessTests(): void {
 }
 
 function loadStateTests(): void {
-  test('shows the empty state with guidance', async ({ page, request }) => {
+  test('shows the empty state with tool-aware guidance', async ({ page, request }) => {
     await control(request, { routines: 'empty' });
     const section = await openAfterSignIn(page);
     await expect(section.getByText('No routines yet.')).toBeVisible();
-    const help = section.getByText('Ask this agent in chat to set up recurring work.');
-    await expect(help).toBeVisible();
+    await expect(section.getByText(/Use New routine, or turn on the switch above/)).toBeVisible();
     await expect(section.getByRole('list')).toHaveCount(0);
     await expect(section.getByRole('status')).toHaveText('No routines.');
+    await section.getByRole('switch', { name: /manage its routines/ }).click();
+    await expect(section.getByText(/Ask this agent in chat .* or use New routine\./)).toBeVisible();
   });
 
   test('shows a loading state while the list loads', async ({ page, request }) => {

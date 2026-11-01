@@ -111,6 +111,30 @@ describe.skipIf(databaseUrl === undefined)('routines API (requires DATABASE_URL)
     expect((await h.call('DELETE', `/v1/routines/${created.id}`, 'a')).status).toBe(HTTP_NOT_FOUND);
   });
 
+  it('records the user as prompt author only when a PATCH carries a prompt', async () => {
+    const created = await create();
+    const author = (): Promise<string> =>
+      withUserContext(h.admin, h.userA, async (c) => {
+        const r = await c.query<{ prompt_author: string }>(
+          'SELECT prompt_author FROM scheduling.routine WHERE id = $1',
+          [created.id],
+        );
+        return r.rows[0]?.prompt_author ?? '';
+      });
+    expect(await author()).toBe('user');
+    const agentAuthor = `agent:${h.agentA}`;
+    await withUserContext(h.admin, h.userA, (c) =>
+      c.query('UPDATE scheduling.routine SET prompt_author = $2 WHERE id = $1', [
+        created.id,
+        agentAuthor,
+      ]),
+    );
+    await h.call('PATCH', `/v1/routines/${created.id}`, 'a', { name: 'Renamed' });
+    expect(await author()).toBe(agentAuthor);
+    await h.call('PATCH', `/v1/routines/${created.id}`, 'a', { prompt: 'New prompt' });
+    expect(await author()).toBe('user');
+  });
+
   it('computes next_fire_at in the routine timezone (DST aware)', async () => {
     const berlin = await create({ name: 'berlin' });
     const utc = await create({ name: 'utc', timezone: 'UTC' });

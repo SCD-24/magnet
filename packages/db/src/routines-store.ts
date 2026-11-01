@@ -1,0 +1,259 @@
+import type pg from 'pg';
+import { ulid } from 'ulid';
+import {
+  MAX_ROUTINES_PER_USER,
+  RoutineStoreError,
+  toJson,
+  validateFields,
+  validateName,
+  validatePrompt,
+  validateSchedule,
+  validateShape,
+  type PromptAuthor,
+  type RoutineFields,
+  type RoutineJson,
+  type RoutineRow,
+} from './routines-store-core.js';
+
+export * from './routines-store-core.js';
+
+const MICROS_PER_SECOND = 1_000_000;
+const COLUMNS = `id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
+  created_at, updated_at,
+  (extract(epoch FROM updated_at) * ${String(MICROS_PER_SECOND)})::bigint AS version`;
+const AGENT_OWNED_SQL = 'SELECT 1 FROM registry.agent WHERE id = $1 AND owner_id = $2';
+const LIST_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
+  WHERE user_id = $1 AND ($2::text IS NULL OR agent_id = $2) AND ($3::text IS NULL OR id < $3)
+  ORDER BY id DESC LIMIT $4`;
+const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+const COUNT_SQL = 'SELECT count(*)::int AS n FROM scheduling.routine WHERE user_id = $1';
+const BY_REQUEST_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
+  WHERE user_id = $1 AND created_request_id = $2`;
+const INSERT_SQL = `INSERT INTO scheduling.routine
+  (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
+   prompt_author, created_request_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12) RETURNING ${COLUMNS}`;
+const LOCK_ROW_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
+  WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR agent_id = $3) FOR UPDATE`;
+const UPDATE_SQL = `UPDATE scheduling.routine
+  SET name = $3, cron = $4, timezone = $5, event_filter = $6::jsonb, prompt = $7, enabled = $8,
+      prompt_author = CASE WHEN $9::boolean THEN $10 ELSE prompt_author END,
+      updated_at = clock_timestamp()
+  WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`;
+const DELETE_SQL = `DELETE FROM scheduling.routine
+  WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR agent_id = $3)`;
+
+const jsonOrNull = (value: unknown): string | null =>
+  value === null || value === undefined ? null : JSON.stringify(value);
+
+const notFound = (what: string): RoutineStoreError =>
+  new RoutineStoreError('not_found', `${what} not found`);
+
+/** Input of {@link createRoutine}. */
+export interface CreateRoutineInput extends RoutineFields {
+  userId: string;
+  agentId: string;
+  promptAuthor: PromptAuthor;
+  /** Idempotency key: a retried create with the same key returns the first routine. */
+  requestId?: string;
+}
+
+/** Fields {@link updateRoutine} may change. */
+export type RoutinePatch = Partial<Omit<RoutineFields, 'kind'>>;
+
+/** Input of {@link updateRoutine}. */
+export interface UpdateRoutineInput {
+  userId: string;
+  /** When set, only a routine of this agent is visible. */
+  agentId?: string;
+  routineId: string;
+  patch: RoutinePatch;
+  /** Version the caller last saw; a mismatch is a `conflict`. */
+  expectedVersion?: number;
+  /** Recorded as the prompt author when the patch changes the prompt. */
+  promptAuthor: PromptAuthor;
+}
+
+/** Input of {@link listRoutines}. */
+export interface ListRoutinesInput {
+  userId: string;
+  agentId?: string;
+  /** Cursor: only routines with an id below this. */
+  after?: string;
+  limit?: number;
+}
+
+/** Input of {@link deleteRoutine}. */
+export interface DeleteRoutineInput {
+  userId: string;
+  agentId?: string;
+  routineId: string;
+}
+
+async function assertAgentOwned(c: pg.PoolClient, userId: string, agentId: string): Promise<void> {
+  const r = await c.query(AGENT_OWNED_SQL, [agentId, userId]);
+  if ((r.rowCount ?? 0) === 0) throw notFound('agent');
+}
+
+/**
+ * List a user's routines, newest first, optionally only one agent's.
+ * @param c - client already inside a user-context transaction.
+ * @param input - user, optional agent scope, paging.
+ * @throws RoutineStoreError `not_found` when the scoped agent is not the user's.
+ */
+export async function listRoutines(
+  c: pg.PoolClient,
+  input: ListRoutinesInput,
+): Promise<RoutineJson[]> {
+  const { userId, agentId, after, limit = MAX_ROUTINES_PER_USER } = input;
+  if (agentId !== undefined) await assertAgentOwned(c, userId, agentId);
+  const params = [userId, agentId ?? null, after ?? null, limit];
+  const rows = await c.query<RoutineRow>(LIST_SQL, params);
+  const now = new Date();
+  return rows.rows.map((r) => toJson(r, now));
+}
+
+async function findByRequest(
+  c: pg.PoolClient,
+  input: CreateRoutineInput,
+): Promise<RoutineJson | null> {
+  if (input.requestId === undefined) return null;
+  const found = await c.query<RoutineRow>(BY_REQUEST_SQL, [input.userId, input.requestId]);
+  const row = found.rows[0];
+  if (row === undefined) return null;
+  if (row.agent_id !== input.agentId) {
+    throw new RoutineStoreError('conflict', 'request id already used by another routine');
+  }
+  return toJson(row, new Date());
+}
+
+async function assertUnderCap(c: pg.PoolClient, userId: string): Promise<void> {
+  const count = await c.query<{ n: number }>(COUNT_SQL, [userId]);
+  if ((count.rows[0]?.n ?? 0) >= MAX_ROUTINES_PER_USER) {
+    const message = `at most ${String(MAX_ROUTINES_PER_USER)} routines per user`;
+    throw new RoutineStoreError('limit', message);
+  }
+}
+
+async function insertRow(c: pg.PoolClient, i: CreateRoutineInput): Promise<RoutineRow> {
+  const params = [ulid(), i.userId, i.agentId, i.name, i.kind, i.cron, i.timezone];
+  const inserted = await c.query<RoutineRow>(INSERT_SQL, [
+    ...params,
+    jsonOrNull(i.eventFilter),
+    i.prompt,
+    i.enabled,
+    i.promptAuthor,
+    i.requestId ?? null,
+  ]);
+  const row = inserted.rows[0];
+  if (row === undefined) throw new Error('routine insert returned no row');
+  return row;
+}
+
+/**
+ * Create a routine. Serialised per user so the cap cannot be exceeded by concurrent creates;
+ * a repeated `requestId` returns the routine it created first.
+ * @param c - client already inside a user-context transaction.
+ * @param input - fields, owner, author and optional idempotency key.
+ * @throws RoutineStoreError `invalid`, `not_found` (agent), `limit`, or `conflict` (request id).
+ */
+export async function createRoutine(
+  c: pg.PoolClient,
+  input: CreateRoutineInput,
+): Promise<RoutineJson> {
+  validateFields(input);
+  await assertAgentOwned(c, input.userId, input.agentId);
+  // Serialise a user's creates so the limit cannot be exceeded by concurrent requests.
+  await c.query(LOCK_SQL, [input.userId]);
+  const existing = await findByRequest(c, input);
+  if (existing !== null) return existing;
+  await assertUnderCap(c, input.userId);
+  return toJson(await insertRow(c, input), new Date());
+}
+
+function merged(row: RoutineRow, patch: RoutinePatch): RoutineRow {
+  return {
+    ...row,
+    name: patch.name ?? row.name,
+    cron: patch.cron === undefined ? row.cron : patch.cron,
+    timezone: patch.timezone ?? row.timezone,
+    event_filter: patch.eventFilter === undefined ? row.event_filter : patch.eventFilter,
+    prompt: patch.prompt ?? row.prompt,
+    enabled: patch.enabled ?? row.enabled,
+  };
+}
+
+function validatePatch(patch: RoutinePatch, next: RoutineRow): void {
+  if (patch.name !== undefined) validateName(patch.name);
+  if (patch.prompt !== undefined) validatePrompt(patch.prompt);
+  validateShape({ kind: next.kind, cron: next.cron, eventFilter: next.event_filter });
+  if (patch.cron !== undefined || patch.timezone !== undefined) {
+    validateSchedule(next.cron, next.timezone);
+  }
+}
+
+async function lockRow(
+  c: pg.PoolClient,
+  i: { userId: string; agentId?: string; routineId: string },
+): Promise<RoutineRow> {
+  const found = await c.query<RoutineRow>(LOCK_ROW_SQL, [i.routineId, i.userId, i.agentId ?? null]);
+  const row = found.rows[0];
+  if (row === undefined) throw notFound('routine');
+  return row;
+}
+
+async function save(
+  c: pg.PoolClient,
+  userId: string,
+  n: RoutineRow,
+  author: { changed: boolean; value: PromptAuthor },
+): Promise<RoutineJson> {
+  const params = [n.id, userId, n.name, n.cron, n.timezone];
+  const saved = await c.query<RoutineRow>(UPDATE_SQL, [
+    ...params,
+    jsonOrNull(n.event_filter),
+    n.prompt,
+    n.enabled,
+    author.changed,
+    author.value,
+  ]);
+  const out = saved.rows[0];
+  if (out === undefined) throw notFound('routine');
+  return toJson(out, new Date());
+}
+
+/**
+ * Update a routine. A patch that carries a prompt records `promptAuthor` as the author.
+ * @param c - client already inside a user-context transaction.
+ * @param input - target, patch, optional expected version and author.
+ * @throws RoutineStoreError `invalid`, `not_found`, or `conflict` (stale `expectedVersion`; the
+ *   error detail carries the current routine).
+ */
+export async function updateRoutine(
+  c: pg.PoolClient,
+  input: UpdateRoutineInput,
+): Promise<RoutineJson> {
+  if (Object.values(input.patch).every((v) => v === undefined)) {
+    throw new RoutineStoreError('invalid', 'no fields to update');
+  }
+  const row = await lockRow(c, input);
+  if (input.expectedVersion !== undefined && input.expectedVersion !== Number(row.version)) {
+    const detail = { routine: toJson(row, new Date()) };
+    throw new RoutineStoreError('conflict', 'routine was changed; reload it', detail);
+  }
+  const next = merged(row, input.patch);
+  validatePatch(input.patch, next);
+  const author = { changed: input.patch.prompt !== undefined, value: input.promptAuthor };
+  return save(c, input.userId, next, author);
+}
+
+/**
+ * Delete a routine.
+ * @param c - client already inside a user-context transaction.
+ * @param input - user, optional agent scope, routine id.
+ * @throws RoutineStoreError `not_found` when no such routine is visible.
+ */
+export async function deleteRoutine(c: pg.PoolClient, input: DeleteRoutineInput): Promise<void> {
+  const r = await c.query(DELETE_SQL, [input.routineId, input.userId, input.agentId ?? null]);
+  if ((r.rowCount ?? 0) === 0) throw notFound('routine');
+}
