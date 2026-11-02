@@ -212,6 +212,9 @@ class ComputerStreamHub implements Stream {
       const bearer = (authorization ?? '').replace(/^Bearer\s+/i, '');
       return { userId: user.userId, expiresAt: id.expiresAt, bearer };
     } catch (err) {
+      if (err instanceof AuthError && err.reason === 'discovery') {
+        throw new Rejection(HTTP_UNAVAILABLE, 'auth_unavailable');
+      }
       if (err instanceof AuthError) throw new Rejection(HTTP_UNAUTHORIZED, 'unauthorized');
       throw upstream(err, 'registry_unavailable');
     }

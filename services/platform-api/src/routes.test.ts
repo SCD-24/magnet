@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { Agents, Computer, ProviderConnections } from '@magnet/guard-proto';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
+import { AuthError, createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -204,6 +204,16 @@ describe('routes', () => {
       message: 'authentication required',
     });
     expect(bad).toBe(401);
+  });
+
+  it.each([
+    ['discovery', 503, 'auth_unavailable', '5'],
+    ['expired', 401, 'unauthorized', null],
+  ] as const)('answers a %s token with %s %s', async (reason, status, code, retryAfter) => {
+    vi.spyOn(stubVerifier, 'verify').mockRejectedValueOnce(new AuthError(reason, 'rejected'));
+    const r = await get('/v1/agents');
+    const body = (await r.json()) as { code: string };
+    expect([r.status, r.headers.get('retry-after'), body.code]).toEqual([status, retryAfter, code]);
   });
 
   it('lists agents passing pagination through and capping limit', async () => {

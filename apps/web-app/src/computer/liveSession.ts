@@ -4,6 +4,7 @@ import {
   type ComputerViewTicket,
 } from '@magnet/api-contract';
 import { ApiError } from '../api';
+import type { RenewResult } from '../auth';
 import { computerStreamTarget, type ComputerAccess } from '../computerApi';
 import { loadRfb, type RfbClient } from './rfbLoader';
 
@@ -86,6 +87,14 @@ interface Session {
   ws: WebSocket | null;
   rfb: RfbClient | null;
   timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether this attempt was opened right after a renewal; another 4401 then ends the view. */
+  retried: boolean;
+  /** Whether a renewal is in flight, so the socket's own disconnect is not an end. */
+  renewing: boolean;
+}
+
+function newSession(retried = false): Session {
+  return { ws: null, rfb: null, timer: undefined, retried, renewing: false };
 }
 
 function isRunning(state: ComputerViewState | undefined): boolean {
@@ -184,7 +193,7 @@ export class LiveSession {
   /** Wakes the computer when needed and opens the view-only stream. */
   readonly watch = (): void => {
     this.teardown();
-    const s: Session = { ws: null, rfb: null, timer: undefined };
+    const s = newSession();
     this.session = s;
     if (isRunning(this.options().state)) void this.connect(s);
     else void this.wake(s);
@@ -240,13 +249,32 @@ export class LiveSession {
       const ws = new WebSocket(target.url, target.protocols);
       s.ws = ws;
       this.options().onViewer?.(ticket.viewer_id);
-      ws.addEventListener('close', (event) =>
-        this.finish(s, END_BY_CLOSE_CODE[event.code] ?? 'dropped'),
-      );
+      ws.addEventListener('close', (event) => this.onClose(s, event.code));
       this.view(s, new Rfb(this.host, ws, { shared: true }));
     } catch (error) {
       this.finish(s, endOf(error));
     }
+  }
+
+  /** Maps a close code to an end; a 4401 renews the credentials once and reconnects. */
+  private onClose(s: Session, code: number): void {
+    const renew = this.options().access.renew;
+    if (code !== ComputerStreamClose.sessionEnded)
+      this.finish(s, END_BY_CLOSE_CODE[code] ?? 'dropped');
+    else if (!renew || s.retried) this.finish(s, 'session');
+    else void this.renewAndReconnect(s, renew);
+  }
+
+  private async renewAndReconnect(s: Session, renew: () => Promise<RenewResult>): Promise<void> {
+    s.renewing = true;
+    const outcome = await renew().catch((): RenewResult => 'unavailable');
+    if (this.session !== s) return;
+    if (outcome === 'rejected') return this.finish(s, 'session');
+    if (outcome === 'unavailable') return this.finish(s, 'dropped');
+    this.teardown();
+    const next = newSession(true);
+    this.session = next;
+    await this.connect(next);
   }
 
   /** Configures the noVNC client as view only and reports its connect and disconnect. */
@@ -255,8 +283,12 @@ export class LiveSession {
     this.applyInteractive(rfb);
     s.rfb = rfb;
     rfb.addEventListener('connect', () => {
-      if (this.session === s) this.show({ phase: 'live' });
+      if (this.session !== s) return;
+      s.retried = false;
+      this.show({ phase: 'live' });
     });
-    rfb.addEventListener('disconnect', () => this.finish(s, 'dropped'));
+    rfb.addEventListener('disconnect', () => {
+      if (!s.renewing) this.finish(s, 'dropped');
+    });
   }
 }

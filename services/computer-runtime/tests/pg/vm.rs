@@ -169,6 +169,27 @@ async fn idle_steps_each_append_one_event_and_wake_resumes() {
     assert_eq!(reasons, ["create", "hibernate", "pause", "started", "wake"]);
 }
 
+#[tokio::test]
+async fn the_image_digest_is_stored_at_cold_boot_and_a_rebuilt_image_resets_the_vm() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    e.driver.set_image_digest(Some("digest-a"));
+    let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    let stored = e.lifecycle.status(&shared(&user)).await.unwrap();
+    assert_eq!(stored.image_digest.as_deref(), Some("digest-a"));
+
+    e.driver.set_image_digest(Some("digest-b"));
+    let reset = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    assert_eq!(
+        (reset.id.as_str(), reset.state),
+        (vm.id.as_str(), VmState::Running)
+    );
+    assert_eq!(e.driver.count("reset"), 1);
+    let stored = e.lifecycle.status(&shared(&user)).await.unwrap();
+    assert_eq!(stored.image_digest.as_deref(), Some("digest-b"));
+}
+
 /// Sets a VM's state and claim directly, as another runtime instance mid-call would have.
 async fn set_claim(pool: &PgPool, user: &str, id: &str, state: &str, claim: (&str, i64)) {
     let mut tx = scoped(pool, "computer_service", user).await;

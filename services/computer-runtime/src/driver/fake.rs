@@ -125,6 +125,7 @@ pub struct FakeDriver {
     delay: Mutex<Duration>,
     vms: Mutex<HashMap<String, FakeVm>>,
     renewals: Mutex<HashSet<String>>,
+    image_digest: Mutex<Option<String>>,
     strict: bool,
 }
 
@@ -174,6 +175,11 @@ impl FakeDriver {
     /// Makes [`VmDriver::renewal_due`] answer due for `vm_id` until its next successful reset.
     pub fn set_renewal_due(&self, vm_id: &str) {
         self.renewals.lock().unwrap().insert(vm_id.to_string());
+    }
+
+    /// Makes [`VmDriver::image_digest`] answer `digest` for every VM (`None` by default).
+    pub fn set_image_digest(&self, digest: Option<&str>) {
+        *self.image_digest.lock().unwrap() = digest.map(str::to_string);
     }
 
     /// Makes every call take `delay`, widening race windows in tests.
@@ -268,6 +274,10 @@ impl VmDriver for FakeDriver {
     async fn renewal_due(&self, vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
         let due = self.renewals.lock().unwrap().contains(&vm.id);
         Ok(due.then_some("identity expires within the renewal margin"))
+    }
+    /// Not recorded as a call.
+    async fn image_digest(&self, _vm: &VmSpec) -> Result<Option<String>, DriverError> {
+        Ok(self.image_digest.lock().unwrap().clone())
     }
     /// Not recorded as a call.
     async fn has_vmm(&self, vm: &VmSpec) -> Result<bool, DriverError> {

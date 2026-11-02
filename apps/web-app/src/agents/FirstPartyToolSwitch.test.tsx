@@ -35,7 +35,7 @@ describe('first-party tool switch', () => {
         description="the thing"
       />,
     );
-    return { putAgentTools };
+    return { getAgentTools, putAgentTools };
   }
   const toggle = () => screen.getByRole('switch', { name: 'Manage routines' });
 
@@ -64,6 +64,21 @@ describe('first-party tool switch', () => {
     fireEvent.click(toggle());
     await settle();
     expect(putAgentTools).toHaveBeenCalledWith('a1', [WEB], 3, true);
+  });
+
+  it('saves against the latest version when the definition changed elsewhere', async () => {
+    const { getAgentTools, putAgentTools } = setup(false);
+    await settle();
+    getAgentTools.mockResolvedValue({ version: 4, tools: [entry(WEB)] });
+    fireEvent.click(toggle());
+    await settle();
+    expect(putAgentTools).toHaveBeenCalledWith(
+      'a1',
+      [WEB, expect.objectContaining({ tool_id: 'routines' })],
+      4,
+      true,
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows the description in the alert when saving fails', async () => {

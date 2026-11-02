@@ -151,6 +151,13 @@ pub trait VmDriver: Send + Sync {
     async fn renewal_due(&self, _vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
         Ok(None)
     }
+    /// The digest of the image `vm` boots from as it is now on disk, which changes on every
+    /// rebuild of that image. A VM that cold-booted from another digest runs a stale image and
+    /// must be cold-booted (`reset`) before it is used. `None` (the default) when the image has
+    /// no digest, so a VM is never judged stale. Cheap: no guest call.
+    async fn image_digest(&self, _vm: &VmSpec) -> Result<Option<String>, DriverError> {
+        Ok(None)
+    }
     /// Whether the driver holds a VMM (running or paused) for `vm`. Cheap: no guest call. `true`
     /// (the default) for a driver that cannot tell, so callers keep trusting the row.
     async fn has_vmm(&self, _vm: &VmSpec) -> Result<bool, DriverError> {

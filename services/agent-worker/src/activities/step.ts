@@ -49,7 +49,7 @@ import type { StepOutcome } from './usage.js';
 /** Max tokens per call; 0 asks the model gateway for the model's own output cap. */
 export const MAX_TOKENS = 0;
 /** Max model calls per step. */
-export const MAX_TOOL_ROUNDS = 8;
+export const MAX_TOOL_ROUNDS = 24;
 /** Newest screenshots sent with each model call; older ones are sent as the detached marker. */
 export const KEEP_RECENT_SCREENSHOTS = 2;
 const TOO_MANY_ROUNDS_TEXT = 'I stopped after too many tool calls without reaching an answer.';

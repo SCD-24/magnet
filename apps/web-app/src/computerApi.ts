@@ -9,6 +9,7 @@ import {
   type PutComputerSettings,
 } from '@magnet/api-contract';
 import { send, type ApiConfig } from './api';
+import type { RenewResult } from './auth';
 
 /** Subprotocol noVNC offers; the gateway selects it over the bearer one. */
 const BINARY_PROTOCOL = 'binary';
@@ -48,6 +49,11 @@ export interface ComputerAccess {
   streamUrl: string;
   /** Current bearer token, or null once signed out. */
   getToken: () => string | null;
+  /**
+   * Renews the credentials (shared, deduplicated) after the stream closes with 4401. Without it
+   * a 4401 ends the live view as signed out.
+   */
+  renew?: () => Promise<RenewResult>;
 }
 
 function computerUrl(base: string, agentId: string, suffix = ''): string {

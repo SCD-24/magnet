@@ -207,6 +207,32 @@ impl VmStore for PgStore {
             .map_err(|e| backend(&e))
     }
 
+    async fn set_image_digest(
+        &self,
+        row: &VmRow,
+        digest: Option<&str>,
+    ) -> Result<Option<VmRow>, StoreError> {
+        let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
+        let sql = format!(
+            "UPDATE computer.vm SET image_digest = $3, version = version + 1 \
+             WHERE id = $1::text AND user_id = $2::text AND version = $4 \
+             RETURNING {COLUMNS}"
+        );
+        let updated = sqlx::query(&sql)
+            .bind(&row.id)
+            .bind(&row.user_id)
+            .bind(digest)
+            .bind(row.version)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        updated
+            .map(|r| row_of(&r))
+            .transpose()
+            .map_err(|e| backend(&e))
+    }
+
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {
         let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
         sqlx::query(

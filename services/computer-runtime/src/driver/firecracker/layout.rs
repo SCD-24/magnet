@@ -258,6 +258,12 @@ pub fn image_kernel(cfg: &FirecrackerConfig, version: &str) -> Result<PathBuf, D
     Ok(image_dir(cfg, version)?.join("vmlinux"))
 }
 
+/// Manifest of an image, written by `scripts/agent-vm-image.sh`:
+/// `<image_dir>/<version>/manifest.json`.
+pub fn image_manifest(cfg: &FirecrackerConfig, version: &str) -> Result<PathBuf, DriverError> {
+    Ok(image_dir(cfg, version)?.join("manifest.json"))
+}
+
 fn image_dir(cfg: &FirecrackerConfig, version: &str) -> Result<PathBuf, DriverError> {
     Ok(cfg.image_dir.join(validate_image_version(version)?))
 }

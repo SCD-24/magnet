@@ -110,6 +110,9 @@ pub struct VmRow {
     pub shared_enabled: bool,
     /// Image the VM boots from.
     pub image_version: String,
+    /// Digest of the image the VM last cold-booted from ([`crate::driver::VmDriver::image_digest`]);
+    /// `None` when that image had none, or the VM has not cold-booted since digests were recorded.
+    pub image_digest: Option<String>,
     /// Unix seconds of the last activity.
     pub last_active_at: i64,
     /// Unix seconds of the last state change (for a FAILED VM: when it failed).
@@ -349,6 +352,15 @@ pub trait VmStore: Send + Sync {
         row: &VmRow,
         enabled: bool,
         now: i64,
+    ) -> Result<Option<VmRow>, StoreError>;
+
+    /// Records on the VM row the digest of the image it is about to cold-boot from, if its stored
+    /// `version` still equals `row.version`, bumping the version. Written under the caller's own
+    /// start or reset claim. `Ok(None)` when another writer got there first. Appends no event.
+    async fn set_image_digest(
+        &self,
+        row: &VmRow,
+        digest: Option<&str>,
     ) -> Result<Option<VmRow>, StoreError>;
 
     /// Records activity on a VM without changing its state, bumping its version so a racing

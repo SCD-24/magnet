@@ -31,6 +31,9 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
+const HTTP_SERVICE_UNAVAILABLE = 503;
+/** Seconds a caller should wait before retrying after an auth discovery failure. */
+export const AUTH_RETRY_AFTER_SECONDS = 5;
 const BEARER_PATTERN = /^Bearer\s+\S+/i;
 const MENTION_PATTERN = /@([a-z0-9-]+)/g;
 // channel is set only by the mTLS channel route, never by a web caller.
@@ -197,6 +200,17 @@ function insertEvent(
   });
 }
 
+/** Answer a failed authentication: 503 when the IdP is unreachable, 401 when the token is bad. */
+function sendAuthError(res: ServerResponse, err: AuthError): void {
+  if (err.reason === 'discovery') {
+    res.setHeader('Retry-After', String(AUTH_RETRY_AFTER_SECONDS));
+    const message = 'authentication service unavailable';
+    sendError(res, HTTP_SERVICE_UNAVAILABLE, 'auth_unavailable', message);
+    return;
+  }
+  sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
+}
+
 async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: ServerResponse) {
   if (!BEARER_PATTERN.test(req.headers.authorization ?? '')) {
     sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
@@ -210,7 +224,7 @@ async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: Serve
     return userId ?? undefined;
   } catch (err) {
     if (!(err instanceof AuthError)) throw err;
-    sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
+    sendAuthError(res, err);
     return undefined;
   }
 }

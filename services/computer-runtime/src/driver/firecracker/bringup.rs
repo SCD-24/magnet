@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use super::api::ApiClient;
+use super::config::FirecrackerConfig;
 use super::layout::{self, VmLayout};
 use super::{archive, files, identity, net, process};
 use super::{FirecrackerDriver, OpGuard, API_TIMEOUT};
@@ -165,9 +166,67 @@ impl FirecrackerDriver {
     }
 }
 
+/// The `digest` of the image `version` as its manifest records it now
+/// ([`layout::image_manifest`]); `None` when there is no manifest or it records no digest (an
+/// image built before digests were recorded). A manifest that cannot be read or parsed, or whose
+/// digest is not a string, is an error.
+pub(super) fn image_digest(
+    cfg: &FirecrackerConfig,
+    version: &str,
+) -> Result<Option<String>, DriverError> {
+    let path = layout::image_manifest(cfg, version)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(files::io_err(&path, &e)),
+    };
+    let manifest: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| DriverError::new(format!("{}: {e}", path.display())))?;
+    match manifest.get("digest") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(d)) => Ok(Some(d.clone())),
+        Some(_) => Err(DriverError::new(format!(
+            "{}: digest is not a string",
+            path.display()
+        ))),
+    }
+}
+
 fn vmm_api(guard: &mut OpGuard) -> Result<ApiClient, DriverError> {
     guard
         .vmm_mut()
         .map(|v| v.api().clone())
         .ok_or_else(|| DriverError::new("no vmm launched"))
+}
+
+#[cfg(test)]
+mod image_digest_tests {
+    use super::super::config::tests::{base_env, parse};
+    use super::*;
+
+    fn cfg(image_dir: &std::path::Path) -> FirecrackerConfig {
+        let mut env = base_env();
+        env.insert("FIRECRACKER_IMAGE_DIR", image_dir.display().to_string());
+        parse(&env).unwrap()
+    }
+
+    #[test]
+    fn the_digest_is_read_from_the_image_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = cfg(dir.path());
+        assert_eq!(image_digest(&cfg, "dev").unwrap(), None, "no manifest");
+
+        std::fs::create_dir(dir.path().join("dev")).unwrap();
+        let manifest = dir.path().join("dev/manifest.json");
+        std::fs::write(&manifest, r#"{"version":"dev"}"#).unwrap();
+        assert_eq!(image_digest(&cfg, "dev").unwrap(), None, "no digest");
+
+        std::fs::write(&manifest, r#"{"version":"dev","digest":"abc"}"#).unwrap();
+        assert_eq!(image_digest(&cfg, "dev").unwrap().as_deref(), Some("abc"));
+
+        for bad in ["{", r#"{"digest":1}"#] {
+            std::fs::write(&manifest, bad).unwrap();
+            assert!(image_digest(&cfg, "dev").is_err(), "{bad}");
+        }
+    }
 }

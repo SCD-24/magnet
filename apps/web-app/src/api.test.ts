@@ -122,6 +122,19 @@ describe('api', () => {
     expect(describeApiError(error)).not.toBe('');
   });
 
+  it('reports a 503 auth_unavailable as temporary, not as a sign-out', async () => {
+    reply(503, { code: 'auth_unavailable', message: 'm' });
+    const error = await api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      status: 503,
+      code: 'auth_unavailable',
+      reason: 'auth_unavailable',
+    });
+    expect(describeApiError(error)).toBe(
+      'Sign-in service is temporarily unavailable. Try again in a moment.',
+    );
+  });
+
   it('ignores a legacy error body and maps by status', async () => {
     reply(401, { error: 'step_up_required' });
     const error = await api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);

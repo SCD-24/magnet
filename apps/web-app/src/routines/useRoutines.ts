@@ -80,7 +80,9 @@ function upsertRoutine(ctx: Ctx, routine: RoutineJson, existing: boolean): void 
 
 async function refresh(ctx: Ctx): Promise<void> {
   try {
-    ctx.setRoutines(await ctx.api.listAllRoutines(ctx.agentId));
+    const routines = await ctx.api.listAllRoutines(ctx.agentId);
+    ctx.setRoutines(routines);
+    ctx.announce(loadedText(routines.length));
   } catch (error) {
     if (isUnauthorized(error)) ctx.onUnauthorized();
   }

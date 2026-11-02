@@ -15,6 +15,7 @@ export const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
+const HTTP_SERVICE_UNAVAILABLE = 503;
 const HTTP_NO_CONTENT = 204;
 
 /** Categories of API failure. */
@@ -26,6 +27,7 @@ export type ApiCode =
   | 'step_up_required'
   | 'conflict'
   | 'not_found'
+  | 'auth_unavailable'
   | 'unknown';
 
 /** Error raised for any non-2xx response. */
@@ -236,6 +238,8 @@ function codeFor(status: number, serverCode: unknown): ApiCode {
   if (status === HTTP_NOT_FOUND) return 'not_found';
   if (status === HTTP_BAD_REQUEST) return 'validation';
   if (status === HTTP_TOO_LARGE) return 'too_large';
+  if (status === HTTP_SERVICE_UNAVAILABLE && serverCode === 'auth_unavailable')
+    return 'auth_unavailable';
   return 'unknown';
 }
 
@@ -359,6 +363,7 @@ const ERROR_TEXT: Record<ApiCode, string> = {
   step_up_required: 'Confirm it is you to continue.',
   conflict: 'That request was already handled.',
   not_found: 'That request no longer exists.',
+  auth_unavailable: 'Sign-in service is temporarily unavailable. Try again in a moment.',
   unknown: 'Could not send your message.',
 };
 

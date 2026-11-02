@@ -68,7 +68,7 @@ async function handleCallback(auth: AuthClient): Promise<CallbackResult> {
 }
 
 /** Builds the HTTP clients the app talks to, plus the Computer tab's stream address. */
-function services(env: Env, auth: AuthClient) {
+function services(env: Env, auth: RenewableAuth) {
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
   const { getToken } = auth;
   return {
@@ -78,6 +78,7 @@ function services(env: Env, auth: AuthClient) {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),
       streamUrl: `${env.platformWsUrl}/v1/computer/stream`,
       getToken,
+      renew: () => auth.renew(),
     },
   };
 }

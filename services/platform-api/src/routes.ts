@@ -38,6 +38,7 @@ import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import { dispatchAgentSpend } from './agent-budget.js';
 import { AGENT_USAGE_PATH } from './agent-usage.js';
+import { sendAuthError } from './auth-unavailable.js';
 import {
   AGENT_APPROVALS_PATH,
   APPROVALS_PATH,
@@ -116,7 +117,6 @@ interface Caller {
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
-const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
 /** Default page size for list endpoints. */
 export const DEFAULT_LIMIT = 50;
@@ -388,7 +388,7 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
       caller = await authenticate(deps, req);
     } catch (err) {
       if (!(err instanceof AuthError)) throw err;
-      return sendError(res, HTTP_UNAUTHORIZED, 'unauthorized', 'authentication required');
+      return sendAuthError(res, err);
     }
     await dispatch(deps, caller, req, path, res);
   };

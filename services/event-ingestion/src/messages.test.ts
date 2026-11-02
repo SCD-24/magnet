@@ -1,9 +1,20 @@
+import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
-import { extractMentions } from './messages.js';
-import { listen, ORIGIN, post, threadId, verifyCalls, NEW_TOKEN } from './messages-harness.js';
+import { AuthError, createLogger } from '@magnet/service-kit';
+import type { BearerVerifier } from '@magnet/service-kit';
+import { AUTH_RETRY_AFTER_SECONDS, createMessagesHandler, extractMentions } from './messages.js';
+import {
+  listen,
+  ORIGIN,
+  post,
+  threadId,
+  users,
+  verifyCalls,
+  NEW_TOKEN,
+} from './messages-harness.js';
 
 const OVERSIZE = 70 * 1024;
 
@@ -79,5 +90,46 @@ describe('POST /v1/messages (no db)', () => {
     });
     expect(res.status).toBe(204);
     expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+  });
+});
+
+const JWKS_DOWN = 'Bearer jwks-down';
+const discoveryVerifier: BearerVerifier = {
+  verify: async (h) => {
+    if (h === JWKS_DOWN) throw new AuthError('discovery', 'OIDC discovery failed');
+    throw new AuthError('invalid', 'bad');
+  },
+};
+
+function listenWithVerifier(verifier: BearerVerifier): Promise<Server> {
+  const handler = createMessagesHandler({
+    verifier,
+    users,
+    pool: unreachable,
+    webOrigin: ORIGIN,
+    logger: createLogger('test', 'silent'),
+  });
+  const server = createServer(handler);
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r(server)));
+}
+
+describe('POST /v1/messages when OIDC discovery fails', () => {
+  let server: Server;
+  beforeAll(async () => {
+    server = await listenWithVerifier(discoveryVerifier);
+  });
+  afterAll(() => new Promise((r) => server.close(r)));
+
+  it('503 auth_unavailable with Retry-After when JWKS is down', async () => {
+    const res = await post(server, { threadId, text: 'hi' }, JWKS_DOWN);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe(String(AUTH_RETRY_AFTER_SECONDS));
+    const body = { code: 'auth_unavailable', message: 'authentication service unavailable' };
+    expect(await res.json()).toEqual(body);
+  });
+  it('401 for an invalid token while discovery is failing', async () => {
+    const res = await post(server, { threadId, text: 'hi' }, 'Bearer forged');
+    expect(res.status).toBe(401);
+    expect(res.headers.get('retry-after')).toBeNull();
   });
 });

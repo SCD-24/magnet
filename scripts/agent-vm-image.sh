@@ -25,7 +25,9 @@
 # Outputs:
 #   $OUT/$VM_IMAGE_VERSION/rootfs.ext4     root filesystem (/dev/vda); /dev/vdb is mounted at /home (nofail)
 #   $OUT/$VM_IMAGE_VERSION/vmlinux         Firecracker CI kernel 6.1.155 (md5 verified)
-#   $OUT/$VM_IMAGE_VERSION/manifest.json   version, git sha, keyset root public key, sha256 of each file, boot_args
+#   $OUT/$VM_IMAGE_VERSION/manifest.json   version, git sha, keyset root public key, sha256 of each file, boot_args,
+#                                          and digest: sha256 over the file hashes, new on every build
+#                                          (computer-runtime cold-boots a VM whose recorded digest differs)
 #   $OUT/bin/firecracker, $OUT/bin/jailer  Firecracker v1.17.0 (sha256 verified)
 set -euo pipefail
 
@@ -141,6 +143,9 @@ cp --sparse=always "$rootfs" "$out/$version/rootfs.ext4"
 log "writing manifest.json"
 rootfs_sha=$(sha256sum "$out/$version/rootfs.ext4" | awk '{print $1}')
 kernel_sha=$(sha256sum "$out/$version/vmlinux" | awk '{print $1}')
+# The image's identity: mkfs.ext4 stamps a fresh UUID and timestamps, so every build differs even
+# when VM_IMAGE_VERSION (the directory name) stays the same.
+digest=sha256:$(printf 'rootfs.ext4 %s\nvmlinux %s\n' "$rootfs_sha" "$kernel_sha" | sha256sum | awk '{print $1}')
 esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 cat >"$out/$version/manifest.json" <<JSON
 {
@@ -152,7 +157,8 @@ cat >"$out/$version/manifest.json" <<JSON
     "rootfs.ext4": { "sha256": "$rootfs_sha" },
     "vmlinux": { "sha256": "$kernel_sha" }
   },
-  "boot_args": "$(esc "$boot_args")"
+  "boot_args": "$(esc "$boot_args")",
+  "digest": "$digest"
 }
 JSON
 log "done: $out/$version"

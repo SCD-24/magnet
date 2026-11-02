@@ -92,6 +92,17 @@ The Firecracker driver (`driver/firecracker/`):
   `snapshot.consumed/` before the call returns (if that fails, the new VMM is killed), and deletes
   it once the VM runs; a consumed snapshot is never restored, reported or archived again. Reset kills the VMM, drops the snapshot and the rootfs copy, and boots from
   the image again, keeping the workspace volume.
+- **Image digest.** `scripts/agent-vm-image.sh` writes a `digest` into each image's
+  `manifest.json`: a sha256 over the hashes of `rootfs.ext4` and `vmlinux`, new on every build even
+  when the version directory (`dev`) is reused. Every cold boot (start, reset) records the digest of
+  the image it boots from on the VM row (`computer.vm.image_digest`). When a RUNNING, PAUSED,
+  HIBERNATED or ARCHIVED VM is ensured (`EnsureRunning`, an action, or opening a stream) and its
+  recorded digest is not the digest of `<FIRECRACKER_IMAGE_DIR>/<image_version>/manifest.json` now,
+  it is reset instead of used, resumed or restored: a cold boot from the rebuilt image that keeps
+  the workspace volume and drops any snapshot, logged with the recorded and current digests. A VM
+  with no recorded digest (booted before digests were recorded, or from an image without one) is
+  reset once its image has a digest. An image with no manifest or no `digest` never makes a VM
+  stale; nor does a manifest that cannot be parsed, which is logged as a warning.
 - **Archive directory.** `FIRECRACKER_ARCHIVE_DIR` is a directory on a cold-tier volume, outside
   `FIRECRACKER_STATE_DIR`. Archive requires that no VMM runs. It copies the workspace volume, the
   volume id and any snapshot (with the rootfs copy it runs on) into a temporary directory

@@ -41,17 +41,21 @@ interface Toggle {
 
 /**
  * Runs one save of the allowlist; reports success to `onSaved` and failure in `message`. The
- * click is the user's explicit action, so it is sent with acknowledge (the registry otherwise
- * refuses any tool-set change with eval_required). A 409 reloads through `onSaved`.
+ * latest tools and version are read right before the save, so a definition saved elsewhere
+ * since the panel loaded does not make it stale. The click is the user's explicit action, so
+ * it is sent with acknowledge (the registry otherwise refuses any tool-set change with
+ * eval_required). A 409 reloads through `onSaved`.
  */
 function useSave(props: FirstPartyToolSwitchProps, onSaved: () => void) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
-  const run = async (tools: AgentToolGrant[], version: number) => {
+  const run = async (toolId: string, on: boolean) => {
     setSaving(true);
     setMessage('');
     try {
-      await props.api.putAgentTools(props.agentId, tools, version, true);
+      const latest = await props.api.getAgentTools(props.agentId);
+      const tools = withTool(latest.tools.map(toGrant), toolId, on);
+      await props.api.putAgentTools(props.agentId, tools, latest.version, true);
       onSaved();
     } catch (error) {
       if (error instanceof ApiError && error.code === 'unauthorized') props.onUnauthorized();
@@ -73,8 +77,7 @@ function useToolToggle(props: FirstPartyToolSwitchProps): Toggle | null {
   const current = load.data;
   if (!current) return null;
   const on = current.tools.some((grant) => grant.tool_id === toolId);
-  const change = () =>
-    void save.run(withTool(current.tools.map(toGrant), toolId, !on), current.version);
+  const change = () => void save.run(toolId, !on);
   return { on, saving: save.saving, message: save.message, change };
 }
 

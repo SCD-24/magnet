@@ -12,7 +12,7 @@ use super::{backend, Tx, EVENT_SOURCE, EVENT_TYPE};
 
 pub(super) const COLUMNS: &str =
     "id::text AS id, user_id::text AS user_id, kind, agent_id::text AS agent_id, \
-     state, shared_enabled, image_version, \
+     state, shared_enabled, image_version, image_digest, \
      extract(epoch FROM last_active_at)::bigint AS last_active, \
      extract(epoch FROM state_changed_at)::bigint AS state_changed, version, pending_op, \
      extract(epoch FROM pending_until)::bigint AS pending_until";
@@ -54,6 +54,7 @@ pub(super) fn row_of(r: &PgRow) -> Result<VmRow, sqlx::Error> {
         state: VmState::parse(&state).ok_or_else(|| bad("state", &state))?,
         shared_enabled: r.try_get("shared_enabled")?,
         image_version: r.try_get("image_version")?,
+        image_digest: r.try_get("image_digest")?,
         last_active_at: r.try_get("last_active")?,
         state_changed_at: r.try_get("state_changed")?,
         version: r.try_get("version")?,

@@ -1,6 +1,6 @@
 import { withUserContext } from '@magnet/db';
 import type { ModelMessage, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
-import { ulid } from 'ulid';
+import { monotonicFactory, ulid } from 'ulid';
 import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
 import { stepUsageSchema } from '@magnet/runtime-contracts';
 import { z } from 'zod';
@@ -266,6 +266,12 @@ export function checkpointFor(
   return checkpoint === undefined ? undefined : withIntents(checkpoint, store, key);
 }
 
+/**
+ * Shared by the turn ids of every step: within one millisecond a plain `ulid()` does not order its
+ * ids, so the reply could sort before the user turn it answers.
+ */
+const newTurnId = monotonicFactory();
+
 /** Persist the final reply of a step (a suspension is returned as it is) and drop its checkpoint. */
 export async function finish(
   deps: ActivityDeps,
@@ -276,8 +282,8 @@ export async function finish(
   let result: StepResult = out as StepResult;
   if (out.kind === 'final') {
     const ids = {
-      userTurnId: (deps.newId ?? ulid)(),
-      replyId: (deps.newId ?? ulid)(),
+      userTurnId: (deps.newId ?? newTurnId)(),
+      replyId: (deps.newId ?? newTurnId)(),
       callId: ulid(),
     };
     const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>

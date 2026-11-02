@@ -76,8 +76,7 @@ function fakeStream() {
   return { stream, handlers, emit, reconnect };
 }
 
-function setupLive(tools: object[] = []) {
-  const api = makeApi();
+function setupLive(tools: object[] = [], api = makeApi()) {
   const live = fakeStream();
   const toolsApi = {
     getAgentTools: jest.fn().mockResolvedValue({ version: 1, tools }),
@@ -147,6 +146,15 @@ describe('RoutinesSection list', () => {
     setup(makeApi([]));
     expect(await screen.findByText('No routines yet.')).toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('keeps the status in step with the list after a live update adds a routine', async () => {
+    const { api, emit } = setupLive([], makeApi([]));
+    expect(await screen.findByText('No routines yet.')).toBeInTheDocument();
+    api.listAllRoutines.mockResolvedValue([DAILY]);
+    await emit('trigger.fired', { agentId: 'A1' });
+    await loaded();
+    expect(screen.getByRole('status')).toHaveTextContent(/^1 routine loaded\.$/);
   });
 
   it('shows an error with Retry that reloads', async () => {

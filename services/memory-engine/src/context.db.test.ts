@@ -25,6 +25,7 @@ describe.skipIf(!hasDb)('BuildContext (requires DATABASE_URL)', () => {
   const agentA = unique();
   const agentOther = unique();
   const thread = unique();
+  const pairThread = unique();
   const itemIds = [unique(), unique(), unique(), unique()];
 
   async function turn(user: string, i: number, text: string): Promise<void> {
@@ -59,7 +60,9 @@ describe.skipIf(!hasDb)('BuildContext (requires DATABASE_URL)', () => {
   afterAll(async () => {
     for (const user of [userA, userB]) {
       await withUserContext(pool(), user, async (c) => {
-        await c.query('DELETE FROM history.interaction_turn WHERE thread_id = $1', [thread]);
+        await c.query('DELETE FROM history.interaction_turn WHERE thread_id = ANY($1)', [
+          [thread, pairThread],
+        ]);
         await c.query('DELETE FROM memory.memory_item WHERE id = ANY($1)', [itemIds]);
       });
     }
@@ -75,6 +78,29 @@ describe.skipIf(!hasDb)('BuildContext (requires DATABASE_URL)', () => {
       maxTurns: 2,
     });
     expect(last.turns.map((t) => t.text)).toEqual(['a1', 'a2']);
+  });
+
+  it('puts the user turn before its agent reply when created_at is equal, whatever the ids', async () => {
+    const at = new Date(BASE);
+    const rows = [
+      ['0' + '0'.repeat(25), 'agent', 'reply'],
+      ['0' + 'Z'.repeat(25), 'user', 'question'],
+    ];
+    for (const [id, role, text] of rows) {
+      await withUserContext(pool(), userA, (c) =>
+        c.query(
+          `INSERT INTO history.interaction_turn (id, user_id, thread_id, agent_id, role, content, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [id, userA, pairThread, agentA, role, text, at],
+        ),
+      );
+    }
+    const res = await client().buildContext({
+      userId: userA,
+      agentId: agentA,
+      threadId: pairThread,
+    });
+    expect(res.turns.map((t) => t.text)).toEqual(['question', 'reply']);
   });
 
   it('excludes other tenants and other agents private items', async () => {

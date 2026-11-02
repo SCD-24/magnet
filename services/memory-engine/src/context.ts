@@ -57,7 +57,7 @@ function parseRequest(req: Request): z.infer<typeof requestSchema> & { limit: nu
 async function selectTurns(c: pg.PoolClient, threadId: string, limit: number): Promise<TurnRow[]> {
   const res = await c.query<TurnRow>(
     `SELECT role, content, created_at FROM history.interaction_turn
-     WHERE thread_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
+     WHERE thread_id = $1 ORDER BY created_at DESC, (role = 'user') ASC, id DESC LIMIT $2`,
     [threadId, limit],
   );
   return res.rows.reverse();

@@ -4,6 +4,7 @@ mod common;
 
 mod delete;
 mod identity;
+mod image;
 mod inflight;
 mod lease;
 mod ready;

@@ -233,6 +233,7 @@ impl VmStore for MemStore {
             state: VmState::Starting,
             shared_enabled: new.shared_enabled,
             image_version: new.image_version.clone(),
+            image_digest: None,
             last_active_at: now,
             state_changed_at: now,
             version: 1,
@@ -355,6 +356,24 @@ impl VmStore for MemStore {
             return Ok(None);
         };
         stored.shared_enabled = enabled;
+        stored.version += 1;
+        Ok(Some(stored.clone()))
+    }
+
+    async fn set_image_digest(
+        &self,
+        row: &VmRow,
+        digest: Option<&str>,
+    ) -> Result<Option<VmRow>, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let Some(stored) = g
+            .rows
+            .iter_mut()
+            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)
+        else {
+            return Ok(None);
+        };
+        stored.image_digest = digest.map(str::to_string);
         stored.version += 1;
         Ok(Some(stored.clone()))
     }

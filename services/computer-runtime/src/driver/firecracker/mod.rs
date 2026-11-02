@@ -224,6 +224,10 @@ impl VmDriver for FirecrackerDriver {
         let due = renewal::due(&self.layout(vm)?, SystemTime::now())?;
         Ok(due.map(renewal::Due::as_str))
     }
+    /// Reads the image's manifest ([`bringup::image_digest`]); needs no lock.
+    async fn image_digest(&self, vm: &VmSpec) -> Result<Option<String>, DriverError> {
+        bringup::image_digest(&self.cfg, &vm.image_version)
+    }
     /// True iff the registry holds the VM's VMM running or paused, or the VM has an unregistered
     /// VMM in flight (see [`in_flight`]), the same rule [`Observe::observe`] applies. Reads the
     /// registry and the filesystem: no guest call, and it never waits on a VM's lock.

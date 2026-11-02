@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
 import { memoryCheckpoint, memoryResultStore, unavailableResultStore } from './checkpoint.js';
@@ -94,6 +94,26 @@ describe('runAgentStep round checkpoints', () => {
     await expect(h.acts.runAgentStep(base)).rejects.toBeDefined();
     const res = await h.acts.runAgentStep(base);
     expect(res.kind).toBe('replied');
+  });
+});
+
+describe('runAgentStep reply ids', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sorts the reply after the user turn even when both are made in one millisecond', async () => {
+    // Freeze the clock so every id of every step is made within the same millisecond.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    for (let i = 0; i < 50; i++) {
+      const h = harness([textRes('done')], [allow('ok')]);
+      await h.acts.runAgentStep(base);
+      const turn = h.queries.find((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
+      // The turn insert takes the user turn id first and the reply id seventh.
+      const ids = turn!.params as string[];
+      expect(ids[6]! > ids[0]!).toBe(true);
+    }
   });
 });
 

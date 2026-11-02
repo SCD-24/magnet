@@ -60,7 +60,7 @@ describe('computer tool switch', () => {
     expect(version).toBe(3);
     expect(acknowledge).toBe(true);
     expect(tools).toEqual([WEB, expect.objectContaining({ tool_id: 'computer', version: 1 })]);
-    expect(getAgentTools).toHaveBeenCalledTimes(2);
+    expect(getAgentTools).toHaveBeenCalledTimes(3);
     expect(toggle()).toBeEnabled();
   });
 
@@ -89,12 +89,12 @@ describe('computer tool switch', () => {
   it('on a version conflict reloads, says the agent changed, and retries with the fresh version', async () => {
     const { getAgentTools, putAgentTools } = toolsSetup(false);
     putAgentTools.mockRejectedValueOnce(new ApiError(409, 'conflict', 'version_conflict'));
-    getAgentTools.mockResolvedValueOnce({ version: 5, tools: [entry(WEB)] });
     await settle();
+    getAgentTools.mockResolvedValue({ version: 5, tools: [entry(WEB)] });
     fireEvent.click(toggle());
     await settle();
     expect(screen.getByRole('alert')).toHaveTextContent('changed elsewhere');
-    expect(getAgentTools).toHaveBeenCalledTimes(2);
+    expect(getAgentTools).toHaveBeenCalledTimes(3);
     fireEvent.click(toggle());
     await settle();
     expect(putAgentTools.mock.calls[1]?.[2]).toBe(5);

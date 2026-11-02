@@ -3,11 +3,11 @@ import type { Client } from '@connectrpc/connect';
 import { ComputerStreamClose } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
+import { AuthError, createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import { ulid } from 'ulid';
 import { WebSocket } from 'ws';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signTicket } from './computer.js';
 import { COMPUTER_POLL_INTERVAL_MS, createComputerStream } from './computer-stream.js';
 import type { Stream } from './stream.js';
@@ -214,6 +214,19 @@ describe('computer stream admission', () => {
     await opened(first);
     expect(await refusedStatus(connect(t))).toBe(HTTP_UNAUTHORIZED);
     first.ws.close();
+  });
+
+  it.each([
+    ['discovery', 503, 'auth_unavailable', '5'],
+    ['expired', 401, 'unauthorized', undefined],
+  ] as const)('answers a %s token with %s %s', async (reason, status, code, retryAfter) => {
+    vi.spyOn(stubVerifier, 'verify').mockRejectedValueOnce(new AuthError(reason, 'rejected'));
+    const r = await refusal(connect(ticket()));
+    expect([r.status, r.retryAfter, JSON.parse(r.body)]).toEqual([
+      status,
+      retryAfter,
+      { code, message: code.replace(/_/g, ' ') },
+    ]);
   });
 
   it('refuses a ticket for another VM or a sleeping desktop', async () => {
