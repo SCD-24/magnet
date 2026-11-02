@@ -18,6 +18,8 @@ use crate::driver::{DriverError, VmSpec};
 
 /// What the fake desktop answers to an `exec` input.
 pub const FAKE_EXEC_RESULT: &[u8] = br#"{"exit_code":0,"stdout":"fake-exec","stderr":""}"#;
+/// What the fake desktop answers to an `install` input.
+pub const FAKE_INSTALL_RESULT: &[u8] = br#"{"installed":[],"exit_code":0,"output_tail":""}"#;
 /// What the fake desktop answers to a `ui_tree` input.
 pub const FAKE_UI_TREE_RESULT: &[u8] = br#"{"role":"desktop","children":[]}"#;
 /// What the fake desktop answers to a `screenshot` input: a PNG signature.
@@ -62,7 +64,7 @@ pub struct FakeInput {
     pub agent_id: String,
     /// The desktop's display number.
     pub display: i32,
-    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `ui_tree` or `screenshot`.
+    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `install`, `ui_tree` or `screenshot`.
     pub kind: String,
     /// The kind's arguments.
     pub args: Vec<String>,
@@ -191,6 +193,7 @@ impl DesktopDriver for FakeDesktopDriver {
         }
         let (result, content_type) = match input.kind.as_str() {
             "exec" => (FAKE_EXEC_RESULT, "application/json"),
+            "install" => (FAKE_INSTALL_RESULT, "application/json"),
             "ui_tree" => (FAKE_UI_TREE_RESULT, "application/json"),
             "screenshot" => (FAKE_SCREENSHOT_RESULT, "image/png"),
             _ => (&b""[..], ""),

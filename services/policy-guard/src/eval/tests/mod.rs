@@ -6,6 +6,7 @@ use super::*;
 
 mod computer;
 mod files;
+mod install;
 mod messages;
 
 struct Case {

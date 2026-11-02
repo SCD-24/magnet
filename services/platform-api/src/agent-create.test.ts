@@ -47,7 +47,17 @@ describe('POST /v1/agents', () => {
         {
           tool_id: 'computer',
           version: 1,
-          actions: ['move', 'click', 'type', 'key', 'scroll', 'exec', 'ui_tree', 'screenshot'],
+          actions: [
+            'move',
+            'click',
+            'type',
+            'key',
+            'scroll',
+            'exec',
+            'ui_tree',
+            'screenshot',
+            'install_packages',
+          ],
         },
         {
           tool_id: 'routines',

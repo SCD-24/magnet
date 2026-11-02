@@ -144,3 +144,23 @@ async fn always_ask_internal_approval_is_not_convertible() {
     assert_not_convertible(&convert(&h, &id).await.unwrap_err());
     seed.cleanup().await;
 }
+
+#[tokio::test]
+async fn install_packages_asks_despite_allow_rule_and_is_never_convertible() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    h.risk.irreversible.store(true, Ordering::SeqCst);
+    seed.add_rule("allow", false).await;
+    let mut req = internal_request(&seed);
+    req.tool_ref = "computer@1:install_packages".into();
+    req.arguments = br#"{"packages":["jq"]}"#.to_vec();
+    let id = approved(&seed, &h, &req).await;
+    let err = convert(&h, &id).await.unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(
+        err.message(),
+        "Package installs always need approval; no rule was saved."
+    );
+    seed.cleanup().await;
+}

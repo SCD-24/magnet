@@ -1,6 +1,7 @@
 //! The seam to the in-VM daemon's per-agent desktops. `GrpcDesktopDriver` calls the VM
 //! daemon's mTLS `Desktop` service; `FakeDesktopDriver` is the in-memory test double.
 
+mod deadline;
 mod dial;
 mod fake;
 
@@ -26,8 +27,8 @@ use crate::execute::MAX_RESULT_BYTES;
 
 pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
 pub use fake::{
-    fake_user, DesktopCall, FakeDesktopDriver, FakeInput, FAKE_EXEC_RESULT, FAKE_SCREENSHOT_RESULT,
-    FAKE_UI_TREE_RESULT,
+    fake_user, DesktopCall, FakeDesktopDriver, FakeInput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT,
+    FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
 };
 
 /// Chunks buffered in each direction of a desktop stream.
@@ -306,19 +307,23 @@ impl DesktopDriver for GrpcDesktopDriver {
     ) -> Result<AgentOutput, InputError> {
         let channel = self.dialer.connect(vm).await.map_err(InputError::Driver)?;
         self.publish_keys(channel.clone()).await;
-        let res = desktop_client(channel)
-            .agent_input(AgentInputRequest {
-                agent_id: input.agent_id.clone(),
-                display: input.display,
-                kind: input.kind.clone(),
-                args: input.args.clone(),
-                execution_token: input.execution_token.clone(),
-                tool_ref: input.tool_ref.clone(),
-                arguments: input.arguments.clone(),
-                destination: input.destination.clone(),
-                credential_handle: input.credential_handle.clone(),
-            })
-            .await;
+        let mut client = desktop_client(channel);
+        let call = client.agent_input(AgentInputRequest {
+            agent_id: input.agent_id.clone(),
+            display: input.display,
+            kind: input.kind.clone(),
+            args: input.args.clone(),
+            execution_token: input.execution_token.clone(),
+            tool_ref: input.tool_ref.clone(),
+            arguments: input.arguments.clone(),
+            destination: input.destination.clone(),
+            credential_handle: input.credential_handle.clone(),
+        });
+        let Some(res) = deadline::within(deadline::input_deadline(&input.kind), call).await else {
+            return Err(InputError::Driver(DriverError::new(
+                "vm-daemon: input deadline exceeded",
+            )));
+        };
         match res {
             Ok(r) => {
                 let r = r.into_inner();

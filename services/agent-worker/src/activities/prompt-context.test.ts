@@ -37,6 +37,14 @@ describe('promptContext computer notice', () => {
     expect(text).toContain('![short description](/shared/<name>.png)');
     expect(text).toContain('must not contain spaces');
     expect(text).toContain('Never claim to have sent an image that was not saved.');
+    expect(text).toContain('Installed base tools: shell (bash/sh)');
+    expect(text).toContain('You have no root and no sudo.');
+    expect(text).toContain("call the computer tool's install_packages action");
+    expect(text).toContain('Never work around a missing tool by downloading binaries.');
+    expect(text).toContain('Never change network settings (ports, DNS, firewall).');
+    expect(text).toContain('Batching: independent read-only calls');
+    expect(text).toContain('go one turn at a time.');
+    expect(text).toContain('Put files meant for the user in /shared.');
   });
 
   it('follows the known facts and teammates', () => {

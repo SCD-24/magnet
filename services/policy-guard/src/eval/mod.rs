@@ -2,6 +2,7 @@
 //!
 //! Stage order: always-ask, hard rules, user rules, mode, judge, then taint.
 
+pub mod builtin;
 mod delegate;
 mod dest;
 mod hard;

@@ -1,5 +1,6 @@
 //! User rule resolution: deny > ask > allow, scope tool > agent > user.
 
+use super::builtin;
 use super::matcher::{conditions_match, glob_match, Target};
 use super::{Decision, EvalCtx, Rule, RuleMode, Scope, STAGE_ALWAYS_ASK, STAGE_USER_RULES};
 
@@ -51,8 +52,12 @@ fn specificity(scope: Scope) -> u8 {
     }
 }
 
-/// Stage 1: an applicable always-ask rule asks unless an approval satisfies it.
+/// Stage 1: a built-in always-ask action, or an applicable always-ask rule, asks unless an
+/// approval satisfies it.
 pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    if let Some(d) = builtin::always_ask(ctx) {
+        return Some(d);
+    }
     let hit = ctx.rules.iter().any(|r| r.always_ask && applies(ctx, r));
     (hit && !ctx.approved).then(|| Decision::ask(STAGE_ALWAYS_ASK, "always_ask_rule"))
 }

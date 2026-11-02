@@ -7,7 +7,7 @@ use common::actions::{self, refusal, token_keys, Call, DECISION, TOKEN_KID, TOKE
 use common::grpc::{serve, serve_actions, status, Env, AGENT2, OTHER_USER};
 use common::{Fixture, AGENT, T0, USER};
 use computer_runtime::desktop::{
-    AgentOutput, FAKE_EXEC_RESULT, FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
+    AgentOutput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT, FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
 };
 use computer_runtime::execute::{EVENT_EXECUTED, MAX_RESULT_BYTES};
 use exec_token::SigningKey;
@@ -392,12 +392,18 @@ async fn the_audited_action_hash_binds_the_destination_and_credential_handle() {
 
 /// `(tool_ref, arguments, the fake desktop's result, its content type)` of the kinds that return
 /// output.
-fn output_kinds() -> [(&'static str, serde_json::Value, &'static [u8], &'static str); 3] {
+fn output_kinds() -> [(&'static str, serde_json::Value, &'static [u8], &'static str); 4] {
     [
         (
             "computer@1:exec",
             json!({ "command": "ls", "timeout_s": 30 }),
             FAKE_EXEC_RESULT,
+            "application/json",
+        ),
+        (
+            "computer@1:install_packages",
+            json!({ "packages": ["curl"] }),
+            FAKE_INSTALL_RESULT,
             "application/json",
         ),
         (

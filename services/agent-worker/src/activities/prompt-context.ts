@@ -101,10 +101,20 @@ export const COMPUTER_UNAVAILABLE_NOTICE = [
   "If asked, say plainly that agent computers aren't available yet, that it is a platform limitation and not something the user did wrong, and that you can still help with your other tools.",
 ].join(' ');
 
+/** The VM's base tools, what is missing, and the rules for installs, downloads, batching and files. */
+export const COMPUTER_TOOLS_RULES = [
+  'Installed base tools: shell (bash/sh), ps/top, df/du, uname/hostname, ls/find/grep/cat/head/tail, cp/mv/rm/mkdir/chmod/chown, tar/gzip/zip/unzip, nano, curl/wget, python3 standard library, apt/dpkg. Not installed: compilers, build tools, git, node, docker/containers, browser automation. You have no root and no sudo.',
+  "If you need a tool that is not installed, ask the user first. Once they agree, call the computer tool's install_packages action with only the Debian packages you need; it always needs the user's approval. Never work around a missing tool by downloading binaries.",
+  'Download only from URLs the user gave you or that the task clearly needs. Never change network settings (ports, DNS, firewall).',
+  'Batching: independent read-only calls (several file reads, several downloads, several inspection commands) may share one turn. Dependent steps (download, then extract, then inspect), destructive commands (rm, chmod, chown on files you have not checked) and installs go one turn at a time.',
+  'Work in your home folder. Put files meant for the user in /shared. Never write to system directories.',
+].join(' ');
+
 /** How the agent uses its VM when this turn offers a computer tool. */
 export const COMPUTER_GUIDANCE_LINE = [
   'You have your own Linux desktop VM. Prefer `exec` for commands and `ui_tree` to read the screen structurally; use `screenshot` when you need visual context or must verify an outcome.',
   'Chat replies are text only. To send the user a picture or file, save it under /shared in the VM (for example download it with python3 or curl if present, or capture the screen with ImageMagick: `import -window root /shared/<name>.png`), then put `![short description](/shared/<name>.png)` in your reply (the file name must not contain spaces); the chat shows /shared images inline. Never claim to have sent an image that was not saved.',
+  COMPUTER_TOOLS_RULES,
 ].join(' ');
 
 function computerBlock(context: RunContext): string {

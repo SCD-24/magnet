@@ -19,6 +19,7 @@ use crate::desktop_ready::{self, SocketProbe, UnixProbe};
 use crate::displays::{self, Displays};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host, HostError, Limits};
+use crate::install::{self, Installer};
 use crate::shared::{self, run_ok, VmKind};
 use crate::transport::{Transport, EGRESS_PROXY_URL};
 use token_verify::input::{EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};
@@ -289,6 +290,8 @@ pub struct DesktopManager {
     shared_agents: StdMutex<HashSet<String>>,
     /// Source of the per-run `exec` unit names.
     exec_counter: AtomicU64,
+    /// Runs `install` inputs as root, one at a time.
+    installer: Installer,
 }
 
 /// What one agent input returned: empty for the xdotool kinds.
@@ -311,6 +314,8 @@ enum Action {
     UiTree,
     /// A PNG of the agent's display.
     Screenshot,
+    /// `apt-get install` of these validated package names, as root.
+    Install(Vec<String>),
 }
 
 pub(crate) fn is_ulid(s: &str) -> bool {
@@ -412,7 +417,7 @@ fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, DesktopError
             Err(bad_input("malformed input arguments"))
         }
         _ => Err(bad_input(
-            "kind must be move, click, scroll, type, key, exec, ui_tree or screenshot",
+            "kind must be move, click, scroll, type, key, exec, ui_tree, screenshot or install",
         )),
     }
 }
@@ -440,6 +445,7 @@ fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
         }
         ("ui_tree", []) => Ok(Action::UiTree),
         ("screenshot", []) => Ok(Action::Screenshot),
+        ("install", _) => install::parse(args).map(Action::Install),
         ("exec" | "ui_tree" | "screenshot", _) => Err(bad_input("malformed input arguments")),
         _ => xdotool_args(kind, args).map(Action::Xdotool),
     }
@@ -473,6 +479,7 @@ impl DesktopManager {
         cfg: DesktopConfig,
         probe: Arc<dyn SocketProbe>,
     ) -> Self {
+        let installer = Installer::new(host.clone());
         Self {
             host,
             cfg,
@@ -484,6 +491,7 @@ impl DesktopManager {
             start_tokens: StdMutex::new(HashMap::new()),
             shared_agents: StdMutex::new(HashSet::new()),
             exec_counter: AtomicU64::new(0),
+            installer,
         }
     }
 
@@ -556,6 +564,7 @@ impl DesktopManager {
             }
             Action::UiTree => return self.ui_tree(&id, display).await,
             Action::Screenshot => return self.screenshot(&id, display).await,
+            Action::Install(packages) => return self.installer.install(&packages).await,
         };
         let mut cmd_args: Vec<String> = vec![
             "-u".into(),

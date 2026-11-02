@@ -75,6 +75,8 @@ fn status_of(e: &DesktopError) -> Status {
         Status::failed_precondition("control_held_by_user")
     } else if matches!(e, DesktopError::DisplayMismatch) {
         Status::failed_precondition("display_mismatch")
+    } else if matches!(e, DesktopError::InstallRunning) {
+        Status::failed_precondition("install_already_running")
     } else {
         tracing::error!(error = %e, "desktop provisioning failed");
         Status::internal("desktop_failed")

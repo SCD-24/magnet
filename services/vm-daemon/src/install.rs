@@ -1,0 +1,313 @@
+//! The `install` agent input (`computer@1:install_packages`): installs Debian packages as root.
+//!
+//! Agents never have root, so the daemon runs apt for them, one install at a time per VM, in a
+//! transient systemd unit whose IP reaches loopback only: apt talks to the Egress Proxy relay
+//! ([`EGRESS_PROXY_URL`]) and nothing else. Afterwards, whether apt succeeded, failed or timed
+//! out, every setuid/setgid bit is stripped again exactly as the image build does, and the apt
+//! lists are removed. The Policy Guard asks the user before any install token is minted.
+//!
+//! The install runs in a task of its own, not in the gRPC handler: hyper drops the handler when
+//! the client resets the stream, and the strip must still run after that.
+
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::task::JoinError;
+
+use crate::desktop::{InputOutput, CONTENT_TYPE_JSON};
+use crate::error::DesktopError;
+use crate::host::{Cmd, Host, HostError, Limited, Limits};
+use crate::shared::run_ok;
+use crate::transport::EGRESS_PROXY_URL;
+
+pub use token_verify::install::{INSTALL_STOP_TIMEOUT_S, INSTALL_TIMEOUT_S};
+
+/// Most packages one install names.
+pub const INSTALL_MAX_PACKAGES: usize = 10;
+/// Shortest package name (`^[a-z0-9][a-z0-9+.-]{1,62}$`).
+const NAME_MIN_LEN: usize = 2;
+/// Longest package name (`^[a-z0-9][a-z0-9+.-]{1,62}$`).
+const NAME_MAX_LEN: usize = 63;
+/// Packages that hand out privileges; an install naming any of them is refused.
+pub const DENIED_PACKAGES: &[&str] = &[
+    "sudo",
+    "sudo-ldap",
+    "doas",
+    "opendoas",
+    "policykit-1",
+    "polkitd",
+    "pkexec",
+];
+/// Bytes of apt's combined output returned: the end of it, where the errors are.
+pub const INSTALL_OUTPUT_TAIL_BYTES: usize = 64 * 1024;
+/// Bytes of the `systemd-run` client's own stderr kept.
+const INSTALL_STDERR_MAX_BYTES: usize = 4_096;
+/// Seconds the unit's `RuntimeMaxSec` allows beyond the daemon's own timeout: a backstop in
+/// case the daemon dies before it stops the unit.
+const INSTALL_UNIT_GRACE_S: u64 = 5;
+/// `dpkg-query` format of one installed package: `name=version`.
+const DPKG_FORMAT: &str = "--showformat=${Package}=${Version}\\n";
+/// Strips every setuid/setgid bit on the root filesystem; the image build runs the same `find`.
+const STRIP_SUID_ARGS: &[&str] = &[
+    "/", "-xdev", "-type", "f", "(", "-perm", "-4000", "-o", "-perm", "-2000", ")", "-exec",
+    "chmod", "a-s", "{}", "+",
+];
+/// Removes everything under `/var/lib/apt/lists` (the image ships without lists).
+const CLEAR_LISTS_ARGS: &[&str] = &["/var/lib/apt/lists", "-mindepth", "1", "-delete"];
+
+/// Runs installs; at most one at a time.
+pub struct Installer {
+    host: Arc<dyn Host>,
+    /// Held for the whole of one install by the task running it; a second one is refused,
+    /// never queued.
+    running: Arc<Mutex<()>>,
+    /// Source of the per-run unit names.
+    counter: AtomicU64,
+}
+
+/// One install, owned by the task that runs it.
+struct Run {
+    host: Arc<dyn Host>,
+    /// The transient unit's name, without `.service`.
+    unit: String,
+}
+
+/// Whether `name` matches `^[a-z0-9][a-z0-9+.-]{1,62}$`.
+fn is_package_name(name: &str) -> bool {
+    let tail_ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "+.-".contains(c);
+    (NAME_MIN_LEN..=NAME_MAX_LEN).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name.chars().all(tail_ok)
+}
+
+/// Validates the arguments of an `install`: 1 to [`INSTALL_MAX_PACKAGES`] unique package names,
+/// none on [`DENIED_PACKAGES`]. Checked here again, never trusted from the token.
+///
+/// # Errors
+/// [`DesktopError::InvalidArgument`] naming what is wrong.
+pub fn parse(args: &[String]) -> Result<Vec<String>, DesktopError> {
+    let bad = |m: String| Err(DesktopError::InvalidArgument(m));
+    if !(1..=INSTALL_MAX_PACKAGES).contains(&args.len()) {
+        return bad(format!(
+            "install takes 1 to {INSTALL_MAX_PACKAGES} packages"
+        ));
+    }
+    let mut seen = HashSet::new();
+    for name in args {
+        if !is_package_name(name) {
+            return bad("malformed package name".into());
+        }
+        if DENIED_PACKAGES.contains(&name.as_str()) {
+            return bad(format!(
+                "package {name} grants privileges and is never installed"
+            ));
+        }
+        if !seen.insert(name.as_str()) {
+            return bad(format!("package {name} is named twice"));
+        }
+    }
+    Ok(args.to_vec())
+}
+
+/// The `sh` script of the unit: apt's combined output goes to a log in the unit's private
+/// `/tmp`, and only its tail is printed. Package names arrive as `"$@"`, never as script text.
+fn apt_script() -> String {
+    let o = format!(
+        "-o Acquire::http::Proxy={EGRESS_PROXY_URL} -o Acquire::https::Proxy={EGRESS_PROXY_URL}"
+    );
+    format!(
+        "log=/tmp/install.log\n\
+         {{ apt-get {o} update && apt-get {o} install -y --no-install-recommends -- \"$@\"; }} >\"$log\" 2>&1\n\
+         rc=$?\n\
+         tail -c {INSTALL_OUTPUT_TAIL_BYTES} \"$log\"\n\
+         exit $rc"
+    )
+}
+
+/// The unit's properties: root, loopback-only IP (as the agents' units on vsock), apt
+/// non-interactive, a runtime backstop, and a bounded stop: systemd SIGKILLs what is left of
+/// apt [`INSTALL_STOP_TIMEOUT_S`] after `systemctl stop`, so the strip never races apt.
+fn unit_props() -> Vec<String> {
+    vec![
+        "PrivateTmp=yes".into(),
+        "IPAddressDeny=any".into(),
+        "IPAddressAllow=localhost".into(),
+        "SocketBindDeny=any".into(),
+        format!("RuntimeMaxSec={}", INSTALL_TIMEOUT_S + INSTALL_UNIT_GRACE_S),
+        format!("TimeoutStopSec={INSTALL_STOP_TIMEOUT_S}"),
+        "Environment=DEBIAN_FRONTEND=noninteractive".into(),
+        format!("Environment=HTTP_PROXY={EGRESS_PROXY_URL} HTTPS_PROXY={EGRESS_PROXY_URL} http_proxy={EGRESS_PROXY_URL} https_proxy={EGRESS_PROXY_URL} NO_PROXY="),
+    ]
+}
+
+/// The `systemd-run` invocation of one install as root. Public for the tests that pin it.
+#[must_use]
+pub fn install_unit(unit: &str, packages: &[String]) -> Cmd {
+    let mut args: Vec<String> = vec![
+        format!("--unit={unit}"),
+        "--collect".into(),
+        "--quiet".into(),
+        "--wait".into(),
+        "--pipe".into(),
+    ];
+    for p in unit_props() {
+        args.push("--property".into());
+        args.push(p);
+    }
+    args.extend(["--".into(), "/bin/sh".into(), "-c".into(), apt_script()]);
+    args.push("sh".into());
+    args.extend(packages.iter().cloned());
+    Cmd::new("systemd-run", args)
+}
+
+/// The `name=version` lines new or changed between `before` and `after`, sorted.
+fn installed(before: &HashSet<String>, after: &HashSet<String>) -> Vec<String> {
+    let mut new: Vec<String> = after.difference(before).cloned().collect();
+    new.sort();
+    new
+}
+
+/// The JSON result of an install.
+fn install_result(installed: &[String], out: &Limited) -> Vec<u8> {
+    let mut tail = String::from_utf8_lossy(&out.stdout).into_owned();
+    tail.push_str(&String::from_utf8_lossy(&out.stderr));
+    serde_json::json!({
+        "installed": installed,
+        "exit_code": out.status,
+        "output_tail": tail,
+    })
+    .to_string()
+    .into_bytes()
+}
+
+impl Installer {
+    /// An installer acting through `host` (as root).
+    #[must_use]
+    pub fn new(host: Arc<dyn Host>) -> Self {
+        Self {
+            host,
+            running: Arc::new(Mutex::new(())),
+            counter: AtomicU64::new(0),
+        }
+    }
+
+    /// Installs `packages` (validated by [`parse`]) and reports what changed. apt failing or
+    /// timing out is a result with its exit code, not an error; the setuid strip and list
+    /// cleanup run in every case. The install runs in a detached task holding the
+    /// single-install guard: dropping this future neither stops it nor frees the guard before
+    /// the strip is done.
+    ///
+    /// # Errors
+    /// [`DesktopError::InstallRunning`] while another install runs; a host error, or a failed
+    /// package listing, setuid strip or cleanup; [`DesktopError::Host`] if the task panicked.
+    pub async fn install(&self, packages: &[String]) -> Result<InputOutput, DesktopError> {
+        let Ok(running) = Arc::clone(&self.running).try_lock_owned() else {
+            tracing::warn!("install refused: another install is running");
+            return Err(DesktopError::InstallRunning);
+        };
+        let n = self.counter.fetch_add(1, Ordering::SeqCst) + 1;
+        let run = Run {
+            host: Arc::clone(&self.host),
+            unit: format!("magnet-install-{n}"),
+        };
+        let task = tokio::spawn(run.guarded(packages.to_vec(), running));
+        task.await.unwrap_or_else(|e| Err(task_failed(&e)))
+    }
+
+    /// Waits until no install runs.
+    #[cfg(test)]
+    pub(crate) async fn idle(&self) {
+        drop(self.running.lock().await);
+    }
+}
+
+/// The error of an install task that panicked or was cancelled.
+fn task_failed(e: &JoinError) -> DesktopError {
+    tracing::error!(error = %e, "install task failed");
+    DesktopError::Host(HostError(format!("install task failed: {e}")))
+}
+
+impl Run {
+    /// [`Self::install`], holding `running` until it is done.
+    async fn guarded(
+        self,
+        packages: Vec<String>,
+        running: OwnedMutexGuard<()>,
+    ) -> Result<InputOutput, DesktopError> {
+        let out = self.install(&packages).await;
+        drop(running);
+        out
+    }
+
+    /// Lists the packages, runs apt, hardens and lists them again.
+    async fn install(&self, packages: &[String]) -> Result<InputOutput, DesktopError> {
+        let before = self.package_versions().await?;
+        let apt = self.run_apt(packages).await;
+        let hardened = self.harden().await;
+        let out = apt?;
+        hardened?;
+        let after = self.package_versions().await?;
+        Ok(InputOutput {
+            result: install_result(&installed(&before, &after), &out),
+            content_type: CONTENT_TYPE_JSON,
+        })
+    }
+
+    /// Runs the apt unit; at the timeout the client is killed and the unit is stopped, which
+    /// returns once systemd has killed apt (within the unit's `TimeoutStopSec`).
+    async fn run_apt(&self, packages: &[String]) -> Result<Limited, DesktopError> {
+        let unit = &self.unit;
+        let limits = Limits {
+            timeout: Duration::from_secs(INSTALL_TIMEOUT_S),
+            max_stdout: INSTALL_OUTPUT_TAIL_BYTES,
+            max_stderr: INSTALL_STDERR_MAX_BYTES,
+        };
+        let out = self
+            .host
+            .run_limited(&install_unit(unit, packages), &limits)
+            .await?;
+        if out.timed_out {
+            let unit = format!("{unit}.service");
+            tracing::warn!(unit, "install timed out");
+            let stop = Cmd::new("systemctl", ["stop", unit.as_str()]);
+            if let Err(e) = run_ok(self.host.as_ref(), &stop).await {
+                tracing::error!(unit, error = %e, "cannot stop the timed-out install unit");
+            }
+        }
+        Ok(out)
+    }
+
+    /// Strips setuid/setgid bits and removes the apt lists; both run even if one fails.
+    async fn harden(&self) -> Result<(), DesktopError> {
+        let strip = run_ok(
+            self.host.as_ref(),
+            &Cmd::new("find", STRIP_SUID_ARGS.iter().copied()),
+        )
+        .await;
+        if let Err(e) = &strip {
+            tracing::error!(error = %e, "cannot strip setuid/setgid bits after an install");
+        }
+        let lists = run_ok(
+            self.host.as_ref(),
+            &Cmd::new("find", CLEAR_LISTS_ARGS.iter().copied()),
+        )
+        .await;
+        strip.and(lists)
+    }
+
+    /// Every installed package as `name=version`.
+    async fn package_versions(&self) -> Result<HashSet<String>, DesktopError> {
+        let cmd = Cmd::new("dpkg-query", ["-W", DPKG_FORMAT]);
+        let out = self.host.run(&cmd).await?;
+        if !out.ok() {
+            return Err(DesktopError::CommandFailed {
+                cmd: cmd.line(),
+                status: out.status,
+            });
+        }
+        Ok(out.stdout.lines().map(str::to_string).collect())
+    }
+}

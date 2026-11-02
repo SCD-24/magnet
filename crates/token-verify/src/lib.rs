@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod input;
+pub mod install;
 pub mod keys;
 
 #[cfg(test)]

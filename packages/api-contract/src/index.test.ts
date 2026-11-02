@@ -8,7 +8,17 @@ import * as main from './index.js';
 const sampleFixture: ModelSelectionFixtureName = 'set-model.409.json';
 
 describe('computer first-party tool', () => {
-  const actions = ['move', 'click', 'type', 'key', 'scroll', 'exec', 'ui_tree', 'screenshot'];
+  const actions = [
+    'move',
+    'click',
+    'type',
+    'key',
+    'scroll',
+    'exec',
+    'ui_tree',
+    'screenshot',
+    'install_packages',
+  ];
 
   it('is a first-party id, a seed and a default grant over the same actions', () => {
     expect(main.FIRST_PARTY_TOOL_IDS).toContain('computer');
@@ -22,6 +32,7 @@ describe('computer first-party tool', () => {
       ui_tree: 'read',
       exec: 'write-reversible',
       click: 'write-reversible',
+      install_packages: 'write-irreversible',
     });
     for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:computer');
     const click = schema.actions.click as unknown as {

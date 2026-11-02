@@ -44,6 +44,40 @@ const DEFAULT_ACTION_TIMEOUT_MS = 420_000;
 export const EXEC_DEADLINE_MARGIN_MS = 30_000;
 const MS_PER_S = 1000;
 
+/** The VM daemon's install timeout in seconds. */
+const INSTALL_TIMEOUT_S = 600;
+/** The runtime's grace past the install timeout, in seconds. */
+const RUNTIME_INSTALL_MARGIN_S = 110;
+/** The worker's grace past the runtime's install wait, in seconds. */
+const WORKER_INSTALL_MARGIN_S = 120;
+
+/**
+ * The VM daemon's install timeout, 600 s. Must stay at or above INSTALL_TIMEOUT_S in
+ * services/vm-daemon/src/install.rs and services/computer-runtime/src/desktop/deadline.rs.
+ */
+export const INSTALL_TIMEOUT_MS = INSTALL_TIMEOUT_S * MS_PER_S;
+
+/**
+ * The computer-runtime's grace past the install timeout, 110 s: INSTALL_DEADLINE_MARGIN_S in
+ * services/computer-runtime/src/desktop/deadline.rs (stop budget 20 s + strip allowance 60 s +
+ * answer slack 30 s). Kept equal to it.
+ */
+const RUNTIME_INSTALL_MARGIN_MS = RUNTIME_INSTALL_MARGIN_S * MS_PER_S;
+
+/**
+ * Worker grace on top of the runtime's install wait, 120 s, so the runtime's answer arrives first
+ * and a somewhat larger runtime margin still fits.
+ */
+const WORKER_INSTALL_MARGIN_MS = WORKER_INSTALL_MARGIN_S * MS_PER_S;
+
+/**
+ * Added to the action deadline (which already holds the VM wait) for `install_packages`: the
+ * install runs after the VM wait. Must stay above the values in services/vm-daemon/src/install.rs
+ * and services/computer-runtime/src/desktop/deadline.rs.
+ */
+export const INSTALL_DEADLINE_EXTRA_MS =
+  INSTALL_TIMEOUT_MS + RUNTIME_INSTALL_MARGIN_MS + WORKER_INSTALL_MARGIN_MS;
+
 /** Deadline for a files action; no VM is involved. */
 const FILE_ACTION_TIMEOUT_MS = 60_000;
 
@@ -125,8 +159,13 @@ function requestFields(input: ExecuteInput) {
   };
 }
 
-/** The deadline of one computer action: an exec also gets its `timeout_s` and a margin. */
+/**
+ * The deadline of one computer action: an exec also gets its `timeout_s` and a margin, and
+ * `install_packages` gets the install timeout and margins.
+ */
 function computerDeadlineMs(input: ExecuteInput, actionTimeoutMs: number): number {
+  if (input.toolRef.endsWith(':install_packages'))
+    return actionTimeoutMs + INSTALL_DEADLINE_EXTRA_MS;
   if (!input.toolRef.endsWith(':exec')) return actionTimeoutMs;
   const args = input.arguments as { timeout_s?: unknown } | null;
   const t = typeof args === 'object' && args !== null ? args.timeout_s : undefined;

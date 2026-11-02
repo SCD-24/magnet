@@ -4,6 +4,12 @@
 # python3-pyatspi/python3-xlib (ui_tree) and ImageMagick (screenshot). The vm-daemon creates one
 # Linux user per agent (uid >= 20000, 0700 home) and starts each agent's desktop as a sandboxed
 # systemd service (see services/vm-daemon/src/desktop.rs).
+#
+# Base toolset: bash, coreutils, find, grep, tar, gzip, python3, apt, dpkg, chromium, curl, wget,
+# zip, unzip and nano. Dev tooling is never baked in; it is installed only on approved request via
+# the computer@1:install_packages action. sudo, git, gcc, g++, clang, make, cmake, nodejs, npm,
+# docker, podman, playwright and selenium stay absent from the image.
+#
 # Build from the repo root:  docker build -f deploy/docker/agent-vm.Dockerfile .
 # Build context is narrowed by agent-vm.Dockerfile.dockerignore.
 # The toolchain version matches rust-toolchain.toml. The Rust image is pinned by digest; the Debian
@@ -44,6 +50,7 @@ RUN apt-get update \
       systemd systemd-sysv udev dbus acl passwd ca-certificates \
       xvfb xauth x11vnc xdotool chromium \
       at-spi2-core python3-pyatspi python3-xlib imagemagick \
+      curl wget zip unzip nano \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system shared \

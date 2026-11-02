@@ -13,6 +13,7 @@ use tonic::Status;
 use super::convert::{is_ulid, new_ulid, store_err};
 use super::Deps;
 use crate::clients::ClientError;
+use crate::eval::builtin::is_install_packages;
 use crate::eval::{
     parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
     INTERNAL_ROUTINES_DESTINATION,
@@ -25,6 +26,9 @@ use crate::token::unix_now;
 const EVENT_DECIDED: &str = "approval.decided";
 /// Risk classes whose approval needs a step-up authentication.
 const STEP_UP_RISKS: [&str; 2] = ["write_irreversible", "spend"];
+
+/// `ConvertApprovalToRule` refusal for package installs; the Platform API relays it as `ruleError`.
+const INSTALL_NO_RULE: &str = "Package installs always need approval; no rule was saved.";
 
 /// The authenticated user behind a request.
 pub(super) struct Actor {
@@ -343,6 +347,14 @@ pub async fn convert(
     let ap = load(d, &actor, &req.approval_id).await?;
     if !matches!(state_of(&ap), State::Decided(true) | State::Consumed) {
         return Err(failed("not_approved"));
+    }
+    if ap
+        .action
+        .get("tool_ref")
+        .and_then(Value::as_str)
+        .is_some_and(is_install_packages)
+    {
+        return Err(Status::failed_precondition(INSTALL_NO_RULE));
     }
     require_step_up(&actor, &ap)?;
     let always = d

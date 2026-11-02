@@ -124,12 +124,14 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(text).toContain('/usr/local/libexec/magnet/desktop-session');
   });
 
-  it('has no sudo and strips every setuid/setgid bit', () => {
+  it('has the base tools, no sudo or dev tooling, and no setuid/setgid bits', () => {
     expect(text).toMatch(/apt-get purge -y --auto-remove sudo/);
-    expect(text).not.toMatch(/apt-get install[^&]*\bsudo\b/);
     expect(text).toMatch(/find \/ -xdev -type f .*-perm -4000 -o -perm -2000.*chmod a-s/);
+    const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
+    const dev = 'sudo git gcc g++ clang make cmake nodejs npm docker podman playwright selenium';
+    expect(packages).toEqual(expect.arrayContaining(['curl', 'wget', 'zip', 'unzip', 'nano']));
+    expect(packages.filter((p) => dev.split(' ').includes(p))).toEqual([]);
   });
-
   it('never bakes /shared into the image (the daemon provisions it per VM policy)', () => {
     expect(text).not.toMatch(/(?:mkdir|install)[^\n]*\/shared\b/);
     expect(text).not.toMatch(/^(?:VOLUME|COPY)\b[^\n]*\/shared\b/m);

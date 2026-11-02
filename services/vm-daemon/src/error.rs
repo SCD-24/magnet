@@ -24,6 +24,8 @@ pub enum DesktopError {
     ControlHeldByUser,
     /// The display is not the one of the agent's running desktop, or belongs to another agent.
     DisplayMismatch,
+    /// Another `install` is running on this VM; installs are refused, never queued.
+    InstallRunning,
 }
 
 impl fmt::Display for DesktopError {
@@ -35,6 +37,7 @@ impl fmt::Display for DesktopError {
             Self::Policy(m) => write!(f, "policy violation: {m}"),
             Self::ControlHeldByUser => f.write_str("control_held_by_user"),
             Self::DisplayMismatch => f.write_str("display_mismatch"),
+            Self::InstallRunning => f.write_str("install_already_running"),
         }
     }
 }

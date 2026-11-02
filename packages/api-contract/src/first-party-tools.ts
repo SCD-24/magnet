@@ -27,7 +27,17 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
   {
     tool_id: 'computer',
     version: 1,
-    actions: ['move', 'click', 'type', 'key', 'scroll', 'exec', 'ui_tree', 'screenshot'],
+    actions: [
+      'move',
+      'click',
+      'type',
+      'key',
+      'scroll',
+      'exec',
+      'ui_tree',
+      'screenshot',
+      'install_packages',
+    ],
   },
   {
     tool_id: 'routines',
@@ -231,6 +241,11 @@ function computerAction(
   };
 }
 
+/** Debian package name accepted by `install_packages`. */
+const PACKAGE_NAME_PATTERN = '^[a-z0-9][a-z0-9+.-]{1,62}$';
+/** Most packages one `install_packages` call may name. */
+const MAX_INSTALL_PACKAGES = 10;
+
 const COMPUTER_SCHEMA: Record<string, unknown> = {
   allowed_domains: [COMPUTER_DESTINATION],
   actions: {
@@ -262,6 +277,19 @@ const COMPUTER_SCHEMA: Record<string, unknown> = {
     }),
     ui_tree: computerAction('Return the accessibility tree of the current desktop.'),
     screenshot: computerAction('Capture the screen as an image.'),
+    install_packages: computerAction(
+      'Install Debian packages (apt) in your VM. Ask the user first; every install needs their approval. Only what the task needs.',
+      {
+        packages: {
+          type: 'array',
+          items: { type: 'string', pattern: PACKAGE_NAME_PATTERN },
+          minItems: 1,
+          maxItems: MAX_INSTALL_PACKAGES,
+          uniqueItems: true,
+          description: 'Debian package names to install, in order.',
+        },
+      },
+    ),
   },
 };
 
@@ -320,6 +348,7 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       exec: 'write-reversible',
       ui_tree: 'read',
       screenshot: 'read',
+      install_packages: 'write-irreversible',
     },
   },
   {

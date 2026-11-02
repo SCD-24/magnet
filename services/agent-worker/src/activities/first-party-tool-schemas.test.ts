@@ -54,6 +54,7 @@ describe('seeded first-party tool input schemas', () => {
     'computer.exec': { command: 'ls', timeout_s: 5 },
     'computer.ui_tree': {},
     'computer.screenshot': {},
+    'computer.install_packages': { packages: ['htop'] },
     'routines.list': {},
     'routines.create': { name: 'n', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' },
     'routines.update': { routine_id: 'r', name: 'n' },

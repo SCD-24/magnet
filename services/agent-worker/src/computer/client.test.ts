@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createRouterTransport } from '@connectrpc/connect';
 import { Computer } from '@magnet/guard-proto';
-import { createComputerClient, EXEC_DEADLINE_MARGIN_MS } from './client.js';
+import {
+  createComputerClient,
+  EXEC_DEADLINE_MARGIN_MS,
+  INSTALL_DEADLINE_EXTRA_MS,
+} from './client.js';
 import type { ExecuteInput } from './client.js';
 
 const input: ExecuteInput = {
@@ -108,6 +112,16 @@ describe('computer client deadlines', () => {
     expectDeadline(a.timeouts, 420_000 + 500_000 + EXEC_DEADLINE_MARGIN_MS);
     const b = harness();
     await b.client.executeComputerAction({ ...exec, toolRef: 'computer@1:click' });
+    expectDeadline(b.timeouts, 420_000);
+  });
+
+  it('extends the deadline of install_packages past the install chain, unlike a default action', async () => {
+    const a = harness();
+    await a.client.executeComputerAction({ ...input, toolRef: 'computer@1:install_packages' });
+    expectDeadline(a.timeouts, 420_000 + INSTALL_DEADLINE_EXTRA_MS);
+    expect(INSTALL_DEADLINE_EXTRA_MS).toBeGreaterThan(600_000 + 110_000);
+    const b = harness();
+    await b.client.executeComputerAction({ ...input, toolRef: 'computer@1:screenshot' });
     expectDeadline(b.timeouts, 420_000);
   });
 });

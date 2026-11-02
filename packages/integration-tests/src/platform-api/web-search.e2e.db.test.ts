@@ -138,6 +138,7 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
     expect(refs(r.tools).sort()).toEqual([
       'computer@1:click',
       'computer@1:exec',
+      'computer@1:install_packages',
       'computer@1:key',
       'computer@1:move',
       'computer@1:screenshot',

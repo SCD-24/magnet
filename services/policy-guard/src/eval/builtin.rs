@@ -1,0 +1,37 @@
+//! Built-in always-ask: actions that need the user's approval on every request, whatever the
+//! user's rules, scope, grant, judge or sandbox exemptions say.
+
+use super::{AgentMode, Decision, EvalCtx, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_MODE};
+
+/// Canonical tool ref of the Debian package install action (runs as root in the agent's VM).
+pub const INSTALL_PACKAGES_TOOL_REF: &str = "computer@1:install_packages";
+
+/// Action name of [`INSTALL_PACKAGES_TOOL_REF`]; matched for any tool version.
+const INSTALL_PACKAGES_ACTION: &str = "install_packages";
+
+/// Reason code of a built-in always-ask ASK.
+const REASON_ALWAYS_ASK_BUILTIN: &str = "always_ask_builtin";
+
+/// Reason code of a proactive-mode block (same as the mode stage's write block).
+const REASON_PROACTIVE_WRITE: &str = "proactive_write_blocked";
+
+/// Whether `tool_ref` is the computer tool's `install_packages` action, at any version.
+#[must_use]
+pub fn is_install_packages(tool_ref: &str) -> bool {
+    tool_ref
+        .strip_prefix(COMPUTER_TOOL_PREFIX)
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(_version, action)| action == INSTALL_PACKAGES_ACTION)
+}
+
+/// Stage 1: a built-in always-ask action asks unless the request carries its approval. A
+/// proactive task is blocked first, so it can never open an approval for the action.
+pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    if !is_install_packages(ctx.tool_ref) {
+        return None;
+    }
+    if ctx.mode == AgentMode::Proactive {
+        return Some(Decision::block(STAGE_MODE, REASON_PROACTIVE_WRITE));
+    }
+    (!ctx.approved).then(|| Decision::ask(STAGE_ALWAYS_ASK, REASON_ALWAYS_ASK_BUILTIN))
+}

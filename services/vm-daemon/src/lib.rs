@@ -11,6 +11,7 @@ pub mod desktop_ready;
 pub mod displays;
 pub mod error;
 pub mod host;
+pub mod install;
 pub mod keys;
 pub mod relay;
 pub mod rfb;
@@ -24,6 +25,10 @@ pub mod vsock;
 
 #[cfg(test)]
 mod api_stream_tests;
+#[cfg(test)]
+mod install_task_tests;
+#[cfg(test)]
+mod install_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

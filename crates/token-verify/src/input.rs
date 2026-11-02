@@ -2,6 +2,8 @@
 //! `AgentInput`. The computer runtime and the daemon derive the input the same way, so the
 //! daemon can check that an input matches the tool call its action token was minted for.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 const TOOL_PREFIX: &str = "computer@1:";
@@ -10,11 +12,19 @@ const TOOL_PREFIX: &str = "computer@1:";
 pub const EXEC_TIMEOUT_MIN_S: i64 = 1;
 /// Largest `exec` timeout, in seconds.
 pub const EXEC_TIMEOUT_MAX_S: i64 = 600;
+/// Fewest packages one `install_packages` call names.
+pub const INSTALL_PACKAGES_MIN: usize = 1;
+/// Most packages one `install_packages` call names.
+pub const INSTALL_PACKAGES_MAX: usize = 10;
+/// Shortest package name, in bytes: one leading character and at least one more.
+const PACKAGE_NAME_MIN: usize = 2;
+/// Longest package name, in bytes.
+const PACKAGE_NAME_MAX: usize = 63;
 
 /// One input action for the VM daemon's `AgentInput`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
-    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `ui_tree` or `screenshot`.
+    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `install`, `ui_tree` or `screenshot`.
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
     pub args: Vec<String>,
@@ -51,6 +61,35 @@ fn click_keys(args: &Value) -> Option<&'static [&'static str]> {
     }
 }
 
+/// `packages` in `install_packages` is an array of 1 to 10 unique names, each matching
+/// `^[a-z0-9][a-z0-9+.-]{1,62}$`; the names come back in order.
+fn install_args(arguments: &Value) -> Option<Vec<String>> {
+    if arguments.as_object()?.len() != 1 {
+        return None;
+    }
+    let names = arguments.get("packages")?.as_array()?;
+    if !(INSTALL_PACKAGES_MIN..=INSTALL_PACKAGES_MAX).contains(&names.len()) {
+        return None;
+    }
+    let packages = names
+        .iter()
+        .map(|v| v.as_str().filter(|s| package_name_ok(s)).map(str::to_owned))
+        .collect::<Option<Vec<_>>>()?;
+    let unique: HashSet<&str> = packages.iter().map(String::as_str).collect();
+    (unique.len() == packages.len()).then_some(packages)
+}
+
+/// Whether `name` matches `^[a-z0-9][a-z0-9+.-]{1,62}$`.
+fn package_name_ok(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let alnum = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (PACKAGE_NAME_MIN..=PACKAGE_NAME_MAX).contains(&bytes.len())
+        && bytes.first().is_some_and(alnum)
+        && bytes[1..]
+            .iter()
+            .all(|b| alnum(b) || matches!(b, b'+' | b'.' | b'-'))
+}
+
 /// Maps a pinned tool reference and its arguments to a desktop input. `None` for anything this
 /// runtime cannot perform; the daemon validates the values again before touching the host.
 #[must_use]
@@ -64,6 +103,12 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         "type" => ("type", &["text"]),
         "key" => ("key", &["combo"]),
         "exec" => ("exec", &["command", "timeout_s"]),
+        "install_packages" => {
+            return install_args(arguments).map(|args| Input {
+                kind: "install",
+                args,
+            })
+        }
         "ui_tree" => ("ui_tree", &[]),
         "screenshot" => ("screenshot", &[]),
         _ => return None,
@@ -205,5 +250,60 @@ mod tests {
         );
         assert_eq!(input_of("computer@1:click", &v(r#"{"button":1.5}"#)), None);
         assert_eq!(input_of("computer@1:click", &v("[1]")), None);
+    }
+
+    #[test]
+    fn install_packages_maps_to_install_with_the_names_in_order() {
+        let install = |a: Value| input_of("computer@1:install_packages", &a);
+        assert_eq!(
+            install(json!({"packages": ["curl"]})),
+            Some(Input {
+                kind: "install",
+                args: vec!["curl".into()]
+            })
+        );
+        let names: Vec<String> = (0..INSTALL_PACKAGES_MAX)
+            .map(|i| format!("pkg{i}"))
+            .collect();
+        assert_eq!(
+            install(json!({ "packages": names })).map(|i| i.args),
+            Some(names)
+        );
+        assert_eq!(
+            install(json!({"packages": ["a+b", "c.d-e", "0x"]})).map(|i| i.args),
+            Some(vec!["a+b".into(), "c.d-e".into(), "0x".into()])
+        );
+        let longest = format!("a{}", "b".repeat(PACKAGE_NAME_MAX - 1));
+        assert!(install(json!({ "packages": [longest] })).is_some());
+    }
+
+    #[test]
+    fn invalid_install_packages_map_to_nothing() {
+        let install = |a: Value| input_of("computer@1:install_packages", &a);
+        let eleven: Vec<String> = (0..=INSTALL_PACKAGES_MAX)
+            .map(|i| format!("p{i:02}"))
+            .collect();
+        let too_long = format!("a{}", "b".repeat(PACKAGE_NAME_MAX));
+        for bad in [
+            json!({}),
+            json!({"packages": []}),
+            json!({"packages": "curl"}),
+            json!({"packages": {"0": "curl"}}),
+            json!({"packages": eleven}),
+            json!({"packages": [5]}),
+            json!({"packages": [null]}),
+            json!({"packages": ["curl", "curl"]}),
+            json!({"packages": ["x"]}),
+            json!({"packages": ["Curl"]}),
+            json!({"packages": ["-curl"]}),
+            json!({"packages": ["+curl"]}),
+            json!({"packages": ["cu_rl"]}),
+            json!({"packages": ["cu rl"]}),
+            json!({"packages": ["cürl"]}),
+            json!({"packages": [too_long]}),
+            json!({"packages": ["curl"], "extra": 1}),
+        ] {
+            assert_eq!(install(bad.clone()), None, "{bad}");
+        }
     }
 }
