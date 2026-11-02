@@ -1,4 +1,9 @@
-//! Parsing of `files@1` calls and scoping of their paths to the agent's folder.
+//! Parsing of `files@1` calls and scoping of their paths.
+//!
+//! A path without a leading `/` is relative to the agent's folder `agents/<agent_id>/`. For
+//! `read` and `list` only, a single leading `/` makes the rest relative to the user's shared
+//! root instead (`/notes.txt` is the stored path `notes.txt`), with the same validation of the
+//! rest. `write` and `delete` never accept a leading `/`.
 
 use serde_json::{Map, Value};
 
@@ -164,14 +169,21 @@ fn path_code(e: PathError) -> &'static str {
     }
 }
 
+/// Validates `rel` (not escaping, normalised) and returns its canonical form.
+fn checked(rel: &str) -> Result<String, &'static str> {
+    if escapes(rel) {
+        return Err(PATH_OUTSIDE);
+    }
+    shared_path::normalize(rel).map_err(path_code)
+}
+
 /// The stored path of `rel` inside `agent_id`'s folder: `agents/<agent_id>/<rel>`, or the
 /// expected-failure code when `rel` is malformed or leaves the folder.
 pub(super) fn scope(agent_id: &str, rel: &str) -> Result<String, &'static str> {
-    if agent_id.is_empty() || agent_id.contains(['/', '\\', '\0']) || escapes(rel) {
+    if agent_id.is_empty() || agent_id.contains(['/', '\\', '\0']) {
         return Err(PATH_OUTSIDE);
     }
-    let rel = shared_path::normalize(rel).map_err(path_code)?;
-    let full = format!("{}{rel}", folder_of(agent_id));
+    let full = format!("{}{}", folder_of(agent_id), checked(rel)?);
     shared_path::normalize(&full).map_err(|_| "invalid_path")?;
     Ok(full)
 }
@@ -189,6 +201,39 @@ pub(super) fn scope_prefix(agent_id: &str, prefix: &str) -> Result<String, &'sta
     } else {
         full
     })
+}
+
+/// Like [`scope`] for reads and cursors: a leading `/` addresses the shared root. The flag is
+/// true for a shared-root path.
+pub(super) fn scope_read(agent_id: &str, path: &str) -> Result<(String, bool), &'static str> {
+    match path.strip_prefix('/') {
+        Some(rest) => checked(rest).map(|p| (p, true)),
+        None => scope(agent_id, path).map(|p| (p, false)),
+    }
+}
+
+/// Like [`scope_prefix`] for lists: a leading `/` addresses the shared root, and `/` alone
+/// lists all of it. The flag is true for a shared-root prefix.
+pub(super) fn scope_list(agent_id: &str, prefix: &str) -> Result<(String, bool), &'static str> {
+    let Some(rest) = prefix.strip_prefix('/') else {
+        return scope_prefix(agent_id, prefix).map(|p| (p, false));
+    };
+    if rest.is_empty() {
+        return Ok((String::new(), true));
+    }
+    let stem = rest.strip_suffix('/').unwrap_or(rest);
+    let slash = if rest.ends_with('/') { "/" } else { "" };
+    Ok((format!("{}{slash}", checked(stem)?), true))
+}
+
+/// The path a result shows for stored `path`: `/`-prefixed from the shared root when `shared`,
+/// otherwise relative to the agent's folder.
+pub(super) fn shown(agent_id: &str, shared: bool, path: &str) -> String {
+    if shared {
+        format!("/{path}")
+    } else {
+        rel_of(agent_id, path)
+    }
 }
 
 /// The path of a stored `path` relative to the agent's folder.

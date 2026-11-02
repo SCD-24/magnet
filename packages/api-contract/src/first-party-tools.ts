@@ -123,12 +123,17 @@ const FILES_SCHEMA: Record<string, unknown> = {
   allowed_domains: [FILES_DESTINATION],
   actions: {
     read: {
-      description: "Read a text file from the agent's own folder.",
+      description:
+        "Read a text file from the user's shared root (path starting with '/', e.g. '/report.pdf') or the agent's own folder (any other path).",
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: "Path relative to the agent's folder." },
+          path: {
+            type: 'string',
+            description:
+              "Starts with '/' for the user's shared root, e.g. '/report.pdf'. Otherwise relative to the agent's folder.",
+          },
           offset: {
             type: 'integer',
             minimum: 0,
@@ -146,24 +151,33 @@ const FILES_SCHEMA: Record<string, unknown> = {
       },
     },
     list: {
-      description: "List files in the agent's own folder, 100 per page.",
+      description:
+        "List files in the user's shared root (prefix starting with '/', e.g. '/' for all of it) or the agent's own folder (any other prefix), 100 per page.",
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
-          prefix: { type: 'string', description: 'Only list paths starting with this prefix.' },
+          prefix: {
+            type: 'string',
+            description:
+              "Only list paths starting with this prefix. '/' alone lists the whole shared root.",
+          },
           cursor: { type: 'string', description: 'Path after which the page starts.' },
         },
         additionalProperties: false,
       },
     },
     write: {
-      description: "Create or replace a text file in the agent's own folder.",
+      description:
+        "Create or replace a text file in the agent's own folder. Paths starting with '/' are rejected.",
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: "Path relative to the agent's folder." },
+          path: {
+            type: 'string',
+            description: "Path relative to the agent's folder. Must not start with '/'.",
+          },
           content: { type: 'string', description: 'New UTF-8 text content.' },
           expected_version: {
             type: 'integer',
@@ -176,12 +190,16 @@ const FILES_SCHEMA: Record<string, unknown> = {
       },
     },
     delete: {
-      description: "Delete a file from the agent's own folder.",
+      description:
+        "Delete a file from the agent's own folder. Paths starting with '/' are rejected.",
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: "Path relative to the agent's folder." },
+          path: {
+            type: 'string',
+            description: "Path relative to the agent's folder. Must not start with '/'.",
+          },
           expected_version: {
             type: 'integer',
             minimum: 0,
@@ -272,7 +290,8 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     id: 'files',
     name: 'files',
     kind: 'builtin',
-    description: "Read, list, write and delete files in the agent's own folder.",
+    description:
+      "Read and list files in the agent's own folder or, for paths starting with '/', the user's shared root (e.g. '/report.pdf'). Write and delete only work in the agent's own folder.",
     schema: FILES_SCHEMA,
     riskClasses: {
       read: 'read',

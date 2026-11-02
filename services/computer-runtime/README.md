@@ -289,8 +289,14 @@ folder `agents/<agent_id>/` of the user's shared folder. Only the agent worker m
 decision is re-checked exactly as for `ExecuteComputerAction` (same refusal reasons, claim and
 audit events, and the same refusal while the user holds the input lock), but no VM is needed.
 Paths are relative to the agent's folder;
-anything that leaves it (`..`, absolute, encoded or backslash forms, another agent's folder) is
-the expected failure `path_outside_agent_folder`.
+anything that leaves it (`..`, encoded or backslash forms, another agent's folder) is the
+expected failure `path_outside_agent_folder`. The one exception is `read` and `list`: a single
+leading `/` makes the rest relative to the user's whole shared root (`/test-upload.txt` is the
+stored path `test-upload.txt`; list prefix `/` lists everything, other agents' folders
+included) while the agent's computer settings give it shared files (not isolated, or isolated with
+`shared_enabled` on; otherwise `path_outside_agent_folder`), validated like any other path, so `//x` and `/../x` still fail. Their results then
+show `/`-prefixed paths, and a list cursor takes the same form. `write` and `delete` reject
+any leading `/` and stay inside `agents/<agent_id>/`. Everything is keyed by the caller's user.
 
 - Caps: a write is at most 256 KiB (`too_large`), an agent keeps at most `FILES_AGENT_QUOTA_BYTES`
   under its folder and the user at most `SHARED_FILES_QUOTA_BYTES` overall (`quota_exceeded`).

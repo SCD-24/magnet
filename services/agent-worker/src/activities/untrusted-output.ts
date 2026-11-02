@@ -1,4 +1,6 @@
 /** Untrusted tool output: the model-facing wrapper and the mapping of fresh computer (VM) results. */
+import type { PendingToolUse } from '@magnet/runtime-contracts';
+import { isFilesTool } from '../computer/client.js';
 import type { ToolResultBlock } from './tools.js';
 
 /** Max characters of a tool result passed back to the model. */
@@ -82,4 +84,50 @@ export function computerResult(
       ? raw.slice(0, MAX_COMPUTER_TEXT_CHARS) + COMPUTER_TRUNCATED_MARK
       : raw;
   return { ...fields, content: wrapUntrusted(call.modelName, capped), taint };
+}
+
+/** A settled outcome of a runtime call, as `settle` in tools.ts produces it. */
+type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
+
+/** The argument that addresses the shared root, per files@1 action that reads it. */
+const SHARED_ROOT_ARG = new Map([
+  ['read', 'path'],
+  ['list', 'prefix'],
+]);
+
+/** True when a files@1 read or list names a path or prefix that starts with '/'. */
+function readsSharedRoot(tool: { toolRef: string; action: string }, input: unknown): boolean {
+  const arg = SHARED_ROOT_ARG.get(tool.action);
+  if (!isFilesTool(tool.toolRef) || arg === undefined) return false;
+  const value = (input as { [key: string]: unknown } | null)?.[arg];
+  return typeof value === 'string' && value.startsWith('/');
+}
+
+/** True when the runtime result is an {error} body, not file content. */
+function isErrorBody(bytes: Uint8Array): boolean {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return typeof parsed === 'object' && parsed !== null && 'error' in parsed;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Taint a settled files@1 result that read the shared root. The shared root holds web text other
+ * agents saved, so a successful read or list of a path or prefix starting with '/' carries the web
+ * taint. An {error} body is not content, and every other call keeps its result unchanged.
+ * @param settled - the settled outcome of the call.
+ * @param a - the allowed call: its tool and its model input.
+ * @param bytes - the runtime result of the call.
+ * @returns the settled outcome, with the taint added when it reads the shared root.
+ */
+export function taintFiles(
+  settled: Settled,
+  a: { tool: { toolRef: string; action: string }; call: { input: unknown } },
+  bytes: Uint8Array,
+): Settled {
+  if (!('result' in settled)) return settled;
+  if (!readsSharedRoot(a.tool, a.call.input) || isErrorBody(bytes)) return settled;
+  return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
 }

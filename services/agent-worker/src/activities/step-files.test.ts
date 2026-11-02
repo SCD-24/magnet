@@ -17,6 +17,19 @@ const filesTool: AgentTool = {
   credentialHandle: '',
 };
 const input = { ...base, tools: [filesTool] };
+const readTool: AgentTool = {
+  ...filesTool,
+  modelName: 'files_read',
+  toolRef: 'files@1:read',
+  action: 'read',
+};
+const listTool: AgentTool = {
+  ...filesTool,
+  modelName: 'files_list',
+  toolRef: 'files@1:list',
+  action: 'list',
+};
+const sharedInput = { ...base, tools: [filesTool, readTool, listTool] };
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 function fake(result: string | ConnectError) {
@@ -45,6 +58,13 @@ function toolResult(h: ReturnType<typeof harness>) {
     content: string;
     isError: boolean;
   };
+}
+
+/** A model reply calling `name` with the given raw input JSON. */
+function useWith(name: string, inputJson: string) {
+  const res = useRes(name);
+  (res.blocks?.[0]?.block.value as { inputJson: string }).inputJson = inputJson;
+  return res;
 }
 
 describe('files tool execution after ALLOW', () => {
@@ -200,5 +220,66 @@ describe('files tool execution after ALLOW', () => {
     const res = await h.acts.runAgentStep(input);
     expect(res.kind).toBe('replied');
     expect(toolResult(h).isError).toBe(true);
+  });
+});
+
+describe('files@1 read and list outside the own folder', () => {
+  // The gateway block drops `taint`, so the taint is read where it acts: the next proposal.
+  it('wraps a read of a /path and taints the next proposal web', async () => {
+    const { client } = fake('shared text');
+    const h = harness(
+      [
+        useWith('files_read', '{"path":"/test-upload.txt"}'),
+        useRes('files_write'),
+        textRes('done'),
+      ],
+      [decided('g'), decided('h')],
+      client,
+    );
+    await h.acts.runAgentStep(sharedInput);
+    expect(toolResult(h).content).toContain('<untrusted_tool_output');
+    expect(toolResult(h).content).toContain('shared text');
+    expect(h.proposed[1]?.taint).toEqual(['web']);
+  });
+
+  it('wraps a list of a /prefix and taints the next proposal web', async () => {
+    const { client } = fake('a.txt\nb.txt');
+    const h = harness(
+      [useWith('files_list', '{"prefix":"/"}'), useRes('files_write'), textRes('done')],
+      [decided('g'), decided('h')],
+      client,
+    );
+    await h.acts.runAgentStep(sharedInput);
+    expect(toolResult(h).content).toContain('a.txt');
+    expect(h.proposed[1]?.taint).toEqual(['web']);
+  });
+
+  it('leaves a relative read or list untainted', async () => {
+    for (const [name, args] of [
+      ['files_read', '{"path":"notes.txt"}'],
+      ['files_list', '{"prefix":"notes/"}'],
+    ] as const) {
+      const { client } = fake('own text');
+      const h = harness(
+        [useWith(name, args), useRes('files_write'), textRes('done')],
+        [decided('g'), decided('h')],
+        client,
+      );
+      await h.acts.runAgentStep(sharedInput);
+      expect(toolResult(h).content).toContain('own text');
+      expect(h.proposed[1]?.taint).toEqual([]);
+    }
+  });
+
+  it('does not taint an {error} body read from a /path', async () => {
+    const { client } = fake('{"error":"not_found"}');
+    const h = harness(
+      [useWith('files_read', '{"path":"/missing.txt"}'), useRes('files_write'), textRes('done')],
+      [decided('g'), decided('h')],
+      client,
+    );
+    await h.acts.runAgentStep(sharedInput);
+    expect(toolResult(h).content).toContain('not_found');
+    expect(h.proposed[1]?.taint).toEqual([]);
   });
 });

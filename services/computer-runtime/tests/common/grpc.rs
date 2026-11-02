@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use computer_runtime::api::ComputerService;
 use computer_runtime::files::{FileActions, FileLimits, MemFiles, MemObjects};
+use computer_runtime::settings::MemSettings;
 use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
     EnsureRunningRequest, GetStatusRequest, UpdateComputerSettingsRequest,
@@ -53,6 +54,7 @@ pub async fn serve_actions(keys: Option<Arc<KeyState>>) -> Env<actions::Env<Fixt
         Some(Arc::new(MemObjects::new())),
         e.lifecycle.control.clone(),
         e.f.clock.clone(),
+        Arc::new(MemSettings::default()),
         FileLimits {
             agent_quota: 1 << 20,
             user_quota: 1 << 20,

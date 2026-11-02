@@ -1,4 +1,5 @@
 use super::*;
+use crate::files::parse::scope_prefix;
 
 #[test]
 fn calls_parse_strictly() {

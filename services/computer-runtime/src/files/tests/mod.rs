@@ -1,3 +1,4 @@
+mod access;
 mod decisions;
 mod parse;
 mod read;
@@ -9,6 +10,7 @@ use super::*;
 use crate::clock::FakeClock;
 use crate::control::{Action as ControlAction, MemLockStore};
 use crate::execute::{hash_of, Decision, MemActions, EVENT_EXECUTED, EVENT_REFUSED};
+use crate::settings::MemSettings;
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
@@ -22,6 +24,7 @@ struct Env {
     files: Arc<MemFiles>,
     objects: Arc<MemObjects>,
     control: Arc<Control>,
+    settings: Arc<MemSettings>,
     n: Mutex<u32>,
 }
 
@@ -37,12 +40,14 @@ fn env_with(agent_quota: i64) -> Env {
     let files = Arc::new(MemFiles::new());
     let objects = Arc::new(MemObjects::new());
     let control = control();
+    let settings = Arc::new(MemSettings::default());
     let svc = FileActions::new(
         actions.clone(),
         files.clone(),
         Some(objects.clone()),
         control.clone(),
         Arc::new(FakeClock::new(T0)),
+        settings.clone(),
         FileLimits {
             agent_quota,
             user_quota: i64::MAX,
@@ -54,6 +59,7 @@ fn env_with(agent_quota: i64) -> Env {
         files,
         objects,
         control,
+        settings,
         n: Mutex::new(0),
     }
 }

@@ -201,3 +201,109 @@ async fn binary_objects_are_not_text() {
         "not_text"
     );
 }
+
+/// Stores a root file and one in another agent's folder, plus this agent's own `a.txt`.
+fn seed_shared(e: &Env) {
+    e.files.insert(USER, "test-upload.txt", "k0", 5);
+    e.files
+        .insert(USER, &format!("agents/{OTHER_AGENT}/x.txt"), "k1", 5);
+    e.files
+        .insert(USER, &format!("agents/{AGENT}/a.txt"), "k2", 5);
+}
+
+fn paths_of(v: &Value) -> Vec<String> {
+    v["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn slash_paths_read_from_the_shared_root() {
+    let e = env();
+    e.objects.insert("k0", b"root text", "text/plain");
+    e.files.insert(USER, "test-upload.txt", "k0", 9);
+    let read = e.call("read", json!({"path": "/test-upload.txt"})).await;
+    assert_eq!(read["text"], "root text");
+    assert_eq!(read["path"], "/test-upload.txt");
+    let own = e.call("read", json!({"path": "test-upload.txt"})).await;
+    assert_eq!(
+        own["error"], "not_found",
+        "relative paths stay in the agent folder"
+    );
+}
+
+#[tokio::test]
+async fn slash_list_shows_the_whole_shared_folder_with_slash_paths() {
+    let e = env();
+    seed_shared(&e);
+    let all = e.call("list", json!({"prefix": "/"})).await;
+    assert_eq!(
+        paths_of(&all),
+        [
+            format!("/agents/{AGENT}/a.txt"),
+            format!("/agents/{OTHER_AGENT}/x.txt"),
+            "/test-upload.txt".to_string()
+        ]
+    );
+    let other = e
+        .call("list", json!({"prefix": format!("/agents/{OTHER_AGENT}/")}))
+        .await;
+    assert_eq!(paths_of(&other), [format!("/agents/{OTHER_AGENT}/x.txt")]);
+    let rel = e.call("list", json!({})).await;
+    assert_eq!(paths_of(&rel), ["a.txt"], "relative lists are unchanged");
+}
+
+#[tokio::test]
+async fn slash_list_pages_by_cursor() {
+    let e = env();
+    for i in 0..(LIST_PAGE + 2) {
+        e.files
+            .insert(USER, &format!("f{i:03}.txt"), &format!("k{i}"), 1);
+    }
+    let first = e.call("list", json!({"prefix": "/"})).await;
+    assert_eq!(paths_of(&first).len(), LIST_PAGE);
+    let cursor = first["next_cursor"].as_str().unwrap().to_string();
+    assert_eq!(cursor, "/f099.txt");
+    let second = e
+        .call("list", json!({"prefix": "/", "cursor": cursor}))
+        .await;
+    assert_eq!(paths_of(&second), ["/f100.txt", "/f101.txt"]);
+    assert_eq!(second["next_cursor"], Value::Null);
+}
+
+#[tokio::test]
+async fn malformed_slash_paths_stay_outside() {
+    let e = env();
+    for bad in [
+        "//x",
+        "/../x",
+        "/a/../b",
+        "/./x",
+        "/a\\b",
+        "/%2e%2e/x",
+        "/%2fx",
+        "/a%00b",
+    ] {
+        let read = e.call("read", json!({"path": bad})).await;
+        assert_eq!(read["error"], PATH_OUTSIDE, "read {bad}");
+        let list = e.call("list", json!({"prefix": bad})).await;
+        assert_eq!(list["error"], PATH_OUTSIDE, "list {bad}");
+        let cursor = e.call("list", json!({"prefix": "/", "cursor": bad})).await;
+        assert_eq!(cursor["error"], PATH_OUTSIDE, "cursor {bad}");
+    }
+}
+
+#[tokio::test]
+async fn write_and_delete_reject_slash_paths() {
+    let e = env();
+    let w = e
+        .call("write", json!({"path": "/x.txt", "content": "no"}))
+        .await;
+    assert_eq!(w["error"], PATH_OUTSIDE);
+    let d = e.call("delete", json!({"path": "/x.txt"})).await;
+    assert_eq!(d["error"], PATH_OUTSIDE);
+    assert_eq!(e.files.files_of(USER).len(), 0);
+}

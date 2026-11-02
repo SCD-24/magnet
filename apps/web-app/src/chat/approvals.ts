@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { ApiError, HTTP_FORBIDDEN, type Api, type Approval, type DecisionInput } from '../api';
 import type { StepUpState } from '../auth';
+import { approvalDomId } from './ApprovalCard';
 
 /** Stream event types that mean the approval list changed. */
 export const APPROVAL_EVENT_PREFIX = 'approval.';
+/** How long a decided card shows its outcome before it leaves the chat. */
+export const RESOLVED_LINGER_MS = 3000;
 const PENDING = 'pending';
+const ACTION_SELECTOR = 'button:not(:disabled), input:not(:disabled)';
+const COMPOSER_SELECTOR = 'textarea[aria-label="Message"]';
 const REASON_EXPIRED = 'approval_expired';
 const REASON_DECIDED = 'already_decided';
 const MESSAGE_EXPIRED = 'This request expired. Ask the agent to try again.';
@@ -37,7 +42,9 @@ export interface ApprovalsState {
 
 /** Actions accepted by approvalsReducer. */
 export type ApprovalsAction =
-  { type: 'loaded'; approvals: Approval[] } | { type: 'card'; id: string; ui: CardUi };
+  | { type: 'loaded'; approvals: Approval[] }
+  | { type: 'card'; id: string; ui: CardUi }
+  | { type: 'remove'; id: string };
 
 /** No approvals loaded. */
 export const initialApprovalsState: ApprovalsState = { approvals: [], ui: {} };
@@ -53,6 +60,33 @@ function isLocallyHeld(ui: CardUi | undefined): boolean {
   return ui?.phase === 'resolved' || ui?.phase === 'submitting';
 }
 
+function withoutCard(state: ApprovalsState, id: string): ApprovalsState {
+  const ui = { ...state.ui };
+  delete ui[id];
+  return { approvals: state.approvals.filter((approval) => approval.id !== id), ui };
+}
+
+/** Whether a card shows its outcome briefly and then leaves on its own. */
+function lingers(ui: CardUi | undefined): boolean {
+  return ui?.phase === 'resolved' && !ui.ruleError;
+}
+
+/**
+ * Moves focus out of a card that is about to be removed, so it never falls to the page body.
+ * @param id - the card being removed.
+ * @param following - ids of the cards after it, in display order.
+ */
+export function moveFocusFromCard(id: string, following: string[]): void {
+  const card = document.getElementById(approvalDomId(id));
+  if (!card?.contains(document.activeElement)) return;
+  const actions = following.map((next) =>
+    document.getElementById(approvalDomId(next))?.querySelector<HTMLElement>(ACTION_SELECTOR),
+  );
+  const target =
+    actions.find((action) => action) ?? document.querySelector<HTMLElement>(COMPOSER_SELECTOR);
+  target?.focus();
+}
+
 /**
  * Reducer of the approval cards: server lists replace pending cards, cards resolved here stay.
  * @param state - current state.
@@ -63,6 +97,7 @@ export function approvalsReducer(state: ApprovalsState, action: ApprovalsAction)
   if (action.type === 'card') {
     return { ...state, ui: { ...state.ui, [action.id]: action.ui } };
   }
+  if (action.type === 'remove') return withoutCard(state, action.id);
   const fetched = new Set(action.approvals.map((approval) => approval.id));
   const kept = state.approvals.filter(
     (approval) => !fetched.has(approval.id) && isLocallyHeld(state.ui[approval.id]),
@@ -118,6 +153,8 @@ export interface Approvals {
   verify: (approval: Approval) => void;
   /** Marks an approval as verified after returning from the step-up redirect. */
   markVerified: (id: string) => void;
+  /** Removes a card at once, e.g. one kept because its always-allow rule failed to save. */
+  dismiss: (id: string) => void;
 }
 
 type Dispatch = (action: ApprovalsAction) => void;
@@ -182,6 +219,66 @@ function useApprovalDecide(
   );
 }
 
+type Timers = Map<string, ReturnType<typeof setTimeout>>;
+
+/** Timers of lingering cards; all are cleared when the thread changes and on unmount. */
+function useLingerTimers(threadId: string): React.MutableRefObject<Timers> {
+  const timers = useRef<Timers>(new Map());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      pending.forEach(clearTimeout);
+      pending.clear();
+    };
+  }, [threadId]);
+  return timers;
+}
+
+/** Starts one RESOLVED_LINGER_MS timer per lingering card that has none yet. */
+function useLingerSchedule(
+  ui: ApprovalsState['ui'],
+  threadId: string,
+  timers: React.MutableRefObject<Timers>,
+  remove: (id: string) => void,
+): void {
+  useEffect(() => {
+    for (const [id, card] of Object.entries(ui)) {
+      if (!lingers(card) || timers.current.has(id)) continue;
+      timers.current.set(
+        id,
+        setTimeout(() => remove(id), RESOLVED_LINGER_MS),
+      );
+    }
+  }, [ui, threadId, remove, timers]);
+}
+
+/**
+ * Removes decided cards RESOLVED_LINGER_MS after they resolve; cards with a rule error stay.
+ * @param state - current approvals state.
+ * @param dispatch - reducer dispatch.
+ * @param threadId - timers are dropped when it changes or on unmount.
+ * @returns removes one card now, moving focus off it first.
+ */
+function useResolvedLinger(state: ApprovalsState, dispatch: Dispatch, threadId: string) {
+  const latest = useRef(state);
+  const timers = useLingerTimers(threadId);
+  useEffect(() => {
+    latest.current = state;
+  });
+  const remove = useCallback(
+    (id: string) => {
+      clearTimeout(timers.current.get(id));
+      timers.current.delete(id);
+      const ids = latest.current.approvals.map((approval) => approval.id);
+      moveFocusFromCard(id, ids.slice(ids.indexOf(id) + 1));
+      dispatch({ type: 'remove', id });
+    },
+    [dispatch, timers],
+  );
+  useLingerSchedule(state.ui, threadId, timers, remove);
+  return remove;
+}
+
 /**
  * Loads the pending approvals of a thread and submits decisions.
  * @param deps - backend, thread, step-up trigger and unauthorized handler.
@@ -199,5 +296,6 @@ export function useApprovals(deps: ApprovalsDeps): Approvals {
     [stepUp, threadId],
   );
   const markVerified = useCallback((id: string) => card(id, { phase: 'verified' }), [card]);
-  return { state, refresh, decide, verify, markVerified };
+  const dismiss = useResolvedLinger(state, dispatch, threadId);
+  return { state, refresh, decide, verify, markVerified, dismiss };
 }

@@ -76,6 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         objects.clone(),
         lifecycle.control.clone(),
         Arc::new(SystemClock),
+        pg.clone(),
         FileLimits {
             agent_quota: cfg.files_agent_quota_bytes,
             user_quota: cfg.shared_quota_bytes,

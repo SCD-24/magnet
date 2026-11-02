@@ -44,6 +44,8 @@ export interface ApprovalCardProps {
   handle: string;
   onDecide: (approve: boolean, alwaysAllow: boolean) => void;
   onVerify: () => void;
+  /** Removes the card; offered only when it stays because its always-allow rule failed to save. */
+  onDismiss?: () => void;
   /** Current time in ms; injectable for tests. */
   now?: number;
 }
@@ -246,12 +248,17 @@ function Details({ approval, handle, now, summaryId }: DetailsProps) {
   );
 }
 
-function StatusRow({ ui }: { ui: CardUi }) {
+function StatusRow({ ui, onDismiss }: { ui: CardUi; onDismiss?: () => void }) {
   return (
     <div aria-live="polite" className="approval-row approval-status">
       {statusText(ui)}
       {ui.outcome === 'approved' && ui.ruleError && (
         <span className="approval-note"> {RULE_ERROR_NOTE}</span>
+      )}
+      {ui.phase === 'resolved' && ui.ruleError && onDismiss && (
+        <button type="button" className="button" onClick={onDismiss}>
+          Dismiss
+        </button>
       )}
     </div>
   );
@@ -263,6 +270,7 @@ function CardBody({
   handle,
   onDecide,
   onVerify,
+  onDismiss,
   now = Date.now(),
 }: ApprovalCardProps) {
   const titleId = titleDomId(approval.id);
@@ -274,7 +282,7 @@ function CardBody({
         Needs your approval
       </h3>
       <Details approval={approval} handle={handle} now={now} summaryId={summaryId} />
-      <StatusRow ui={ui} />
+      <StatusRow ui={ui} onDismiss={onDismiss} />
       <Actions ui={ui} handle={handle} onDecide={onDecide} onVerify={onVerify} {...labels} />
     </>
   );

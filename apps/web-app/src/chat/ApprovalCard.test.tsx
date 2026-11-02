@@ -36,6 +36,24 @@ function setup(ui: CardUi = { phase: 'idle' }, approval = APPROVAL) {
   return { onDecide, onVerify };
 }
 
+function setupDismissible(ui: CardUi) {
+  const onDismiss = jest.fn();
+  render(
+    <ul>
+      <ApprovalCard
+        approval={APPROVAL}
+        ui={ui}
+        handle="@atlas"
+        onDecide={jest.fn()}
+        onVerify={jest.fn()}
+        onDismiss={onDismiss}
+        now={NOW}
+      />
+    </ul>,
+  );
+  return onDismiss;
+}
+
 describe('ApprovalCard', () => {
   it('sits in the agent column as a turn item and marks a pending card', () => {
     setup();
@@ -180,6 +198,20 @@ describe('ApprovalCard', () => {
     const note = screen.getByText(/Always allow couldn't be saved/);
     expect(note.closest('[aria-live="polite"]')).toHaveTextContent('Approved');
   });
+
+  it('offers Dismiss only on a resolved card whose rule failed to save', () => {
+    const onDismiss = setupDismissible({ phase: 'resolved', outcome: 'approved', ruleError: 'x' });
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<CardUi>([{ phase: 'resolved', outcome: 'approved' }, { phase: 'idle' }])(
+    'has no Dismiss button for %j',
+    (ui) => {
+      setupDismissible(ui);
+      expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    },
+  );
 
   it.each([
     ['null', null, 'null'],

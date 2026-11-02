@@ -85,6 +85,7 @@ impl Env {
             Some(self.objects.clone()),
             self.control.clone(),
             self.clock.clone(),
+            Arc::new(self.store.clone()),
             FileLimits {
                 agent_quota,
                 user_quota,

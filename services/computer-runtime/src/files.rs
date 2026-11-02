@@ -1,5 +1,10 @@
 //! `ExecuteFileAction`: the `files@1` tool (read, list, write, delete) on the agent's own folder
-//! `agents/<agent_id>/` of the user's shared folder. The runtime re-checks the Policy Guard's
+//! `agents/<agent_id>/` of the user's shared folder. `read` and `list` also accept a path with a
+//! single leading `/`, relative to the user's whole shared root (other agents' folders included;
+//! results then show `/`-prefixed paths, but only while the agent's live computer settings give
+//! it shared files: an isolated agent with `shared_enabled` off gets `path_outside_agent_folder`);
+//! `write` and `delete` never leave the agent's folder.
+//! The runtime re-checks the Policy Guard's
 //! decision exactly as for computer actions (same refusal reasons, claim and audit events, and
 //! the same refusal while the user holds the input lock) but needs no VM. Expected failures
 //! (`not_found`, `version_conflict`, `quota_exceeded`, `too_large`, `not_text`,
@@ -9,12 +14,14 @@
 // `tonic::Status` is the error type of every gRPC-facing call.
 #![allow(clippy::result_large_err)]
 
+mod access;
 mod fail;
 mod mem;
 mod parse;
 mod store;
 #[cfg(test)]
 mod tests;
+mod text;
 
 use std::sync::Arc;
 
@@ -26,13 +33,15 @@ use crate::clock::Clock;
 use crate::control::Control;
 use crate::execute::{finish_durably, release_claim, ActionRequest, ActionStore, Claim};
 use crate::presign::rfc3339;
+use crate::settings::SettingsStore;
 use crate::shared::{Caller, ObjectStore, SharedError};
 
 use fail::{backend, persisted, Fail};
 pub use mem::{MemFileEvent, MemFiles, MemObjects};
 pub use parse::{action_of, folder_of, Action};
-use parse::{rel_of, scope, scope_prefix};
+use parse::{rel_of, scope, scope_list, scope_read, shown};
 pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
+use text::text_of;
 
 /// Prefix of the tool references this module executes.
 pub const TOOL_PREFIX: &str = "files@1:";
@@ -62,44 +71,6 @@ pub enum FileOutcome {
     Replayed(String),
 }
 
-/// Content types a model can read as text without sniffing.
-fn text_like(content_type: &str) -> bool {
-    let base = content_type
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    base.starts_with("text/")
-        || base.ends_with("+json")
-        || base.ends_with("+xml")
-        || matches!(
-            base.as_str(),
-            "application/json"
-                | "application/xml"
-                | "application/yaml"
-                | "application/x-yaml"
-                | "application/x-ndjson"
-                | "application/javascript"
-                | "application/toml"
-        )
-}
-
-/// The text of `bytes` when they are text: valid UTF-8 and, unless the content type says text,
-/// free of NUL bytes and not a media type.
-fn text_of(content_type: &str, bytes: Vec<u8>) -> Option<String> {
-    let text = String::from_utf8(bytes).ok()?;
-    let lower = content_type.to_ascii_lowercase();
-    let media = ["image/", "audio/", "video/", "font/"]
-        .iter()
-        .any(|p| lower.starts_with(p));
-    if text_like(content_type) || (!media && !text.contains('\0')) {
-        Some(text)
-    } else {
-        None
-    }
-}
-
 fn content_type_for(path: &str) -> &'static str {
     let md = std::path::Path::new(path)
         .extension()
@@ -118,6 +89,7 @@ pub struct FileActions {
     objects: Option<Arc<dyn ObjectStore>>,
     control: Arc<Control>,
     clock: Arc<dyn Clock>,
+    settings: Arc<dyn SettingsStore>,
     limits: FileLimits,
 }
 
@@ -131,6 +103,7 @@ impl FileActions {
         objects: Option<Arc<dyn ObjectStore>>,
         control: Arc<Control>,
         clock: Arc<dyn Clock>,
+        settings: Arc<dyn SettingsStore>,
         limits: FileLimits,
     ) -> Self {
         Self {
@@ -139,6 +112,7 @@ impl FileActions {
             objects,
             control,
             clock,
+            settings,
             limits,
         }
     }
@@ -262,7 +236,8 @@ impl FileActions {
         offset: usize,
         max_chars: usize,
     ) -> Result<Value, Fail> {
-        let full = scope(&caller.agent_id, path)?;
+        let (full, shared) = scope_read(&caller.agent_id, path)?;
+        self.guard_root(caller, shared).await?;
         let file = self
             .files
             .get(&caller.user_id, &full)
@@ -282,7 +257,7 @@ impl FileActions {
         let window: String = text.chars().skip(start).take(max_chars).collect();
         let end = start + window.chars().count();
         Ok(json!({
-            "path": rel_of(&caller.agent_id, &file.path),
+            "path": shown(&caller.agent_id, shared, &file.path),
             "version": file.version,
             "content_type": file.content_type,
             "text": window,
@@ -299,9 +274,10 @@ impl FileActions {
         cursor: Option<&str>,
     ) -> Result<Value, Fail> {
         let agent = caller.agent_id.as_str();
-        let full_prefix = scope_prefix(agent, prefix)?;
+        let (full_prefix, shared) = scope_list(agent, prefix)?;
+        self.guard_root(caller, shared).await?;
         let after = match cursor {
-            Some(c) if !c.is_empty() => Some(scope(agent, c)?),
+            Some(c) if !c.is_empty() => Some(scope_read(agent, c)?.0),
             _ => None,
         };
         let limit = i64::try_from(LIST_PAGE + 1).unwrap_or(i64::MAX);
@@ -312,13 +288,13 @@ impl FileActions {
         let more = rows.len() > LIST_PAGE;
         rows.truncate(LIST_PAGE);
         let next_cursor = more
-            .then(|| rows.last().map(|f| rel_of(agent, &f.path)))
+            .then(|| rows.last().map(|f| shown(agent, shared, &f.path)))
             .flatten();
         let files: Vec<Value> = rows
             .iter()
             .map(|f| {
                 json!({
-                    "path": rel_of(agent, &f.path),
+                    "path": shown(agent, shared, &f.path),
                     "size_bytes": f.size_bytes,
                     "version": f.version,
                     "updated_at": rfc3339(f.updated_at_micros.div_euclid(1_000_000)),

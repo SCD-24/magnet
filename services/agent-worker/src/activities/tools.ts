@@ -28,7 +28,7 @@ import {
   REJECTED_ARGUMENTS_TEXT,
   refusalText,
 } from './runtime-refusal.js';
-import { computerResult, wrapUntrusted } from './untrusted-output.js';
+import { computerResult, taintFiles, wrapUntrusted } from './untrusted-output.js';
 
 export {
   MAX_COMPUTER_TEXT_CHARS,
@@ -296,7 +296,7 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
     if (!files && res.contentType !== undefined && res.contentType !== '') {
       return { result: computerResult(a.call, res.result, res.contentType) };
     }
-    return settle(a.call, a.requestId, a.out, a.resumed, res.result);
+    return taintFiles(settle(a.call, a.requestId, a.out, a.resumed, res.result), a, res.result);
   } catch (err) {
     return executeFailed(ctx, a, err, files);
   }

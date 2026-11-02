@@ -98,6 +98,7 @@ async fn without_an_object_store_the_call_is_unavailable_and_claims_nothing() {
         None,
         control(),
         Arc::new(FakeClock::new(T0)),
+        Arc::new(MemSettings::default()),
         FileLimits {
             agent_quota: 1,
             user_quota: 1,

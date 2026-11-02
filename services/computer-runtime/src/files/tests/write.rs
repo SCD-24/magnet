@@ -5,7 +5,6 @@ async fn paths_outside_the_agent_folder_are_expected_failures() {
     let e = env();
     let bad = [
         "../x",
-        "/etc/passwd",
         "a/../../b",
         "%2e%2e/x",
         "%252e%252e/x",
@@ -19,6 +18,8 @@ async fn paths_outside_the_agent_folder_are_expected_failures() {
         "a/../../../etc",
     ];
     for tool in ["read", "write", "delete"] {
+        // A leading slash is only legal for read (and list); write and delete reject it.
+        let slash = tool != "read";
         for p in bad {
             let args = if tool == "write" {
                 json!({"path": p, "content": "x"})
@@ -27,6 +28,14 @@ async fn paths_outside_the_agent_folder_are_expected_failures() {
             };
             let got = e.call(tool, args).await;
             assert_eq!(got["error"], PATH_OUTSIDE, "{tool} {p:?}");
+        }
+        if slash {
+            let args = if tool == "write" {
+                json!({"path": "/etc/passwd", "content": "x"})
+            } else {
+                json!({"path": "/etc/passwd"})
+            };
+            assert_eq!(e.call(tool, args).await["error"], PATH_OUTSIDE, "{tool} /");
         }
     }
     assert_eq!(e.files.files_of(USER).len(), 0);
@@ -140,6 +149,7 @@ async fn the_user_quota_applies_across_the_whole_shared_folder() {
         Some(objects),
         control.clone(),
         Arc::new(FakeClock::new(T0)),
+        Arc::new(MemSettings::default()),
         FileLimits {
             agent_quota: i64::MAX,
             user_quota: 1000,
@@ -151,6 +161,7 @@ async fn the_user_quota_applies_across_the_whole_shared_folder() {
         files,
         objects: Arc::new(MemObjects::new()),
         control,
+        settings: Arc::new(MemSettings::default()),
         n: Mutex::new(0),
     };
     let over = e

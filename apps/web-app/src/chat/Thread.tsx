@@ -317,6 +317,7 @@ function ApprovalCards({ approvals, agents }: { approvals?: Approvals; agents: A
           handle={handleOf(approval.agentId, agents)}
           onDecide={(approve, always) => approvals.decide(approval, approve, always)}
           onVerify={() => approvals.verify(approval)}
+          onDismiss={() => approvals.dismiss(approval.id)}
         />
       ))}
     </>

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { ApiError, type Approval } from '../api';
-import { useApprovals } from './approvals';
+import { RESOLVED_LINGER_MS, useApprovals } from './approvals';
 
 function approval(id: string): Approval {
   return {
@@ -143,5 +143,123 @@ describe('useApprovals', () => {
       useApprovals({ api: api as never, threadId: 'X', stepUp: jest.fn(), onUnauthorized }),
     );
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+  });
+});
+
+describe('resolved card linger', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  const advance = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+  const count = (hook: ReturnType<typeof setup>['hook']) =>
+    hook.result.current.state.approvals.length;
+
+  async function resolve(hook: ReturnType<typeof setup>['hook']) {
+    const item = await loaded(hook);
+    await act(async () => hook.result.current.decide(item, true, false));
+  }
+
+  it('removes an approved card and its ui after the linger', async () => {
+    const { hook } = setup();
+    await resolve(hook);
+    expect(count(hook)).toBe(1);
+    await advance(RESOLVED_LINGER_MS - 1);
+    expect(count(hook)).toBe(1);
+    await advance(1);
+    expect(count(hook)).toBe(0);
+    expect(hook.result.current.state.ui.P1).toBeUndefined();
+  });
+
+  it.each([
+    ['denied', () => ({ approved: false, ruleId: null }), null],
+    ['expired', null, new ApiError(409, 'conflict', 'approval_expired')],
+    ['decided', null, new ApiError(409, 'conflict', 'already_decided')],
+  ])('removes a %s card after the linger', async (_name, ok, failure) => {
+    const { api, hook } = setup();
+    if (failure) api.decideApproval.mockRejectedValue(failure);
+    else api.decideApproval.mockResolvedValue(ok?.());
+    api.listApprovals.mockResolvedValue({ approvals: [approval('P1')], nextAfter: null });
+    await resolve(hook);
+    api.listApprovals.mockResolvedValue({ approvals: [], nextAfter: null });
+    expect(count(hook)).toBe(1);
+    await advance(RESOLVED_LINGER_MS);
+    expect(count(hook)).toBe(0);
+  });
+
+  it('keeps a card whose always-allow rule failed until dismissed', async () => {
+    const { api, hook } = setup();
+    api.decideApproval.mockResolvedValue({ approved: true, ruleId: null, ruleError: 'nope' });
+    await resolve(hook);
+    await advance(RESOLVED_LINGER_MS * 10);
+    expect(count(hook)).toBe(1);
+    act(() => hook.result.current.dismiss('P1'));
+    expect(count(hook)).toBe(0);
+    expect(hook.result.current.state.ui.P1).toBeUndefined();
+  });
+
+  it('neither resurrects nor duplicates a card across a reload during the linger', async () => {
+    const { api, hook } = setup();
+    await resolve(hook);
+    api.listApprovals.mockResolvedValue({ approvals: [], nextAfter: null });
+    await act(async () => hook.result.current.refresh());
+    expect(count(hook)).toBe(1);
+    api.listApprovals.mockResolvedValue({ approvals: [approval('P1')], nextAfter: null });
+    await act(async () => hook.result.current.refresh());
+    expect(count(hook)).toBe(1);
+    await advance(RESOLVED_LINGER_MS);
+    expect(count(hook)).toBe(0);
+  });
+
+  it('clears its timers on unmount', async () => {
+    const { hook } = setup();
+    await resolve(hook);
+    hook.unmount();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  describe('focus', () => {
+    const page = (second: boolean) => {
+      document.body.innerHTML =
+        '<article id="approval-P1" tabindex="-1"></article>' +
+        (second ? '<article id="approval-P2"><button>Approve</button></article>' : '') +
+        '<textarea aria-label="Message"></textarea>';
+      document.getElementById('approval-P1')?.focus();
+    };
+
+    it("moves focus to the next card's first action", async () => {
+      const { api, hook } = setup();
+      api.listApprovals.mockResolvedValue({
+        approvals: [approval('P1'), approval('P2')],
+        nextAfter: null,
+      });
+      page(true);
+      await act(async () => hook.result.current.refresh());
+      const [first] = hook.result.current.state.approvals;
+      await act(async () => hook.result.current.decide(first, true, false));
+      await advance(RESOLVED_LINGER_MS);
+      expect(document.activeElement).toBe(document.querySelector('#approval-P2 button'));
+    });
+
+    it('moves focus to the composer when no card follows', async () => {
+      const { hook } = setup();
+      await loaded(hook);
+      page(false);
+      await resolve(hook);
+      await advance(RESOLVED_LINGER_MS);
+      expect(document.activeElement).toBe(document.querySelector('textarea'));
+    });
+
+    it('leaves focus alone when it is outside the removed card', async () => {
+      const { hook } = setup();
+      await loaded(hook);
+      page(false);
+      (document.activeElement as HTMLElement).blur();
+      await resolve(hook);
+      await advance(RESOLVED_LINGER_MS);
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 });
