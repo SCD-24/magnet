@@ -85,6 +85,9 @@ describe('main entry is browser-safe', () => {
 
   it('exports only zod schemas and plain-data constants at runtime', () => {
     const plainConstants = new Set([
+      'VM_BASE_COMMANDS',
+      'VM_NOT_INSTALLED',
+      'VM_FACTS',
       'COMPUTER_VIEW_TICKET_TTL_SECONDS',
       'COMPUTER_MAX_VIEWERS',
       'COMPUTER_SETTINGS_MAX_VERSION',

@@ -1,7 +1,6 @@
 import type { RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import {
-  COMPUTER_GUIDANCE_LINE,
   COMPUTER_UNAVAILABLE_NOTICE,
   WEB_SEARCH_NEEDS_KEY_NOTICE,
   WEB_SEARCH_NEEDS_KEY_REPLY,
@@ -25,26 +24,17 @@ describe('promptContext computer notice', () => {
     expect(text).toContain('Do not claim you have one');
   });
 
-  it('tells the agent how to drive its VM only when a computer tool is offered', () => {
-    expect(promptContext({ ...base, computerGuidance: false })).toBe('');
-    const text = promptContext({ ...base, computerGuidance: true });
-    expect(text).toBe(COMPUTER_GUIDANCE_LINE);
-    expect(text).toContain('exec');
-    expect(text).toContain('ui_tree');
-    expect(text).toContain('screenshot');
-    expect(text).toContain('Chat replies are text only.');
-    expect(text).toContain('save it under /shared');
-    expect(text).toContain('![short description](/shared/<name>.png)');
-    expect(text).toContain('must not contain spaces');
-    expect(text).toContain('Never claim to have sent an image that was not saved.');
-    expect(text).toContain('Installed base tools: shell (bash/sh)');
-    expect(text).toContain('You have no root and no sudo.');
-    expect(text).toContain("call the computer tool's install_packages action");
-    expect(text).toContain('Never work around a missing tool by downloading binaries.');
-    expect(text).toContain('Never change network settings (ports, DNS, firewall).');
-    expect(text).toContain('Batching: independent read-only calls');
-    expect(text).toContain('go one turn at a time.');
-    expect(text).toContain('Put files meant for the user in /shared.');
+  it('adds the <your_environment> block only when the offered tools are given', () => {
+    expect(promptContext({ ...base, computerGuidance: true })).toBe('');
+    const text = promptContext(
+      { ...base, computerUnavailable: true, webSearchNeedsKey: true },
+      { tools: [] },
+    );
+    const parts = text.split('\n\n');
+    expect(parts[0]).toBe(COMPUTER_UNAVAILABLE_NOTICE);
+    expect(parts[1]).toMatch(/^<your_environment>\n[^]*\n<\/your_environment>$/);
+    expect(parts[1]).toContain('You have no computer.');
+    expect(parts[2]).toBe(WEB_SEARCH_NEEDS_KEY_NOTICE);
   });
 
   it('follows the known facts and teammates', () => {

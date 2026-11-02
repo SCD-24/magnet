@@ -4,6 +4,8 @@ import { agentInitials } from '../chat/agentLogo';
 /** Props of AccountMenu. */
 export interface AccountMenuProps {
   username: string;
+  /** Opens the System page; the item is omitted when not given. */
+  onSystem?: () => void;
   onSettings: () => void;
   onSignOut: () => void;
 }
@@ -42,7 +44,7 @@ interface PopoverProps extends AccountMenuProps {
   close: () => void;
 }
 
-function MenuPopover({ username, onSettings, onSignOut, root, close }: PopoverProps) {
+function MenuPopover({ username, onSystem, onSettings, onSignOut, root, close }: PopoverProps) {
   const onKeyDown = useMenuKeyboard(root, close);
   const choose = (action: () => void) => (): void => {
     close();
@@ -51,6 +53,11 @@ function MenuPopover({ username, onSettings, onSignOut, root, close }: PopoverPr
   return (
     <div role="menu" tabIndex={-1} className="account-menu" onKeyDown={onKeyDown}>
       <p className="account-name">{username}</p>
+      {onSystem && (
+        <button type="button" role="menuitem" onClick={choose(onSystem)}>
+          System
+        </button>
+      )}
       <button type="button" role="menuitem" onClick={choose(onSettings)}>
         Settings
       </button>
@@ -92,9 +99,9 @@ function RowContent({ initials, username }: { initials: string; username: string
 }
 
 /**
- * Account row (avatar, username, chevron) that opens a menu with Settings and Sign out.
+ * Account row (avatar, username, chevron) that opens a menu with System, Settings and Sign out.
  * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
- * @param props - username and the two action callbacks.
+ * @param props - username and the action callbacks.
  * @returns the account menu.
  */
 export function AccountMenu(props: AccountMenuProps) {

@@ -89,6 +89,31 @@ describe('routines tool execution after the Guard decides', () => {
       sql.indexOf('SET LOCAL ROLE agent_worker_routines'),
     );
   });
+  it('reads routines once per step for the context, and not at all without a routines tool', async () => {
+    const role = (q: { sql: string }[]) =>
+      q.filter((c) => c.sql.includes('agent_worker_routines')).length;
+    const h = harness([useRes('routines_list'), textRes('done')], [allow('')]);
+    execute.mockResolvedValueOnce({ ok: true, result: { routines: [] } });
+    await h.acts.runAgentStep(input);
+    expect(role(h.queries)).toBe(1);
+    expect(h.requests).toHaveLength(2);
+    const none = harness([textRes('done')], []);
+    await none.acts.runAgentStep({ ...input, tools: [] });
+    expect(role(none.queries)).toBe(0);
+  });
+
+  it('runs the step and says routines could not be loaded when the read fails', async () => {
+    const { pool } = fakePool({
+      handler: (sql) => {
+        if (sql.includes('agent_worker_routines')) return new Error('connection reset');
+        return sql.includes('INSERT INTO history.interaction_turn') ? [{ role: 'agent' }] : [];
+      },
+    });
+    const h = harness([textRes('done')], [], undefined, { pool });
+    expect((await h.acts.runAgentStep(input)).kind).toBe('replied');
+    expect(h.requests[0]?.context).toContain('Your routines could not be loaded.');
+  });
+
   describe('whether the call counts as executed', () => {
     /** A later model-round failure is retryable unless an action already committed. */
     const roundTwoFailure = (h: ReturnType<typeof harness>, unattended = false) =>

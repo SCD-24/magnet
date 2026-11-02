@@ -18,6 +18,7 @@ import './newAgent.css';
 import './workingFor.css';
 import './pending.css';
 import './files.css';
+import './system.css';
 import './rooms.css';
 import './routines.css';
 import './routineDialog.css';
@@ -35,6 +36,7 @@ import { createApi } from './api';
 import { getEnv, type Env } from './env';
 import { computerApi } from './computerApi';
 import { sharedFilesApi } from './sharedFilesApi';
+import { systemApi } from './system/systemApi';
 import { openStream, type StreamFactory } from './stream';
 
 const SIGN_IN_FAILED = 'Sign-in failed. Try again.';
@@ -74,6 +76,7 @@ function services(env: Env, auth: RenewableAuth) {
   return {
     api: createApi({ apiUrl, ingestionUrl, getToken }),
     sharedFiles: sharedFilesApi({ apiUrl, ingestionUrl, getToken }),
+    system: systemApi({ apiUrl, ingestionUrl, getToken }),
     computer: {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),
       streamUrl: `${env.platformWsUrl}/v1/computer/stream`,
@@ -91,13 +94,14 @@ async function bootstrap(container: HTMLElement): Promise<void> {
     origin: window.location.origin,
   });
   const { signInError, resume } = await handleCallback(auth);
-  const { api, sharedFiles, computer } = services(env, auth);
+  const { api, sharedFiles, system, computer } = services(env, auth);
   createRoot(container).render(
     <StrictMode>
       <App
         auth={auth}
         api={api}
         sharedFiles={sharedFiles}
+        system={system}
         computer={computer}
         stream={streamFor(env, auth)}
         newId={ulid}

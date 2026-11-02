@@ -169,6 +169,7 @@ function runtimeActivities(
     ...(providerConnections ? { providerConnections } : {}),
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
+    ...(clients.computer ? { computerRuntime: clients.computer } : {}),
   });
 }
 

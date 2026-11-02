@@ -12,6 +12,7 @@ import { isRoomPauseRoute } from './room-pauses.js';
 import { isRoomRoute } from './rooms.js';
 import { isRoutineRoute } from './routines.js';
 import { isSharedFilesRoute } from './shared-files.js';
+import { isSystemGuidanceRoute } from './system-guidance.js';
 
 /**
  * Whether a request belongs to one of the feature modules that own their routes (shared files,
@@ -34,6 +35,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isComputerSettingsRoute(method, path) ||
     isComputerControlRoute(method, path) ||
     isRoomRoute(method, path) ||
-    isRoomPauseRoute(method, path)
+    isRoomPauseRoute(method, path) ||
+    isSystemGuidanceRoute(method, path)
   );
 }

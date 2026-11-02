@@ -253,6 +253,8 @@ export interface RuntimeActivities {
     threadId: string;
     /** The task whose pinned definition version is loaded; unset loads the active one. */
     taskId?: string;
+    /** The task has no user present (TaskWorkflowInput.unattended); optional for replay. */
+    unattended?: boolean;
   }): Promise<{
     context: RunContext;
     instructions: string;

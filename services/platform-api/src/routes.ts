@@ -63,6 +63,7 @@ import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import type { SharedFilesService } from './shared-files.js';
+import { dispatchSystemGuidance } from './system-guidance.js';
 import { AGENT_THREADS_PATH, listAgentThreads, parseThreadsLimit } from './threads.js';
 
 export { ME_PROVIDERS_TIMEOUT_MS } from './me.js';
@@ -277,8 +278,7 @@ function dispatchRead(
   if (threads !== null) return agentThreads(deps, c, threads[1] ?? '', q, res);
   const agent = AGENT_PATH.exec(path);
   if (agent !== null) return getAgentRoute(deps, c.userId, agent[1] ?? '', res);
-  const m = EVENTS_PATH.exec(path);
-  return threadEvents(deps, c, m?.[1] ?? '', q, res);
+  return threadEvents(deps, c, EVENTS_PATH.exec(path)?.[1] ?? '', q, res);
 }
 
 /** Route to the own-computer delete (DELETE) or the computer status and ticket handler. */
@@ -331,6 +331,7 @@ function dispatchRouted(
   res: ServerResponse,
 ): Promise<void> | null {
   return (
+    dispatchSystemGuidance(deps, c.userId, req, path, res) ??
     dispatchAgentToolPermissions(deps, c.userId, req, path, res) ??
     dispatchAgentTools(deps, c.userId, req, path, res) ??
     dispatchAgentDelegates(deps, c.userId, req, path, res) ??

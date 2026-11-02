@@ -41,6 +41,7 @@ graph TD
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|Presign (task-scoped URLs handed to the in-VM daemon)| artifact-store
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
+    agent-orchestrator -->|gRPC mTLS (GetComputerSettings: agent placement for the run context)| computer-runtime
     agent-orchestrator -->|Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)| event-log
     agent-orchestrator -->|gRPC (context build)| memory-engine
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
@@ -171,6 +172,7 @@ graph TD
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
 - [agent-orchestrator → artifact-store](interactions/agent-orchestrator--artifact-store.md) via `Presign (task-scoped URLs handed to the in-VM daemon)`
 - [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
+- [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (GetComputerSettings: agent placement for the run context)`
 - [agent-orchestrator → event-log](interactions/agent-orchestrator--event-log.md) via `Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
 - [agent-orchestrator → memory-engine](interactions/agent-orchestrator--memory-engine.md) via `gRPC (context build)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`

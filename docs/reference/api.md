@@ -85,4 +85,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/agents/:id/computer/packages` |  |
 | **POST** | `/v1/agents/:id/computer/packages/offers/:offerId` |  |
 | **DELETE** | `/v1/agents/:id/computer/packages/:name` |  |
+| **GET** | `/v1/me/system-guidance` |  |
+| **PUT** | `/v1/me/system-guidance/:key` |  |
+| **DELETE** | `/v1/me/system-guidance/:key` |  |
 <!-- generated:end comp:platform-api -->

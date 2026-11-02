@@ -314,3 +314,36 @@ async fn desktops_cannot_escalate_and_run_under_hardening_and_resource_limits() 
         );
     }
 }
+
+/// Commands agents may rely on, shared with `@magnet/api-contract` (`VM_BASE_COMMANDS`; the TS
+/// test keeps the two in sync).
+const VM_BASE_COMMANDS_JSON: &str =
+    include_str!("../../../packages/api-contract/fixtures/vm-base-commands.json");
+
+#[tokio::test]
+async fn the_image_provides_every_base_command_and_the_desktop_display_is_set() {
+    let Some(vm) = vm(Role::Shared) else { return };
+    let id = new_agent();
+    let display = next_display();
+    ensure_on(&vm, &id, false, display).await;
+
+    let commands: Vec<serde_json::Value> =
+        serde_json::from_str(VM_BASE_COMMANDS_JSON).expect("parse vm-base-commands.json");
+    assert!(!commands.is_empty(), "the command fixture is empty");
+    for entry in &commands {
+        let command = entry["command"].as_str().expect("command is a string");
+        let found = in_unit(&vm, &id, &format!("command -v '{command}'"));
+        assert!(found.ok(), "`{command}` is missing in the agent's unit");
+    }
+
+    // The desktop unit's own environment carries DISPLAY, so the agent never starts an X server.
+    let environ = sh(
+        &vm,
+        &format!("tr '\\0' '\\n' < /proc/{}/environ", main_pid(&vm, &id)),
+    )
+    .must("read the desktop unit environment");
+    assert!(
+        environ.lines().any(|l| l == format!("DISPLAY=:{display}")),
+        "DISPLAY=:{display} is not set in the desktop unit: {environ}"
+    );
+}

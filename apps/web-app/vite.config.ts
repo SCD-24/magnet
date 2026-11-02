@@ -11,7 +11,14 @@ const API_CONTRACT_ENTRY = fileURLToPath(
 
 /** E2E replaces noVNC (it needs a real VNC server) with a canvas stub; see e2e/mock/rfbStub.ts. */
 const RFB_STUB = fileURLToPath(new URL('./e2e/mock/rfbStub.ts', import.meta.url));
-const aliases: Record<string, string> = { '@magnet/api-contract': API_CONTRACT_ENTRY };
+const SYSTEM_GUIDANCE_ENTRY = fileURLToPath(
+  new URL('../../packages/api-contract/src/system-guidance.ts', import.meta.url),
+);
+/** The subpath comes first: a bare-package alias would also match it as a prefix. */
+const aliases: Record<string, string> = {
+  '@magnet/api-contract/system-guidance': SYSTEM_GUIDANCE_ENTRY,
+  '@magnet/api-contract': API_CONTRACT_ENTRY,
+};
 if (process.env.E2E_RFB_STUB === '1') aliases['@novnc/novnc'] = RFB_STUB;
 
 /** noVNC 1.7 uses top-level await, so the build targets browsers that support it. */

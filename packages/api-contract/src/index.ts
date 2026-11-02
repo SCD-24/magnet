@@ -22,6 +22,7 @@ export * from './agent-tools.js';
 export * from './agent-tool-permissions.js';
 export * from './first-party-tools.js';
 export * from './agent-messages.js';
+export * from './agent-environment.js';
 export * from './computer.js';
 export * from './errors.js';
 export * from './reserved-handles.js';

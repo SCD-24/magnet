@@ -1,12 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Agents, MemoryContext } from '@magnet/guard-proto';
+import { Agents, Computer, MemoryContext } from '@magnet/guard-proto';
 import { createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from './config.js';
-import { grpcClients } from './runtime-clients.js';
+import { computerClient, grpcClients } from './runtime-clients.js';
 import type { RuntimeConfig } from './runtime-clients.js';
 
 vi.mock('@magnet/service-kit', () => ({
@@ -56,6 +56,24 @@ describe('grpcClients Agents and MemoryContext transport', () => {
     expect(() => build('https://registry:4001', 'http://memory-engine:4002', false)).toThrow(
       /RUNTIME_TLS_CERT/,
     );
+  });
+});
+
+describe('computerClient', () => {
+  const tls = { RUNTIME_TLS_CERT: cert, RUNTIME_TLS_KEY: key, RUNTIME_TLS_CA: ca };
+  const cfg = (extra: object) => ({ ...extra }) as RuntimeConfig;
+
+  it('is absent without COMPUTER_URL', () => {
+    expect(computerClient(cfg(tls))).toBeUndefined();
+  });
+
+  it('uses mTLS for an https URL', () => {
+    computerClient(cfg({ ...tls, COMPUTER_URL: 'https://computer-runtime:4241' }));
+    expect(optionsFor(Computer)?.tls).toMatchObject({ cert: expect.any(Buffer) });
+  });
+
+  it('is absent for an https URL without the TLS trio (placement then reads unknown)', () => {
+    expect(computerClient(cfg({ COMPUTER_URL: 'https://computer-runtime:4241' }))).toBeUndefined();
   });
 });
 

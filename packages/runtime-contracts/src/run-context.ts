@@ -40,6 +40,15 @@ export interface RunContext {
    * to. Unset otherwise; optional so in-flight workflows replay.
    */
   delegation?: { handles: string[] };
+  /**
+   * Where the agent's computer runs, read at task start; present only with computerGuidance.
+   * 'unknown' when the lookup failed. Optional so in-flight workflows replay.
+   */
+  computer?: { isolated: boolean; sharedEnabled: boolean } | 'unknown';
+  /** True for a task with no user present (routine, proactive or scheduled run). Optional for replay. */
+  unattended?: boolean;
+  /** The user's effective system guidance (defaults merged with their overrides). Optional for replay. */
+  guidance?: { key: string; text: string }[];
 }
 
 /** One turn of a run's conversation context. */

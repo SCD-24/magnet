@@ -70,4 +70,27 @@ describe('AccountMenu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
+
+  it('lists System above Settings and calls onSystem when given', () => {
+    const onSystem = jest.fn();
+    render(
+      <AccountMenu
+        username="sam"
+        onSystem={onSystem}
+        onSettings={jest.fn()}
+        onSignOut={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
+    const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+    expect(names).toEqual(['System', 'Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'System' }));
+    expect(onSystem).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits System when no handler is given', () => {
+    const { button } = setup();
+    fireEvent.click(button);
+    expect(screen.queryByRole('menuitem', { name: 'System' })).toBeNull();
+  });
 });

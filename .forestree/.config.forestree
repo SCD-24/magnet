@@ -2741,6 +2741,21 @@
                   "desc": "",
                   "method": "DELETE",
                   "path": "/v1/agents/:id/computer/packages/:name"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/me/system-guidance"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/me/system-guidance/:key"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/me/system-guidance/:key"
                 }
               ]
             },
@@ -3354,6 +3369,11 @@
       "from": "computer-runtime",
       "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)",
       "to": "event-log"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC mTLS (GetComputerSettings: agent placement for the run context)",
+      "to": "computer-runtime"
     }
   ],
   "definitions": [

@@ -43,7 +43,11 @@
     "8c07e76e",
     "df5cb929",
     "02f4f6e6",
-    "2bed7b38:a493f012"
+    "2bed7b38:a493f012",
+    "eaa066ae",
+    "e9def45b",
+    "93920f66",
+    "8ffb82e0"
   ],
   "dismissals": [],
   "decisions": [
@@ -508,6 +512,50 @@
         "at": "2026-11-02T16:36:01.944Z",
         "verified": false
       }
+    },
+    {
+      "id": "eaa066ae",
+      "title": "Agent Runtime now calls computer-runtime over gRPC (GetComputerSettings)",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T22:32:37.719Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "e9def45b",
+      "title": "New endpoint GET /v1/me/system-guidance",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T22:32:38.629Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "93920f66",
+      "title": "New endpoint PUT /v1/me/system-guidance/:key",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T22:32:39.470Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "8ffb82e0",
+      "title": "New endpoint DELETE /v1/me/system-guidance/:key",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T22:32:40.254Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -652,6 +700,71 @@
           "from": "computer-runtime",
           "to": "event-log",
           "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)"
+        }
+      }
+    },
+    {
+      "id": "eaa066ae",
+      "title": "Agent Runtime now calls computer-runtime over gRPC (GetComputerSettings)",
+      "target": {
+        "type": "connection",
+        "from": "agent-orchestrator",
+        "to": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-orchestrator",
+          "to": "computer-runtime",
+          "protocol": "gRPC mTLS (GetComputerSettings: agent placement for the run context)"
+        }
+      }
+    },
+    {
+      "id": "e9def45b",
+      "title": "New endpoint GET /v1/me/system-guidance",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/me/system-guidance"
+        }
+      }
+    },
+    {
+      "id": "93920f66",
+      "title": "New endpoint PUT /v1/me/system-guidance/:key",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/me/system-guidance/:key"
+        }
+      }
+    },
+    {
+      "id": "8ffb82e0",
+      "title": "New endpoint DELETE /v1/me/system-guidance/:key",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/me/system-guidance/:key"
         }
       }
     }

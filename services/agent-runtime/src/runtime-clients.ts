@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Client } from '@connectrpc/connect';
 import {
   Agents,
+  Computer,
   MemoryContext,
   PolicyGuard,
   ProviderConnections,
@@ -109,6 +110,20 @@ export function providerConnectionsClient(config: RuntimeConfig) {
   });
 }
 
+/**
+ * computer-runtime client (GetComputerSettings for the agent's placement); mTLS when the URL is
+ * https:// and the RUNTIME_TLS_* trio is set. Absent when COMPUTER_URL is unset or the trio is
+ * missing for an https URL (the placement is then reported as unknown).
+ * Exported for tests.
+ */
+export function computerClient(config: RuntimeConfig) {
+  const url = config.COMPUTER_URL;
+  if (url === undefined) return undefined;
+  const tls = tlsFiles(config) === undefined ? undefined : tlsMaterial(config);
+  if (url.startsWith('https://') && tls === undefined) return undefined;
+  return createGrpcClient(Computer, { baseUrl: url, ...(tls === undefined ? {} : { tls }) });
+}
+
 const withAt = (handle: string): string =>
   handle === '' || handle.startsWith('@') ? handle : `@${handle}`;
 
@@ -132,6 +147,7 @@ export interface GrpcClients {
   memory: ReturnType<typeof createGrpcClient<typeof MemoryContext>>;
   tools: ReturnType<typeof toolCatalogClient>;
   providerConnections: ReturnType<typeof providerConnectionsClient>;
+  computer: ReturnType<typeof computerClient>;
   guard: GuardClient | ReturnType<typeof guardClient>;
   spire: SpireEntries;
 }
@@ -156,6 +172,7 @@ export function grpcClients(
     }),
     tools: toolCatalogClient(config, logger),
     providerConnections: providerConnectionsClient(config),
+    computer: computerClient(config),
     guard,
     spire: spireEntriesFromConfig(config, logger),
   };

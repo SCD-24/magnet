@@ -9,13 +9,19 @@ describe('runAgentStep teammates block', () => {
     await h.acts.runAgentStep({ ...base, context: { turns: [], memoryItems: [], ...context } });
     return h.requests[0];
   };
+  /** The context without the <your_environment> block, which environment-block.test.ts owns. */
+  const withoutEnv = (context = '') =>
+    context
+      .split('\n\n')
+      .filter((p) => !p.startsWith('<your_environment>'))
+      .join('\n\n');
 
   it('renders the roster after the facts and puts identity first in system', async () => {
     const memoryItems = [{ kind: 'fact', content: 'likes tea', scope: 'user' }];
     const req = await run({ self, teammates: [mate], memoryItems, messaging: true });
     expect(req?.system).toBe(`You are @coord (Coordinator).\n\n${base.instructions}`);
     expect(req?.system.split('\n')[0]).toBe('You are @coord (Coordinator).');
-    expect(req?.context).toBe(
+    expect(withoutEnv(req?.context)).toBe(
       [
         'Known facts:\n- likes tea',
         [
@@ -78,7 +84,7 @@ describe('runAgentStep teammates block', () => {
     const b = await run({ self: { handle: 'two', title: 'Helper <b>' } });
     expect(a?.system.split('\n')[0]).toBe('You are @one (Helper &lt;b&gt;).');
     expect(b?.system.split('\n')[0]).toBe('You are @two (Helper &lt;b&gt;).');
-    expect(a?.context).toBe('');
+    expect(withoutEnv(a?.context)).toBe('');
   });
 
   it('leaves system untouched without an identity', async () => {
@@ -86,6 +92,6 @@ describe('runAgentStep teammates block', () => {
   });
 
   it('adds no block when self and teammates are both unset', async () => {
-    expect((await run({}))?.context).toBe('');
+    expect(withoutEnv((await run({}))?.context)).toBe('');
   });
 });

@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AccountMenu } from './account/AccountMenu';
 import { NewAgentModal } from './agents/NewAgentModal';
 import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
+import { SystemPage } from './system/SystemPage';
+import type { SystemApi } from './system/systemApi';
+import { useSystemRoute, type SystemRoute } from './system/useSystemRoute';
 import { SettingsModal } from './account/SettingsModal';
 import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
@@ -30,6 +33,8 @@ export interface AppProps {
   stream: StreamFactory;
   /** Shared files client; without it the Shared files view is not offered. */
   sharedFiles?: SharedFilesApi;
+  /** System guidance client; without it the System page is not offered. */
+  system?: SystemApi;
   /** Computer client and stream for the Computer tab of the agent panel. */
   computer?: ComputerAccess;
   newId: () => string;
@@ -56,6 +61,7 @@ type BodyProps = AppProps & {
   newAgent: NewAgentControl;
   deepLink: DeepLink;
   sharedRoute: SharedRoute;
+  systemRoute: SystemRoute;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
   settingsTarget?: SettingsTarget;
@@ -102,6 +108,7 @@ function Chat(props: BodyProps) {
   const menu = (
     <AccountMenu
       username={session.username}
+      onSystem={props.system ? props.systemRoute.show : undefined}
       onSettings={props.onOpenSettings}
       onSignOut={() => void auth.signOut()}
     />
@@ -208,6 +215,18 @@ function SharedView(props: BodyProps & { sharedApi: SharedFilesApi }) {
   );
 }
 
+function SystemView(props: BodyProps & { systemApi: SystemApi }) {
+  return (
+    <div className="view">
+      <SystemPage
+        api={props.systemApi}
+        onUnauthorized={props.onUnauthorized}
+        onBack={props.systemRoute.hide}
+      />
+    </div>
+  );
+}
+
 function NewAgentSlot(props: BodyProps) {
   const { newAgent, session } = props;
   if (!newAgent.open) return null;
@@ -243,6 +262,7 @@ function Overlays(props: BodyProps) {
 
 function Ready(props: BodyProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
+  const systemApi = props.systemRoute.open ? props.system : undefined;
   const { sharedFiles, sharedRoute } = props;
   // Chat replies show the user's /shared/ images inline through this.
   const sharedImages = useMemo<SharedImageAccess | undefined>(
@@ -253,10 +273,11 @@ function Ready(props: BodyProps) {
   return (
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
       <SharedImageProvider value={sharedImages}>
-        <div className="view" hidden={sharedApi !== undefined}>
+        <div className="view" hidden={sharedApi !== undefined || systemApi !== undefined}>
           <Chat {...props} />
         </div>
         {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
+        {systemApi && <SystemView {...props} systemApi={systemApi} />}
         <Overlays {...props} />
       </SharedImageProvider>
     </SettingsOpenerProvider>
@@ -309,6 +330,11 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
+/** The full-page views (Shared files, System), each tied to its own path. */
+function useViewRoutes(enabled: boolean) {
+  return { sharedRoute: useSharedRoute(enabled), systemRoute: useSystemRoute(enabled) };
+}
+
 /**
  * Agent console: orchestrates auth state and renders sign-in, empty or chat views.
  * @param props - injected auth, api, stream and id generator.
@@ -320,7 +346,7 @@ export function App(props: AppProps) {
   const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
   const newAgent = useNewAgent(control, settings.settingsOpen);
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
-  const sharedRoute = useSharedRoute(session.phase === 'ready');
+  const routes = useViewRoutes(session.phase === 'ready');
   return (
     <main className="app">
       <Body
@@ -332,7 +358,7 @@ export function App(props: AppProps) {
         {...settingsProps(settings)}
         newAgent={newAgent}
         deepLink={deepLink}
-        sharedRoute={sharedRoute}
+        {...routes}
         onRetry={retry}
         onBootstrap={bootstrap}
       />

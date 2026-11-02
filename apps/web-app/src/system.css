@@ -1,0 +1,60 @@
+/* System page: one card per guidance section, plus the read-only facts. */
+
+.system-view {
+  max-width: 48rem;
+}
+
+.system-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.system-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.system-badge {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-regular);
+}
+
+.system-description {
+  margin: 0;
+  color: var(--color-text-2);
+}
+
+.system-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.system-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  padding: var(--space-2);
+}
+
+.system-count,
+.system-status {
+  margin: 0;
+  font-size: var(--font-size-label);
+}

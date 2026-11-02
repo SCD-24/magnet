@@ -27,6 +27,8 @@ import {
 import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
+import type { RoutinesSnapshot } from './environment-block.js';
+import { loadAgentRoutines } from '../routines/executor.js';
 import { mergedTaint } from './taint.js';
 import { detachMessages, keepRecentImages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
@@ -142,13 +144,15 @@ function initialMessages(input: RunAgentStepInput): ModelMessage[] {
  * Build the model request for a step.
  * @param input - the step input.
  * @param messages - conversation so far; defaults to the resume state or the fresh context.
+ * @param routines - this agent's routines read at step start; set only with a routines tool.
  * @returns the gateway request.
  */
 export function buildGenerateRequest(
   input: RunAgentStepInput,
   messages: ModelMessage[] = input.resume?.messages ?? initialMessages(input),
+  routines?: RoutinesSnapshot,
 ): GenerateRequest {
-  const context = promptContext(input.context);
+  const context = promptContext(input.context, { tools: input.tools, routines });
   const identity = selfIdentityLine(input.context);
   return {
     userId: input.userId,
@@ -289,10 +293,13 @@ async function loop(
   input: RunAgentStepInput,
   checkpoint: StepProgress | undefined,
 ): Promise<Loop> {
+  const { pool, logger } = deps;
+  const { userId, agentId, tools } = input;
+  const routines = await loadAgentRoutines({ pool, userId, agentId, tools, logger });
   const state = await startState(ctx, deps, input, checkpoint);
   const stopKeepAlive = checkpoint?.keepAlive();
   try {
-    return await rounds(ctx, deps, input, state);
+    return await rounds(ctx, deps, input, state, routines);
   } catch (err) {
     const terminal =
       ctx.executed === true || (err instanceof ApplicationFailure && err.nonRetryable);
@@ -310,10 +317,12 @@ async function budgetedCall(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   state: RoundState,
+  routines: RoutinesSnapshot | undefined,
 ): Promise<GenerateResult> {
   const { messages, total, own, budget } = state;
   await budget.check(spentMicros(total));
-  const request = buildGenerateRequest(input, keepRecentImages(messages, KEEP_RECENT_SCREENSHOTS));
+  const recent = keepRecentImages(messages, KEEP_RECENT_SCREENSHOTS);
+  const request = buildGenerateRequest(input, recent, routines);
   const raw = await generateOrFail(deps, request);
   const { reply, failure } = await budget.settle(raw);
   addUsage(total, reply);
@@ -340,10 +349,11 @@ async function rounds(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   state: RoundState,
+  routines: RoutinesSnapshot | undefined,
 ): Promise<Loop> {
   const { messages, total } = state;
   for (let round = state.firstRound; round < MAX_TOOL_ROUNDS; round++) {
-    const turn = await modelTurn(state, round, () => budgetedCall(deps, input, state));
+    const turn = await modelTurn(state, round, () => budgetedCall(deps, input, state, routines));
     if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text);
     const before = messages.length;
     ctx.round = before;
@@ -354,7 +364,7 @@ async function rounds(
   }
   const text = await wrapUpReply(
     state,
-    (s) => budgetedCall(deps, input, s),
+    (s) => budgetedCall(deps, input, s, routines),
     (e) => deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed'),
   );
   return finalLoop(ctx, state, input, text);

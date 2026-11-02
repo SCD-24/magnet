@@ -1,0 +1,83 @@
+/**
+ * Facts about the agent VM image (`deploy/docker/agent-vm.Dockerfile`), the source of the
+ * generated environment description agents receive. Not user-editable. The command list is
+ * mirrored in `fixtures/vm-base-commands.json` (read by the Rust image tests) and kept in sync
+ * by `agent-environment.test.ts`; `infra/agent-vm-environment.test.ts` checks it against the Dockerfile.
+ */
+
+/** A command agents may rely on. */
+export interface VmBaseCommand {
+  readonly command: string;
+  /** Package the Dockerfile installs explicitly; null when no explicit install provides it. */
+  readonly package: string | null;
+}
+
+const base = (command: string): VmBaseCommand => ({ command, package: null });
+const installed = (command: string, pkg: string = command): VmBaseCommand => ({
+  command,
+  package: pkg,
+});
+
+/** Every command present in the built image. */
+export const VM_BASE_COMMANDS: readonly VmBaseCommand[] = [
+  ...[
+    'bash',
+    'sh',
+    'ps',
+    'top',
+    'df',
+    'du',
+    'uname',
+    'hostname',
+    'ls',
+    'find',
+    'grep',
+    'cat',
+    'head',
+    'tail',
+    'cp',
+    'mv',
+    'rm',
+    'mkdir',
+    'chmod',
+    'chown',
+    'tar',
+    'gzip',
+  ].map(base),
+  installed('zip'),
+  installed('unzip'),
+  installed('nano'),
+  installed('curl'),
+  installed('wget'),
+  ...['python3', 'dpkg', 'apt-cache', 'dpkg-deb'].map(base),
+  installed('Xvfb', 'xvfb'),
+  installed('xdotool'),
+  installed('chromium'),
+  installed('import', 'imagemagick'),
+];
+
+/** Tools that are deliberately absent from the image. */
+export const VM_NOT_INSTALLED: readonly string[] = [
+  'gcc',
+  'g++',
+  'clang',
+  'make',
+  'cmake',
+  'git',
+  'node',
+  'npm',
+  'docker',
+  'podman',
+  'playwright',
+  'selenium',
+  'sudo',
+];
+
+/** Short statements about the VM that agents have got wrong without them. */
+export const VM_FACTS: readonly string[] = [
+  'Your desktop (Xvfb) is already running and DISPLAY is already set for every command; never install or start Xvfb.',
+  'Start GUI apps in the background, then take a screenshot to see them.',
+  'Your home folder /home survives computer resets; everything outside it is restored from the image on a reset.',
+  'You have no root and no sudo.',
+  "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",
+];

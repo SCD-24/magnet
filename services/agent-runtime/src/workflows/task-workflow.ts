@@ -259,7 +259,10 @@ async function runStep(
 ): Promise<{ replyEventId: string }> {
   const { taskId, userId, ownerAgentId, threadId } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
-  const built = await runtime.buildContext({ userId, agentId: ownerAgentId, threadId, taskId });
+  const built = await runtime.buildContext({
+    ...{ userId, agentId: ownerAgentId, threadId, taskId },
+    ...(input.unattended === true ? { unattended: true } : {}),
+  });
   const step = toStepInput(input, built);
   const replyEventId = await stepUntilReply(input, step, approvals, control);
   await runtime.setTaskStatus({ userId, taskId, status: 'done' });

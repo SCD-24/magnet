@@ -13,6 +13,7 @@ import {
 } from '@magnet/db';
 import type { RoutineJson, RoutinePatch } from '@magnet/db';
 import type pg from 'pg';
+import type { RoutinesSnapshot } from '../activities/environment-block.js';
 
 /** Tool ref prefix of the first-party `routines` tool. */
 export const ROUTINES_TOOL_PREFIX = 'routines@';
@@ -155,5 +156,34 @@ export async function executeRoutines(call: RoutinesCall): Promise<RoutinesOutco
     return { ok: true, result };
   } catch (err) {
     return failed(call, err);
+  }
+}
+
+/**
+ * Read this agent's routines once per step for its environment block, in the user's row-level-
+ * security context as `agent_worker_routines`, and only when a routines tool is offered. Never
+ * throws: a failed read is logged and comes back as `{ ok: false }`, so the step still runs.
+ * @param scope - pool, user, the agent whose routines are read and the tools offered this step.
+ * @returns the routines, the fact that they could not be read, or undefined without a routines tool.
+ */
+export async function loadAgentRoutines(scope: {
+  pool: pg.Pool;
+  userId: string;
+  agentId: string;
+  tools: readonly { toolRef: string }[];
+  logger?: { warn(obj: object, msg: string): void } | undefined;
+}): Promise<RoutinesSnapshot | undefined> {
+  const { pool, userId, agentId } = scope;
+  if (!scope.tools.some((t) => isRoutinesTool(t.toolRef))) return undefined;
+  try {
+    const routines = await withUserContext(pool, userId, async (c) => {
+      await c.query(ROUTINES_ROLE_SQL);
+      return listRoutines(c, { userId, agentId });
+    });
+    return { ok: true, routines };
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : typeof err;
+    scope.logger?.warn({ agentId, reason }, 'routines.context_unreadable');
+    return { ok: false };
   }
 }

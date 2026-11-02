@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
+import type { RuntimeActivityDeps } from './activities.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -26,8 +27,11 @@ describe('buildContext computer and files tools', () => {
   const computer = { ...described, modelName: 'click', toolRef: 'computer@1:click' };
   const files = { ...described, modelName: 'files_write', toolRef: 'files@1:write' };
   const run = async (
-    extra: { computerConfigured?: boolean; filesConfigured?: boolean },
+    extra: Partial<
+      Pick<RuntimeActivityDeps, 'computerConfigured' | 'filesConfigured' | 'computerRuntime'>
+    >,
     catalog = [described, computer],
+    unattended?: true,
   ) => {
     const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
     const client = { query, release: vi.fn() };
@@ -41,7 +45,10 @@ describe('buildContext computer and files tools', () => {
       ...{ pool, memory, agents, tools: t, logger: { warn } },
       ...extra,
     });
-    const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
+    const out = await acts.buildContext({
+      ...{ userId: USER, agentId: AGENT, threadId: TASK },
+      ...(unattended === undefined ? {} : { unattended }),
+    });
     const events = warn.mock.calls.map((c) => (c[0] as { event: string }).event);
     return { out, warn, events };
   };
@@ -101,5 +108,20 @@ describe('buildContext computer and files tools', () => {
   it('gives no computer guidance when the computer is disabled and the tool is filtered', async () => {
     const { out } = await run({});
     expect(out.context.computerGuidance).toBeUndefined();
+  });
+
+  it('puts the placement, unattended flag and guidance in the run context', async () => {
+    const getComputerSettings = vi.fn().mockResolvedValue({ isolated: false, sharedEnabled: true });
+    const extra = { computerConfigured: true, computerRuntime: { getComputerSettings } };
+    const { out } = await run(extra, undefined, true);
+    expect(out.context.computer).toEqual({ isolated: false, sharedEnabled: true });
+    expect(out.context.unattended).toBe(true);
+    expect(out.context.guidance?.length).toBeGreaterThan(0);
+  });
+
+  it('leaves placement and unattended unset when neither applies', async () => {
+    const { out } = await run({ computerConfigured: true }, [described]);
+    expect(out.context).not.toHaveProperty('computer');
+    expect(out.context).not.toHaveProperty('unattended');
   });
 });

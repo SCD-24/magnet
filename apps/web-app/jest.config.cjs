@@ -44,6 +44,8 @@ module.exports = {
   // The contract's dist/ is not built; load its browser-safe source entry directly.
   // Its index.ts imports './model-selection.js', so strip relative .js suffixes.
   moduleNameMapper: {
+    '^@magnet/api-contract/system-guidance$':
+      '<rootDir>/../../packages/api-contract/src/system-guidance.ts',
     '^@magnet/api-contract$': '<rootDir>/../../packages/api-contract/src/index.ts',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },

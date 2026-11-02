@@ -14,6 +14,11 @@
       "development": "./src/agent-defaults.ts",
       "default": "./dist/agent-defaults.js"
     },
+    "./system-guidance": {
+      "types": "./src/system-guidance.ts",
+      "development": "./src/system-guidance.ts",
+      "default": "./dist/system-guidance.js"
+    },
     "./fixtures": {
       "types": "./src/fixtures.ts",
       "development": "./src/fixtures.ts",

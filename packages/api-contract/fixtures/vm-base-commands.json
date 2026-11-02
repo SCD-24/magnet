@@ -1,0 +1,142 @@
+[
+  {
+    "command": "bash",
+    "package": null
+  },
+  {
+    "command": "sh",
+    "package": null
+  },
+  {
+    "command": "ps",
+    "package": null
+  },
+  {
+    "command": "top",
+    "package": null
+  },
+  {
+    "command": "df",
+    "package": null
+  },
+  {
+    "command": "du",
+    "package": null
+  },
+  {
+    "command": "uname",
+    "package": null
+  },
+  {
+    "command": "hostname",
+    "package": null
+  },
+  {
+    "command": "ls",
+    "package": null
+  },
+  {
+    "command": "find",
+    "package": null
+  },
+  {
+    "command": "grep",
+    "package": null
+  },
+  {
+    "command": "cat",
+    "package": null
+  },
+  {
+    "command": "head",
+    "package": null
+  },
+  {
+    "command": "tail",
+    "package": null
+  },
+  {
+    "command": "cp",
+    "package": null
+  },
+  {
+    "command": "mv",
+    "package": null
+  },
+  {
+    "command": "rm",
+    "package": null
+  },
+  {
+    "command": "mkdir",
+    "package": null
+  },
+  {
+    "command": "chmod",
+    "package": null
+  },
+  {
+    "command": "chown",
+    "package": null
+  },
+  {
+    "command": "tar",
+    "package": null
+  },
+  {
+    "command": "gzip",
+    "package": null
+  },
+  {
+    "command": "zip",
+    "package": "zip"
+  },
+  {
+    "command": "unzip",
+    "package": "unzip"
+  },
+  {
+    "command": "nano",
+    "package": "nano"
+  },
+  {
+    "command": "curl",
+    "package": "curl"
+  },
+  {
+    "command": "wget",
+    "package": "wget"
+  },
+  {
+    "command": "python3",
+    "package": null
+  },
+  {
+    "command": "dpkg",
+    "package": null
+  },
+  {
+    "command": "apt-cache",
+    "package": null
+  },
+  {
+    "command": "dpkg-deb",
+    "package": null
+  },
+  {
+    "command": "Xvfb",
+    "package": "xvfb"
+  },
+  {
+    "command": "xdotool",
+    "package": "xdotool"
+  },
+  {
+    "command": "chromium",
+    "package": "chromium"
+  },
+  {
+    "command": "import",
+    "package": "imagemagick"
+  }
+]

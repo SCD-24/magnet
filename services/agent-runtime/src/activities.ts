@@ -7,6 +7,8 @@ import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
 import { COMPUTER_TOOL_PREFIX, withoutDisabledComputer } from './computer-gate.js';
 import { contextFlags } from './context-flags.js';
+import { environmentFacts } from './context-environment.js';
+import type { ComputerSettingsClient } from './context-environment.js';
 import { delegationActivities, delegationOffer } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
 import { readRosterPage, rosterOf } from './context-roster.js';
@@ -90,6 +92,8 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
    * Otherwise `files@*` tools are not offered to the model.
    */
   filesConfigured?: boolean;
+  /** computer-runtime client for the agent's placement; unset reports the placement as unknown. */
+  computerRuntime?: ComputerSettingsClient;
 }
 
 function toAgentTool(t: DescribedTool): AgentTool | undefined {
@@ -245,10 +249,33 @@ async function loadAgent(
   return deps.agents.getAgent({ ...ids, ...(definitionVersion ? { definitionVersion } : {}) });
 }
 
+/** The agent-derived fields of the buildContext result: instructions, offered tools, pinned model. */
+function agentFields(agent: Awaited<ReturnType<typeof loadAgent>>, tools: AgentTool[]) {
+  return {
+    ...{ instructions: agent.instructions, modelClass: agent.modelClass },
+    ...{ tools, definitionVersion: agent.definitionVersion ?? '' },
+    ...pinnedModel(agent),
+  };
+}
+
+/** The environment facts of a turn; `unattended` is set only for a task with no user present. */
+function turnEnvironment(
+  deps: RuntimeActivityDeps,
+  ids: { userId: string; agentId: string },
+  flags: ReturnType<typeof contextFlags>,
+  unattended: boolean | undefined,
+) {
+  return environmentFacts(deps, {
+    ...ids,
+    computerGuidance: flags.computerGuidance === true,
+    ...(unattended === true ? { unattended } : {}),
+  });
+}
+
 /** Rooms hand off by @mention: no send_agent_message tool and no teammate roster there. */
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messagingOn = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
-  return async ({ userId, agentId, threadId, taskId }) => {
+  return async ({ userId, agentId, threadId, taskId, unattended }) => {
     const req = { userId, agentId, threadId };
     const [thread, agent, page] = await Promise.all([
       readThread(deps, req),
@@ -258,16 +285,16 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
     const messaging = messagingOn && thread.room === undefined;
     const found = await contextTools(deps, req, agent.tools ?? [], messaging);
     const offer = await delegationOffer(deps.agents, messaging, { userId, agent, found });
+    const flags = turnFlags(deps, messaging, found, offer.handles);
     return {
       context: {
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
         ...rosterOf(page, agentId, agent, thread.room === undefined),
-        ...turnFlags(deps, messaging, found, offer.handles),
+        ...flags,
+        ...(await turnEnvironment(deps, { userId, agentId }, flags, unattended)),
       },
-      ...{ instructions: agent.instructions, modelClass: agent.modelClass },
-      ...{ tools: offer.tools, definitionVersion: agent.definitionVersion ?? '' },
-      ...pinnedModel(agent),
+      ...agentFields(agent, offer.tools),
     };
   };
 }

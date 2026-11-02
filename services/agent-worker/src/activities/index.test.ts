@@ -13,7 +13,8 @@ describe('buildGenerateRequest', () => {
       MessageRole.USER,
     ]);
     expect(req.system).toBe('be nice');
-    expect(req.context).toBe('Known facts:\n- likes tea');
+    expect(req.context.split('\n\n')[0]).toBe('Known facts:\n- likes tea');
+    expect(req.context.split('\n\n')[1]).toMatch(/^<your_environment>\nYou have no tools\./);
     expect(req.provider).toBe('');
     expect(req.model).toBe('');
     expect(req.taskClass).toBe(TaskClass.COORDINATOR);
@@ -28,8 +29,26 @@ describe('buildGenerateRequest', () => {
       context: { turns: [], memoryItems: [] },
     });
     expect(req.system).toBe('be nice');
-    expect(req.context).toBe('');
+    expect(req.context).toMatch(/^<your_environment>\n[^]*<\/your_environment>$/);
     expect(req.taskClass).toBe(TaskClass.TRIAGE);
+  });
+
+  it('lists the routines read at step start in the environment block', () => {
+    const routinesTool = {
+      ...{ modelName: 'routines_list', toolRef: 'routines@1:list', toolId: 'routines' },
+      ...{ version: 1, action: 'list', description: '', inputSchema: {}, destination: '' },
+      credentialHandle: '',
+    };
+    const at = '2026-01-01T00:00:00Z';
+    const routine = {
+      ...{ id: 'r1', agent_id: 'a1', name: 'Digest', kind: 'schedule' as const, cron: '0 9 * * *' },
+      ...{ timezone: 'UTC', event_filter: null, prompt: 'Sum up', enabled: true, version: 1 },
+      ...{ created_at: at, updated_at: at, next_fire_at: null },
+    };
+    const withTool = { ...input, tools: [routinesTool] };
+    const req = buildGenerateRequest(withTool, undefined, { ok: true, routines: [routine] });
+    expect(req.context).toContain('- Digest — 0 9 * * * (UTC) — enabled — next run none');
+    expect(buildGenerateRequest(withTool).context).toContain('Your routines could not be loaded.');
   });
 
   it('passes the selected model through', () => {
