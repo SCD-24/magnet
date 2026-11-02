@@ -1,0 +1,218 @@
+name: Full-stack e2e
+
+# Boots the whole Compose stack (docker-compose.yml + deploy/compose/services.generated.yml: app
+# services as containers, SPIRE, Policy Guard) with a generated throw-away .env and runs
+# infra/agent-guard-e2e.test.ts against it: agent-worker reaches a Guard decision over mTLS with its
+# SPIRE agent SVID. dev-all-smoke cannot cover this, since dev:all runs the app services as host
+# processes without the SPIRE agent socket or GUARD_URL.
+#
+# Gating: the workflow triggers on every PR and push to main, and the `changes` job decides whether
+# the e2e job runs (dorny/paths-filter). Unrelated PRs and pushes see the job as skipped, which
+# satisfies a required check (a workflow-level `paths` filter would leave it pending). It also runs
+# nightly and on manual dispatch, on main only.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: full-stack-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      e2e: ${{ steps.out.outputs.e2e }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Filter changed paths
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            e2e:
+              - 'services/agent-worker/**'
+              - 'services/agent-runtime/**'
+              - 'services/policy-guard/**'
+              - 'crates/**'
+              - 'proto/**'
+              - 'infra/spire/**'
+              - 'infra/agent-guard-e2e.test.ts'
+              - 'docker-compose.yml'
+              - 'deploy/**'
+              - 'packages/**'
+              - 'scripts/dev-all-smoke-env.mjs'
+              - '.env.example'
+              - '.github/workflows/full-stack-e2e.yml'
+
+      # Scheduled and manual runs always run the e2e job, but only on main.
+      - name: Resolve outputs
+        id: out
+        env:
+          EVENT: ${{ github.event_name }}
+          E2E: ${{ steps.filter.outputs.e2e }}
+        run: |
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then E2E=true; else E2E=false; fi
+          fi
+          echo "e2e=${E2E:-false}" >>"$GITHUB_OUTPUT"
+
+  e2e:
+    name: Agent -> Guard over SPIRE mTLS
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Own compose project so the stack never collides with other projects on the runner.
+      COMPOSE_PROJECT_NAME: magnet-e2e
+      # The bake definition tags every app image <repository>:ci; compose then uses those images.
+      MAGNET_IMAGE_TAG: ci
+      # Hosted runners have no /dev/kvm: computer-runtime uses the fake VM driver.
+      VM_DRIVER: fake
+      COMPUTER_VMS_AVAILABLE: 'false'
+      # Seconds to wait for agent-runtime/agent-worker healthy and policy-guard/spire-agent running.
+      READY_TIMEOUT_S: '300'
+      READY_POLL_S: '5'
+    steps:
+      # tls-init writes the dev CA and mTLS material here; job-level env cannot read the runner context.
+      - name: Set TLS dir
+        run: echo "MAGNET_TLS_DIR=$RUNNER_TEMP/magnet-tls" >>"$GITHUB_ENV"
+      # Hosted runners start with limited free disk; drop preinstalled toolchains we never use.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          docker system prune -af || true
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Generate .env
+        run: node scripts/dev-all-smoke-env.mjs
+
+      # Throw-away values, but keep them out of the logs (compose logs are dumped on failure).
+      - name: Mask generated secrets
+        run: |
+          while IFS='=' read -r key value; do
+            case "$key" in
+              *PASSWORD | *TOKEN | *SECRET | DATABASE_URL) [ -n "$value" ] && echo "::add-mask::$value" ;;
+            esac
+          done <.env
+
+      # max-parallelism caps concurrent BuildKit steps so the parallel bake (incl. Rust compiles)
+      # does not OOM the 4-core runner.
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          buildkitd-config-inline: |
+            [worker.oci]
+              max-parallelism = 4
+
+      # `docker buildx bake` (unlike docker/build-push-action) needs the runtime cache credentials exported.
+      - name: Expose GitHub cache runtime
+        uses: crazy-max/ghaction-github-runtime@v3
+
+      # The app images build in one parallel bake from deploy/ci/list-images.mjs --bake (shared
+      # rust-bins/node-workspace stages, per-image gha cache scope), as in infra.yml's smoke-kind.
+      # Where a compose service builds a different Dockerfile stage (computer-runtime's
+      # computer-runtime-firecracker), its target takes that stage under its own cache scope. The
+      # compose-only images (tls-init, minio, spire-*) are then built by compose.
+      - name: Build images
+        timeout-minutes: 30
+        run: |
+          docker compose config --format json >"$RUNNER_TEMP/compose.json"
+          node deploy/ci/list-images.mjs --bake | jq --slurpfile compose "$RUNNER_TEMP/compose.json" '
+            reduce ($compose[0].services | to_entries[] | select(.value.build.target != null)) as $s (.;
+              if .target[$s.key] then
+                ($s.value.build.target) as $stage
+                | ("magnet-" + $s.key + "-" + $stage) as $scope
+                | .target[$s.key].target = $stage
+                | .target[$s.key]["cache-from"] = ["type=gha,scope=" + $scope]
+                | .target[$s.key]["cache-to"] = ["type=gha,mode=min,scope=" + $scope + ",ignore-error=true"]
+              else . end)' >"$RUNNER_TEMP/bake.json"
+          docker buildx bake -f "$RUNNER_TEMP/bake.json" --progress=plain
+          mapfile -t missing < <(jq -r '.services | to_entries[] | select(.value.build != null) | "\(.key) \(.value.image)"' "$RUNNER_TEMP/compose.json" |
+            while read -r service image; do docker image inspect "$image" >/dev/null 2>&1 || echo "$service"; done)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "compose build: ${missing[*]}"
+            docker compose build "${missing[@]}"
+          fi
+          # Drop local buildkit snapshots; the layers are already exported to the gha cache.
+          docker buildx prune -af >/dev/null
+          df -h /
+
+      - name: Start the stack
+        run: docker compose up -d --no-build
+
+      - name: Wait for agent-runtime, agent-worker, policy-guard and spire-agent
+        timeout-minutes: 10
+        run: |
+          state() {
+            id=$(docker compose ps -q "$1")
+            [ -n "$id" ] && docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id"
+          }
+          ready() {
+            [ "$(state agent-runtime)" = running/healthy ] && [ "$(state agent-worker)" = running/healthy ] &&
+              [ "$(state policy-guard)" = running/ ] && [ "$(state spire-agent)" = running/ ]
+          }
+          deadline=$((SECONDS + READY_TIMEOUT_S))
+          until ready; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              for s in agent-runtime agent-worker policy-guard spire-agent; do echo "$s: $(state "$s")"; done
+              echo "::error::stack not ready after ${READY_TIMEOUT_S}s"
+              exit 1
+            fi
+            sleep "$READY_POLL_S"
+          done
+
+      # vitest.shared.ts fails closed under REQUIRE_INTEGRATION_SERVICES=1 unless its service
+      # variables are set, so they point at the running stack (credentials from the generated .env).
+      - name: Agent Guard e2e test
+        timeout-minutes: 5
+        env:
+          VITEST_SUITE: integration
+          REQUIRE_INTEGRATION_SERVICES: '1'
+          TEMPORAL_TEST_SERVER: '1'
+          SHARED_FILES_S3_ENDPOINT: http://localhost:9000
+        run: |
+          env_value() { sed -n "s/^$1=//p" .env; }
+          export DATABASE_URL="$(env_value DATABASE_URL)"
+          export SHARED_FILES_S3_ACCESS_KEY="$(env_value MINIO_ROOT_USER)"
+          export SHARED_FILES_S3_SECRET_KEY="$(env_value MINIO_ROOT_PASSWORD)"
+          pnpm --filter ./infra exec vitest run --no-passWithNoTests agent-guard-e2e.test.ts
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          df -h / || true
+          docker compose ps -a || true
+          for s in agent-worker agent-runtime policy-guard spire-agent spire-server spire-bootstrap; do
+            echo "::group::logs $s"
+            docker compose logs --tail=200 "$s" || true
+            echo "::endgroup::"
+          done
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

@@ -1,15 +1,4 @@
-// MANUAL ONLY for now: not run in CI. It docker-execs into compose-run agent-runtime and
-// agent-worker containers, which need the spire-agent admin socket mounted
-// (SPIRE_AGENT_ADMIN_SOCKET) and GUARD_URL / GUARD_TLS_CA set. dev-all-smoke does not provide
-// them: dev:all runs those services as host processes without them. A separate plan set will
-// add a full-stack CI job. To run it by hand, with .env filled in (copy .env.example):
-//   docker compose up -d --build
-//   VITEST_SUITE=integration REQUIRE_INTEGRATION_SERVICES=1 \
-//     DATABASE_URL=... TEMPORAL_TEST_SERVER=1 SHARED_FILES_S3_ENDPOINT=http://localhost:9000 \
-//     SHARED_FILES_S3_ACCESS_KEY=... SHARED_FILES_S3_SECRET_KEY=... \
-//     pnpm --filter ./infra exec vitest run --no-passWithNoTests agent-guard-e2e.test.ts
-// (vitest.shared.ts REQUIRED_SERVICE_VARS lists the five service variables; take DATABASE_URL and
-// the MinIO credentials from .env as the dev-all-smoke SPIRE step does.)
+// Runs in CI in .github/workflows/full-stack-e2e.yml (on relevant PR/push changes, nightly, and on manual dispatch).
 // Live-stack proof: an agent tool call reaches a Guard decision over mTLS with the agent's SPIRE
 // SVID. agent-runtime's own SPIRE client registers the agent entry (dist/dev/register-entry.js);
 // agent-worker's own Guard client, with its SPIRE SVID source, proposes a computer screenshot

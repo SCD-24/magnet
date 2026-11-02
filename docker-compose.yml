@@ -377,5 +377,3 @@ volumes:
   vault-init-data:
   spire-server-data:
   spire-agent-data:
-  spire-agent-admin:
-  spire-server-socket:

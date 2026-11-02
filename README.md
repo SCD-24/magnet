@@ -141,6 +141,21 @@ SQL migrations live in `db/migrations` and are applied in lexical order by `@mag
 
 The CI job `Integration` (path-filtered) starts a `pgvector/pgvector:pg16` Postgres service, creates roles and databases with `infra/postgres/init/01-databases.sh`, migrates from empty, then runs every DB test (including the RLS and migration-ledger tests), the Temporal workflow tests against the cached time-skipping test server, and policy-guard's Rust DB tests. It fails if a service is missing or any test is skipped. Mark `Integration` as a required check next to TypeScript and Rust in branch protection.
 
+The full-stack e2e job (`.github/workflows/full-stack-e2e.yml`) brings up the whole compose stack and runs `infra/agent-guard-e2e.test.ts`. It runs on PRs and pushes that touch `agent-worker`, `agent-runtime`, `policy-guard`, `crates`, `proto`, SPIRE config, compose or `packages`, nightly, and via `workflow_dispatch`. To run it locally, use an isolated compose project so the dev stack is not touched:
+
+```sh
+export COMPOSE_PROJECT_NAME=magnet-e2e MAGNET_TLS_DIR="$(mktemp -d)" VM_DRIVER=fake COMPUTER_VMS_AVAILABLE=false
+docker compose up -d --build
+# once agent-runtime and agent-worker are healthy:
+VITEST_SUITE=integration REQUIRE_INTEGRATION_SERVICES=1 TEMPORAL_TEST_SERVER=1 \
+  DATABASE_URL=... SHARED_FILES_S3_ENDPOINT=http://localhost:9000 \
+  SHARED_FILES_S3_ACCESS_KEY=... SHARED_FILES_S3_SECRET_KEY=... \
+  pnpm --filter ./infra exec vitest run --no-passWithNoTests agent-guard-e2e.test.ts
+docker compose down -v
+```
+
+`DATABASE_URL` and the MinIO credentials (`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`) come from your `.env`.
+
 Before merging, run the whole local gate with `pnpm gate --pr <n>` and verify it with `pnpm gate:verify <n>`; see [merge gate](docs/conventions/merge-gate.md).
 
 Run it locally:

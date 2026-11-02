@@ -536,6 +536,20 @@ describe('docker-compose.yml', () => {
   it('has no literal secrets in .env.example', () => {
     for (const line of envLines()) expect(line, line).toMatch(/^[A-Z0-9_]+=$/);
   });
+
+  it('does not redeclare top-level resources of an included file (Compose v2.38 rejects them)', () => {
+    const top = parse(composeText) as Record<string, Record<string, unknown> | string[]>;
+    const included = (top.include as string[]).map(
+      (file) => parse(read(`../${file}`)) as Record<string, Record<string, unknown> | undefined>,
+    );
+    for (const kind of ['volumes', 'networks', 'configs', 'secrets']) {
+      const own = Object.keys((top[kind] as Record<string, unknown> | undefined) ?? {});
+      for (const doc of included) {
+        for (const key of own)
+          expect(Object.keys(doc[kind] ?? {}), `${kind}.${key}`).not.toContain(key);
+      }
+    }
+  });
 });
 
 describe('compose-only privileges and mounts (generator)', () => {
