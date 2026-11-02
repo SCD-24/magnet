@@ -449,7 +449,6 @@ dependencies = [
 name = "egress-proxy"
 version = "0.0.0"
 dependencies = [
- "axum",
  "bytes",
  "exec-token",
  "futures-util",
@@ -458,16 +457,13 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "prost-types",
  "reqwest",
  "serde",
  "serde_json",
  "service-kit",
  "token-verify",
  "tokio",
- "tokio-stream",
  "tonic",
- "tower 0.5.3",
  "tracing",
  "tracing-subscriber",
 ]

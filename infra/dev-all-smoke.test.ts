@@ -15,6 +15,7 @@ interface Step {
   if?: string;
   run?: string;
   uses?: string;
+  env?: Record<string, string>;
 }
 
 interface Workflow {
@@ -171,6 +172,23 @@ describe('dev-all-smoke workflow', () => {
   it('generates the env and runs the smoke script', () => {
     expect(runs.some((run) => run.includes('node scripts/dev-all-smoke-env.mjs'))).toBe(true);
     expect(runs.some((run) => run.includes('node scripts/dev-all-smoke.mjs'))).toBe(true);
+  });
+
+  it('runs the SPIRE delegated identity test between the smoke and the teardown', () => {
+    const names = smoke.steps.map((step) => step.name);
+    const spire = names.indexOf('SPIRE delegated identity test');
+    expect(spire).toBeGreaterThan(
+      runs.findIndex((run) => run.includes('node scripts/dev-all-smoke.mjs')),
+    );
+    expect(spire).toBeLessThan(smoke.steps.length - 1);
+    const step = smoke.steps[spire];
+    expect(step.env).toMatchObject({
+      VITEST_SUITE: 'integration',
+      REQUIRE_INTEGRATION_SERVICES: '1',
+    });
+    expect(step.run).toContain('--no-passWithNoTests');
+    expect(step.run).toContain('spire-delegated.test.ts');
+    expect(step.run).not.toContain('agent-guard-e2e');
   });
 
   it('always tears the compose stack down in the last step', () => {

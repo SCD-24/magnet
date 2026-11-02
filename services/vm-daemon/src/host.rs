@@ -41,13 +41,6 @@ impl Cmd {
         }
     }
 
-    /// Sets the command's stdin.
-    #[must_use]
-    pub fn with_stdin(mut self, stdin: &str) -> Self {
-        self.stdin = Some(stdin.to_string());
-        self
-    }
-
     /// The command as one line, for logs and test assertions.
     #[must_use]
     pub fn line(&self) -> String {

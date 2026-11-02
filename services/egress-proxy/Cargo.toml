@@ -16,7 +16,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde.workspace = true
 serde_json.workspace = true
 guard-proto.workspace = true
-prost-types.workspace = true
 service-kit.workspace = true
 tokio.workspace = true
 token-verify.workspace = true
@@ -24,9 +23,6 @@ tonic.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-tower.workspace = true
-axum.workspace = true
-tokio-stream.workspace = true
 service-kit = { workspace = true, features = ["test-certs"] }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true

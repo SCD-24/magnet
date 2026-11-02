@@ -202,13 +202,6 @@ impl Lifecycle {
         self
     }
 
-    /// Replaces the control service (tests that need other timers).
-    #[must_use]
-    pub fn with_control(mut self, control: Arc<Control>) -> Self {
-        self.control = control;
-        self
-    }
-
     /// Uses `desktops` to start and stop agent desktops (the default is the in-memory fake).
     #[must_use]
     pub fn with_desktops(mut self, desktops: Arc<dyn DesktopDriver>) -> Self {

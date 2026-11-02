@@ -122,22 +122,6 @@ export async function latestVersions(
   return res.rows;
 }
 
-/** Move approved versions of the server's tools to `to` (revoked versions are never touched). */
-export async function setServerToolStatus(
-  c: pg.PoolClient,
-  serverId: string,
-  toolIds: readonly string[] | undefined,
-  from: string,
-  to: string,
-): Promise<void> {
-  await c.query(
-    `UPDATE tools.tool_version SET status = $3
-     WHERE status = $2 AND tool_id IN
-       (SELECT id FROM tools.tool WHERE mcp_server_id = $1 AND ($4::text[] IS NULL OR id = ANY($4::text[])))`,
-    [serverId, from, to, toolIds ?? null],
-  );
-}
-
 /** Parameters for a new MCP tool version. */
 export interface McpVersionInput {
   serverId: string;

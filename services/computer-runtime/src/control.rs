@@ -518,13 +518,6 @@ impl Control {
         }
     }
 
-    /// Uses `timers` instead of the defaults.
-    #[must_use]
-    pub fn with_timers(mut self, timers: ControlTimers) -> Self {
-        self.timers = timers;
-        self
-    }
-
     /// Reports every lock change to `sink`.
     #[must_use]
     pub fn with_sink(mut self, sink: Arc<dyn ControlSink>) -> Self {

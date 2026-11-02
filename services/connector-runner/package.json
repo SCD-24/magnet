@@ -18,8 +18,5 @@
     "@magnet/runtime-contracts": "workspace:*",
     "@magnet/service-kit": "workspace:*",
     "zod": "^3.24.1"
-  },
-  "devDependencies": {
-    "@connectrpc/connect-node": "^2.0.0"
   }
 }

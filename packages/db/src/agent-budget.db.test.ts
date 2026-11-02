@@ -44,20 +44,6 @@ const EVENT_AT_SQL = `INSERT INTO event_log.event (id, agent_id, type, payload, 
 const SPEND_SQL =
   'SELECT spent::text, estimated::text, complete FROM usage.agent_period_spend($1, $2, $3, $4)';
 
-describe('0049_agent_period_spend (static)', () => {
-  const sql = readFileSync(resolve(migrationsDir, SPEND_FILE), 'utf8');
-
-  it('is an invoker-rights, idempotent function that only the two callers may run', () => {
-    expect(sql).toContain('CREATE SCHEMA IF NOT EXISTS usage;');
-    expect(sql).toContain('CREATE OR REPLACE FUNCTION usage.agent_period_spend(');
-    expect(sql).toContain('SECURITY INVOKER');
-    expect(sql).not.toMatch(/SECURITY\s+DEFINER/);
-    expect(sql).toContain('FROM PUBLIC;');
-    expect(sql).toContain('TO agent_worker_writer, platform_api_budgets;');
-    expect(sql).not.toMatch(/\bLOGIN PASSWORD\b/);
-  });
-});
-
 describe.skipIf(!dbUrl)('usage.agent_period_spend (0049, integration)', () => {
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {

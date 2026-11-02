@@ -19,3 +19,4 @@ crash.log
 deploy/helm/magnet/charts/
 infra/tls/
 .agent-vm-image/
+.directory

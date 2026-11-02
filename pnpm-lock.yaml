@@ -476,19 +476,12 @@ importers:
       zod:
         specifier: ^3.24.1
         version: 3.25.76
-    devDependencies:
-      '@connectrpc/connect-node':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
 
   services/event-ingestion:
     dependencies:
       '@connectrpc/connect':
         specifier: ^2.0.0
         version: 2.2.0(@bufbuild/protobuf@2.16.0)
-      '@connectrpc/connect-node':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@magnet/db':
         specifier: workspace:^
         version: link:../../packages/db
@@ -554,9 +547,6 @@ importers:
       '@connectrpc/connect':
         specifier: ^2.0.0
         version: 2.2.0(@bufbuild/protobuf@2.16.0)
-      '@connectrpc/connect-node':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@magnet/guard-proto':
         specifier: workspace:^
         version: link:../../packages/guard-proto
@@ -578,9 +568,6 @@ importers:
       '@connectrpc/connect':
         specifier: ^2.0.0
         version: 2.2.0(@bufbuild/protobuf@2.16.0)
-      '@connectrpc/connect-node':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@magnet/api-contract':
         specifier: workspace:^
         version: link:../../packages/api-contract
@@ -590,9 +577,6 @@ importers:
       '@magnet/guard-proto':
         specifier: workspace:^
         version: link:../../packages/guard-proto
-      '@magnet/runtime-contracts':
-        specifier: workspace:^
-        version: link:../../packages/runtime-contracts
       '@magnet/service-kit':
         specifier: workspace:*
         version: link:../../packages/service-kit
@@ -618,12 +602,6 @@ importers:
 
   services/task-scheduler:
     dependencies:
-      '@connectrpc/connect':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)
-      '@connectrpc/connect-node':
-        specifier: ^2.0.0
-        version: 2.2.0(@bufbuild/protobuf@2.16.0)(@connectrpc/connect@2.2.0(@bufbuild/protobuf@2.16.0))
       '@magnet/db':
         specifier: workspace:^
         version: link:../../packages/db

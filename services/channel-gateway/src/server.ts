@@ -19,7 +19,6 @@ import {
   HTTP_NOT_FOUND,
   HTTP_OK,
   HTTP_UNAUTHORIZED,
-  HTTP_UNAVAILABLE,
   MAX_BODY_BYTES,
   pathOf,
   readRawBody,
@@ -133,10 +132,3 @@ export function createInternalHandler(ctx: InternalContext): RequestListener {
     sendJson(res, result.status, result.body);
   };
 }
-
-/** Notify handler used when the gateway is not fully configured. */
-export const unavailableNotify: NotifyHandler = () =>
-  Promise.resolve({
-    status: HTTP_UNAVAILABLE,
-    body: { code: 'not_configured', message: 'gateway not configured' },
-  });
