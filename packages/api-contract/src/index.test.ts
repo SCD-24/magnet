@@ -88,6 +88,7 @@ describe('main entry is browser-safe', () => {
       'COMPUTER_VIEW_TICKET_TTL_SECONDS',
       'COMPUTER_MAX_VIEWERS',
       'COMPUTER_SETTINGS_MAX_VERSION',
+      'PACKAGE_NAME_PATTERN',
       'COMPUTER_STREAM_BEARER_PROTOCOL',
       'ComputerStreamClose',
       'AGENT_USAGE_DEFAULT_DAYS',

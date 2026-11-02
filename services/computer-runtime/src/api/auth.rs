@@ -60,11 +60,17 @@ pub(crate) fn is_ulid(s: &str) -> bool {
         && s.starts_with(|c: char| ('0'..='7').contains(&c))
 }
 
-/// Validates the `(user_id, agent_id)` of a request.
-pub(super) fn ids(user_id: &str, agent_id: &str) -> Result<(), Status> {
+/// Validates the `user_id` of a request: a ULID, never the system user.
+pub(super) fn user_id(user_id: &str) -> Result<(), Status> {
     if !is_ulid(user_id) || user_id == SYSTEM_USER_ID {
         return Err(Status::invalid_argument("user_id must be a ULID"));
     }
+    Ok(())
+}
+
+/// Validates the `(user_id, agent_id)` of a request.
+pub(super) fn ids(user_id: &str, agent_id: &str) -> Result<(), Status> {
+    self::user_id(user_id)?;
     if !is_ulid(agent_id) {
         return Err(Status::invalid_argument("agent_id must be a ULID"));
     }

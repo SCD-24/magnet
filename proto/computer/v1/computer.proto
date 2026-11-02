@@ -138,6 +138,24 @@ service Computer {
   // presigned GET URL (valid 5 minutes). A delete, and the old path of a move, is listed once as
   // deleted = true and dropped when the path is written again.
   rpc ListSharedChanges(ListSharedChangesRequest) returns (ListSharedChangesResponse);
+
+  // Packages (Platform API and Agent Runtime callers). The approved list is per user; the offer
+  // is the latest reinstall offer of the VM the agent's settings place it on.
+  //
+  // The user's approved packages, the agent's VM's latest offer (absent when none, or when the
+  // agent has no VM yet) and whether that VM is the user's shared VM.
+  rpc ListPackages(ListPackagesRequest) returns (ListPackagesResponse);
+  // Answers a pending offer: forget removes names from the approved list (never uninstalls);
+  // reinstall installs the named packages that are still approved, on a detached task, and
+  // appends computer.packages_reinstalled or computer.packages_reinstall_failed when it ends.
+  // An empty reinstall (after dropping names no longer approved) dismisses the offer (status
+  // "done"); otherwise status is "installing". NOT_FOUND for an offer that is not the latest of
+  // the agent's VM; FAILED_PRECONDITION ("offer_not_pending") unless the offer is pending;
+  // INVALID_ARGUMENT unless reinstall and forget are disjoint subsets of the offer's packages.
+  rpc AnswerOffer(AnswerOfferRequest) returns (AnswerOfferResponse);
+  // Removes one package from the user's approved list; never uninstalls it. NOT_FOUND when it is
+  // not approved; INVALID_ARGUMENT for a name not matching ^[a-z0-9][a-z0-9+.-]{1,62}$.
+  rpc ForgetPackage(ForgetPackageRequest) returns (ForgetPackageResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -533,3 +551,70 @@ message ListSharedChangesResponse {
   // Unix seconds at which the download URLs stop working.
   int64 expires_at = 3;
 }
+
+message ListPackagesRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+// A package the user approved.
+message ApprovedPackage {
+  // Debian package name.
+  string name = 1;
+  // When it was first approved (RFC 3339).
+  string approved_at = 2;
+}
+
+// A package a reinstall did not install, and why.
+message PackageFailure {
+  string package = 1;
+  // A short reason code; never apt output.
+  string reason = 2;
+}
+
+// A reinstall offer for the packages a VM came up missing.
+message Offer {
+  string id = 1;
+  // The missing approved packages.
+  repeated string packages = 2;
+  // "pending", "installing" or "done".
+  string status = 3;
+  // When it was made (RFC 3339).
+  string created_at = 4;
+  // Once done: the packages now installed.
+  repeated string installed = 5;
+  // Once done: the packages not installed.
+  repeated PackageFailure failed = 6;
+}
+
+message ListPackagesResponse {
+  // Oldest first.
+  repeated ApprovedPackage approved = 1;
+  // Absent when the agent's VM has no offer, or the agent has no VM yet.
+  Offer offer = 2;
+  // The agent's VM is the user's shared VM.
+  bool shared = 3;
+}
+
+message AnswerOfferRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string offer_id = 3;
+  // Offer packages to reinstall.
+  repeated string reinstall = 4;
+  // Offer packages to remove from the approved list.
+  repeated string forget = 5;
+}
+
+message AnswerOfferResponse {
+  // "installing", or "done" when nothing is reinstalled.
+  string status = 1;
+}
+
+message ForgetPackageRequest {
+  string user_id = 1;
+  // Debian package name.
+  string name = 2;
+}
+
+message ForgetPackageResponse {}

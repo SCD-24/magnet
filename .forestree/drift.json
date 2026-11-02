@@ -38,7 +38,12 @@
     "0593b416",
     "279d9e34",
     "2bed7b38",
-    "70a73f6f"
+    "70a73f6f",
+    "1fb0272c",
+    "8c07e76e",
+    "df5cb929",
+    "02f4f6e6",
+    "2bed7b38:a493f012"
   ],
   "dismissals": [],
   "decisions": [
@@ -448,6 +453,61 @@
         "at": "2026-11-01T13:03:52.997Z",
         "verified": false
       }
+    },
+    {
+      "id": "1fb0272c",
+      "title": "GET /v1/agents/:id/computer/packages not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T16:35:58.954Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "8c07e76e",
+      "title": "POST /v1/agents/:id/computer/packages/offers/:offerId not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T16:35:59.582Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "df5cb929",
+      "title": "DELETE /v1/agents/:id/computer/packages/:name not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T16:36:00.365Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "02f4f6e6",
+      "title": "computer-runtime -> operational-store gains approved_package and package_offer tables",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T16:36:01.300Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "2bed7b38:a493f012",
+      "title": "computer-runtime -> event-log appends three new package event types",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T16:36:01.944Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -511,6 +571,88 @@
       "suggestion": {
         "action": "none",
         "args": {}
+      }
+    },
+    {
+      "id": "1fb0272c",
+      "title": "GET /v1/agents/:id/computer/packages not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/agents/:id/computer/packages"
+        }
+      }
+    },
+    {
+      "id": "8c07e76e",
+      "title": "POST /v1/agents/:id/computer/packages/offers/:offerId not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/agents/:id/computer/packages/offers/:offerId"
+        }
+      }
+    },
+    {
+      "id": "df5cb929",
+      "title": "DELETE /v1/agents/:id/computer/packages/:name not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/agents/:id/computer/packages/:name"
+        }
+      }
+    },
+    {
+      "id": "02f4f6e6",
+      "title": "computer-runtime -> operational-store gains approved_package and package_offer tables",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "computer-runtime",
+          "to": "operational-store",
+          "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer)"
+        }
+      }
+    },
+    {
+      "id": "2bed7b38:a493f012",
+      "title": "computer-runtime -> event-log appends three new package event types",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "event-log"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "computer-runtime",
+          "to": "event-log",
+          "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)"
+        }
       }
     }
   ]

@@ -12,7 +12,135 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vmdaemon/v1/desktop.proto.
  */
 export const file_vmdaemon_v1_desktop: GenFile = /*@__PURE__*/
-  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ0ChRFbnN1cmVEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIhCgRraW5kGAIgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEhYKDnNoYXJlZF9lbmFibGVkGAMgASgIEg8KB2Rpc3BsYXkYBCABKAUiSgoVRW5zdXJlRGVza3RvcFJlc3BvbnNlEgwKBHVzZXIYASABKAkSDwoHZGlzcGxheRgCIAEoBRISCgp2bmNfc29ja2V0GAMgASgJIiYKElN0b3BEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIVChNTdG9wRGVza3RvcFJlc3BvbnNlIk0KFFN0cmVhbURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRhdGEYAiABKAwSFQoNY29udHJvbF90b2tlbhgDIAEoCSIlChVTdHJlYW1EZXNrdG9wUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI7ChFTZXRDb250cm9sUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxoZWxkX2J5X3VzZXIYAiABKAgiFAoSU2V0Q29udHJvbFJlc3BvbnNlIsABChFBZ2VudElucHV0UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEgwKBGtpbmQYAyABKAkSDAoEYXJncxgEIAMoCRIXCg9leGVjdXRpb25fdG9rZW4YBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJIjoKEkFnZW50SW5wdXRSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJMq0DCgdEZXNrdG9wElYKDUVuc3VyZURlc2t0b3ASIS52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXNwb25zZRJQCgtTdG9wRGVza3RvcBIfLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVxdWVzdBogLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVzcG9uc2USWgoNU3RyZWFtRGVza3RvcBIhLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlc3BvbnNlKAEwARJNCgpTZXRDb250cm9sEh4udm1kYWVtb24udjEuU2V0Q29udHJvbFJlcXVlc3QaHy52bWRhZW1vbi52MS5TZXRDb250cm9sUmVzcG9uc2USTQoKQWdlbnRJbnB1dBIeLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXF1ZXN0Gh8udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlc3BvbnNlYgZwcm90bzM", [file_computer_v1_computer]);
+  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSIoChRDaGVja1BhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJnChVDaGVja1BhY2thZ2VzUmVzcG9uc2USDwoHcHJlc2VudBgBIAMoCRIPCgdtaXNzaW5nGAIgAygJEiwKB2ludmFsaWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSIsChhSZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QSEAoIcGFja2FnZXMYASADKAkibAoZUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRIRCglpbnN0YWxsZWQYASADKAkSDwoHcHJlc2VudBgCIAMoCRIrCgZmYWlsZWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJ0ChRFbnN1cmVEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIhCgRraW5kGAIgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEhYKDnNoYXJlZF9lbmFibGVkGAMgASgIEg8KB2Rpc3BsYXkYBCABKAUiSgoVRW5zdXJlRGVza3RvcFJlc3BvbnNlEgwKBHVzZXIYASABKAkSDwoHZGlzcGxheRgCIAEoBRISCgp2bmNfc29ja2V0GAMgASgJIiYKElN0b3BEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIVChNTdG9wRGVza3RvcFJlc3BvbnNlIk0KFFN0cmVhbURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRhdGEYAiABKAwSFQoNY29udHJvbF90b2tlbhgDIAEoCSIlChVTdHJlYW1EZXNrdG9wUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI7ChFTZXRDb250cm9sUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxoZWxkX2J5X3VzZXIYAiABKAgiFAoSU2V0Q29udHJvbFJlc3BvbnNlIsABChFBZ2VudElucHV0UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEgwKBGtpbmQYAyABKAkSDAoEYXJncxgEIAMoCRIXCg9leGVjdXRpb25fdG9rZW4YBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJIjoKEkFnZW50SW5wdXRSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJMukECgdEZXNrdG9wElYKDUVuc3VyZURlc2t0b3ASIS52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXNwb25zZRJQCgtTdG9wRGVza3RvcBIfLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVxdWVzdBogLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVzcG9uc2USWgoNU3RyZWFtRGVza3RvcBIhLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlc3BvbnNlKAEwARJNCgpTZXRDb250cm9sEh4udm1kYWVtb24udjEuU2V0Q29udHJvbFJlcXVlc3QaHy52bWRhZW1vbi52MS5TZXRDb250cm9sUmVzcG9uc2USTQoKQWdlbnRJbnB1dBIeLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXF1ZXN0Gh8udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlc3BvbnNlElYKDUNoZWNrUGFja2FnZXMSIS52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXNwb25zZRJiChFSZWluc3RhbGxQYWNrYWdlcxIlLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2ViBnByb3RvMw", [file_computer_v1_computer]);
+
+/**
+ * @generated from message vmdaemon.v1.CheckPackagesRequest
+ */
+export type CheckPackagesRequest = Message<"vmdaemon.v1.CheckPackagesRequest"> & {
+  /**
+   * At most 200 package names.
+   *
+   * @generated from field: repeated string packages = 1;
+   */
+  packages: string[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.CheckPackagesRequest.
+ * Use `create(CheckPackagesRequestSchema)` to create a new message.
+ */
+export const CheckPackagesRequestSchema: GenMessage<CheckPackagesRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 0);
+
+/**
+ * @generated from message vmdaemon.v1.CheckPackagesResponse
+ */
+export type CheckPackagesResponse = Message<"vmdaemon.v1.CheckPackagesResponse"> & {
+  /**
+   * Valid names dpkg lists as installed.
+   *
+   * @generated from field: repeated string present = 1;
+   */
+  present: string[];
+
+  /**
+   * Valid names dpkg does not list.
+   *
+   * @generated from field: repeated string missing = 2;
+   */
+  missing: string[];
+
+  /**
+   * Names never checked: reason "invalid_name" or "denied".
+   *
+   * @generated from field: repeated vmdaemon.v1.PackageFailure invalid = 3;
+   */
+  invalid: PackageFailure[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.CheckPackagesResponse.
+ * Use `create(CheckPackagesResponseSchema)` to create a new message.
+ */
+export const CheckPackagesResponseSchema: GenMessage<CheckPackagesResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 1);
+
+/**
+ * @generated from message vmdaemon.v1.ReinstallPackagesRequest
+ */
+export type ReinstallPackagesRequest = Message<"vmdaemon.v1.ReinstallPackagesRequest"> & {
+  /**
+   * At most 200 package names.
+   *
+   * @generated from field: repeated string packages = 1;
+   */
+  packages: string[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.ReinstallPackagesRequest.
+ * Use `create(ReinstallPackagesRequestSchema)` to create a new message.
+ */
+export const ReinstallPackagesRequestSchema: GenMessage<ReinstallPackagesRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 2);
+
+/**
+ * @generated from message vmdaemon.v1.ReinstallPackagesResponse
+ */
+export type ReinstallPackagesResponse = Message<"vmdaemon.v1.ReinstallPackagesResponse"> & {
+  /**
+   * Missing names apt installed now.
+   *
+   * @generated from field: repeated string installed = 1;
+   */
+  installed: string[];
+
+  /**
+   * Names that were already installed; apt never ran for them.
+   *
+   * @generated from field: repeated string present = 2;
+   */
+  present: string[];
+
+  /**
+   * Names not installed: reason "invalid_name", "denied", "exit <code>", "timeout" or "killed".
+   *
+   * @generated from field: repeated vmdaemon.v1.PackageFailure failed = 3;
+   */
+  failed: PackageFailure[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.ReinstallPackagesResponse.
+ * Use `create(ReinstallPackagesResponseSchema)` to create a new message.
+ */
+export const ReinstallPackagesResponseSchema: GenMessage<ReinstallPackagesResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 3);
+
+/**
+ * A package name and why it was not checked or installed.
+ *
+ * @generated from message vmdaemon.v1.PackageFailure
+ */
+export type PackageFailure = Message<"vmdaemon.v1.PackageFailure"> & {
+  /**
+   * @generated from field: string package = 1;
+   */
+  package: string;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message vmdaemon.v1.PackageFailure.
+ * Use `create(PackageFailureSchema)` to create a new message.
+ */
+export const PackageFailureSchema: GenMessage<PackageFailure> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 4);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopRequest
@@ -52,7 +180,7 @@ export type EnsureDesktopRequest = Message<"vmdaemon.v1.EnsureDesktopRequest"> &
  * Use `create(EnsureDesktopRequestSchema)` to create a new message.
  */
 export const EnsureDesktopRequestSchema: GenMessage<EnsureDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 0);
+  messageDesc(file_vmdaemon_v1_desktop, 5);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopResponse
@@ -83,7 +211,7 @@ export type EnsureDesktopResponse = Message<"vmdaemon.v1.EnsureDesktopResponse">
  * Use `create(EnsureDesktopResponseSchema)` to create a new message.
  */
 export const EnsureDesktopResponseSchema: GenMessage<EnsureDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 1);
+  messageDesc(file_vmdaemon_v1_desktop, 6);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopRequest
@@ -100,7 +228,7 @@ export type StopDesktopRequest = Message<"vmdaemon.v1.StopDesktopRequest"> & {
  * Use `create(StopDesktopRequestSchema)` to create a new message.
  */
 export const StopDesktopRequestSchema: GenMessage<StopDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 2);
+  messageDesc(file_vmdaemon_v1_desktop, 7);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopResponse
@@ -113,7 +241,7 @@ export type StopDesktopResponse = Message<"vmdaemon.v1.StopDesktopResponse"> & {
  * Use `create(StopDesktopResponseSchema)` to create a new message.
  */
 export const StopDesktopResponseSchema: GenMessage<StopDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 3);
+  messageDesc(file_vmdaemon_v1_desktop, 8);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopRequest
@@ -147,7 +275,7 @@ export type StreamDesktopRequest = Message<"vmdaemon.v1.StreamDesktopRequest"> &
  * Use `create(StreamDesktopRequestSchema)` to create a new message.
  */
 export const StreamDesktopRequestSchema: GenMessage<StreamDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 4);
+  messageDesc(file_vmdaemon_v1_desktop, 9);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopResponse
@@ -164,7 +292,7 @@ export type StreamDesktopResponse = Message<"vmdaemon.v1.StreamDesktopResponse">
  * Use `create(StreamDesktopResponseSchema)` to create a new message.
  */
 export const StreamDesktopResponseSchema: GenMessage<StreamDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 5);
+  messageDesc(file_vmdaemon_v1_desktop, 10);
 
 /**
  * @generated from message vmdaemon.v1.SetControlRequest
@@ -188,7 +316,7 @@ export type SetControlRequest = Message<"vmdaemon.v1.SetControlRequest"> & {
  * Use `create(SetControlRequestSchema)` to create a new message.
  */
 export const SetControlRequestSchema: GenMessage<SetControlRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 6);
+  messageDesc(file_vmdaemon_v1_desktop, 11);
 
 /**
  * @generated from message vmdaemon.v1.SetControlResponse
@@ -201,7 +329,7 @@ export type SetControlResponse = Message<"vmdaemon.v1.SetControlResponse"> & {
  * Use `create(SetControlResponseSchema)` to create a new message.
  */
 export const SetControlResponseSchema: GenMessage<SetControlResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 7);
+  messageDesc(file_vmdaemon_v1_desktop, 12);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputRequest
@@ -221,7 +349,7 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
 
   /**
    * One of: move (x y), click (button), scroll (up|down), type (text), key (combo),
-   * exec (command timeout_s), ui_tree (no args), screenshot (no args).
+   * exec (command timeout_s), install (packages...), ui_tree (no args), screenshot (no args).
    *
    * @generated from field: string kind = 3;
    */
@@ -271,7 +399,7 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
  * Use `create(AgentInputRequestSchema)` to create a new message.
  */
 export const AgentInputRequestSchema: GenMessage<AgentInputRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 8);
+  messageDesc(file_vmdaemon_v1_desktop, 13);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputResponse
@@ -298,7 +426,7 @@ export type AgentInputResponse = Message<"vmdaemon.v1.AgentInputResponse"> & {
  * Use `create(AgentInputResponseSchema)` to create a new message.
  */
 export const AgentInputResponseSchema: GenMessage<AgentInputResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 9);
+  messageDesc(file_vmdaemon_v1_desktop, 14);
 
 /**
  * Desktop is the in-VM control surface of the VM daemon for per-agent virtual desktops. Only the
@@ -371,6 +499,31 @@ export const Desktop: GenService<{
     methodKind: "unary";
     input: typeof AgentInputRequestSchema;
     output: typeof AgentInputResponseSchema;
+  },
+  /**
+   * Reports which of the named packages dpkg lists as installed. Read-only: never runs apt and
+   * never waits for an install. INVALID_ARGUMENT for more than 200 names; malformed or denied
+   * names are reported in invalid, not refused.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.CheckPackages
+   */
+  checkPackages: {
+    methodKind: "unary";
+    input: typeof CheckPackagesRequestSchema;
+    output: typeof CheckPackagesResponseSchema;
+  },
+  /**
+   * Installs those of the named packages that are missing, as root through the egress relay, in
+   * batches of at most 10; a failed batch is retried one package at a time. The setuid strip and
+   * apt list cleanup run after apt, also when it fails. INVALID_ARGUMENT for more than 200 names;
+   * FAILED_PRECONDITION "install_already_running" while another install runs.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.ReinstallPackages
+   */
+  reinstallPackages: {
+    methodKind: "unary";
+    input: typeof ReinstallPackagesRequestSchema;
+    output: typeof ReinstallPackagesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_vmdaemon_v1_desktop, 0);

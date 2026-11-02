@@ -4,6 +4,7 @@
 mod deadline;
 mod dial;
 mod fake;
+mod packages;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +30,10 @@ pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
 pub use fake::{
     fake_user, DesktopCall, FakeDesktopDriver, FakeInput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT,
     FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
+};
+pub use packages::{
+    PackageCheck, PackageDriver, Reinstall, ReinstallError, CHECK_DEADLINE_S,
+    MAX_PACKAGES_PER_CALL, REINSTALL_DEADLINE_S, REINSTALL_PACKAGES_PER_CALL,
 };
 
 /// Chunks buffered in each direction of a desktop stream.
@@ -172,7 +177,7 @@ pub struct DesktopHandle {
 
 /// Starts and stops agent desktops inside a VM. Operations must be idempotent.
 #[async_trait]
-pub trait DesktopDriver: Send + Sync {
+pub trait DesktopDriver: PackageDriver + Send + Sync {
     /// Makes the agent's desktop exist and run.
     async fn ensure(
         &self,

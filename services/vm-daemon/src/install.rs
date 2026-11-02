@@ -23,10 +23,7 @@ use crate::host::{Cmd, Host, HostError, Limited, Limits};
 use crate::shared::run_ok;
 use crate::transport::EGRESS_PROXY_URL;
 
-pub use token_verify::install::{INSTALL_STOP_TIMEOUT_S, INSTALL_TIMEOUT_S};
-
-/// Most packages one install names.
-pub const INSTALL_MAX_PACKAGES: usize = 10;
+pub use token_verify::install::{INSTALL_MAX_PACKAGES, INSTALL_STOP_TIMEOUT_S, INSTALL_TIMEOUT_S};
 /// Shortest package name (`^[a-z0-9][a-z0-9+.-]{1,62}$`).
 const NAME_MIN_LEN: usize = 2;
 /// Longest package name (`^[a-z0-9][a-z0-9+.-]{1,62}$`).
@@ -60,23 +57,23 @@ const CLEAR_LISTS_ARGS: &[&str] = &["/var/lib/apt/lists", "-mindepth", "1", "-de
 
 /// Runs installs; at most one at a time.
 pub struct Installer {
-    host: Arc<dyn Host>,
+    pub(crate) host: Arc<dyn Host>,
     /// Held for the whole of one install by the task running it; a second one is refused,
     /// never queued.
-    running: Arc<Mutex<()>>,
+    pub(crate) running: Arc<Mutex<()>>,
     /// Source of the per-run unit names.
-    counter: AtomicU64,
+    pub(crate) counter: AtomicU64,
 }
 
 /// One install, owned by the task that runs it.
-struct Run {
-    host: Arc<dyn Host>,
+pub(crate) struct Run {
+    pub(crate) host: Arc<dyn Host>,
     /// The transient unit's name, without `.service`.
-    unit: String,
+    pub(crate) unit: String,
 }
 
 /// Whether `name` matches `^[a-z0-9][a-z0-9+.-]{1,62}$`.
-fn is_package_name(name: &str) -> bool {
+pub(crate) fn is_package_name(name: &str) -> bool {
     let tail_ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "+.-".contains(c);
     (NAME_MIN_LEN..=NAME_MAX_LEN).contains(&name.len())
         && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
@@ -225,7 +222,7 @@ impl Installer {
 }
 
 /// The error of an install task that panicked or was cancelled.
-fn task_failed(e: &JoinError) -> DesktopError {
+pub(crate) fn task_failed(e: &JoinError) -> DesktopError {
     tracing::error!(error = %e, "install task failed");
     DesktopError::Host(HostError(format!("install task failed: {e}")))
 }
@@ -258,7 +255,7 @@ impl Run {
 
     /// Runs the apt unit; at the timeout the client is killed and the unit is stopped, which
     /// returns once systemd has killed apt (within the unit's `TimeoutStopSec`).
-    async fn run_apt(&self, packages: &[String]) -> Result<Limited, DesktopError> {
+    pub(crate) async fn run_apt(&self, packages: &[String]) -> Result<Limited, DesktopError> {
         let unit = &self.unit;
         let limits = Limits {
             timeout: Duration::from_secs(INSTALL_TIMEOUT_S),
@@ -281,7 +278,7 @@ impl Run {
     }
 
     /// Strips setuid/setgid bits and removes the apt lists; both run even if one fails.
-    async fn harden(&self) -> Result<(), DesktopError> {
+    pub(crate) async fn harden(&self) -> Result<(), DesktopError> {
         let strip = run_ok(
             self.host.as_ref(),
             &Cmd::new("find", STRIP_SUID_ARGS.iter().copied()),
@@ -299,7 +296,7 @@ impl Run {
     }
 
     /// Every installed package as `name=version`.
-    async fn package_versions(&self) -> Result<HashSet<String>, DesktopError> {
+    pub(crate) async fn package_versions(&self) -> Result<HashSet<String>, DesktopError> {
         let cmd = Cmd::new("dpkg-query", ["-W", DPKG_FORMAT]);
         let out = self.host.run(&cmd).await?;
         if !out.ok() {

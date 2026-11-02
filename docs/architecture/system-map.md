@@ -63,8 +63,8 @@ graph TD
     channel-gateway -->|gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)| policy-engine
     code-tool-sandbox -->|HTTPS (proxied)| egress-proxy
     computer-runtime -->|HTTPS (only egress)| egress-proxy
-    computer-runtime -->|SQL append (computer.state_changed, computer.deleted; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)| event-log
-    computer-runtime -->|SQL (computer schema: vm, desktop)| operational-store
+    computer-runtime -->|SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)| event-log
+    computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer)| operational-store
     connected-apps -->|HTTPS webhooks| event-ingestion
     connector-runner -->|File / S3 API| artifact-store
     connector-runner -->|HTTPS (proxied)| egress-proxy
@@ -193,8 +193,8 @@ graph TD
 - [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
 - [code-tool-sandbox → egress-proxy](interactions/code-tool-sandbox--egress-proxy.md) via `HTTPS (proxied)`
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `HTTPS (only egress)`
-- [computer-runtime → event-log](interactions/computer-runtime--event-log.md) via `SQL append (computer.state_changed, computer.deleted; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)`
-- [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop)`
+- [computer-runtime → event-log](interactions/computer-runtime--event-log.md) via `SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)`
+- [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer)`
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
 - [connector-runner → artifact-store](interactions/connector-runner--artifact-store.md) via `File / S3 API`
 - [connector-runner → egress-proxy](interactions/connector-runner--egress-proxy.md) via `HTTPS (proxied)`

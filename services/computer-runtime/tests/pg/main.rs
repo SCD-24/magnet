@@ -10,5 +10,6 @@ mod action_release;
 mod actions;
 mod control;
 mod desktop;
+mod packages;
 mod settings;
 mod vm;

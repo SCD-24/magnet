@@ -4,6 +4,7 @@ import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import type { StreamFactory } from '../stream';
+import { ApprovedPackages } from './ApprovedPackages';
 import { ComputerToolSwitch, type ComputerToolSwitchProps } from './ComputerToolSwitch';
 import { ComputerPlacement } from './ComputerPlacement';
 import { ComputerStatusLine } from './ComputerStatusLine';
@@ -231,15 +232,17 @@ function Placement({
   handle: string;
   state: ComputerViewState | undefined;
 }) {
+  const common = {
+    api: body.access.api,
+    agentId: body.agentId,
+    active: body.active,
+    onUnauthorized: body.onUnauthorized,
+  };
   return (
-    <ComputerPlacement
-      api={body.access.api}
-      agentId={body.agentId}
-      handle={handle}
-      active={body.active}
-      computerState={state}
-      onUnauthorized={body.onUnauthorized}
-    />
+    <>
+      <ComputerPlacement {...common} handle={handle} computerState={state} />
+      <ApprovedPackages {...common} />
+    </>
   );
 }
 
@@ -304,7 +307,8 @@ function ToolSwitch({ tools, agentId, onUnauthorized }: ComputerSectionProps) {
 /**
  * Computer tab of the agent panel: the state of the agent's computer, a Wake and watch / Watch live
  * action, a live desktop that can expand into a dialog, Take over / Hand back with the banner
- * that says who is in control, and where the computer runs (shared or its own).
+ * that says who is in control, where the computer runs (shared or its own), and the approved
+ * packages with any reinstall offer.
  * The status is read only while the tab is open and never wakes the computer; watching does.
  * @param props - access, agent, tab activity, stream and callbacks.
  * @returns the section.

@@ -9,8 +9,10 @@ use tonic::{Code, Status};
 
 use super::lease::{Fault, Leased};
 use super::{vm_not_ready, Lifecycle};
+use crate::desktop::PackageDriver;
 use crate::driver::DriverErrorKind;
 use crate::machine::VmState;
+use crate::packages::OfferCheck;
 use crate::store::{Pending, VmKey, VmOp, VmRow};
 
 /// How long `wait_running` waits between looks at a VM that is not RUNNING yet.
@@ -66,7 +68,27 @@ impl Lifecycle {
             self.desktops.ready(&spec).await
         };
         let leased = self.leased(claimed, up).await;
+        if leased.done.is_ok() && !matches!(how, BringUp::Resume) {
+            self.offer_packages(&leased.row);
+        }
         (leased, driven)
+    }
+
+    /// Checks `row`, just brought up by a cold boot or a restore (which may cold-boot), for
+    /// missing approved packages on its own task ([`OfferCheck`]); nothing without a package
+    /// store. A resume keeps the same guest, so it is never checked.
+    fn offer_packages(&self, row: &VmRow) {
+        let Some(packages) = &self.packages else {
+            return;
+        };
+        let driver: Arc<dyn PackageDriver> = self.desktops.clone();
+        let check = OfferCheck {
+            vms: self.store.clone(),
+            packages: packages.clone(),
+            driver,
+            row: row.clone(),
+        };
+        check.spawn(&self.offering);
     }
 
     /// Brings the PAUSED, HIBERNATED or ARCHIVED `claimed` up under its wake claim (resume,

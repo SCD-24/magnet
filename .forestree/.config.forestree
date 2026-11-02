@@ -2726,6 +2726,21 @@
                   "desc": "",
                   "method": "DELETE",
                   "path": "/v1/agents/:id/computer/own"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/computer/packages"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/agents/:id/computer/packages/offers/:offerId"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/agents/:id/computer/packages/:name"
                 }
               ]
             },
@@ -3281,11 +3296,6 @@
       "to": "event-log"
     },
     {
-      "from": "computer-runtime",
-      "protocol": "SQL (computer schema: vm, desktop)",
-      "to": "operational-store"
-    },
-    {
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
@@ -3337,7 +3347,12 @@
     },
     {
       "from": "computer-runtime",
-      "protocol": "SQL append (computer.state_changed, computer.deleted; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer)",
+      "to": "operational-store"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)",
       "to": "event-log"
     }
   ],

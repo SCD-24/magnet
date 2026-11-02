@@ -1,5 +1,8 @@
-//! Time limits of the `install` agent input, shared by the VM daemon that runs it and the
-//! computer runtime whose call deadline has to outlast it.
+//! Limits of the `install` agent input, shared by the VM daemon that runs it and the computer
+//! runtime whose call deadline has to outlast it.
+
+/// Most packages one install names, and so the most one apt run of a reinstall takes.
+pub const INSTALL_MAX_PACKAGES: usize = 10;
 
 /// Wall-clock limit of one install (`apt-get update` plus `apt-get install`), in seconds.
 pub const INSTALL_TIMEOUT_S: u64 = 600;

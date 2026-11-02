@@ -32,6 +32,49 @@ service Desktop {
   // token_mismatch, token_expired, token_replayed. kind and args must equal the input derived
   // from tool_ref + arguments.
   rpc AgentInput(AgentInputRequest) returns (AgentInputResponse);
+  // Reports which of the named packages dpkg lists as installed. Read-only: never runs apt and
+  // never waits for an install. INVALID_ARGUMENT for more than 200 names; malformed or denied
+  // names are reported in invalid, not refused.
+  rpc CheckPackages(CheckPackagesRequest) returns (CheckPackagesResponse);
+  // Installs those of the named packages that are missing, as root through the egress relay, in
+  // batches of at most 10; a failed batch is retried one package at a time. The setuid strip and
+  // apt list cleanup run after apt, also when it fails. INVALID_ARGUMENT for more than 200 names;
+  // FAILED_PRECONDITION "install_already_running" while another install runs.
+  rpc ReinstallPackages(ReinstallPackagesRequest) returns (ReinstallPackagesResponse);
+}
+
+message CheckPackagesRequest {
+  // At most 200 package names.
+  repeated string packages = 1;
+}
+
+message CheckPackagesResponse {
+  // Valid names dpkg lists as installed.
+  repeated string present = 1;
+  // Valid names dpkg does not list.
+  repeated string missing = 2;
+  // Names never checked: reason "invalid_name" or "denied".
+  repeated PackageFailure invalid = 3;
+}
+
+message ReinstallPackagesRequest {
+  // At most 200 package names.
+  repeated string packages = 1;
+}
+
+message ReinstallPackagesResponse {
+  // Missing names apt installed now.
+  repeated string installed = 1;
+  // Names that were already installed; apt never ran for them.
+  repeated string present = 2;
+  // Names not installed: reason "invalid_name", "denied", "exit <code>", "timeout" or "killed".
+  repeated PackageFailure failed = 3;
+}
+
+// A package name and why it was not checked or installed.
+message PackageFailure {
+  string package = 1;
+  string reason = 2;
 }
 
 message EnsureDesktopRequest {

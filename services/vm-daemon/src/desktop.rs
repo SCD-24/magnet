@@ -495,6 +495,11 @@ impl DesktopManager {
         }
     }
 
+    /// The installer behind `install` inputs; package reinstalls share its single-install guard.
+    pub(crate) fn installer(&self) -> &Installer {
+        &self.installer
+    }
+
     /// Records who holds the agent's input lock. Idempotent.
     ///
     /// # Panics

@@ -13,6 +13,7 @@ pub mod error;
 pub mod host;
 pub mod install;
 pub mod keys;
+pub mod reinstall;
 pub mod relay;
 pub mod rfb;
 pub mod shared;
@@ -31,6 +32,8 @@ mod install_task_tests;
 mod install_tests;
 #[cfg(test)]
 mod keys_tests;
+#[cfg(test)]
+mod reinstall_tests;
 #[cfg(test)]
 mod relay_tests;
 #[cfg(test)]

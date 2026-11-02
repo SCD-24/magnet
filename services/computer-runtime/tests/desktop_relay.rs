@@ -21,9 +21,10 @@ use guard_proto::guard::v1::key_distribution_server::{KeyDistribution, KeyDistri
 use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublicKey, PublishKeysResponse};
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
-    AgentInputRequest, AgentInputResponse, EnsureDesktopRequest, EnsureDesktopResponse,
-    SetControlRequest, SetControlResponse, StopDesktopRequest, StopDesktopResponse,
-    StreamDesktopRequest, StreamDesktopResponse,
+    AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
+    EnsureDesktopRequest, EnsureDesktopResponse, ReinstallPackagesRequest,
+    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopDesktopRequest,
+    StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -151,6 +152,20 @@ impl Desktop for StubDaemon {
                 ..AgentInputResponse::default()
             })),
         }
+    }
+
+    async fn check_packages(
+        &self,
+        _: Request<CheckPackagesRequest>,
+    ) -> Result<Response<CheckPackagesResponse>, Status> {
+        Ok(Response::new(CheckPackagesResponse::default()))
+    }
+
+    async fn reinstall_packages(
+        &self,
+        _: Request<ReinstallPackagesRequest>,
+    ) -> Result<Response<ReinstallPackagesResponse>, Status> {
+        Ok(Response::new(ReinstallPackagesResponse::default()))
     }
 }
 

@@ -9,6 +9,7 @@ mod actions;
 mod control;
 mod delete;
 mod files;
+mod packages;
 mod rows;
 mod settings;
 mod shared;

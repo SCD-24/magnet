@@ -68,6 +68,7 @@ use crate::execute::{
     MAX_RESULT_BYTES,
 };
 use crate::machine::{VmKind, VmState};
+use crate::packages::PackageStore;
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
 
@@ -97,13 +98,17 @@ pub struct Lifecycle {
     pub(crate) driver: Arc<dyn VmDriver>,
     pub(crate) clock: Arc<dyn Clock>,
     settings: Arc<dyn SettingsStore>,
-    desktops: Arc<dyn DesktopDriver>,
+    pub(crate) desktops: Arc<dyn DesktopDriver>,
     image_version: String,
     locks: Arc<dyn LockStore>,
     /// The control lock service; in memory until [`Lifecycle::with_locks`] supplies a store.
     pub control: Arc<Control>,
     /// Where executed decisions are recorded; `ExecuteComputerAction` needs it.
     actions: Option<Arc<dyn ActionStore>>,
+    /// Where a successful `install_packages` records its approved packages; optional.
+    pub(crate) packages: Option<Arc<dyn PackageStore>>,
+    /// The VMs with a package offer check in flight.
+    pub(crate) offering: crate::packages::OfferGate,
     /// How many seconds a VM claim lives without renewal (see the lease in the module doc).
     pub(crate) claim_timeout: i64,
 }
@@ -147,6 +152,8 @@ impl Lifecycle {
             locks,
             control,
             actions: None,
+            packages: None,
+            offering: crate::packages::OfferGate::default(),
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
         }
     }
@@ -340,6 +347,7 @@ impl Lifecycle {
         .await;
         let output = done?;
         audit?;
+        self.record_packages(req, input, &output).await;
         if output.result.len() > MAX_RESULT_BYTES {
             return Err(Status::resource_exhausted("result_too_large"));
         }

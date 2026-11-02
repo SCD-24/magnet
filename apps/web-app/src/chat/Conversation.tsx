@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
+import type { ComputerAccess } from '../computerApi';
 import type { StreamFactory } from '../stream';
 import type { AgentChatLink } from './AgentMessageCard';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
 import { showsWorking } from './chatState';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
+import { PackageOfferCard } from './PackageOfferCard';
 import { Thread } from './Thread';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
 
@@ -34,6 +36,8 @@ export interface ConversationProps extends ConversationBaseProps {
   fresh?: boolean;
   /** Told whether the thread has any messages, so the header can offer New chat. */
   onHasMessages?: (has: boolean) => void;
+  /** Computer API; with it a pending package reinstall offer shows as a card in the chat. */
+  computer?: ComputerAccess;
 }
 
 function useDraft() {
@@ -133,6 +137,48 @@ function useReportMessages(report: ((has: boolean) => void) | undefined, has: bo
   }, [report, has]);
 }
 
+/** Counts the agent's replies, updated only once the agent stopped working (a reply finished). */
+function useSettledReplies(chat: Chat): number {
+  const settled = useRef(0);
+  if (!chat.state.working) {
+    settled.current = chat.state.turns.filter((turn) => turn.role === 'agent').length;
+  }
+  return settled.current;
+}
+
+interface OfferCardProps {
+  conversation: ConversationProps;
+  chat: Chat;
+}
+
+/** The package reinstall offer card, when the computer API is there. */
+function OfferCard({ conversation, chat }: OfferCardProps) {
+  const { computer, agent, onUnauthorized } = conversation;
+  const replies = useSettledReplies(chat);
+  if (!computer) return null;
+  return (
+    <PackageOfferCard
+      api={computer.api}
+      agentId={agent.id}
+      replies={replies}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
+/** The offer card (if any), the working status and the composer under the thread. */
+function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft | undefined) {
+  return (
+    <>
+      <OfferCard conversation={props} chat={chat} />
+      <ConversationFooter
+        working={showsWorking(chat.state)}
+        composer={composerProps(props, chat, draft)}
+      />
+    </>
+  );
+}
+
 /**
  * One agent's thread and composer.
  * @param props - agent, backend, stream and focus targets.
@@ -156,10 +202,7 @@ export function Conversation(props: ConversationProps) {
         onPick={pick}
         greeting={agent.id === props.greetAgentId}
       />
-      <ConversationFooter
-        working={showsWorking(chat.state)}
-        composer={composerProps(props, chat, draft)}
-      />
+      {renderFooter(props, chat, draft)}
     </section>
   );
 }

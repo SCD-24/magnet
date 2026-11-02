@@ -12,6 +12,7 @@ pub mod idle;
 pub mod lifecycle;
 pub mod machine;
 pub mod memory;
+pub mod packages;
 pub mod pg;
 pub mod presign;
 pub mod settings;

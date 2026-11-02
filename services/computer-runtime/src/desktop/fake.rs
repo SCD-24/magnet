@@ -3,7 +3,7 @@
 // Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,9 +12,11 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentInput, AgentOutput, DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, InputError,
-    ToDesktop, FAKE_RFB_BANNER, STREAM_BUFFER,
+    PackageCheck, PackageDriver, Reinstall, ReinstallError, ToDesktop, FAKE_RFB_BANNER,
+    STREAM_BUFFER,
 };
 use crate::driver::{DriverError, VmSpec};
+use crate::packages::FailedPackage;
 
 /// What the fake desktop answers to an `exec` input.
 pub const FAKE_EXEC_RESULT: &[u8] = br#"{"exit_code":0,"stdout":"fake-exec","stderr":""}"#;
@@ -53,6 +55,21 @@ pub struct FakeDesktopDriver {
     input_delay: Mutex<Duration>,
     output_override: Mutex<Option<AgentOutput>>,
     ready_delay: Mutex<Duration>,
+    packages: Mutex<FakePackages>,
+}
+
+/// The fake daemon's packages: what dpkg lists, how reinstalls answer, and what was asked.
+#[derive(Debug, Default)]
+struct FakePackages {
+    /// Names dpkg lists; empty at first, so every checked name is missing.
+    installed: HashSet<String>,
+    /// Names a reinstall fails to install, with the reason it reports.
+    failing: HashMap<String, String>,
+    /// How many more reinstalls answer [`ReinstallError::Busy`].
+    busy: usize,
+    check_delay: Duration,
+    checks: Vec<Vec<String>>,
+    reinstalls: Vec<Vec<String>>,
 }
 
 /// One input the fake desktop was given.
@@ -74,6 +91,26 @@ pub struct FakeInput {
     pub tool_ref: String,
     /// The argument bytes it came with.
     pub arguments: Vec<u8>,
+}
+
+impl FakePackages {
+    /// Installs every name of `packages` not made to fail, recording the call.
+    fn reinstall(&mut self, packages: &[String]) -> Reinstall {
+        self.reinstalls.push(packages.to_vec());
+        let mut out = Reinstall::default();
+        for name in packages {
+            if self.installed.contains(name) {
+                out.present.push(name.clone());
+            } else if let Some(reason) = self.failing.get(name) {
+                let (package, reason) = (name.clone(), reason.clone());
+                out.failed.push(FailedPackage { package, reason });
+            } else {
+                self.installed.insert(name.clone());
+                out.installed.push(name.clone());
+            }
+        }
+        out
+    }
 }
 
 impl FakeDesktopDriver {
@@ -123,6 +160,40 @@ impl FakeDesktopDriver {
     /// Makes every later `ready` take `delay` before it answers.
     pub fn set_ready_delay(&self, delay: Duration) {
         *self.ready_delay.lock().unwrap() = delay;
+    }
+
+    /// Makes dpkg list `packages`, as if they were installed.
+    pub fn set_installed(&self, packages: &[&str]) {
+        let mut p = self.packages.lock().unwrap();
+        p.installed.extend(packages.iter().map(|&n| n.to_owned()));
+    }
+
+    /// Makes every later reinstall fail to install `package`, reporting `reason`.
+    pub fn fail_reinstall(&self, package: &str, reason: &str) {
+        let mut p = self.packages.lock().unwrap();
+        p.failing.insert(package.to_owned(), reason.to_owned());
+    }
+
+    /// Makes the next `times` reinstalls answer [`ReinstallError::Busy`] without running.
+    pub fn busy_reinstalls(&self, times: usize) {
+        self.packages.lock().unwrap().busy = times;
+    }
+
+    /// Makes every later package check take `delay` before it answers.
+    pub fn set_check_delay(&self, delay: Duration) {
+        self.packages.lock().unwrap().check_delay = delay;
+    }
+
+    /// The names of every package check so far, in order.
+    #[must_use]
+    pub fn package_checks(&self) -> Vec<Vec<String>> {
+        self.packages.lock().unwrap().checks.clone()
+    }
+
+    /// The names of every reinstall that ran so far, in order.
+    #[must_use]
+    pub fn reinstalls(&self) -> Vec<Vec<String>> {
+        self.packages.lock().unwrap().reinstalls.clone()
     }
 
     /// Every byte the streams opened so far delivered to the fake desktop.
@@ -280,5 +351,50 @@ impl DesktopDriver for FakeDesktopDriver {
             to_desktop,
             from_desktop,
         })
+    }
+}
+
+#[async_trait]
+impl PackageDriver for FakeDesktopDriver {
+    /// Fails while `fail_on("check_packages")` holds.
+    async fn check_packages(
+        &self,
+        _vm: &VmSpec,
+        packages: &[String],
+    ) -> Result<PackageCheck, DriverError> {
+        let delay = self.packages.lock().unwrap().check_delay;
+        tokio::time::sleep(delay).await;
+        if self.failing.lock().unwrap().contains("check_packages") {
+            return Err(DriverError::new("check_packages failed"));
+        }
+        let mut p = self.packages.lock().unwrap();
+        p.checks.push(packages.to_vec());
+        let (present, missing) = packages
+            .iter()
+            .cloned()
+            .partition(|n| p.installed.contains(n));
+        Ok(PackageCheck {
+            present,
+            missing,
+            invalid: Vec::new(),
+        })
+    }
+
+    /// Fails while `fail_on("reinstall_packages")` holds; installs every name not made to fail.
+    async fn reinstall_packages(
+        &self,
+        _vm: &VmSpec,
+        packages: &[String],
+    ) -> Result<Reinstall, ReinstallError> {
+        if self.failing.lock().unwrap().contains("reinstall_packages") {
+            let e = DriverError::new("reinstall_packages failed");
+            return Err(ReinstallError::Driver(e));
+        }
+        let mut p = self.packages.lock().unwrap();
+        if p.busy > 0 {
+            p.busy -= 1;
+            return Err(ReinstallError::Busy);
+        }
+        Ok(p.reinstall(packages))
     }
 }

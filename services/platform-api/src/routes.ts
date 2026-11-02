@@ -51,6 +51,7 @@ import { handleChannel, isChannelRoute } from './channels.js';
 import { handleComputerControl, isComputerControlRoute, withLiveView } from './computer-control.js';
 import { handleComputer, isComputerRoute } from './computer.js';
 import { handleComputerOwnDelete } from './computer-own.js';
+import { handleComputerPackages, isComputerPackagesRoute } from './computer-packages.js';
 import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
 import { listThreadEvents } from './events.js';
 import { sendMe } from './me.js';
@@ -288,6 +289,9 @@ function dispatchComputer(
   path: string,
   res: ServerResponse,
 ): Promise<void> {
+  if (isComputerPackagesRoute(req.method, path)) {
+    return handleComputerPackages(deps, userId, path, req, res);
+  }
   if (req.method === 'DELETE') return handleComputerOwnDelete(deps, userId, path, res);
   return handleComputer(deps, userId, path, req.method, res);
 }

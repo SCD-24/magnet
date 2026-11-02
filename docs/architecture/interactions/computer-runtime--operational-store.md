@@ -2,7 +2,7 @@
 # Interaction: Agent VMs → Operational State
 
 - **Participants:** `computer-runtime` → `operational-store`
-- **Transport:** `SQL (computer schema: vm, desktop)`
+- **Transport:** `SQL (computer schema: vm, desktop, approved_package, package_offer)`
 <!-- generated:end edge:computer-runtime→operational-store -->
 
 ## Contract

@@ -6,6 +6,7 @@
 mod auth;
 mod delete;
 mod execute;
+mod packages;
 mod shared;
 mod stream;
 
@@ -13,23 +14,24 @@ use std::sync::Arc;
 
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
-    AcquireControlRequest, CommitSharedFileRequest, ComputerSettings, ControlLock, ControlResponse,
-    DeleteOwnComputerRequest, DeleteOwnComputerResponse, DeleteSharedFileRequest,
-    DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
-    ExecuteComputerActionRequest, ExecuteComputerActionResponse, ExecuteFileActionRequest,
-    ExecuteFileActionResponse, GetComputerSettingsRequest, GetControlRequest, GetStatusRequest,
-    GetStatusResponse, ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest,
-    OpenStreamRequest, OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse,
-    ReleaseControlRequest, RequestControlRequest, ResetRequest, ResetResponse, SharedFileResponse,
-    SleepRequest, SleepResponse, UpdateComputerSettingsRequest,
+    AcquireControlRequest, AnswerOfferRequest, AnswerOfferResponse, CommitSharedFileRequest,
+    ComputerSettings, ControlLock, ControlResponse, DeleteOwnComputerRequest,
+    DeleteOwnComputerResponse, DeleteSharedFileRequest, DeleteSharedFileResponse,
+    EnsureRunningRequest, EnsureRunningResponse, ExecuteComputerActionRequest,
+    ExecuteComputerActionResponse, ExecuteFileActionRequest, ExecuteFileActionResponse,
+    ForgetPackageRequest, ForgetPackageResponse, GetComputerSettingsRequest, GetControlRequest,
+    GetStatusRequest, GetStatusResponse, ListPackagesRequest, ListPackagesResponse,
+    ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest,
+    OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest,
+    RequestControlRequest, ResetRequest, ResetResponse, SharedFileResponse, SleepRequest,
+    SleepResponse, UpdateComputerSettingsRequest,
 };
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 
+use crate::config::{DEFAULT_PAUSE_AFTER_SECS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS};
 use crate::control::{Action, ControlState, LockRow};
-
-use crate::config::{ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS};
 use crate::files::FileActions;
 use crate::lifecycle::Lifecycle;
 use crate::machine::RestorePath;
@@ -47,6 +49,8 @@ pub struct ComputerService {
     shared: Option<Arc<SharedFiles>>,
     files: Option<Arc<FileActions>>,
     keys: Option<Arc<KeyState>>,
+    /// Seconds of inactivity before the idle loop pauses a RUNNING VM.
+    pause_after: i64,
 }
 
 impl ComputerService {
@@ -58,6 +62,7 @@ impl ComputerService {
             shared: None,
             files: None,
             keys: None,
+            pause_after: DEFAULT_PAUSE_AFTER_SECS,
         }
     }
 
@@ -354,6 +359,27 @@ impl Computer for ComputerService {
         request: Request<ExecuteFileActionRequest>,
     ) -> Result<Response<ExecuteFileActionResponse>, Status> {
         self.execute_file(request).await
+    }
+
+    async fn list_packages(
+        &self,
+        request: Request<ListPackagesRequest>,
+    ) -> Result<Response<ListPackagesResponse>, Status> {
+        self.list_packages_of(request).await
+    }
+
+    async fn answer_offer(
+        &self,
+        request: Request<AnswerOfferRequest>,
+    ) -> Result<Response<AnswerOfferResponse>, Status> {
+        self.answer_offer_of(request).await
+    }
+
+    async fn forget_package(
+        &self,
+        request: Request<ForgetPackageRequest>,
+    ) -> Result<Response<ForgetPackageResponse>, Status> {
+        self.forget_package_of(request).await
     }
 
     async fn reset(

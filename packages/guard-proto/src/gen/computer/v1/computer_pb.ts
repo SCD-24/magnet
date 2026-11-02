@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file computer/v1/computer.proto.
  */
 export const file_computer_v1_computer: GenFile = /*@__PURE__*/
-  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiRQoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCUoECAMQBFIEa2luZCJNChBDb21wdXRlclNldHRpbmdzEhAKCGlzb2xhdGVkGAEgASgIEhYKDnNoYXJlZF9lbmFibGVkGAIgASgIEg8KB3ZlcnNpb24YAyABKAUiPwoaR2V0Q29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSKGAQodVXBkYXRlQ29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIQCghpc29sYXRlZBgDIAEoCBIWCg5zaGFyZWRfZW5hYmxlZBgEIAEoCBIYChBleHBlY3RlZF92ZXJzaW9uGAUgASgFInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJBChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAlKBAgDEARSBGtpbmQi6QIKEUdldFN0YXR1c1Jlc3BvbnNlEg0KBXZtX2lkGAEgASgJEg8KB3VzZXJfaWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSIQoEa2luZBgEIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZBIjCgVzdGF0ZRgFIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgGIAEoBRIWCg5zaGFyZWRfZW5hYmxlZBgHIAEoCBIuCgxyZXN0b3JlX3BhdGgYCCABKA4yGC5jb21wdXRlci52MS5SZXN0b3JlUGF0aBITCgtldGFfc2Vjb25kcxgJIAEoBRImCgRsb2NrGAogASgOMhguY29tcHV0ZXIudjEuQ29udHJvbExvY2sSFAoMbG9ja192ZXJzaW9uGAsgASgFEi4KDG93bl9jb21wdXRlchgMIAEoCzIYLmNvbXB1dGVyLnYxLk93bkNvbXB1dGVyIlkKC093bkNvbXB1dGVyEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIWCg5sYXN0X2FjdGl2ZV9hdBgDIAEoAyJzChhEZWxldGVPd25Db21wdXRlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRI0CgZyZWFzb24YAyABKA4yJC5jb21wdXRlci52MS5EZWxldGVPd25Db21wdXRlclJlYXNvbiI7ChlEZWxldGVPd25Db21wdXRlclJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEg8KB2RlbGV0ZWQYAiABKAgiPQoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAlKBAgDEARSBGtpbmQiVAoNU2xlZXBSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSI9CgxSZXNldFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCUoECAMQBFIEa2luZCJUCg1SZXNldFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFImcKEU9wZW5TdHJlYW1SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEZGF0YRgEIAEoDBIVCg1jb250cm9sX3Rva2VuGAUgASgJSgQIAxAEUgRraW5kIiIKEk9wZW5TdHJlYW1SZXNwb25zZRIMCgRkYXRhGAEgASgMIjYKEUdldENvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkiVAoVQWNxdWlyZUNvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBSJUChVSZWxlYXNlQ29udHJvbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIYChBleHBlY3RlZF92ZXJzaW9uGAMgASgFIjoKFVJlcXVlc3RDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJInUKD0NvbnRyb2xSZXNwb25zZRIQCghhZ2VudF9pZBgBIAEoCRImCgRsb2NrGAIgASgOMhguY29tcHV0ZXIudjEuQ29udHJvbExvY2sSFAoMbG9ja192ZXJzaW9uGAMgASgFEhIKCmV4cGlyZXNfYXQYBCABKAMi6QEKHEV4ZWN1dGVDb21wdXRlckFjdGlvblJlcXVlc3QSEwoLZGVjaXNpb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEg8KB3VzZXJfaWQYBCABKAkSEAoIYWdlbnRfaWQYBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEhcKD2V4ZWN1dGlvbl90b2tlbhgKIAEoCSLlAQoYRXhlY3V0ZUZpbGVBY3Rpb25SZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIPCgd1c2VyX2lkGAQgASgJEhAKCGFnZW50X2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAkiVQoZRXhlY3V0ZUZpbGVBY3Rpb25SZXNwb25zZRIOCgZzdGF0dXMYASABKAkSDgoGcmVzdWx0GAIgASgMEhgKEGFscmVhZHlfZXhlY3V0ZWQYAyABKAgibwodRXhlY3V0ZUNvbXB1dGVyQWN0aW9uUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEg4KBnJlc3VsdBgCIAEoDBIYChBhbHJlYWR5X2V4ZWN1dGVkGAMgASgIEhQKDGNvbnRlbnRfdHlwZRgEIAEoCSLEAQoUUHV0U2hhcmVkRmlsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgV2bV9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIMCgRwYXRoGAQgASgJEg4KBnNoYTI1NhgFIAEoCRISCgpzaXplX2J5dGVzGAYgASgDEhQKDGNvbnRlbnRfdHlwZRgHIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAggASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24iUwoVUHV0U2hhcmVkRmlsZVJlc3BvbnNlEhIKCnVwbG9hZF91cmwYASABKAkSEgoKb2JqZWN0X2tleRgCIAEoCRISCgpleHBpcmVzX2F0GAMgASgDIscBChdDb21taXRTaGFyZWRGaWxlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXZtX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEgwKBHBhdGgYBCABKAkSDgoGc2hhMjU2GAUgASgJEhIKCnNpemVfYnl0ZXMYBiABKAMSFAoMY29udGVudF90eXBlGAcgASgJEh0KEGV4cGVjdGVkX3ZlcnNpb24YCCABKAVIAIgBAUITChFfZXhwZWN0ZWRfdmVyc2lvbiKXAQoVTW92ZVNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEZnJvbRgEIAEoCRIKCgJ0bxgFIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAYgASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24ijQEKF0RlbGV0ZVNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEcGF0aBgEIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAUgASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24iawoYTGlzdFNoYXJlZENoYW5nZXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDgoGY3Vyc29yGAQgASgJEg0KBWxpbWl0GAUgASgFIpQBCgpTaGFyZWRGaWxlEgwKBHBhdGgYASABKAkSDwoHdmVyc2lvbhgCIAEoBRISCgpzaXplX2J5dGVzGAMgASgDEhQKDGNvbnRlbnRfdHlwZRgEIAEoCRIOCgZzaGEyNTYYBSABKAkSEgoKdXBkYXRlZF9ieRgGIAEoCRIZChF1cGRhdGVkX2F0X21pY3JvcxgHIAEoAyI7ChJTaGFyZWRGaWxlUmVzcG9uc2USJQoEZmlsZRgBIAEoCzIXLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGUiQQoYRGVsZXRlU2hhcmVkRmlsZVJlc3BvbnNlEiUKBGZpbGUYASABKAsyFy5jb21wdXRlci52MS5TaGFyZWRGaWxlImAKEFNoYXJlZEZpbGVDaGFuZ2USJQoEZmlsZRgBIAEoCzIXLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGUSFAoMZG93bmxvYWRfdXJsGAIgASgJEg8KB2RlbGV0ZWQYAyABKAgidAoZTGlzdFNoYXJlZENoYW5nZXNSZXNwb25zZRIuCgdjaGFuZ2VzGAEgAygLMh0uY29tcHV0ZXIudjEuU2hhcmVkRmlsZUNoYW5nZRITCgtuZXh0X2N1cnNvchgCIAEoCRISCgpleHBpcmVzX2F0GAMgASgDKpgBCgtDb250cm9sTG9jaxIcChhDT05UUk9MX0xPQ0tfVU5TUEVDSUZJRUQQABIWChJDT05UUk9MX0xPQ0tfQUdFTlQQARIVChFDT05UUk9MX0xPQ0tfVVNFUhACEiAKHENPTlRST0xfTE9DS19IQU5ET0ZGX1BFTkRJTkcQAxIaChZDT05UUk9MX0xPQ0tfUkVRVUVTVEVEEAQqSwoGVm1LaW5kEhcKE1ZNX0tJTkRfVU5TUEVDSUZJRUQQABISCg5WTV9LSU5EX1NIQVJFRBABEhQKEFZNX0tJTkRfSVNPTEFURUQQAiqqAQoHVm1TdGF0ZRIYChRWTV9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVZNX1NUQVRFX1NUQVJUSU5HEAESFAoQVk1fU1RBVEVfUlVOTklORxACEhMKD1ZNX1NUQVRFX1BBVVNFRBADEhcKE1ZNX1NUQVRFX0hJQkVSTkFURUQQBBIVChFWTV9TVEFURV9BUkNISVZFRBAFEhMKD1ZNX1NUQVRFX0ZBSUxFRBAGKowBCgtSZXN0b3JlUGF0aBIcChhSRVNUT1JFX1BBVEhfVU5TUEVDSUZJRUQQABIVChFSRVNUT1JFX1BBVEhfTk9ORRABEhcKE1JFU1RPUkVfUEFUSF9SRVNVTUUQAhIYChRSRVNUT1JFX1BBVEhfUkVTVE9SRRADEhUKEVJFU1RPUkVfUEFUSF9DT0xEEAQqmgEKF0RlbGV0ZU93bkNvbXB1dGVyUmVhc29uEioKJkRFTEVURV9PV05fQ09NUFVURVJfUkVBU09OX1VOU1BFQ0lGSUVEEAASJQohREVMRVRFX09XTl9DT01QVVRFUl9SRUFTT05fVU5VU0VEEAESLAooREVMRVRFX09XTl9DT01QVVRFUl9SRUFTT05fQUdFTlRfREVMRVRFRBACMpQNCghDb21wdXRlchJWCg1FbnN1cmVSdW5uaW5nEiEuY29tcHV0ZXIudjEuRW5zdXJlUnVubmluZ1JlcXVlc3QaIi5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVzcG9uc2USXQoTR2V0Q29tcHV0ZXJTZXR0aW5ncxInLmNvbXB1dGVyLnYxLkdldENvbXB1dGVyU2V0dGluZ3NSZXF1ZXN0Gh0uY29tcHV0ZXIudjEuQ29tcHV0ZXJTZXR0aW5ncxJjChZVcGRhdGVDb21wdXRlclNldHRpbmdzEiouY29tcHV0ZXIudjEuVXBkYXRlQ29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QaHS5jb21wdXRlci52MS5Db21wdXRlclNldHRpbmdzEkoKCUdldFN0YXR1cxIdLmNvbXB1dGVyLnYxLkdldFN0YXR1c1JlcXVlc3QaHi5jb21wdXRlci52MS5HZXRTdGF0dXNSZXNwb25zZRI+CgVTbGVlcBIZLmNvbXB1dGVyLnYxLlNsZWVwUmVxdWVzdBoaLmNvbXB1dGVyLnYxLlNsZWVwUmVzcG9uc2USPgoFUmVzZXQSGS5jb21wdXRlci52MS5SZXNldFJlcXVlc3QaGi5jb21wdXRlci52MS5SZXNldFJlc3BvbnNlEmIKEURlbGV0ZU93bkNvbXB1dGVyEiUuY29tcHV0ZXIudjEuRGVsZXRlT3duQ29tcHV0ZXJSZXF1ZXN0GiYuY29tcHV0ZXIudjEuRGVsZXRlT3duQ29tcHV0ZXJSZXNwb25zZRJRCgpPcGVuU3RyZWFtEh4uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlcXVlc3QaHy5jb21wdXRlci52MS5PcGVuU3RyZWFtUmVzcG9uc2UoATABEkoKCkdldENvbnRyb2wSHi5jb21wdXRlci52MS5HZXRDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5BY3F1aXJlQ29udHJvbBIiLmNvbXB1dGVyLnYxLkFjcXVpcmVDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZWxlYXNlQ29udHJvbBIiLmNvbXB1dGVyLnYxLlJlbGVhc2VDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZXF1ZXN0Q29udHJvbBIiLmNvbXB1dGVyLnYxLlJlcXVlc3RDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJuChVFeGVjdXRlQ29tcHV0ZXJBY3Rpb24SKS5jb21wdXRlci52MS5FeGVjdXRlQ29tcHV0ZXJBY3Rpb25SZXF1ZXN0GiouY29tcHV0ZXIudjEuRXhlY3V0ZUNvbXB1dGVyQWN0aW9uUmVzcG9uc2USYgoRRXhlY3V0ZUZpbGVBY3Rpb24SJS5jb21wdXRlci52MS5FeGVjdXRlRmlsZUFjdGlvblJlcXVlc3QaJi5jb21wdXRlci52MS5FeGVjdXRlRmlsZUFjdGlvblJlc3BvbnNlElYKDVB1dFNoYXJlZEZpbGUSIS5jb21wdXRlci52MS5QdXRTaGFyZWRGaWxlUmVxdWVzdBoiLmNvbXB1dGVyLnYxLlB1dFNoYXJlZEZpbGVSZXNwb25zZRJZChBDb21taXRTaGFyZWRGaWxlEiQuY29tcHV0ZXIudjEuQ29tbWl0U2hhcmVkRmlsZVJlcXVlc3QaHy5jb21wdXRlci52MS5TaGFyZWRGaWxlUmVzcG9uc2USVQoOTW92ZVNoYXJlZEZpbGUSIi5jb21wdXRlci52MS5Nb3ZlU2hhcmVkRmlsZVJlcXVlc3QaHy5jb21wdXRlci52MS5TaGFyZWRGaWxlUmVzcG9uc2USXwoQRGVsZXRlU2hhcmVkRmlsZRIkLmNvbXB1dGVyLnYxLkRlbGV0ZVNoYXJlZEZpbGVSZXF1ZXN0GiUuY29tcHV0ZXIudjEuRGVsZXRlU2hhcmVkRmlsZVJlc3BvbnNlEmIKEUxpc3RTaGFyZWRDaGFuZ2VzEiUuY29tcHV0ZXIudjEuTGlzdFNoYXJlZENoYW5nZXNSZXF1ZXN0GiYuY29tcHV0ZXIudjEuTGlzdFNoYXJlZENoYW5nZXNSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiRQoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCUoECAMQBFIEa2luZCJNChBDb21wdXRlclNldHRpbmdzEhAKCGlzb2xhdGVkGAEgASgIEhYKDnNoYXJlZF9lbmFibGVkGAIgASgIEg8KB3ZlcnNpb24YAyABKAUiPwoaR2V0Q29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSKGAQodVXBkYXRlQ29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIQCghpc29sYXRlZBgDIAEoCBIWCg5zaGFyZWRfZW5hYmxlZBgEIAEoCBIYChBleHBlY3RlZF92ZXJzaW9uGAUgASgFInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJBChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAlKBAgDEARSBGtpbmQi6QIKEUdldFN0YXR1c1Jlc3BvbnNlEg0KBXZtX2lkGAEgASgJEg8KB3VzZXJfaWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSIQoEa2luZBgEIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZBIjCgVzdGF0ZRgFIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgGIAEoBRIWCg5zaGFyZWRfZW5hYmxlZBgHIAEoCBIuCgxyZXN0b3JlX3BhdGgYCCABKA4yGC5jb21wdXRlci52MS5SZXN0b3JlUGF0aBITCgtldGFfc2Vjb25kcxgJIAEoBRImCgRsb2NrGAogASgOMhguY29tcHV0ZXIudjEuQ29udHJvbExvY2sSFAoMbG9ja192ZXJzaW9uGAsgASgFEi4KDG93bl9jb21wdXRlchgMIAEoCzIYLmNvbXB1dGVyLnYxLk93bkNvbXB1dGVyIlkKC093bkNvbXB1dGVyEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIWCg5sYXN0X2FjdGl2ZV9hdBgDIAEoAyJzChhEZWxldGVPd25Db21wdXRlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRI0CgZyZWFzb24YAyABKA4yJC5jb21wdXRlci52MS5EZWxldGVPd25Db21wdXRlclJlYXNvbiI7ChlEZWxldGVPd25Db21wdXRlclJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEg8KB2RlbGV0ZWQYAiABKAgiPQoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAlKBAgDEARSBGtpbmQiVAoNU2xlZXBSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSI9CgxSZXNldFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCUoECAMQBFIEa2luZCJUCg1SZXNldFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFImcKEU9wZW5TdHJlYW1SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEZGF0YRgEIAEoDBIVCg1jb250cm9sX3Rva2VuGAUgASgJSgQIAxAEUgRraW5kIiIKEk9wZW5TdHJlYW1SZXNwb25zZRIMCgRkYXRhGAEgASgMIjYKEUdldENvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkiVAoVQWNxdWlyZUNvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBSJUChVSZWxlYXNlQ29udHJvbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIYChBleHBlY3RlZF92ZXJzaW9uGAMgASgFIjoKFVJlcXVlc3RDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJInUKD0NvbnRyb2xSZXNwb25zZRIQCghhZ2VudF9pZBgBIAEoCRImCgRsb2NrGAIgASgOMhguY29tcHV0ZXIudjEuQ29udHJvbExvY2sSFAoMbG9ja192ZXJzaW9uGAMgASgFEhIKCmV4cGlyZXNfYXQYBCABKAMi6QEKHEV4ZWN1dGVDb21wdXRlckFjdGlvblJlcXVlc3QSEwoLZGVjaXNpb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEg8KB3VzZXJfaWQYBCABKAkSEAoIYWdlbnRfaWQYBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEhcKD2V4ZWN1dGlvbl90b2tlbhgKIAEoCSLlAQoYRXhlY3V0ZUZpbGVBY3Rpb25SZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIPCgd1c2VyX2lkGAQgASgJEhAKCGFnZW50X2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAkiVQoZRXhlY3V0ZUZpbGVBY3Rpb25SZXNwb25zZRIOCgZzdGF0dXMYASABKAkSDgoGcmVzdWx0GAIgASgMEhgKEGFscmVhZHlfZXhlY3V0ZWQYAyABKAgibwodRXhlY3V0ZUNvbXB1dGVyQWN0aW9uUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEg4KBnJlc3VsdBgCIAEoDBIYChBhbHJlYWR5X2V4ZWN1dGVkGAMgASgIEhQKDGNvbnRlbnRfdHlwZRgEIAEoCSLEAQoUUHV0U2hhcmVkRmlsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgV2bV9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIMCgRwYXRoGAQgASgJEg4KBnNoYTI1NhgFIAEoCRISCgpzaXplX2J5dGVzGAYgASgDEhQKDGNvbnRlbnRfdHlwZRgHIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAggASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24iUwoVUHV0U2hhcmVkRmlsZVJlc3BvbnNlEhIKCnVwbG9hZF91cmwYASABKAkSEgoKb2JqZWN0X2tleRgCIAEoCRISCgpleHBpcmVzX2F0GAMgASgDIscBChdDb21taXRTaGFyZWRGaWxlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXZtX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEgwKBHBhdGgYBCABKAkSDgoGc2hhMjU2GAUgASgJEhIKCnNpemVfYnl0ZXMYBiABKAMSFAoMY29udGVudF90eXBlGAcgASgJEh0KEGV4cGVjdGVkX3ZlcnNpb24YCCABKAVIAIgBAUITChFfZXhwZWN0ZWRfdmVyc2lvbiKXAQoVTW92ZVNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEZnJvbRgEIAEoCRIKCgJ0bxgFIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAYgASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24ijQEKF0RlbGV0ZVNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEcGF0aBgEIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAUgASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24iawoYTGlzdFNoYXJlZENoYW5nZXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDgoGY3Vyc29yGAQgASgJEg0KBWxpbWl0GAUgASgFIpQBCgpTaGFyZWRGaWxlEgwKBHBhdGgYASABKAkSDwoHdmVyc2lvbhgCIAEoBRISCgpzaXplX2J5dGVzGAMgASgDEhQKDGNvbnRlbnRfdHlwZRgEIAEoCRIOCgZzaGEyNTYYBSABKAkSEgoKdXBkYXRlZF9ieRgGIAEoCRIZChF1cGRhdGVkX2F0X21pY3JvcxgHIAEoAyI7ChJTaGFyZWRGaWxlUmVzcG9uc2USJQoEZmlsZRgBIAEoCzIXLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGUiQQoYRGVsZXRlU2hhcmVkRmlsZVJlc3BvbnNlEiUKBGZpbGUYASABKAsyFy5jb21wdXRlci52MS5TaGFyZWRGaWxlImAKEFNoYXJlZEZpbGVDaGFuZ2USJQoEZmlsZRgBIAEoCzIXLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGUSFAoMZG93bmxvYWRfdXJsGAIgASgJEg8KB2RlbGV0ZWQYAyABKAgidAoZTGlzdFNoYXJlZENoYW5nZXNSZXNwb25zZRIuCgdjaGFuZ2VzGAEgAygLMh0uY29tcHV0ZXIudjEuU2hhcmVkRmlsZUNoYW5nZRITCgtuZXh0X2N1cnNvchgCIAEoCRISCgpleHBpcmVzX2F0GAMgASgDIjgKE0xpc3RQYWNrYWdlc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSI0Cg9BcHByb3ZlZFBhY2thZ2USDAoEbmFtZRgBIAEoCRITCgthcHByb3ZlZF9hdBgCIAEoCSIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSKJAQoFT2ZmZXISCgoCaWQYASABKAkSEAoIcGFja2FnZXMYAiADKAkSDgoGc3RhdHVzGAMgASgJEhIKCmNyZWF0ZWRfYXQYBCABKAkSEQoJaW5zdGFsbGVkGAUgAygJEisKBmZhaWxlZBgGIAMoCzIbLmNvbXB1dGVyLnYxLlBhY2thZ2VGYWlsdXJlInkKFExpc3RQYWNrYWdlc1Jlc3BvbnNlEi4KCGFwcHJvdmVkGAEgAygLMhwuY29tcHV0ZXIudjEuQXBwcm92ZWRQYWNrYWdlEiEKBW9mZmVyGAIgASgLMhIuY29tcHV0ZXIudjEuT2ZmZXISDgoGc2hhcmVkGAMgASgIImwKEkFuc3dlck9mZmVyUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhAKCG9mZmVyX2lkGAMgASgJEhEKCXJlaW5zdGFsbBgEIAMoCRIOCgZmb3JnZXQYBSADKAkiJQoTQW5zd2VyT2ZmZXJSZXNwb25zZRIOCgZzdGF0dXMYASABKAkiNQoURm9yZ2V0UGFja2FnZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJIhcKFUZvcmdldFBhY2thZ2VSZXNwb25zZSqYAQoLQ29udHJvbExvY2sSHAoYQ09OVFJPTF9MT0NLX1VOU1BFQ0lGSUVEEAASFgoSQ09OVFJPTF9MT0NLX0FHRU5UEAESFQoRQ09OVFJPTF9MT0NLX1VTRVIQAhIgChxDT05UUk9MX0xPQ0tfSEFORE9GRl9QRU5ESU5HEAMSGgoWQ09OVFJPTF9MT0NLX1JFUVVFU1RFRBAEKksKBlZtS2luZBIXChNWTV9LSU5EX1VOU1BFQ0lGSUVEEAASEgoOVk1fS0lORF9TSEFSRUQQARIUChBWTV9LSU5EX0lTT0xBVEVEEAIqqgEKB1ZtU3RhdGUSGAoUVk1fU1RBVEVfVU5TUEVDSUZJRUQQABIVChFWTV9TVEFURV9TVEFSVElORxABEhQKEFZNX1NUQVRFX1JVTk5JTkcQAhITCg9WTV9TVEFURV9QQVVTRUQQAxIXChNWTV9TVEFURV9ISUJFUk5BVEVEEAQSFQoRVk1fU1RBVEVfQVJDSElWRUQQBRITCg9WTV9TVEFURV9GQUlMRUQQBiqMAQoLUmVzdG9yZVBhdGgSHAoYUkVTVE9SRV9QQVRIX1VOU1BFQ0lGSUVEEAASFQoRUkVTVE9SRV9QQVRIX05PTkUQARIXChNSRVNUT1JFX1BBVEhfUkVTVU1FEAISGAoUUkVTVE9SRV9QQVRIX1JFU1RPUkUQAxIVChFSRVNUT1JFX1BBVEhfQ09MRBAEKpoBChdEZWxldGVPd25Db21wdXRlclJlYXNvbhIqCiZERUxFVEVfT1dOX0NPTVBVVEVSX1JFQVNPTl9VTlNQRUNJRklFRBAAEiUKIURFTEVURV9PV05fQ09NUFVURVJfUkVBU09OX1VOVVNFRBABEiwKKERFTEVURV9PV05fQ09NUFVURVJfUkVBU09OX0FHRU5UX0RFTEVURUQQAjKTDwoIQ29tcHV0ZXISVgoNRW5zdXJlUnVubmluZxIhLmNvbXB1dGVyLnYxLkVuc3VyZVJ1bm5pbmdSZXF1ZXN0GiIuY29tcHV0ZXIudjEuRW5zdXJlUnVubmluZ1Jlc3BvbnNlEl0KE0dldENvbXB1dGVyU2V0dGluZ3MSJy5jb21wdXRlci52MS5HZXRDb21wdXRlclNldHRpbmdzUmVxdWVzdBodLmNvbXB1dGVyLnYxLkNvbXB1dGVyU2V0dGluZ3MSYwoWVXBkYXRlQ29tcHV0ZXJTZXR0aW5ncxIqLmNvbXB1dGVyLnYxLlVwZGF0ZUNvbXB1dGVyU2V0dGluZ3NSZXF1ZXN0Gh0uY29tcHV0ZXIudjEuQ29tcHV0ZXJTZXR0aW5ncxJKCglHZXRTdGF0dXMSHS5jb21wdXRlci52MS5HZXRTdGF0dXNSZXF1ZXN0Gh4uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVzcG9uc2USPgoFU2xlZXASGS5jb21wdXRlci52MS5TbGVlcFJlcXVlc3QaGi5jb21wdXRlci52MS5TbGVlcFJlc3BvbnNlEj4KBVJlc2V0EhkuY29tcHV0ZXIudjEuUmVzZXRSZXF1ZXN0GhouY29tcHV0ZXIudjEuUmVzZXRSZXNwb25zZRJiChFEZWxldGVPd25Db21wdXRlchIlLmNvbXB1dGVyLnYxLkRlbGV0ZU93bkNvbXB1dGVyUmVxdWVzdBomLmNvbXB1dGVyLnYxLkRlbGV0ZU93bkNvbXB1dGVyUmVzcG9uc2USUQoKT3BlblN0cmVhbRIeLmNvbXB1dGVyLnYxLk9wZW5TdHJlYW1SZXF1ZXN0Gh8uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlc3BvbnNlKAEwARJKCgpHZXRDb250cm9sEh4uY29tcHV0ZXIudjEuR2V0Q29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USUgoOQWNxdWlyZUNvbnRyb2wSIi5jb21wdXRlci52MS5BY3F1aXJlQ29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USUgoOUmVsZWFzZUNvbnRyb2wSIi5jb21wdXRlci52MS5SZWxlYXNlQ29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USUgoOUmVxdWVzdENvbnRyb2wSIi5jb21wdXRlci52MS5SZXF1ZXN0Q29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USbgoVRXhlY3V0ZUNvbXB1dGVyQWN0aW9uEikuY29tcHV0ZXIudjEuRXhlY3V0ZUNvbXB1dGVyQWN0aW9uUmVxdWVzdBoqLmNvbXB1dGVyLnYxLkV4ZWN1dGVDb21wdXRlckFjdGlvblJlc3BvbnNlEmIKEUV4ZWN1dGVGaWxlQWN0aW9uEiUuY29tcHV0ZXIudjEuRXhlY3V0ZUZpbGVBY3Rpb25SZXF1ZXN0GiYuY29tcHV0ZXIudjEuRXhlY3V0ZUZpbGVBY3Rpb25SZXNwb25zZRJWCg1QdXRTaGFyZWRGaWxlEiEuY29tcHV0ZXIudjEuUHV0U2hhcmVkRmlsZVJlcXVlc3QaIi5jb21wdXRlci52MS5QdXRTaGFyZWRGaWxlUmVzcG9uc2USWQoQQ29tbWl0U2hhcmVkRmlsZRIkLmNvbXB1dGVyLnYxLkNvbW1pdFNoYXJlZEZpbGVSZXF1ZXN0Gh8uY29tcHV0ZXIudjEuU2hhcmVkRmlsZVJlc3BvbnNlElUKDk1vdmVTaGFyZWRGaWxlEiIuY29tcHV0ZXIudjEuTW92ZVNoYXJlZEZpbGVSZXF1ZXN0Gh8uY29tcHV0ZXIudjEuU2hhcmVkRmlsZVJlc3BvbnNlEl8KEERlbGV0ZVNoYXJlZEZpbGUSJC5jb21wdXRlci52MS5EZWxldGVTaGFyZWRGaWxlUmVxdWVzdBolLmNvbXB1dGVyLnYxLkRlbGV0ZVNoYXJlZEZpbGVSZXNwb25zZRJiChFMaXN0U2hhcmVkQ2hhbmdlcxIlLmNvbXB1dGVyLnYxLkxpc3RTaGFyZWRDaGFuZ2VzUmVxdWVzdBomLmNvbXB1dGVyLnYxLkxpc3RTaGFyZWRDaGFuZ2VzUmVzcG9uc2USUwoMTGlzdFBhY2thZ2VzEiAuY29tcHV0ZXIudjEuTGlzdFBhY2thZ2VzUmVxdWVzdBohLmNvbXB1dGVyLnYxLkxpc3RQYWNrYWdlc1Jlc3BvbnNlElAKC0Fuc3dlck9mZmVyEh8uY29tcHV0ZXIudjEuQW5zd2VyT2ZmZXJSZXF1ZXN0GiAuY29tcHV0ZXIudjEuQW5zd2VyT2ZmZXJSZXNwb25zZRJWCg1Gb3JnZXRQYWNrYWdlEiEuY29tcHV0ZXIudjEuRm9yZ2V0UGFja2FnZVJlcXVlc3QaIi5jb21wdXRlci52MS5Gb3JnZXRQYWNrYWdlUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * @generated from message computer.v1.EnsureRunningRequest
@@ -1298,6 +1298,266 @@ export const ListSharedChangesResponseSchema: GenMessage<ListSharedChangesRespon
   messageDesc(file_computer_v1_computer, 35);
 
 /**
+ * @generated from message computer.v1.ListPackagesRequest
+ */
+export type ListPackagesRequest = Message<"computer.v1.ListPackagesRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message computer.v1.ListPackagesRequest.
+ * Use `create(ListPackagesRequestSchema)` to create a new message.
+ */
+export const ListPackagesRequestSchema: GenMessage<ListPackagesRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 36);
+
+/**
+ * A package the user approved.
+ *
+ * @generated from message computer.v1.ApprovedPackage
+ */
+export type ApprovedPackage = Message<"computer.v1.ApprovedPackage"> & {
+  /**
+   * Debian package name.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * When it was first approved (RFC 3339).
+   *
+   * @generated from field: string approved_at = 2;
+   */
+  approvedAt: string;
+};
+
+/**
+ * Describes the message computer.v1.ApprovedPackage.
+ * Use `create(ApprovedPackageSchema)` to create a new message.
+ */
+export const ApprovedPackageSchema: GenMessage<ApprovedPackage> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 37);
+
+/**
+ * A package a reinstall did not install, and why.
+ *
+ * @generated from message computer.v1.PackageFailure
+ */
+export type PackageFailure = Message<"computer.v1.PackageFailure"> & {
+  /**
+   * @generated from field: string package = 1;
+   */
+  package: string;
+
+  /**
+   * A short reason code; never apt output.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message computer.v1.PackageFailure.
+ * Use `create(PackageFailureSchema)` to create a new message.
+ */
+export const PackageFailureSchema: GenMessage<PackageFailure> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 38);
+
+/**
+ * A reinstall offer for the packages a VM came up missing.
+ *
+ * @generated from message computer.v1.Offer
+ */
+export type Offer = Message<"computer.v1.Offer"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The missing approved packages.
+   *
+   * @generated from field: repeated string packages = 2;
+   */
+  packages: string[];
+
+  /**
+   * "pending", "installing" or "done".
+   *
+   * @generated from field: string status = 3;
+   */
+  status: string;
+
+  /**
+   * When it was made (RFC 3339).
+   *
+   * @generated from field: string created_at = 4;
+   */
+  createdAt: string;
+
+  /**
+   * Once done: the packages now installed.
+   *
+   * @generated from field: repeated string installed = 5;
+   */
+  installed: string[];
+
+  /**
+   * Once done: the packages not installed.
+   *
+   * @generated from field: repeated computer.v1.PackageFailure failed = 6;
+   */
+  failed: PackageFailure[];
+};
+
+/**
+ * Describes the message computer.v1.Offer.
+ * Use `create(OfferSchema)` to create a new message.
+ */
+export const OfferSchema: GenMessage<Offer> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 39);
+
+/**
+ * @generated from message computer.v1.ListPackagesResponse
+ */
+export type ListPackagesResponse = Message<"computer.v1.ListPackagesResponse"> & {
+  /**
+   * Oldest first.
+   *
+   * @generated from field: repeated computer.v1.ApprovedPackage approved = 1;
+   */
+  approved: ApprovedPackage[];
+
+  /**
+   * Absent when the agent's VM has no offer, or the agent has no VM yet.
+   *
+   * @generated from field: computer.v1.Offer offer = 2;
+   */
+  offer?: Offer | undefined;
+
+  /**
+   * The agent's VM is the user's shared VM.
+   *
+   * @generated from field: bool shared = 3;
+   */
+  shared: boolean;
+};
+
+/**
+ * Describes the message computer.v1.ListPackagesResponse.
+ * Use `create(ListPackagesResponseSchema)` to create a new message.
+ */
+export const ListPackagesResponseSchema: GenMessage<ListPackagesResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 40);
+
+/**
+ * @generated from message computer.v1.AnswerOfferRequest
+ */
+export type AnswerOfferRequest = Message<"computer.v1.AnswerOfferRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string offer_id = 3;
+   */
+  offerId: string;
+
+  /**
+   * Offer packages to reinstall.
+   *
+   * @generated from field: repeated string reinstall = 4;
+   */
+  reinstall: string[];
+
+  /**
+   * Offer packages to remove from the approved list.
+   *
+   * @generated from field: repeated string forget = 5;
+   */
+  forget: string[];
+};
+
+/**
+ * Describes the message computer.v1.AnswerOfferRequest.
+ * Use `create(AnswerOfferRequestSchema)` to create a new message.
+ */
+export const AnswerOfferRequestSchema: GenMessage<AnswerOfferRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 41);
+
+/**
+ * @generated from message computer.v1.AnswerOfferResponse
+ */
+export type AnswerOfferResponse = Message<"computer.v1.AnswerOfferResponse"> & {
+  /**
+   * "installing", or "done" when nothing is reinstalled.
+   *
+   * @generated from field: string status = 1;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message computer.v1.AnswerOfferResponse.
+ * Use `create(AnswerOfferResponseSchema)` to create a new message.
+ */
+export const AnswerOfferResponseSchema: GenMessage<AnswerOfferResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 42);
+
+/**
+ * @generated from message computer.v1.ForgetPackageRequest
+ */
+export type ForgetPackageRequest = Message<"computer.v1.ForgetPackageRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * Debian package name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message computer.v1.ForgetPackageRequest.
+ * Use `create(ForgetPackageRequestSchema)` to create a new message.
+ */
+export const ForgetPackageRequestSchema: GenMessage<ForgetPackageRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 43);
+
+/**
+ * @generated from message computer.v1.ForgetPackageResponse
+ */
+export type ForgetPackageResponse = Message<"computer.v1.ForgetPackageResponse"> & {
+};
+
+/**
+ * Describes the message computer.v1.ForgetPackageResponse.
+ * Use `create(ForgetPackageResponseSchema)` to create a new message.
+ */
+export const ForgetPackageResponseSchema: GenMessage<ForgetPackageResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 44);
+
+/**
  * Who holds the desktop's input lock: the agent drives it, or the user took over.
  *
  * @generated from enum computer.v1.ControlLock
@@ -1783,6 +2043,47 @@ export const Computer: GenService<{
     methodKind: "unary";
     input: typeof ListSharedChangesRequestSchema;
     output: typeof ListSharedChangesResponseSchema;
+  },
+  /**
+   * Packages (Platform API and Agent Runtime callers). The approved list is per user; the offer
+   * is the latest reinstall offer of the VM the agent's settings place it on.
+   *
+   * The user's approved packages, the agent's VM's latest offer (absent when none, or when the
+   * agent has no VM yet) and whether that VM is the user's shared VM.
+   *
+   * @generated from rpc computer.v1.Computer.ListPackages
+   */
+  listPackages: {
+    methodKind: "unary";
+    input: typeof ListPackagesRequestSchema;
+    output: typeof ListPackagesResponseSchema;
+  },
+  /**
+   * Answers a pending offer: forget removes names from the approved list (never uninstalls);
+   * reinstall installs the named packages that are still approved, on a detached task, and
+   * appends computer.packages_reinstalled or computer.packages_reinstall_failed when it ends.
+   * An empty reinstall (after dropping names no longer approved) dismisses the offer (status
+   * "done"); otherwise status is "installing". NOT_FOUND for an offer that is not the latest of
+   * the agent's VM; FAILED_PRECONDITION ("offer_not_pending") unless the offer is pending;
+   * INVALID_ARGUMENT unless reinstall and forget are disjoint subsets of the offer's packages.
+   *
+   * @generated from rpc computer.v1.Computer.AnswerOffer
+   */
+  answerOffer: {
+    methodKind: "unary";
+    input: typeof AnswerOfferRequestSchema;
+    output: typeof AnswerOfferResponseSchema;
+  },
+  /**
+   * Removes one package from the user's approved list; never uninstalls it. NOT_FOUND when it is
+   * not approved; INVALID_ARGUMENT for a name not matching ^[a-z0-9][a-z0-9+.-]{1,62}$.
+   *
+   * @generated from rpc computer.v1.Computer.ForgetPackage
+   */
+  forgetPackage: {
+    methodKind: "unary";
+    input: typeof ForgetPackageRequestSchema;
+    output: typeof ForgetPackageResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_computer_v1_computer, 0);

@@ -1,18 +1,22 @@
 import {
+  AnswerPackageOfferResult,
   COMPUTER_STREAM_BEARER_PROTOCOL,
   ComputerControlResponse,
+  ComputerPackages,
   ComputerSettings,
   ComputerSettingsSaved,
   ComputerStatus,
   ComputerViewTicket,
+  type AnswerPackageOffer,
   type ComputerControlRequest,
   type PutComputerSettings,
 } from '@magnet/api-contract';
-import { send, type ApiConfig } from './api';
+import { ApiError, send, type ApiConfig } from './api';
 import type { RenewResult } from './auth';
 
 /** Subprotocol noVNC offers; the gateway selects it over the bearer one. */
 const BINARY_PROTOCOL = 'binary';
+const HTTP_NOT_FOUND = 404;
 
 /** Calls of the computer API (`/v1/agents/{id}/computer`). Failures reject with an ApiError. */
 export interface ComputerApi {
@@ -40,6 +44,22 @@ export interface ComputerApi {
    * was none; rejects with a 409 ApiError while the agent uses it again and a 503 while busy.
    */
   deleteOwnComputer(agentId: string): Promise<void>;
+  /** The approved packages, the open reinstall offer (if any) and whether the VM is shared. */
+  listPackages(agentId: string): Promise<ComputerPackages>;
+  /**
+   * Answers a reinstall offer. Rejects with a 404 ApiError when the offer is gone and a 409 when it
+   * is no longer pending; either way the caller reads the packages again.
+   */
+  answerOffer(
+    agentId: string,
+    offerId: string,
+    answer: AnswerPackageOffer,
+  ): Promise<AnswerPackageOfferResult>;
+  /**
+   * Drops a package from the approved list (future offers only; nothing is uninstalled). Resolves
+   * also when it was already gone (404).
+   */
+  forgetPackage(agentId: string, name: string): Promise<void>;
 }
 
 /** Everything the Computer tab needs to read the status and open the live view. */
@@ -60,18 +80,40 @@ function computerUrl(base: string, agentId: string, suffix = ''): string {
   return `${base}/v1/agents/${encodeURIComponent(agentId)}/computer${suffix}`;
 }
 
+/** One request to a path under the agent's computer. */
+type Call = (
+  agentId: string,
+  suffix: string,
+  body?: unknown,
+  method?: 'POST' | 'PUT' | 'DELETE',
+) => Promise<unknown>;
+
+/** The approved-package calls of the computer client. */
+function packageCalls(
+  call: Call,
+): Pick<ComputerApi, 'listPackages' | 'answerOffer' | 'forgetPackage'> {
+  return {
+    listPackages: async (agentId) => ComputerPackages.parse(await call(agentId, '/packages')),
+    answerOffer: async (agentId, offerId, answer) =>
+      AnswerPackageOfferResult.parse(
+        await call(agentId, `/packages/offers/${encodeURIComponent(offerId)}`, answer, 'POST'),
+      ),
+    forgetPackage: async (agentId, name) => {
+      await call(agentId, `/packages/${encodeURIComponent(name)}`, undefined, 'DELETE').catch(
+        ignoreNotFound,
+      );
+    },
+  };
+}
+
 /**
  * Creates the computer client. Every call sends the current bearer token.
  * @param config - base URLs and token getter.
  * @returns the computer client.
  */
 export function computerApi(config: ApiConfig): ComputerApi {
-  const call = (
-    agentId: string,
-    suffix: string,
-    body?: unknown,
-    method?: 'POST' | 'PUT' | 'DELETE',
-  ) => send<unknown>(config, computerUrl(config.apiUrl, agentId, suffix), body, method);
+  const call: Call = (agentId, suffix, body, method) =>
+    send<unknown>(config, computerUrl(config.apiUrl, agentId, suffix), body, method);
   return {
     getComputerStatus: async (agentId) => ComputerStatus.parse(await call(agentId, '')),
     getComputerSettings: async (agentId) =>
@@ -85,7 +127,14 @@ export function computerApi(config: ApiConfig): ComputerApi {
       ComputerControlResponse.parse(await call(agentId, '/control', request, 'POST')),
     createViewTicket: async (agentId) =>
       ComputerViewTicket.parse(await call(agentId, '/view-ticket', {}, 'POST')),
+    ...packageCalls(call),
   };
+}
+
+/** Swallows a 404 (already gone); rethrows anything else. */
+function ignoreNotFound(error: unknown): void {
+  if (error instanceof ApiError && error.status === HTTP_NOT_FOUND) return;
+  throw error;
 }
 
 /**

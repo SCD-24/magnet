@@ -159,3 +159,68 @@ export const ComputerSettingsSaved = ComputerSettings.extend({
 });
 /** Inferred type of {@link ComputerSettingsSaved}. */
 export type ComputerSettingsSaved = z.infer<typeof ComputerSettingsSaved>;
+
+/** Shape of a package name the runtime accepts (apt style: lowercase, digits, `+`, `.`, `-`). */
+export const PACKAGE_NAME_PATTERN = /^[a-z0-9][a-z0-9+.-]{1,62}$/;
+
+/** A package whose install failed, with the installer's reason. */
+export const PackageFailure = z.object({
+  package: z.string(),
+  reason: z.string(),
+});
+/** Inferred type of {@link PackageFailure}. */
+export type PackageFailure = z.infer<typeof PackageFailure>;
+
+/** A package the user approved to be installed on every wake. */
+export const ApprovedPackage = z.object({
+  name: z.string(),
+  /** RFC 3339 time of the approval. */
+  approvedAt: z.string(),
+});
+/** Inferred type of {@link ApprovedPackage}. */
+export type ApprovedPackage = z.infer<typeof ApprovedPackage>;
+
+/** A runtime proposal to reinstall packages after a new VM image, awaiting the user's answer. */
+export const ComputerPackageOffer = z.object({
+  id: z.string(),
+  packages: z.array(z.string()),
+  status: z.enum(['pending', 'installing', 'done']),
+  /** RFC 3339 time the offer was made. */
+  createdAt: z.string(),
+  /** Packages installed so far. */
+  installed: z.array(z.string()),
+  /** Packages whose install failed. */
+  failed: z.array(PackageFailure),
+});
+/** Inferred type of {@link ComputerPackageOffer}. */
+export type ComputerPackageOffer = z.infer<typeof ComputerPackageOffer>;
+
+/** Response of `GET /v1/agents/{id}/computer/packages`. */
+export const ComputerPackages = z.object({
+  approved: z.array(ApprovedPackage),
+  /** The open reinstall offer; null when there is none. */
+  offer: ComputerPackageOffer.nullable(),
+  /** True when the agent works on the shared VM. */
+  shared: z.boolean(),
+});
+/** Inferred type of {@link ComputerPackages}. */
+export type ComputerPackages = z.infer<typeof ComputerPackages>;
+
+/** Body of `POST /v1/agents/{id}/computer/packages/offers/{offerId}`. */
+export const AnswerPackageOffer = z
+  .object({
+    /** Offered packages to install again. */
+    reinstall: z.array(z.string().regex(PACKAGE_NAME_PATTERN)),
+    /** Offered packages to drop from the approved list. */
+    forget: z.array(z.string().regex(PACKAGE_NAME_PATTERN)),
+  })
+  .strict();
+/** Inferred type of {@link AnswerPackageOffer}. */
+export type AnswerPackageOffer = z.infer<typeof AnswerPackageOffer>;
+
+/** Response (202) of the offer answer: `installing`, or `done` when nothing is reinstalled. */
+export const AnswerPackageOfferResult = z.object({
+  status: z.enum(['installing', 'done']),
+});
+/** Inferred type of {@link AnswerPackageOfferResult}. */
+export type AnswerPackageOfferResult = z.infer<typeof AnswerPackageOfferResult>;

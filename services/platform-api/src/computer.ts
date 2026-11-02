@@ -15,6 +15,7 @@ import { sendError, sendJson } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { ulid } from 'ulid';
 import type { LiveViewStore } from './computer-view-store.js';
+import { isComputerPackagesRoute } from './computer-packages.js';
 import { COMPUTER_RPC_TIMEOUT_MS, awaitRunning } from './computer-wake.js';
 import type { WakeClock } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
@@ -79,7 +80,7 @@ const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 export function isComputerRoute(method: string | undefined, path: string): boolean {
   if (AGENT_COMPUTER_PATH.test(path)) return method === 'GET';
   if (OWN_COMPUTER_PATH.test(path)) return method === 'DELETE';
-  return VIEW_TICKET_PATH.test(path) && method === 'POST';
+  return VIEW_TICKET_PATH.test(path) ? method === 'POST' : isComputerPackagesRoute(method, path);
 }
 
 const sign = (secret: string, body: string): Buffer =>

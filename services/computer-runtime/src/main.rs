@@ -66,7 +66,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_settings(pg.clone())
         .with_actions(pg.clone())
         .with_claim_timeout(cfg.claim_timeout)
-        .with_locks(pg.clone()),
+        .with_locks(pg.clone())
+        .with_packages(pg.clone()),
     );
     let lost = lifecycle.reconcile_vmms().await;
     tracing::info!(failed = lost, "reconciled vms against the driver");
@@ -111,6 +112,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .with_shared(shared)
                 .with_files(files)
                 .with_keys(keys.clone())
+                .with_idle(cfg.idle)
                 .into_server(),
         )
         .add_service(KeyDistributionServer::new(KeyPublisher::new(

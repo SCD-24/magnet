@@ -8,9 +8,10 @@ use std::sync::Arc;
 use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
-    AgentInputRequest, AgentInputResponse, EnsureDesktopRequest, EnsureDesktopResponse,
-    SetControlRequest, SetControlResponse, StopDesktopRequest, StopDesktopResponse,
-    StreamDesktopRequest,
+    AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
+    EnsureDesktopRequest, EnsureDesktopResponse, ReinstallPackagesRequest,
+    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopDesktopRequest,
+    StopDesktopResponse, StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio_stream::StreamExt;
@@ -20,6 +21,7 @@ use crate::control::{self, StreamGrant};
 use crate::desktop::{DesktopManager, DesktopRequest};
 use crate::error::DesktopError;
 use crate::keys::{unix_now, TrustedKeys};
+use crate::reinstall;
 use crate::shared::VmKind;
 use crate::stream;
 use crate::token::{self, Ledger};
@@ -157,6 +159,28 @@ impl Desktop for DesktopService {
             result: out.result,
             content_type: out.content_type.into(),
         }))
+    }
+
+    // CheckPackages and ReinstallPackages take no Guard token: only the Computer Runtime may call
+    // them, and it sends only names on the user's approved package list that the user accepted.
+    async fn check_packages(
+        &self,
+        request: Request<CheckPackagesRequest>,
+    ) -> Result<Response<CheckPackagesResponse>, Status> {
+        authorize(&request)?;
+        let packages = request.into_inner().packages;
+        let out = reinstall::check(self.manager.installer(), &packages).await;
+        Ok(Response::new(out.map_err(|e| status_of(&e))?))
+    }
+
+    async fn reinstall_packages(
+        &self,
+        request: Request<ReinstallPackagesRequest>,
+    ) -> Result<Response<ReinstallPackagesResponse>, Status> {
+        authorize(&request)?;
+        let packages = request.into_inner().packages;
+        let out = reinstall::reinstall(self.manager.installer(), &packages).await;
+        Ok(Response::new(out.map_err(|e| status_of(&e))?))
     }
 
     type StreamDesktopStream = stream::Outbound;
