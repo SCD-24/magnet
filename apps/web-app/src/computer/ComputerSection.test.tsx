@@ -7,6 +7,7 @@ import type {
 import { ApiError } from '../api';
 import type { ComputerAccess } from '../computerApi';
 import { COMPUTER_DOCS_URL, ComputerSection } from './ComputerSection';
+import { SLEEP_POLL_MS } from './statusPoller';
 import { HIDDEN_DISCONNECT_MS } from './useLiveView';
 
 class FakeRfb extends EventTarget {
@@ -313,5 +314,62 @@ describe('ComputerSection', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Shared files' }));
     expect(onOpenSharedFiles).toHaveBeenCalled();
+  });
+
+  describe('when the computer wakes under an ended view', () => {
+    function report(access: ComputerAccess, state: ComputerStatus['state']): void {
+      (access.api.getComputerStatus as jest.Mock).mockResolvedValue({
+        state,
+        eta_seconds: 0,
+        lock_version: 1,
+      });
+    }
+
+    async function watchThenEnd(access: ComputerAccess, code: number): Promise<void> {
+      renderSection(access);
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+      await settle();
+      report(access, 'asleep');
+      await closeWith(code);
+      await settle();
+    }
+
+    async function pollNext(access: ComputerAccess, state: ComputerStatus['state']) {
+      report(access, state);
+      await act(async () => {
+        jest.advanceTimersByTime(SLEEP_POLL_MS);
+        await Promise.resolve();
+      });
+      await settle();
+    }
+
+    it('watches again once when an asleep view sees the computer run', async () => {
+      const { access, createViewTicket } = setup('agent');
+      await watchThenEnd(access, 4409);
+      expect(statusLine()).toHaveTextContent('Asleep');
+      expect(createViewTicket).toHaveBeenCalledTimes(1);
+      await pollNext(access, 'agent');
+      expect(createViewTicket).toHaveBeenCalledTimes(2);
+      await closeWith(4409);
+      await pollNext(access, 'agent');
+      expect(createViewTicket).toHaveBeenCalledTimes(2);
+    });
+
+    it('stays ended when the view ended for another reason', async () => {
+      const { access, createViewTicket } = setup('agent');
+      await watchThenEnd(access, 4502);
+      await pollNext(access, 'asleep');
+      await pollNext(access, 'agent');
+      expect(createViewTicket).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open a view that was never watched', async () => {
+      const { access, createViewTicket } = setup('asleep');
+      renderSection(access);
+      await settle();
+      await pollNext(access, 'agent');
+      expect(createViewTicket).not.toHaveBeenCalled();
+    });
   });
 });

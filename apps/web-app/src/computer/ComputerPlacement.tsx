@@ -306,8 +306,8 @@ export function ComputerPlacement(props: ComputerPlacementProps) {
 
 /**
  * The status read for the leftover own computer and the delete that goes with it. A placement
- * edit or save forgets the delete message, and a saved placement reads the status again because
- * asleep and offline are not polled.
+ * edit or save forgets the delete message, and a saved placement reads the status again at once
+ * rather than waiting for the 30 s poll of asleep or offline.
  */
 function useOwnComputer(props: ComputerPlacementProps, raw: ComputerSettingsControl) {
   const { api, agentId, handle, active, onUnauthorized } = props;

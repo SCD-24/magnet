@@ -264,6 +264,7 @@ pub async fn register_agent(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
 /// action tokens that live `ttl` seconds. The runtime's clock starts at the wall clock and moves
 /// only when a test advances it. `None` without `DATABASE_URL`.
 pub async fn chain(mode: GrantMode, ttl: i64) -> Option<Chain> {
+    let url = service_kit::test_db::database_url();
     let pool = guard_common::connect().await?;
     let seed = Seed::new(pool.clone()).await;
     register(&seed).await;
@@ -276,7 +277,7 @@ pub async fn chain(mode: GrantMode, ttl: i64) -> Option<Chain> {
         .unwrap()
         .push(("computer".into(), mode));
 
-    let url = std::env::var("DATABASE_URL").unwrap();
+    let url = url.expect("guard_common::connect returned a pool, so DATABASE_URL is set");
     let service: PgPool = PgPoolOptions::new()
         .max_connections(8)
         .after_connect(|conn, _| {

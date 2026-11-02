@@ -47,8 +47,9 @@ struct Env {
 /// Connects the store as `computer_service` (so row-level security applies) and a plain pool
 /// for seeding and inspection; `None` when `DATABASE_URL` is unset.
 /// Panics instead when `REQUIRE_INTEGRATION_SERVICES=1`, so CI never skips silently.
+/// Refuses any database whose name does not end in `_test`.
 async fn env() -> Option<Env> {
-    let Ok(url) = std::env::var("DATABASE_URL") else {
+    let Some(url) = service_kit::test_db::database_url() else {
         assert!(
             std::env::var("REQUIRE_INTEGRATION_SERVICES").as_deref() != Ok("1"),
             "DATABASE_URL must be set when REQUIRE_INTEGRATION_SERVICES=1"
@@ -62,6 +63,7 @@ async fn env() -> Option<Env> {
         .connect(&url)
         .await
         .unwrap();
+    common::pg::assert_test_db(&admin).await;
     let service = PgPoolOptions::new()
         .max_connections(8)
         .after_connect(|conn, _| {
@@ -75,6 +77,7 @@ async fn env() -> Option<Env> {
         .connect(&url)
         .await
         .unwrap();
+    common::pg::assert_test_db(&service).await;
     let driver = Arc::new(FakeDriver::new());
     let now = i64::try_from(
         std::time::SystemTime::now()

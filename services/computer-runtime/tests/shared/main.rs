@@ -50,8 +50,9 @@ struct Env {
 }
 
 /// `None` when `DATABASE_URL` is unset; panics instead under `REQUIRE_INTEGRATION_SERVICES=1`.
+/// Refuses any database whose name does not end in `_test`.
 async fn env() -> Option<Env> {
-    let Ok(url) = std::env::var("DATABASE_URL") else {
+    let Some(url) = service_kit::test_db::database_url() else {
         assert!(
             std::env::var("REQUIRE_INTEGRATION_SERVICES").as_deref() != Ok("1"),
             "DATABASE_URL must be set when REQUIRE_INTEGRATION_SERVICES=1"
@@ -65,6 +66,7 @@ async fn env() -> Option<Env> {
         .connect(&url)
         .await
         .unwrap();
+    common::pg::assert_test_db(&admin).await;
     let service = PgPoolOptions::new()
         .max_connections(8)
         .after_connect(|conn, _| {
@@ -78,6 +80,7 @@ async fn env() -> Option<Env> {
         .connect(&url)
         .await
         .unwrap();
+    common::pg::assert_test_db(&service).await;
     let clock = Arc::new(FakeClock::new(T0));
     let store = Arc::new(PgStore::from_pool(service));
     let lifecycle = Arc::new(Lifecycle::new(

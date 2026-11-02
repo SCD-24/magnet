@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { ComputerViewState } from '@magnet/api-contract';
 import type { ComputerAccess } from '../computerApi';
 import type { StreamFactory } from '../stream';
 import { useComputerStatus } from './useComputerStatus';
@@ -26,6 +27,26 @@ function useInputSync(live: LiveViewControl, control: ControlState): void {
   const { setInteractive, phase } = live;
   const { driving } = control;
   useEffect(() => setInteractive(driving), [setInteractive, driving, phase]);
+}
+
+/**
+ * A view that ended because the computer slept watches again when the polled status turns to
+ * running. It fires on that change only, so a watch that ends asleep again does not loop, and it
+ * never opens a view the user did not have, nor one that ended for another reason.
+ */
+function useRewatchOnWake(
+  live: LiveViewControl,
+  state: ComputerViewState | undefined,
+  active: boolean,
+): void {
+  const running = state === 'agent' || state === 'user';
+  const wasRunning = useRef(running);
+  const { phase, end, watch } = live;
+  useEffect(() => {
+    const woke = running && !wasRunning.current;
+    wasRunning.current = running;
+    if (woke && active && phase === 'ended' && end === 'asleep') watch();
+  }, [running, active, phase, end, watch]);
 }
 
 type Deferred = 'take_over' | 'control_here';
@@ -174,6 +195,7 @@ export function useComputerSession(options: SessionOptions): ComputerSession {
   const { control, polled } = merged;
   const live = useSessionLive(options, merged, setExpanded, viewer);
   useInputSync(live, control);
+  useRewatchOnWake(live, control.status?.state, options.active);
   const actions = useActions({ control, live, setExpanded });
   return {
     control,

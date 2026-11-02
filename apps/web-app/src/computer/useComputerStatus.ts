@@ -82,7 +82,7 @@ function usePoller(
 
 /**
  * Status of an agent's computer with its polling rules: one read when the tab opens, then every
- * 3 s while waking and every 15 s while it runs; asleep and offline are not polled. Polling stops
+ * 3 s while waking, every 15 s while it runs and every 30 s while asleep or offline. Polling stops
  * while the document is hidden and resumes with a read when it is visible again. It never asks
  * for a view ticket, so reading the status never wakes the computer.
  * @param options - api, agent, whether to poll and the sign-out callback.

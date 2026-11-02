@@ -121,10 +121,20 @@ fn wall_now() -> i64 {
     .unwrap()
 }
 
+/// Asks the server which database `pool` is connected to and panics unless it is a `_test` one.
+/// Call it right after creating a pool from `DATABASE_URL`, before any other query.
+pub async fn assert_test_db(pool: &PgPool) {
+    let (db,): (String,) = sqlx::query_as("SELECT current_database()")
+        .fetch_one(pool)
+        .await
+        .expect("could not ask the server for its database name");
+    service_kit::test_db::assert_test_database(&db);
+}
+
 /// A plain pool for seeding and inspection, and a store as `computer_service` (so row-level
 /// security applies); `None` when `DATABASE_URL` is unset.
 async fn connect() -> Option<(PgPool, PgStore)> {
-    let Ok(url) = std::env::var("DATABASE_URL") else {
+    let Some(url) = service_kit::test_db::database_url() else {
         assert!(
             std::env::var("REQUIRE_INTEGRATION_SERVICES").as_deref() != Ok("1"),
             "DATABASE_URL must be set when REQUIRE_INTEGRATION_SERVICES=1"
@@ -138,6 +148,7 @@ async fn connect() -> Option<(PgPool, PgStore)> {
         .connect(&url)
         .await
         .unwrap();
+    assert_test_db(&admin).await;
     let service = PgPoolOptions::new()
         .max_connections(8)
         .after_connect(|conn, _| {
@@ -151,6 +162,7 @@ async fn connect() -> Option<(PgPool, PgStore)> {
         .connect(&url)
         .await
         .unwrap();
+    assert_test_db(&service).await;
     Some((admin, PgStore::from_pool(service)))
 }
 

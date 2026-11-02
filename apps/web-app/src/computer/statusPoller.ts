@@ -7,16 +7,21 @@ export const WAKING_POLL_MS = 3000;
 export const RUNNING_POLL_MS = 15000;
 /** Retry interval after a failed status read. */
 export const ERROR_POLL_MS = 15000;
+/**
+ * Poll interval while the computer sleeps or is offline. Slow, because a status read never wakes
+ * it, but short enough that a wake by an agent shows without a reload.
+ */
+export const SLEEP_POLL_MS = 30000;
 
 /**
  * How long to wait before reading the status again.
  * @param state - last seen state.
- * @returns milliseconds, or null when the state needs no polling (asleep, offline).
+ * @returns milliseconds until the next read.
  */
-export function pollDelay(state: ComputerViewState): number | null {
+export function pollDelay(state: ComputerViewState): number {
   if (state === 'waking') return WAKING_POLL_MS;
   if (state === 'agent' || state === 'user') return RUNNING_POLL_MS;
-  return null;
+  return SLEEP_POLL_MS;
 }
 
 /** Inputs of {@link startStatusPoller}. */

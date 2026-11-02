@@ -431,8 +431,9 @@ fn ulid() -> String {
 
 /// Connects to `DATABASE_URL`; `None` (with a note) when unset.
 /// Panics instead when `REQUIRE_INTEGRATION_SERVICES=1`, so CI never skips silently.
+/// Refuses non-`_test` databases: `service_kit::test_db::database_url` panics on them.
 pub async fn connect() -> Option<PgPool> {
-    let Ok(url) = std::env::var("DATABASE_URL") else {
+    let Some(url) = service_kit::test_db::database_url() else {
         assert!(
             std::env::var("REQUIRE_INTEGRATION_SERVICES").as_deref() != Ok("1"),
             "DATABASE_URL must be set when REQUIRE_INTEGRATION_SERVICES=1"
@@ -442,35 +443,45 @@ pub async fn connect() -> Option<PgPool> {
     };
     let role = test_role();
     eprintln!("DB TEST EXECUTING against DATABASE_URL as role {role}");
-    Some(
-        PgPoolOptions::new()
-            .max_connections(4)
-            .after_connect(move |conn, _meta| {
-                let role = role.clone();
-                Box::pin(async move {
-                    // Row-level security is bypassed by superusers and BYPASSRLS roles, so
-                    // pin every connection to the unprivileged application role.
-                    sqlx::query(&format!("SET ROLE \"{role}\""))
-                        .execute(&mut *conn)
-                        .await?;
-                    let (superuser, bypassrls): (bool, bool) = sqlx::query_as(
-                        "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",
-                    )
-                    .fetch_one(&mut *conn)
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .after_connect(move |conn, _meta| {
+            let role = role.clone();
+            Box::pin(async move {
+                // Row-level security is bypassed by superusers and BYPASSRLS roles, so
+                // pin every connection to the unprivileged application role.
+                sqlx::query(&format!("SET ROLE \"{role}\""))
+                    .execute(&mut *conn)
                     .await?;
-                    assert!(
-                        !superuser && !bypassrls,
-                        "DB test role {role:?} must not be SUPERUSER or BYPASSRLS (it would \
+                let (superuser, bypassrls): (bool, bool) = sqlx::query_as(
+                    "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",
+                )
+                .fetch_one(&mut *conn)
+                .await?;
+                assert!(
+                    !superuser && !bypassrls,
+                    "DB test role {role:?} must not be SUPERUSER or BYPASSRLS (it would \
                          bypass row-level security and make RLS assertions meaningless); set \
                          GUARD_TEST_DB_ROLE to an unprivileged role such as magnet"
-                    );
-                    Ok(())
-                })
+                );
+                Ok(())
             })
-            .connect(&url)
-            .await
-            .unwrap(),
-    )
+        })
+        .connect(&url)
+        .await
+        .unwrap();
+    assert_test_db(&pool).await;
+    Some(pool)
+}
+
+/// Asks the server which database `pool` is connected to and panics unless it is a `_test` one.
+/// Runs right after the pool is created, before any other query.
+async fn assert_test_db(pool: &PgPool) {
+    let (db,): (String,) = sqlx::query_as("SELECT current_database()")
+        .fetch_one(pool)
+        .await
+        .expect("could not ask the server for its database name");
+    service_kit::test_db::assert_test_database(&db);
 }
 
 /// Role the DB tests run as: `GUARD_TEST_DB_ROLE`, default `magnet`.

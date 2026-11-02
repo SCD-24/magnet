@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { ComputerStatus } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerApi } from '../computerApi';
+import { SLEEP_POLL_MS } from './statusPoller';
 import {
   ERROR_POLL_MS,
   RUNNING_POLL_MS,
@@ -38,28 +39,56 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe('pollDelay', () => {
-  it('polls waking fast, running slowly and the rest never', () => {
+  it('polls waking fast, running slowly and asleep or offline every 30 s', () => {
     expect(pollDelay('waking')).toBe(WAKING_POLL_MS);
     expect(pollDelay('agent')).toBe(RUNNING_POLL_MS);
     expect(pollDelay('user')).toBe(RUNNING_POLL_MS);
-    expect(pollDelay('asleep')).toBeNull();
-    expect(pollDelay('offline')).toBeNull();
+    expect(pollDelay('asleep')).toBe(SLEEP_POLL_MS);
+    expect(pollDelay('offline')).toBe(SLEEP_POLL_MS);
   });
 });
 
 describe('useComputerStatus', () => {
-  it('reads once when asleep, never polls and never asks for a ticket', async () => {
+  it('reads asleep every 30 s and never asks for a ticket', async () => {
     const { api, getComputerStatus, createViewTicket } = fakeApi(status('asleep'));
     const { result } = renderHook(() => useComputerStatus({ api, agentId: 'a', enabled: true }));
     expect(result.current.loading).toBe(true);
     await flush();
     expect(result.current.status?.state).toBe('asleep');
     expect(result.current.loading).toBe(false);
+    for (let read = 2; read <= 3; read += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(SLEEP_POLL_MS);
+      });
+      expect(getComputerStatus).toHaveBeenCalledTimes(read);
+    }
+    expect(createViewTicket).not.toHaveBeenCalled();
+  });
+
+  it('shows an agent wake from asleep on the next 30 s read, without a reload', async () => {
+    const { api, getComputerStatus, createViewTicket } = fakeApi(status('asleep'), status('agent'));
+    const { result } = renderHook(() => useComputerStatus({ api, agentId: 'a', enabled: true }));
+    await flush();
+    expect(result.current.status?.state).toBe('asleep');
     await act(async () => {
-      jest.advanceTimersByTime(RUNNING_POLL_MS * 4);
+      jest.advanceTimersByTime(SLEEP_POLL_MS);
+    });
+    expect(result.current.status?.state).toBe('agent');
+    expect(getComputerStatus).toHaveBeenCalledTimes(2);
+    expect(createViewTicket).not.toHaveBeenCalled();
+  });
+
+  it('does not read a sleeping computer while the document is hidden', async () => {
+    const { api, getComputerStatus } = fakeApi(status('asleep'));
+    renderHook(() => useComputerStatus({ api, agentId: 'a', enabled: true }));
+    await flush();
+    const hidden = jest.spyOn(document, 'hidden', 'get');
+    hidden.mockReturnValue(true);
+    await act(async () => {
+      jest.advanceTimersByTime(SLEEP_POLL_MS * 2);
     });
     expect(getComputerStatus).toHaveBeenCalledTimes(1);
-    expect(createViewTicket).not.toHaveBeenCalled();
+    hidden.mockRestore();
   });
 
   it('polls every 3 s while waking and every 15 s once running', async () => {
