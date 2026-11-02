@@ -32,6 +32,7 @@ import { detachMessages, keepRecentImages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
 import { toBlockInit } from './block-init.js';
 import type { BlockInit } from './block-init.js';
+import { wrapUpReply } from './step-wrapup.js';
 import { suspensionOf } from './step-suspend.js';
 import type { Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
@@ -48,11 +49,10 @@ import type { StepOutcome } from './usage.js';
 
 /** Max tokens per call; 0 asks the model gateway for the model's own output cap. */
 export const MAX_TOKENS = 0;
-/** Max model calls per step. */
+/** Max tool-using model rounds per step; one extra wrap-up call may follow (see step-wrapup.ts). */
 export const MAX_TOOL_ROUNDS = 24;
 /** Newest screenshots sent with each model call; older ones are sent as the detached marker. */
 export const KEEP_RECENT_SCREENSHOTS = 2;
-const TOO_MANY_ROUNDS_TEXT = 'I stopped after too many tool calls without reaching an answer.';
 /** Temporal failure type when the user has no usable model provider. */
 export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNotConnected;
 /** Temporal failure type of any other model gateway error (Connect code name in details). */
@@ -352,7 +352,12 @@ async function rounds(
     if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
   }
-  return finalLoop(ctx, state, input, TOO_MANY_ROUNDS_TEXT);
+  const text = await wrapUpReply(
+    state,
+    (s) => budgetedCall(deps, input, s),
+    (e) => deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed'),
+  );
+  return finalLoop(ctx, state, input, text);
 }
 
 /**

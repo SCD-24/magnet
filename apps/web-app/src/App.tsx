@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AccountMenu } from './account/AccountMenu';
 import { NewAgentModal } from './agents/NewAgentModal';
 import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
@@ -7,6 +7,7 @@ import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
 import { ChatView } from './chat/ChatView';
+import { SharedImageProvider, type SharedImageAccess } from './chat/sharedImageContext';
 import { loadIds } from './chat/railPrefs';
 import { useDeepLink, type DeepLink } from './deepLink';
 import { SharedFilesView } from './files/SharedFilesView';
@@ -242,14 +243,22 @@ function Overlays(props: BodyProps) {
 
 function Ready(props: BodyProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
+  const { sharedFiles, sharedRoute } = props;
+  // Chat replies show the user's /shared/ images inline through this.
+  const sharedImages = useMemo<SharedImageAccess | undefined>(
+    () => (sharedFiles ? { api: sharedFiles, openFiles: sharedRoute.show } : undefined),
+    [sharedFiles, sharedRoute.show],
+  );
   // Chat links and notices open Settings at a row through this (e.g. /settings#web-search).
   return (
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
-      <div className="view" hidden={sharedApi !== undefined}>
-        <Chat {...props} />
-      </div>
-      {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
-      <Overlays {...props} />
+      <SharedImageProvider value={sharedImages}>
+        <div className="view" hidden={sharedApi !== undefined}>
+          <Chat {...props} />
+        </div>
+        {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
+        <Overlays {...props} />
+      </SharedImageProvider>
     </SettingsOpenerProvider>
   );
 }

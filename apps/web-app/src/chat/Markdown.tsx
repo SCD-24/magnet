@@ -5,6 +5,7 @@ import { parseSettingsHref } from '../settingsLink';
 import type { SettingsTarget } from '../settingsLink';
 import { useSettingsOpener } from '../settingsOpener';
 import { CodeBlock } from './CodeBlock';
+import { SHARED_SRC_PREFIX, SharedImage } from './SharedImage';
 
 /** Props of Markdown. */
 export interface MarkdownProps {
@@ -26,8 +27,10 @@ function safeUrl(value: string | undefined): URL | undefined {
 }
 
 /** Empty string drops the URL: the link or image then renders as its plain text. */
-function urlTransform(value: string): string {
-  return safeUrl(value) || parseSettingsHref(value) ? value : '';
+function urlTransform(value: string, key: string, node: { tagName?: string }): string {
+  const sharedImage =
+    key === 'src' && node.tagName === 'img' && value.startsWith(SHARED_SRC_PREFIX);
+  return sharedImage || safeUrl(value) || parseSettingsHref(value) ? value : '';
 }
 
 interface MdNode {
@@ -138,7 +141,10 @@ const components: Components = {
     return <ExternalLink href={href}>{children}</ExternalLink>;
   },
   // Images are never loaded (tracking pixels, data exfiltration): a link to the URL instead.
+  // The one exception is the user's own /shared/<path> file, loaded via the authenticated API.
   img({ src, alt }) {
+    if (typeof src === 'string' && src.startsWith(SHARED_SRC_PREFIX))
+      return <SharedImage src={src} alt={alt} />;
     const url = safeUrl(typeof src === 'string' ? src : undefined);
     const name = alt || url?.host || '';
     if (!url) return <>{`Image: ${name || 'unavailable'}`}</>;
@@ -175,7 +181,8 @@ const components: Components = {
 
 /**
  * Renders an agent reply's markdown as safe React elements: no raw HTML, only
- * http/https/mailto links (opening in a new tab), and images shown as links, never loaded.
+ * http/https/mailto links (opening in a new tab), and images shown as links, never loaded
+ * (except the user's own `/shared/<path>` files).
  * @param props - the markdown source.
  * @returns the rendered reply.
  */

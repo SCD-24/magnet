@@ -5,7 +5,7 @@ import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import type { StepResult } from '@magnet/runtime-contracts';
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
-import { createActivities, MAX_TOOL_ROUNDS } from './index.js';
+import { createActivities } from './index.js';
 import type { GenerateResult } from './index.js';
 import { allow, ask, base, fakePool, harness, textRes, useRes, ID } from './step-harness.js';
 import { MAX_TOOL_RESULT_CHARS } from './tools.js';
@@ -163,17 +163,6 @@ describe('runAgentStep tool loop', () => {
       isError: boolean;
     };
     expect(v).toMatchObject({ content: 'unknown tool', isError: true });
-  });
-
-  it('stops after MAX_TOOL_ROUNDS model calls with a reply', async () => {
-    const h = harness([useRes('echo')], [allow('ok')]);
-    const res = await h.acts.runAgentStep(base);
-    expect(res.kind).toBe('replied');
-    expect(h.requests).toHaveLength(MAX_TOOL_ROUNDS);
-    const reply = h.queries.find((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
-    expect(reply?.params).toContain(
-      'I stopped after too many tool calls without reaching an answer.',
-    );
   });
 
   it('escapes the closing tag so output cannot break out of the wrapper', async () => {

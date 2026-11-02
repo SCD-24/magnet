@@ -102,8 +102,10 @@ export const COMPUTER_UNAVAILABLE_NOTICE = [
 ].join(' ');
 
 /** How the agent uses its VM when this turn offers a computer tool. */
-export const COMPUTER_GUIDANCE_LINE =
-  'You have your own Linux desktop VM. Prefer `exec` for commands and `ui_tree` to read the screen structurally; use `screenshot` when you need visual context or must verify an outcome.';
+export const COMPUTER_GUIDANCE_LINE = [
+  'You have your own Linux desktop VM. Prefer `exec` for commands and `ui_tree` to read the screen structurally; use `screenshot` when you need visual context or must verify an outcome.',
+  'Chat replies are text only. To send the user a picture or file, save it under /shared in the VM (for example download it with python3 or curl if present, or capture the screen with ImageMagick: `import -window root /shared/<name>.png`), then put `![short description](/shared/<name>.png)` in your reply (the file name must not contain spaces); the chat shows /shared images inline. Never claim to have sent an image that was not saved.',
+].join(' ');
 
 function computerBlock(context: RunContext): string {
   return context.computerUnavailable === true ? COMPUTER_UNAVAILABLE_NOTICE : '';

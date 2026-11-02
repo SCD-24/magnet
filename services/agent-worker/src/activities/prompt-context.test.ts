@@ -32,6 +32,11 @@ describe('promptContext computer notice', () => {
     expect(text).toContain('exec');
     expect(text).toContain('ui_tree');
     expect(text).toContain('screenshot');
+    expect(text).toContain('Chat replies are text only.');
+    expect(text).toContain('save it under /shared');
+    expect(text).toContain('![short description](/shared/<name>.png)');
+    expect(text).toContain('must not contain spaces');
+    expect(text).toContain('Never claim to have sent an image that was not saved.');
   });
 
   it('follows the known facts and teammates', () => {
