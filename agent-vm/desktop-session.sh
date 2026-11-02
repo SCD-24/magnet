@@ -65,7 +65,7 @@ done
 /usr/libexec/at-spi-bus-launcher --launch-immediately &
 pids="$pids $!"
 
-chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage \
+chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage --hide-crash-restore-bubble \
   --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 about:blank &
 pids="$pids $!"
 

@@ -166,6 +166,11 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(session).toContain('--proxy-server=http://127.0.0.1:3128');
   });
 
+  it('hides the Chromium restore-pages bubble after a cold boot', () => {
+    // A cold boot ends the previous session uncleanly; the bubble would sit over the agent's page.
+    expect(session).toContain('--hide-crash-restore-bubble');
+  });
+
   it('keeps each agent profile under its own 0700 home', () => {
     expect(session).toContain('--user-data-dir="$profile"');
     expect(session).toContain('profile="${HOME:?}/.config/chromium-profile"');
