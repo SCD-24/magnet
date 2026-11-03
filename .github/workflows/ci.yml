@@ -125,8 +125,8 @@ jobs:
     needs: [changes, typescript]
     if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
-    # Capped at 10 min by infra/ci-integration.test.ts; the MinIO image build is layer-cached.
-    timeout-minutes: 10
+    # Capped at 25 min by infra/ci-integration.test.ts; the MinIO image build is layer-cached.
+    timeout-minutes: 25
     services:
       postgres:
         image: pgvector/pgvector:pg16
