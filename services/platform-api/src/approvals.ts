@@ -168,6 +168,8 @@ function toAgentApproval(a: GuardApproval): Record<string, unknown> {
     status: a.status,
     expiresAt: isoOf(a.expiresAt),
     decidedAt: isoOf(a.decidedAt),
+    convertible: a.convertible,
+    notConvertibleReason: a.notConvertibleReason,
   };
 }
 
