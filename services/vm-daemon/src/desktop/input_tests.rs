@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use super::input::xdotool_args;
+use serde_json::{json, Value};
+
+use super::capture_tests::{mode_line, reply_mode};
+use super::input::{xdotool_args, InputOutput, CONTENT_TYPE_JSON};
 use super::session::{DesktopConfig, DesktopRequest};
 use super::session_tests::{
     healthy_host, manager, req, running, strings, AGENT, OTHER, OTHER_UNIT, USER,
@@ -11,19 +14,41 @@ use crate::error::DesktopError;
 use crate::host::FakeHost;
 use crate::shared::VmKind;
 
-#[tokio::test]
-async fn agent_input_runs_xdotool_as_the_agent_user_on_its_display() {
+/// The `xdotool` line of `AGENT` on display 3 with these arguments.
+fn xdotool_line(xdo: &str) -> String {
+    format!("runuser -u {USER} -- env DISPLAY=:3 XAUTHORITY=/run/magnet/{USER}/Xauthority xdotool {xdo}")
+}
+
+/// The JSON result of a successful input, checked to be JSON.
+fn observation(out: &InputOutput) -> Value {
+    assert_eq!(out.content_type, CONTENT_TYPE_JSON);
+    serde_json::from_slice(&out.result).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_xdotool_input_runs_as_the_agent_between_a_hash_and_an_observation() {
     let host = healthy_host();
-    let (m, before) = running(&host).await;
-    m.agent_input(AGENT, 3, "click", &["1".to_string()])
-        .await
-        .unwrap();
-    assert_eq!(
-        host.lines()[before..],
-        [format!(
-            "runuser -u {USER} -- env DISPLAY=:3 XAUTHORITY=/run/magnet/{USER}/Xauthority xdotool click 1"
-        )]
-    );
+    let (m, _) = running(&host).await;
+    reply_mode(&host, "hash", &json!({"hash": "aa"}));
+    let focused = json!({"window_title": "Shop", "role": "entry", "name": "Qty"});
+    reply_mode(&host, "observe", &json!({"hash": "bb", "focused": focused}));
+    for (kind, args, xdo) in [
+        ("move", &["5", "6"][..], "mousemove 5 6"),
+        ("click", &["1"], "click 1"),
+        ("type", &["hi"], "type --delay 5 -- hi"),
+        ("key", &["ctrl+l"], "key -- ctrl+l"),
+        ("scroll", &["down", "2"], "click --repeat 2 --delay 50 5"),
+    ] {
+        let before = host.lines().len();
+        let out = m.agent_input(AGENT, 3, kind, &strings(args)).await.unwrap();
+        let expected = json!({"changed": true, "focused": focused});
+        assert_eq!(observation(&out), expected, "{kind}");
+        let lines = &host.lines()[before..];
+        assert_eq!(lines.len(), 3, "{kind}");
+        assert!(lines[0].starts_with(&mode_line("hash")), "{kind}");
+        assert_eq!(lines[1], xdotool_line(xdo), "{kind}");
+        assert!(lines[2].starts_with(&mode_line("observe")), "{kind}");
+    }
 }
 
 #[tokio::test]
@@ -67,7 +92,7 @@ async fn agent_input_is_refused_unless_it_names_the_display_of_the_agents_deskto
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn after_a_daemon_restart_the_display_is_read_from_the_running_unit() {
     let host = healthy_host();
     host.reply("systemctl is-active", 0, "");
@@ -129,7 +154,7 @@ fn started(host: &FakeHost) -> bool {
     host.lines().iter().any(|l| l.starts_with("systemd-run"))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn after_a_daemon_restart_another_agents_running_display_is_refused() {
     let host = host_with_other_on_5();
     let m = manager(&host);
@@ -201,7 +226,7 @@ async fn ensure_fails_closed_when_the_running_desktops_cannot_be_read() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_stop_keeps_the_display_binding() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
@@ -215,26 +240,25 @@ async fn a_failed_stop_keeps_the_display_binding() {
         .unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn agent_input_is_refused_while_the_user_holds_the_lock_and_runs_nothing() {
     let host = healthy_host();
     let (m, before) = running(&host).await;
     m.set_control(AGENT, true).unwrap();
     assert!(m.is_held_by_user(AGENT).unwrap());
-    let err = m
-        .agent_input(AGENT, 3, "type", &["hello".to_string()])
-        .await
-        .unwrap_err();
+    let typed = strings(&["hello"]);
+    let err = m.agent_input(AGENT, 3, "type", &typed).await.unwrap_err();
     assert_eq!(err, DesktopError::ControlHeldByUser);
-    assert_eq!(host.lines().len(), before);
+    assert_eq!(host.lines().len(), before, "no hash, xdotool or observe");
     m.set_control(AGENT, false).unwrap();
-    m.agent_input(AGENT, 3, "type", &["hello".to_string()])
-        .await
-        .unwrap();
-    assert_eq!(host.lines().len(), before + 1);
+    let out = m.agent_input(AGENT, 3, "type", &typed).await.unwrap();
+    assert_eq!(observation(&out)["observation_error"], "observe failed");
+    let lines = &host.lines()[before..];
+    assert_eq!(lines.len(), 3, "hash, xdotool and observe");
+    assert_eq!(lines[1], xdotool_line("type --delay 5 -- hello"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_gate_is_per_agent() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
@@ -265,6 +289,9 @@ async fn agent_input_rejects_malformed_actions_before_touching_the_host() {
         ("move", s(&["a", "b"])),
         ("key", s(&["ctrl; rm -rf /"])),
         ("type", s(&[""])),
+        ("scroll", s(&["up", "21"])),
+        ("wait_for", s(&["Saved"])),
+        ("set_value", s(&["1", "2"])),
     ] {
         let err = m.agent_input(AGENT, 3, kind, &args).await.unwrap_err();
         assert!(matches!(err, DesktopError::InvalidArgument(_)), "{kind}");
@@ -320,6 +347,47 @@ fn scroll_maps_all_four_directions_to_wheel_buttons() {
         );
     }
     assert!(args_of("scroll", &["sideways"]).is_err());
+}
+
+#[test]
+fn scroll_repeats_its_amount_and_moves_to_its_point_first() {
+    assert_eq!(
+        args_of("scroll", &["up", "1"]),
+        Ok(strings(&["click", "4"]))
+    );
+    assert_eq!(
+        args_of("scroll", &["down", "20"]),
+        Ok(strings(&["click", "--repeat", "20", "--delay", "50", "5"]))
+    );
+    assert_eq!(
+        args_of("scroll", &["left", "1", "10", "20"]),
+        Ok(strings(&["mousemove", "10", "20", "click", "6"]))
+    );
+    assert_eq!(
+        args_of("scroll", &["right", "3", "10", "20"]),
+        Ok(strings(&[
+            "mousemove",
+            "10",
+            "20",
+            "click",
+            "--repeat",
+            "3",
+            "--delay",
+            "50",
+            "7"
+        ]))
+    );
+    for bad in [
+        &["up", "0"][..],
+        &["up", "21"],
+        &["up", "-1"],
+        &["up", "x"],
+        &["up", "2", "10"],
+        &["up", "2", "10", "y"],
+        &["up", "2", "10", "20", "30"],
+    ] {
+        assert!(args_of("scroll", bad).is_err(), "{bad:?}");
+    }
 }
 
 #[test]

@@ -12,6 +12,8 @@ mod capture;
 mod exec;
 mod input;
 mod session;
+mod set_value;
+mod wait;
 
 #[cfg(test)]
 mod capture_tests;
@@ -21,6 +23,10 @@ mod exec_tests;
 mod input_tests;
 #[cfg(test)]
 mod session_tests;
+#[cfg(test)]
+mod set_value_tests;
+#[cfg(test)]
+mod wait_tests;
 
 pub use capture::{
     CONTENT_TYPE_PNG, RESULT_MAX_BYTES, SCREENSHOT_MAX_BYTES, SCREENSHOT_MAX_HEIGHT,

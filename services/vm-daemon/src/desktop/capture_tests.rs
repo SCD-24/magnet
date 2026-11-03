@@ -1,18 +1,23 @@
-//! Tests of the `ui_tree` and `screenshot` inputs, and of the X cookie every client presents.
+//! Tests of the `ui_tree` and `screenshot` inputs, of the observation after an input, and of
+//! the X cookie every client presents.
+
+use serde_json::{json, Value};
+use tokio::time::Instant;
 
 use super::capture::{
-    CONTENT_TYPE_PNG, PNG_SIGNATURE, SCREENSHOT_MAX_BYTES, SCREENSHOT_TIMEOUT, UI_TREE_MAX_BYTES,
-    UI_TREE_MAX_NODES, UI_TREE_SCRIPT, UI_TREE_TIMEOUT,
+    CONTENT_TYPE_PNG, FIELD_MAX_CHARS, MODE_MAX_BYTES, OBSERVE_TIMEOUT, PNG_SIGNATURE,
+    SCREENSHOT_MAX_BYTES, SCREENSHOT_TIMEOUT, SETTLE, UI_TREE_MAX_BYTES, UI_TREE_MAX_NODES,
+    UI_TREE_SCRIPT, UI_TREE_TIMEOUT,
 };
 use super::input::{user_name, InputOutput, CONTENT_TYPE_JSON};
-use super::session::DesktopRequest;
+use super::session::{DesktopManager, DesktopRequest};
 use super::session_tests::{healthy_host, req, running, strings, AGENT, OTHER, USER};
 use crate::error::DesktopError;
-use crate::host::LimitedReply;
+use crate::host::{FakeHost, LimitedReply};
 use crate::shared::VmKind;
 
 /// The `runuser ... env -i` prefix every helper of `AGENT` on display 3 starts with.
-fn helper_prefix() -> Vec<String> {
+pub(super) fn helper_prefix() -> Vec<String> {
     strings(&[
         "-u",
         USER,
@@ -190,7 +195,7 @@ async fn new_kinds_act_only_for_the_agent_whose_desktop_runs_on_the_display() {
     assert_eq!(host.lines().len(), before);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_agents() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
@@ -224,7 +229,7 @@ async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_ag
         }
         let own = format!("XAUTHORITY=/run/magnet/{user}/Xauthority");
         let calls = &host.calls()[before..];
-        assert_eq!(calls.len(), 4, "{agent}");
+        assert_eq!(calls.len(), 6, "{agent}: click also hashes and observes");
         for call in calls {
             let line = call.line();
             let cookies: Vec<_> = call
@@ -249,4 +254,98 @@ async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_ag
     assert!(units[1].contains(&format!(
         "Environment=XAUTHORITY=/run/magnet/{other_user}/Xauthority"
     )));
+}
+
+/// The command line of `AGENT`'s helper in `mode` on display 3, up to the mode's arguments.
+pub(super) fn mode_line(mode: &str) -> String {
+    format!(
+        "runuser {} python3 -I -c {UI_TREE_SCRIPT} {mode}",
+        helper_prefix().join(" ")
+    )
+}
+
+/// Makes `AGENT`'s helper in `mode` print `json`.
+pub(super) fn reply_mode(host: &FakeHost, mode: &str, json: &Value) {
+    let reply = LimitedReply {
+        stdout: json.to_string().into_bytes(),
+        ..LimitedReply::default()
+    };
+    host.reply_limited(&mode_line(mode), reply);
+}
+
+/// `set_value` at 5,6 to `7`, with the element set as a slider.
+async fn set_slider(host: &FakeHost, m: &DesktopManager) -> Value {
+    let ok = json!({"ok": true, "role": "slider", "name": "Volume", "value_after": "7.0"});
+    reply_mode(host, "set_value", &ok);
+    let out = m
+        .agent_input(AGENT, 3, "set_value", &strings(&["5", "6", "7"]))
+        .await
+        .unwrap();
+    assert_eq!(out.content_type, CONTENT_TYPE_JSON);
+    serde_json::from_slice(&out.result).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_input_reports_whether_the_screen_changed_and_what_has_focus_after_settling() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    reply_mode(&host, "hash", &json!({"hash": "aa"}));
+    let long = "v".repeat(FIELD_MAX_CHARS + 1);
+    let focused =
+        json!({"window_title": "Shop", "role": "entry", "name": "Qty", "value": long, "x": 1});
+    reply_mode(&host, "observe", &json!({"hash": "bb", "focused": focused}));
+    let start = Instant::now();
+    let out = set_slider(&host, &m).await;
+    assert!(
+        start.elapsed() >= SETTLE,
+        "the observation waits for the input to settle"
+    );
+    let value = "v".repeat(FIELD_MAX_CHARS);
+    let shown = json!({"window_title": "Shop", "role": "entry", "name": "Qty", "value": value});
+    assert_eq!(out["changed"], json!(true));
+    assert_eq!(out["focused"], shown, "known fields only, capped");
+    let modes: Vec<String> = host.calls()[before..]
+        .iter()
+        .map(|c| c.args[helper_prefix().len() + 4].clone())
+        .collect();
+    assert_eq!(modes, ["hash", "set_value", "observe"]);
+    let limits = host.limits();
+    assert_eq!(
+        (limits[0].timeout, limits[2].timeout),
+        (OBSERVE_TIMEOUT, OBSERVE_TIMEOUT)
+    );
+    assert!(limits.iter().all(|l| l.max_stdout == MODE_MAX_BYTES));
+
+    reply_mode(&host, "observe", &json!({"hash": "aa", "focused": null}));
+    let out = set_slider(&host, &m).await;
+    assert_eq!(
+        (&out["changed"], &out["focused"]),
+        (&json!(false), &Value::Null)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_observation_that_cannot_be_made_says_so_and_the_input_still_succeeds() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    let failed = LimitedReply {
+        status: 1,
+        ..LimitedReply::default()
+    };
+    host.reply_limited(&mode_line("hash"), failed.clone());
+    reply_mode(&host, "observe", &json!({"hash": "bb", "focused": null}));
+    let out = set_slider(&host, &m).await;
+    assert_eq!(out["changed"], Value::Null, "no hash before the input");
+    assert_eq!(out["ok"], json!(true));
+
+    host.reply_limited(&mode_line("observe"), failed);
+    let out = set_slider(&host, &m).await;
+    assert_eq!(out["changed"], Value::Null);
+    assert_eq!(out["focused"], Value::Null);
+    assert_eq!(out["observation_error"], json!("observe failed"));
+    assert_eq!(
+        out["value_after"],
+        json!("7.0"),
+        "the input itself is still reported"
+    );
 }

@@ -1,12 +1,18 @@
 //! Agent input: validation of the input kinds, the `xdotool` argv, and the `agent_input` entry.
 
+use serde_json::Map;
+
 use super::exec::EXEC_COMMAND_MAX_BYTES;
 use super::session::{DesktopManager, MAX_DISPLAY};
+use super::set_value::{self, SetValue};
+use super::wait::{self, WaitFor};
 use crate::error::DesktopError;
 use crate::host::Cmd;
 use crate::install;
 use crate::shared::run_ok;
-use token_verify::input::{EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};
+use token_verify::input::{
+    EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S, SCROLL_AMOUNT_MAX, SCROLL_AMOUNT_MIN,
+};
 
 /// Length of a ULID string.
 const ULID_LEN: usize = 26;
@@ -14,15 +20,17 @@ const ULID_LEN: usize = 26;
 const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// Milliseconds `xdotool type` waits between characters.
 const TYPE_DELAY_MS: &str = "5";
-/// Media type of `exec` and `ui_tree` results (a `ui_tree` result is plain text).
+/// Milliseconds `xdotool click --repeat` waits between wheel notches.
+const SCROLL_DELAY_MS: &str = "50";
+/// Media type of `exec`, observation and `ui_tree` results (a `ui_tree` result is plain text).
 pub const CONTENT_TYPE_JSON: &str = "application/json";
 
-/// What one agent input returned: empty for the xdotool kinds.
+/// What one agent input returned.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InputOutput {
-    /// Output of `exec`, `ui_tree` or `screenshot`.
+    /// Output of `exec`, `ui_tree` or `screenshot`, or the observation after an input.
     pub result: Vec<u8>,
-    /// Media type of `result`; empty when `result` is.
+    /// Media type of `result`.
     pub content_type: &'static str,
 }
 
@@ -39,6 +47,10 @@ enum Action {
     Screenshot,
     /// `apt-get install` of these validated package names, as root.
     Install(Vec<String>),
+    /// Polls the accessibility tree and window titles for a text.
+    WaitFor(WaitFor),
+    /// Sets the value of the accessible at a point.
+    SetValue(SetValue),
 }
 
 pub(crate) fn is_ulid(s: &str) -> bool {
@@ -84,7 +96,7 @@ fn bad_input(m: &str) -> DesktopError {
     DesktopError::InvalidArgument(m.to_string())
 }
 
-fn is_int(s: &str) -> bool {
+pub(super) fn is_int(s: &str) -> bool {
     !s.is_empty() && s.len() <= 5 && s.chars().all(|c| c.is_ascii_digit())
 }
 
@@ -111,8 +123,26 @@ fn click_args(b: &str, at: &[&str]) -> Result<Vec<String>, DesktopError> {
     Ok(argv.iter().map(|s| (*s).to_string()).collect())
 }
 
-/// The `xdotool` argv for one scroll direction (wheel buttons 4 to 7).
-fn scroll_args(dir: &str) -> Result<Vec<String>, DesktopError> {
+/// The notch count and optional point after a scroll direction: `[]`, `[amount]` or
+/// `[amount, x, y]`.
+fn scroll_extent<'a>(rest: &[&'a str]) -> Option<(i64, Option<(&'a str, &'a str)>)> {
+    let amount = |s: &str| {
+        let n = s.parse::<i64>().ok().filter(|_| is_int(s))?;
+        (SCROLL_AMOUNT_MIN..=SCROLL_AMOUNT_MAX)
+            .contains(&n)
+            .then_some(n)
+    };
+    match rest {
+        [] => Some((SCROLL_AMOUNT_MIN, None)),
+        [n] => Some((amount(n)?, None)),
+        [n, x, y] if is_int(x) && is_int(y) => Some((amount(n)?, Some((x, y)))),
+        _ => None,
+    }
+}
+
+/// The `xdotool` argv for a scroll (wheel buttons 4 to 7): `[direction]` is one notch at the
+/// pointer, `[direction, amount]` that many, and `x y` after them moves the pointer there first.
+fn scroll_args(dir: &str, rest: &[&str]) -> Result<Vec<String>, DesktopError> {
     let button = match dir {
         "up" => "4",
         "down" => "5",
@@ -120,7 +150,18 @@ fn scroll_args(dir: &str) -> Result<Vec<String>, DesktopError> {
         "right" => "7",
         _ => return Err(bad_input("malformed input arguments")),
     };
-    Ok(vec!["click".to_string(), button.to_string()])
+    let (amount, at) = scroll_extent(rest).ok_or_else(|| bad_input("malformed input arguments"))?;
+    let mut argv: Vec<String> = Vec::new();
+    if let Some((x, y)) = at {
+        argv.extend(["mousemove".into(), x.into(), y.into()]);
+    }
+    argv.push("click".into());
+    if amount > SCROLL_AMOUNT_MIN {
+        let repeat = amount.to_string();
+        argv.extend(["--repeat", &repeat, "--delay", SCROLL_DELAY_MS].map(String::from));
+    }
+    argv.push(button.into());
+    Ok(argv)
 }
 
 /// The `xdotool` argv for one input action; the action is validated, never interpreted by a
@@ -131,7 +172,7 @@ pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, D
     match (kind, a.as_slice()) {
         ("move", [x, y]) if is_int(x) && is_int(y) => Ok(words(&["mousemove", x, y])),
         ("click", [b, rest @ ..]) if is_button(b) => click_args(b, rest),
-        ("scroll", [dir]) => scroll_args(dir),
+        ("scroll", [dir, rest @ ..]) => scroll_args(dir, rest),
         ("type", [text]) if !text.is_empty() && text.len() <= 4_096 => {
             Ok(words(&["type", "--delay", TYPE_DELAY_MS, "--", text]))
         }
@@ -140,7 +181,8 @@ pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, D
             Err(bad_input("malformed input arguments"))
         }
         _ => Err(bad_input(
-            "kind must be move, click, scroll, type, key, exec, ui_tree, screenshot or install",
+            "kind must be move, click, scroll, type, key, set_value, wait_for, exec, ui_tree, \
+             screenshot or install",
         )),
     }
 }
@@ -169,6 +211,8 @@ fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
         ("ui_tree", []) => Ok(Action::UiTree),
         ("screenshot", []) => Ok(Action::Screenshot),
         ("install", _) => install::parse(args).map(Action::Install),
+        ("wait_for", _) => wait::parse(args).map(Action::WaitFor),
+        ("set_value", _) => set_value::parse(args).map(Action::SetValue),
         ("exec" | "ui_tree" | "screenshot", _) => Err(bad_input("malformed input arguments")),
         _ => xdotool_args(kind, args).map(Action::Xdotool),
     }
@@ -200,8 +244,8 @@ impl DesktopManager {
     }
 
     /// Performs one agent input action as the agent's user: `xdotool` for the input kinds,
-    /// `sh -c` in a sandboxed unit for `exec`, and the `ui_tree` / `screenshot` helpers on the
-    /// agent's own display. Refused with [`DesktopError::ControlHeldByUser`], before anything
+    /// `sh -c` in a sandboxed unit for `exec`, and the `ui_tree` / `screenshot` / `wait_for` /
+    /// `set_value` helpers on the agent's own display. Refused with [`DesktopError::ControlHeldByUser`], before anything
     /// runs, while the user holds the lock, and with [`DesktopError::DisplayMismatch`] unless
     /// `display` is the one [`Self::ensure`] recorded for the agent's running desktop.
     ///
@@ -237,26 +281,48 @@ impl DesktopManager {
             );
             return Err(DesktopError::ControlHeldByUser);
         }
-        let xdo_args = match action {
-            Action::Xdotool(xdo_args) => xdo_args,
+        self.run_action((&id, display), action).await
+    }
+
+    /// Runs a validated, permitted action on the agent's display.
+    async fn run_action(
+        &self,
+        target: (&str, i32),
+        action: Action,
+    ) -> Result<InputOutput, DesktopError> {
+        let (id, display) = target;
+        match action {
+            Action::Xdotool(xdo_args) => self.xdotool(target, xdo_args).await,
             Action::Exec { command, timeout_s } => {
-                return self.exec(&id, display, &command, timeout_s).await;
+                self.exec(id, display, &command, timeout_s).await
             }
-            Action::UiTree => return self.ui_tree(&id, display).await,
-            Action::Screenshot => return self.screenshot(&id, display).await,
-            Action::Install(packages) => return self.installer.install(&packages).await,
-        };
+            Action::UiTree => self.ui_tree(id, display).await,
+            Action::Screenshot => self.screenshot(id, display).await,
+            Action::Install(packages) => self.installer.install(&packages).await,
+            Action::WaitFor(w) => self.wait_for(target, &w).await,
+            Action::SetValue(v) => self.set_value(target, &v).await,
+        }
+    }
+
+    /// Runs one `xdotool` invocation as the agent, between a screen hash and the observation.
+    async fn xdotool(
+        &self,
+        target: (&str, i32),
+        xdo_args: Vec<String>,
+    ) -> Result<InputOutput, DesktopError> {
+        let user = user_name(target.0);
         let mut cmd_args: Vec<String> = vec![
             "-u".into(),
-            user_name(&id),
+            user.clone(),
             "--".into(),
             "env".into(),
-            format!("DISPLAY=:{display}"),
-            format!("XAUTHORITY={}", self.xauthority(&user_name(&id))),
+            format!("DISPLAY=:{}", target.1),
+            format!("XAUTHORITY={}", self.xauthority(&user)),
             "xdotool".into(),
         ];
         cmd_args.extend(xdo_args);
+        let before = self.screen_hash(target).await;
         run_ok(self.host.as_ref(), &Cmd::new("runuser", cmd_args)).await?;
-        Ok(InputOutput::default())
+        Ok(self.observed(target, before, Map::new()).await)
     }
 }

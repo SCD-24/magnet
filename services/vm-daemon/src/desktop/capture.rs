@@ -1,6 +1,9 @@
-//! `ui_tree` and `screenshot` inputs, and the helper runner they share.
+//! `ui_tree` and `screenshot` inputs, the helper runner every helper mode shares, and the
+//! observation an input action returns.
 
 use std::time::Duration;
+
+use serde_json::{json, Map, Value};
 
 use super::input::{user_name, InputOutput, CONTENT_TYPE_JSON};
 use super::session::DesktopManager;
@@ -36,12 +39,21 @@ const AGENT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 pub(super) const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// Media type of `screenshot` results.
 pub const CONTENT_TYPE_PNG: &str = "image/png";
+/// How long an input action is left to settle before its observation.
+pub(super) const SETTLE: Duration = Duration::from_millis(300);
+/// Wall-clock limit of one `hash` or `observe` helper run.
+pub(super) const OBSERVE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Largest `hash`, `observe`, `find` or `set_value` helper JSON, in bytes.
+pub(super) const MODE_MAX_BYTES: usize = 16 * 1024;
+/// Longest role, name, title or value an observation or match keeps, in characters.
+pub(super) const FIELD_MAX_CHARS: usize = 200;
 
 /// The `ui_tree` helper, run as the agent user with `python3 -I -c <script> <max-nodes>
 /// <max-bytes>`: the visible top-level X windows of `$DISPLAY`, the focused X window, and flat
 /// records of the visible, on-screen AT-SPI nodes of the active frame (else the first one),
 /// document subtree first, shrunk to fit the byte budget. Prints one JSON object that
 /// [`crate::ui_tree::render`] turns into the text result.
+/// Run with a mode first (`find`, `hash`, `observe` or `set_value`), it prints that mode's JSON.
 pub(super) const UI_TREE_SCRIPT: &str = include_str!("helper.py");
 
 impl DesktopManager {
@@ -108,6 +120,64 @@ impl DesktopManager {
         Ok(out.stdout)
     }
 
+    /// Runs the helper in `mode` with `args` as the agent and parses the JSON it prints.
+    pub(super) async fn helper_json(
+        &self,
+        target: (&str, i32),
+        mode: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<Value, DesktopError> {
+        let helper = ["python3", "-I", "-c", UI_TREE_SCRIPT, mode];
+        let cmd = self.as_agent(
+            target.0,
+            target.1,
+            helper.into_iter().chain(args.iter().copied()),
+        );
+        let out = self.run_tool(mode, &cmd, timeout, MODE_MAX_BYTES).await?;
+        serde_json::from_slice(&out)
+            .map_err(|_| DesktopError::Host(HostError(format!("{mode} printed no JSON"))))
+    }
+
+    /// The hash of the agent's screen; `None` (logged) when it cannot be read.
+    pub(super) async fn screen_hash(&self, target: (&str, i32)) -> Option<String> {
+        match self.helper_json(target, "hash", &[], OBSERVE_TIMEOUT).await {
+            Ok(v) => v["hash"].as_str().map(String::from),
+            Err(e) => {
+                tracing::warn!(error = %e, "screen hash before an input failed");
+                None
+            }
+        }
+    }
+
+    /// Lets the input settle, then adds to `fields` whether the screen changed since `before`
+    /// and what has focus. Never fails: an observation that cannot be made says so instead.
+    pub(super) async fn observed(
+        &self,
+        target: (&str, i32),
+        before: Option<String>,
+        mut fields: Map<String, Value>,
+    ) -> InputOutput {
+        tokio::time::sleep(SETTLE).await;
+        let observation = match self
+            .helper_json(target, "observe", &[], OBSERVE_TIMEOUT)
+            .await
+        {
+            Ok(v) => observation_of(before.as_deref(), &v),
+            Err(e) => {
+                tracing::warn!(error = %e, "observation after an input failed");
+                json!({"changed": null, "focused": null, "observation_error": "observe failed"})
+            }
+        };
+        if let Value::Object(o) = observation {
+            fields.extend(o);
+        }
+        InputOutput {
+            result: Value::Object(fields).to_string().into_bytes(),
+            content_type: CONTENT_TYPE_JSON,
+        }
+    }
+
     pub(super) async fn ui_tree(
         &self,
         id: &str,
@@ -151,4 +221,34 @@ impl DesktopManager {
             content_type: CONTENT_TYPE_PNG,
         })
     }
+}
+
+/// The string `v` cut to [`FIELD_MAX_CHARS`] characters; empty unless `v` is a string.
+pub(super) fn capped(v: &Value) -> String {
+    v.as_str()
+        .unwrap_or_default()
+        .chars()
+        .take(FIELD_MAX_CHARS)
+        .collect()
+}
+
+/// The observation from the `observe` helper's JSON: `changed` is null unless both hashes are
+/// known, and `focused` keeps only its known fields, capped.
+fn observation_of(before: Option<&str>, v: &Value) -> Value {
+    let changed = match (before, v["hash"].as_str()) {
+        (Some(b), Some(a)) => Value::Bool(a != b),
+        _ => Value::Null,
+    };
+    let focused = v["focused"].as_object().map_or(Value::Null, |f| {
+        let mut out = json!({
+            "window_title": capped(&f["window_title"]),
+            "role": capped(&f["role"]),
+            "name": capped(&f["name"]),
+        });
+        if f.get("value").is_some_and(Value::is_string) {
+            out["value"] = Value::String(capped(&f["value"]));
+        }
+        out
+    });
+    json!({"changed": changed, "focused": focused})
 }
