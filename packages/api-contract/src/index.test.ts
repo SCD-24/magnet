@@ -15,6 +15,8 @@ describe('computer first-party tool', () => {
     'key',
     'scroll',
     'exec',
+    'wait_for',
+    'set_value',
     'ui_tree',
     'screenshot',
     'install_packages',

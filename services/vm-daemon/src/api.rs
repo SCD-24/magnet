@@ -372,7 +372,7 @@ mod tests {
             status.message().to_string()
         }
 
-        #[tokio::test]
+        #[tokio::test(start_paused = true)]
         async fn input_reaches_the_host_only_with_a_valid_unused_token() {
             let (ca, host, guard) = (
                 TestCa::new(),
@@ -392,11 +392,13 @@ mod tests {
             assert_eq!(refusal(&mut c, wrong).await, "token_mismatch");
             assert_eq!(host.lines().len(), before);
             let out = c.agent_input(request(token(&guard, now))).await.unwrap();
-            assert_eq!(out.into_inner(), AgentInputResponse::default());
-            assert_eq!(host.lines().len(), before + 1);
+            assert_eq!(out.into_inner().content_type, "application/json");
+            let ran = host.lines();
+            let click = |l: &&String| l.ends_with(" xdotool click 1");
+            assert_eq!(ran[before..].iter().filter(click).count(), 1);
             let again = request(token(&guard, now));
             assert_eq!(refusal(&mut c, again).await, "token_replayed");
-            assert_eq!(host.lines().len(), before + 1);
+            assert_eq!(host.lines(), ran, "a replay reaches the host zero times");
         }
 
         #[tokio::test]

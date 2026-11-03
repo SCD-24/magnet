@@ -1,6 +1,6 @@
 /** Untrusted tool output: the model-facing wrapper and the mapping of fresh computer (VM) results. */
 import type { PendingToolUse } from '@magnet/runtime-contracts';
-import { isFilesTool } from '../computer/client.js';
+import { formatComputerResult, isFilesTool } from '../computer/client.js';
 import type { ToolResultBlock } from './tools.js';
 
 /** Max characters of a tool result passed back to the model. */
@@ -78,7 +78,7 @@ export function computerResult(
   if (contentType.startsWith('image/')) {
     return { ...fields, ...screenshotContent(call, bytes, contentType), taint };
   }
-  const raw = new TextDecoder().decode(bytes);
+  const raw = formatComputerResult(contentType, bytes) ?? new TextDecoder().decode(bytes);
   const capped =
     raw.length > MAX_COMPUTER_TEXT_CHARS
       ? raw.slice(0, MAX_COMPUTER_TEXT_CHARS) + COMPUTER_TRUNCATED_MARK

@@ -80,4 +80,5 @@ export const VM_FACTS: readonly string[] = [
   'Your home folder /home survives computer resets; everything outside it is restored from the image on a reset.',
   'You have no root and no sudo.',
   "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",
+  'The computer tool has a wait_for action that waits until text appears or disappears on screen; its input actions report whether the screen changed and which element has focus.',
 ];

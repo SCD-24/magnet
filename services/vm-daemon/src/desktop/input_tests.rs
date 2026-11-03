@@ -1,0 +1,399 @@
+//! Tests of agent input validation and the display and control gates of `agent_input`.
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use super::capture_tests::{mode_line, reply_mode};
+use super::input::{xdotool_args, InputOutput, CONTENT_TYPE_JSON};
+use super::session::{DesktopConfig, DesktopRequest};
+use super::session_tests::{
+    healthy_host, manager, req, running, strings, AGENT, OTHER, OTHER_UNIT, USER,
+};
+use crate::error::DesktopError;
+use crate::host::FakeHost;
+use crate::shared::VmKind;
+
+/// The `xdotool` line of `AGENT` on display 3 with these arguments.
+fn xdotool_line(xdo: &str) -> String {
+    format!("runuser -u {USER} -- env DISPLAY=:3 XAUTHORITY=/run/magnet/{USER}/Xauthority xdotool {xdo}")
+}
+
+/// The JSON result of a successful input, checked to be JSON.
+fn observation(out: &InputOutput) -> Value {
+    assert_eq!(out.content_type, CONTENT_TYPE_JSON);
+    serde_json::from_slice(&out.result).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_xdotool_input_runs_as_the_agent_between_a_hash_and_an_observation() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    reply_mode(&host, "hash", &json!({"hash": "aa"}));
+    let focused = json!({"window_title": "Shop", "role": "entry", "name": "Qty"});
+    reply_mode(&host, "observe", &json!({"hash": "bb", "focused": focused}));
+    for (kind, args, xdo) in [
+        ("move", &["5", "6"][..], "mousemove 5 6"),
+        ("click", &["1"], "click 1"),
+        ("type", &["hi"], "type --delay 5 -- hi"),
+        ("key", &["ctrl+l"], "key -- ctrl+l"),
+        ("scroll", &["down", "2"], "click --repeat 2 --delay 50 5"),
+    ] {
+        let before = host.lines().len();
+        let out = m.agent_input(AGENT, 3, kind, &strings(args)).await.unwrap();
+        let expected = json!({"changed": true, "focused": focused});
+        assert_eq!(observation(&out), expected, "{kind}");
+        let lines = &host.lines()[before..];
+        assert_eq!(lines.len(), 3, "{kind}");
+        assert!(lines[0].starts_with(&mode_line("hash")), "{kind}");
+        assert_eq!(lines[1], xdotool_line(xdo), "{kind}");
+        assert!(lines[2].starts_with(&mode_line("observe")), "{kind}");
+    }
+}
+
+#[tokio::test]
+async fn agent_input_is_refused_unless_it_names_the_display_of_the_agents_desktop() {
+    let host = healthy_host();
+    let click = ["1".to_string()];
+    let err = manager(&host).agent_input(AGENT, 3, "click", &click).await;
+    assert_eq!(err, Err(DesktopError::DisplayMismatch), "no desktop yet");
+    let (m, before) = running(&host).await;
+    let err = m.agent_input(AGENT, 4, "click", &click).await;
+    assert_eq!(err, Err(DesktopError::DisplayMismatch));
+    assert_eq!(host.lines().len(), before);
+
+    let other = DesktopRequest {
+        agent_id: "01ARZ3NDEKTSV4RRFFQ69G5FAX".into(),
+        ..req(VmKind::Shared, false)
+    };
+    assert_eq!(m.ensure(&other).await, Err(DesktopError::DisplayMismatch));
+    let err = m.agent_input(&other.agent_id, 3, "click", &click).await;
+    assert_eq!(err, Err(DesktopError::DisplayMismatch));
+
+    host.reply("systemctl is-active", 0, "");
+    let moved = DesktopRequest {
+        display: 5,
+        ..req(VmKind::Isolated, false)
+    };
+    assert_eq!(
+        m.ensure(&moved).await.unwrap().display,
+        3,
+        "a running desktop keeps its display"
+    );
+    let err = m.agent_input(AGENT, 5, "click", &click).await;
+    assert_eq!(err, Err(DesktopError::DisplayMismatch));
+
+    m.stop(AGENT).await.unwrap();
+    let err = m.agent_input(AGENT, 3, "click", &click).await;
+    assert_eq!(
+        err,
+        Err(DesktopError::DisplayMismatch),
+        "a stopped desktop has no display"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_daemon_restart_the_display_is_read_from_the_running_unit() {
+    let host = healthy_host();
+    host.reply("systemctl is-active", 0, "");
+    let bin = DesktopConfig::default().session_bin;
+    let shown = format!("{{ path={bin} ; argv[]={bin} 7 /run/s ; pid=1 }}\n");
+    host.reply("systemctl show --property=ExecStart", 0, &shown);
+    let m = manager(&host);
+    assert_eq!(
+        m.ensure(&req(VmKind::Isolated, false))
+            .await
+            .unwrap()
+            .display,
+        7
+    );
+    let click = ["1".to_string()];
+    let err = m.agent_input(AGENT, 3, "click", &click).await;
+    assert_eq!(
+        err,
+        Err(DesktopError::DisplayMismatch),
+        "the requested display"
+    );
+    m.agent_input(AGENT, 7, "click", &click).await.unwrap();
+
+    host.reply(
+        "systemctl show --property=ExecStart",
+        0,
+        "{ argv[]=/bin/sh 7 ; }",
+    );
+    let fresh = manager(&host);
+    let err = fresh
+        .ensure(&req(VmKind::Isolated, false))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, DesktopError::Policy(_)), "{err}");
+    let err = fresh.agent_input(AGENT, 3, "click", &click).await;
+    assert_eq!(err, Err(DesktopError::DisplayMismatch));
+}
+
+/// A host where `OTHER`'s desktop unit runs on display 5, left over from before a restart.
+fn host_with_other_on_5() -> Arc<FakeHost> {
+    let host = healthy_host();
+    let bin = DesktopConfig::default().session_bin;
+    let listed = format!("{OTHER_UNIT} loaded active running {OTHER_UNIT}\n");
+    host.reply("systemctl list-units", 0, &listed);
+    let shown = format!("{{ path={bin} ; argv[]={bin} 5 /run/s ; pid=1 }}\n");
+    let show = format!("systemctl show --property=ExecStart --value {OTHER_UNIT}");
+    host.reply(&show, 0, &shown);
+    host
+}
+
+fn on_display(display: i32) -> DesktopRequest {
+    DesktopRequest {
+        display,
+        ..req(VmKind::Shared, false)
+    }
+}
+
+fn started(host: &FakeHost) -> bool {
+    host.lines().iter().any(|l| l.starts_with("systemd-run"))
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_daemon_restart_another_agents_running_display_is_refused() {
+    let host = host_with_other_on_5();
+    let m = manager(&host);
+    assert_eq!(
+        m.ensure(&on_display(5)).await,
+        Err(DesktopError::DisplayMismatch)
+    );
+    assert!(!started(&host), "nothing is started on the other's display");
+    let click = ["1".to_string()];
+    let err = m.agent_input(AGENT, 5, "click", &click).await;
+    assert_eq!(err, Err(DesktopError::DisplayMismatch));
+    m.agent_input(OTHER, 5, "click", &click).await.unwrap();
+    assert_eq!(m.ensure(&on_display(3)).await.unwrap().display, 3);
+}
+
+/// Scripts the host so that reading the running desktops fails one way.
+type Breaker = fn(&FakeHost);
+
+fn list_units(host: &FakeHost, status: i32, listed: &str) {
+    host.reply("systemctl list-units", status, listed);
+}
+
+fn show_other(host: &FakeHost, status: i32, shown: &str) {
+    let show = format!("systemctl show --property=ExecStart --value {OTHER_UNIT}");
+    host.reply(&show, status, shown);
+}
+
+/// Also lists `AGENT`'s unit, started on display 5 like `OTHER`'s.
+fn agent_also_on_5(host: &FakeHost) {
+    let unit = format!("magnet-desktop-{}.service", AGENT.to_ascii_lowercase());
+    list_units(host, 0, &format!("{OTHER_UNIT} loaded\n{unit} loaded\n"));
+    let bin = DesktopConfig::default().session_bin;
+    let shown = format!("{{ path={bin} ; argv[]={bin} 5 /run/s ; pid=1 }}\n");
+    host.reply(
+        &format!("systemctl show --property=ExecStart --value {unit}"),
+        0,
+        &shown,
+    );
+}
+
+#[tokio::test]
+async fn ensure_fails_closed_when_the_running_desktops_cannot_be_read() {
+    let unreadable: [(&str, Breaker); 5] = [
+        ("list-units fails", |h| list_units(h, 1, "")),
+        ("unexpected unit", |h| {
+            list_units(h, 0, "magnet-desktop-x.service loaded\n");
+        }),
+        ("show fails", |h| show_other(h, 1, "")),
+        ("no display", |h| show_other(h, 0, "{ argv[]=/bin/sh 5 ; }")),
+        ("two units on one display", agent_also_on_5),
+    ];
+    for (case, break_it) in unreadable {
+        let host = host_with_other_on_5();
+        break_it(&host);
+        let err = manager(&host).ensure(&on_display(5)).await.unwrap_err();
+        assert!(matches!(err, DesktopError::Policy(_)), "{case}: {err}");
+        assert!(!started(&host), "{case}");
+    }
+
+    let host = host_with_other_on_5();
+    host.reply("systemctl list-units", 1, "");
+    let m = manager(&host);
+    assert!(m.ensure(&on_display(5)).await.is_err());
+    host.reply("systemctl list-units", 0, &format!("{OTHER_UNIT} loaded\n"));
+    assert_eq!(
+        m.ensure(&on_display(5)).await,
+        Err(DesktopError::DisplayMismatch),
+        "a failed read is retried on the next ensure"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_stop_keeps_the_display_binding() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    host.reply("systemctl stop", 1, "");
+    assert!(matches!(
+        m.stop(AGENT).await,
+        Err(DesktopError::CommandFailed { status: 1, .. })
+    ));
+    m.agent_input(AGENT, 3, "click", &["1".to_string()])
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn agent_input_is_refused_while_the_user_holds_the_lock_and_runs_nothing() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    m.set_control(AGENT, true).unwrap();
+    assert!(m.is_held_by_user(AGENT).unwrap());
+    let typed = strings(&["hello"]);
+    let err = m.agent_input(AGENT, 3, "type", &typed).await.unwrap_err();
+    assert_eq!(err, DesktopError::ControlHeldByUser);
+    assert_eq!(host.lines().len(), before, "no hash, xdotool or observe");
+    m.set_control(AGENT, false).unwrap();
+    let out = m.agent_input(AGENT, 3, "type", &typed).await.unwrap();
+    assert_eq!(observation(&out)["observation_error"], "observe failed");
+    let lines = &host.lines()[before..];
+    assert_eq!(lines.len(), 3, "hash, xdotool and observe");
+    assert_eq!(lines[1], xdotool_line("type --delay 5 -- hello"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_gate_is_per_agent() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    m.set_control(AGENT, true).unwrap();
+    let other = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+    m.ensure(&DesktopRequest {
+        agent_id: other.into(),
+        display: 4,
+        ..req(VmKind::Shared, false)
+    })
+    .await
+    .unwrap();
+    assert!(!m.is_held_by_user(other).unwrap());
+    m.agent_input(other, 4, "key", &["ctrl+l".to_string()])
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn agent_input_rejects_malformed_actions_before_touching_the_host() {
+    let host = healthy_host();
+    let m = manager(&host);
+    let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+    for (kind, args) in [
+        ("drag", s(&[])),
+        ("click", s(&["9"])),
+        ("move", s(&["1"])),
+        ("move", s(&["a", "b"])),
+        ("key", s(&["ctrl; rm -rf /"])),
+        ("type", s(&[""])),
+        ("scroll", s(&["up", "21"])),
+        ("wait_for", s(&["Saved"])),
+        ("set_value", s(&["1", "2"])),
+    ] {
+        let err = m.agent_input(AGENT, 3, kind, &args).await.unwrap_err();
+        assert!(matches!(err, DesktopError::InvalidArgument(_)), "{kind}");
+    }
+    assert!(matches!(
+        m.agent_input("nope", 3, "click", &s(&["1"])).await,
+        Err(DesktopError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        m.agent_input(AGENT, 0, "click", &s(&["1"])).await,
+        Err(DesktopError::InvalidArgument(_))
+    ));
+    assert_eq!(host.lines().len(), 0);
+}
+
+fn args_of(kind: &str, args: &[&str]) -> Result<Vec<String>, DesktopError> {
+    xdotool_args(kind, &strings(args))
+}
+
+#[test]
+fn click_with_coordinates_is_one_mousemove_and_click() {
+    assert_eq!(
+        args_of("click", &["1", "640", "400"]),
+        Ok(strings(&["mousemove", "640", "400", "click", "1"]))
+    );
+    assert_eq!(args_of("click", &["3"]), Ok(strings(&["click", "3"])));
+}
+
+#[test]
+fn click_rejects_one_coordinate_and_non_integers() {
+    for args in [
+        &["1", "5"][..],
+        &["1", "5", "-3"],
+        &["1", "5", "x"],
+        &["1", "5", ""],
+        &["4", "5", "6"],
+        &["1", "5", "6", "7"],
+    ] {
+        let err = args_of("click", args);
+        assert!(
+            matches!(err, Err(DesktopError::InvalidArgument(_))),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn scroll_maps_all_four_directions_to_wheel_buttons() {
+    for (direction, button) in [("up", "4"), ("down", "5"), ("left", "6"), ("right", "7")] {
+        assert_eq!(
+            args_of("scroll", &[direction]),
+            Ok(strings(&["click", button]))
+        );
+    }
+    assert!(args_of("scroll", &["sideways"]).is_err());
+}
+
+#[test]
+fn scroll_repeats_its_amount_and_moves_to_its_point_first() {
+    assert_eq!(
+        args_of("scroll", &["up", "1"]),
+        Ok(strings(&["click", "4"]))
+    );
+    assert_eq!(
+        args_of("scroll", &["down", "20"]),
+        Ok(strings(&["click", "--repeat", "20", "--delay", "50", "5"]))
+    );
+    assert_eq!(
+        args_of("scroll", &["left", "1", "10", "20"]),
+        Ok(strings(&["mousemove", "10", "20", "click", "6"]))
+    );
+    assert_eq!(
+        args_of("scroll", &["right", "3", "10", "20"]),
+        Ok(strings(&[
+            "mousemove",
+            "10",
+            "20",
+            "click",
+            "--repeat",
+            "3",
+            "--delay",
+            "50",
+            "7"
+        ]))
+    );
+    for bad in [
+        &["up", "0"][..],
+        &["up", "21"],
+        &["up", "-1"],
+        &["up", "x"],
+        &["up", "2", "10"],
+        &["up", "2", "10", "y"],
+        &["up", "2", "10", "20", "30"],
+    ] {
+        assert!(args_of("scroll", bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn type_waits_five_milliseconds_between_characters() {
+    assert_eq!(
+        args_of("type", &["hi"]),
+        Ok(strings(&["type", "--delay", "5", "--", "hi"]))
+    );
+}

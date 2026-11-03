@@ -1,0 +1,308 @@
+//! Tests of `exec` and of the `systemd-run` units' sandbox.
+
+use std::time::Duration;
+
+use super::capture::RESULT_MAX_BYTES;
+use super::exec::{
+    exec_result, EXEC_COMMAND_MAX_BYTES, EXEC_STDERR_MAX_BYTES, EXEC_STDOUT_MAX_BYTES,
+    EXEC_UNIT_GRACE_S,
+};
+use super::input::{InputOutput, CONTENT_TYPE_JSON};
+use super::session::{DesktopConfig, DesktopManager};
+use super::session_tests::{healthy_host, manager, req, running, strings, AGENT, TEST_CAP, USER};
+use crate::desktop_ready::fake::FakeProbe;
+use crate::error::DesktopError;
+use crate::host::LimitedReply;
+use crate::shared::VmKind;
+use crate::transport::Transport;
+use token_verify::input::{EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};
+
+fn json_of(out: &InputOutput) -> serde_json::Value {
+    assert_eq!(out.content_type, CONTENT_TYPE_JSON);
+    serde_json::from_slice(&out.result).unwrap()
+}
+
+const EXEC_UNIT: &str = "systemd-run --unit=magnet-exec-";
+
+#[tokio::test]
+async fn exec_runs_sh_c_as_the_agent_in_a_sandboxed_unit_in_its_home() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    let reply = LimitedReply {
+        status: 0,
+        stdout: b"hi\n".to_vec(),
+        stderr: b"warn\n".to_vec(),
+        hangs: false,
+    };
+    host.reply_limited(EXEC_UNIT, reply);
+    let out = m
+        .agent_input(
+            AGENT,
+            3,
+            "exec",
+            &strings(&["echo hi; echo warn >&2", "30"]),
+        )
+        .await
+        .unwrap();
+    let json = json_of(&out);
+    assert_eq!(json["exit_code"], 0);
+    assert_eq!(json["stdout"], "hi\n");
+    assert_eq!(json["stderr"], "warn\n");
+    assert_eq!(json["timed_out"], false);
+    assert_eq!(json["stdout_truncated"], false);
+    let calls = host.calls();
+    assert_eq!(calls.len(), before + 1, "nothing but the unit runs");
+    let run = &calls[before];
+    assert_eq!(run.program, "systemd-run");
+    assert_eq!(
+        run.args[run.args.len() - 4..],
+        strings(&["--", "/bin/sh", "-c", "echo hi; echo warn >&2"]),
+        "the command is one argv element of the only shell"
+    );
+    for arg in [
+        format!("--uid={USER}"),
+        format!("--gid={USER}"),
+        format!("--working-directory=/home/{USER}"),
+        "--slice=magnet_agent_01arz3ndektsv4rrffq69g5faw.slice".into(),
+        "--wait".into(),
+        "--pipe".into(),
+        "NoNewPrivileges=yes".into(),
+        "ProtectHome=tmpfs".into(),
+        format!("BindPaths=/home/{USER}"),
+        "RestrictAddressFamilies=AF_UNIX".into(),
+        "Environment=DISPLAY=:3".into(),
+        format!("Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority"),
+        format!("RuntimeMaxSec={}", 30 + EXEC_UNIT_GRACE_S),
+    ] {
+        assert!(run.args.contains(&arg), "missing {arg}\n{:?}", run.args);
+    }
+    assert!(!run.args.iter().any(|a| a.starts_with("Restart=")));
+    let limits = host.limits()[0];
+    assert_eq!(limits.timeout, Duration::from_secs(30));
+    assert_eq!(
+        (limits.max_stdout, limits.max_stderr),
+        (EXEC_STDOUT_MAX_BYTES, EXEC_STDERR_MAX_BYTES)
+    );
+}
+
+#[tokio::test]
+async fn exec_cuts_stdout_and_stderr_at_their_caps_and_says_so() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    let reply = LimitedReply {
+        status: 1,
+        stdout: vec![b'o'; EXEC_STDOUT_MAX_BYTES + 1],
+        stderr: vec![b'e'; EXEC_STDERR_MAX_BYTES + 7],
+        hangs: false,
+    };
+    host.reply_limited(EXEC_UNIT, reply);
+    let out = m
+        .agent_input(AGENT, 3, "exec", &strings(&["yes", "5"]))
+        .await
+        .unwrap();
+    let json = json_of(&out);
+    assert_eq!(json["exit_code"], 1);
+    assert_eq!(
+        json["stdout"].as_str().unwrap().len(),
+        EXEC_STDOUT_MAX_BYTES
+    );
+    assert_eq!(
+        json["stderr"].as_str().unwrap().len(),
+        EXEC_STDERR_MAX_BYTES
+    );
+    assert_eq!(json["stdout_truncated"], true);
+    assert_eq!(json["stderr_truncated"], true);
+}
+
+#[tokio::test]
+async fn exec_at_its_timeout_reports_timed_out_and_stops_its_unit() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    let reply = LimitedReply {
+        stdout: b"partial".to_vec(),
+        hangs: true,
+        ..LimitedReply::default()
+    };
+    host.reply_limited(EXEC_UNIT, reply);
+    let out = m
+        .agent_input(AGENT, 3, "exec", &strings(&["sleep 999", "1"]))
+        .await
+        .unwrap();
+    let json = json_of(&out);
+    assert_eq!(json["timed_out"], true);
+    assert_eq!(json["exit_code"], serde_json::Value::Null);
+    assert_eq!(json["stdout"], "partial");
+    let lines = host.lines();
+    assert!(
+        lines[before].starts_with("systemd-run --unit=magnet-exec-01arz3ndektsv4rrffq69g5faw-1 ")
+    );
+    assert_eq!(
+        lines[before + 1..],
+        ["systemctl stop magnet-exec-01arz3ndektsv4rrffq69g5faw-1.service".to_string()]
+    );
+}
+
+#[test]
+fn the_largest_exec_result_fits_the_daemon_result_cap() {
+    // Worst case exec JSON: every byte a control character, escaped as \u00XX.
+    let full = crate::host::Limited {
+        stdout: vec![1; EXEC_STDOUT_MAX_BYTES],
+        stderr: vec![1; EXEC_STDERR_MAX_BYTES],
+        ..crate::host::Limited::default()
+    };
+    assert!(exec_result(&full).len() <= RESULT_MAX_BYTES);
+}
+
+#[tokio::test]
+async fn the_unit_is_sandboxed_limited_and_listens_on_a_unix_socket_only() {
+    let host = healthy_host();
+    manager(&host)
+        .ensure(&req(VmKind::Isolated, false))
+        .await
+        .unwrap();
+    let run = host.lines().pop().unwrap();
+    for needle in [
+        &format!("--uid={USER}"),
+        "--slice=magnet_agent_01arz3ndektsv4rrffq69g5faw.slice",
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "ProtectHome=tmpfs",
+        &format!("BindPaths=/home/{USER}"),
+        "RestrictAddressFamilies=AF_UNIX",
+        "UMask=0077",
+        "MemoryMax=2G",
+        "CPUQuota=200%",
+        "TasksMax=512",
+        &format!("Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority"),
+    ] {
+        assert!(run.contains(needle), "missing {needle}\n{run}");
+    }
+    assert!(run.ends_with(&format!(
+        "-- /usr/local/libexec/magnet/desktop-session 3 /run/magnet/{USER}/vnc.sock"
+    )));
+    assert!(!run.contains("/shared"));
+    assert!(!run.contains("tcp") && !run.contains("5900"));
+}
+
+async fn unit_args(transport: Transport) -> Vec<String> {
+    let host = healthy_host();
+    let cfg = DesktopConfig {
+        transport,
+        ready_timeout: TEST_CAP,
+        ..DesktopConfig::default()
+    };
+    DesktopManager::with_probe(host.clone(), cfg, FakeProbe::ready_after(0))
+        .ensure(&req(VmKind::Isolated, false))
+        .await
+        .unwrap();
+    host.calls().pop().unwrap().args
+}
+
+#[tokio::test]
+async fn tcp_desktops_are_unix_only_with_no_ip_rules_or_proxy_env() {
+    let args = unit_args(Transport::Tcp).await;
+    assert!(args.contains(&"RestrictAddressFamilies=AF_UNIX".to_string()));
+    for banned in [
+        "AF_INET",
+        "IPAddressDeny",
+        "IPAddressAllow",
+        "SocketBindDeny",
+        "PROXY",
+        "proxy",
+    ] {
+        assert!(
+            !args.iter().any(|a| a.contains(banned)),
+            "{banned} in {args:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn vsock_desktops_reach_loopback_only_and_never_bind_ip() {
+    let args = unit_args(Transport::Vsock).await;
+    let proxy = "http://127.0.0.1:3128";
+    for prop in [
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
+        "IPAddressDeny=any".to_string(),
+        "IPAddressAllow=localhost".to_string(),
+        "SocketBindDeny=any".to_string(),
+        format!("Environment=HTTP_PROXY={proxy} HTTPS_PROXY={proxy} http_proxy={proxy} https_proxy={proxy} NO_PROXY="),
+    ] {
+        assert!(args.contains(&prop), "missing {prop}\n{args:?}");
+    }
+    let families = args
+        .iter()
+        .filter(|a| a.starts_with("RestrictAddressFamilies="));
+    assert_eq!(families.count(), 1, "{args:?}");
+}
+
+#[tokio::test]
+async fn shared_access_is_wired_only_when_allowed() {
+    let host = healthy_host();
+    let m = manager(&host);
+    m.ensure(&req(VmKind::Isolated, false)).await.unwrap();
+    let lines = host.lines();
+    assert!(lines.contains(&format!("gpasswd --delete {USER} shared")));
+    assert!(!lines.iter().any(|l| l.starts_with("usermod")));
+    assert!(!lines.contains(&"mkdir -p /shared".to_string()));
+
+    let host = healthy_host();
+    let m = manager(&host);
+    m.ensure(&req(VmKind::Isolated, true)).await.unwrap();
+    let lines = host.lines();
+    assert!(lines.contains(&format!("usermod --append --groups shared {USER}")));
+    assert!(lines.contains(&"chmod 2770 /shared".to_string()));
+    assert!(
+        lines.last().unwrap().contains("ReadWritePaths=")
+            && lines.last().unwrap().contains(" /shared")
+    );
+
+    let host = healthy_host();
+    manager(&host)
+        .ensure(&req(VmKind::Shared, false))
+        .await
+        .unwrap();
+    assert!(host
+        .lines()
+        .contains(&format!("usermod --append --groups shared {USER}")));
+}
+
+#[tokio::test]
+async fn new_kinds_are_refused_while_the_user_holds_the_lock() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    m.set_control(AGENT, true).unwrap();
+    let exec = strings(&["id", "5"]);
+    for (kind, args) in [("exec", exec), ("ui_tree", vec![]), ("screenshot", vec![])] {
+        let err = m.agent_input(AGENT, 3, kind, &args).await;
+        assert_eq!(err, Err(DesktopError::ControlHeldByUser), "{kind}");
+    }
+    assert_eq!(host.lines().len(), before);
+}
+
+#[tokio::test]
+async fn new_kinds_reject_malformed_arguments_before_touching_the_host() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    let long = "x".repeat(EXEC_COMMAND_MAX_BYTES + 1);
+    let below = (EXEC_TIMEOUT_MIN_S - 1).to_string();
+    let above = (EXEC_TIMEOUT_MAX_S + 1).to_string();
+    for (kind, args) in [
+        ("exec", strings(&["", "5"])),
+        ("exec", strings(&["id", &below])),
+        ("exec", strings(&["id", &above])),
+        ("exec", strings(&["id", "+5"])),
+        ("exec", strings(&["id"])),
+        ("exec", strings(&["a\0b", "5"])),
+        ("exec", vec![long, "5".into()]),
+        ("ui_tree", strings(&["1"])),
+        ("screenshot", strings(&["1"])),
+    ] {
+        let err = m.agent_input(AGENT, 3, kind, &args).await;
+        assert!(
+            matches!(err, Err(DesktopError::InvalidArgument(_))),
+            "{kind} {args:?}"
+        );
+    }
+    assert_eq!(host.lines().len(), before);
+}

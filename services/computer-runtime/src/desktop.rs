@@ -70,8 +70,8 @@ pub enum InputError {
     Driver(DriverError),
 }
 
-/// What the daemon returned for one agent input: the output of `exec`, `ui_tree` or
-/// `screenshot`, empty for the other kinds. Untrusted; never stored, only passed to the caller.
+/// What the daemon returned for one agent input: the output of `exec`, `ui_tree`, `screenshot`,
+/// `wait_for` or `set_value`, else empty. Untrusted; never stored, only passed to the caller.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct AgentOutput {
     /// The output bytes.
@@ -126,7 +126,7 @@ pub struct AgentInput {
     pub agent_id: String,
     /// X display number of the agent's desktop.
     pub display: i32,
-    /// `move`, `click`, `scroll`, `type` or `key`.
+    /// The daemon's input kind, as [`token_verify::input::input_of`] derives it.
     pub kind: String,
     /// The kind's arguments, as the daemon defines them.
     pub args: Vec<String>,

@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use guard_proto::guard::v1::KeySet;
+use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
+use guard_proto::vmdaemon::v1::{self as pb, AgentInputRequest, AgentInputResponse};
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use token_verify::keys::{KeyPublisher, KeyState};
@@ -17,10 +19,10 @@ use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::Server;
-use tonic::Code;
+use tonic::{Code, Request, Response, Status, Streaming};
 
 use super::*;
-use crate::desktop::{DesktopDriver, GrpcDesktopDriver};
+use crate::desktop::{AgentInput, DesktopDriver, GrpcDesktopDriver};
 use crate::driver::firecracker::config::tests::{base_env, parse};
 use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::driver::firecracker::layout::VmLayout;
@@ -67,9 +69,75 @@ fn fc_config(state_dir: &Path) -> FirecrackerConfig {
     parse(&env).unwrap()
 }
 
+/// The stub daemon's `Desktop`: records each `AgentInput`, answering [`OBSERVED`]; no more.
+#[derive(Clone, Default)]
+struct StubDesktop {
+    inputs: Arc<Mutex<Vec<AgentInputRequest>>>,
+}
+
+/// What the stub daemon answers every input: an observation.
+const OBSERVED: &[u8] = br#"{"changed":true,"focused":{"role":"entry","name":"Qty"}}"#;
+/// The media type of [`OBSERVED`].
+const OBSERVED_TYPE: &str = "application/json";
+
+#[async_trait::async_trait]
+impl Desktop for StubDesktop {
+    type StreamDesktopStream = tokio_stream::Empty<Result<pb::StreamDesktopResponse, Status>>;
+
+    async fn agent_input(
+        &self,
+        request: Request<AgentInputRequest>,
+    ) -> Result<Response<AgentInputResponse>, Status> {
+        self.inputs.lock().unwrap().push(request.into_inner());
+        Ok(Response::new(AgentInputResponse {
+            result: OBSERVED.to_vec(),
+            content_type: OBSERVED_TYPE.into(),
+        }))
+    }
+    async fn ensure_desktop(
+        &self,
+        _: Request<pb::EnsureDesktopRequest>,
+    ) -> Result<Response<pb::EnsureDesktopResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn stop_desktop(
+        &self,
+        _: Request<pb::StopDesktopRequest>,
+    ) -> Result<Response<pb::StopDesktopResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn stream_desktop(
+        &self,
+        _: Request<Streaming<pb::StreamDesktopRequest>>,
+    ) -> Result<Response<Self::StreamDesktopStream>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn set_control(
+        &self,
+        _: Request<pb::SetControlRequest>,
+    ) -> Result<Response<pb::SetControlResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn check_packages(
+        &self,
+        _: Request<pb::CheckPackagesRequest>,
+    ) -> Result<Response<pb::CheckPackagesResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn reinstall_packages(
+        &self,
+        _: Request<pb::ReinstallPackagesRequest>,
+    ) -> Result<Response<pb::ReinstallPackagesResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+}
+
 /// The stub daemon: `KeyDistribution` over mTLS, answering the runtime `PERMISSION_DENIED`
-/// (a handled call, so it proves the request arrived with the client certificate).
-async fn serve_daemon(ca: &TestCa) -> (SocketAddr, oneshot::Sender<()>, JoinHandle<()>) {
+/// (a handled call, so it proves the request arrived with the client certificate); `desktop`.
+async fn serve_daemon(
+    ca: &TestCa,
+    desktop: StubDesktop,
+) -> (SocketAddr, oneshot::Sender<()>, JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let (stop, stopped) = oneshot::channel();
@@ -80,6 +148,7 @@ async fn serve_daemon(ca: &TestCa) -> (SocketAddr, oneshot::Sender<()>, JoinHand
             Arc::new(KeyState::new()),
             GUARD_WORKLOAD,
         )))
+        .add_service(DesktopServer::new(desktop))
         .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
             let _ = stopped.await;
         });
@@ -142,6 +211,7 @@ struct Rig {
     server: JoinHandle<()>,
     mux: JoinHandle<()>,
     seen: Arc<Mutex<Vec<String>>>,
+    desktop: StubDesktop,
     _dir: tempfile::TempDir,
 }
 
@@ -157,7 +227,8 @@ impl Rig {
         let layout = VmLayout::new(&cfg, VM_ID).unwrap();
         std::fs::create_dir_all(layout.run_dir()).unwrap();
         let ca = TestCa::new();
-        let (addr, stop, server) = serve_daemon(&ca).await;
+        let desktop = StubDesktop::default();
+        let (addr, stop, server) = serve_daemon(&ca, desktop.clone()).await;
         let (mux, seen) = bridge_mux(&layout.vsock_socket(), addr, refused);
         Self {
             cfg,
@@ -166,6 +237,7 @@ impl Rig {
             server,
             mux,
             seen,
+            desktop,
             _dir: dir,
         }
     }
@@ -290,4 +362,38 @@ fn the_url_dialer_substitutes_the_vm_id() {
         dialer.url(&vm()),
         format!("https://{VM_ID}.vms.internal:4231")
     );
+}
+
+/// An input of `kind` with `args`, as the runtime hands it to the driver.
+fn input(kind: &str, args: &[&str]) -> AgentInput {
+    AgentInput {
+        agent_id: "01ARZ3NDEKTSV4RRFFQ69G5FAW".into(),
+        display: 3,
+        kind: kind.into(),
+        args: args.iter().map(|a| (*a).to_string()).collect(),
+        execution_token: "token".into(),
+        tool_ref: format!("computer@1:{kind}"),
+        arguments: b"{}".to_vec(),
+        destination: "desktop".into(),
+        credential_handle: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn new_input_kinds_reach_the_daemon_unchanged_and_its_observation_comes_back() {
+    let rig = Rig::start().await;
+    let driver = ready_driver(&rig, mtls(&rig.ca, RUNTIME_URI), LONG_READY_CAP);
+    for (kind, args) in [
+        ("wait_for", &["Saved", "10", "false"][..]),
+        ("set_value", &["5", "6", "Blue"]),
+        ("scroll", &["down", "3", "7", "8"]),
+    ] {
+        let sent = input(kind, args);
+        let out = driver.agent_input(&vm(), &sent).await.unwrap();
+        assert_eq!(out.result, OBSERVED, "{kind}");
+        assert_eq!(out.content_type, OBSERVED_TYPE, "{kind}");
+        let got = rig.desktop.inputs.lock().unwrap().pop().unwrap();
+        assert_eq!((got.kind, got.args), (sent.kind, sent.args), "{kind}");
+    }
+    rig.stop().await;
 }

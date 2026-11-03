@@ -1,4 +1,5 @@
 import type { AgentToolGrant } from './agent-tools.js';
+import { COMPUTER_SCHEMA } from './first-party-tools-computer.js';
 import {
   ROUTINES_DESCRIPTION,
   ROUTINES_RISK_CLASSES,
@@ -11,6 +12,7 @@ import {
   SKILLS_SCHEMA,
 } from './first-party-tools-skills.js';
 
+export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
 export { SKILLS_DESTINATION } from './first-party-tools-skills.js';
 
@@ -42,6 +44,8 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
       'key',
       'scroll',
       'exec',
+      'wait_for',
+      'set_value',
       'ui_tree',
       'screenshot',
       'install_packages',
@@ -77,9 +81,6 @@ export const WEB_SEARCH_DESTINATION = 'https://api.search.brave.com/res/v1/web/s
 export const WEB_SEARCH_CREDENTIAL_HANDLE = 'web-search';
 /** Destination of the `files` tool: the agent's own shared folder, served in-platform. */
 export const FILES_DESTINATION = 'internal:files';
-
-/** Destination of the `computer` tool: the agent's own desktop VM, served in-platform. */
-export const COMPUTER_DESTINATION = 'internal:computer';
 
 const WEB_FETCH_SCHEMA: Record<string, unknown> = {
   allowed_domains: ['*'],
@@ -232,76 +233,6 @@ const FILES_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** One `computer` action: input_schema is a strict object over `properties`; all required except `optional`. */
-function computerAction(
-  description: string,
-  properties: Record<string, unknown> = {},
-  optional: readonly string[] = [],
-): Record<string, unknown> {
-  return {
-    description,
-    destination: COMPUTER_DESTINATION,
-    input_schema: {
-      type: 'object',
-      properties,
-      required: Object.keys(properties).filter((k) => !optional.includes(k)),
-      additionalProperties: false,
-    },
-  };
-}
-
-/** Debian package name accepted by `install_packages`. */
-const PACKAGE_NAME_PATTERN = '^[a-z0-9][a-z0-9+.-]{1,62}$';
-/** Most packages one `install_packages` call may name. */
-const MAX_INSTALL_PACKAGES = 10;
-
-const COMPUTER_SCHEMA: Record<string, unknown> = {
-  allowed_domains: [COMPUTER_DESTINATION],
-  actions: {
-    move: computerAction('Move the mouse pointer to screen coordinates.', {
-      x: { type: 'integer', description: 'Horizontal pixel position.' },
-      y: { type: 'integer', description: 'Vertical pixel position.' },
-    }),
-    click: computerAction(
-      'Click a mouse button, optionally at screen coordinates x,y (both required together). Prefer this over move+click.',
-      {
-        button: { type: 'string', description: 'Mouse button: 1 left, 2 middle, 3 right.' },
-        x: { type: 'integer', description: 'Horizontal pixel position; give with y.' },
-        y: { type: 'integer', description: 'Vertical pixel position; give with x.' },
-      },
-      ['x', 'y'],
-    ),
-    type: computerAction('Type text into the focused window.', {
-      text: { type: 'string', description: 'The text to type.' },
-    }),
-    key: computerAction('Press a key or key combination.', {
-      combo: { type: 'string', description: 'Key combination, for example ctrl+l.' },
-    }),
-    scroll: computerAction('Scroll at the current pointer position.', {
-      direction: { type: 'string', description: 'One of up, down, left, right.' },
-    }),
-    exec: computerAction('Run a shell command in the VM and return its output.', {
-      command: { type: 'string', description: 'The shell command to run.' },
-      timeout_s: { type: 'integer', description: 'Seconds to wait before the command is stopped.' },
-    }),
-    ui_tree: computerAction('Return the accessibility tree of the current desktop.'),
-    screenshot: computerAction('Capture the screen as an image.'),
-    install_packages: computerAction(
-      'Install Debian packages (apt) in your VM. Ask the user first; every install needs their approval. Only what the task needs.',
-      {
-        packages: {
-          type: 'array',
-          items: { type: 'string', pattern: PACKAGE_NAME_PATTERN },
-          minItems: 1,
-          maxItems: MAX_INSTALL_PACKAGES,
-          uniqueItems: true,
-          description: 'Debian package names to install, in order.',
-        },
-      },
-    ),
-  },
-};
-
 /**
  * The rows migration 0056 seeds. A DB test asserts the migration equals this list, so the
  * executors, the guard and the migration cannot drift apart.
@@ -346,7 +277,10 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       'use screenshot to see the screen or verify an outcome. Use move, click, type, key and ' +
       'scroll only when exec cannot do it. Use ui_tree first and click at the center of an ' +
       "element's bounds; take screenshots only to verify visually. ui_tree returns a compact " +
-      'flat numbered list: [n] role "name" = value {states} @x,y,w,h.',
+      'flat numbered list: [n] role "name" = value {states} @x,y,w,h. move, click, type, key, ' +
+      'scroll and set_value return JSON {changed, focused}: changed says whether the screen ' +
+      'changed (null when unknown); focused is the focused element {window_title, role, name, ' +
+      'value?} or null. wait_for returns JSON {found, waited_ms, match?}.',
     schema: COMPUTER_SCHEMA,
     riskClasses: {
       move: 'write-reversible',
@@ -355,6 +289,8 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       key: 'write-reversible',
       scroll: 'write-reversible',
       exec: 'write-reversible',
+      wait_for: 'read',
+      set_value: 'write-reversible',
       ui_tree: 'read',
       screenshot: 'read',
       install_packages: 'write-irreversible',

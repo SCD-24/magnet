@@ -3,6 +3,7 @@
 //! daemon can check that an input matches the tool call its action token was minted for.
 
 use std::collections::HashSet;
+use std::ops::RangeInclusive;
 
 use serde_json::Value;
 
@@ -16,15 +17,32 @@ pub const EXEC_TIMEOUT_MAX_S: i64 = 600;
 pub const INSTALL_PACKAGES_MIN: usize = 1;
 /// Most packages one `install_packages` call names.
 pub const INSTALL_PACKAGES_MAX: usize = 10;
+/// Fewest characters a `wait_for` text has.
+pub const WAIT_TEXT_MIN_CHARS: usize = 1;
+/// Most characters a `wait_for` text has.
+pub const WAIT_TEXT_MAX_CHARS: usize = 200;
+/// Shortest `wait_for` timeout, in seconds.
+pub const WAIT_TIMEOUT_MIN_S: i64 = 1;
+/// Longest `wait_for` timeout, in seconds.
+pub const WAIT_TIMEOUT_MAX_S: i64 = 30;
+/// `wait_for` timeout when the call names none, in seconds.
+pub const WAIT_TIMEOUT_DEFAULT_S: i64 = 10;
+/// Fewest wheel notches of one `scroll`; also its default.
+pub const SCROLL_AMOUNT_MIN: i64 = 1;
+/// Most wheel notches of one `scroll`.
+pub const SCROLL_AMOUNT_MAX: i64 = 20;
+/// Longest `set_value` value, in bytes.
+pub const SET_VALUE_MAX_BYTES: usize = 4_096;
 /// Shortest package name, in bytes: one leading character and at least one more.
 const PACKAGE_NAME_MIN: usize = 2;
 /// Longest package name, in bytes.
-const PACKAGE_NAME_MAX: usize = 63;
+pub(crate) const PACKAGE_NAME_MAX: usize = 63;
 
 /// One input action for the VM daemon's `AgentInput`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
-    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `install`, `ui_tree` or `screenshot`.
+    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `install`, `ui_tree`, `screenshot`,
+    /// `wait_for` or `set_value`.
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
     pub args: Vec<String>,
@@ -57,6 +75,106 @@ fn click_keys(args: &Value) -> Option<&'static [&'static str]> {
     match (args.get("x"), args.get("y")) {
         (None, None) => Some(&["button"]),
         (Some(_), Some(_)) if is_int("x") && is_int("y") => Some(&["button", "x", "y"]),
+        _ => None,
+    }
+}
+
+/// An optional argument that is present but not valid.
+struct Invalid;
+
+/// Maps a tool's arguments to the daemon's input arguments; `None` when they are invalid.
+type ArgsOf = fn(&Value) -> Option<Vec<String>>;
+
+/// `x` and `y` of `args`: `Ok(None)` when both are absent, `Err` unless both are integers.
+fn point(args: &Value) -> Result<Option<(i64, i64)>, Invalid> {
+    match (args.get("x"), args.get("y")) {
+        (None, None) => Ok(None),
+        (Some(x), Some(y)) => match (x.as_i64(), y.as_i64()) {
+            (Some(x), Some(y)) => Ok(Some((x, y))),
+            _ => Err(Invalid),
+        },
+        _ => Err(Invalid),
+    }
+}
+
+/// The optional integer `key` of `args`: `Ok(None)` when absent, `Err` outside `range`.
+fn optional_int(
+    args: &Value,
+    key: &str,
+    range: RangeInclusive<i64>,
+) -> Result<Option<i64>, Invalid> {
+    match args.get(key) {
+        None => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| range.contains(n))
+            .map(Some)
+            .ok_or(Invalid),
+    }
+}
+
+/// `scroll` is `[direction]` alone, else `[direction, amount]` plus `x y` when given.
+fn scroll_args(arguments: &Value) -> Option<Vec<String>> {
+    let direction = text(arguments, "direction")?;
+    let amount = optional_int(arguments, "amount", SCROLL_AMOUNT_MIN..=SCROLL_AMOUNT_MAX).ok()?;
+    let at = point(arguments).ok()?;
+    let keys = 1 + usize::from(amount.is_some()) + if at.is_some() { 2 } else { 0 };
+    if arguments.as_object()?.len() != keys {
+        return None;
+    }
+    let mut args = vec![direction];
+    if amount.is_some() || at.is_some() {
+        args.push(amount.unwrap_or(SCROLL_AMOUNT_MIN).to_string());
+    }
+    if let Some((x, y)) = at {
+        args.extend([x.to_string(), y.to_string()]);
+    }
+    Some(args)
+}
+
+/// `wait_for` is always `[text, timeout_s, gone]`, with the defaults filled in.
+fn wait_for_args(arguments: &Value) -> Option<Vec<String>> {
+    let obj = arguments.as_object()?;
+    let text = obj
+        .get("text")?
+        .as_str()
+        .filter(|t| (WAIT_TEXT_MIN_CHARS..=WAIT_TEXT_MAX_CHARS).contains(&t.chars().count()))?;
+    let timeout = optional_int(
+        arguments,
+        "timeout_s",
+        WAIT_TIMEOUT_MIN_S..=WAIT_TIMEOUT_MAX_S,
+    )
+    .ok()?;
+    let gone = match obj.get("gone") {
+        None => false,
+        Some(v) => v.as_bool()?,
+    };
+    let keys = 1 + usize::from(timeout.is_some()) + usize::from(obj.contains_key("gone"));
+    (obj.len() == keys).then(|| {
+        let timeout = timeout.unwrap_or(WAIT_TIMEOUT_DEFAULT_S);
+        vec![text.to_owned(), timeout.to_string(), gone.to_string()]
+    })
+}
+
+/// `set_value` is `[x, y, value]`: integer coordinates and a string of at most
+/// [`SET_VALUE_MAX_BYTES`] without NUL.
+fn set_value_args(arguments: &Value) -> Option<Vec<String>> {
+    let (x, y) = point(arguments).ok()??;
+    let value = arguments
+        .get("value")?
+        .as_str()
+        .filter(|v| v.len() <= SET_VALUE_MAX_BYTES && !v.contains('\0'))?;
+    (arguments.as_object()?.len() == 3).then(|| vec![x.to_string(), y.to_string(), value.into()])
+}
+
+/// The input kind and argument mapping of a tool whose arguments are more than a fixed key
+/// list; `None` for any other tool.
+fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
+    match name {
+        "install_packages" => Some(("install", install_args)),
+        "scroll" => Some(("scroll", scroll_args)),
+        "wait_for" => Some(("wait_for", wait_for_args)),
+        "set_value" => Some(("set_value", set_value_args)),
         _ => None,
     }
 }
@@ -96,19 +214,15 @@ fn package_name_ok(name: &str) -> bool {
 pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
     let name = tool_ref.strip_prefix(TOOL_PREFIX)?;
     let obj = arguments.as_object()?;
+    if let Some((kind, args_of)) = shaped(name) {
+        return args_of(arguments).map(|args| Input { kind, args });
+    }
     let (kind, keys): (&'static str, &[&str]) = match name {
         "move" => ("move", &["x", "y"]),
         "click" => ("click", click_keys(arguments)?),
-        "scroll" => ("scroll", &["direction"]),
         "type" => ("type", &["text"]),
         "key" => ("key", &["combo"]),
         "exec" => ("exec", &["command", "timeout_s"]),
-        "install_packages" => {
-            return install_args(arguments).map(|args| Input {
-                kind: "install",
-                args,
-            })
-        }
         "ui_tree" => ("ui_tree", &[]),
         "screenshot" => ("screenshot", &[]),
         _ => return None,
@@ -124,186 +238,4 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         .map(|k| text(arguments, k))
         .collect::<Option<Vec<_>>>()?;
     Some(Input { kind, args })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn tools_map_to_desktop_inputs() {
-        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        assert_eq!(
-            input_of("computer@1:move", &v(r#"{"x":10,"y":20}"#)),
-            Some(Input {
-                kind: "move",
-                args: vec!["10".into(), "20".into()]
-            })
-        );
-        assert_eq!(
-            input_of("computer@1:click", &v(r#"{"button":"1"}"#)).map(|i| i.kind),
-            Some("click")
-        );
-        assert_eq!(
-            input_of("computer@1:type", &v(r#"{"text":"hi"}"#)).map(|i| i.args),
-            Some(vec!["hi".to_string()])
-        );
-        assert_eq!(
-            input_of("computer@1:key", &v(r#"{"combo":"ctrl+l"}"#))
-                .unwrap()
-                .kind,
-            "key"
-        );
-        assert_eq!(
-            input_of("computer@1:scroll", &v(r#"{"direction":"up"}"#))
-                .unwrap()
-                .kind,
-            "scroll"
-        );
-    }
-
-    #[test]
-    fn click_takes_optional_integer_coordinates_together() {
-        let click = |a: Value| input_of("computer@1:click", &a);
-        assert_eq!(
-            click(json!({"button": "1"})).map(|i| i.args),
-            Some(vec!["1".to_string()])
-        );
-        assert_eq!(
-            click(json!({"button": "1", "x": 10, "y": 20})),
-            Some(Input {
-                kind: "click",
-                args: vec!["1".into(), "10".into(), "20".into()]
-            })
-        );
-        for bad in [
-            json!({"button": "1", "x": 10}),
-            json!({"button": "1", "y": 20}),
-            json!({"x": 10, "y": 20}),
-            json!({"button": "1", "x": 1.5, "y": 2}),
-            json!({"button": "1", "x": "10", "y": "20"}),
-            json!({"button": "1", "x": 1, "y": 2, "z": 3}),
-        ] {
-            assert_eq!(click(bad), None);
-        }
-    }
-
-    #[test]
-    fn exec_ui_tree_and_screenshot_map_with_strict_args() {
-        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        assert_eq!(
-            input_of(
-                "computer@1:exec",
-                &v(r#"{"command":"ls -l","timeout_s":30}"#)
-            ),
-            Some(Input {
-                kind: "exec",
-                args: vec!["ls -l".into(), "30".into()]
-            })
-        );
-        for edge in [EXEC_TIMEOUT_MIN_S, EXEC_TIMEOUT_MAX_S] {
-            let a = serde_json::json!({"command": "true", "timeout_s": edge});
-            assert!(input_of("computer@1:exec", &a).is_some());
-        }
-        for (tool, kind) in [("ui_tree", "ui_tree"), ("screenshot", "screenshot")] {
-            assert_eq!(
-                input_of(&format!("computer@1:{tool}"), &v("{}")),
-                Some(Input { kind, args: vec![] })
-            );
-            assert_eq!(
-                input_of(&format!("computer@1:{tool}"), &v(r#"{"x":1}"#)),
-                None
-            );
-        }
-    }
-
-    #[test]
-    fn invalid_exec_args_map_to_nothing() {
-        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        let exec = |a: Value| input_of("computer@1:exec", &a);
-        assert_eq!(exec(v(r#"{"command":"","timeout_s":30}"#)), None);
-        assert_eq!(exec(v(r#"{"command":5,"timeout_s":30}"#)), None);
-        assert_eq!(exec(v(r#"{"command":"ls"}"#)), None);
-        assert_eq!(exec(v(r#"{"command":"ls","timeout_s":"30"}"#)), None);
-        assert_eq!(exec(v(r#"{"command":"ls","timeout_s":1.5}"#)), None);
-        assert_eq!(
-            exec(v(r#"{"command":"ls","timeout_s":30,"cwd":"/"}"#)),
-            None
-        );
-        let below = serde_json::json!({"command": "ls", "timeout_s": EXEC_TIMEOUT_MIN_S - 1});
-        let above = serde_json::json!({"command": "ls", "timeout_s": EXEC_TIMEOUT_MAX_S + 1});
-        assert_eq!(exec(below), None);
-        assert_eq!(exec(above), None);
-    }
-
-    #[test]
-    fn unsupported_or_malformed_inputs_map_to_nothing() {
-        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-        assert_eq!(input_of("computer@1:format", &v("{}")), None);
-        assert_eq!(input_of("computer@2:click", &v(r#"{"button":"1"}"#)), None);
-        assert_eq!(input_of("shell@1:click", &v(r#"{"button":"1"}"#)), None);
-        assert_eq!(input_of("computer@1:click", &v("{}")), None);
-        assert_eq!(
-            input_of("computer@1:click", &v(r#"{"button":"1","extra":1}"#)),
-            None
-        );
-        assert_eq!(input_of("computer@1:click", &v(r#"{"button":1.5}"#)), None);
-        assert_eq!(input_of("computer@1:click", &v("[1]")), None);
-    }
-
-    #[test]
-    fn install_packages_maps_to_install_with_the_names_in_order() {
-        let install = |a: Value| input_of("computer@1:install_packages", &a);
-        assert_eq!(
-            install(json!({"packages": ["curl"]})),
-            Some(Input {
-                kind: "install",
-                args: vec!["curl".into()]
-            })
-        );
-        let names: Vec<String> = (0..INSTALL_PACKAGES_MAX)
-            .map(|i| format!("pkg{i}"))
-            .collect();
-        assert_eq!(
-            install(json!({ "packages": names })).map(|i| i.args),
-            Some(names)
-        );
-        assert_eq!(
-            install(json!({"packages": ["a+b", "c.d-e", "0x"]})).map(|i| i.args),
-            Some(vec!["a+b".into(), "c.d-e".into(), "0x".into()])
-        );
-        let longest = format!("a{}", "b".repeat(PACKAGE_NAME_MAX - 1));
-        assert!(install(json!({ "packages": [longest] })).is_some());
-    }
-
-    #[test]
-    fn invalid_install_packages_map_to_nothing() {
-        let install = |a: Value| input_of("computer@1:install_packages", &a);
-        let eleven: Vec<String> = (0..=INSTALL_PACKAGES_MAX)
-            .map(|i| format!("p{i:02}"))
-            .collect();
-        let too_long = format!("a{}", "b".repeat(PACKAGE_NAME_MAX));
-        for bad in [
-            json!({}),
-            json!({"packages": []}),
-            json!({"packages": "curl"}),
-            json!({"packages": {"0": "curl"}}),
-            json!({"packages": eleven}),
-            json!({"packages": [5]}),
-            json!({"packages": [null]}),
-            json!({"packages": ["curl", "curl"]}),
-            json!({"packages": ["x"]}),
-            json!({"packages": ["Curl"]}),
-            json!({"packages": ["-curl"]}),
-            json!({"packages": ["+curl"]}),
-            json!({"packages": ["cu_rl"]}),
-            json!({"packages": ["cu rl"]}),
-            json!({"packages": ["cürl"]}),
-            json!({"packages": [too_long]}),
-            json!({"packages": ["curl"], "extra": 1}),
-        ] {
-            assert_eq!(install(bad.clone()), None, "{bad}");
-        }
-    }
 }
