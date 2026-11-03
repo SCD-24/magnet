@@ -113,6 +113,15 @@ function renderSection(
   return { ...out, setActive: (active: boolean) => out.rerender(view(active)) };
 }
 
+async function startWatching(access: ComputerAccess, connect = false) {
+  const out = renderSection(access);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+  await settle();
+  if (connect) act(() => void FakeRfb.last?.dispatchEvent(new Event('connect')));
+  return out;
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket;
@@ -164,13 +173,7 @@ describe('ComputerSection', () => {
       control_requested: false,
       expires_at: 900,
     });
-    renderSection(access);
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
-    await settle();
-    act(() => {
-      FakeRfb.last?.dispatchEvent(new Event('connect'));
-    });
+    await startWatching(access, true);
     fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
     await settle();
     expect(setControl).toHaveBeenCalledWith('a1', {
@@ -224,10 +227,7 @@ describe('ComputerSection', () => {
 
   it('disconnects when the tab is left', async () => {
     const { access } = setup('agent');
-    const { setActive } = renderSection(access);
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
-    await settle();
+    const { setActive } = await startWatching(access);
     setActive(false);
     expect(FakeRfb.last?.disconnect).toHaveBeenCalled();
     expect(FakeSocket.last?.close).toHaveBeenCalled();
@@ -235,20 +235,14 @@ describe('ComputerSection', () => {
 
   it('disconnects on unmount', async () => {
     const { access } = setup('agent');
-    const { unmount } = renderSection(access);
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
-    await settle();
+    const { unmount } = await startWatching(access);
     unmount();
     expect(FakeRfb.last?.disconnect).toHaveBeenCalled();
   });
 
   it('disconnects after the document stays hidden for a minute', async () => {
     const { access } = setup('agent');
-    renderSection(access);
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
-    await settle();
+    await startWatching(access);
     const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -263,13 +257,7 @@ describe('ComputerSection', () => {
 
   it('expands into a dialog that closes on Escape and keeps the connection', async () => {
     const { access } = setup('agent');
-    renderSection(access);
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
-    await settle();
-    act(() => {
-      FakeRfb.last?.dispatchEvent(new Event('connect'));
-    });
+    await startWatching(access, true);
     fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
     const dialog = screen.getByRole('dialog', { name: 'Computer view' });
     expect(dialog).toContainElement(FakeRfb.last?.target ?? null);
@@ -278,6 +266,43 @@ describe('ComputerSection', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(FakeRfb.last?.disconnect).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Expand' })).toBeInTheDocument();
+  });
+
+  describe('taking over opens the full-window viewer', () => {
+    const lock = (holder: 'user' | 'agent', version: number) =>
+      ({ lock: holder, lock_version: version, control_requested: false, expires_at: 900 }) as const;
+    const viewer = () => screen.queryByRole('dialog', { name: 'Computer view' });
+    async function takeOver() {
+      const { access, setControl } = setup('agent');
+      await startWatching(access, true);
+      setControl.mockResolvedValueOnce(lock('user', 2));
+      fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+      await settle();
+      return setControl;
+    }
+    it('expands on a successful take over, with Hand back in the viewer', async () => {
+      await takeOver();
+      expect(viewer()).toContainElement(FakeRfb.last?.target ?? null);
+      expect(viewer()).toHaveTextContent('Hand back');
+    });
+
+    it('closes on a successful hand back and focuses Take over', async () => {
+      const setControl = await takeOver();
+      expect(viewer()).toBeInTheDocument();
+      setControl.mockResolvedValueOnce(lock('agent', 3));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand back' }));
+      await settle();
+      expect(viewer()).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Take over' })).toHaveFocus();
+    });
+
+    it('stays open with the failure banner when the hand back fails', async () => {
+      const setControl = await takeOver();
+      setControl.mockRejectedValueOnce(new ApiError(500, 'unknown'));
+      fireEvent.click(screen.getByRole('button', { name: 'Hand back' }));
+      await settle();
+      expect(viewer()).toHaveTextContent("Couldn't hand back");
+    });
   });
 
   it("says agent computers aren't available yet, with a docs link and no controls", async () => {
@@ -329,10 +354,7 @@ describe('ComputerSection', () => {
     }
 
     async function watchThenEnd(access: ComputerAccess, code: number): Promise<void> {
-      renderSection(access);
-      await settle();
-      fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
-      await settle();
+      await startWatching(access);
       report(access, 'asleep');
       await closeWith(code);
       await settle();

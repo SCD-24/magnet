@@ -174,6 +174,10 @@ test('hands back before the view disconnects when the tab is left', async ({ pag
   const { computer } = await openComputer(page);
   await computer.getByRole('button', { name: 'Take over' }).click();
   await expect(computer.getByRole('application')).toBeVisible();
+  await page
+    .getByRole('dialog', { name: 'Computer view' })
+    .getByRole('button', { name: 'Close' })
+    .click();
   await page.getByRole('tab', { name: 'Overview' }).click();
   await expect
     .poll(async () => (await mock(request)).controlPosts.map((post) => post.action))
@@ -181,12 +185,48 @@ test('hands back before the view disconnects when the tab is left', async ({ pag
   expect((await mock(request)).state).toBe('agent');
 });
 
+/** Expects the viewer to cover the window, with the live frame below the head and banner. */
+async function expectFullWindow(page: Page, dialog: Locator): Promise<void> {
+  await expect(dialog).toBeVisible();
+  const viewport = page.viewportSize() as { width: number; height: number };
+  const box = await dialog.boundingBox();
+  expect(box).toMatchObject({ x: 0, y: 0, width: viewport.width, height: viewport.height });
+  const frame = await dialog.locator('.computer-frame').boundingBox();
+  const head = await dialog.locator('.computer-viewer-head').boundingBox();
+  expect(frame?.width).toBeGreaterThan(viewport.width * 0.9);
+  expect(head?.y).toBeLessThan(frame?.y ?? 0);
+}
+
+test('Expand while only watching opens the viewer at full window size', async ({ page }) => {
+  const { computer } = await openComputer(page);
+  await computer.getByRole('button', { name: 'Expand' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Computer view' });
+  await expectFullWindow(page, dialog);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(computer.getByRole('button', { name: 'Expand' })).toBeFocused();
+});
+
+test('take over fills the window and Hand back leaves it', async ({ page }) => {
+  const { computer } = await openComputer(page);
+  await computer.getByRole('button', { name: 'Take over' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Computer view' });
+  await expectFullWindow(page, dialog);
+  const frame = await dialog.locator('.computer-frame').boundingBox();
+  const banner = await dialog.locator(BANNER).boundingBox();
+  expect(frame?.y).toBeGreaterThanOrEqual((banner?.y ?? 0) + (banner?.height ?? 0));
+  const handBack = dialog.getByRole('button', { name: 'Hand back' });
+  await expect(handBack).toBeInViewport();
+  await handBack.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(computer.getByRole('button', { name: 'Take over' })).toBeFocused();
+});
+
 test('keeps the banner in the expanded view and Escape stays with the desktop', async ({
   page,
 }) => {
   const { computer } = await openComputer(page);
   await computer.getByRole('button', { name: 'Take over' }).click();
-  await computer.getByRole('button', { name: 'Expand' }).click();
   const dialog = page.getByRole('dialog', { name: 'Computer view' });
   await expect(dialog.locator(BANNER)).toContainText("You're in control.");
   await expectAccessible(page, '.computer-viewer');

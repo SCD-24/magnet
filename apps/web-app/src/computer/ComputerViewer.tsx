@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { trapTab } from '../a11y/focusTrap';
 import { LiveView } from './LiveView';
+import { focusHandBack } from './useComputerSession';
 
 /** Props of ComputerViewer. */
 export interface ComputerViewerProps {
@@ -18,6 +19,7 @@ interface Keys {
   dialog: RefObject<HTMLElement>;
   close: RefObject<HTMLElement>;
   onClose: () => void;
+  driving: boolean;
   keepsEscape: () => boolean;
 }
 
@@ -42,7 +44,10 @@ function keyHandler(keys: RefObject<Keys>) {
   };
 }
 
-/** Moves focus to Close on open and back to the opener on close; Escape closes, Tab stays inside. */
+/**
+ * Moves focus to Close on open and back to the opener on close; Escape closes, Tab stays inside.
+ * An opener that left with the open (Take over) hands focus to Hand back while the user drives.
+ */
 function useViewerKeys(keys: Keys): void {
   const latest = useRef(keys);
   latest.current = keys;
@@ -54,7 +59,8 @@ function useViewerKeys(keys: Keys): void {
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
-      opener?.focus?.();
+      if (opener?.isConnected && opener !== document.body) opener.focus();
+      else if (latest.current.driving) focusHandBack();
     };
   }, [close]);
 }
@@ -108,7 +114,7 @@ export function ComputerViewer(props: ComputerViewerProps) {
   const { host, onClose, handle, driving = false, banner } = props;
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useViewerKeys({ dialog, close, onClose, keepsEscape: () => keeps(driving, host) });
+  useViewerKeys({ dialog, close, onClose, driving, keepsEscape: () => keeps(driving, host) });
   return (
     <div className="computer-viewer-backdrop">
       <div
