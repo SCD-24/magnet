@@ -5,6 +5,17 @@ export interface Env {
   platformApiUrl: string;
   platformWsUrl: string;
   eventIngestionUrl: string;
+  /** Where the Tools page's "Request a tool" link goes. */
+  toolRequestUrl: string;
+}
+
+/** Used when VITE_TOOL_REQUEST_URL is unset or empty. */
+const DEFAULT_TOOL_REQUEST_URL =
+  'https://github.com/SCD-24/magnet/issues/new?template=tool-request.yml';
+
+/** `value`, or `fallback` when it is unset or empty (a blank build arg counts as unset). */
+function orDefault(value: string | undefined, fallback: string): string {
+  return value === undefined || value === '' ? fallback : value;
 }
 
 /**
@@ -20,5 +31,6 @@ export function getEnv(): Env {
     platformApiUrl: env.VITE_PLATFORM_API_URL ?? '',
     platformWsUrl: env.VITE_PLATFORM_WS_URL ?? '',
     eventIngestionUrl: env.VITE_EVENT_INGESTION_URL ?? '',
+    toolRequestUrl: orDefault(env.VITE_TOOL_REQUEST_URL, DEFAULT_TOOL_REQUEST_URL),
   };
 }

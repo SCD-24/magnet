@@ -22,6 +22,8 @@ const MIN_QUOTED_LENGTH = 2;
  * computer-runtime without KVM). The SHARED_FILES_*
  * settings are opt-in. WEB_SEARCH_PROVIDER may be empty:
  * the manifests then default it to `brave`, and each user turns web search on with their own key.
+ * VITE_TOOL_REQUEST_URL may be empty: the web app then links "Request a tool" to its built-in
+ * issue template URL.
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -44,6 +46,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'SHARED_FILES_S3_BUCKET',
   'SHARED_FILES_QUOTA_BYTES',
   'WEB_SEARCH_PROVIDER',
+  'VITE_TOOL_REQUEST_URL',
 ]);
 
 /**

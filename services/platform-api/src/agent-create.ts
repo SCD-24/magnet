@@ -7,6 +7,7 @@ import type { AgentRole, AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import type pg from 'pg';
 import {
   PROVIDERS,
   checkModelPair,
@@ -15,6 +16,7 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
+import { userToolGrants } from './tool-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 const HTTP_OK = 200;
@@ -83,6 +85,9 @@ export interface ModelPick {
 type Admin = Client<typeof AgentAdmin>;
 type Parsed = CreateAgentRequest;
 
+/** {@link AgentModelDeps} plus the pool the caller's tool preferences are read from. */
+export type CreateAgentDeps = AgentModelDeps & { pool?: pg.Pool | undefined };
+
 interface Ctx {
   deps: AgentModelDeps;
   admin: Admin;
@@ -92,19 +97,25 @@ interface Ctx {
 
 /**
  * Build the spec_json content for a create request. Every new agent starts with the
- * first-party tools (DEFAULT_AGENT_TOOLS) in its allowlist; the registry grants them.
+ * first-party tools in its allowlist (DEFAULT_AGENT_TOOLS unless the caller's preferences say
+ * otherwise); the registry grants them.
  * @param req - parsed request (handle is `@`-prefixed).
  * @param model - resolved model, or null for none.
+ * @param tools - the allowlist to start with; defaults to DEFAULT_AGENT_TOOLS.
  * @returns the definition spec.
  */
-export function buildCreateSpec(req: Parsed, model: ModelPick | null): CreateSpec {
+export function buildCreateSpec(
+  req: Parsed,
+  model: ModelPick | null,
+  tools: readonly AgentToolGrant[] = DEFAULT_AGENT_TOOLS,
+): CreateSpec {
   const template = ROLE_TEMPLATES[req.role];
   return {
     name: req.title ?? req.handle.slice(1),
     ...(template.description === '' ? {} : { description: template.description }),
     instructions: template.instructions,
     ...(model === null ? {} : { model }),
-    tools: DEFAULT_AGENT_TOOLS.map((t) => ({ ...t, actions: [...t.actions] })),
+    tools: tools.map((t) => ({ ...t, actions: [...t.actions] })),
   };
 }
 
@@ -268,6 +279,25 @@ async function create(c: Ctx, req: Parsed, spec: CreateSpec, key?: string): Prom
 }
 
 /**
+ * The caller's new-agent tool grants: undefined (DEFAULT_AGENT_TOOLS) without a pool. Answers a
+ * failed preferences read like the module's other upstream failures (502, or 503 with
+ * Retry-After) and returns null.
+ */
+async function startingTools(
+  deps: CreateAgentDeps,
+  userId: string,
+  res: ServerResponse,
+): Promise<AgentToolGrant[] | undefined | null> {
+  if (deps.pool === undefined) return undefined;
+  try {
+    return await userToolGrants(deps.pool, userId);
+  } catch (err) {
+    sendUpstreamError(res, err, 'tool_defaults_unavailable');
+    return null;
+  }
+}
+
+/**
  * Handle POST /v1/agents: create an agent owned by the caller.
  * @param deps - registry and gateway clients.
  * @param userId - authenticated caller (always the owner; the body cannot name one).
@@ -275,7 +305,7 @@ async function create(c: Ctx, req: Parsed, spec: CreateSpec, key?: string): Prom
  * @param res - response.
  */
 export async function createAgent(
-  deps: AgentModelDeps,
+  deps: CreateAgentDeps,
   userId: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -291,5 +321,7 @@ export async function createAgent(
   const c: Ctx = { deps, admin, userId, res };
   const model = await resolveModel(c, parsed);
   if (model === undefined) return;
-  await create(c, parsed, buildCreateSpec(parsed, model), header.key);
+  const tools = await startingTools(deps, userId, res);
+  if (tools === null) return;
+  await create(c, parsed, buildCreateSpec(parsed, model, tools), header.key);
 }

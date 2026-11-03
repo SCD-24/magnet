@@ -2756,6 +2756,21 @@
                   "desc": "",
                   "method": "DELETE",
                   "path": "/v1/me/system-guidance/:key"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/me/tools"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/me/tools/:id"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/me/tools/:id"
                 }
               ]
             },

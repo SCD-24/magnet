@@ -1,0 +1,41 @@
+name: Tool request
+description: Ask for a new tool that agents could use.
+title: 'Tool request: '
+labels: ['enhancement', 'tool-request']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us what you want your agents to be able to do. Do not include secrets or API keys.
+  - type: textarea
+    id: purpose
+    attributes:
+      label: What should the tool do?
+      description: Describe what agents could do with this tool.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Example tasks
+      description: Tasks you would give an agent that need this tool.
+    validations:
+      required: false
+  - type: input
+    id: service
+    attributes:
+      label: Service or API it would use
+      description: The service, website or API the tool would talk to, with a link if you have one.
+    validations:
+      required: false
+  - type: dropdown
+    id: access
+    attributes:
+      label: Does it only read, or does it change things?
+      options:
+        - Only reads
+        - Changes things that can be undone
+        - Changes that cannot be undone
+        - Costs money
+    validations:
+      required: true

@@ -88,6 +88,30 @@ describe('AccountMenu', () => {
     expect(onSystem).toHaveBeenCalledTimes(1);
   });
 
+  it('lists System, Tools, Settings, Sign out in order and calls onTools', () => {
+    const onTools = jest.fn();
+    render(
+      <AccountMenu
+        username="sam"
+        onSystem={jest.fn()}
+        onTools={onTools}
+        onSettings={jest.fn()}
+        onSignOut={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
+    const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+    expect(names).toEqual(['System', 'Tools', 'Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }));
+    expect(onTools).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Tools when no handler is given', () => {
+    const { button } = setup();
+    fireEvent.click(button);
+    expect(screen.queryByRole('menuitem', { name: 'Tools' })).toBeNull();
+  });
+
   it('omits System when no handler is given', () => {
     const { button } = setup();
     fireEvent.click(button);

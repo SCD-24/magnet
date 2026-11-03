@@ -19,6 +19,11 @@
       "development": "./src/system-guidance.ts",
       "default": "./dist/system-guidance.js"
     },
+    "./tool-catalog": {
+      "types": "./src/tool-catalog.ts",
+      "development": "./src/tool-catalog.ts",
+      "default": "./dist/tool-catalog.js"
+    },
     "./fixtures": {
       "types": "./src/fixtures.ts",
       "development": "./src/fixtures.ts",

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AccountMenu } from './account/AccountMenu';
 import { NewAgentModal } from './agents/NewAgentModal';
 import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
-import { SystemPage } from './system/SystemPage';
+import { PageViews, pageShown } from './PageViews';
 import type { SystemApi } from './system/systemApi';
+import type { ToolsApi } from './tools/toolsApi';
 import { useSystemRoute, type SystemRoute } from './system/useSystemRoute';
+import { useToolsRoute, type ToolsRoute } from './tools/useToolsRoute';
 import { SettingsModal } from './account/SettingsModal';
 import type { Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
@@ -13,7 +15,6 @@ import { ChatView } from './chat/ChatView';
 import { SharedImageProvider, type SharedImageAccess } from './chat/sharedImageContext';
 import { loadIds } from './chat/railPrefs';
 import { useDeepLink, type DeepLink } from './deepLink';
-import { SharedFilesView } from './files/SharedFilesView';
 import { useSharedRoute, type SharedRoute } from './files/useSharedRoute';
 import type { ComputerAccess } from './computerApi';
 import type { SharedFilesApi } from './sharedFilesApi';
@@ -35,6 +36,10 @@ export interface AppProps {
   sharedFiles?: SharedFilesApi;
   /** System guidance client; without it the System page is not offered. */
   system?: SystemApi;
+  /** Tool defaults client; without it the Tools page is not offered. */
+  tools?: ToolsApi;
+  /** Where the Tools page's "Request a tool" link goes. */
+  toolRequestUrl?: string;
   /** Computer client and stream for the Computer tab of the agent panel. */
   computer?: ComputerAccess;
   newId: () => string;
@@ -62,6 +67,7 @@ type BodyProps = AppProps & {
   deepLink: DeepLink;
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
+  toolsRoute: ToolsRoute;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
   settingsTarget?: SettingsTarget;
@@ -109,6 +115,7 @@ function Chat(props: BodyProps) {
     <AccountMenu
       username={session.username}
       onSystem={props.system ? props.systemRoute.show : undefined}
+      onTools={props.tools ? props.toolsRoute.show : undefined}
       onSettings={props.onOpenSettings}
       onSignOut={() => void auth.signOut()}
     />
@@ -201,32 +208,6 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
   );
 }
 
-function SharedView(props: BodyProps & { sharedApi: SharedFilesApi }) {
-  return (
-    <div className="view">
-      <SharedFilesView
-        api={props.sharedApi}
-        agents={props.session.agents}
-        stream={props.stream}
-        onUnauthorized={props.onUnauthorized}
-        onBack={props.sharedRoute.hide}
-      />
-    </div>
-  );
-}
-
-function SystemView(props: BodyProps & { systemApi: SystemApi }) {
-  return (
-    <div className="view">
-      <SystemPage
-        api={props.systemApi}
-        onUnauthorized={props.onUnauthorized}
-        onBack={props.systemRoute.hide}
-      />
-    </div>
-  );
-}
-
 function NewAgentSlot(props: BodyProps) {
   const { newAgent, session } = props;
   if (!newAgent.open) return null;
@@ -261,8 +242,6 @@ function Overlays(props: BodyProps) {
 }
 
 function Ready(props: BodyProps) {
-  const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
-  const systemApi = props.systemRoute.open ? props.system : undefined;
   const { sharedFiles, sharedRoute } = props;
   // Chat replies show the user's /shared/ images inline through this.
   const sharedImages = useMemo<SharedImageAccess | undefined>(
@@ -273,11 +252,10 @@ function Ready(props: BodyProps) {
   return (
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
       <SharedImageProvider value={sharedImages}>
-        <div className="view" hidden={sharedApi !== undefined || systemApi !== undefined}>
+        <div className="view" hidden={pageShown(props)}>
           <Chat {...props} />
         </div>
-        {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
-        {systemApi && <SystemView {...props} systemApi={systemApi} />}
+        <PageViews {...props} />
         <Overlays {...props} />
       </SharedImageProvider>
     </SettingsOpenerProvider>
@@ -330,9 +308,13 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
-/** The full-page views (Shared files, System), each tied to its own path. */
+/** The full-page views (Shared files, System, Tools), each tied to its own path. */
 function useViewRoutes(enabled: boolean) {
-  return { sharedRoute: useSharedRoute(enabled), systemRoute: useSystemRoute(enabled) };
+  return {
+    sharedRoute: useSharedRoute(enabled),
+    systemRoute: useSystemRoute(enabled),
+    toolsRoute: useToolsRoute(enabled),
+  };
 }
 
 /**

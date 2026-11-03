@@ -628,6 +628,7 @@ services:
         VITE_PLATFORM_API_URL: '${VITE_PLATFORM_API_URL:-}'
         VITE_PLATFORM_WS_URL: '${VITE_PLATFORM_WS_URL:-}'
         VITE_EVENT_INGESTION_URL: '${VITE_EVENT_INGESTION_URL:-}'
+        VITE_TOOL_REQUEST_URL: '${VITE_TOOL_REQUEST_URL:-}'
     environment:
       PORT: '5173'
     ports:

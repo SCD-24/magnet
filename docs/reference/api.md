@@ -88,4 +88,7 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/me/system-guidance` |  |
 | **PUT** | `/v1/me/system-guidance/:key` |  |
 | **DELETE** | `/v1/me/system-guidance/:key` |  |
+| **GET** | `/v1/me/tools` |  |
+| **PUT** | `/v1/me/tools/:id` |  |
+| **DELETE** | `/v1/me/tools/:id` |  |
 <!-- generated:end comp:platform-api -->

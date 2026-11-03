@@ -23,6 +23,7 @@ import { resetOidc } from './oidc.js';
 import { resetPrefs } from './prefs.js';
 import { resetRooms } from './rooms.js';
 import { resetRoutines } from './routines.js';
+import { resetTools } from './tools.js';
 import { resetComputer } from './computer.js';
 import { resetOverview } from './usage.js';
 import { resetWebSearch } from './webSearch.js';
@@ -314,6 +315,7 @@ function resetAll(): void {
     resetRooms,
     resetSharedFiles,
     resetRoutines,
+    resetTools,
     resetComputer,
     resetOverview,
     resetWebSearch,

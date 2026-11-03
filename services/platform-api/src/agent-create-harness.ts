@@ -71,6 +71,11 @@ export const defaultSpec = {
 export const specBytes = (spec: unknown): Uint8Array =>
   new TextEncoder().encode(JSON.stringify(spec));
 
+/** A pool whose every query returns no rows: no stored tool preferences, so today's defaults. */
+export const emptyPool = {
+  connect: () => Promise.resolve({ query: () => Promise.resolve({ rows: [] }), release: vi.fn() }),
+} as unknown as pg.Pool;
+
 let server: HttpServer;
 let base = '';
 
@@ -85,7 +90,7 @@ export function start(withAdmin: boolean, withModels = true): Promise<HttpServer
       verifier: stubVerifier,
       userDirectory: stubDirectory({ a: USER }, USER),
       agents,
-      pool: {} as pg.Pool,
+      pool: emptyPool,
       webOrigin: 'https://app.example',
       agentAdmin: withAdmin ? admin : undefined,
       models: withModels ? models : undefined,

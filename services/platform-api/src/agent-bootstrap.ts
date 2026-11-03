@@ -13,6 +13,7 @@ import type { ServerResponse } from 'node:http';
 import type pg from 'pg';
 import { PROVIDERS } from './agent-model.js';
 import type { ModelPick } from './agent-create.js';
+import { clientToolGrants } from './tool-defaults.js';
 
 /** Dependencies of the first-agent bootstrap. */
 export interface BootstrapDeps {
@@ -100,7 +101,29 @@ async function catalogueDefault(deps: BootstrapDeps, userId: string): Promise<Mo
 }
 
 /**
+ * The Assistant's encoded spec: default instructions, catalogue model, the user's tool defaults.
+ * The tool defaults are read on `client`, the locked transaction's connection, so the bootstrap
+ * never holds one pool connection while waiting for a second.
+ */
+async function assistantSpecJson(
+  deps: BootstrapDeps,
+  user: { userId: string; username: string },
+  client: pg.PoolClient,
+): Promise<Uint8Array> {
+  const model = await catalogueDefault(deps, user.userId);
+  const spec = {
+    ...buildDefaultAgentSpec({
+      name: FIRST_AGENT_TITLE,
+      ...(model === null ? {} : { model }),
+    }),
+    tools: await clientToolGrants(client),
+  };
+  return new TextEncoder().encode(JSON.stringify(spec));
+}
+
+/**
  * Create the Assistant under the first free handle.
+ * @param client - the locked transaction's client (runs under the user's RLS context).
  * @returns the new agent id.
  * @throws ConnectError when the registry fails or every candidate handle is taken.
  */
@@ -108,13 +131,9 @@ async function createAssistant(
   deps: BootstrapDeps,
   admin: Client<typeof AgentAdmin>,
   user: { userId: string; username: string },
+  client: pg.PoolClient,
 ): Promise<string> {
-  const model = await catalogueDefault(deps, user.userId);
-  const spec = buildDefaultAgentSpec({
-    name: FIRST_AGENT_TITLE,
-    ...(model === null ? {} : { model }),
-  });
-  const specJson = new TextEncoder().encode(JSON.stringify(spec));
+  const specJson = await assistantSpecJson(deps, user, client);
   for (const candidate of handleCandidates(user.username)) {
     try {
       const created = await admin.createAgent(
@@ -157,7 +176,7 @@ async function bootstrapLocked(
       await c.query(INSERT_MARKER_SQL, [userId, null]);
       return { status: 'done', agentId: null };
     }
-    const agentId = await createAssistant(deps, admin, user);
+    const agentId = await createAssistant(deps, admin, user, c);
     await c.query(INSERT_MARKER_SQL, [userId, agentId]);
     return { status: 'created', agentId };
   });

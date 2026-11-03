@@ -6,4 +6,5 @@ interface ImportMetaEnv {
   readonly VITE_PLATFORM_API_URL?: string;
   readonly VITE_PLATFORM_WS_URL?: string;
   readonly VITE_EVENT_INGESTION_URL?: string;
+  readonly VITE_TOOL_REQUEST_URL?: string;
 }

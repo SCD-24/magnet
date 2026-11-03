@@ -47,7 +47,10 @@
     "eaa066ae",
     "e9def45b",
     "93920f66",
-    "8ffb82e0"
+    "8ffb82e0",
+    "3135909a",
+    "37821d89",
+    "a57c9943"
   ],
   "dismissals": [],
   "decisions": [
@@ -556,6 +559,39 @@
         "at": "2026-11-02T22:32:40.254Z",
         "verified": false
       }
+    },
+    {
+      "id": "3135909a",
+      "title": "GET /v1/me/tools not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T23:37:29.459Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "37821d89",
+      "title": "PUT /v1/me/tools/:id not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T23:37:30.173Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "a57c9943",
+      "title": "DELETE /v1/me/tools/:id not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-02T23:37:30.805Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -765,6 +801,54 @@
           "componentId": "platform-api",
           "method": "DELETE",
           "path": "/v1/me/system-guidance/:key"
+        }
+      }
+    },
+    {
+      "id": "3135909a",
+      "title": "GET /v1/me/tools not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/me/tools"
+        }
+      }
+    },
+    {
+      "id": "37821d89",
+      "title": "PUT /v1/me/tools/:id not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/me/tools/:id"
+        }
+      }
+    },
+    {
+      "id": "a57c9943",
+      "title": "DELETE /v1/me/tools/:id not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/me/tools/:id"
         }
       }
     }
