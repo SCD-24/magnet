@@ -23,21 +23,24 @@ use super::{handle, ProxyConfig, ProxyState, ACCEPT_BACKOFF};
 use crate::addr::PublicResolver;
 use crate::decision::{
     self, emit_tunnel_closed, CallerKind, Decision, ReasonCode, Verdict, PORT_NOT_ALLOWED,
-    TUNNEL_CAP, UPSTREAM_TIMEOUT, UPSTREAM_UNREACHABLE,
+    TUNNEL_CAP, UPSTREAM_TIMEOUT, UPSTREAM_UNREACHABLE, VM_BYTE_BUDGET, VM_CONNECTION_CAP,
 };
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
 use crate::vm::policy::{check_connect_port, check_plain, normalize_host};
 use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
 use crate::vm::preamble::read_preamble;
+use crate::vm::quota::{monotonic, Metered, TunnelMeter, VmQuota, VmSlot};
 use crate::vm::target::{dial, dial_reason, resolve_target};
 use crate::vm::VmConfig;
 
-/// VM-path state: policy, its own egress clients and the tunnel cap.
+/// VM-path state: policy, its own egress clients, the tunnel cap and the
+/// per-VM limits.
 pub(super) struct VmState {
     config: VmConfig,
     egress: Egress,
     resolver: PublicResolver,
     tunnels: Arc<Semaphore>,
+    quota: Arc<VmQuota>,
     #[cfg(test)]
     route: Option<(String, SocketAddr)>,
 }
@@ -49,6 +52,11 @@ impl VmState {
             egress,
             resolver: PublicResolver::new(config.lookup.clone()),
             tunnels: Arc::new(Semaphore::new(config.vm.max_tunnels)),
+            quota: Arc::new(VmQuota::new(
+                config.vm.max_conns_per_vm,
+                config.vm.daily_bytes_per_vm,
+                monotonic(),
+            )),
             #[cfg(test)]
             route: config.vm_test_route.clone(),
         }
@@ -108,25 +116,28 @@ fn refuse(reason: ReasonCode) -> Response<ProxyBody> {
     let status = match reason {
         UPSTREAM_TIMEOUT => StatusCode::GATEWAY_TIMEOUT,
         UPSTREAM_UNREACHABLE => StatusCode::BAD_GATEWAY,
-        TUNNEL_CAP => StatusCode::SERVICE_UNAVAILABLE,
+        TUNNEL_CAP | VM_CONNECTION_CAP => StatusCode::SERVICE_UNAVAILABLE,
+        VM_BYTE_BUDGET => StatusCode::TOO_MANY_REQUESTS,
         _ => StatusCode::FORBIDDEN,
     };
     json_reason(status, reason.0)
 }
 
 /// Handles one request from a guest VM. Never verifies tokens or reads
-/// credentials: the VM path carries no `Authorization` upstream.
+/// credentials: the VM path carries no `Authorization` upstream. Every
+/// request holds one of `vm_id`'s connection slots while it is in flight.
 pub(super) async fn handle_vm(
     state: Arc<ProxyState>,
+    vm_id: &str,
     req: Request<Incoming>,
 ) -> Response<ProxyBody> {
     if req.method() == Method::CONNECT {
-        return connect(&state, req).await;
+        return connect(&state, vm_id, req).await;
     }
-    plain(&state, req).await
+    plain(&state, vm_id, req).await
 }
 
-async fn plain(state: &ProxyState, req: Request<Incoming>) -> Response<ProxyBody> {
+async fn plain(state: &ProxyState, vm_id: &str, req: Request<Incoming>) -> Response<ProxyBody> {
     let uri = req.uri();
     let (Some(scheme), Some(host)) = (uri.scheme_str(), uri.host()) else {
         return json_reason(StatusCode::BAD_REQUEST, "absolute_uri_required");
@@ -139,12 +150,14 @@ async fn plain(state: &ProxyState, req: Request<Incoming>) -> Response<ProxyBody
     let port = uri.port_u16().unwrap_or(default);
     let checked = check_plain(req.method().as_str(), scheme, port)
         .and_then(|()| state.vm.config.check_host(&normalize_host(host)));
-    if let Err(reason) = checked {
-        return refuse(reason);
-    }
+    let slot = match checked.and_then(|()| state.vm.quota.try_acquire(vm_id)) {
+        Ok(slot) => slot,
+        Err(reason) => return refuse(reason),
+    };
     // GET/HEAD only: any request body is dropped, never forwarded.
     let (parts, _body) = req.into_parts();
-    forward(&state.vm.egress, parts, Bytes::new(), None, true, 0).await
+    let meter = Some(Box::new(move |n| slot.charge(n)) as _);
+    forward(&state.vm.egress, parts, Bytes::new(), None, true, 0, meter).await
 }
 
 /// Validated CONNECT target: normalized host and port 443.
@@ -157,38 +170,55 @@ fn connect_target(vm: &VmState, uri: &Uri) -> Result<(String, u16), ReasonCode> 
     Ok((host, port))
 }
 
-async fn connect(state: &ProxyState, req: Request<Incoming>) -> Response<ProxyBody> {
+/// Checks a CONNECT, then takes its per-VM slot and its global permit.
+fn admit(vm: &VmState, vm_id: &str, uri: &Uri) -> Result<Tunnel, ReasonCode> {
+    let (host, port) = connect_target(vm, uri)?;
+    let slot = vm.quota.try_acquire(vm_id)?;
+    let permit = vm.tunnels.clone().try_acquire_owned();
+    Ok(Tunnel {
+        host,
+        port,
+        permit: permit.map_err(|_| TUNNEL_CAP)?,
+        slot,
+    })
+}
+
+async fn connect(state: &ProxyState, vm_id: &str, req: Request<Incoming>) -> Response<ProxyBody> {
     let vm = &state.vm;
-    let (host, port) = match connect_target(vm, req.uri()) {
+    let tunnel = match admit(vm, vm_id, req.uri()) {
         Ok(t) => t,
         Err(reason) => return refuse(reason),
     };
-    let Ok(permit) = vm.tunnels.clone().try_acquire_owned() else {
-        return refuse(TUNNEL_CAP);
-    };
-    let checked = match resolve_target(&host, port, &vm.resolver).await {
+    let checked = match resolve_target(&tunnel.host, tunnel.port, &vm.resolver).await {
         Ok(addrs) => addrs,
         Err(reason) => return refuse(reason),
     };
-    let upstream = match dial(&dial_addrs(vm, &host, checked), vm.config.connect_timeout).await {
+    let addrs = dial_addrs(vm, &tunnel.host, checked);
+    let upstream = match dial(&addrs, vm.config.connect_timeout).await {
         Ok(s) => s,
         Err(e) => return refuse(dial_reason(&e)),
     };
-    let tunnel = Tunnel { host, port, permit };
     spawn_tunnel(req, upstream, tunnel, vm.config.tunnel_idle);
     let mut resp = Response::new(Empty::new().map_err(|never| match never {}).boxed_unsync());
     *resp.status_mut() = StatusCode::OK;
     resp
 }
 
-/// A tunnel's log identity and its slot under the cap.
+/// A tunnel's log identity, its slot under the cap and its per-VM slot.
 struct Tunnel {
     host: String,
     port: u16,
     permit: OwnedSemaphorePermit,
+    slot: VmSlot,
 }
 
-fn cause_name(cause: PumpCause) -> &'static str {
+/// `egress.tunnel_closed` cause for a tunnel cut by the per-VM byte budget.
+const BUDGET_CAUSE: &str = "byte_budget";
+
+fn cause_name(meter: &TunnelMeter, cause: PumpCause) -> &'static str {
+    if meter.was_cut() {
+        return BUDGET_CAUSE;
+    }
     match cause {
         PumpCause::AEof => "client_eof",
         PumpCause::BEof => "upstream_eof",
@@ -210,10 +240,12 @@ fn spawn_tunnel(
             tracing::debug!(host = %tunnel.host, "egress.tunnel_upgrade_failed");
             return;
         };
-        let end = pump(TokioIo::new(upgraded), upstream, Some(idle)).await;
+        let meter = Arc::new(TunnelMeter::new(tunnel.slot));
+        let client = Metered::new(TokioIo::new(upgraded), meter.clone());
+        let end = pump(client, Metered::new(upstream, meter.clone()), Some(idle)).await;
         drop(tunnel.permit);
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let cause = cause_name(end.cause);
+        let cause = cause_name(&meter, end.cause);
         emit_tunnel_closed(&tunnel.host, tunnel.port, end.up, end.down, ms, cause);
     });
 }
@@ -255,7 +287,10 @@ async fn logged(
     let (method, host, port) = target_of(&req);
     let (kind, vm_id, resp) = match caller {
         Caller::Service => (CallerKind::Service, None, handle(state, req).await),
-        Caller::Vm { vm_id } => (CallerKind::Vm, Some(vm_id), handle_vm(state, req).await),
+        Caller::Vm { vm_id } => {
+            let resp = handle_vm(state, &vm_id, req).await;
+            (CallerKind::Vm, Some(vm_id), resp)
+        }
     };
     let reason = resp.extensions().get::<ReasonCode>().copied();
     let verdict = reason.map_or(Verdict::Allow, |_| Verdict::Refuse);

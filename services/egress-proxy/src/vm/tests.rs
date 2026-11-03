@@ -286,6 +286,21 @@ fn config_defaults_and_errors() {
 }
 
 #[test]
+fn vm_max_response_bytes_is_optional_and_positive() {
+    assert_eq!(
+        VmConfig::from_vars(|_| None).unwrap().max_response_bytes,
+        None
+    );
+    let set = |k: &str| (k == VM_MAX_RESPONSE_ENV).then(|| "1048576".to_owned());
+    let cfg = VmConfig::from_vars(set).unwrap();
+    assert_eq!(cfg.max_response_bytes, Some(1_048_576));
+    for bad in ["0", "-1", "abc", ""] {
+        let get = |k: &str| (k == VM_MAX_RESPONSE_ENV).then(|| bad.to_owned());
+        assert!(VmConfig::from_vars(get).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
 fn decision_has_no_path_or_secret_fields() {
     let d = Decision {
         decision: Verdict::Refuse,

@@ -23,6 +23,10 @@ pub const UPSTREAM_TIMEOUT: ReasonCode = ReasonCode("upstream_timeout");
 pub const UPSTREAM_UNREACHABLE: ReasonCode = ReasonCode("upstream_unreachable");
 /// The concurrent VM tunnel cap is reached.
 pub const TUNNEL_CAP: ReasonCode = ReasonCode("tunnel_cap");
+/// This VM already holds its maximum of concurrent connections.
+pub const VM_CONNECTION_CAP: ReasonCode = ReasonCode("vm_connection_cap");
+/// This VM spent its byte budget for the rolling 24 h window.
+pub const VM_BYTE_BUDGET: ReasonCode = ReasonCode("vm_byte_budget");
 
 /// Who sent the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

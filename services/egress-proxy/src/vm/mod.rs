@@ -3,8 +3,11 @@
 
 pub mod policy;
 pub mod preamble;
+pub mod quota;
 pub mod target;
 
+#[cfg(test)]
+mod quota_tests;
 #[cfg(test)]
 mod tests;
 
@@ -24,10 +27,20 @@ pub const VM_ALLOWLIST_ENV: &str = "EGRESS_VM_ALLOWLIST";
 pub const VM_TUNNEL_IDLE_ENV: &str = "EGRESS_VM_TUNNEL_IDLE_MS";
 /// Env var with the maximum concurrent tunnels.
 pub const VM_MAX_TUNNELS_ENV: &str = "EGRESS_VM_MAX_TUNNELS";
+/// Env var with the optional maximum relayed plain-HTTP response size in bytes.
+pub const VM_MAX_RESPONSE_ENV: &str = "EGRESS_VM_MAX_RESPONSE_BYTES";
+/// Env var with the maximum concurrent connections per VM.
+pub const VM_MAX_CONNS_PER_VM_ENV: &str = "EGRESS_VM_MAX_CONNS_PER_VM";
+/// Env var with the bytes per VM in a rolling 24 h window.
+pub const VM_DAILY_BYTES_ENV: &str = "EGRESS_VM_DAILY_BYTES_PER_VM";
 /// Default tunnel idle timeout (5 minutes).
 pub const DEFAULT_TUNNEL_IDLE_MS: u64 = 300_000;
 /// Default concurrent tunnel cap.
 pub const DEFAULT_MAX_TUNNELS: usize = 512;
+/// Default concurrent connections per VM.
+pub const DEFAULT_MAX_CONNS_PER_VM: usize = 64;
+/// Default bytes per VM per rolling 24 h window (20 GiB).
+pub const DEFAULT_DAILY_BYTES_PER_VM: u64 = 20 * 1024 * 1024 * 1024;
 /// Default connect timeout; same value as the service-side default in `proxy`.
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 5_000;
 
@@ -46,6 +59,12 @@ pub struct VmConfig {
     pub max_tunnels: usize,
     /// Upstream connect deadline.
     pub connect_timeout: Duration,
+    /// Largest plain-HTTP response body relayed; `None` means no cap.
+    pub max_response_bytes: Option<u64>,
+    /// Maximum concurrent tunnels plus in-flight plain requests per VM.
+    pub max_conns_per_vm: usize,
+    /// Bytes per VM (both directions) in a rolling 24 h window.
+    pub daily_bytes_per_vm: u64,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -56,6 +75,12 @@ fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Re
             _ => Err(format!("{key} must be a positive integer")),
         },
     }
+}
+
+fn parse_max_response(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<u64>, String> {
+    get(VM_MAX_RESPONSE_ENV)
+        .map(|_| positive(get, VM_MAX_RESPONSE_ENV, 0))
+        .transpose()
 }
 
 fn parse_port(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<u16>, String> {
@@ -82,6 +107,11 @@ impl VmConfig {
         let idle = positive(get, VM_TUNNEL_IDLE_ENV, DEFAULT_TUNNEL_IDLE_MS)?;
         let max = positive(get, VM_MAX_TUNNELS_ENV, DEFAULT_MAX_TUNNELS as u64)?;
         let connect = positive(get, CONNECT_TIMEOUT_ENV, DEFAULT_CONNECT_TIMEOUT_MS)?;
+        let conns = positive(
+            get,
+            VM_MAX_CONNS_PER_VM_ENV,
+            DEFAULT_MAX_CONNS_PER_VM as u64,
+        )?;
         Ok(Self {
             port: parse_port(get)?,
             denylist: parse_list(get, VM_DENYLIST_ENV)?,
@@ -90,6 +120,10 @@ impl VmConfig {
             max_tunnels: usize::try_from(max)
                 .map_err(|_| format!("{VM_MAX_TUNNELS_ENV} too large"))?,
             connect_timeout: Duration::from_millis(connect),
+            max_response_bytes: parse_max_response(get)?,
+            max_conns_per_vm: usize::try_from(conns)
+                .map_err(|_| format!("{VM_MAX_CONNS_PER_VM_ENV} too large"))?,
+            daily_bytes_per_vm: positive(get, VM_DAILY_BYTES_ENV, DEFAULT_DAILY_BYTES_PER_VM)?,
         })
     }
 

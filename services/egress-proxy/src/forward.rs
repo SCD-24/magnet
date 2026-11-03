@@ -31,11 +31,15 @@ pub struct Egress {
     pub private: reqwest::Client,
     /// Exact `host:port` entries allowed to be private.
     pub private_allowlist: HashSet<String>,
-    /// Largest response body relayed.
-    pub max_response_bytes: u64,
+    /// Largest response body relayed; `None` means no cap.
+    pub max_response_bytes: Option<u64>,
     /// Total budget for one `forward` call: every followed redirect hop and
-    /// the relayed body together.
+    /// the relayed body together. With `body_idle` set it bounds only connect,
+    /// redirects and response headers.
     pub total_timeout: Duration,
+    /// When set, the relayed body has no total deadline; it ends in a body
+    /// error if no chunk arrives within this time.
+    pub body_idle: Option<Duration>,
 }
 
 /// The total deadline expired while relaying a response body.
@@ -61,6 +65,22 @@ impl fmt::Display for ResponseTooLarge {
 }
 
 impl Error for ResponseTooLarge {}
+
+/// A [`BodyMeter`] refused a chunk: the caller's byte budget is spent.
+#[derive(Debug)]
+struct BudgetSpent;
+
+impl fmt::Display for BudgetSpent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("byte budget spent while relaying the body")
+    }
+}
+
+impl Error for BudgetSpent {}
+
+/// Sees the length of every relayed body chunk; returning false ends the
+/// body in a body error. Dropped with the body (or with a refusal).
+pub type BodyMeter = Box<dyn FnMut(u64) -> bool + Send>;
 
 /// Boxed error type for response bodies.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -164,15 +184,21 @@ fn relay_headers(resp: &reqwest::Response, secret: Option<&str>) -> HeaderMap {
 /// Relays `resp`, enforcing the size cap. A `Content-Length` over the cap is
 /// refused before any body is sent; a streamed body that crosses the cap ends
 /// in a body error (the client sees an aborted transfer, never a clean end).
-/// A body still streaming at `deadline` ends the same way.
+/// A body still streaming at `deadline` ends the same way; with `idle` set the
+/// deadline does not apply and a body that delivers no chunk for `idle` ends
+/// that way instead. A chunk `meter` refuses ends it the same way too.
 fn relay(
     resp: reqwest::Response,
     secret: Option<&str>,
-    cap: u64,
+    cap: Option<u64>,
     final_url: Option<&reqwest::Url>,
-    deadline: Instant,
+    limit: (Instant, Option<Duration>),
+    mut meter: Option<BodyMeter>,
 ) -> Response<ProxyBody> {
-    if resp.content_length().is_some_and(|len| len > cap) {
+    if resp
+        .content_length()
+        .is_some_and(|len| cap.is_some_and(|c| len > c))
+    {
         return json_reason(StatusCode::BAD_GATEWAY, "response_too_large");
     }
     let status = resp.status();
@@ -182,9 +208,11 @@ fn relay(
     }
     let mut seen: u64 = 0;
     let source = Box::pin(resp.bytes_stream());
+    let (deadline, idle) = limit;
     let timed = futures_util::stream::unfold(Some(source), move |state| async move {
         let mut source = state?;
-        match timeout_at(deadline, source.next()).await {
+        let until = idle.map_or(deadline, |d| Instant::now() + d);
+        match timeout_at(until, source.next()).await {
             Ok(Some(item)) => Some((Some(item), Some(source))),
             Ok(None) => None,
             Err(_) => Some((None, None)),
@@ -193,9 +221,12 @@ fn relay(
     let stream = timed.map(move |chunk| match chunk {
         None => Err(Box::new(BodyTimeout) as BoxError),
         Some(Ok(bytes)) => {
-            seen = seen.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-            if seen > cap {
+            let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            seen = seen.saturating_add(len);
+            if cap.is_some_and(|c| seen > c) {
                 Err(Box::new(ResponseTooLarge) as BoxError)
+            } else if meter.as_mut().is_some_and(|m| !m(len)) {
+                Err(Box::new(BudgetSpent) as BoxError)
             } else {
                 Ok(Frame::data(bytes))
             }
@@ -317,6 +348,8 @@ fn next_hop(hop: &Hop, resp: &reqwest::Response) -> Option<Hop> {
 ///
 /// One deadline, `egress.total_timeout` from the call, covers all followed
 /// redirect hops and the relayed body; each step gets only the remaining time.
+/// When `egress.body_idle` is set the body is instead bounded only by that
+/// idle time between chunks. `meter`, when set, sees every relayed chunk.
 pub async fn forward(
     egress: &Egress,
     parts: Parts,
@@ -324,6 +357,7 @@ pub async fn forward(
     cred: Option<&Credential>,
     strip_cookie: bool,
     max_redirects: u8,
+    meter: Option<BodyMeter>,
 ) -> Response<ProxyBody> {
     let deadline = Instant::now() + egress.total_timeout;
     let mut headers = parts.headers;
@@ -357,6 +391,8 @@ pub async fn forward(
         }
         let secret = cred.map(|c| c.value.as_str());
         let final_url = (max_redirects > 0).then_some(&hop.url);
-        return relay(resp, secret, egress.max_response_bytes, final_url, deadline);
+        let limit = (deadline, egress.body_idle);
+        let cap = egress.max_response_bytes;
+        return relay(resp, secret, cap, final_url, limit, meter);
     }
 }

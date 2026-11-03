@@ -185,8 +185,13 @@ impl ProxyConfig {
             public: self.client(true, vm).expect("http client"),
             private: self.client(false, vm).expect("http client"),
             private_allowlist,
-            max_response_bytes: self.max_response_bytes,
+            max_response_bytes: if vm {
+                self.vm.max_response_bytes
+            } else {
+                Some(self.max_response_bytes)
+            },
             total_timeout: self.upstream_timeout,
+            body_idle: vm.then_some(self.vm.tunnel_idle),
         }
     }
 }
@@ -271,7 +276,7 @@ async fn tokenless(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pr
         .host()
         .is_some_and(|h| state.allowlist.contains(&h.to_ascii_lowercase()));
     if read_only && listed {
-        forward(&state.egress, parts, body, None, true, 0).await
+        forward(&state.egress, parts, body, None, true, 0, None).await
     } else {
         forbidden(Reason::TokenMissing)
     }
@@ -328,7 +333,7 @@ async fn dispatch(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pro
     match resolve_cred(state, &claims).await {
         Ok(cred) => {
             let rd = claims.rd.unwrap_or(0);
-            forward(&state.egress, parts, body, cred.as_ref(), false, rd).await
+            forward(&state.egress, parts, body, cred.as_ref(), false, rd, None).await
         }
         Err(e) => cred_failure(e),
     }

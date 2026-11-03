@@ -15,7 +15,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::proxy::ProxyConfig;
-use crate::test_util::{default_reply, fake_server, launch, raw, start_cfg, Harness, MapLookup};
+use crate::test_util::{
+    default_reply, fake_server, http_response, launch, raw, start_cfg, Harness, MapLookup,
+};
 use crate::vm::policy::HostList;
 
 /// Test destination name.
@@ -28,6 +30,8 @@ const PREAMBLE: &str = "MAGNET-VM 1 VM01\r\n";
 const IDLE: Duration = Duration::from_secs(1);
 /// Upper bound before the keep-alive test fails instead of hanging.
 const IDLE_GUARD: Duration = Duration::from_secs(10);
+/// Body larger than the service cap (5 MiB).
+const BIG: usize = 6 * 1024 * 1024;
 
 async fn vm_harness(tweak: impl FnOnce(&mut ProxyConfig)) -> Harness {
     let (upstream, log) = fake_server(default_reply).await;
@@ -204,6 +208,107 @@ async fn idle_keep_alive_on_service_listener_is_closed() {
     assert!(read.is_ok(), "keep-alive connection was not closed");
     assert!(String::from_utf8_lossy(&buf).starts_with("HTTP/1.1 403"));
     assert!(started.elapsed() >= IDLE);
+}
+
+/// Upstream that sends a chunked 200, then one 1-byte chunk every `gap`,
+/// `chunks` times, then ends the body cleanly.
+async fn trickle_server(chunks: usize, gap: Duration) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let _ = s.read(&mut [0u8; 1024]).await;
+        let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+        s.write_all(head.as_bytes()).await.unwrap();
+        for _ in 0..chunks {
+            s.write_all(b"1\r\nx\r\n").await.unwrap();
+            tokio::time::sleep(gap).await;
+        }
+        let _ = s.write_all(b"0\r\n\r\n").await;
+    });
+    addr
+}
+
+async fn trickle_get(chunks: usize, gap: Duration, tweak: impl FnOnce(&mut ProxyConfig)) -> String {
+    let up = trickle_server(chunks, gap).await;
+    let h = vm_harness(move |c| {
+        c.vm_test_route = Some((UP.into(), up));
+        tweak(c);
+    })
+    .await;
+    raw(h.vm, &vm_get("GET", &format!("http://{UP}/"), ""))
+        .await
+        .1
+}
+
+#[tokio::test]
+async fn vm_plain_body_over_service_cap_is_relayed_in_full() {
+    let chunk = format!("10000\r\n{}\r\n", "a".repeat(0x10000));
+    let chunked = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{}0\r\n\r\n",
+        chunk.repeat(BIG / 0x10000)
+    );
+    let sized = http_response("200 OK", "", &"a".repeat(BIG));
+    for reply in [sized, chunked] {
+        let (upstream, log) = fake_server(move |_: &str| reply.clone()).await;
+        let h = launch(upstream, log, true, move |c| {
+            c.lookup = MapLookup::of(&[(UP, PUBLIC_IP)]);
+            c.vm_test_route = Some((UP.into(), upstream));
+        })
+        .await;
+        let (status, text) = raw(h.vm, &vm_get("GET", &format!("http://{UP}/"), "")).await;
+        assert_eq!(status, 200);
+        assert!(
+            text.matches('a').count() >= BIG,
+            "body truncated: {}",
+            text.len()
+        );
+    }
+}
+
+#[tokio::test]
+async fn vm_max_response_bytes_refuses_larger_content_length() {
+    let (upstream, log) = fake_server(|_: &str| http_response("200 OK", "", "0123456789")).await;
+    let h = launch(upstream, log, true, move |c| {
+        c.lookup = MapLookup::of(&[(UP, PUBLIC_IP)]);
+        c.vm_test_route = Some((UP.into(), upstream));
+        c.vm.max_response_bytes = Some(5);
+    })
+    .await;
+    let (status, text) = raw(h.vm, &vm_get("GET", &format!("http://{UP}/"), "")).await;
+    assert_eq!(status, 502, "{text}");
+    assert!(text.contains(r#"{"reason":"response_too_large"}"#));
+}
+
+#[tokio::test(start_paused = true)]
+async fn vm_plain_body_stalling_past_idle_ends_in_body_error() {
+    let started = tokio::time::Instant::now();
+    let text = trickle_get(1, Duration::from_secs(3600), |c| {
+        c.upstream_timeout = Duration::from_secs(3600);
+        c.vm.tunnel_idle = Duration::from_millis(200);
+    })
+    .await;
+    assert!(text.contains("\r\nx\r\n"), "{text}");
+    assert!(
+        !text.ends_with("0\r\n\r\n"),
+        "clean end of a stalled body: {text}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn vm_plain_body_with_steady_chunks_outlives_total_budget() {
+    let text = trickle_get(6, Duration::from_millis(100), |c| {
+        c.upstream_timeout = Duration::from_millis(300);
+        c.vm.tunnel_idle = Duration::from_millis(200);
+    })
+    .await;
+    assert_eq!(text.matches("1\r\nx\r\n").count(), 6, "{text}");
+    assert!(text.ends_with("0\r\n\r\n"), "{text}");
 }
 
 thread_local! {
