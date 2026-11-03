@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
@@ -31,6 +30,10 @@ const compose = parse(read('../docker-compose.yml')) as {
 };
 const pkg = JSON.parse(read('../package.json')) as { scripts: Record<string, string> };
 const MAX_TIMEOUT_MINUTES = 10;
+const WORKSPACE_PARENTS = ['apps', 'packages', 'services'];
+// tsc --noEmit invocations across workspace typecheck scripts at the time of writing; a lower
+// count means the directory walk is missing packages.
+const MIN_TSC_INVOCATIONS = 19;
 
 describe('changes jobs fetch only the paths they read', () => {
   const checkoutOf = (workflow: Workflow) =>
@@ -107,18 +110,26 @@ describe('typecheck cache', () => {
   });
 
   it('gives every typecheck script its own incremental tsbuildinfo file', () => {
-    const scripts = execFileSync('git', ['ls-files', '--', '**/package.json'], {
-      cwd: fileURLToPath(new URL('..', import.meta.url)),
-      encoding: 'utf8',
-    })
-      .split('\n')
-      .filter((f) => f && !f.includes('node_modules'))
-      .map((f) => JSON.parse(read(`../${f}`)) as { scripts?: Record<string, string> })
+    const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+    const packageDirs = [
+      'infra',
+      ...WORKSPACE_PARENTS.flatMap((parent) =>
+        readdirSync(`${repoRoot}${parent}`, { withFileTypes: true })
+          .filter((d) => d.isDirectory())
+          .map((d) => `${parent}/${d.name}`),
+      ),
+    ].filter((dir) => existsSync(`${repoRoot}${dir}/package.json`));
+    const scripts = packageDirs
+      .map(
+        (dir) => JSON.parse(read(`../${dir}/package.json`)) as { scripts?: Record<string, string> },
+      )
       .flatMap((p) => (p.scripts?.['typecheck'] ? [p.scripts['typecheck']] : []))
       .filter((s) => s.includes('tsc'));
-    const files = scripts.flatMap((s) => [...s.matchAll(/--tsBuildInfoFile (\S+)/g)].map((m) => m[1]));
+    const files = scripts.flatMap((s) =>
+      [...s.matchAll(/--tsBuildInfoFile (\S+)/g)].map((m) => m[1]),
+    );
     const invocations = scripts.flatMap((s) => s.match(/\btsc --noEmit/g) ?? []);
-    expect(scripts.length).toBeGreaterThan(0);
+    expect(invocations.length).toBeGreaterThanOrEqual(MIN_TSC_INVOCATIONS);
     expect(files).toHaveLength(invocations.length);
     expect(new Set(files).size).toBe(files.length);
     for (const f of files) expect(f).toMatch(/^node_modules\/\.cache\/tsc\/.+\.tsbuildinfo$/);
