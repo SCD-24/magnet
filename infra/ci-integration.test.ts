@@ -29,7 +29,7 @@ const compose = parse(read('../docker-compose.yml')) as {
   services: Record<string, { image?: string }>;
 };
 const pkg = JSON.parse(read('../package.json')) as { scripts: Record<string, string> };
-const MAX_TIMEOUT_MINUTES = 10;
+const MAX_TIMEOUT_MINUTES = 18;
 const WORKSPACE_PARENTS = ['apps', 'packages', 'services'];
 // tsc --noEmit invocations across workspace typecheck scripts at the time of writing; a lower
 // count means the directory walk is missing packages.

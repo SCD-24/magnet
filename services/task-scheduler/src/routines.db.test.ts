@@ -84,6 +84,14 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
 
   const okStart = () => vi.fn().mockResolvedValue({});
 
+  // cronTick scans due triggers across all tenants (as in production), and the shared database
+  // can hold other suites' routines that the sync turned into due triggers. Count only the
+  // workflow starts of the tenant under test.
+  const startsFor = (start: ReturnType<typeof okStart>, userId: string): number =>
+    start.mock.calls.filter(
+      ([, opts]) => (opts as { args: [{ userId: string }] }).args[0].userId === userId,
+    ).length;
+
   it(
     'syncs a schedule routine as CRON_TZ trigger and fires it exactly once on a fake clock',
     async () => {
@@ -111,7 +119,7 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       const created = await tasks(userId);
       expect(created).toHaveLength(1);
       expect(created[0]).toMatchObject({ goal: 'morning brief', routine_id: id });
-      expect(start).toHaveBeenCalledTimes(1);
+      expect(startsFor(start, userId)).toBe(1);
       const fired = await events(userId, 'trigger.fired');
       expect(fired).toHaveLength(1);
       expect(fired[0]?.payload).toMatchObject({ routineId: id, taskId: created[0]?.id });
@@ -221,7 +229,7 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
         source: 'task-scheduler',
       });
       expect(await events(userId, 'trigger.fired')).toHaveLength(1);
-      expect(start).toHaveBeenCalledTimes(1);
+      expect(startsFor(start, userId)).toBe(1);
 
       // Still skipped while running.
       await setTaskStatus(seed, userId, 'running', { id: first?.id });

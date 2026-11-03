@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use tonic::Code;
 
 const USER_TOKEN: &str = "sub-user";
+const STEP_UP_TOKEN: &str = "sub-user:stepup";
 
 async fn setup() -> Option<(Seed, Harness)> {
     let pool = connect().await?;
@@ -39,6 +40,10 @@ fn internal_request(seed: &Seed) -> ActionRequest {
 
 /// Proposes `req` (an ask rule is seeded), approves it, and returns the approval id.
 async fn approved(seed: &Seed, h: &Harness, req: &ActionRequest) -> String {
+    approved_as(seed, h, req, USER_TOKEN).await
+}
+
+async fn approved_as(seed: &Seed, h: &Harness, req: &ActionRequest, token: &str) -> String {
     let out = propose_action(&h.deps, &seed.agent, req.clone())
         .await
         .unwrap();
@@ -55,16 +60,20 @@ async fn approved(seed: &Seed, h: &Harness, req: &ActionRequest) -> String {
         approval_id: out.approval_id.clone(),
         approve: true,
         action_hash: hash,
-        user_oidc_token: USER_TOKEN.into(),
+        user_oidc_token: token.into(),
     };
     decide_approval(&h.deps, decide).await.unwrap();
     out.approval_id
 }
 
 async fn convert(h: &Harness, id: &str) -> Result<String, tonic::Status> {
+    convert_as(h, id, USER_TOKEN).await
+}
+
+async fn convert_as(h: &Harness, id: &str, token: &str) -> Result<String, tonic::Status> {
     let req = ConvertApprovalToRuleRequest {
         approval_id: id.into(),
-        user_oidc_token: USER_TOKEN.into(),
+        user_oidc_token: token.into(),
     };
     convert_approval_to_rule(&h.deps, req)
         .await
@@ -155,8 +164,8 @@ async fn install_packages_asks_despite_allow_rule_and_is_never_convertible() {
     let mut req = internal_request(&seed);
     req.tool_ref = "computer@1:install_packages".into();
     req.arguments = br#"{"packages":["jq"]}"#.to_vec();
-    let id = approved(&seed, &h, &req).await;
-    let err = convert(&h, &id).await.unwrap_err();
+    let id = approved_as(&seed, &h, &req, STEP_UP_TOKEN).await;
+    let err = convert_as(&h, &id, STEP_UP_TOKEN).await.unwrap_err();
     assert_eq!(err.code(), Code::FailedPrecondition);
     assert_eq!(
         err.message(),

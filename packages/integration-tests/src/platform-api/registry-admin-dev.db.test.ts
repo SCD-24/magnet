@@ -16,6 +16,7 @@ import { registerAgents } from '../../../../services/agent-registry/src/agents.j
 import { buildClients } from '../../../../services/platform-api/src/clients.js';
 import { createRoutes } from '../../../../services/platform-api/src/routes.js';
 import { stubDirectory, stubVerifier } from '../../../../services/platform-api/src/test-helpers.js';
+import { ensureApiTestRole } from './platform-api-roles.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const USER_A = ulid();
@@ -33,6 +34,7 @@ interface AgentJson {
 
 describe.skipIf(!hasDb)('model save via dev plaintext AgentAdmin (requires DATABASE_URL)', () => {
   let pool: pg.Pool;
+  let apiPool: pg.Pool;
   let registry: GrpcServer;
   let platform: HttpServer;
   let base: string;
@@ -50,6 +52,9 @@ describe.skipIf(!hasDb)('model save via dev plaintext AgentAdmin (requires DATAB
     pool.on('connect', (c) => {
       void c.query('SET ROLE registry_service');
     });
+    const apiRole = await ensureApiTestRole(process.env.DATABASE_URL as string);
+    apiPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    apiPool.on('connect', (c) => void c.query(`SET ROLE ${apiRole}`));
     const logger = createLogger('test', 'silent');
     registry = await startGrpcServer({
       service: 'agent-registry-test',
@@ -75,7 +80,7 @@ describe.skipIf(!hasDb)('model save via dev plaintext AgentAdmin (requires DATAB
         userDirectory: stubDirectory({ a: USER_A }, USER_A),
         agents: clients.agents,
         agentAdmin: clients.agentAdmin,
-        pool,
+        pool: apiPool,
         webOrigin: 'https://app.example',
       }),
     });
@@ -92,7 +97,7 @@ describe.skipIf(!hasDb)('model save via dev plaintext AgentAdmin (requires DATAB
     vi.unstubAllEnvs();
     await platform?.close();
     await registry?.close();
-    await pool?.end();
+    await Promise.all([pool?.end(), apiPool?.end()]);
   });
 
   it('is undefined in production mode (no plaintext fallback)', () => {

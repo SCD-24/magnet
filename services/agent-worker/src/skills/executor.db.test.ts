@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { ulid } from 'ulid';
+import { BUILTIN_SKILLS } from '@magnet/api-contract/skills';
 import { withUserContext } from '@magnet/db';
 import { executeSkills, UNKNOWN_SKILL } from './executor.js';
 
@@ -9,6 +10,9 @@ const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const SKILL_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name, description, instructions)
   VALUES ($1, 'my-skill', false, 'Mine', 'A custom skill', 'Step one.')`;
+const OTHER_SKILL_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name, description, instructions)
+  VALUES ($1, $2, $3, $2, 'Not yours', $4)`;
+const [BUILTIN] = BUILTIN_SKILLS;
 const OPTOUT_SQL = `INSERT INTO runtime.agent_skill_optouts (user_id, agent_id, skill_key)
   VALUES ($1, $2, 'my-skill')`;
 
@@ -44,8 +48,8 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () 
       await c.query(SKILL_SQL, [userId]);
       await c.query(OPTOUT_SQL, [userId, optedOut]);
     });
-    const run = (agentId: string, name: string, user = userId) =>
-      executeSkills({ pool: worker, userId: user, agentId, action: 'read', input: { name } });
+    const run = (agentId: string, name: string) =>
+      executeSkills({ pool: worker, userId, agentId, action: 'read', input: { name } });
     return { userId, a, optedOut, run };
   }
 
@@ -64,10 +68,20 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () 
     expect(await s.run(s.optedOut, 'my-skill')).toEqual(unknown);
   });
 
-  it("cannot read another user's skill (row-level security)", async () => {
+  it("cannot read another user's custom skill or override (row-level security)", async () => {
     const owner = await seed();
     const other = await seed();
-    const out = await owner.run(owner.a, 'my-skill', other.userId);
-    expect(out).toEqual({ ok: true, result: { error: UNKNOWN_SKILL } });
+    await withUserContext(admin, other.userId, async (c) => {
+      await c.query(OTHER_SKILL_SQL, [other.userId, 'other-only', false, 'OTHER CUSTOM']);
+      await c.query(OTHER_SKILL_SQL, [other.userId, BUILTIN.key, true, 'OTHER OVERRIDE']);
+    });
+    expect(await owner.run(owner.a, 'other-only')).toEqual({
+      ok: true,
+      result: { error: UNKNOWN_SKILL },
+    });
+    expect(await owner.run(owner.a, BUILTIN.key)).toEqual({
+      ok: true,
+      result: { instructions: BUILTIN.instructions },
+    });
   });
 });

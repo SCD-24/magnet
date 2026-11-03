@@ -5,8 +5,8 @@
  * provider (Anthropic / OpenAI / OpenRouter shaped), the REAL agent-registry gRPC handlers on
  * Postgres (role `registry_service`), the REAL model-gateway gRPC handlers (real Vault
  * credential store, real SDK adapters, real provider catalogue, injected recording no-op sleep)
- * and the REAL platform-api routes (Postgres pool inheriting `platform_api_reader` and
- * `platform_api_bootstrap`). Worker-written rows go through agent-worker's real `runAgentStep`
+ * and the REAL platform-api routes (Postgres pool holding every role `magnet_platform_api`
+ * holds, via platform-api-roles.ts). Worker-written rows go through agent-worker's real `runAgentStep`
  * on a pool running as `agent_worker_writer`.
  *
  * Needs a migrated Postgres in `DATABASE_URL`. Users are fresh ULID subjects per call to
@@ -38,6 +38,7 @@ import { gatewayDeps } from './model-e2e-gateway-harness.js';
 import type { GatewayOptions } from './model-e2e-gateway-harness.js';
 import { createLogCapture, installOutboundGuard } from './model-e2e-guard-harness.js';
 import type { LogCapture, OutboundGuard } from './model-e2e-guard-harness.js';
+import { ensureApiTestRole } from './platform-api-roles.js';
 import { runStep } from './model-e2e-step-harness.js';
 import type { StepOptions, StepRun } from './model-e2e-step-harness.js';
 import { startStubProvider, startStubVault } from './model-e2e-stub-harness.js';
@@ -60,21 +61,6 @@ export type {
 /** Service roles fixtures may assume (all grantable to the DATABASE_URL login). */
 export type ServiceRole =
   'registry_service' | 'event_ingestion_writer' | 'platform_api_reader' | 'agent_worker_writer';
-
-const TEST_API_ROLE = 'platform_api_e2e_test';
-const CREATE_API_ROLE_SQL = `DO $$ BEGIN
-  -- Roles are cluster-wide and test files run in parallel, so serialize the
-  -- check-then-create; otherwise two callers both miss the role and one fails
-  -- with a duplicate key on pg_authid_rolname_index.
-  PERFORM pg_advisory_xact_lock(hashtext('magnet-e2e-api-role'));
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${TEST_API_ROLE}') THEN
-    CREATE ROLE ${TEST_API_ROLE} NOLOGIN IN ROLE platform_api_reader, platform_api_bootstrap;
-  END IF;
-  -- A role created before the budget endpoint existed lacks its grants.
-  IF NOT pg_has_role('${TEST_API_ROLE}', 'platform_api_budgets', 'MEMBER') THEN
-    GRANT platform_api_budgets TO ${TEST_API_ROLE};
-  END IF;
-END $$`;
 
 /** Options of {@link startE2E}: default model lists, extra allowlist, catalogue TTL, search provider. */
 export type E2EOptions = GatewayOptions & {
@@ -127,7 +113,7 @@ export interface E2E {
   registryPool: pg.Pool;
   /** Pool running as `agent_worker_writer`. */
   workerPool: pg.Pool;
-  /** Pool platform-api uses (inherits platform_api_reader + platform_api_bootstrap). */
+  /** Pool platform-api uses (holds every role magnet_platform_api holds, via platform-api-roles.ts). */
   apiPool: pg.Pool;
   /** Backoff delays (ms) the gateway asked its injected sleep for, in order. */
   sleeps: number[];
@@ -190,10 +176,10 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
   const logger = createLogger('model-e2e', 'debug', logs.destination);
   const sleeps: number[] = [];
   const loginPool = createPool(url);
-  await loginPool.query(CREATE_API_ROLE_SQL);
+  const apiRole = await ensureApiTestRole(url);
   const registryPool = rolePool(url, 'registry_service');
   const workerPool = rolePool(url, 'agent_worker_writer');
-  const apiPool = rolePool(url, TEST_API_ROLE);
+  const apiPool = rolePool(url, apiRole);
   const [vault, provider] = await Promise.all([startStubVault(), startStubProvider()]);
   // Plaintext gRPC servers without peer identity: dev-only opt-in until stop().
   vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');

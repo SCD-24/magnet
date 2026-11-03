@@ -21,6 +21,7 @@ import { registerAgents } from '../../../../services/agent-registry/src/agents.j
 import { ensureFirstAgent } from '../../../../services/platform-api/src/agent-bootstrap.js';
 import { createRoutes } from '../../../../services/platform-api/src/routes.js';
 import { stubVerifier } from '../../../../services/platform-api/src/test-helpers.js';
+import { ensureApiTestRole } from './platform-api-roles.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const HTTP_OK = 200;
@@ -72,8 +73,9 @@ describe.skipIf(!hasDb)('first-agent bootstrap against Postgres (requires DATABA
     vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     registryPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
     registryPool.on('connect', (c) => void c.query('SET ROLE registry_service'));
+    const apiRole = await ensureApiTestRole(process.env.DATABASE_URL as string);
     apiPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-    apiPool.on('connect', (c) => void c.query('SET ROLE platform_api_bootstrap'));
+    apiPool.on('connect', (c) => void c.query(`SET ROLE ${apiRole}`));
     const logger = createLogger('test', 'silent');
     registry = await startGrpcServer({
       service: 'agent-registry-test',

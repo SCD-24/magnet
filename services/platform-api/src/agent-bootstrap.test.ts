@@ -38,9 +38,17 @@ describe('ensureFirstAgent without a database', () => {
     expect(pool.connect).not.toHaveBeenCalled();
   });
 
-  it('answers failed instead of throwing when the database is down', async () => {
-    const pool = { connect: vi.fn().mockRejectedValue(new ConnectError('x', Code.Unavailable)) };
-    const deps = { pool, agents: {}, agentAdmin: {} } as unknown as BootstrapDeps;
+  it('answers failed instead of throwing when the database is down, and logs it once', async () => {
+    const error = new ConnectError('secret-probe-7731', Code.Unavailable);
+    const pool = { connect: vi.fn().mockRejectedValue(error) };
+    const warn = vi.fn();
+    const deps = { pool, agents: {}, agentAdmin: {}, logger: { warn } } as unknown as BootstrapDeps;
     expect(await ensureFirstAgent(deps, USER)).toEqual({ status: 'failed', agentId: null });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { event: 'agent_bootstrap.failed', errName: 'ConnectError', errCode: Code.Unavailable },
+      'first-agent bootstrap failed',
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-probe-7731');
   });
 });

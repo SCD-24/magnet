@@ -155,6 +155,7 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
       'routines@1:pause',
       'routines@1:resume',
       'routines@1:update',
+      'skills@1:read',
       'web_fetch@1:fetch',
     ]);
     expect(r.needsKey).toBe(true);

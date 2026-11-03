@@ -52,6 +52,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
           definitionVersion: '',
           requestId: 'RQ',
           input: CALL.input,
+          threadId: 'TH',
         },
       ]);
       expect(h.step.inputs[1]?.resume).toEqual({
