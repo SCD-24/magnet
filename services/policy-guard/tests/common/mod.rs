@@ -1,6 +1,7 @@
 //! Shared fakes and database seeding for the integration tests.
 #![allow(dead_code)]
 
+pub mod room;
 pub mod stub;
 
 use std::collections::HashSet;
