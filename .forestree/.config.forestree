@@ -3322,11 +3322,6 @@
     },
     {
       "from": "policy-engine",
-      "protocol": "SQL append (decisions, approval.requested, guard-approved messages & broadcasts)",
-      "to": "event-log"
-    },
-    {
-      "from": "policy-engine",
       "protocol": "gRPC (authorized action + Execution Token)",
       "to": "connector-runner"
     },
@@ -3449,6 +3444,11 @@
       "from": "agent-orchestrator",
       "protocol": "gRPC mTLS (GetComputerSettings: agent placement for the run context)",
       "to": "computer-runtime"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "SQL append (decisions, approval.requested, guard-approved messages & broadcasts); SQL read (task.created thread for room-chain approval scope)",
+      "to": "event-log"
     }
   ],
   "definitions": [
