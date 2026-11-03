@@ -61,6 +61,7 @@ describe('seeded first-party tool input schemas', () => {
     'routines.pause': { routine_id: 'r' },
     'routines.resume': { routine_id: 'r' },
     'routines.delete': { routine_id: 'r' },
+    'skills.read': { name: 'code-review' },
   };
 
   it('accepts click with and without coordinates', () => {

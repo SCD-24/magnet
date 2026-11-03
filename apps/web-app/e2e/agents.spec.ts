@@ -38,13 +38,14 @@ test.describe('agents page', () => {
     await request.post(`${MOCK_URL}/__mock/reset`);
   });
 
-  test('sits between System and Tools and lists agents and definitions', async ({ page }) => {
+  test('sits between System and Skills and lists agents and definitions', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     await page.getByRole('button', { name: MENU_TRIGGER }).click();
     await expect(page.getByRole('menuitem')).toHaveText([
       'System',
       'Agents',
+      'Skills',
       'Tools',
       'Settings',
       'Sign out',

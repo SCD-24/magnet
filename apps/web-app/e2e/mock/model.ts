@@ -25,6 +25,7 @@ import { resetRooms } from './rooms.js';
 import { resetRoutines } from './routines.js';
 import { resetTools } from './tools.js';
 import { resetAgentTemplates } from './agentTemplates.js';
+import { resetSkills } from './skills.js';
 import { resetComputer } from './computer.js';
 import { resetOverview } from './usage.js';
 import { resetWebSearch } from './webSearch.js';
@@ -325,7 +326,7 @@ function resetAll(): void {
   ]) {
     reset();
   }
-  for (const reset of [resetAudit, resetThread, resetOidc]) reset();
+  for (const reset of [resetAudit, resetThread, resetOidc, resetSkills]) reset();
 }
 
 /**

@@ -24,6 +24,7 @@
     "test-dbs": "tsx --conditions=development src/test-databases.ts"
   },
   "dependencies": {
+    "@magnet/api-contract": "workspace:*",
     "@magnet/runtime-contracts": "workspace:*",
     "@magnet/service-kit": "workspace:*",
     "pg": "^8.13.1",
@@ -31,7 +32,6 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "@magnet/api-contract": "workspace:*",
     "@types/pg": "^8.11.10"
   }
 }

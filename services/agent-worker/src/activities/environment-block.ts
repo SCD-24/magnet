@@ -172,6 +172,22 @@ function routineLines(tools: readonly AgentTool[], snapshot?: RoutinesSnapshot):
   ];
 }
 
+/** One skill: `key: name - description`, escaped so stored text cannot close the block. */
+function skillLine(s: { key: string; name: string; description: string }): string {
+  return `- ${escapeField(s.key)}: ${escapeField(s.name)} - ${escapeField(s.description)}`;
+}
+
+/** The agent's skills with how to load one; nothing when it has none. */
+function skillLines(context: RunContext): string[] {
+  const skills = context.skills ?? [];
+  if (skills.length === 0) return [];
+  return [
+    'Your skills:',
+    ...skills.map(skillLine),
+    'When a skill fits the task, load its instructions with the skills tool before you start.',
+  ];
+}
+
 /** What an unattended run must not do. */
 function unattendedLines(context: RunContext): string[] {
   if (context.unattended !== true) return [];
@@ -211,6 +227,7 @@ export function environmentBlock(input: EnvironmentInput): string {
     ...missingLines(tools),
     ...computerLines(tools, context),
     ...routineLines(tools, input.routines),
+    ...skillLines(context),
     ...unattendedLines(context),
     ...guidanceLines(tools, context),
     '</your_environment>',

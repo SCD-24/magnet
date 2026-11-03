@@ -40,6 +40,7 @@ import { computerApi } from './computerApi';
 import { sharedFilesApi } from './sharedFilesApi';
 import { agentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import { systemApi } from './system/systemApi';
+import { skillsApi } from './skills/skillsApi';
 import { toolsApi } from './tools/toolsApi';
 import { openStream, type StreamFactory } from './stream';
 
@@ -82,6 +83,7 @@ function services(env: Env, auth: RenewableAuth) {
     sharedFiles: sharedFilesApi({ apiUrl, ingestionUrl, getToken }),
     system: systemApi({ apiUrl, ingestionUrl, getToken }),
     agentTemplates: agentTemplatesApi({ apiUrl, ingestionUrl, getToken }),
+    skills: skillsApi({ apiUrl, ingestionUrl, getToken }),
     tools: toolsApi({ apiUrl, ingestionUrl, getToken }),
     computer: {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),

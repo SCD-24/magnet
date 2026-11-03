@@ -28,6 +28,8 @@ async function openSettingsWithKeyboard(page: Page): Promise<Locator> {
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Agents' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Skills' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Tools' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeFocused();
@@ -52,12 +54,15 @@ async function tabAround(page: Page, dialog: Locator): Promise<void> {
 async function expectArrowWrap(page: Page): Promise<void> {
   const system = page.getByRole('menuitem', { name: 'System' });
   const agents = page.getByRole('menuitem', { name: 'Agents' });
+  const skills = page.getByRole('menuitem', { name: 'Skills' });
   const tools = page.getByRole('menuitem', { name: 'Tools' });
   const settings = page.getByRole('menuitem', { name: 'Settings' });
   const signOut = page.getByRole('menuitem', { name: 'Sign out' });
   await expect(system).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(agents).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(skills).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(tools).toBeFocused();
   await page.keyboard.press('ArrowDown');

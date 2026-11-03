@@ -16,7 +16,7 @@ use crate::clients::ClientError;
 use crate::eval::builtin::is_install_packages;
 use crate::eval::{
     parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
-    INTERNAL_ROUTINES_DESTINATION,
+    INTERNAL_ROUTINES_DESTINATION, INTERNAL_SKILLS_DESTINATION,
 };
 use crate::oidc::{step_up_satisfied, OidcError};
 use crate::store::{self, ApprovalDetail, NewRule};
@@ -304,7 +304,10 @@ fn rule_conditions(ap: &ApprovalDetail) -> Option<Value> {
     let dest = ap.action.get("destination")?.as_str()?;
     if matches!(
         dest,
-        INTERNAL_COMPUTER_DESTINATION | INTERNAL_FILES_DESTINATION | INTERNAL_ROUTINES_DESTINATION
+        INTERNAL_COMPUTER_DESTINATION
+            | INTERNAL_FILES_DESTINATION
+            | INTERNAL_ROUTINES_DESTINATION
+            | INTERNAL_SKILLS_DESTINATION
     ) {
         return Some(json!({"tool_ref": tool_ref}));
     }
@@ -367,4 +370,39 @@ pub async fn convert(
         .ok_or_else(|| failed("not_convertible"))?;
     let rule_id = create_rule(d, &actor, &ap, &conditions).await?;
     Ok(ConvertApprovalToRuleResponse { rule_id })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn approval(tool_ref: &str, destination: &str) -> ApprovalDetail {
+        ApprovalDetail {
+            id: String::new(),
+            task_id: String::new(),
+            agent_id: String::new(),
+            request_id: String::new(),
+            status: "approved".into(),
+            expired: false,
+            action_hash: Vec::new(),
+            risk_class: "read".into(),
+            action: json!({"tool_ref": tool_ref, "destination": destination}),
+        }
+    }
+
+    #[test]
+    fn internal_destinations_convert_to_tool_only_conditions() {
+        for (tool, dest) in [
+            ("computer@1:exec", INTERNAL_COMPUTER_DESTINATION),
+            ("files@1:read", INTERNAL_FILES_DESTINATION),
+            ("routines@1:list", INTERNAL_ROUTINES_DESTINATION),
+            ("skills@1:read", INTERNAL_SKILLS_DESTINATION),
+        ] {
+            assert_eq!(
+                rule_conditions(&approval(tool, dest)),
+                Some(json!({"tool_ref": tool})),
+                "{dest}"
+            );
+        }
+    }
 }

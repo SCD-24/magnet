@@ -1,0 +1,83 @@
+import {
+  AgentSkill,
+  AgentSkillList,
+  PutAgentSkill,
+  Skill,
+  SkillBody,
+  SkillList,
+} from '@magnet/api-contract/skills';
+import { send, type ApiConfig } from '../api';
+
+/** One skill of the user as the API returns it. */
+export type SkillItem = Skill;
+/** The texts of a skill: name, description and instructions. */
+export type SkillTexts = SkillBody;
+/** One skill of an agent, with whether it is switched on for that agent. */
+export type AgentSkillItem = AgentSkill;
+
+/** Calls of the skills API (`/v1/me/skills`). Failures reject with an ApiError. */
+export interface SkillsApi {
+  /** Built-in skills (with the user's changes) in list order, then the user's own. */
+  listSkills(): Promise<SkillItem[]>;
+  /** Adds one of the user's own skills; 409 `skill_name_taken` or `skill_limit` refuse it. */
+  createSkill(texts: SkillTexts): Promise<SkillItem>;
+  /** Saves the texts of a built-in skill (as the user's change) or of one of the user's own. */
+  updateSkill(key: string, texts: SkillTexts): Promise<SkillItem>;
+  /** Resets a built-in skill to its default, or deletes one of the user's own. */
+  deleteSkill(key: string): Promise<void>;
+  /** Resets every built-in skill to its default; the user's own stay. */
+  resetDefaults(): Promise<void>;
+}
+
+/** Calls of the per-agent skill switches (`/v1/agents/:id/skills`). */
+export interface AgentSkillsApi {
+  /** Every skill with whether it is on for the agent. */
+  listAgentSkills(agentId: string): Promise<AgentSkillItem[]>;
+  /** Switches one skill on or off for the agent; resolves with the saved skill. */
+  setAgentSkill(agentId: string, key: string, enabled: boolean): Promise<AgentSkillItem>;
+}
+
+/**
+ * Builds the skills client; responses are validated against the contract schemas.
+ * @param config - base URLs and token getter.
+ * @returns the client.
+ */
+export function skillsApi(config: ApiConfig): SkillsApi {
+  const base = `${config.apiUrl}/v1/me/skills`;
+  const url = (key: string): string => `${base}/${encodeURIComponent(key)}`;
+  return {
+    listSkills: async () => SkillList.parse(await send(config, base)).skills,
+    createSkill: async (texts) => Skill.parse(await send(config, base, SkillBody.parse(texts))),
+    updateSkill: async (key, texts) =>
+      Skill.parse(await send(config, url(key), SkillBody.parse(texts), 'PUT')),
+    deleteSkill: async (key) => {
+      await send<void>(config, url(key), undefined, 'DELETE');
+    },
+    resetDefaults: async () => {
+      await send<void>(config, `${base}:reset`, {});
+    },
+  };
+}
+
+/**
+ * Builds the per-agent skills client; responses are validated against the contract schemas.
+ * @param config - base URLs and token getter.
+ * @returns the client.
+ */
+export function agentSkillsApi(config: ApiConfig): AgentSkillsApi {
+  const base = (agentId: string): string =>
+    `${config.apiUrl}/v1/agents/${encodeURIComponent(agentId)}/skills`;
+  return {
+    listAgentSkills: async (agentId) =>
+      AgentSkillList.parse(await send(config, base(agentId))).skills,
+    setAgentSkill: async (agentId, key, enabled) =>
+      AgentSkill.parse(
+        await send(
+          config,
+          `${base(agentId)}/${encodeURIComponent(key)}`,
+          PutAgentSkill.parse({ enabled }),
+          'PUT',
+        ),
+      ),
+  };
+}

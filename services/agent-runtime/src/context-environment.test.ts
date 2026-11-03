@@ -1,8 +1,14 @@
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
+import { skillsForAgent } from '@magnet/db';
 import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { environmentFacts } from './context-environment.js';
 import type { EnvironmentDeps } from './context-environment.js';
+
+vi.mock('@magnet/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@magnet/db')>()),
+  skillsForAgent: vi.fn(),
+}));
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
@@ -26,7 +32,7 @@ function setup(over: Partial<EnvironmentDeps> = {}) {
 
 const facts = (
   deps: EnvironmentDeps,
-  extra: { computerGuidance?: boolean; unattended?: boolean },
+  extra: { computerGuidance?: boolean; unattended?: boolean; skillsGranted?: boolean },
 ) => environmentFacts(deps, { userId: USER, agentId: AGENT, ...extra });
 
 describe('environmentFacts computer placement', () => {
@@ -96,6 +102,42 @@ describe('environmentFacts guidance', () => {
     expect(out.guidance?.[0]?.text).toBe(SYSTEM_GUIDANCE_SECTIONS[0]?.defaultText);
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({ event: 'guidance.unreadable' }),
+      expect.any(String),
+    );
+  });
+});
+
+describe('environmentFacts skills', () => {
+  const SKILL = { key: 'summarise', name: 'Summarise', description: 'Shorten a text.' };
+
+  it('lists the agent skills when a skills tool is granted', async () => {
+    vi.mocked(skillsForAgent).mockResolvedValueOnce([SKILL]);
+    const out = await facts(setup().deps, { skillsGranted: true });
+    expect(out.skills).toEqual([SKILL]);
+    expect(skillsForAgent).toHaveBeenCalledWith(expect.anything(), USER, AGENT);
+  });
+
+  it('is absent and skips the read when no skills tool is granted', async () => {
+    vi.mocked(skillsForAgent).mockClear();
+    const out = await facts(setup().deps, {});
+    expect(out).not.toHaveProperty('skills');
+    expect(skillsForAgent).not.toHaveBeenCalled();
+  });
+
+  it('caps the list at 100 skills', async () => {
+    const many = Array.from({ length: 150 }, (_, i) => ({ ...SKILL, key: `k${i}` }));
+    vi.mocked(skillsForAgent).mockResolvedValueOnce(many);
+    const out = await facts(setup().deps, { skillsGranted: true });
+    expect(out.skills).toHaveLength(100);
+  });
+
+  it('is undefined and logs when the read fails', async () => {
+    vi.mocked(skillsForAgent).mockRejectedValueOnce(new Error('permission denied'));
+    const { deps, warn } = setup();
+    const out = await facts(deps, { skillsGranted: true });
+    expect(out.skills).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'skills.unreadable', agentId: AGENT }),
       expect.any(String),
     );
   });

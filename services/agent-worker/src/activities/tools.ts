@@ -13,6 +13,7 @@ import type pg from 'pg';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import { executeRoutines, isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
+import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
 import type { GuardClient } from '../guard/client.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
 import { computerRequestId, connectorRequestId } from './request-id.js';
@@ -188,8 +189,7 @@ async function propose(
   const tool = ctx.tools.find((t) => t.modelName === raw.modelName);
   if (tool === undefined) return { result: errorResult(raw.toolUseId, unknownToolText(raw)) };
   const call = normalisedCall(tool, raw);
-  // Input that cannot satisfy the tool goes back to the model before any Guard or judge call:
-  // it cannot succeed, so it is neither proposed nor retried.
+  // Input that cannot succeed goes back to the model, neither proposed nor retried.
   const bad = inputError(tool, call.input);
   if (bad !== undefined) return { result: errorResult(call.toolUseId, bad) };
   const refused =
@@ -201,17 +201,17 @@ async function propose(
   if (out === GUARD_UNAVAILABLE) {
     return { result: errorResult(call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
   }
-  // The connector rejected an ALLOWed call before acting: the model corrects it; `executed`
-  // stays unset because nothing ran.
+  // The connector rejected an ALLOWed call before acting: the model corrects it; nothing ran.
   if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
-  if (!isRoutinesTool(tool.toolRef)) ctx.executed = true;
+  if (!isRoutinesTool(tool.toolRef) && !isSkillsTool(tool.toolRef)) ctx.executed = true;
   return settleAllowed(ctx, { call, requestId, out, resumed, tool, retried: false });
 }
 
 /** Settle an ALLOW: from the Guard's result, or by executing it in the worker or the runtime. */
 function settleAllowed(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
   if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
+  if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
   if (!isComputerTool(a.tool.toolRef) && !isFilesTool(a.tool.toolRef)) {
     return connectorSettle(a.call, a.requestId, a.out, a.resumed);
   }

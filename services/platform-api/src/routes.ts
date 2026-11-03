@@ -37,7 +37,6 @@ import { dispatchAgentTools } from './agent-tools.js';
 import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import { dispatchAgentSpend } from './agent-budget.js';
-import { dispatchMe, isMeRoute } from './agent-templates.js';
 import { AGENT_USAGE_PATH } from './agent-usage.js';
 import { sendAuthError } from './auth-unavailable.js';
 import {
@@ -63,6 +62,7 @@ import { handleRoomPause, isRoomPauseRoute } from './room-pauses.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
+import { dispatchUserSettings, isUserSettingsRoute } from './skills.js';
 import type { SharedFilesService } from './shared-files.js';
 import { AGENT_THREADS_PATH, listAgentThreads, parseThreadsLimit } from './threads.js';
 
@@ -190,7 +190,7 @@ function isAgentCreatePath(path: string): boolean {
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
-  if (isFeatureRoute(req.method, path) || isMeRoute(req.method, path)) return true;
+  if (isFeatureRoute(req.method, path) || isUserSettingsRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path) || path === DEFAULT_AGENT_PATH;
   if (req.method === 'PATCH') return AGENT_PATH.test(path);
@@ -331,7 +331,7 @@ function dispatchRouted(
   res: ServerResponse,
 ): Promise<void> | null {
   return (
-    dispatchMe(deps, c.userId, req, path, res) ??
+    dispatchUserSettings(deps, c.userId, req, path, res) ??
     dispatchAgentToolPermissions(deps, c.userId, req, path, res) ??
     dispatchAgentTools(deps, c.userId, req, path, res) ??
     dispatchAgentDelegates(deps, c.userId, req, path, res) ??

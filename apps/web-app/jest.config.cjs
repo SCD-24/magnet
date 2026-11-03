@@ -48,6 +48,7 @@ module.exports = {
       '<rootDir>/../../packages/api-contract/src/system-guidance.ts',
     '^@magnet/api-contract/agent-templates$':
       '<rootDir>/../../packages/api-contract/src/agent-templates.ts',
+    '^@magnet/api-contract/skills$': '<rootDir>/../../packages/api-contract/src/skills.ts',
     '^@magnet/api-contract/tool-catalog$':
       '<rootDir>/../../packages/api-contract/src/tool-catalog.ts',
     '^@magnet/api-contract$': '<rootDir>/../../packages/api-contract/src/index.ts',

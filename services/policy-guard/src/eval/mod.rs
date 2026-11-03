@@ -12,6 +12,9 @@ mod routines;
 mod routines_tests;
 mod rules;
 mod sandbox;
+mod skills;
+#[cfg(test)]
+mod skills_tests;
 #[cfg(test)]
 mod tests;
 
@@ -23,9 +26,9 @@ pub use ::action_hash::{
 pub use delegate::evaluate_delegate;
 pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
-pub use routines::{
-    is_routines_tool, is_worker_executed, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOOL_PREFIX,
-};
+pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOOL_PREFIX};
+use sandbox::is_internal_runtime;
+pub use skills::{is_skills_tool, INTERNAL_SKILLS_DESTINATION, SKILLS_TOOL_PREFIX};
 
 /// Stage name: always-ask rules.
 pub const STAGE_ALWAYS_ASK: &str = "always_ask";
@@ -70,24 +73,14 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
     is_computer_tool(tool_ref) || is_files_tool(tool_ref)
 }
 
+/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines or skills action.
+#[must_use]
+pub fn is_worker_executed(tool_ref: &str) -> bool {
+    routines::is_worker_executed(tool_ref) || skills::is_worker_executed(tool_ref)
+}
+
 /// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.
 pub const INTERNAL_COMPUTER_DESTINATION: &str = "internal:computer";
-
-/// Whether the action targets its own tool's `internal:` destination legitimately: `files@`
-/// on `internal:files`, `computer@` on `internal:computer` or `routines@` on `internal:routines`, with allowed domains exactly that
-/// destination. Any other `internal:*` destination or pairing is invalid.
-fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
-    let expected = if is_files_tool(ctx.tool_ref) {
-        INTERNAL_FILES_DESTINATION
-    } else if is_computer_tool(ctx.tool_ref) {
-        INTERNAL_COMPUTER_DESTINATION
-    } else if is_routines_tool(ctx.tool_ref) {
-        INTERNAL_ROUTINES_DESTINATION
-    } else {
-        return false;
-    };
-    ctx.destination == expected && matches!(ctx.allowed_domains, [d] if d == expected)
-}
 
 /// Evaluation outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

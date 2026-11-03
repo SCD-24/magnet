@@ -71,6 +71,27 @@ describe('routines first-party tool', () => {
   });
 });
 
+describe('skills first-party tool', () => {
+  it('is a read-only first-party id, a seed and a default grant', () => {
+    expect(main.FIRST_PARTY_TOOL_IDS).toContain('skills');
+    const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'skills');
+    expect(seed?.name).toBe('skills');
+    const schema = seed?.schema as {
+      actions: Record<string, { destination: string; input_schema: Record<string, unknown> }>;
+    };
+    expect(Object.keys(schema.actions)).toEqual(['read']);
+    expect(schema.actions.read?.destination).toBe('internal:skills');
+    expect(schema.actions.read?.input_schema).toMatchObject({
+      required: ['name'],
+      additionalProperties: false,
+    });
+    expect(seed?.riskClasses).toEqual({ read: 'read' });
+    expect(main.SKILLS_DESTINATION).toBe('internal:skills');
+    const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'skills');
+    expect(grant).toEqual({ tool_id: 'skills', version: 1, actions: ['read'] });
+  });
+});
+
 describe('main entry is browser-safe', () => {
   it('does not export the node-only fixture loader', () => {
     const keys = Object.keys(main);
@@ -123,6 +144,7 @@ describe('main entry is browser-safe', () => {
       'FILES_DESTINATION',
       'COMPUTER_DESTINATION',
       'ROUTINES_DESTINATION',
+      'SKILLS_DESTINATION',
       'FIRST_PARTY_TOOL_SEEDS',
       'WEB_SEARCH_CONNECTION',
       'WEB_SEARCH_MAX_KEY_LENGTH',

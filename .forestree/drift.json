@@ -51,6 +51,13 @@
     "3135909a",
     "37821d89",
     "a57c9943",
+    "5546ce7b",
+    "17755381",
+    "9693a71e",
+    "52f47d66",
+    "297ccfa0",
+    "ea8d1741",
+    "9489daec",
     "b44b9274",
     "5fdf1e3a",
     "8ae2651f",
@@ -599,6 +606,83 @@
       }
     },
     {
+      "id": "5546ce7b",
+      "title": "GET /v1/me/skills not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T08:45:42.329Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "17755381",
+      "title": "POST /v1/me/skills not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T08:45:43.380Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "9693a71e",
+      "title": "POST /v1/me/skills:reset not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T08:45:44.381Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "52f47d66",
+      "title": "PUT /v1/me/skills/:key not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T08:45:45.441Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "297ccfa0",
+      "title": "DELETE /v1/me/skills/:key not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T08:45:46.542Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ea8d1741",
+      "title": "GET /v1/agents/:id/skills not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T08:45:47.634Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "9489daec",
+      "title": "PUT /v1/agents/:id/skills/:key not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T08:45:48.673Z",
+        "verified": false
+      }
+    },
+    {
       "id": "b44b9274",
       "title": "GET /v1/me/agent-templates not declared on platform-api",
       "status": "accepted",
@@ -909,6 +993,118 @@
           "componentId": "platform-api",
           "method": "DELETE",
           "path": "/v1/me/tools/:id"
+        }
+      }
+    },
+    {
+      "id": "5546ce7b",
+      "title": "GET /v1/me/skills not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/me/skills"
+        }
+      }
+    },
+    {
+      "id": "17755381",
+      "title": "POST /v1/me/skills not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/me/skills"
+        }
+      }
+    },
+    {
+      "id": "9693a71e",
+      "title": "POST /v1/me/skills:reset not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/me/skills:reset"
+        }
+      }
+    },
+    {
+      "id": "52f47d66",
+      "title": "PUT /v1/me/skills/:key not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/me/skills/:key"
+        }
+      }
+    },
+    {
+      "id": "297ccfa0",
+      "title": "DELETE /v1/me/skills/:key not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/me/skills/:key"
+        }
+      }
+    },
+    {
+      "id": "ea8d1741",
+      "title": "GET /v1/agents/:id/skills not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/agents/:id/skills"
+        }
+      }
+    },
+    {
+      "id": "9489daec",
+      "title": "PUT /v1/agents/:id/skills/:key not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/agents/:id/skills/:key"
         }
       }
     },

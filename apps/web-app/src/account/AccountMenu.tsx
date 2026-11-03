@@ -8,6 +8,8 @@ export interface AccountMenuProps {
   onSystem?: () => void;
   /** Opens the Agents page; the item is omitted when not given. */
   onAgents?: () => void;
+  /** Opens the Skills page; the item is omitted when not given. */
+  onSkills?: () => void;
   /** Opens the Tools page; the item is omitted when not given. */
   onTools?: () => void;
   onSettings: () => void;
@@ -57,7 +59,8 @@ function MenuItem({ label, action }: { label: string; action: () => void }) {
 }
 
 function MenuPopover(props: PopoverProps) {
-  const { username, onSystem, onAgents, onTools, onSettings, onSignOut, root, close } = props;
+  const { username, onSystem, onAgents, onSkills, onTools, onSettings, onSignOut, root, close } =
+    props;
   const onKeyDown = useMenuKeyboard(root, close);
   const choose = (action: () => void) => (): void => {
     close();
@@ -68,6 +71,7 @@ function MenuPopover(props: PopoverProps) {
       <p className="account-name">{username}</p>
       {onSystem && <MenuItem label="System" action={choose(onSystem)} />}
       {onAgents && <MenuItem label="Agents" action={choose(onAgents)} />}
+      {onSkills && <MenuItem label="Skills" action={choose(onSkills)} />}
       {onTools && <MenuItem label="Tools" action={choose(onTools)} />}
       <MenuItem label="Settings" action={choose(onSettings)} />
       <hr className="account-separator" />
@@ -106,8 +110,8 @@ function RowContent({ initials, username }: { initials: string; username: string
 }
 
 /**
- * Account row (avatar, username, chevron) that opens a menu with System, Agents, Tools, Settings
- * and Sign out.
+ * Account row (avatar, username, chevron) that opens a menu with System, Agents, Skills, Tools,
+ * Settings and Sign out.
  * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
  * @param props - username and the action callbacks.
  * @returns the account menu.

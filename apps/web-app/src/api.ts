@@ -7,6 +7,7 @@ import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
 import { roomsApi, type RoomsApi } from './roomsApi';
 import { routinesApi, type RoutinesApi } from './routinesApi';
+import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -211,7 +212,14 @@ export type {
 
 /** Backend access used by the UI. */
 export interface Api
-  extends AgentsApi, ChannelsApi, ModelsApi, ModelProvidersApi, RoomsApi, RoutinesApi {
+  extends
+    AgentsApi,
+    AgentSkillsApi,
+    ChannelsApi,
+    ModelsApi,
+    ModelProvidersApi,
+    RoomsApi,
+    RoutinesApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -306,7 +314,13 @@ export function withQuery(base: string, params: object): string {
   return text ? `${base}?${text}` : base;
 }
 
-type Split = AgentsApi & ChannelsApi & ModelsApi & ModelProvidersApi & RoomsApi & RoutinesApi;
+type Split = AgentsApi &
+  AgentSkillsApi &
+  ChannelsApi &
+  ModelsApi &
+  ModelProvidersApi &
+  RoomsApi &
+  RoutinesApi;
 
 function listAgentsPage(config: ApiConfig, opts: AgentsQuery = {}): Promise<AgentsPage> {
   const { includeArchived, ...rest } = opts;
@@ -347,6 +361,7 @@ export function createApi(config: ApiConfig): Api {
   return {
     ...coreApi(config),
     ...agentsApi(config),
+    ...agentSkillsApi(config),
     ...channelsApi(config),
     ...modelsApi(config),
     ...modelProvidersApi(config),

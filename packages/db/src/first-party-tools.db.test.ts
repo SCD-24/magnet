@@ -44,19 +44,20 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     await c.query(`SET LOCAL ROLE ${role}`);
   }
 
-  it('seeds the five global tools with their approved version 1', async () => {
+  it('seeds the six global tools with their approved version 1', async () => {
     const tools = await c.query<{
       id: string;
       owner_id: string | null;
       kind: string;
       name: string;
     }>(
-      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines') ORDER BY id",
+      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills') ORDER BY id",
     );
     expect(tools.rows.map((r) => r.id)).toEqual([
       'computer',
       'files',
       'routines',
+      'skills',
       'web_fetch',
       'web_search',
     ]);
@@ -104,10 +105,10 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     WHERE (schemaname, tablename) IN (('tools','tool'), ('tools','tool_version'), ('policy','policy_rule'))
     GROUP BY 1, 2 ORDER BY 1, 2`;
 
-  it('seeds exactly the ids in FIRST_PARTY_TOOL_SEEDS, computer and routines included', () => {
+  it('seeds exactly the ids in FIRST_PARTY_TOOL_SEEDS, computer, routines and skills included', () => {
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('computer');
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('routines');
-    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(5);
+    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(6);
   });
 
   it('applying migrations again changes nothing', async () => {
@@ -131,9 +132,9 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     try {
       await asRole('tool_registry_service', B);
       const r = await c.query(
-        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines')",
+        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills')",
       );
-      expect(r.rows).toHaveLength(5);
+      expect(r.rows).toHaveLength(6);
     } finally {
       await c.query('ROLLBACK');
     }

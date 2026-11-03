@@ -63,5 +63,7 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
       .fn()
       .mockResolvedValue({ agent_id: 'A', version: 1, can_delegate_to: [] }),
     putAgentDelegates: jest.fn(),
+    listAgentSkills: jest.fn().mockResolvedValue([]),
+    setAgentSkill: jest.fn(),
   };
 }

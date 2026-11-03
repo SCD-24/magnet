@@ -1,0 +1,155 @@
+import { z } from 'zod';
+
+/** Shortest skill name. */
+export const SKILL_NAME_MIN = 1;
+/** Longest skill name; also the longest skill key. */
+export const SKILL_NAME_MAX = 64;
+/** Shortest skill description. */
+export const SKILL_DESCRIPTION_MIN = 1;
+/** Longest skill description. */
+export const SKILL_DESCRIPTION_MAX = 300;
+/** Shortest skill instructions. */
+export const SKILL_INSTRUCTIONS_MIN = 1;
+/** Longest skill instructions. */
+export const SKILL_INSTRUCTIONS_MAX = 16000;
+/** Most custom skills one user may keep. */
+export const MAX_CUSTOM_SKILLS = 100;
+/** Shape of a skill key (the `key` CHECK of migration 0081). */
+export const SKILL_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** Keys of the built-in skills, in list order. */
+export const BUILTIN_SKILL_KEYS = [
+  'install-non-debian-app',
+  'share-screenshot-or-file',
+  'web-research',
+] as const;
+export type BuiltinSkillKey = (typeof BUILTIN_SKILL_KEYS)[number];
+
+/** One built-in skill: an instruction pack every agent of the user gets unless switched off. */
+export interface BuiltinSkill {
+  readonly key: BuiltinSkillKey;
+  readonly name: string;
+  /** One line telling the agent when the skill applies. */
+  readonly description: string;
+  /** The full instructions the agent loads when it uses the skill. */
+  readonly instructions: string;
+}
+
+/** The built-in skills, in list order; the single source of their texts. */
+export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
+  {
+    key: 'install-non-debian-app',
+    name: 'install-non-debian-app',
+    description:
+      'Install an app that is not in the Debian archive (a .deb download, an AppImage or a ' +
+      'tarball) into your home directory.',
+    instructions: [
+      'Use this when the user wants an app that is not available as a Debian package.',
+      "1. Download it from the URL the user gave you, or else from the app's official site.",
+      '2. Unpack it into ~/apps/<name>: a .deb with `dpkg-deb -x <file>.deb ~/apps/<name>`, an ' +
+        'AppImage with `<file>.AppImage --appimage-extract` (then move squashfs-root to ' +
+        '~/apps/<name>), a tarball with `tar -xf <file> -C ~/apps/<name>`.',
+      '3. Run it from your home directory (e.g. ~/apps/<name>/usr/bin/<name>).',
+      '4. If it fails because a Debian library is missing, request that package with ' +
+        'install_packages; the user must approve it.',
+      'Never run apt-get or dpkg -i yourself.',
+    ].join('\n'),
+  },
+  {
+    key: 'share-screenshot-or-file',
+    name: 'share-screenshot-or-file',
+    description: 'Show the user a screenshot of your computer or hand them a file.',
+    instructions: [
+      'Use this when the user should see your screen or receive a file.',
+      '1. Save the file under /shared, with a file name without spaces.',
+      '2. For a screenshot run `import -window root /shared/<name>.png` (ImageMagick).',
+      '3. Reference it in your reply as ![<description>](/shared/<name>.png); link other ' +
+        'files the same way without the leading `!`.',
+    ].join('\n'),
+  },
+  {
+    key: 'web-research',
+    name: 'web-research',
+    description: 'Research a question on the web and answer with cited sources.',
+    instructions: [
+      'Use this when a question needs current or external information.',
+      '1. Search with web_search, then read the best sources with web_fetch.',
+      '2. Cross-check the important facts across more than one source.',
+      '3. Answer with the URLs you relied on cited next to the claims they support.',
+      '4. Say plainly what you could not verify.',
+    ].join('\n'),
+  },
+];
+
+/**
+ * The built-in skill with a key.
+ * @param key - a built-in key.
+ * @returns its definition, or undefined for any other string.
+ */
+export function builtinSkill(key: string): BuiltinSkill | undefined {
+  return BUILTIN_SKILLS.find((s) => s.key === key);
+}
+
+/**
+ * The key of a custom skill named `name`: lowercased, every run of other characters turned into
+ * one `-`, edge hyphens trimmed, cut to SKILL_NAME_MAX characters.
+ * @param name - the skill name.
+ * @returns the key, or undefined when the name has no letter or digit.
+ */
+export function skillKeyFromName(name: string): string | undefined {
+  const key = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, SKILL_NAME_MAX)
+    .replace(/-+$/, '');
+  return SKILL_KEY_PATTERN.test(key) ? key : undefined;
+}
+
+/**
+ * Body of `POST /v1/me/skills` and `PUT /v1/me/skills/:key`: the texts of a custom skill, or of
+ * the user's override of a built-in one.
+ */
+export const SkillBody = z
+  .object({
+    name: z.string().min(SKILL_NAME_MIN).max(SKILL_NAME_MAX),
+    description: z.string().min(SKILL_DESCRIPTION_MIN).max(SKILL_DESCRIPTION_MAX),
+    instructions: z.string().min(SKILL_INSTRUCTIONS_MIN).max(SKILL_INSTRUCTIONS_MAX),
+  })
+  .strict();
+export type SkillBody = z.infer<typeof SkillBody>;
+
+/**
+ * One skill as the API returns it, with its effective texts. `builtin` marks a built-in key;
+ * `customized` is true when the user overrides that built-in (always false for custom ones).
+ */
+export const Skill = z.object({
+  key: z.string(),
+  builtin: z.boolean(),
+  customized: z.boolean(),
+  name: z.string(),
+  description: z.string(),
+  instructions: z.string(),
+});
+export type Skill = z.infer<typeof Skill>;
+
+/** Response of `GET /v1/me/skills`: built-ins in list order, then custom skills by age. */
+export const SkillList = z.object({ skills: z.array(Skill) });
+export type SkillList = z.infer<typeof SkillList>;
+
+/** One skill of an agent: `enabled` is false when the user switched it off for that agent. */
+export const AgentSkill = z.object({
+  key: z.string(),
+  name: z.string(),
+  description: z.string(),
+  enabled: z.boolean(),
+});
+export type AgentSkill = z.infer<typeof AgentSkill>;
+
+/** Response of `GET /v1/agents/:id/skills`. */
+export const AgentSkillList = z.object({ skills: z.array(AgentSkill) });
+export type AgentSkillList = z.infer<typeof AgentSkillList>;
+
+/** Body of `PUT /v1/agents/:id/skills/:key`. */
+export const PutAgentSkill = z.object({ enabled: z.boolean() }).strict();
+export type PutAgentSkill = z.infer<typeof PutAgentSkill>;

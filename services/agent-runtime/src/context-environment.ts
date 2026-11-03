@@ -1,11 +1,22 @@
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
-import { effectiveGuidance, withUserContext } from '@magnet/db';
+import { effectiveGuidance, skillsForAgent, withUserContext } from '@magnet/db';
 import type { RunContext } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import type { CapLogger } from './agent-message-dropped.js';
 
 /** Upper bound on the settings lookup, so a slow computer-runtime cannot stall a task's start. */
 const COMPUTER_SETTINGS_TIMEOUT_MS = 5000;
+
+/** Upper bound on the skills listed in the run context, so a large library cannot bloat the prompt. */
+const SKILLS_CAP = 100;
+
+/** Tool references of the skills family; one surviving the turn's tool filtering grants the skills. */
+const SKILLS_TOOL_PREFIX = 'skills@';
+
+/** Whether a skills tool is among the tools offered this turn. */
+export function hasSkillsTool(tools: { toolRef: string }[]): boolean {
+  return tools.some((t) => t.toolRef.startsWith(SKILLS_TOOL_PREFIX));
+}
 
 /** The slice of the computer-runtime client the run context needs. */
 export interface ComputerSettingsClient {
@@ -24,7 +35,7 @@ export interface EnvironmentDeps {
 }
 
 /** The environment-derived fields of a run context. */
-export type EnvironmentFacts = Pick<RunContext, 'computer' | 'unattended' | 'guidance'>;
+export type EnvironmentFacts = Pick<RunContext, 'computer' | 'unattended' | 'guidance' | 'skills'>;
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -80,24 +91,56 @@ async function userGuidance(
 }
 
 /**
+ * The agent's usable skills, capped at {@link SKILLS_CAP}. A failed read is logged and leaves
+ * the list unset, so the task still runs without it.
+ */
+async function agentSkills(
+  deps: EnvironmentDeps,
+  ids: { userId: string; agentId: string },
+): Promise<RunContext['skills']> {
+  try {
+    const skills = await withUserContext(deps.pool, ids.userId, (c) =>
+      skillsForAgent(c, ids.userId, ids.agentId),
+    );
+    return skills.slice(0, SKILLS_CAP);
+  } catch (err) {
+    deps.logger?.warn(
+      { event: 'skills.unreadable', agentId: ids.agentId, error: errorMessage(err) },
+      'agent skills unreadable; the agent is told no skills are listed',
+    );
+    return undefined;
+  }
+}
+
+/**
  * The run-context fields read from the environment at task start.
  * @param deps - pool, optional computer-runtime client and logger.
  * @param req - the task's user and agent; `computerGuidance` when a computer tool is offered
- *   (the only case that reads the placement); `unattended` for a task with no user present.
- * @returns fields to spread into the run context; `computer` and `unattended` only when they apply.
+ *   (the only case that reads the placement); `unattended` for a task with no user present;
+ *   `skillsGranted` when a skills tool is granted (the only case that reads the skills).
+ * @returns fields to spread into the run context; `computer`, `unattended` and `skills` only when
+ *   they apply.
  */
 export async function environmentFacts(
   deps: EnvironmentDeps,
-  req: { userId: string; agentId: string; computerGuidance?: boolean; unattended?: boolean },
+  req: {
+    userId: string;
+    agentId: string;
+    computerGuidance?: boolean;
+    unattended?: boolean;
+    skillsGranted?: boolean;
+  },
 ): Promise<EnvironmentFacts> {
   const { userId, agentId } = req;
-  const [computer, guidance] = await Promise.all([
+  const [computer, guidance, skills] = await Promise.all([
     req.computerGuidance === true ? computerPlacement(deps, { userId, agentId }) : undefined,
     userGuidance(deps, userId),
+    req.skillsGranted === true ? agentSkills(deps, { userId, agentId }) : undefined,
   ]);
   return {
     ...(computer === undefined ? {} : { computer }),
     ...(req.unattended === true ? { unattended: true } : {}),
+    ...(skills === undefined ? {} : { skills }),
     guidance,
   };
 }

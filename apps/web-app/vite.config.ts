@@ -20,11 +20,15 @@ const TOOL_CATALOG_ENTRY = fileURLToPath(
 const AGENT_TEMPLATES_ENTRY = fileURLToPath(
   new URL('../../packages/api-contract/src/agent-templates.ts', import.meta.url),
 );
+const SKILLS_ENTRY = fileURLToPath(
+  new URL('../../packages/api-contract/src/skills.ts', import.meta.url),
+);
 /** The subpath comes first: a bare-package alias would also match it as a prefix. */
 const aliases: Record<string, string> = {
   '@magnet/api-contract/system-guidance': SYSTEM_GUIDANCE_ENTRY,
   '@magnet/api-contract/tool-catalog': TOOL_CATALOG_ENTRY,
   '@magnet/api-contract/agent-templates': AGENT_TEMPLATES_ENTRY,
+  '@magnet/api-contract/skills': SKILLS_ENTRY,
   '@magnet/api-contract': API_CONTRACT_ENTRY,
 };
 if (process.env.E2E_RFB_STUB === '1') aliases['@novnc/novnc'] = RFB_STUB;

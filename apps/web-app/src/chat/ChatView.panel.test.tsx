@@ -43,6 +43,7 @@ async function renderChat(onAgentChanged = jest.fn()) {
       .fn()
       .mockImplementation(async (id: string) => (id === 'A2' ? BOLT_PREFS : PREFS)),
     putNotificationPrefs: jest.fn().mockImplementation(async (_id, prefs) => prefs),
+    listAgentSkills: jest.fn().mockResolvedValue([]),
   };
   await act(async () => {
     render(
@@ -256,6 +257,7 @@ describe('ChatView agent panel placeholder sections', () => {
       'Delegation',
       'Usage, last 30 days',
       'Notifications for @atlas',
+      'Skills for @atlas',
     ]);
     fireEvent.click(screen.getByRole('tab', { name: 'Routines' }));
     expect(screen.getByRole('heading', { name: 'Routines' })).toBeVisible();

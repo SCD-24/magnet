@@ -7,6 +7,9 @@ import { SharedFilesView } from './files/SharedFilesView';
 import type { SharedRoute } from './files/useSharedRoute';
 import type { SharedFilesApi } from './sharedFilesApi';
 import type { StreamFactory } from './stream';
+import { SkillsPage } from './skills/SkillsPage';
+import type { SkillsApi } from './skills/skillsApi';
+import type { SkillsRoute } from './skills/useSkillsRoute';
 import { SystemPage } from './system/SystemPage';
 import type { SystemApi } from './system/systemApi';
 import type { SystemRoute } from './system/useSystemRoute';
@@ -23,11 +26,13 @@ export interface PageViewsProps {
   sharedFiles?: SharedFilesApi;
   system?: SystemApi;
   agentTemplates?: AgentTemplatesApi;
+  skills?: SkillsApi;
   tools?: ToolsApi;
   toolRequestUrl?: string;
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
   agentsRoute: AgentsRoute;
+  skillsRoute: SkillsRoute;
   toolsRoute: ToolsRoute;
   newAgent: Pick<NewAgentControl, 'show' | 'showFrom'>;
   /** Leaves the Agents page and opens the agent in the chat. */
@@ -84,6 +89,31 @@ function AgentsView(props: PageViewsProps & { templatesApi: AgentTemplatesApi })
   );
 }
 
+/** Opens the Tools page from the Skills page; undefined when the app has no Tools page. */
+function openToolsFor(props: PageViewsProps): (() => void) | undefined {
+  if (!props.tools) return undefined;
+  return () => {
+    props.toolsRoute.show();
+    // The address is /tools by now, so leaving adds no history entry; the Tools title takes focus.
+    props.skillsRoute.leave();
+  };
+}
+
+function SkillsView(props: PageViewsProps & { skillsApi: SkillsApi }) {
+  return (
+    <div className="view">
+      <SkillsPage
+        api={props.skillsApi}
+        agentTools={props.api}
+        agents={props.session.agents}
+        onUnauthorized={props.onUnauthorized}
+        onOpenTools={openToolsFor(props)}
+        onBack={props.skillsRoute.hide}
+      />
+    </div>
+  );
+}
+
 function ToolsView(props: PageViewsProps & { toolsApi: ToolsApi }) {
   return (
     <div className="view">
@@ -102,12 +132,14 @@ export function PageViews(props: PageViewsProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
   const systemApi = props.systemRoute.open ? props.system : undefined;
   const templatesApi = props.agentsRoute.open ? props.agentTemplates : undefined;
+  const skillsApi = props.skillsRoute.open ? props.skills : undefined;
   const toolsApi = props.toolsRoute.open ? props.tools : undefined;
   return (
     <>
       {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
       {systemApi && <SystemView {...props} systemApi={systemApi} />}
       {templatesApi && <AgentsView {...props} templatesApi={templatesApi} />}
+      {skillsApi && <SkillsView {...props} skillsApi={skillsApi} />}
       {toolsApi && <ToolsView {...props} toolsApi={toolsApi} />}
     </>
   );
@@ -120,6 +152,7 @@ export function pageShown(props: Omit<PageViewsProps, 'onOpenAgent'>): boolean {
     shown(props.sharedRoute.open, props.sharedFiles) ||
     shown(props.systemRoute.open, props.system) ||
     shown(props.agentsRoute.open, props.agentTemplates) ||
+    shown(props.skillsRoute.open, props.skills) ||
     shown(props.toolsRoute.open, props.tools)
   );
 }

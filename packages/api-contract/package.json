@@ -19,6 +19,11 @@
       "development": "./src/agent-templates.ts",
       "default": "./dist/agent-templates.js"
     },
+    "./skills": {
+      "types": "./src/skills.ts",
+      "development": "./src/skills.ts",
+      "default": "./dist/skills.js"
+    },
     "./system-guidance": {
       "types": "./src/system-guidance.ts",
       "development": "./src/system-guidance.ts",

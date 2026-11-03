@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { skillsForAgent } from '@magnet/db';
 import type pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
 import type { RuntimeActivityDeps } from './activities.js';
 
+vi.mock('@magnet/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@magnet/db')>()),
+  skillsForAgent: vi.fn(),
+}));
+
+const SKILL = { key: 'summarise', name: 'Summarise', description: 'Shorten a text.' };
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
@@ -108,6 +115,21 @@ describe('buildContext computer and files tools', () => {
   it('gives no computer guidance when the computer is disabled and the tool is filtered', async () => {
     const { out } = await run({});
     expect(out.context.computerGuidance).toBeUndefined();
+  });
+
+  it('lists the agent skills in the run context when a skills tool survives filtering', async () => {
+    vi.mocked(skillsForAgent).mockResolvedValueOnce([SKILL]);
+    const skills = { ...described, modelName: 'skills__read', toolRef: 'skills@1:read' };
+    const { out } = await run({}, [described, skills]);
+    expect(out.context.skills).toEqual([SKILL]);
+    expect(skillsForAgent).toHaveBeenCalledWith(expect.anything(), USER, AGENT);
+  });
+
+  it('leaves skills out and skips the read when no skills tool is offered', async () => {
+    vi.mocked(skillsForAgent).mockClear();
+    const { out } = await run({});
+    expect(out.context).not.toHaveProperty('skills');
+    expect(skillsForAgent).not.toHaveBeenCalled();
   });
 
   it('puts the placement, unattended flag and guidance in the run context', async () => {

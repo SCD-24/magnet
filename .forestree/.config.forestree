@@ -2796,6 +2796,41 @@
                   "desc": "",
                   "method": "POST",
                   "path": "/v1/me/agent-templates:reset"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/me/skills"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/me/skills"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/me/skills:reset"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/me/skills/:key"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/me/skills/:key"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/skills"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/skills/:key"
                 }
               ]
             },

@@ -72,3 +72,12 @@ export {
   type EffectiveGuidance,
   type GuidanceDefault,
 } from './system-guidance.js';
+export {
+  agentSkills,
+  mergeSkills,
+  skillInstructions,
+  skillsForAgent,
+  userSkills,
+  type AgentSkillSummary,
+  type SkillRow,
+} from './skills.js';

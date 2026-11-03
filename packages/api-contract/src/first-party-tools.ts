@@ -5,7 +5,14 @@ import {
   ROUTINES_SCHEMA,
 } from './first-party-tools-routines.js';
 
+import {
+  SKILLS_DESCRIPTION,
+  SKILLS_RISK_CLASSES,
+  SKILLS_SCHEMA,
+} from './first-party-tools-skills.js';
+
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
+export { SKILLS_DESTINATION } from './first-party-tools-skills.js';
 
 /** Tool ids of the first-party tools every user sees as global catalogue rows. */
 export const FIRST_PARTY_TOOL_IDS = [
@@ -14,6 +21,7 @@ export const FIRST_PARTY_TOOL_IDS = [
   'files',
   'computer',
   'routines',
+  'skills',
 ] as const;
 
 /** Id of one first-party tool. */
@@ -44,6 +52,7 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
     version: 1,
     actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
   },
+  { tool_id: 'skills', version: 1, actions: ['read'] },
 ];
 
 /** One seeded catalogue row (tools.tool plus its version 1 in tools.tool_version). */
@@ -358,5 +367,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: ROUTINES_DESCRIPTION,
     schema: ROUTINES_SCHEMA,
     riskClasses: ROUTINES_RISK_CLASSES,
+  },
+  {
+    id: 'skills',
+    name: 'skills',
+    kind: 'builtin',
+    description: SKILLS_DESCRIPTION,
+    schema: SKILLS_SCHEMA,
+    riskClasses: SKILLS_RISK_CLASSES,
   },
 ];

@@ -46,7 +46,7 @@ describe('environmentBlock tools', () => {
     expect(text.endsWith('\n</your_environment>')).toBe(true);
     expect(text).toContain('You have no tools.');
     expect(text).toContain('You have no computer.');
-    expect(text).toContain('Not available: web_fetch, web_search, files, routines.');
+    expect(text).toContain('Not available: web_fetch, web_search, files, routines, skills.');
     expect(text).not.toContain('Installed commands');
     expect(text).not.toContain(guidanceDefault('computer_use'));
     expect(text).not.toContain('<routines>');
@@ -61,7 +61,7 @@ describe('environmentBlock tools', () => {
       '- computer: exec, click, screenshot, install_packages (needs user approval)',
     );
     expect(text).toContain('- files: read, write');
-    expect(text).toContain('Not available: web_fetch, web_search, routines.');
+    expect(text).toContain('Not available: web_fetch, web_search, routines, skills.');
     expect(text).not.toContain('You have no computer.');
   });
 
@@ -239,5 +239,30 @@ describe('environmentBlock unattended', () => {
     expect(text).toContain('No user is present in this run');
     expect(text).toContain('do not request installs or anything that needs approval');
     expect(text).toContain('You cannot create or resume routines.');
+  });
+});
+
+describe('environmentBlock skills', () => {
+  const SKILLS = [
+    { key: 'web-research', name: 'Web research', description: 'Find facts online.' },
+    { key: 'my-skill', name: 'Mine', description: 'A <custom>\nskill.' },
+  ];
+  const HINT =
+    'When a skill fits the task, load its instructions with the skills tool before you start.';
+
+  it('lists each skill as "key: name - description" with the load hint', () => {
+    const text = environmentBlock({ tools: [], context: { ...base, skills: SKILLS } });
+    expect(text).toContain('Your skills:');
+    expect(text).toContain('- web-research: Web research - Find facts online.');
+    expect(text).toContain('- my-skill: Mine - A &lt;custom&gt; skill.');
+    expect(text).toContain(HINT);
+  });
+
+  it('has no skills section without skills', () => {
+    for (const skills of [undefined, []]) {
+      const text = environmentBlock({ tools: [], context: { ...base, skills } });
+      expect(text).not.toContain('Your skills');
+      expect(text).not.toContain(HINT);
+    }
   });
 });

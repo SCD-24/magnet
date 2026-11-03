@@ -1,0 +1,93 @@
+import { ApiError } from '../api';
+import { agentSkillsApi, skillsApi } from './skillsApi';
+
+const HTTP_OK = 200;
+const HTTP_CREATED = 201;
+const HTTP_NO_CONTENT = 204;
+const HTTP_CONFLICT = 409;
+const TOKEN = 'tok';
+const BASE = 'http://api/v1/me/skills';
+const AGENT_ID = '01J00000000000000000000001';
+
+const fetchMock = jest.fn();
+
+function reply(status: number, body?: unknown): void {
+  fetchMock.mockResolvedValueOnce({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  });
+}
+
+function call(index = 0): { url: string; method: string; body: unknown } {
+  const [url, init] = fetchMock.mock.calls[index];
+  expect(init.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+  return { url, method: init.method, body: init.body && JSON.parse(init.body) };
+}
+
+const config = { apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => TOKEN };
+const api = skillsApi(config);
+const agents = agentSkillsApi(config);
+
+const texts = { name: 'Release notes', description: 'Write them.', instructions: 'Be brief.' };
+const custom = { key: 'release-notes', builtin: false, customized: false, ...texts };
+const agentSkill = { key: 'web-research', name: 'web-research', description: 'd', enabled: false };
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
+});
+
+describe('skillsApi', () => {
+  it('lists, creates, updates, deletes and resets through /v1/me/skills', async () => {
+    reply(HTTP_OK, { skills: [custom] });
+    reply(HTTP_CREATED, custom);
+    reply(HTTP_OK, custom);
+    reply(HTTP_NO_CONTENT);
+    reply(HTTP_NO_CONTENT);
+    await expect(api.listSkills()).resolves.toEqual([custom]);
+    await expect(api.createSkill(texts)).resolves.toEqual(custom);
+    await expect(api.updateSkill('a b', texts)).resolves.toEqual(custom);
+    await expect(api.deleteSkill('release-notes')).resolves.toBeUndefined();
+    await expect(api.resetDefaults()).resolves.toBeUndefined();
+    expect([0, 1, 2, 3, 4].map((i) => call(i))).toEqual([
+      { url: BASE, method: 'GET', body: undefined },
+      { url: BASE, method: 'POST', body: texts },
+      { url: `${BASE}/a%20b`, method: 'PUT', body: texts },
+      { url: `${BASE}/release-notes`, method: 'DELETE', body: undefined },
+      { url: `${BASE}:reset`, method: 'POST', body: {} },
+    ]);
+  });
+
+  it('rejects with the server code as the reason on a conflict', async () => {
+    reply(HTTP_CONFLICT, { code: 'skill_name_taken' });
+    const error = await api.createSkill(texts).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: HTTP_CONFLICT, reason: 'skill_name_taken' });
+  });
+
+  it('rejects a body that fails the contract', async () => {
+    reply(HTTP_OK, { skills: [{ key: 'x' }] });
+    await expect(api.listSkills()).rejects.toThrow();
+  });
+});
+
+describe('agentSkillsApi', () => {
+  it('lists an agent’s skills and switches one', async () => {
+    reply(HTTP_OK, { skills: [agentSkill] });
+    reply(HTTP_OK, { ...agentSkill, enabled: true });
+    await expect(agents.listAgentSkills(AGENT_ID)).resolves.toEqual([agentSkill]);
+    await expect(agents.setAgentSkill(AGENT_ID, 'web-research', true)).resolves.toEqual({
+      ...agentSkill,
+      enabled: true,
+    });
+    expect([call(0), call(1)]).toEqual([
+      { url: `http://api/v1/agents/${AGENT_ID}/skills`, method: 'GET', body: undefined },
+      {
+        url: `http://api/v1/agents/${AGENT_ID}/skills/web-research`,
+        method: 'PUT',
+        body: { enabled: true },
+      },
+    ]);
+  });
+});

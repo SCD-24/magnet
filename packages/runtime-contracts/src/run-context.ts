@@ -49,6 +49,12 @@ export interface RunContext {
   unattended?: boolean;
   /** The user's effective system guidance (defaults merged with their overrides). Optional for replay. */
   guidance?: { key: string; text: string }[];
+  /**
+   * The skills the agent may use this task (built-ins and the user's custom skills, minus the ones
+   * switched off for the agent), capped at 100. Set only when a skills tool is granted; unset when
+   * the list could not be read. Optional for replay.
+   */
+  skills?: { key: string; name: string; description: string }[];
 }
 
 /** One turn of a run's conversation context. */

@@ -159,6 +159,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@magnet/api-contract':
+        specifier: workspace:*
+        version: link:../api-contract
       '@magnet/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
@@ -175,9 +178,6 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
     devDependencies:
-      '@magnet/api-contract':
-        specifier: workspace:*
-        version: link:../api-contract
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1

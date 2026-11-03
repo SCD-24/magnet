@@ -6,12 +6,14 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
+import { AgentSkillList, SkillList } from '@magnet/api-contract/skills';
 import type { ZodType } from 'zod';
 import { AGENT_A_ID, fixtureId } from '../../e2e/mock/ids.js';
 import { handleAgentTemplates, resetAgentTemplates } from '../../e2e/mock/agentTemplates.js';
 import { ORIGIN } from '../../e2e/mock/http.js';
 import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
+import { handleSkills, resetSkills } from '../../e2e/mock/skills.js';
 import { RoomDetail, RoomsPage } from '../roomsApi';
 import { RoutineRunsPage, RoutinesPage } from '../routinesApi';
 
@@ -46,6 +48,7 @@ beforeEach(() => {
   resetAgentTemplates();
   resetRooms();
   resetRoutines();
+  resetSkills();
 });
 
 describe('e2e mock server matches the web app schemas', () => {
@@ -64,6 +67,12 @@ describe('e2e mock server matches the web app schemas', () => {
   it('GET /v1/me/agent-templates matches AgentTemplateList', () => {
     const handle: Handle = (req, res, url) => handleAgentTemplates(req, res, url.pathname);
     expectValid(handle, '/v1/me/agent-templates', AgentTemplateList);
+  });
+
+  it('GET /v1/me/skills and /v1/agents/:id/skills match SkillList and AgentSkillList', () => {
+    const handle: Handle = (req, res, url) => handleSkills(req, res, url.pathname);
+    expectValid(handle, '/v1/me/skills', SkillList);
+    expectValid(handle, `/v1/agents/${AGENT_A_ID}/skills`, AgentSkillList);
   });
 
   it('GET /v1/routines/:id/runs matches RoutineRunsPage', () => {

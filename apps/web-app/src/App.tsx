@@ -9,6 +9,8 @@ import type { SystemApi } from './system/systemApi';
 import type { ToolsApi } from './tools/toolsApi';
 import { useSystemRoute, type SystemRoute } from './system/useSystemRoute';
 import { useToolsRoute, type ToolsRoute } from './tools/useToolsRoute';
+import type { SkillsApi } from './skills/skillsApi';
+import { useSkillsRoute, type SkillsRoute } from './skills/useSkillsRoute';
 import { SettingsModal } from './account/SettingsModal';
 import type { Agent, Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
@@ -40,6 +42,8 @@ export interface AppProps {
   system?: SystemApi;
   /** Agent definitions client; without it the Agents page is not offered. */
   agentTemplates?: AgentTemplatesApi;
+  /** Skills client; without it the Skills page is not offered. */
+  skills?: SkillsApi;
   /** Tool defaults client; without it the Tools page is not offered. */
   tools?: ToolsApi;
   /** Where the Tools page's "Request a tool" link goes. */
@@ -72,6 +76,7 @@ type BodyProps = AppProps & {
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
   agentsRoute: AgentsRoute;
+  skillsRoute: SkillsRoute;
   toolsRoute: ToolsRoute;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
@@ -121,6 +126,7 @@ function Chat(props: BodyProps) {
       username={session.username}
       onSystem={props.system ? props.systemRoute.show : undefined}
       onAgents={props.agentTemplates ? props.agentsRoute.show : undefined}
+      onSkills={props.skills ? props.skillsRoute.show : undefined}
       onTools={props.tools ? props.toolsRoute.show : undefined}
       onSettings={props.onOpenSettings}
       onSignOut={() => void auth.signOut()}
@@ -328,12 +334,13 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
-/** The full-page views (Shared files, System, Agents, Tools), each tied to its own path. */
+/** The full-page views (Shared files, System, Agents, Skills, Tools), each tied to its own path. */
 function useViewRoutes(enabled: boolean) {
   return {
     sharedRoute: useSharedRoute(enabled),
     systemRoute: useSystemRoute(enabled),
     agentsRoute: useAgentsRoute(enabled),
+    skillsRoute: useSkillsRoute(enabled),
     toolsRoute: useToolsRoute(enabled),
   };
 }

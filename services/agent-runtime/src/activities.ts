@@ -7,7 +7,7 @@ import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
 import { COMPUTER_TOOL_PREFIX, withoutDisabledComputer } from './computer-gate.js';
 import { contextFlags } from './context-flags.js';
-import { environmentFacts } from './context-environment.js';
+import { environmentFacts, hasSkillsTool } from './context-environment.js';
 import type { ComputerSettingsClient } from './context-environment.js';
 import { delegationActivities, delegationOffer } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
@@ -263,13 +263,27 @@ function turnEnvironment(
   deps: RuntimeActivityDeps,
   ids: { userId: string; agentId: string },
   flags: ReturnType<typeof contextFlags>,
+  tools: AgentTool[],
   unattended: boolean | undefined,
 ) {
   return environmentFacts(deps, {
     ...ids,
     computerGuidance: flags.computerGuidance === true,
+    skillsGranted: hasSkillsTool(tools),
     ...(unattended === true ? { unattended } : {}),
   });
+}
+
+/** The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms. */
+async function turnSetup(
+  deps: RuntimeActivityDeps,
+  req: { userId: string; agentId: string; threadId: string },
+  agent: Awaited<ReturnType<typeof loadAgent>>,
+  messaging: boolean,
+) {
+  const found = await contextTools(deps, req, agent.tools ?? [], messaging);
+  const offer = await delegationOffer(deps.agents, messaging, { userId: req.userId, agent, found });
+  return { found, offer, flags: turnFlags(deps, messaging, found, offer.handles) };
 }
 
 /** Rooms hand off by @mention: no send_agent_message tool and no teammate roster there. */
@@ -283,16 +297,14 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       readRosterPage(deps, userId),
     ]);
     const messaging = messagingOn && thread.room === undefined;
-    const found = await contextTools(deps, req, agent.tools ?? [], messaging);
-    const offer = await delegationOffer(deps.agents, messaging, { userId, agent, found });
-    const flags = turnFlags(deps, messaging, found, offer.handles);
+    const { found, offer, flags } = await turnSetup(deps, req, agent, messaging);
     return {
       context: {
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
         ...rosterOf(page, agentId, agent, thread.room === undefined),
         ...flags,
-        ...(await turnEnvironment(deps, { userId, agentId }, flags, unattended)),
+        ...(await turnEnvironment(deps, { userId, agentId }, flags, found.tools, unattended)),
       },
       ...agentFields(agent, offer.tools),
     };
