@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use rcgen::{BasicConstraints, IsCa};
+use vm_daemon::transport::{SyncSettings, Transport};
 use x509_parser::extensions::GeneralName;
 use x509_parser::pem::{parse_x509_pem, Pem};
 
@@ -183,6 +184,26 @@ async fn the_env_names_the_agent_of_an_own_computer_vm_and_refuses_a_bad_id() {
         .unwrap_err();
     assert!(err.message().contains("user id"), "{err}");
     assert!(!l.config_drive().exists());
+}
+
+/// The env names the ids the guest's vm-daemon syncs as: a shared VM its user and VM, an
+/// own-computer VM also its agent as the sync's default agent.
+#[test]
+fn vm_daemon_reads_the_sync_ids_from_the_env() {
+    let shared = spec(ID);
+    let mut own = spec(ID);
+    (own.kind, own.agent_id) = (VmKind::Isolated, Some("01J9ZK3Q4R5S6T7V8W9XYZAGNT".into()));
+    for (vm, agent) in [(&shared, None), (&own, own.agent_id.clone())] {
+        let text = daemon_env(vm).unwrap();
+        let vars: HashMap<&str, &str> = text.lines().filter_map(|l| l.split_once('=')).collect();
+        let settings = SyncSettings::from_env(Transport::Vsock, |k| {
+            vars.get(k).copied().map(str::to_string)
+        });
+        let s = settings.unwrap().unwrap();
+        assert_eq!(s.config.user_id, vm.user_id);
+        assert_eq!(s.config.vm_id, vm.id);
+        assert_eq!(s.config.default_agent, agent);
+    }
 }
 
 /// With an intermediate issuer under the bundle's root (as tls-init issues `vm-issuer` under the
