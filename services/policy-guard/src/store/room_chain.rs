@@ -9,6 +9,7 @@ use sqlx::Row;
 
 use super::{Store, Tx};
 use crate::eval::room_chain::{ChainScope, RoomChainFacts, TaskRoom};
+use crate::eval::STAGE_TAINT;
 
 /// The room and chain of task `$1`; no row when the task is outside a room chain.
 const TASK_ROOM_SQL: &str = "SELECT r.id::text AS room_id, t.correlation_id::text AS chain_id \
@@ -145,8 +146,8 @@ async fn scope_in(
 }
 
 /// Records the room-chain scope of a just-consumed approval, inside the consuming `tx`: only for
-/// a consumed MESSAGE approval whose task is in a room chain, expiring with the approval. Returns
-/// whether a scope was written.
+/// a consumed MESSAGE approval whose ASK was raised by web taint and whose task is in a room
+/// chain, expiring with the approval. Returns whether a scope was written.
 pub async fn record_room_chain_scope(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
     let Some(task_id) = consumed_message_task(tx, approval_id).await? else {
         return Ok(false);
@@ -168,16 +169,20 @@ pub async fn record_room_chain_scope(tx: &mut Tx, approval_id: &str) -> Result<b
     Ok(res.rows_affected() == 1)
 }
 
-/// The task of `approval_id` when it is a consumed MESSAGE approval, inside `tx`.
+/// The task of `approval_id` when it is a consumed MESSAGE approval whose latest ASK decision
+/// (same request, same transaction, tenant-scoped) was the taint stage, inside `tx`.
 async fn consumed_message_task(
     tx: &mut Tx,
     approval_id: &str,
 ) -> Result<Option<String>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT task_id::text AS task_id FROM policy.approval WHERE id = $1::text \
-         AND status = 'consumed' AND action->>'kind' = 'MESSAGE' AND task_id IS NOT NULL",
+         AND status = 'consumed' AND action->>'kind' = 'MESSAGE' AND task_id IS NOT NULL \
+         AND (SELECT d.stage FROM policy.policy_decision d WHERE d.request_id = approval.request_id \
+              AND d.outcome = 'ask' ORDER BY d.id DESC LIMIT 1) = $2",
     )
     .bind(approval_id)
+    .bind(STAGE_TAINT)
     .fetch_optional(&mut **tx)
     .await?;
     row.map(|r| r.try_get("task_id")).transpose()

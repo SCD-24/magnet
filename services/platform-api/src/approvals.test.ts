@@ -7,6 +7,7 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useApprovalsServer } from './approvals-harness.js';
+import { toApproval } from './approvals.js';
 import { createRoutes } from './routes.js';
 import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
@@ -205,5 +206,35 @@ describe('GET /v1/approvals validation', () => {
     expect((await get('/v1/approvals?threadId=nope')).status).toBe(400);
     expect((await get('/v1/approvals?after=nope')).status).toBe(400);
     expect((await get('/v1/approvals?limit=0')).status).toBe(400);
+  });
+});
+
+describe('toApproval convertibility', () => {
+  const row = {
+    id: 'ap1',
+    task_id: 't1',
+    agent_id: 'ag1',
+    thread_id: null,
+    action: { tool_ref: 'web_fetch@1:fetch', destination: 'https://example.com' },
+    risk_class: 'low',
+    action_hash: 'abc',
+    status: 'pending',
+    expires_at: new Date(0),
+    decided_at: null,
+    convertible: null,
+    not_convertible_reason: null,
+  };
+
+  it('passes the guard-recorded flag and reason through', () => {
+    expect(toApproval({ ...row, convertible: true })).toMatchObject({ convertible: true });
+    expect(
+      toApproval({ ...row, convertible: false, not_convertible_reason: 'not_convertible' }),
+    ).toMatchObject({ convertible: false, notConvertibleReason: 'not_convertible' });
+  });
+
+  it('omits both for rows recorded before the guard stored them', () => {
+    const out = toApproval(row);
+    expect(out).not.toHaveProperty('convertible');
+    expect(out).not.toHaveProperty('notConvertibleReason');
   });
 });

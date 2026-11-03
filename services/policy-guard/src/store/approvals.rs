@@ -28,6 +28,8 @@ pub struct NewApproval<'a> {
     pub ttl_secs: i64,
     /// Short code used to decide from a channel.
     pub channel_code: &'a str,
+    /// Why the action can never become a standing rule; `None` when it can.
+    pub not_convertible_reason: Option<&'a str>,
 }
 
 /// An approval's channel code, for matching.
@@ -272,9 +274,9 @@ pub async fn pending_channel_codes_in(
 pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO policy.approval (id, task_id, agent_id, action, status, expires_at, \
-         user_id, action_hash, risk_class, request_id, channel_code) VALUES ($1::text, $2::text, \
-         $3::text, $4, 'pending', now() + make_interval(secs => $5::bigint), $6::text, $7, $8, \
-         $9::text, $10)",
+         user_id, action_hash, risk_class, request_id, channel_code, convertible, \
+         not_convertible_reason) VALUES ($1::text, $2::text, $3::text, $4, 'pending', \
+         now() + make_interval(secs => $5::bigint), $6::text, $7, $8, $9::text, $10, $11, $12)",
     )
     .bind(a.id)
     .bind(a.task_id)
@@ -286,6 +288,8 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     .bind(a.risk_class)
     .bind(a.request_id)
     .bind(a.channel_code)
+    .bind(a.not_convertible_reason.is_none())
+    .bind(a.not_convertible_reason)
     .execute(&mut **tx)
     .await?;
     Ok(())

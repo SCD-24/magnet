@@ -57,10 +57,13 @@ interface ApprovalRow {
   status: string;
   expires_at: Date;
   decided_at: Date | null;
+  convertible: boolean | null;
+  not_convertible_reason: string | null;
 }
 
 const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS thread_id, a.action,
-    a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at
+    a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at,
+    a.convertible, a.not_convertible_reason
   FROM policy.approval a
   LEFT JOIN LATERAL (
     SELECT ev.payload FROM event_log.event ev
@@ -71,7 +74,13 @@ const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS 
     AND ($3::text IS NULL OR a.id > $3)
   ORDER BY a.id LIMIT $4`;
 
-function toApproval(r: ApprovalRow): Record<string, unknown> {
+/**
+ * Shape one policy.approval row for the API. The guard records `convertible` and
+ * `notConvertibleReason` when it asks; rows from before that carry NULL and omit both.
+ * @param r - the row.
+ * @returns the API approval.
+ */
+export function toApproval(r: ApprovalRow): Record<string, unknown> {
   const action = {
     toolRef: r.action?.tool_ref ?? null,
     destination: r.action?.destination ?? null,
@@ -88,6 +97,10 @@ function toApproval(r: ApprovalRow): Record<string, unknown> {
     status: r.status,
     expiresAt: r.expires_at,
     decidedAt: r.decided_at,
+    ...(r.convertible === null ? {} : { convertible: r.convertible }),
+    ...(r.not_convertible_reason === null
+      ? {}
+      : { notConvertibleReason: r.not_convertible_reason }),
   };
 }
 

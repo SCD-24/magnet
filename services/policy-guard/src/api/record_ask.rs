@@ -98,6 +98,7 @@ impl Call<'_> {
             action: &action,
             ttl_secs: approval_ttl_secs(self.req.unattended, self.d.approval_ttl_secs),
             channel_code: &code,
+            not_convertible_reason: super::convertible::not_convertible_reason(&action),
         };
         store::insert_approval(tx, &approval).await?;
         let payload = json!({"approval_id": approval_id, "decision_id": id, "request_id": self.req.request_id});

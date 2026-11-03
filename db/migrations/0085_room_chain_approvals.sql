@@ -32,3 +32,9 @@ GRANT SELECT (id, user_id, correlation_id) ON runtime.task TO policy_owner;
 GRANT SELECT (id, user_id) ON runtime.room TO policy_owner;
 GRANT SELECT (room_id, user_id, agent_id) ON runtime.room_member TO policy_owner;
 GRANT SELECT (task_id, user_id, type, payload, source, trust) ON event_log.event TO policy_owner;
+
+-- Whether the approved action can become a standing rule, decided by the guard when it records
+-- the ASK (api/convertible.rs) so every reader shows the same answer. NULL on older approvals.
+ALTER TABLE policy.approval ADD COLUMN IF NOT EXISTS convertible boolean;
+ALTER TABLE policy.approval ADD COLUMN IF NOT EXISTS not_convertible_reason text;
+GRANT SELECT (convertible, not_convertible_reason) ON policy.approval TO platform_api_reader;

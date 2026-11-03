@@ -201,3 +201,68 @@ async fn deny_rule_still_blocks_with_a_live_scope() {
     assert_eq!(recorded(&b, &out.decision_id).await.0, "block");
     room.cleanup(&a).await;
 }
+
+/// The `(convertible, not_convertible_reason)` stored on `approval_id`.
+async fn stored_convertibility(seed: &Seed, approval_id: &str) -> (Option<bool>, Option<String>) {
+    let mut tx = seed.tx().await;
+    let row = sqlx::query_as(
+        "SELECT convertible, not_convertible_reason FROM policy.approval WHERE id = $1::text",
+    )
+    .bind(approval_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    row
+}
+
+#[tokio::test]
+async fn ask_stores_whether_the_action_can_become_a_rule() {
+    let Some(pool) = connect().await else { return };
+    let room = Room::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let a = room.task(&room.agents[0], &new_id()).await;
+    a.add_rule("ask", false).await;
+    let msg = propose(&h, &a, a.message_request(&room.agents[1])).await;
+    assert_eq!(msg.outcome(), Outcome::Ask);
+    assert_eq!(
+        stored_convertibility(&a, &msg.approval_id).await,
+        (Some(false), Some("not_convertible".to_string()))
+    );
+    let call = propose(&h, &a, a.request()).await;
+    assert_eq!(call.outcome(), Outcome::Ask);
+    assert_eq!(
+        stored_convertibility(&a, &call.approval_id).await,
+        (Some(true), None)
+    );
+    room.cleanup(&a).await;
+}
+
+#[tokio::test]
+async fn untainted_ask_approval_writes_no_scope() {
+    let Some(pool) = connect().await else { return };
+    let chain = new_id();
+    let room = Room::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let a = room.task(&room.agents[0], &chain).await;
+    a.add_rule("ask", false).await;
+    let req = a.message_request(&room.agents[1]);
+    let asked = propose(&h, &a, req.clone()).await;
+    assert_eq!(asked.outcome(), Outcome::Ask);
+    assert_ne!(asked.reason, REASON_TAINTED);
+    a.set_approval_status(&req.request_id, "approved").await;
+    assert_eq!(propose(&h, &a, req).await.outcome(), Outcome::Allow);
+    assert_eq!(a.count_rows(SCOPE_TABLE).await, 0);
+    a.exec(
+        "DELETE FROM policy.policy_rule WHERE user_id = $1::text",
+        &room.user,
+    )
+    .await;
+    let b = room.task(&room.agents[1], &chain).await;
+    assert_asks(
+        &b,
+        &propose(&h, &b, tainted_message(&b, &room.agents[2])).await,
+    )
+    .await;
+    room.cleanup(&a).await;
+}
