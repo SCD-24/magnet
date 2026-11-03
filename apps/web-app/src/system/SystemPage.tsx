@@ -102,10 +102,12 @@ export function SystemPage({ api, onUnauthorized, onBack }: SystemPageProps) {
   const state = useSystemGuidance(api, onUnauthorized);
   return (
     <div className="files-view system-view">
-      <Header onBack={onBack} />
-      <p className="system-intro">{INTRO}</p>
-      <Sections state={state} />
-      <Facts />
+      <div className="system-column">
+        <Header onBack={onBack} />
+        <p className="system-intro">{INTRO}</p>
+        <Sections state={state} />
+        <Facts />
+      </div>
     </div>
   );
 }

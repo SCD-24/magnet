@@ -79,10 +79,12 @@ export function ToolsPage({ api, onUnauthorized, requestUrl, onBack }: ToolsPage
   const state = useToolDefaults(api, onUnauthorized);
   return (
     <div className="files-view system-view">
-      <Header onBack={onBack} />
-      <p className="system-intro">{INTRO}</p>
-      <Cards state={state} />
-      <RequestLink url={requestUrl} />
+      <div className="system-column">
+        <Header onBack={onBack} />
+        <p className="system-intro">{INTRO}</p>
+        <Cards state={state} />
+        <RequestLink url={requestUrl} />
+      </div>
     </div>
   );
 }

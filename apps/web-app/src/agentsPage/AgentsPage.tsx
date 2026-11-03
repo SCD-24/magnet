@@ -39,13 +39,15 @@ function Header({ onBack }: { onBack?: () => void }) {
 export function AgentsPage({ templates, onCreateFrom, onBack, ...agents }: AgentsPageProps) {
   return (
     <div className="files-view system-view">
-      <Header onBack={onBack} />
-      <YourAgentsSection {...agents} />
-      <DefinitionsSection
-        api={templates}
-        onUnauthorized={agents.onUnauthorized}
-        onCreateFrom={onCreateFrom}
-      />
+      <div className="system-column">
+        <Header onBack={onBack} />
+        <YourAgentsSection {...agents} />
+        <DefinitionsSection
+          api={templates}
+          onUnauthorized={agents.onUnauthorized}
+          onCreateFrom={onCreateFrom}
+        />
+      </div>
     </div>
   );
 }
