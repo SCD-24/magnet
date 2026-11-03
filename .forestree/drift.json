@@ -50,7 +50,12 @@
     "8ffb82e0",
     "3135909a",
     "37821d89",
-    "a57c9943"
+    "a57c9943",
+    "b44b9274",
+    "5fdf1e3a",
+    "8ae2651f",
+    "874bd899",
+    "de82d897"
   ],
   "dismissals": [],
   "decisions": [
@@ -592,6 +597,61 @@
         "at": "2026-11-02T23:37:30.805Z",
         "verified": false
       }
+    },
+    {
+      "id": "b44b9274",
+      "title": "GET /v1/me/agent-templates not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T01:14:58.375Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5fdf1e3a",
+      "title": "POST /v1/me/agent-templates not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T01:14:59.354Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "8ae2651f",
+      "title": "PUT /v1/me/agent-templates/:key not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T01:15:00.086Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "874bd899",
+      "title": "DELETE /v1/me/agent-templates/:key not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T01:15:00.984Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "de82d897",
+      "title": "POST /v1/me/agent-templates:reset not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T01:15:01.724Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -849,6 +909,86 @@
           "componentId": "platform-api",
           "method": "DELETE",
           "path": "/v1/me/tools/:id"
+        }
+      }
+    },
+    {
+      "id": "b44b9274",
+      "title": "GET /v1/me/agent-templates not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/me/agent-templates"
+        }
+      }
+    },
+    {
+      "id": "5fdf1e3a",
+      "title": "POST /v1/me/agent-templates not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/me/agent-templates"
+        }
+      }
+    },
+    {
+      "id": "8ae2651f",
+      "title": "PUT /v1/me/agent-templates/:key not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/me/agent-templates/:key"
+        }
+      }
+    },
+    {
+      "id": "874bd899",
+      "title": "DELETE /v1/me/agent-templates/:key not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/me/agent-templates/:key"
+        }
+      }
+    },
+    {
+      "id": "de82d897",
+      "title": "POST /v1/me/agent-templates:reset not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/me/agent-templates:reset"
         }
       }
     }
