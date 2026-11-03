@@ -27,7 +27,8 @@ use super::layout::VmLayout;
 use super::process::OpGuard;
 use super::renewal;
 use crate::config::DEFAULT_VM_DAEMON_TLS_DOMAIN;
-use crate::driver::DriverError;
+use crate::driver::{DriverError, VmSpec};
+use crate::machine::VmKind;
 
 /// A VM's SPIFFE ID without its id: the runtime admits `/vm/<vm_id>` as that VM.
 pub const VM_SPIFFE_PREFIX: &str = "spiffe://magnet.local/vm/";
@@ -124,10 +125,11 @@ fn failed(what: &str, e: &dyn std::fmt::Display) -> DriverError {
 /// jailer uid like the other drives), which is renamed over the drive; the leaf's notAfter is
 /// then recorded ([`renewal::record`], which syncs the VM root). The staging directory is
 /// removed whether or not that worked; `guard` removes both temps if the call is dropped or
-/// fails.
+/// fails. `vm` supplies the ids in the env file ([`daemon_env`]).
 pub async fn write_config_drive(
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
+    vm: &VmSpec,
     guard: &mut OpGuard,
 ) -> Result<(), DriverError> {
     let (staging, drive) = (layout.config_staging(), layout.config_drive());
@@ -136,7 +138,7 @@ pub async fn write_config_drive(
     guard.track_temp(tmp.clone());
     files::remove(&tmp).await?;
     let now = SystemTime::now();
-    let built = match stage(cfg, layout.vm_id(), &staging, now).await {
+    let built = match stage(cfg, vm, &staging, now).await {
         Ok(()) => pack(&staging, &tmp).await,
         Err(e) => Err(e),
     };
@@ -150,10 +152,11 @@ pub async fn write_config_drive(
 /// Writes the drive's files, with a leaf minted at `now`, into a fresh `dir` (mode 0700).
 async fn stage(
     cfg: &FirecrackerConfig,
-    vm_id: &str,
+    vm: &VmSpec,
     dir: &Path,
     now: SystemTime,
 ) -> Result<(), DriverError> {
+    let env = daemon_env(vm)?;
     files::remove(dir).await?;
     std::fs::DirBuilder::new()
         .mode(0o700)
@@ -161,9 +164,9 @@ async fn stage(
         .map_err(|e| io_err(dir, &e))?;
     let ca_cert = read(&cfg.issuer.cert).await?;
     let ca_key = read(&cfg.issuer.key).await?;
-    let id = mint(&ca_cert, &ca_key, vm_id, now)?;
+    let id = mint(&ca_cert, &ca_key, &vm.id, now)?;
     let bundle = read(&cfg.issuer.bundle).await?;
-    files::write_synced(&dir.join(ENV_FILE), daemon_env().as_bytes()).await?;
+    files::write_synced(&dir.join(ENV_FILE), env.as_bytes()).await?;
     let chain = chain_pem(&id.cert_pem, &ca_cert);
     files::write_synced(&dir.join(CERT_FILE), chain.as_bytes()).await?;
     files::write_private(&dir.join(KEY_FILE), id.key_pem.as_bytes()).await?;
@@ -176,13 +179,37 @@ fn chain_pem(leaf: &str, issuer: &str) -> String {
     format!("{leaf}{sep}{issuer}")
 }
 
-/// The VM daemon's `VM_DAEMON_TLS_*` variables, naming the files where the guest mounts them.
-fn daemon_env() -> String {
-    format!(
+/// The VM daemon's environment: `VM_DAEMON_TLS_*` naming the files where the guest mounts them,
+/// and `VM_DAEMON_USER_ID` and `VM_DAEMON_VM_ID`, which switch on its `/shared` sync. An
+/// own-computer (isolated) VM also gets `VM_DAEMON_SYNC_AGENT_ID`, the agent the sync pulls and
+/// writes for; a shared VM has none.
+///
+/// # Errors
+/// When an id is empty or has a character outside ASCII letters and digits, so no id can add a
+/// line to the file.
+fn daemon_env(vm: &VmSpec) -> Result<String, DriverError> {
+    let mut env = format!(
         "VM_DAEMON_TLS_CERT={GUEST_DIR}/{CERT_FILE}\n\
          VM_DAEMON_TLS_KEY={GUEST_DIR}/{KEY_FILE}\n\
-         VM_DAEMON_TLS_BUNDLE={GUEST_DIR}/{BUNDLE_FILE}\n"
-    )
+         VM_DAEMON_TLS_BUNDLE={GUEST_DIR}/{BUNDLE_FILE}\n\
+         VM_DAEMON_USER_ID={}\n\
+         VM_DAEMON_VM_ID={}\n",
+        env_id("user id", &vm.user_id)?,
+        env_id("vm id", &vm.id)?
+    );
+    if let (VmKind::Isolated, Some(agent)) = (vm.kind, &vm.agent_id) {
+        let agent = env_id("agent id", agent)?;
+        env.extend(["VM_DAEMON_SYNC_AGENT_ID=", agent, "\n"]);
+    }
+    Ok(env)
+}
+
+/// `id` if it is safe as an env file value.
+fn env_id<'a>(what: &str, id: &'a str) -> Result<&'a str, DriverError> {
+    if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Ok(id);
+    }
+    Err(failed(what, &"not alphanumeric"))
 }
 
 /// Packs `dir` into a new ext4 image at `image` (mode 0600, root owned by uid 0).

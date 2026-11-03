@@ -48,7 +48,7 @@ impl FirecrackerDriver {
         for path in [layout.kernel(), layout.rootfs(), layout.workspace()] {
             files::own(&self.cfg, &path)?;
         }
-        identity::write_config_drive(&self.cfg, layout, guard).await?;
+        identity::write_config_drive(&self.cfg, layout, vm, guard).await?;
         self.network_up(layout).await?;
         process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
         self.configure(&vmm_api(guard)?, layout).await
