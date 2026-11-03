@@ -62,7 +62,6 @@ export type {
 export type ServiceRole =
   'registry_service' | 'event_ingestion_writer' | 'platform_api_reader' | 'agent_worker_writer';
 
-
 /** Options of {@link startE2E}: default model lists, extra allowlist, catalogue TTL, search provider. */
 export type E2EOptions = GatewayOptions & {
   /** WEB_SEARCH_PROVIDER of platform-api; unset means web search is not available. */
