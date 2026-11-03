@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use rcgen::{BasicConstraints, IsCa};
+use vm_daemon::transport::{SyncSettings, Transport};
 use x509_parser::extensions::GeneralName;
 use x509_parser::pem::{parse_x509_pem, Pem};
 
@@ -15,6 +16,7 @@ use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
 use super::super::FirecrackerDriver;
 use super::*;
 use crate::driver::VmDriver;
+use crate::machine::VmKind;
 
 /// Writes a throwaway issuer CA (`issuer-ca.pem`, `issuer-ca.key`) and a trust bundle
 /// (`bundle.pem`, the CA itself) into `dir`, and names them in `env`.
@@ -116,7 +118,9 @@ async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
     let mut keys = Vec::new();
     for _ in 0..2 {
         let mut guard = OpGuard::new(l.clone(), false);
-        write_config_drive(&env.cfg, &l, &mut guard).await.unwrap();
+        write_config_drive(&env.cfg, &l, &spec(ID), &mut guard)
+            .await
+            .unwrap();
         guard.disarm();
         keys.push(debugfs(&l.config_drive(), "cat /tls.key"));
     }
@@ -131,7 +135,9 @@ async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
         debugfs(&drive, "cat /vm-daemon.env"),
         "VM_DAEMON_TLS_CERT=/etc/magnet/tls.crt\n\
          VM_DAEMON_TLS_KEY=/etc/magnet/tls.key\n\
-         VM_DAEMON_TLS_BUNDLE=/etc/magnet/bundle.pem\n"
+         VM_DAEMON_TLS_BUNDLE=/etc/magnet/bundle.pem\n\
+         VM_DAEMON_USER_ID=user\n\
+         VM_DAEMON_VM_ID=01J9ZK3Q4R5S6T7V8W9XYZABCD\n"
     );
     let bundle = std::fs::read_to_string(&env.cfg.issuer.bundle).unwrap();
     assert_eq!(debugfs(&drive, "cat /bundle.pem"), bundle);
@@ -148,6 +154,50 @@ async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
         not_after.to_string(),
         "the leaf's notAfter"
     );
+}
+
+/// An own-computer VM's env also names its agent (the sync's agent for pulls and unattributed
+/// writes); an id that could add a line to the file is refused and nothing is written.
+#[tokio::test]
+async fn the_env_names_the_agent_of_an_own_computer_vm_and_refuses_a_bad_id() {
+    let env = env();
+    let l = layout(&env);
+    std::fs::create_dir_all(l.root()).unwrap();
+    let mut own = spec(ID);
+    (own.kind, own.agent_id) = (VmKind::Isolated, Some("01J9ZK3Q4R5S6T7V8W9XYZAGNT".into()));
+    let vars = daemon_env(&own).unwrap();
+    assert!(
+        vars.ends_with("VM_DAEMON_SYNC_AGENT_ID=01J9ZK3Q4R5S6T7V8W9XYZAGNT\n"),
+        "{vars}"
+    );
+
+    own.user_id = "user\nVM_DAEMON_VM_ID=other".into();
+    let mut guard = OpGuard::new(l.clone(), false);
+    let err = write_config_drive(&env.cfg, &l, &own, &mut guard)
+        .await
+        .unwrap_err();
+    assert!(err.message().contains("user id"), "{err}");
+    assert!(!l.config_drive().exists());
+}
+
+/// The env names the ids the guest's vm-daemon syncs as: a shared VM its user and VM, an
+/// own-computer VM also its agent as the sync's default agent.
+#[test]
+fn vm_daemon_reads_the_sync_ids_from_the_env() {
+    let shared = spec(ID);
+    let mut own = spec(ID);
+    (own.kind, own.agent_id) = (VmKind::Isolated, Some("01J9ZK3Q4R5S6T7V8W9XYZAGNT".into()));
+    for (vm, agent) in [(&shared, None), (&own, own.agent_id.clone())] {
+        let text = daemon_env(vm).unwrap();
+        let vars: HashMap<&str, &str> = text.lines().filter_map(|l| l.split_once('=')).collect();
+        let settings = SyncSettings::from_env(Transport::Vsock, |k| {
+            vars.get(k).copied().map(str::to_string)
+        });
+        let s = settings.unwrap().unwrap();
+        assert_eq!(s.config.user_id, vm.user_id);
+        assert_eq!(s.config.vm_id, vm.id);
+        assert_eq!(s.config.default_agent, agent);
+    }
 }
 
 /// With an intermediate issuer under the bundle's root (as tls-init issues `vm-issuer` under the
@@ -174,7 +224,9 @@ async fn the_drive_certificate_chains_to_the_bundle_root() {
     let l = layout(&env);
     std::fs::create_dir_all(l.root()).unwrap();
     let mut guard = OpGuard::new(l.clone(), false);
-    write_config_drive(&env.cfg, &l, &mut guard).await.unwrap();
+    write_config_drive(&env.cfg, &l, &spec(ID), &mut guard)
+        .await
+        .unwrap();
     guard.disarm();
 
     let pems = |text: String| -> Vec<Pem> {

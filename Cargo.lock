@@ -296,6 +296,7 @@ dependencies = [
  "tracing",
  "ulid",
  "unicode-normalization",
+ "vm-daemon",
  "x509-parser",
 ]
 

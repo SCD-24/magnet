@@ -75,7 +75,10 @@ The Firecracker driver (`driver/firecracker/`):
   host's `mkfs.ext4 -d` from a staging directory inside the VM root (removed once built, so the key
   never leaves the VM root) and attached read-only as the third drive, id `config` (`/dev/vdc`,
   mounted at `/etc/magnet`). Its root holds `vm-daemon.env` (setting `VM_DAEMON_TLS_CERT`,
-  `_KEY` and `_BUNDLE` to the files below under `/etc/magnet`), `tls.crt`, `tls.key` (mode 0600)
+  `_KEY` and `_BUNDLE` to the files below under `/etc/magnet`, `VM_DAEMON_USER_ID` and
+  `VM_DAEMON_VM_ID` to the VM's owner and id, which turn on the guest's `/shared` sync, and, for
+  an isolated VM only, `VM_DAEMON_SYNC_AGENT_ID` to its agent; an id that is empty or not ASCII
+  letters and digits fails the cold boot), `tls.crt`, `tls.key` (mode 0600)
   and `bundle.pem` (a copy of `COMPUTER_TLS_BUNDLE`). The image is mode 0600 and, with the jailer,
   owned by the jailer uid like the other drives. The cold boot records the leaf's notAfter in
   `identity-expiry`; a restore loads the snapshot over `config.ext4` as it is. When the recorded

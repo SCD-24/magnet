@@ -36,6 +36,7 @@ tempfile.workspace = true
 x509-parser = { workspace = true, features = ["verify"] }
 service-kit = { workspace = true, features = ["test-certs"] }
 tokio = { workspace = true, features = ["test-util"] }
+vm-daemon = { path = "../vm-daemon" }
 
 [features]
 # Builds tests/driver_firecracker.rs, the driver contract against real Firecracker VMs (needs
