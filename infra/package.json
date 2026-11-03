@@ -7,7 +7,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "tofu:check": "node tofu/scripts/check-contract.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/infra.tsbuildinfo"
   },
   "devDependencies": {
     "yaml": "^2.6.0"

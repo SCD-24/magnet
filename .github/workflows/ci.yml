@@ -44,6 +44,7 @@ jobs:
         uses: ./.github/actions/setup-node-pnpm
         with:
           lint-cache: 'true'
+          typecheck-cache: 'true'
 
       # Same step list as `pnpm gate` (scripts/lint.mjs); rustfmt and clippy run in the rust job.
       - name: Lint

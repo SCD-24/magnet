@@ -9,7 +9,7 @@
     "dev": "tsx watch --conditions=development src/main.ts",
     "propose": "tsx --conditions=development src/dev/propose.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/agent-worker.tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {

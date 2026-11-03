@@ -15,7 +15,7 @@
     "build": "tsc -p tsconfig.build.json",
     "lint:buf": "cd ../.. && buf lint",
     "lint": "pnpm lint:buf && eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/guard-proto.tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {

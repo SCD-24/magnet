@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -80,5 +81,46 @@ describe('ci.yml Integration job', () => {
   it('has the root script and README docs', () => {
     expect(pkg.scripts['test:integration']).toBeTruthy();
     expect(read('../README.md')).toContain('pnpm test:integration');
+  });
+});
+
+describe('typecheck cache', () => {
+  const action = parse(read('../.github/actions/setup-node-pnpm/action.yml')) as {
+    inputs: Record<string, { default?: string }>;
+    runs: { steps: (Step & { if?: string })[] };
+  };
+  const cacheStep = action.runs.steps.find((s) => s.with?.['path']?.toString().includes('tsc'));
+
+  it('is an opt-in setup input caching the per-package tsc directories', () => {
+    expect(action.inputs['typecheck-cache']?.default).toBe('false');
+    expect(cacheStep?.if).toBe("inputs.typecheck-cache == 'true'");
+    expect(cacheStep?.with?.['path']).toContain('services/*/node_modules/.cache/tsc');
+    expect(String(cacheStep?.with?.['key'])).toContain('github.sha');
+    expect(String(cacheStep?.with?.['restore-keys'])).not.toContain('github.sha');
+  });
+
+  it('is enabled by the TypeScript job only', () => {
+    const enabled = Object.entries(ci.jobs)
+      .filter(([, j]) => j.steps?.some((s) => s.with?.['typecheck-cache'] === 'true'))
+      .map(([name]) => name);
+    expect(enabled).toEqual(['typescript']);
+  });
+
+  it('gives every typecheck script its own incremental tsbuildinfo file', () => {
+    const scripts = execFileSync('git', ['ls-files', '--', '**/package.json'], {
+      cwd: fileURLToPath(new URL('..', import.meta.url)),
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .filter((f) => f && !f.includes('node_modules'))
+      .map((f) => JSON.parse(read(`../${f}`)) as { scripts?: Record<string, string> })
+      .flatMap((p) => (p.scripts?.['typecheck'] ? [p.scripts['typecheck']] : []))
+      .filter((s) => s.includes('tsc'));
+    const files = scripts.flatMap((s) => [...s.matchAll(/--tsBuildInfoFile (\S+)/g)].map((m) => m[1]));
+    const invocations = scripts.flatMap((s) => s.match(/\btsc --noEmit/g) ?? []);
+    expect(scripts.length).toBeGreaterThan(0);
+    expect(files).toHaveLength(invocations.length);
+    expect(new Set(files).size).toBe(files.length);
+    for (const f of files) expect(f).toMatch(/^node_modules\/\.cache\/tsc\/.+\.tsbuildinfo$/);
   });
 });

@@ -9,7 +9,7 @@
     "dev": "tsx watch --conditions=development src/main.ts",
     "seed:agent": "tsx --conditions=development src/seed-agent.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/agent-registry.tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {
