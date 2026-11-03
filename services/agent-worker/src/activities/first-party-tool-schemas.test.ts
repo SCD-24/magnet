@@ -52,6 +52,8 @@ describe('seeded first-party tool input schemas', () => {
     'computer.key': { combo: 'ctrl+l' },
     'computer.scroll': { direction: 'down' },
     'computer.exec': { command: 'ls', timeout_s: 5 },
+    'computer.wait_for': { text: 'Saved', timeout_s: 5, gone: true },
+    'computer.set_value': { x: 10, y: 20, value: '42' },
     'computer.ui_tree': {},
     'computer.screenshot': {},
     'computer.install_packages': { packages: ['htop'] },

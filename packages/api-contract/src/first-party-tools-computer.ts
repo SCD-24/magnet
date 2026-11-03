@@ -1,0 +1,126 @@
+/** Destination of the `computer` tool: the agent's own desktop VM, served in-platform. */
+export const COMPUTER_DESTINATION = 'internal:computer';
+
+/** One `computer` action: input_schema is a strict object over `properties`; all required except `optional`. */
+function computerAction(
+  description: string,
+  properties: Record<string, unknown> = {},
+  optional: readonly string[] = [],
+): Record<string, unknown> {
+  return {
+    description,
+    destination: COMPUTER_DESTINATION,
+    input_schema: {
+      type: 'object',
+      properties,
+      required: Object.keys(properties).filter((k) => !optional.includes(k)),
+      additionalProperties: false,
+    },
+  };
+}
+
+/** Debian package name accepted by `install_packages`. */
+const PACKAGE_NAME_PATTERN = '^[a-z0-9][a-z0-9+.-]{1,62}$';
+/** Most packages one `install_packages` call may name. */
+const MAX_INSTALL_PACKAGES = 10;
+/** Wheel notches one `scroll` may turn; the daemon's default is the minimum. */
+const SCROLL_AMOUNT_MIN = 1;
+const SCROLL_AMOUNT_MAX = 20;
+/** Characters a `wait_for` text may have. */
+const WAIT_TEXT_MIN_CHARS = 1;
+const WAIT_TEXT_MAX_CHARS = 200;
+/** Seconds a `wait_for` may wait; the daemon's default is 10. */
+const WAIT_TIMEOUT_MIN_S = 1;
+const WAIT_TIMEOUT_MAX_S = 30;
+const WAIT_TIMEOUT_DEFAULT_S = 10;
+/** Longest `set_value` value, in bytes. */
+const SET_VALUE_MAX_BYTES = 4096;
+
+export const COMPUTER_SCHEMA: Record<string, unknown> = {
+  allowed_domains: [COMPUTER_DESTINATION],
+  actions: {
+    move: computerAction('Move the mouse pointer to screen coordinates.', {
+      x: { type: 'integer', description: 'Horizontal pixel position.' },
+      y: { type: 'integer', description: 'Vertical pixel position.' },
+    }),
+    click: computerAction(
+      'Click a mouse button, optionally at screen coordinates x,y (both required together). Prefer this over move+click.',
+      {
+        button: { type: 'string', description: 'Mouse button: 1 left, 2 middle, 3 right.' },
+        x: { type: 'integer', description: 'Horizontal pixel position; give with y.' },
+        y: { type: 'integer', description: 'Vertical pixel position; give with x.' },
+      },
+      ['x', 'y'],
+    ),
+    type: computerAction('Type text into the focused window.', {
+      text: { type: 'string', description: 'The text to type.' },
+    }),
+    key: computerAction('Press a key or key combination.', {
+      combo: { type: 'string', description: 'Key combination, for example ctrl+l.' },
+    }),
+    scroll: computerAction(
+      'Scroll at the current pointer position, or at x,y when both are given.',
+      {
+        direction: { type: 'string', description: 'One of up, down, left, right.' },
+        amount: {
+          type: 'integer',
+          minimum: SCROLL_AMOUNT_MIN,
+          maximum: SCROLL_AMOUNT_MAX,
+          description: `Wheel notches to scroll, ${SCROLL_AMOUNT_MIN} to ${SCROLL_AMOUNT_MAX}; default ${SCROLL_AMOUNT_MIN}.`,
+        },
+        x: { type: 'integer', description: 'Horizontal pixel position; give with y.' },
+        y: { type: 'integer', description: 'Vertical pixel position; give with x.' },
+      },
+      ['amount', 'x', 'y'],
+    ),
+    exec: computerAction('Run a shell command in the VM and return its output.', {
+      command: { type: 'string', description: 'The shell command to run.' },
+      timeout_s: { type: 'integer', description: 'Seconds to wait before the command is stopped.' },
+    }),
+    wait_for: computerAction(
+      'Wait until text appears in a node name, node value or window title, or, with gone, until it no longer appears. Returns JSON {found, waited_ms, match?: {role, name, bounds: [x, y, w, h]}}; found is false when the timeout passes.',
+      {
+        text: {
+          type: 'string',
+          minLength: WAIT_TEXT_MIN_CHARS,
+          maxLength: WAIT_TEXT_MAX_CHARS,
+          description: 'The text to wait for.',
+        },
+        timeout_s: {
+          type: 'integer',
+          minimum: WAIT_TIMEOUT_MIN_S,
+          maximum: WAIT_TIMEOUT_MAX_S,
+          description: `Seconds to wait, ${WAIT_TIMEOUT_MIN_S} to ${WAIT_TIMEOUT_MAX_S}; default ${WAIT_TIMEOUT_DEFAULT_S}.`,
+        },
+        gone: { type: 'boolean', description: 'Wait for the text to disappear; default false.' },
+      },
+      ['timeout_s', 'gone'],
+    ),
+    set_value: computerAction(
+      'Set the value of the slider, spin button, combo box, list, select or editable text at screen coordinates x,y. Returns JSON {ok, role, name, value_after, changed, focused}.',
+      {
+        x: { type: 'integer', description: 'Horizontal pixel position.' },
+        y: { type: 'integer', description: 'Vertical pixel position.' },
+        value: {
+          type: 'string',
+          description: `The value: a number, an option name or text; at most ${SET_VALUE_MAX_BYTES} bytes.`,
+        },
+      },
+    ),
+    ui_tree: computerAction('Return the accessibility tree of the current desktop.'),
+    screenshot: computerAction('Capture the screen as an image.'),
+    install_packages: computerAction(
+      'Install Debian packages (apt) in your VM. Ask the user first; every install needs their approval. Only what the task needs.',
+      {
+        packages: {
+          type: 'array',
+          items: { type: 'string', pattern: PACKAGE_NAME_PATTERN },
+          minItems: 1,
+          maxItems: MAX_INSTALL_PACKAGES,
+          uniqueItems: true,
+          description: 'Debian package names to install, in order.',
+        },
+      },
+    ),
+  },
+};
