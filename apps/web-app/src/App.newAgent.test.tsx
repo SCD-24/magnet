@@ -32,7 +32,7 @@ describe('App new agent flow', () => {
     expect(screen.queryByRole('region', { name: 'Welcome to Magnet' })).toBeNull();
     expect(api.createAgent).toHaveBeenCalledWith({
       handle: 'dev-agent',
-      role: 'dev',
+      template: 'dev',
       title: 'Developer',
     });
   });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentTemplateKey } from './agent-templates.js';
 import { SetAgentModelFields } from './model-selection.js';
 import { isReservedHandle } from './reserved-handles.js';
 
@@ -30,17 +31,24 @@ export type HandleInput = z.infer<typeof HandleInput>;
 
 /**
  * Request body for POST /v1/agents. Strict: an owner or user id in the body is rejected.
- * `provider` and `model` go together; when both are omitted the server picks the caller's
- * COORDINATOR default model. `title` (1-80 characters) defaults to the handle.
+ * Exactly one of `role` and `template` picks the starting definition: a role names the built-in
+ * template of the same key (`custom` is a blank start); `template` is any built-in or custom
+ * template key of the caller. `provider` and `model` go together; when both are omitted the server
+ * picks the caller's COORDINATOR default model. `title` (1-80 characters) defaults to the handle.
  */
 export const CreateAgentRequest = z
   .object({
     handle: HandleInput,
     title: z.string().min(1).max(TITLE_MAX).optional(),
-    role: AgentRole,
+    role: AgentRole.optional(),
+    template: AgentTemplateKey.optional(),
     provider: z.string().optional(),
     model: SetAgentModelFields.shape.model.optional(),
   })
-  .strict();
+  .strict()
+  .refine((body) => (body.role === undefined) !== (body.template === undefined), {
+    message: 'give exactly one of role and template',
+    path: ['role'],
+  });
 /** Parsed type of {@link CreateAgentRequest} (handle already normalized). */
 export type CreateAgentRequest = z.infer<typeof CreateAgentRequest>;

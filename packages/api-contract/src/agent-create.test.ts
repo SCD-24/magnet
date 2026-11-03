@@ -105,9 +105,16 @@ describe('CreateAgentRequest', () => {
     expect(CreateAgentRequest.parse({ ...valid, handle: 'Alice-Dev' }).handle).toBe('@alice-dev');
   });
 
-  it('requires handle and role', () => {
+  it('requires handle and exactly one of role and template', () => {
     expect(parses({ role: 'dev' })).toBe(false);
     expect(parses({ handle: 'alice-dev' })).toBe(false);
+    expect(parses({ handle: 'alice-dev', template: 'assistant' })).toBe(true);
+    expect(parses({ handle: 'alice-dev', template: 'custom-01HZX0000000000000000000AA' })).toBe(
+      true,
+    );
+    expect(parses({ ...valid, template: 'dev' })).toBe(false);
+    expect(parses({ handle: 'alice-dev', template: 'custom' })).toBe(false);
+    expect(parses({ handle: 'alice-dev', template: 'custom-x' })).toBe(false);
   });
 
   it('rejects unknown keys, including user_id and owner_id', () => {

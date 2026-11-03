@@ -1,8 +1,9 @@
-import { ApiError, type Agent, type Api, type CreateAgentInput, type NewAgentRole } from '../api';
+import { useState } from 'react';
+import { ApiError, type Agent, type Api, type CreateAgentInput } from '../api';
 import { pinValue, useModels, type ModelCatalog } from '../settings/useModelPicker';
 import { usePatchState } from '../settings/usePatchState';
 import { validateHandle } from './agentHandle';
-import { roleOption } from './agentRoles';
+import { SCRATCH, type StartOption } from './agentRoles';
 import { findOwn, ownMessage, TAKEN_BY_OTHER, type OwnAgent } from './ownAgents';
 
 const FAILED = 'Could not create the agent. Check the details and try again.';
@@ -10,6 +11,8 @@ const DELEGATES_FAILED =
   'The agent was created, but its delegation targets could not be saved. Set them from its panel.';
 /** Definition version of an agent that was just created. */
 const FIRST_VERSION = 1;
+/** The built-in definition whose agents may delegate; its form offers delegation targets. */
+const COORDINATOR = 'coordinator';
 
 /** Inputs of {@link useNewAgentForm}. */
 export interface NewAgentFormDeps {
@@ -19,16 +22,21 @@ export interface NewAgentFormDeps {
   onUnauthorized: () => void;
   /** Called with the created agent. */
   onCreated: (agent: Agent) => void;
+  /** The cards on offer: the user's agent definitions, then Start from scratch. */
+  options: readonly StartOption[];
+  /** Key of the card to pick once it is on offer, e.g. from "Create agent from this". */
+  initialChoice?: string;
 }
 
 interface FormState {
-  role: NewAgentRole | null;
+  /** Key of the picked card (a template key or {@link SCRATCH}), or null. */
+  choice: string | null;
   handle: string;
   title: string;
-  /** True once the user typed in the field, so a role pick no longer overwrites it. */
+  /** True once the user typed in the field, so a card pick no longer overwrites it. */
   handleEdited: boolean;
   titleEdited: boolean;
-  /** Model chosen by the user (encoded pin); null follows the role's default. */
+  /** Model chosen by the user (encoded pin); null follows the catalogue default. */
   model: string | null;
   /** Agents picked as delegation targets; used only for a coordinator. */
   delegates: string[];
@@ -41,7 +49,7 @@ interface FormState {
 }
 
 const INITIAL: FormState = {
-  role: null,
+  choice: null,
   handle: '',
   title: '',
   handleEdited: false,
@@ -56,7 +64,9 @@ const INITIAL: FormState = {
 
 /** The form as the modal renders it. */
 export interface NewAgentForm {
-  role: NewAgentRole | null;
+  choice: string | null;
+  /** True when the picked definition is the coordinator, whose agents may delegate. */
+  coordinator: boolean;
   handle: string;
   title: string;
   /** Encoded pin shown in the model picker ('' = platform default). */
@@ -73,7 +83,7 @@ export interface NewAgentForm {
   submitting: boolean;
   /** True when Create may be pressed. */
   valid: boolean;
-  pickRole: (role: NewAgentRole) => void;
+  pickChoice: (key: string) => void;
   setHandle: (handle: string) => void;
   setTitle: (title: string) => void;
   setModel: (model: string) => void;
@@ -99,16 +109,19 @@ export function defaultModelValue(catalog: Pick<ModelCatalog, 'models'>): string
 
 /**
  * Builds the POST /v1/agents body from the form.
- * @param state - role, handle, title and the encoded model pin.
- * @returns the request body; provider and model are omitted for the platform default.
+ * @param state - picked card, handle, title and the encoded model pin.
+ * @returns the request body: `template` for a definition, role `custom` for Start from scratch;
+ *   provider and model are omitted for the platform default.
  */
 export function buildInput(state: {
-  role: NewAgentRole;
+  choice: string;
   handle: string;
   title: string;
   model: string;
 }): CreateAgentInput {
-  const input: CreateAgentInput = { handle: state.handle, role: state.role };
+  const { handle, choice } = state;
+  const input: CreateAgentInput =
+    choice === SCRATCH ? { handle, role: 'custom' } : { handle, template: choice };
   const title = state.title.trim();
   if (title) input.title = title;
   if (state.model) {
@@ -148,7 +161,7 @@ function onCreateFailed(handle: string, patch: Patch, onUnauthorized: () => void
 /** Hands a created agent on; a coordinator's picked delegation targets are saved first. */
 function afterCreate(state: FormState, deps: NewAgentFormDeps, patch: Patch) {
   return async (agent: Agent): Promise<void> => {
-    if (state.role !== 'coordinator' || state.delegates.length === 0) return deps.onCreated(agent);
+    if (state.choice !== COORDINATOR || state.delegates.length === 0) return deps.onCreated(agent);
     try {
       const version = agent.version ?? FIRST_VERSION;
       await deps.api.putAgentDelegates(agent.id, state.delegates, version);
@@ -167,22 +180,40 @@ function submitFor(
 ): () => void {
   const { state, model, valid } = form;
   return () => {
-    if (!valid || state.role === null) return;
+    if (!valid || state.choice === null) return;
     patch({ submitting: true, error: '' });
-    const input = buildInput({ ...state, role: state.role, model });
+    const input = buildInput({ ...state, choice: state.choice, model });
     const failed = onCreateFailed(input.handle, patch, deps.onUnauthorized);
     deps.api.createAgent(input).then(afterCreate(state, deps, patch), failed);
   };
 }
 
-function pickRoleFor(state: FormState, patch: Patch): (role: NewAgentRole) => void {
-  return (role) => {
-    const option = roleOption(role);
-    const next: Partial<FormState> = { role };
+function pickChoiceFor(
+  state: FormState,
+  options: readonly StartOption[],
+  patch: Patch,
+): (key: string) => void {
+  return (key) => {
+    const option = options.find((o) => o.key === key);
+    if (!option) return;
+    const next: Partial<FormState> = { choice: key };
     if (!state.handleEdited) next.handle = option.suggestedHandle;
     if (!state.titleEdited) next.title = option.suggestedTitle;
     patch(next);
   };
+}
+
+/**
+ * Picks `initialChoice` once its card is on offer (the definitions load after the modal opens).
+ * The pick happens while rendering, so the first frame that shows the card shows it picked.
+ */
+function usePreselect(deps: NewAgentFormDeps, pick: (key: string) => void): void {
+  const [done, setDone] = useState(false);
+  const { initialChoice, options } = deps;
+  if (done || initialChoice === undefined) return;
+  if (!options.some((o) => o.key === initialChoice)) return;
+  setDone(true);
+  pick(initialChoice);
 }
 
 function setters(patch: Patch) {
@@ -206,16 +237,19 @@ export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
   const catalog = useModels(api, onUnauthorized);
   const model = state.model ?? defaultModelValue(catalog);
   const { handleError, ownMatch, ok } = handleStatus(state, ownAgents);
-  const valid = state.role !== null && ok && !state.submitting && state.createdAgent === null;
+  const valid = state.choice !== null && ok && !state.submitting && state.createdAgent === null;
   const submit = submitFor({ state, model, valid }, deps, patch);
+  const pickChoice = pickChoiceFor(state, deps.options, patch);
+  usePreselect(deps, pickChoice);
   return {
     ...state,
+    coordinator: state.choice === COORDINATOR,
     model,
     catalog,
     handleError,
     ownMatch,
     valid,
-    pickRole: pickRoleFor(state, patch),
+    pickChoice,
     ...setters(patch),
     finish: () => state.createdAgent && onCreated(state.createdAgent),
     submit,

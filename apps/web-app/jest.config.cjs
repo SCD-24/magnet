@@ -46,6 +46,8 @@ module.exports = {
   moduleNameMapper: {
     '^@magnet/api-contract/system-guidance$':
       '<rootDir>/../../packages/api-contract/src/system-guidance.ts',
+    '^@magnet/api-contract/agent-templates$':
+      '<rootDir>/../../packages/api-contract/src/agent-templates.ts',
     '^@magnet/api-contract/tool-catalog$':
       '<rootDir>/../../packages/api-contract/src/tool-catalog.ts',
     '^@magnet/api-contract$': '<rootDir>/../../packages/api-contract/src/index.ts',

@@ -1,86 +1,69 @@
-import type { NewAgentRole } from '../api';
+import type { AgentTemplateItem } from '../agentsPage/agentTemplatesApi';
 import { logoSrc, type AgentLogoVariant } from '../chat/agentLogo';
 
-/** One role card of the New agent modal. */
-export interface RoleOption {
-  role: NewAgentRole;
+/** Choice of the New agent modal that starts from a blank agent (role `custom`). */
+export const SCRATCH = 'start-from-scratch';
+
+/** One card of the New agent modal: an agent definition, or Start from scratch. */
+export interface StartOption {
+  /** Template key, or {@link SCRATCH}. */
+  key: string;
   label: string;
-  /** One line describing the role. */
+  /** One line describing the definition. */
   description: string;
-  /** Handle suggested when the role is picked. */
+  /** Handle suggested when the card is picked. */
   suggestedHandle: string;
-  /** Title suggested when the role is picked. */
+  /** Title suggested when the card is picked. */
   suggestedTitle: string;
   /** Colored mark shown on the card. */
   logo: AgentLogoVariant;
 }
 
-/** The roles a new agent can start from, in card order. */
-export const ROLE_OPTIONS: readonly RoleOption[] = [
-  {
-    role: 'coordinator',
-    label: 'Coordinator',
-    description: 'Breaks goals into steps and routes work to teammates.',
-    suggestedHandle: 'coordinator',
-    suggestedTitle: 'Coordinator',
-    logo: 'architect',
-  },
-  {
-    role: 'dev',
-    label: 'Dev',
-    description: 'Writes, tests and explains code.',
-    suggestedHandle: 'dev-agent',
-    suggestedTitle: 'Developer',
-    logo: 'dev',
-  },
-  {
-    role: 'design',
-    label: 'Design',
-    description: 'Shapes accessible interfaces and user flows.',
-    suggestedHandle: 'design-agent',
-    suggestedTitle: 'Designer',
-    logo: 'design',
-  },
-  {
-    role: 'qa',
-    label: 'QA',
-    description: 'Finds defects and verifies fixes.',
-    suggestedHandle: 'qa-agent',
-    suggestedTitle: 'QA engineer',
-    logo: 'qa',
-  },
-  {
-    role: 'pm',
-    label: 'PM',
-    description: 'Clarifies goals, requirements and priorities.',
-    suggestedHandle: 'pm-agent',
-    suggestedTitle: 'Product manager',
-    logo: 'pm',
-  },
-  {
-    role: 'custom',
-    label: 'Custom',
-    description: 'A general assistant you shape yourself.',
-    suggestedHandle: 'my-agent',
-    suggestedTitle: '',
-    logo: 'neutral-a',
-  },
-];
+/** Colored marks of the built-in definitions that have one; every other card is neutral. */
+const BUILTIN_LOGOS: Readonly<Record<string, AgentLogoVariant>> = {
+  coordinator: 'architect',
+  dev: 'dev',
+  design: 'design',
+  qa: 'qa',
+  pm: 'pm',
+};
+const NEUTRAL_LOGO: AgentLogoVariant = 'neutral-a';
 
-/**
- * Finds a role's card data.
- * @param role - the role.
- * @returns its option.
- */
-export function roleOption(role: NewAgentRole): RoleOption {
-  return ROLE_OPTIONS.find((option) => option.role === role) ?? ROLE_OPTIONS[0];
+/** The Start from scratch card, always offered last. */
+export const SCRATCH_OPTION: StartOption = {
+  key: SCRATCH,
+  label: 'Start from scratch',
+  description: 'A blank agent you shape yourself.',
+  suggestedHandle: 'my-agent',
+  suggestedTitle: '',
+  logo: NEUTRAL_LOGO,
+};
+
+function optionOf(template: AgentTemplateItem): StartOption {
+  return {
+    key: template.key,
+    label: template.title,
+    description: template.cardDescription || template.description,
+    suggestedHandle: template.handleHint,
+    suggestedTitle: template.title,
+    logo: (template.builtin && BUILTIN_LOGOS[template.key]) || NEUTRAL_LOGO,
+  };
 }
 
 /**
- * Public URL of a role's colored mark.
- * @param option - the role option.
+ * The cards of the New agent modal: the user's definitions in API order, then Start from scratch.
+ * @param templates - the user's effective agent definitions.
+ * @returns the card options.
+ */
+export function startOptions(templates: readonly AgentTemplateItem[]): StartOption[] {
+  return [...templates.map(optionOf), SCRATCH_OPTION];
+}
+
+/**
+ * Public URL of a card's colored mark.
+ * @param option - the card option.
  * @returns the SVG url.
  */
-export function roleLogoSrc(option: RoleOption): string {
+export function roleLogoSrc(option: StartOption): string {
   return logoSrc(option.logo);
 }

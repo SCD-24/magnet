@@ -2771,6 +2771,31 @@
                   "desc": "",
                   "method": "DELETE",
                   "path": "/v1/me/tools/:id"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/me/agent-templates"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/me/agent-templates"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/me/agent-templates/:key"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/me/agent-templates/:key"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/me/agent-templates:reset"
                 }
               ]
             },

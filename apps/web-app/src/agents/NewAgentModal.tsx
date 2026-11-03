@@ -1,12 +1,19 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import type { Agent, Api } from '../api';
 import { ConfirmDeleteDialog } from '../chat/ConfirmDeleteDialog';
 import { formatHandle } from '../chat/handle';
+import type { AgentTemplatesApi } from '../agentsPage/agentTemplatesApi';
+import {
+  LOAD_FAILED,
+  useAgentTemplates,
+  type AgentTemplatesState,
+} from '../agentsPage/useAgentTemplates';
 import { ModelCombobox } from '../settings/ModelCombobox';
 import { defaultModelValue, useNewAgentForm, type NewAgentForm } from './useNewAgentForm';
 import { HANDLE_MAX, TITLE_MAX } from './agentHandle';
 import { DelegatePicker, delegateOptions } from './DelegatesSection';
+import { startOptions, type StartOption } from './agentRoles';
 import { RoleCards } from './RoleCards';
 import { OwnedHandleActions, type OwnedHandleActionsProps } from './OwnedHandleActions';
 import { ownAgentsOf } from './ownAgents';
@@ -38,6 +45,10 @@ export interface NewAgentModalProps {
   onClose: () => void;
   /** Called with the new agent once it was created. */
   onCreated: (agent: Agent) => void;
+  /** The user's agent definitions; without it only Start from scratch is offered. */
+  templates?: AgentTemplatesApi;
+  /** Key of the definition to pick once the definitions have loaded. */
+  initialTemplate?: string;
 }
 
 function HandleHints({ error }: { error: string }) {
@@ -125,7 +136,7 @@ function ModelField({ form }: { form: NewAgentForm }) {
 }
 
 function DelegatesField({ form, agents }: { form: NewAgentForm; agents: readonly Agent[] }) {
-  if (form.role !== 'coordinator') return null;
+  if (!form.coordinator) return null;
   return (
     <DelegatePicker
       idPrefix="new-agent-delegates"
@@ -159,37 +170,86 @@ function Actions({ form, onClose }: { form: NewAgentForm; onClose: () => void })
   );
 }
 
-function RoleField({ form }: { form: NewAgentForm }) {
+/** Where loading the definitions stands; Start from scratch stays on offer meanwhile. */
+function DefinitionsStatus({ definitions }: { definitions: AgentTemplatesState }) {
+  if (definitions.phase === 'loading') {
+    return (
+      <p className="settings-help" role="status">
+        Loading your agent definitions…
+      </p>
+    );
+  }
+  if (definitions.phase !== 'error') return null;
+  return (
+    <div className="field-error" role="alert">
+      <p>{`${LOAD_FAILED} You can still start from scratch.`}</p>
+      <button type="button" className="button button-sm" onClick={definitions.retry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+interface RoleFieldProps {
+  form: NewAgentForm;
+  options: readonly StartOption[];
+  definitions: AgentTemplatesState;
+}
+
+/**
+ * Moves focus to the picked card, else the first, once the definitions have loaded (the cards are
+ * not shown while they load), unless the user has moved focus meanwhile.
+ * @param phase - where loading the definitions stands.
+ */
+function useFocusCardsWhenLoaded(phase: AgentTemplatesState['phase']): void {
+  const wasLoading = useRef(phase === 'loading');
+  useEffect(() => {
+    if (phase === 'loading') wasLoading.current = true;
+    if (phase === 'loading' || !wasLoading.current) return;
+    wasLoading.current = false;
+    const active = document.activeElement;
+    if (active !== document.body && !active?.classList.contains('modal-close')) return;
+    const radios = document.querySelectorAll<HTMLElement>('.new-agent [role="radio"]');
+    const picked = Array.from(radios).find((r) => r.getAttribute('aria-checked') === 'true');
+    (picked ?? radios[0])?.focus();
+  }, [phase]);
+}
+
+function RoleField({ form, options, definitions }: RoleFieldProps) {
+  useFocusCardsWhenLoaded(definitions.phase);
   return (
     <>
       <p id={ROLE_LABEL_ID} className="new-agent-label">
-        Role
+        Start from
       </p>
-      <RoleCards
-        labelledBy={ROLE_LABEL_ID}
-        value={form.role}
-        disabled={form.submitting}
-        onChange={form.pickRole}
-      />
+      <DefinitionsStatus definitions={definitions} />
+      {definitions.phase !== 'loading' && (
+        <RoleCards
+          labelledBy={ROLE_LABEL_ID}
+          options={options}
+          value={form.choice}
+          disabled={form.submitting}
+          onChange={form.pickChoice}
+        />
+      )}
     </>
   );
 }
 
-interface FormViewProps {
-  form: NewAgentForm;
+interface FormViewProps extends RoleFieldProps {
   agents: readonly Agent[];
   owned: OwnedProps;
   onClose: () => void;
 }
 
-function NewAgentFormView({ form, agents, owned, onClose }: FormViewProps) {
+function NewAgentFormView({ form, agents, owned, onClose, ...cards }: FormViewProps) {
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     form.submit();
   };
   return (
     <form className="new-agent" onSubmit={submit} aria-busy={form.submitting}>
-      <RoleField form={form} />
+      <RoleField form={form} {...cards} />
       <HandleField form={form} />
       <OwnedActions form={form} owned={owned} />
       <TitleField form={form} />
@@ -249,15 +309,27 @@ function useOwned(props: NewAgentModalProps, form: NewAgentForm) {
   return { owned, deleting, afterDelete, cancelDelete, deleted };
 }
 
+/** The definitions on offer and the form that picks one of them. */
+function useDefinitionsForm(props: NewAgentModalProps) {
+  const { api, agents, archivedAgents = [], hiddenIds, onUnauthorized, onCreated } = props;
+  const definitions = useAgentTemplates(props.templates, onUnauthorized);
+  const options = startOptions(definitions.templates);
+  const ownAgents = ownAgentsOf(agents, archivedAgents, hiddenIds ?? NONE);
+  const initialChoice = props.initialTemplate;
+  const deps = { api, ownAgents, onUnauthorized, onCreated, options, initialChoice };
+  return { definitions, options, form: useNewAgentForm(deps) };
+}
+
 /**
- * Single-step modal that creates an agent from a role, handle, optional title and model.
- * @param props - backend client, existing agents and the close/created callbacks.
+ * Single-step modal that creates an agent from one of the user's agent definitions (or from
+ * scratch), a handle, an optional title and a model.
+ * @param props - backend clients, existing agents and the close/created callbacks.
  * @returns the modal.
  */
 export function NewAgentModal(props: NewAgentModalProps) {
-  const { api, agents, archivedAgents = [], hiddenIds, onUnauthorized, onClose, onCreated } = props;
-  const ownAgents = ownAgentsOf(agents, archivedAgents, hiddenIds ?? NONE);
-  const form = useNewAgentForm({ api, ownAgents, onUnauthorized, onCreated });
+  const { api, agents, onUnauthorized, onClose } = props;
+  const cards = useDefinitionsForm(props);
+  const { form } = cards;
   const { owned, deleting, afterDelete, cancelDelete, deleted } = useOwned(props, form);
   const close = form.createdAgent ? form.finish : onClose;
   if (deleting) {
@@ -272,7 +344,7 @@ export function NewAgentModal(props: NewAgentModalProps) {
       initialFocus={afterDelete ? '#new-agent-handle' : '[role="radio"]'}
       onClose={close}
     >
-      <NewAgentFormView form={form} agents={agents} owned={owned} onClose={close} />
+      <NewAgentFormView {...cards} agents={agents} owned={owned} onClose={close} />
     </SettingsModal>
   );
 }

@@ -5,8 +5,10 @@
  * identities, model providers, etc.) are out of scope.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
 import type { ZodType } from 'zod';
 import { AGENT_A_ID, fixtureId } from '../../e2e/mock/ids.js';
+import { handleAgentTemplates, resetAgentTemplates } from '../../e2e/mock/agentTemplates.js';
 import { ORIGIN } from '../../e2e/mock/http.js';
 import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
@@ -41,6 +43,7 @@ function expectValid(handle: Handle, path: string, schema: ZodType): void {
 }
 
 beforeEach(() => {
+  resetAgentTemplates();
   resetRooms();
   resetRoutines();
 });
@@ -56,6 +59,11 @@ describe('e2e mock server matches the web app schemas', () => {
 
   it('GET /v1/agents/:id/routines matches RoutinesPage', () => {
     expectValid(handleRoutines, `/v1/agents/${AGENT_A_ID}/routines`, RoutinesPage);
+  });
+
+  it('GET /v1/me/agent-templates matches AgentTemplateList', () => {
+    const handle: Handle = (req, res, url) => handleAgentTemplates(req, res, url.pathname);
+    expectValid(handle, '/v1/me/agent-templates', AgentTemplateList);
   });
 
   it('GET /v1/routines/:id/runs matches RoutineRunsPage', () => {

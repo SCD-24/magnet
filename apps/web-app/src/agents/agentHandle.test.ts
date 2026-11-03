@@ -1,5 +1,9 @@
 import { HANDLE_MAX, validateHandle } from './agentHandle';
-import { ROLE_OPTIONS } from './agentRoles';
+import {
+  BUILTIN_AGENT_TEMPLATE_KEYS,
+  BUILTIN_AGENT_TEMPLATES,
+} from '@magnet/api-contract/agent-templates';
+import { SCRATCH, startOptions } from './agentRoles';
 
 describe('validateHandle', () => {
   it.each(['dev-1', 'abc', 'a1b', 'a'.repeat(HANDLE_MAX), 'my-agent-2'])('accepts %s', (handle) => {
@@ -21,17 +25,16 @@ describe('validateHandle', () => {
   });
 });
 
-describe('ROLE_OPTIONS', () => {
-  it('lists the six roles with valid suggested handles', () => {
-    expect(ROLE_OPTIONS.map((option) => option.label)).toEqual([
-      'Coordinator',
-      'Dev',
-      'Design',
-      'QA',
-      'PM',
-      'Custom',
-    ]);
-    for (const option of ROLE_OPTIONS) {
+describe('startOptions', () => {
+  it('suggests valid handles for the built-in definitions and Start from scratch', () => {
+    const templates = BUILTIN_AGENT_TEMPLATES.map((t) => ({
+      ...t,
+      builtin: true,
+      customized: false,
+    }));
+    const options = startOptions(templates);
+    expect(options.map((option) => option.key)).toEqual([...BUILTIN_AGENT_TEMPLATE_KEYS, SCRATCH]);
+    for (const option of options) {
       expect(validateHandle(option.suggestedHandle)).toBeNull();
       expect(option.description).not.toBe('');
     }

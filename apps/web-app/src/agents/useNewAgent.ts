@@ -7,6 +7,10 @@ import { useNewAgentShortcut } from './useNewAgentShortcut';
 export interface NewAgentControl {
   open: boolean;
   show: () => void;
+  /** Opens the modal with an agent definition picked ("Create agent from this"). */
+  showFrom: (template: string) => void;
+  /** Key of the definition the modal opens with, if any. */
+  template?: string;
   hide: () => void;
   created: (agent: Agent) => void;
   /** Opens an agent that exists already (restored, shown or active) and closes the modal. */
@@ -27,8 +31,13 @@ export function useNewAgent(
   blocked: boolean,
 ): NewAgentControl {
   const [open, setOpen] = useState(false);
+  const [template, setTemplate] = useState<string | undefined>(undefined);
   const [openAgent, setOpenAgent] = useState<NewAgentControl['openAgent']>();
-  const show = (): void => setOpen(true);
+  const showWith = (key: string | undefined): void => {
+    setTemplate(key);
+    setOpen(true);
+  };
+  const show = (): void => showWith(undefined);
   const enabled = session.phase === 'ready' && session.modelProvidersReady !== false;
   useNewAgentShortcut({ enabled, blocked: blocked || open, onOpen: show });
   const openExisting = (id: string): void => {
@@ -39,5 +48,6 @@ export function useNewAgent(
     session.addAgent(agent);
     openExisting(agent.id);
   };
-  return { open, show, hide: () => setOpen(false), created, openExisting, openAgent };
+  const hide = (): void => setOpen(false);
+  return { open, show, showFrom: showWith, template, hide, created, openExisting, openAgent };
 }

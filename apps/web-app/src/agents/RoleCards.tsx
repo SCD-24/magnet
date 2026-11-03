@@ -1,6 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import type { NewAgentRole } from '../api';
-import { ROLE_OPTIONS, roleLogoSrc, type RoleOption } from './agentRoles';
+import { roleLogoSrc, type StartOption } from './agentRoles';
 
 const NEXT_KEYS = new Set(['ArrowRight', 'ArrowDown']);
 const PREV_KEYS = new Set(['ArrowLeft', 'ArrowUp']);
@@ -9,9 +8,12 @@ const PREV_KEYS = new Set(['ArrowLeft', 'ArrowUp']);
 export interface RoleCardsProps {
   /** Id of the element that names the group. */
   labelledBy: string;
-  value: NewAgentRole | null;
+  /** The cards, in order: the user's agent definitions, then Start from scratch. */
+  options: readonly StartOption[];
+  /** Key of the picked card, or null. */
+  value: string | null;
   disabled?: boolean;
-  onChange: (role: NewAgentRole) => void;
+  onChange: (key: string) => void;
 }
 
 /**
@@ -28,7 +30,7 @@ export function arrowTarget(key: string, index: number, count: number): number |
 }
 
 interface RoleCardProps {
-  option: RoleOption;
+  option: StartOption;
   checked: boolean;
   tabStop: boolean;
   disabled?: boolean;
@@ -57,30 +59,38 @@ function RoleCard({ option, checked, tabStop, disabled, onSelect, onKeyDown }: R
   );
 }
 
-/**
- * Role cards as one radio group: a single tab stop, arrow keys move and select.
- * @param props - group label id, selected role and change handler.
- * @returns the radio group.
- */
-export function RoleCards({ labelledBy, value, disabled, onChange }: RoleCardsProps) {
+/** Arrow keys move focus and selection between the cards, wrapping at the ends. */
+function useArrowKeys(options: readonly StartOption[], onChange: (key: string) => void) {
   const group = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
-    const target = arrowTarget(event.key, index, ROLE_OPTIONS.length);
+    const target = arrowTarget(event.key, index, options.length);
     if (target === null) return;
     event.preventDefault();
-    onChange(ROLE_OPTIONS[target].role);
+    onChange(options[target].key);
     group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[target]?.focus();
   };
+  return { group, onKeyDown };
+}
+
+/**
+ * Definition cards as one radio group: a single tab stop, arrow keys move and select.
+ * @param props - group label id, the cards, the picked key and change handler.
+ * @returns the radio group.
+ */
+export function RoleCards({ labelledBy, options, value, disabled, onChange }: RoleCardsProps) {
+  const { group, onKeyDown } = useArrowKeys(options, onChange);
+  // The first card is the tab stop until a listed card is picked.
+  const picked = options.some((option) => option.key === value);
   return (
     <div ref={group} role="radiogroup" aria-labelledby={labelledBy} className="role-cards">
-      {ROLE_OPTIONS.map((option, index) => (
+      {options.map((option, index) => (
         <RoleCard
-          key={option.role}
+          key={option.key}
           option={option}
-          checked={option.role === value}
-          tabStop={option.role === value || (value === null && index === 0)}
+          checked={option.key === value}
+          tabStop={option.key === value || (!picked && index === 0)}
           disabled={disabled}
-          onSelect={() => onChange(option.role)}
+          onSelect={() => onChange(option.key)}
           onKeyDown={(event) => onKeyDown(event, index)}
         />
       ))}

@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { BUILTIN_AGENT_TEMPLATES } from '@magnet/api-contract/agent-templates';
+import type { AgentTemplateItem, AgentTemplatesApi } from '../agentsPage/agentTemplatesApi';
 import { ApiError, type Agent, type Api } from '../api';
 import { NewAgentModal } from './NewAgentModal';
 import { buildInput, defaultModelValue } from './useNewAgentForm';
@@ -20,9 +22,32 @@ const WORKERS: Agent[] = [
   { id: WORKER_B, handle: '@worker-b', status: 'active' },
 ];
 
+const BUILTINS: AgentTemplateItem[] = BUILTIN_AGENT_TEMPLATES.map((t) => ({
+  ...t,
+  builtin: true,
+  customized: false,
+}));
+const WRITER: AgentTemplateItem = {
+  key: 'custom-01ARZ3NDEKTSV4RRFFQ69G5FAV',
+  builtin: false,
+  customized: false,
+  title: 'Writer',
+  description: 'Writes the docs.',
+  instructions: 'Write clear docs.',
+  cardDescription: '',
+  handleHint: 'writer',
+};
+
+/** A definitions client whose list resolves with `templates` (or the given mock). */
+function makeTemplates(list: jest.Mock = jest.fn().mockResolvedValue(BUILTINS)) {
+  return { listTemplates: list } as unknown as AgentTemplatesApi & { listTemplates: jest.Mock };
+}
+
 interface Extra {
   archivedAgents?: Agent[];
   hiddenIds?: Set<string>;
+  templates?: AgentTemplatesApi;
+  initialTemplate?: string;
 }
 
 function setup(
@@ -43,7 +68,16 @@ function setup(
     onRemoved: jest.fn(),
     onOpenAgent: jest.fn(),
   };
-  render(<NewAgentModal api={api as unknown as Api} agents={agents} {...extra} {...props} />);
+  const templates = makeTemplates();
+  render(
+    <NewAgentModal
+      api={api as unknown as Api}
+      agents={agents}
+      templates={templates}
+      {...extra}
+      {...props}
+    />,
+  );
   return { api, ...props };
 }
 
@@ -52,20 +86,21 @@ const handle = (): HTMLElement => screen.getByLabelText('Handle');
 
 async function ready(): Promise<void> {
   await screen.findByRole('combobox', { name: 'Model' });
+  await screen.findByRole('radio', { name: /Developer/ });
 }
 
 describe('buildInput / defaultModelValue', () => {
   it('omits an empty title and the platform-default model', () => {
-    expect(buildInput({ role: 'qa', handle: 'qa-1', title: '  ', model: '' })).toEqual({
-      role: 'qa',
+    expect(buildInput({ choice: 'qa', handle: 'qa-1', title: '  ', model: '' })).toEqual({
+      template: 'qa',
       handle: 'qa-1',
     });
   });
 
   it('splits the encoded pin into provider and model', () => {
     const model = JSON.stringify(['openai', 'gpt-4o']);
-    expect(buildInput({ role: 'dev', handle: 'dev-1', title: ' Dev ', model })).toEqual({
-      role: 'dev',
+    expect(buildInput({ choice: 'dev', handle: 'dev-1', title: ' Dev ', model })).toEqual({
+      template: 'dev',
       handle: 'dev-1',
       title: 'Dev',
       provider: 'openai',
@@ -81,7 +116,7 @@ describe('buildInput / defaultModelValue', () => {
 });
 
 describe('NewAgentModal', () => {
-  it('is a titled dialog with Create disabled until a role is picked, focus on the first card', async () => {
+  it('is a titled dialog with Create disabled until a card is picked, focus on the first card', async () => {
     setup();
     await ready();
     expect(screen.getByRole('dialog', { name: 'New agent' })).toBeVisible();
@@ -89,7 +124,7 @@ describe('NewAgentModal', () => {
     expect(screen.getAllByRole('radio')[0]).toHaveFocus();
   });
 
-  it('fills a suggested handle and title and defaults the model to the role default', async () => {
+  it('fills the suggested handle and title of a definition and defaults the model', async () => {
     const { api, onCreated } = setup();
     await ready();
     fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
@@ -100,7 +135,7 @@ describe('NewAgentModal', () => {
     await act(async () => fireEvent.click(create()));
     expect(api.createAgent).toHaveBeenCalledWith({
       handle: 'dev-agent',
-      role: 'dev',
+      template: 'dev',
       title: 'Developer',
       provider: 'anthropic',
       model: 'sonnet',
@@ -108,7 +143,7 @@ describe('NewAgentModal', () => {
     expect(onCreated).toHaveBeenCalledWith(CREATED);
   });
 
-  it('keeps a handle the user edited when another role is picked', async () => {
+  it('keeps a handle the user edited when another card is picked', async () => {
     setup();
     await ready();
     fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
@@ -173,7 +208,7 @@ describe('NewAgentModal', () => {
     expect(onOpenAgent).toHaveBeenCalledWith('Z');
   });
 
-  it('focuses a role radio on first open', async () => {
+  it('focuses a card on first open', async () => {
     setup();
     await ready();
     expect(document.activeElement).toHaveAttribute('role', 'radio');
@@ -248,7 +283,7 @@ describe('NewAgentModal', () => {
     const listModels = jest.fn().mockRejectedValue(new ApiError(500, 'unknown'));
     const { api } = setup({ listModels });
     expect(await screen.findByText(/Could not load models/)).toBeVisible();
-    fireEvent.click(screen.getByRole('radio', { name: /Custom/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Start from scratch/ }));
     await act(async () => fireEvent.click(create()));
     expect(api.createAgent).toHaveBeenCalledWith({ handle: 'my-agent', role: 'custom' });
   });
@@ -294,5 +329,62 @@ describe('NewAgentModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open agent' }));
     expect(onCreated).toHaveBeenCalledWith(CREATED);
     expect(api.createAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the API definitions, then Start from scratch, and sends a custom key as template', async () => {
+    const templates = makeTemplates(jest.fn().mockResolvedValue([...BUILTINS, WRITER]));
+    const { api } = setup({}, [], { templates });
+    await ready();
+    const names = screen
+      .getAllByRole('radio')
+      .map((r) => r.querySelector('.role-card-name')?.textContent);
+    expect(names).toEqual([...BUILTINS.map((t) => t.title), 'Writer', 'Start from scratch']);
+    expect(screen.getByRole('radio', { name: /Writer/ })).toHaveTextContent('Writes the docs.');
+    fireEvent.click(screen.getByRole('radio', { name: /Writer/ }));
+    expect(handle()).toHaveValue('writer');
+    await act(async () => fireEvent.click(create()));
+    expect(api.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ handle: 'writer', template: WRITER.key, title: 'Writer' }),
+    );
+    expect(api.createAgent.mock.calls[0][0]).not.toHaveProperty('role');
+  });
+
+  it('preselects and focuses the definition it was opened with', async () => {
+    const templates = makeTemplates(jest.fn().mockResolvedValue([...BUILTINS, WRITER]));
+    setup({}, [], { templates, initialTemplate: WRITER.key });
+    await ready();
+    const writer = screen.getByRole('radio', { name: /Writer/ });
+    expect(writer).toHaveAttribute('aria-checked', 'true');
+    expect(writer).toHaveFocus();
+    expect(handle()).toHaveValue('writer');
+    expect(create()).toBeEnabled();
+  });
+
+  it('says while the definitions load, and on failure offers a retry and Start from scratch', async () => {
+    const list = jest.fn().mockRejectedValueOnce(new ApiError(500, 'unknown'));
+    const { api } = setup({}, [], { templates: makeTemplates(list) });
+    expect(screen.getByText('Loading your agent definitions…')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('radio')).toBeNull();
+    const alert = await screen.findByText(/Could not load the agent definitions/);
+    expect(alert.closest('[role="alert"]')).not.toBeNull();
+    const scratch = screen.getByRole('radio', { name: /Start from scratch/ });
+    expect(scratch).toHaveFocus();
+    fireEvent.click(scratch);
+    await act(async () => fireEvent.click(create()));
+    expect(api.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ handle: 'my-agent', role: 'custom' }),
+    );
+    list.mockResolvedValueOnce(BUILTINS);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('radio', { name: /Developer/ })).toBeVisible();
+  });
+
+  it('offers only Start from scratch without a definitions client', async () => {
+    const props = { templates: undefined };
+    setup({}, [], props);
+    await screen.findByRole('combobox', { name: 'Model' });
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Start from scratch'),
+    ]);
   });
 });

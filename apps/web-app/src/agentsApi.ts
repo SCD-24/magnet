@@ -26,14 +26,20 @@ export interface BootstrapResult {
 /** Role template of a new agent. */
 export type NewAgentRole = 'coordinator' | 'dev' | 'design' | 'qa' | 'pm' | 'custom';
 
-/** Body of POST /v1/agents; provider and model go together or are both omitted. */
-export interface CreateAgentInput {
+/** Fields of POST /v1/agents besides what it starts from. */
+interface CreateAgentFields {
   handle: string;
   title?: string;
-  role: NewAgentRole;
   provider?: string;
   model?: string;
 }
+
+/**
+ * Body of POST /v1/agents: exactly one of `role` or `template` (an agent definition key);
+ * provider and model go together or are both omitted.
+ */
+export type CreateAgentInput = CreateAgentFields &
+  ({ role: NewAgentRole; template?: never } | { template: string; role?: never });
 
 /** Profile fields to change; send only what differs (`description` may be empty to clear it). */
 export type ProfilePatch = Partial<Pick<Agent, 'title' | 'description' | 'instructions'>>;

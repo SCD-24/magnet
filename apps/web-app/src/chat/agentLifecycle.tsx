@@ -122,8 +122,12 @@ function useRun(props: LifecycleProps) {
 }
 
 /** Opens another agent once the open one has been deleted. */
-function selectAfterDelete(props: LifecycleProps, selection: LifecycleSelection, id: string): void {
-  if (selection.agent.id !== id) return;
+function selectAfterDelete(
+  props: LifecycleProps,
+  selection: LifecycleSelection | undefined,
+  id: string,
+): void {
+  if (selection?.agent.id !== id) return;
   const next =
     props.agents.find((a) => a.id === props.defaultAgentId) ??
     props.agents.find((a) => a.id !== id);
@@ -133,12 +137,13 @@ function selectAfterDelete(props: LifecycleProps, selection: LifecycleSelection,
 /**
  * Archive, unarchive and delete state for the rail menu and the agent panel.
  * @param props - the agents, the backend and the session callbacks.
- * @param selection - the open agent and the selector.
+ * @param selection - the open agent and the selector; omitted where no agent is open (the
+ *   Agents page).
  * @returns the lifecycle controls.
  */
 export function useAgentLifecycle(
   props: LifecycleProps,
-  selection: LifecycleSelection,
+  selection?: LifecycleSelection,
 ): AgentLifecycle {
   const [deleting, setDeleting] = useState<Agent | undefined>(undefined);
   const { run, makeDefault, errorFor } = useRun(props);

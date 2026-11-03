@@ -1,5 +1,29 @@
 import { render } from '@testing-library/react';
+import { BUILTIN_AGENT_TEMPLATES } from '@magnet/api-contract/agent-templates';
 import { App } from '../App';
+import type { AgentTemplateItem } from '../agentsPage/agentTemplatesApi';
+
+/** The built-in agent definitions as GET /v1/me/agent-templates lists them with no overrides. */
+export const BUILTIN_TEMPLATES: AgentTemplateItem[] = BUILTIN_AGENT_TEMPLATES.map((t) => ({
+  ...t,
+  builtin: true,
+  customized: false,
+}));
+
+/**
+ * An agent definitions client whose methods are jest mocks.
+ * @param templates - what listTemplates resolves with.
+ * @returns the client to pass as `agentTemplates`.
+ */
+export function makeAgentTemplates(templates: AgentTemplateItem[] = BUILTIN_TEMPLATES) {
+  return {
+    listTemplates: jest.fn().mockResolvedValue(templates),
+    createTemplate: jest.fn(),
+    updateTemplate: jest.fn(),
+    deleteTemplate: jest.fn().mockResolvedValue(undefined),
+    resetDefaults: jest.fn().mockResolvedValue(undefined),
+  };
+}
 
 /**
  * A signed-in (or, with `null`, signed-out) auth stub whose methods are jest mocks.
@@ -43,14 +67,17 @@ interface RenderAppOptions {
   api: object;
   auth?: ReturnType<typeof makeAuth>;
   resume?: unknown;
+  agentTemplates?: ReturnType<typeof makeAgentTemplates>;
 }
 
 /**
  * Renders `<App>` with an inert stream and a fixed id generator.
- * @param options - the api, optional auth (defaults to signed in) and optional step-up resume.
+ * @param options - the api, optional auth (defaults to signed in), optional step-up resume and
+ *   the agent definitions client (defaults to the built-ins).
  * @returns the auth stub that was used.
  */
-export function renderApp({ api, auth = makeAuth(), resume }: RenderAppOptions) {
+export function renderApp(options: RenderAppOptions) {
+  const { api, auth = makeAuth(), resume, agentTemplates = makeAgentTemplates() } = options;
   render(
     <App
       auth={auth}
@@ -58,6 +85,7 @@ export function renderApp({ api, auth = makeAuth(), resume }: RenderAppOptions) 
       stream={() => () => undefined}
       newId={() => 'N1'}
       resume={resume as never}
+      agentTemplates={agentTemplates}
     />,
   );
   return auth;

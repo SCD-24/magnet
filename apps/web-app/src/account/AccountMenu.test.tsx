@@ -88,12 +88,14 @@ describe('AccountMenu', () => {
     expect(onSystem).toHaveBeenCalledTimes(1);
   });
 
-  it('lists System, Tools, Settings, Sign out in order and calls onTools', () => {
+  it('lists System, Agents, Tools, Settings, Sign out in order and calls onAgents and onTools', () => {
     const onTools = jest.fn();
+    const onAgents = jest.fn();
     render(
       <AccountMenu
         username="sam"
         onSystem={jest.fn()}
+        onAgents={onAgents}
         onTools={onTools}
         onSettings={jest.fn()}
         onSignOut={jest.fn()}
@@ -101,14 +103,18 @@ describe('AccountMenu', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
     const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
-    expect(names).toEqual(['System', 'Tools', 'Settings', 'Sign out']);
+    expect(names).toEqual(['System', 'Agents', 'Tools', 'Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Agents' }));
+    expect(onAgents).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }));
     expect(onTools).toHaveBeenCalledTimes(1);
   });
 
-  it('omits Tools when no handler is given', () => {
+  it('omits Agents and Tools when no handler is given', () => {
     const { button } = setup();
     fireEvent.click(button);
+    expect(screen.queryByRole('menuitem', { name: 'Agents' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Tools' })).toBeNull();
   });
 

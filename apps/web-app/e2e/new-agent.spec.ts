@@ -24,7 +24,7 @@ function modal(page: Page) {
   return page.getByRole('dialog', { name: 'New agent' });
 }
 
-/** Opens the modal from the sidebar button and picks the Dev role. */
+/** Opens the modal from the sidebar button and picks the built-in Developer definition. */
 async function pickDevRole(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'New agent' }).click();
   await expect(modal(page)).toBeVisible();
@@ -36,14 +36,14 @@ async function pickDevRole(page: Page): Promise<void> {
 
 const DEV_AGENT_BODY = {
   handle: 'dev-agent',
-  role: 'dev',
+  template: 'dev',
   title: 'Developer',
   provider: 'anthropic',
   model: 'claude-sonnet-4',
 };
 
 function happyPathTests(): void {
-  test('creates an agent from a role and opens its chat with the composer focused', async ({
+  test('creates an agent from a definition and opens its chat with the composer focused', async ({
     page,
     request,
   }) => {
@@ -63,7 +63,7 @@ function happyPathTests(): void {
 }
 
 function keyboardTests(): void {
-  test('opens from the keyboard shortcut and moves between roles with the arrow keys', async ({
+  test('opens from the keyboard shortcut and moves between definitions with the arrow keys', async ({
     page,
   }) => {
     await signIn(page);
@@ -73,8 +73,8 @@ function keyboardTests(): void {
     const first = modal(page).getByRole('radio').first();
     await expect(first).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    await expect(modal(page).getByRole('radio', { name: /Dev/ })).toBeChecked();
-    await expect(modal(page).getByRole('radio', { name: /Dev/ })).toBeFocused();
+    await expect(modal(page).getByRole('radio', { name: /Coordinator/ })).toBeChecked();
+    await expect(modal(page).getByRole('radio', { name: /Coordinator/ })).toBeFocused();
   });
 }
 
@@ -104,13 +104,15 @@ function conflictTests(): void {
       });
     });
     await page.getByRole('button', { name: 'New agent' }).click();
-    await modal(page).getByRole('radio', { name: /PM/ }).click();
+    await modal(page)
+      .getByRole('radio', { name: /Product manager/ })
+      .click();
     await modal(page).getByLabel('Title (optional)').fill('Planner');
     await modal(page).getByRole('button', { name: 'Create' }).click();
     await expect(modal(page).getByRole('alert').first()).toContainText('already taken');
     await expect(modal(page).getByLabel('Handle')).toHaveValue('pm-agent');
     await expect(modal(page).getByLabel('Title (optional)')).toHaveValue('Planner');
-    await expect(modal(page).getByRole('radio', { name: /PM/ })).toBeChecked();
+    await expect(modal(page).getByRole('radio', { name: /Product manager/ })).toBeChecked();
   });
 }
 

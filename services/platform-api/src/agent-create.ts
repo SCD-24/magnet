@@ -3,7 +3,8 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { CreateAgentRequest, DEFAULT_AGENT_TOOLS, isReservedHandle } from '@magnet/api-contract';
 import { DEFAULT_INSTRUCTIONS } from '@magnet/api-contract/agent-defaults';
-import type { AgentRole, AgentToolGrant } from '@magnet/api-contract';
+import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
+import type { AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
@@ -16,12 +17,14 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
+import { userTemplate } from './agent-templates-store.js';
 import { userToolGrants } from './tool-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
@@ -32,40 +35,14 @@ const READ_BACK_MESSAGE = 'agent created; re-read it with GET /v1/agents/:id';
 const HANDLE_FORMAT_MESSAGE = 'handle must be 3-32 letters, digits or -';
 const HANDLE_RESERVED_MESSAGE = 'handle is reserved';
 
-/** Description and starting instructions per role. */
-const ROLE_TEMPLATES: Record<AgentRole, { description: string; instructions: string }> = {
-  coordinator: {
-    description: 'Coordinates work across the team.',
-    instructions:
-      'You are the coordinator. Break goals into steps, route work to the right teammate, ' +
-      'track progress, and report back concisely.',
-  },
-  dev: {
-    description: 'Software developer.',
-    instructions:
-      'You are a software developer. Write correct, tested, maintainable code and explain ' +
-      'your changes concisely.',
-  },
-  design: {
-    description: 'Product and UX designer.',
-    instructions:
-      'You are a designer. Propose clear, accessible interface designs and explain the ' +
-      'reasoning behind them.',
-  },
-  qa: {
-    description: 'Quality assurance engineer.',
-    instructions:
-      'You are a QA engineer. Find defects, write precise reproduction steps, and verify ' +
-      'fixes against the acceptance criteria.',
-  },
-  pm: {
-    description: 'Product manager.',
-    instructions:
-      'You are a product manager. Clarify goals, write crisp requirements, and keep ' +
-      'priorities and scope explicit.',
-  },
-  custom: { description: '', instructions: DEFAULT_INSTRUCTIONS },
-};
+/** The texts a new agent starts from: a template's description and instructions. */
+export interface StartingTexts {
+  description: string;
+  instructions: string;
+}
+
+/** The blank start of role `custom`: no description, the registry's default instructions. */
+const BLANK_START: StartingTexts = { description: '', instructions: DEFAULT_INSTRUCTIONS };
 
 /** The agent definition spec a request builds (validated again by the registry). */
 export interface CreateSpec {
@@ -96,20 +73,37 @@ interface Ctx {
 }
 
 /**
+ * The template key a request selects: `template`, else its role (a built-in key); undefined for
+ * role `custom`, the blank start.
+ * @param req - parsed request.
+ */
+function selectedTemplateKey(req: Parsed): string | undefined {
+  if (req.template !== undefined) return req.template;
+  return req.role === 'custom' ? undefined : req.role;
+}
+
+/** The built-in texts of the request's selection (no user overrides); blank for anything else. */
+function builtinTexts(req: Parsed): StartingTexts {
+  const key = selectedTemplateKey(req);
+  return (key === undefined ? undefined : builtinAgentTemplate(key)) ?? BLANK_START;
+}
+
+/**
  * Build the spec_json content for a create request. Every new agent starts with the
  * first-party tools in its allowlist (DEFAULT_AGENT_TOOLS unless the caller's preferences say
  * otherwise); the registry grants them.
  * @param req - parsed request (handle is `@`-prefixed).
  * @param model - resolved model, or null for none.
  * @param tools - the allowlist to start with; defaults to DEFAULT_AGENT_TOOLS.
+ * @param template - the texts to start from; defaults to the selection's built-in texts.
  * @returns the definition spec.
  */
 export function buildCreateSpec(
   req: Parsed,
   model: ModelPick | null,
   tools: readonly AgentToolGrant[] = DEFAULT_AGENT_TOOLS,
+  template: StartingTexts = builtinTexts(req),
 ): CreateSpec {
-  const template = ROLE_TEMPLATES[req.role];
   return {
     name: req.title ?? req.handle.slice(1),
     ...(template.description === '' ? {} : { description: template.description }),
@@ -297,6 +291,45 @@ async function startingTools(
   }
 }
 
+function unknownTemplate(res: ServerResponse): null {
+  sendError(res, HTTP_NOT_FOUND, 'unknown_template', 'unknown agent template');
+  return null;
+}
+
+/** The caller's effective texts for a selected template key, read from the pool. */
+async function storedTexts(
+  pool: pg.Pool,
+  userId: string,
+  key: string,
+  res: ServerResponse,
+): Promise<StartingTexts | null> {
+  try {
+    return (await userTemplate(pool, userId, key)) ?? unknownTemplate(res);
+  } catch (err) {
+    sendUpstreamError(res, err, 'agent_templates_unavailable');
+    return null;
+  }
+}
+
+/**
+ * The texts the new agent starts from: the caller's effective template (their override of a
+ * built-in, the built-in default, or one of their custom templates), or the blank start for role
+ * `custom`. Without a pool only built-in defaults resolve. Answers 404 `unknown_template` for a
+ * key the caller does not have, or the upstream error when the templates cannot be read, and
+ * returns null.
+ */
+async function startingTexts(
+  deps: CreateAgentDeps,
+  userId: string,
+  req: Parsed,
+  res: ServerResponse,
+): Promise<StartingTexts | null> {
+  const key = selectedTemplateKey(req);
+  if (key === undefined) return BLANK_START;
+  if (deps.pool !== undefined) return storedTexts(deps.pool, userId, key, res);
+  return builtinAgentTemplate(key) ?? unknownTemplate(res);
+}
+
 /**
  * Handle POST /v1/agents: create an agent owned by the caller.
  * @param deps - registry and gateway clients.
@@ -323,5 +356,7 @@ export async function createAgent(
   if (model === undefined) return;
   const tools = await startingTools(deps, userId, res);
   if (tools === null) return;
-  await create(c, parsed, buildCreateSpec(parsed, model, tools), header.key);
+  const template = await startingTexts(deps, userId, parsed, res);
+  if (template === null) return;
+  await create(c, parsed, buildCreateSpec(parsed, model, tools, template), header.key);
 }

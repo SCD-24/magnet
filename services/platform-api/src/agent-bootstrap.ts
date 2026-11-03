@@ -12,6 +12,7 @@ import { sendError, sendJson } from '@magnet/service-kit';
 import type { ServerResponse } from 'node:http';
 import type pg from 'pg';
 import { PROVIDERS } from './agent-model.js';
+import { readTemplate } from './agent-templates-store.js';
 import type { ModelPick } from './agent-create.js';
 import { clientToolGrants } from './tool-defaults.js';
 
@@ -56,6 +57,8 @@ const HANDLE_MAX = 32;
 /** How many handle variants are tried before giving up. */
 const HANDLE_ATTEMPTS = 6;
 const FALLBACK_BASE = 'user';
+/** Key of the built-in template the first agent is made from. */
+const ASSISTANT_TEMPLATE = 'assistant';
 
 const MARKER_SQL = 'SELECT 1 FROM runtime.agent_bootstrap WHERE user_id = $1';
 const INSERT_MARKER_SQL = `INSERT INTO runtime.agent_bootstrap (user_id, agent_id)
@@ -101,9 +104,10 @@ async function catalogueDefault(deps: BootstrapDeps, userId: string): Promise<Mo
 }
 
 /**
- * The Assistant's encoded spec: default instructions, catalogue model, the user's tool defaults.
- * The tool defaults are read on `client`, the locked transaction's connection, so the bootstrap
- * never holds one pool connection while waiting for a second.
+ * The Assistant's encoded spec: the user's effective `assistant` template (their override, else
+ * the built-in title and default instructions), catalogue model, the user's tool defaults. The
+ * template and tool defaults are read on `client`, the locked transaction's connection, so the
+ * bootstrap never holds one pool connection while waiting for a second.
  */
 async function assistantSpecJson(
   deps: BootstrapDeps,
@@ -111,9 +115,12 @@ async function assistantSpecJson(
   client: pg.PoolClient,
 ): Promise<Uint8Array> {
   const model = await catalogueDefault(deps, user.userId);
+  const template = await readTemplate(client, ASSISTANT_TEMPLATE);
   const spec = {
     ...buildDefaultAgentSpec({
-      name: FIRST_AGENT_TITLE,
+      name: template?.title ?? FIRST_AGENT_TITLE,
+      instructions: template?.instructions,
+      description: template?.description,
       ...(model === null ? {} : { model }),
     }),
     tools: await clientToolGrants(client),
@@ -184,9 +191,10 @@ async function bootstrapLocked(
 
 /**
  * Make sure a user's first agent exists: a user with no agents and no bootstrap marker gets an
- * Assistant (handle `<username>-agent`, default instructions, the catalogue's COORDINATOR
- * default model), which the registry also makes their default agent. Concurrent calls for one
- * user are serialized by a transaction-scoped advisory lock, so exactly one agent is created.
+ * Assistant (handle `<username>-agent`, the user's effective `assistant` template, the
+ * catalogue's COORDINATOR default model), which the registry also makes their default agent.
+ * Concurrent calls for one user are serialized by a transaction-scoped advisory lock, so exactly
+ * one agent is created.
  * The marker survives deleting every agent, so the Assistant is never created twice. Never
  * throws: a failure answers `failed`.
  * @param deps - pool and registry/gateway clients.

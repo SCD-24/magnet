@@ -1,14 +1,18 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import type { NewAgentRole } from '../api';
+import { BUILTIN_AGENT_TEMPLATES } from '@magnet/api-contract/agent-templates';
+import { startOptions } from './agentRoles';
 import { arrowTarget, RoleCards } from './RoleCards';
 
-function Harness({ initial = null }: { initial?: NewAgentRole | null }) {
-  const [role, setRole] = useState<NewAgentRole | null>(initial);
+const TEMPLATES = BUILTIN_AGENT_TEMPLATES.map((t) => ({ ...t, builtin: true, customized: false }));
+const OPTIONS = startOptions(TEMPLATES);
+
+function Harness({ initial = null }: { initial?: string | null }) {
+  const [key, setKey] = useState<string | null>(initial);
   return (
     <>
-      <p id="l">Role</p>
-      <RoleCards labelledBy="l" value={role} onChange={setRole} />
+      <p id="l">Start from</p>
+      <RoleCards labelledBy="l" options={OPTIONS} value={key} onChange={setKey} />
     </>
   );
 }
@@ -24,13 +28,14 @@ describe('arrowTarget', () => {
 });
 
 describe('RoleCards', () => {
-  it('is a radio group of six cards, each with a logo and a description', () => {
+  it('is a radio group of the given definitions plus Start from scratch, each with a logo', () => {
     render(<Harness />);
-    const group = screen.getByRole('radiogroup', { name: 'Role' });
+    const group = screen.getByRole('radiogroup', { name: 'Start from' });
     const radios = screen.getAllByRole('radio');
-    expect(radios.map((r) => r.textContent)).toHaveLength(6);
-    expect(group.querySelectorAll('img.role-card-logo')).toHaveLength(6);
+    expect(radios).toHaveLength(TEMPLATES.length + 1);
+    expect(group.querySelectorAll('img.role-card-logo')).toHaveLength(TEMPLATES.length + 1);
     expect(screen.getByRole('radio', { name: /Coordinator/ })).toHaveTextContent(/routes work/);
+    expect(radios.at(-1)).toHaveTextContent('Start from scratch');
     radios.forEach((r) => expect(r).toHaveAttribute('aria-checked', 'false'));
   });
 
@@ -40,15 +45,20 @@ describe('RoleCards', () => {
       screen.getAllByRole('radio').flatMap((r, i) => (r.tabIndex === 0 ? [i] : []));
     expect(stops()).toEqual([0]);
     fireEvent.click(screen.getByRole('radio', { name: /QA/ }));
-    expect(stops()).toEqual([3]);
+    expect(stops()).toEqual([4]);
+  });
+
+  it('keeps the first card as the tab stop while the picked key is not listed', () => {
+    render(<Harness initial="custom-gone" />);
+    expect(screen.getAllByRole('radio')[0].tabIndex).toBe(0);
   });
 
   it('moves focus and selection with the arrow keys', () => {
     render(<Harness initial="dev" />);
-    const dev = screen.getByRole('radio', { name: /Dev/ });
+    const dev = screen.getByRole('radio', { name: /Developer/ });
     dev.focus();
     fireEvent.keyDown(dev, { key: 'ArrowRight' });
-    const design = screen.getByRole('radio', { name: /Design/ });
+    const design = screen.getByRole('radio', { name: /Designer/ });
     expect(design).toHaveFocus();
     expect(design).toHaveAttribute('aria-checked', 'true');
     fireEvent.keyDown(design, { key: 'ArrowLeft' });

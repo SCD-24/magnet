@@ -91,4 +91,9 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **GET** | `/v1/me/tools` |  |
 | **PUT** | `/v1/me/tools/:id` |  |
 | **DELETE** | `/v1/me/tools/:id` |  |
+| **GET** | `/v1/me/agent-templates` |  |
+| **POST** | `/v1/me/agent-templates` |  |
+| **PUT** | `/v1/me/agent-templates/:key` |  |
+| **DELETE** | `/v1/me/agent-templates/:key` |  |
+| **POST** | `/v1/me/agent-templates:reset` |  |
 <!-- generated:end comp:platform-api -->

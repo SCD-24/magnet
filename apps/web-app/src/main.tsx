@@ -19,6 +19,7 @@ import './workingFor.css';
 import './pending.css';
 import './files.css';
 import './system.css';
+import './agentsPage.css';
 import './tools.css';
 import './rooms.css';
 import './routines.css';
@@ -37,6 +38,7 @@ import { createApi } from './api';
 import { getEnv, type Env } from './env';
 import { computerApi } from './computerApi';
 import { sharedFilesApi } from './sharedFilesApi';
+import { agentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import { systemApi } from './system/systemApi';
 import { toolsApi } from './tools/toolsApi';
 import { openStream, type StreamFactory } from './stream';
@@ -79,6 +81,7 @@ function services(env: Env, auth: RenewableAuth) {
     api: createApi({ apiUrl, ingestionUrl, getToken }),
     sharedFiles: sharedFilesApi({ apiUrl, ingestionUrl, getToken }),
     system: systemApi({ apiUrl, ingestionUrl, getToken }),
+    agentTemplates: agentTemplatesApi({ apiUrl, ingestionUrl, getToken }),
     tools: toolsApi({ apiUrl, ingestionUrl, getToken }),
     computer: {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),

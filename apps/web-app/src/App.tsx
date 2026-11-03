@@ -3,12 +3,14 @@ import { AccountMenu } from './account/AccountMenu';
 import { NewAgentModal } from './agents/NewAgentModal';
 import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
 import { PageViews, pageShown } from './PageViews';
+import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
+import { useAgentsRoute, type AgentsRoute } from './agentsPage/useAgentsRoute';
 import type { SystemApi } from './system/systemApi';
 import type { ToolsApi } from './tools/toolsApi';
 import { useSystemRoute, type SystemRoute } from './system/useSystemRoute';
 import { useToolsRoute, type ToolsRoute } from './tools/useToolsRoute';
 import { SettingsModal } from './account/SettingsModal';
-import type { Api } from './api';
+import type { Agent, Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
 import { ChatView } from './chat/ChatView';
@@ -36,6 +38,8 @@ export interface AppProps {
   sharedFiles?: SharedFilesApi;
   /** System guidance client; without it the System page is not offered. */
   system?: SystemApi;
+  /** Agent definitions client; without it the Agents page is not offered. */
+  agentTemplates?: AgentTemplatesApi;
   /** Tool defaults client; without it the Tools page is not offered. */
   tools?: ToolsApi;
   /** Where the Tools page's "Request a tool" link goes. */
@@ -67,6 +71,7 @@ type BodyProps = AppProps & {
   deepLink: DeepLink;
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
+  agentsRoute: AgentsRoute;
   toolsRoute: ToolsRoute;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
@@ -115,6 +120,7 @@ function Chat(props: BodyProps) {
     <AccountMenu
       username={session.username}
       onSystem={props.system ? props.systemRoute.show : undefined}
+      onAgents={props.agentTemplates ? props.agentsRoute.show : undefined}
       onTools={props.tools ? props.toolsRoute.show : undefined}
       onSettings={props.onOpenSettings}
       onSignOut={() => void auth.signOut()}
@@ -208,9 +214,21 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
   );
 }
 
+/** Opens an agent in the chat, leaving the Agents page (if open) so the chat can take focus. */
+function openAgentFor(props: BodyProps): (id: string) => void {
+  return (id) => {
+    props.agentsRoute.leave();
+    props.newAgent.openExisting(id);
+  };
+}
+
 function NewAgentSlot(props: BodyProps) {
   const { newAgent, session } = props;
   if (!newAgent.open) return null;
+  const created = (agent: Agent): void => {
+    props.agentsRoute.leave();
+    newAgent.created(agent);
+  };
   return (
     <NewAgentModal
       api={props.api}
@@ -219,10 +237,12 @@ function NewAgentSlot(props: BodyProps) {
       hiddenIds={new Set(loadIds('hidden', session.username))}
       onUnauthorized={props.onUnauthorized}
       onClose={newAgent.hide}
-      onCreated={newAgent.created}
+      onCreated={created}
       onPlaced={props.onAgentPlaced}
       onRemoved={props.onAgentRemoved}
-      onOpenAgent={newAgent.openExisting}
+      onOpenAgent={openAgentFor(props)}
+      templates={props.agentTemplates}
+      initialTemplate={newAgent.template}
     />
   );
 }
@@ -255,7 +275,7 @@ function Ready(props: BodyProps) {
         <div className="view" hidden={pageShown(props)}>
           <Chat {...props} />
         </div>
-        <PageViews {...props} />
+        <PageViews {...props} onOpenAgent={openAgentFor(props)} />
         <Overlays {...props} />
       </SharedImageProvider>
     </SettingsOpenerProvider>
@@ -308,11 +328,12 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
-/** The full-page views (Shared files, System, Tools), each tied to its own path. */
+/** The full-page views (Shared files, System, Agents, Tools), each tied to its own path. */
 function useViewRoutes(enabled: boolean) {
   return {
     sharedRoute: useSharedRoute(enabled),
     systemRoute: useSystemRoute(enabled),
+    agentsRoute: useAgentsRoute(enabled),
     toolsRoute: useToolsRoute(enabled),
   };
 }

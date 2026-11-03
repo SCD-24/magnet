@@ -14,6 +14,11 @@
       "development": "./src/agent-defaults.ts",
       "default": "./dist/agent-defaults.js"
     },
+    "./agent-templates": {
+      "types": "./src/agent-templates.ts",
+      "development": "./src/agent-templates.ts",
+      "default": "./dist/agent-templates.js"
+    },
     "./system-guidance": {
       "types": "./src/system-guidance.ts",
       "development": "./src/system-guidance.ts",

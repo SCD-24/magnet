@@ -24,6 +24,7 @@ import { resetPrefs } from './prefs.js';
 import { resetRooms } from './rooms.js';
 import { resetRoutines } from './routines.js';
 import { resetTools } from './tools.js';
+import { resetAgentTemplates } from './agentTemplates.js';
 import { resetComputer } from './computer.js';
 import { resetOverview } from './usage.js';
 import { resetWebSearch } from './webSearch.js';
@@ -316,6 +317,7 @@ function resetAll(): void {
     resetSharedFiles,
     resetRoutines,
     resetTools,
+    resetAgentTemplates,
     resetComputer,
     resetOverview,
     resetWebSearch,

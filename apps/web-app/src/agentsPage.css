@@ -1,0 +1,20 @@
+/* Agents page: the two sections and their card lists. */
+
+.agents-page-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.agents-page-heading {
+  margin: 0;
+}
+
+.agents-page-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
