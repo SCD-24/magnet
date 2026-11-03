@@ -9,6 +9,7 @@ import { withUserContext } from '@magnet/db';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import type { ServerResponse } from 'node:http';
 import type pg from 'pg';
 import { PROVIDERS } from './agent-model.js';
@@ -24,6 +25,8 @@ export interface BootstrapDeps {
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
   /** ModelGateway client for the catalogue default model; the agent has no model pin without it. */
   models?: Client<typeof ModelGateway> | undefined;
+  /** Receives one warning when a bootstrap fails; without it the failure is still answered. */
+  logger?: Logger | undefined;
 }
 
 /**
@@ -190,6 +193,19 @@ async function bootstrapLocked(
 }
 
 /**
+ * The loggable fields of a caught error: its class name and its code (a Postgres SQLSTATE or a
+ * Connect code). Never the message, stack or SQL, which can carry user content.
+ * @param err - the caught value.
+ * @returns `errName` and `errCode`; `errCode` is null when the error has no string or number code.
+ */
+function errorFields(err: unknown): { errName: string; errCode: string | number | null } {
+  const errName = err instanceof Error ? err.name : typeof err;
+  const code = (err as { code?: unknown } | null)?.code;
+  const errCode = typeof code === 'string' || typeof code === 'number' ? code : null;
+  return { errName, errCode };
+}
+
+/**
  * Make sure a user's first agent exists: a user with no agents and no bootstrap marker gets an
  * Assistant (handle `<username>-agent`, the user's effective `assistant` template, the
  * catalogue's COORDINATOR default model), which the registry also makes their default agent.
@@ -209,7 +225,11 @@ export async function ensureFirstAgent(
   try {
     if (await hasMarker(deps.pool, user.userId)) return { status: 'done', agentId: null };
     return await bootstrapLocked(deps, admin, user);
-  } catch {
+  } catch (err) {
+    deps.logger?.warn(
+      { event: 'agent_bootstrap.failed', ...errorFields(err) },
+      'first-agent bootstrap failed',
+    );
     return { status: 'failed', agentId: null };
   }
 }
