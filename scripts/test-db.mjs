@@ -14,7 +14,7 @@ import { fileURLToPath, URL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Suffix that marks a database as a test database. */
-const TEST_SUFFIX = '_test';
+export const TEST_SUFFIX = '_test';
 /** Maintenance database used to create the test database. */
 const MAINTENANCE_DB = 'postgres';
 /** Template the test database is cloned from; it inherits the extensions the init script installs. */
@@ -49,7 +49,7 @@ export function testDatabaseName(name) {
  * @returns {URL} parsed URL.
  * @throws {Error} with a fixed message when the URL does not parse.
  */
-function parseUrl(url) {
+export function parseUrl(url) {
   try {
     return new URL(url);
   } catch {
@@ -62,7 +62,7 @@ function parseUrl(url) {
  * @param {URL} url - parsed connection URL.
  * @returns {string} decoded database name.
  */
-function databaseOf(url) {
+export function databaseOf(url) {
   const name = decodeURIComponent(url.pathname.slice(1));
   if (!name) throw new Error('DATABASE_URL has no database name');
   return name;
