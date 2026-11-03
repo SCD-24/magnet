@@ -51,11 +51,17 @@ function useRewatchOnWake(
 
 type Deferred = 'take_over' | 'control_here';
 
+/** Asks for the lock; a successful take over also opens the full-window viewer. */
+function requestControl(control: ControlState, which: Deferred, onTakenOver: () => void): void {
+  if (which === 'control_here') void control.controlHere();
+  else void control.takeOver().then((ok) => ok && onTakenOver());
+}
+
 /**
  * Take over and Control here need the live view. When it is not open they wake and connect first,
  * then ask for control once it is live.
  */
-function useDeferredControl(live: LiveViewControl, control: ControlState) {
+function useDeferredControl(live: LiveViewControl, control: ControlState, onTakenOver: () => void) {
   const [deferred, setDeferred] = useState<Deferred | null>(null);
   const { phase } = live;
   useEffect(() => {
@@ -63,10 +69,10 @@ function useDeferredControl(live: LiveViewControl, control: ControlState) {
     if (phase === 'ended') setDeferred(null);
     if (phase !== 'live') return;
     setDeferred(null);
-    void (deferred === 'take_over' ? control.takeOver() : control.controlHere());
-  }, [deferred, phase, control]);
+    requestControl(control, deferred, onTakenOver);
+  }, [deferred, phase, control, onTakenOver]);
   const ask = (which: Deferred): void => {
-    if (phase === 'live') void (which === 'take_over' ? control.takeOver() : control.controlHere());
+    if (phase === 'live') requestControl(control, which, onTakenOver);
     else {
       setDeferred(which);
       if (phase === 'idle' || phase === 'ended') live.watch();
@@ -161,7 +167,7 @@ function useSessionLive(
 /** The actions of the tab: stop, take over, control here and hand back. */
 function useActions(session: Pick<ComputerSession, 'control' | 'live' | 'setExpanded'>) {
   const { control, live, setExpanded } = session;
-  const deferred = useDeferredControl(live, control);
+  const deferred = useDeferredControl(live, control, () => setExpanded(true));
   const focus = useFocusMoves(live, control);
   return {
     stop: () => {
@@ -174,7 +180,11 @@ function useActions(session: Pick<ComputerSession, 'control' | 'live' | 'setExpa
     controlHere: () => deferred.ask('control_here'),
     handBack: () => {
       live.setInteractive(false);
-      void control.handBack().then((ok) => ok && focus.focusTakeOver());
+      void control.handBack().then((ok) => {
+        if (!ok) return;
+        setExpanded(false);
+        focus.focusTakeOver();
+      });
     },
     statusRef: focus.statusRef,
     takeOverRef: focus.takeOverRef,
