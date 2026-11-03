@@ -1,0 +1,20 @@
+{
+  "id": "ap-9bb129d0a57b9f3f",
+  "status": "pending",
+  "title": "agent-worker executes the first-party routines@1 tool after a Guard ALLOW",
+  "rationale": "The agent-routines-tool-and-live-panel set (drift b8a2f98b, accepted) shipped routines@1. agent-worker runs routine create/list/update/pause/resume/delete on the shared routine store (packages/db routines-store) only after a Policy Guard ALLOW on internal:routines. Unattended runs cannot create or resume routines, delete is always-ask by default, and an agent-written routine prompt is recorded as agent-authored, not trusted user intent. The old text said agent-worker has no direct path to tools. agent-worker already connects to operational-store, so no new edge is needed.",
+  "components": [
+    {
+      "id": "agent-worker",
+      "name": "Agent Instances & Ephemeral Workers",
+      "type": "service",
+      "description": "Untrusted TypeScript (it runs as Temporal activity workers, its own deployment unit). It executes each user-defined agent's steps under its pinned definition and its own SPIFFE identity. It loads context through the Memory & Context Engine, calls models through the Model Gateway, and proposes every action and inter-agent primitive (delegate, message, request_review, handoff, broadcast, agent_request) to the Policy Guard over the versioned gRPC contract. It has no direct path to tools, the internet, secrets, other agents or approvals, with one exception: after a Policy Guard ALLOW on internal:routines it executes the first-party routines@1 tool itself on the shared routine store in Operational State (create, list, update, pause/resume, delete of the agent's own routines). Unattended runs cannot create or resume routines, delete is always-ask by default, and a routine prompt an agent writes is recorded as agent-authored and never treated as trusted user intent. Agents may spawn ephemeral workers for parallel sub-steps; workers inherit a subset of the parent's grants and die with the task. Messages from other agents are semi-trusted input and never grant permissions. It writes conversation turns to Interaction History and step events to the Event Log."
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-01T22:34:12.923Z"
+}

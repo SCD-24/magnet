@@ -1,0 +1,26 @@
+{
+  "id": "ap-ec88af79633f001c",
+  "status": "pending",
+  "title": "Delegation child workflow is started by Agent Runtime after a Guard ALLOW",
+  "rationale": "PR #487 (agent-delegation-fan-in) shipped delegation. The Guard decides DELEGATE proposals (hard rules: owned, not self, in can_delegate_to, depth cap; then always-ask, user rules, mode, taint; no judge). After an ALLOW, agent-runtime (workflows/delegation-wait.ts) starts the child workflows and fans in their results. The architecture said the guard starts the child workflow. Drift finding e7884331 was accepted. Handoff is not part of this change, so the text for it stays the same.",
+  "components": [
+    {
+      "id": "agent-orchestrator",
+      "name": "Agent Runtime",
+      "type": "service",
+      "description": "Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation runs as a child workflow that the runtime starts only after the Policy Guard has allowed the DELEGATE proposal; the parent waits for every child and collects their results (fan-in), and the delegation row and child task are committed atomically. A handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules."
+    },
+    {
+      "id": "policy-engine",
+      "name": "Policy Guard",
+      "type": "service",
+      "description": "A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny → ask → allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. Exceptions: a user allow rule that resolves to allow skips the judge (taint still applies), and a READ action on the internal computer destination is allowed without the judge after the user rules; a DELEGATE proposal has no judge stage and defaults to allow once its hard rules, always-ask, user rules and mode pass (taint still applies); and on an approved retry (the action already carries a user approval), a judge ask or unavailable result becomes allow and taint is not applied, because the user has already decided that action. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation is started as a child workflow by the Agent Runtime under the target agent's own grants; an approved handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data (skipped for approved retries), and treats each agent as its own principal, authenticated by its SPIFFE identity."
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-01T16:30:34.818Z"
+}

@@ -1,0 +1,67 @@
+{
+  "id": "ap-2af29482f2ec099d",
+  "status": "pending",
+  "title": "Remember approved packages per VM and reinstall them after a cold boot (supersedes ap-f93a2c71890fb20f)",
+  "rationale": "Includes the still-pending files@1 sentence from ap-f93a2c71890fb20f (approve this one and reject that one). New: packages installed through computer@1:install_packages (#503) land on the VM root disk (/dev/vda), which is re-copied from the image on every cold boot (image rebuild via reset_if_stale, failure reset, identity renewal, and driver-side fallbacks where a snapshot restore silently cold-boots: driver/firecracker/ops.rs:136-137, 228-241); /home (/dev/vdb) persists. So approved installs vanish. The user decided (2026-11-02): remember approved packages per VM and reinstall them automatically with no new approval card, since the user already approved those exact names. Trust change: the vm-daemon gains one install path without a Guard Execution Token (ReinstallPackages), accepted only from computer-runtime's SPIFFE identity (check_caller, as for EnsureDesktop/SetControl) and fed only from computer.vm_package rows that computer-runtime writes after a Guard-approved, token-verified install action whose apt run exited 0; the user's remove only deletes rows, never adds. The daemon revalidates names and the privilege deny-list and strips setuid/setgid bits after every run.",
+  "components": [
+    {
+      "id": "computer-runtime",
+      "name": "Agent VMs",
+      "type": "custom",
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. The files@1 tool (ExecuteFileAction, no VM needed) reads and lists anywhere in the user's own shared folder (paths starting with / are relative to the shared root; other paths are relative to the agent's own agents/<agent_id>/ folder) and writes and deletes only in the agent's own folder; content read from outside the agent's own folder is returned as untrusted, with the web taint. Debian packages the user approved through computer@1:install_packages are remembered per VM (computer.vm_package, written only after a Guard-approved install whose apt run exited 0) and reinstalled without a new approval after a bring-up leaves the VM running, because the root disk is re-copied from the image on every cold boot while /home persists: computer-runtime calls the vm-daemon's ReinstallPackages RPC, the only install path without an Execution Token, trusted on computer-runtime's SPIFFE identity and limited to names from that table; the daemon revalidates names and the privilege deny-list and strips setuid/setgid bits after every run. The user can stop a package from being reinstalled in the Computer tab. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT)."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Firecracker (primary real driver, dev default)",
+                "Rust (in-VM daemon, VM orchestrator)",
+                "rcgen (per-VM leaf certificates)",
+                "Playwright over CDP (planned)",
+                "Chromium",
+                "noVNC/WebRTC",
+                "E2B/Modal (later, optional managed adapter)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781486-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "text": "Each VM runs on an isolated network: its own network namespace with no interface, and vsock ports as the only path in or out. It never holds credentials or reaches the control plane or databases directly. Only computer-runtime calls the Rust in-VM daemon, over mTLS on vsock, and only for agent actions Policy Guard allowed (planned: each carrying a signed Execution Token that both computer-runtime and the daemon verify), plus the token-free lifecycle calls and the ReinstallPackages replay of user-approved packages. Its only route out is the Egress Proxy. Treat all output from it as untrusted."
+            },
+            "h": 200,
+            "id": "widget-1791970781872-2",
+            "title": "Isolation boundary",
+            "type": "note",
+            "w": 350,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      }
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-02T14:59:12.142Z"
+}
