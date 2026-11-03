@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { ComputerViewState } from '@magnet/api-contract';
 import type { ComputerAccess } from '../computerApi';
 import type { StreamFactory } from '../stream';
@@ -81,21 +81,66 @@ function useDeferredControl(live: LiveViewControl, control: ControlState, onTake
   return { ask, cancel: () => setDeferred(null) };
 }
 
-/** Focus follows the lock: to Take over after a hand back, to the status line after a timeout. */
-function useFocusMoves(live: LiveViewControl, control: ControlState) {
+/** The status line's ref and a request to focus it once the next commit has settled. */
+function useStatusFocus() {
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const [focusStatus, setFocusStatus] = useState(false);
+  useEffect(() => {
+    if (focusStatus) statusRef.current?.focus();
+    setFocusStatus(false);
+  }, [focusStatus]);
+  return [statusRef, () => setFocusStatus(true)] as const;
+}
+
+/**
+ * When the lock returns by itself the viewer that was open for driving closes, so the notice and
+ * status line show, and focus lands on the status line.
+ */
+function useReturnedFocus(
+  live: LiveViewControl,
+  control: ControlState,
+  expanded: boolean,
+  setExpanded: (on: boolean) => void,
+) {
+  const [statusRef, focusStatusSoon] = useStatusFocus();
+  const returned = control.notice?.kind === 'returned';
+  // Read when the notice appears: opening the viewer later must not close it again, and only a
+  // viewer open because the user was driving closes.
+  const wasExpanded = useRef(expanded);
+  wasExpanded.current = expanded;
+  const wasDriving = useRef(false);
+  useEffect(() => {
+    // Control left the user by itself while the keyboard was in the canvas or the viewer was open.
+    if (!returned) return;
+    const open = wasExpanded.current && wasDriving.current;
+    if (open) setExpanded(false);
+    if (open || live.host.contains(document.activeElement)) focusStatusSoon();
+  }, [returned, live.host, setExpanded]);
+  useEffect(() => {
+    wasDriving.current = control.driving;
+  }, [control.driving]);
+  return statusRef;
+}
+
+/** Focus follows the lock: to Take over after a hand back, to the status line after a timeout. */
+function useFocusMoves(
+  live: LiveViewControl,
+  control: ControlState,
+  expanded: boolean,
+  setExpanded: (on: boolean) => void,
+) {
+  const statusRef = useReturnedFocus(live, control, expanded, setExpanded);
   const takeOverRef = useRef<HTMLButtonElement>(null);
   const [refocus, setRefocus] = useState(false);
-  const returned = control.notice?.kind === 'returned';
   useEffect(() => {
     if (refocus) takeOverRef.current?.focus();
     setRefocus(false);
   }, [refocus]);
-  useEffect(() => {
-    // Control left the user by itself while the keyboard was in the canvas.
-    if (returned && live.host.contains(document.activeElement)) statusRef.current?.focus();
-  }, [returned, live.host]);
-  return { statusRef, takeOverRef, focusTakeOver: () => setRefocus(true) };
+  const closeAndRefocus = (): void => {
+    setExpanded(false);
+    setRefocus(true);
+  };
+  return { statusRef, takeOverRef, closeAndRefocus };
 }
 
 /** What the Computer tab shows and does, wired together. */
@@ -165,10 +210,13 @@ function useSessionLive(
 }
 
 /** The actions of the tab: stop, take over, control here and hand back. */
-function useActions(session: Pick<ComputerSession, 'control' | 'live' | 'setExpanded'>) {
-  const { control, live, setExpanded } = session;
-  const deferred = useDeferredControl(live, control, () => setExpanded(true));
-  const focus = useFocusMoves(live, control);
+function useActions(
+  session: Pick<ComputerSession, 'control' | 'live' | 'expanded' | 'setExpanded'>,
+) {
+  const { control, live, expanded, setExpanded } = session;
+  const open = useCallback(() => setExpanded(true), [setExpanded]);
+  const deferred = useDeferredControl(live, control, open);
+  const focus = useFocusMoves(live, control, expanded, setExpanded);
   return {
     stop: () => {
       control.release();
@@ -180,11 +228,7 @@ function useActions(session: Pick<ComputerSession, 'control' | 'live' | 'setExpa
     controlHere: () => deferred.ask('control_here'),
     handBack: () => {
       live.setInteractive(false);
-      void control.handBack().then((ok) => {
-        if (!ok) return;
-        setExpanded(false);
-        focus.focusTakeOver();
-      });
+      void control.handBack().then((ok) => ok && focus.closeAndRefocus());
     },
     statusRef: focus.statusRef,
     takeOverRef: focus.takeOverRef,
@@ -206,7 +250,7 @@ export function useComputerSession(options: SessionOptions): ComputerSession {
   const live = useSessionLive(options, merged, setExpanded, viewer);
   useInputSync(live, control);
   useRewatchOnWake(live, control.status?.state, options.active);
-  const actions = useActions({ control, live, setExpanded });
+  const actions = useActions({ control, live, expanded, setExpanded });
   return {
     control,
     loading: polled.loading,

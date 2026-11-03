@@ -185,20 +185,36 @@ test('hands back before the view disconnects when the tab is left', async ({ pag
   expect((await mock(request)).state).toBe('agent');
 });
 
-test('take over fills the window and Hand back leaves it', async ({ page }) => {
-  const { computer } = await openComputer(page);
-  await computer.getByRole('button', { name: 'Take over' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Computer view' });
+/** Expects the viewer to cover the window, with the live frame below the head and banner. */
+async function expectFullWindow(page: Page, dialog: Locator): Promise<void> {
   await expect(dialog).toBeVisible();
   const viewport = page.viewportSize() as { width: number; height: number };
   const box = await dialog.boundingBox();
   expect(box).toMatchObject({ x: 0, y: 0, width: viewport.width, height: viewport.height });
   const frame = await dialog.locator('.computer-frame').boundingBox();
   const head = await dialog.locator('.computer-viewer-head').boundingBox();
-  const banner = await dialog.locator(BANNER).boundingBox();
   expect(frame?.width).toBeGreaterThan(viewport.width * 0.9);
-  expect(frame?.y).toBeGreaterThanOrEqual((banner?.y ?? 0) + (banner?.height ?? 0));
   expect(head?.y).toBeLessThan(frame?.y ?? 0);
+}
+
+test('Expand while only watching opens the viewer at full window size', async ({ page }) => {
+  const { computer } = await openComputer(page);
+  await computer.getByRole('button', { name: 'Expand' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Computer view' });
+  await expectFullWindow(page, dialog);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(computer.getByRole('button', { name: 'Expand' })).toBeFocused();
+});
+
+test('take over fills the window and Hand back leaves it', async ({ page }) => {
+  const { computer } = await openComputer(page);
+  await computer.getByRole('button', { name: 'Take over' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Computer view' });
+  await expectFullWindow(page, dialog);
+  const frame = await dialog.locator('.computer-frame').boundingBox();
+  const banner = await dialog.locator(BANNER).boundingBox();
+  expect(frame?.y).toBeGreaterThanOrEqual((banner?.y ?? 0) + (banner?.height ?? 0));
   const handBack = dialog.getByRole('button', { name: 'Hand back' });
   await expect(handBack).toBeInViewport();
   await handBack.click();
