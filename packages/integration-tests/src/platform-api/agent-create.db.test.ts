@@ -19,6 +19,7 @@ import { registerAdmin } from '../../../../services/agent-registry/src/admin.js'
 import { registerAgents } from '../../../../services/agent-registry/src/agents.js';
 import { createRoutes } from '../../../../services/platform-api/src/routes.js';
 import { stubDirectory, stubVerifier } from '../../../../services/platform-api/src/test-helpers.js';
+import { ensureApiTestRole } from './platform-api-roles.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const USER_A = ulid();
@@ -44,6 +45,7 @@ const freshHandle = (): string => `t${ulid().slice(-HANDLE_SUFFIX_LEN).toLowerCa
 
 describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL)', () => {
   let pool: pg.Pool;
+  let apiPool: pg.Pool;
   let registry: GrpcServer;
   let platform: HttpServer;
   let admin: Client<typeof AgentAdmin>;
@@ -90,6 +92,9 @@ describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL
     pool.on('connect', (c) => {
       void c.query('SET ROLE registry_service');
     });
+    const apiRole = await ensureApiTestRole(process.env.DATABASE_URL as string);
+    apiPool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    apiPool.on('connect', (c) => void c.query(`SET ROLE ${apiRole}`));
     const logger = createLogger('test', 'silent');
     registry = await startGrpcServer({
       service: 'agent-registry-test',
@@ -113,7 +118,7 @@ describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL
         userDirectory: stubDirectory({ a: USER_A, b: USER_B }, USER_A),
         agents: createClient(Agents, transport),
         agentAdmin: admin,
-        pool,
+        pool: apiPool,
         webOrigin: 'https://app.example',
       }),
     });
@@ -132,7 +137,7 @@ describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL
     vi.unstubAllEnvs();
     await platform?.close();
     await registry?.close();
-    await pool?.end();
+    await Promise.all([pool?.end(), apiPool?.end()]);
   });
 
   // No cleanup: agent_definition rows are undeletable (0011); handles are unique per run.
