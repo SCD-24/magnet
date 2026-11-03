@@ -121,10 +121,14 @@ describe('computer client new actions', () => {
     ]);
   });
 
-  it('keeps the default deadline for wait_for, which the daemon bounds at 30 s', async () => {
+  it('gives wait_for its timeout_s (default 10) and the exec margin on top', async () => {
     const a = harness();
     await a.client.executeComputerAction({ ...input, toolRef: 'computer@1:wait_for' });
-    expectDeadline(a.timeouts, 420_000);
+    expectDeadline(a.timeouts, 420_000 + 10_000 + EXEC_DEADLINE_MARGIN_MS);
+    const withTimeout = { ...input, toolRef: 'computer@1:wait_for', arguments: { timeout_s: 20 } };
+    const b = harness();
+    await b.client.executeComputerAction(withTimeout);
+    expectDeadline(b.timeouts, 420_000 + 20_000 + EXEC_DEADLINE_MARGIN_MS);
   });
 });
 
@@ -135,7 +139,7 @@ describe('formatComputerResult', () => {
     const match = { role: 'button', name: 'OK', bounds: [1, 2, 3, 4] };
     expect(
       formatComputerResult('application/json', json({ found: true, waited_ms: 250, match })),
-    ).toBe('found=true waited_ms=250 button "OK"');
+    ).toBe('found=true waited_ms=250 button "OK" at [1,2,3,4]');
     expect(formatComputerResult('application/json', json({ found: false, waited_ms: 10000 }))).toBe(
       'found=false waited_ms=10000',
     );
@@ -167,7 +171,14 @@ describe('formatComputerResult', () => {
       focused: null,
     };
     expect(formatComputerResult('application/json', json(body))).toBe(
-      'value_after="42" changed=yes focused=none',
+      'ok=true role="slider" name="Vol" value_after="42" changed=yes focused=none',
+    );
+  });
+
+  it('renders a focused window with no role or name as just the window', () => {
+    const focused = { window_title: 'Terminal', role: '', name: '' };
+    expect(formatComputerResult('application/json', json({ changed: true, focused }))).toBe(
+      'changed=yes focused=window "Terminal"',
     );
   });
 

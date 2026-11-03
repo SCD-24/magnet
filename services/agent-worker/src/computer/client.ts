@@ -42,6 +42,9 @@ const DEFAULT_ACTION_TIMEOUT_MS = 420_000;
  * after the VM wait, then its output is read back and audited.
  */
 export const EXEC_DEADLINE_MARGIN_MS = 30_000;
+
+/** The daemon's default `wait_for` timeout in seconds, used when the call omits `timeout_s`. */
+const WAIT_FOR_DEFAULT_TIMEOUT_S = 10;
 const MS_PER_S = 1000;
 
 /** The VM daemon's install timeout in seconds. */
@@ -145,6 +148,7 @@ function focusedText(v: unknown): string {
   if (f === undefined) return 'none';
   const parts = [f['role'], f['name'], f['value']].filter((p) => typeof p === 'string' && p !== '');
   const title = typeof f['window_title'] === 'string' ? f['window_title'] : '';
+  if (parts.length === 0) return `window ${JSON.stringify(title)}`;
   return `${parts.map((p) => JSON.stringify(p)).join(' ')} in ${JSON.stringify(title)}`;
 }
 
@@ -153,10 +157,23 @@ function changedText(v: unknown): string {
   return v === false ? 'no' : 'unknown';
 }
 
+function boundsText(v: unknown): string {
+  if (!Array.isArray(v)) return '';
+  return ` at [${v.filter((n) => typeof n === 'number').join(',')}]`;
+}
+
 function waitText(o: Json): string {
   const m = asObject(o['match']);
-  const at = m === undefined ? '' : ` ${String(m['role'])} ${JSON.stringify(m['name'])}`;
+  const at =
+    m === undefined
+      ? ''
+      : ` ${String(m['role'])} ${JSON.stringify(m['name'])}${boundsText(m['bounds'])}`;
   return `found=${String(o['found'])} waited_ms=${String(o['waited_ms'])}${at}`;
+}
+
+function setValueText(o: Json): string {
+  const id = `ok=${String(o['ok'])} role=${JSON.stringify(o['role'])} name=${JSON.stringify(o['name'])}`;
+  return `${id} value_after=${JSON.stringify(o['value_after'])} `;
 }
 
 /**
@@ -178,7 +195,7 @@ export function formatComputerResult(contentType: string, result: Uint8Array): s
   if (o === undefined) return undefined;
   if ('found' in o) return waitText(o);
   if (!('changed' in o) && !('focused' in o)) return undefined;
-  const set = 'value_after' in o ? `value_after=${JSON.stringify(o['value_after'])} ` : '';
+  const set = 'value_after' in o ? setValueText(o) : '';
   const err = typeof o['observation_error'] === 'string' ? ` (${o['observation_error']})` : '';
   return `${set}changed=${changedText(o['changed'])} focused=${focusedText(o['focused'])}${err}`;
 }
@@ -218,11 +235,14 @@ function requestFields(input: ExecuteInput) {
 function computerDeadlineMs(input: ExecuteInput, actionTimeoutMs: number): number {
   if (input.toolRef.endsWith(':install_packages'))
     return actionTimeoutMs + INSTALL_DEADLINE_EXTRA_MS;
-  if (!input.toolRef.endsWith(':exec')) return actionTimeoutMs;
+  const isWait = input.toolRef.endsWith(':wait_for');
+  if (!isWait && !input.toolRef.endsWith(':exec')) return actionTimeoutMs;
   const args = input.arguments as { timeout_s?: unknown } | null;
   const t = typeof args === 'object' && args !== null ? args.timeout_s : undefined;
-  if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0) return actionTimeoutMs;
-  return actionTimeoutMs + t * MS_PER_S + EXEC_DEADLINE_MARGIN_MS;
+  const valid = typeof t === 'number' && Number.isFinite(t) && t > 0;
+  if (!valid && !isWait) return actionTimeoutMs;
+  const seconds = valid ? t : WAIT_FOR_DEFAULT_TIMEOUT_S;
+  return actionTimeoutMs + seconds * MS_PER_S + EXEC_DEADLINE_MARGIN_MS;
 }
 
 function toResult(res: ExecuteResult): ExecuteResult {

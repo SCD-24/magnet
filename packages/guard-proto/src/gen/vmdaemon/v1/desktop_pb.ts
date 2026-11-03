@@ -348,8 +348,9 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
   display: number;
 
   /**
-   * One of: move (x y), click (button), scroll (up|down), type (text), key (combo),
-   * exec (command timeout_s), install (packages...), ui_tree (no args), screenshot (no args).
+   * One of: move (x y), click (button), scroll (direction [amount [x y]]), type (text),
+   * key (combo), set_value (x y value), wait_for (text timeout_s gone), exec (command timeout_s),
+   * install (packages...), ui_tree (no args), screenshot (no args).
    *
    * @generated from field: string kind = 3;
    */
@@ -406,15 +407,17 @@ export const AgentInputRequestSchema: GenMessage<AgentInputRequest> = /*@__PURE_
  */
 export type AgentInputResponse = Message<"vmdaemon.v1.AgentInputResponse"> & {
   /**
-   * Output of exec, ui_tree or screenshot; empty for the other kinds.
+   * Output of exec, ui_tree, screenshot, wait_for ({found, waited_ms, match?}) or set_value
+   * ({ok, role, name, value_after, changed, focused}); for move, click, type, key and scroll,
+   * the observation after the input ({changed, focused, observation_error?}).
    *
    * @generated from field: bytes result = 1;
    */
   result: Uint8Array;
 
   /**
-   * Media type of result: application/json (exec, ui_tree) or image/png (screenshot); empty
-   * when result is empty.
+   * Media type of result: image/png for screenshot, application/json for every other kind
+   * that returns a result; empty when result is empty.
    *
    * @generated from field: string content_type = 2;
    */

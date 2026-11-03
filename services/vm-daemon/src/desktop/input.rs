@@ -164,6 +164,30 @@ fn scroll_args(dir: &str, rest: &[&str]) -> Result<Vec<String>, DesktopError> {
     Ok(argv)
 }
 
+/// The byte length of the text an `xdotool type` argv types, or None for any other argv.
+fn typed_text_len(cmd_args: &[String]) -> Option<usize> {
+    let at = cmd_args.iter().position(|a| a == "xdotool")?;
+    match &cmd_args[at + 1..] {
+        [kind, .., text] if kind == "type" => Some(text.len()),
+        _ => None,
+    }
+}
+
+/// Replaces the typed text in a failure's command line with its length: the line is logged.
+fn redact_typed_text(err: DesktopError, cmd: &Cmd, typed: Option<usize>) -> DesktopError {
+    let (Some(len), DesktopError::CommandFailed { status, .. }) = (typed, &err) else {
+        return err;
+    };
+    let mut shown = cmd.clone();
+    if let Some(text) = shown.args.last_mut() {
+        *text = format!("<{len} bytes>");
+    }
+    DesktopError::CommandFailed {
+        cmd: shown.line(),
+        status: *status,
+    }
+}
+
 /// The `xdotool` argv for one input action; the action is validated, never interpreted by a
 /// shell.
 pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, DesktopError> {
@@ -322,7 +346,11 @@ impl DesktopManager {
         ];
         cmd_args.extend(xdo_args);
         let before = self.screen_hash(target).await;
-        run_ok(self.host.as_ref(), &Cmd::new("runuser", cmd_args)).await?;
+        let typed = typed_text_len(&cmd_args);
+        let cmd = Cmd::new("runuser", cmd_args);
+        run_ok(self.host.as_ref(), &cmd)
+            .await
+            .map_err(|e| redact_typed_text(e, &cmd, typed))?;
         Ok(self.observed(target, before, Map::new()).await)
     }
 }

@@ -20,7 +20,7 @@ describe('computerResult', () => {
   it('formats wait_for found, not found and gone as one wrapped line', () => {
     const match = { role: 'button', name: 'Save', bounds: [1, 2, 3, 4] };
     const found = computerResult(CALL, bytes({ found: true, waited_ms: 250, match }), JSON_TYPE);
-    expect(body(found.content)).toBe('found=true waited_ms=250 button "Save"');
+    expect(body(found.content)).toBe('found=true waited_ms=250 button "Save" at [1,2,3,4]');
     const missing = computerResult(CALL, bytes({ found: false, waited_ms: 10000 }), JSON_TYPE);
     expect(body(missing.content)).toBe('found=false waited_ms=10000');
     const gone = computerResult(CALL, bytes({ found: true, waited_ms: 40 }), JSON_TYPE);
@@ -42,7 +42,9 @@ describe('computerResult', () => {
   it('formats a set_value result', () => {
     const result = { ok: true, role: 'slider', name: 'Vol', value_after: '42', changed: true };
     const out = computerResult(CALL, bytes({ ...result, focused: null }), JSON_TYPE);
-    expect(body(out.content)).toBe('value_after="42" changed=yes focused=none');
+    expect(body(out.content)).toBe(
+      'ok=true role="slider" name="Vol" value_after="42" changed=yes focused=none',
+    );
   });
 
   it('keeps raw text for malformed JSON and escapes markup inside the wrapper', () => {

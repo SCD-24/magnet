@@ -349,3 +349,18 @@ async fn an_observation_that_cannot_be_made_says_so_and_the_input_still_succeeds
         "the input itself is still reported"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_failing_type_does_not_put_the_typed_text_in_its_error() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    host.reply("runuser", 1, "");
+    let err = m
+        .agent_input(AGENT, 3, "type", &["hunter2-secret".to_string()])
+        .await
+        .unwrap_err();
+    let shown = err.to_string();
+    assert!(matches!(err, DesktopError::CommandFailed { status: 1, .. }));
+    assert!(!shown.contains("hunter2"), "{shown}");
+    assert!(shown.contains("<14 bytes>"), "{shown}");
+}
