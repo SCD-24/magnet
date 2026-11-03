@@ -85,10 +85,18 @@ export const COMPUTER_WIRING_KEYS: readonly string[] = [
   'COMPUTER_TLS_CA',
 ];
 
+export const S3_KEYS = ['ENDPOINT', 'ACCESS_KEY', 'SECRET_KEY'].map((k) => `SHARED_FILES_S3_${k}`);
+
+/** The run's real object store (CI: MinIO, `magnet-shared`) from `env`: all of S3_KEYS, else `{}`. */
+export function realStoreEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const set = S3_KEYS.map((key) => [key, env[key] ?? ''] as const);
+  return set.some(([, value]) => value === '') ? {} : Object.fromEntries(set);
+}
+
 /** Whether the harness leaves `key` out of `service`'s env (it needs a service not run in-process). */
 export function isWiredOut(service: string, key: string): boolean {
   return (
-    COMPUTER_WIRING_KEYS.includes(key) ||
+    [...COMPUTER_WIRING_KEYS, ...S3_KEYS].includes(key) ||
     (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key))
   );
 }
@@ -110,8 +118,6 @@ export interface Targets {
   gateway: string;
   memory: string;
   temporal: string;
-  /** Object store (MinIO) agent-worker checkpoints large tool results to; defaults to loopback. */
-  objectStore?: string;
 }
 
 /** One service's environment: what the manifest yields and what the service is started with. */
@@ -160,7 +166,7 @@ function dotenvFor(dbUrl: URL): Record<string, string> {
  * @param dbUrl - this run's DATABASE_URL (supplies host, port and the shared login password).
  * @param targets - in-process listeners; absent ones leave their localhost endpoints in place.
  * @param omit - keys to drop from the derived env (regression self-test). agent-runtime's
- *   GUARD_WIRING_KEYS and both services' COMPUTER_WIRING_KEYS are always dropped.
+ *   GUARD_WIRING_KEYS and both services' COMPUTER_WIRING_KEYS / S3_KEYS are always dropped.
  */
 export function deriveEnv(
   service: string,
@@ -176,18 +182,12 @@ export function deriveEnv(
   const spec = specs.find((s) => s.name === service);
   if (spec === undefined) throw new Error(`${MANIFEST_PATH}: no service ${service}`);
   const temporalPort = /localhost:(\d+)/.exec(spec.env['TEMPORAL_ADDRESS'] ?? '')?.[1];
-  // Only oversized checkpoints reach the object store, which the core flow never produces and
-  // the S3 client does not dial at startup: point it at loopback rather than start a MinIO.
-  const storePort = /localhost:(\d+)/.exec(spec.env['SHARED_FILES_S3_ENDPOINT'] ?? '')?.[1];
   const rewrites: Record<string, string | undefined> = {
     [grpcPortOf(manifest, 'agent-registry')]: targets.registry,
     [grpcPortOf(manifest, 'model-gateway')]: targets.gateway,
     [grpcPortOf(manifest, 'memory-engine')]: targets.memory,
     [db.port]: `${db.hostname}:${db.port}`,
     ...(temporalPort === undefined ? {} : { [temporalPort]: targets.temporal }),
-    ...(storePort === undefined
-      ? {}
-      : { [storePort]: targets.objectStore ?? `127.0.0.1:${storePort}` }),
   };
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(spec.env)) {
@@ -293,6 +293,7 @@ async function bootServices(
     closers.push(() => runtime.close());
     await preflightRuntime(runtime.port, logs);
     const workerEnv = deriveEnv('agent-worker', dbUrl, targets, omit['agent-worker']);
+    Object.assign(workerEnv.env, realStoreEnv(process.env));
     const config = loadConfig(workerConfigSchema, workerEnv.env);
     const worker: HealthServer = await startWorker(config, (err) => void workerFatal.push(err));
     closers.push(() => worker.close());

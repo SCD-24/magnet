@@ -12,6 +12,8 @@ import {
   REAL_SERVICES,
   deriveEnv,
   readManifest,
+  realStoreEnv,
+  S3_KEYS,
 } from './core-flow-e2e-harness.js';
 import type { Targets } from './core-flow-e2e-harness.js';
 
@@ -96,6 +98,21 @@ describe('core-flow harness environment', () => {
     const full = deriveEnv('agent-runtime', DB_URL, TARGETS).env;
     const dropped = deriveEnv('agent-runtime', DB_URL, TARGETS, ['REGISTRY_URL']).env;
     expect(Object.keys(full).filter((key) => !(key in dropped))).toEqual(['REGISTRY_URL']);
+  });
+
+  it('leaves the object store to the run: manifest store keys are wired out, real ones pass through', () => {
+    const real = {
+      SHARED_FILES_S3_ENDPOINT: 'http://127.0.0.1:59000',
+      SHARED_FILES_S3_ACCESS_KEY: 'ci-minio-user',
+      SHARED_FILES_S3_SECRET_KEY: 'ci-only-password',
+    };
+    for (const key of S3_KEYS) {
+      expect(isWiredOut('agent-worker', key)).toBe(true);
+      expect(deriveEnv('agent-worker', DB_URL, TARGETS).env).not.toHaveProperty(key);
+    }
+    expect(realStoreEnv({ ...real, UNRELATED: 'x' })).toEqual(real);
+    expect(realStoreEnv({ ...real, SHARED_FILES_S3_SECRET_KEY: '' })).toEqual({});
+    expect(realStoreEnv({})).toEqual({});
   });
 
   it('fails loudly when a real service would keep a dev-default localhost endpoint', () => {
