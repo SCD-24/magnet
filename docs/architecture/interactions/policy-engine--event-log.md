@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Event Log
 
 - **Participants:** `policy-engine` → `event-log`
-- **Transport:** `SQL append (decisions, approval.requested, guard-approved messages & broadcasts)`
+- **Transport:** `SQL append (decisions, approval.requested, guard-approved messages & broadcasts); SQL read (task.created thread for room-chain approval scope)`
 <!-- generated:end edge:policy-engine→event-log -->
 
 ## Contract

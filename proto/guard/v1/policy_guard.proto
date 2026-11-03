@@ -191,6 +191,12 @@ message AgentApproval {
   string status = 9;
   google.protobuf.Timestamp expires_at = 10;
   optional google.protobuf.Timestamp decided_at = 11;
+  // Whether ConvertApprovalToRule can turn this action into a standing rule (by its shape;
+  // an always-ask approval is still refused). False for agent messages, delegations and
+  // package installs.
+  bool convertible = 12;
+  // Why the action cannot be converted; empty when convertible.
+  string not_convertible_reason = 13;
 }
 
 // ListAgentApprovalsResponse is one page of approvals.

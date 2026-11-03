@@ -162,6 +162,10 @@ export interface Approval {
   status: ApprovalStatus;
   expiresAt: string;
   decidedAt: string | null;
+  /** Whether "Always allow" can save a rule for this action. */
+  convertible?: boolean;
+  /** The Guard's reason when "Always allow" cannot save a rule. */
+  notConvertibleReason?: string;
 }
 
 /** Page of approvals. */

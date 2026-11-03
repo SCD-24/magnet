@@ -1,4 +1,5 @@
 use super::*;
+use crate::eval::room_chain::{ChainScope, RoomChainFacts, TaskRoom, REASON_ROOM_CHAIN_APPROVED};
 
 const MSG_TOOL: &str = "magnet.send_agent_message";
 
@@ -18,7 +19,16 @@ fn eval_msg_unattended(
     (taint, mode, approved): (&[String], AgentMode, bool),
     unattended: bool,
 ) -> Decision {
-    let ctx = EvalCtx {
+    let ctx = msg_ctx(c, (taint, mode, approved), unattended);
+    evaluate_message(&ctx, recipient, None)
+}
+
+fn msg_ctx<'a>(
+    c: &'a Case,
+    (taint, mode, approved): (&'a [String], AgentMode, bool),
+    unattended: bool,
+) -> EvalCtx<'a> {
+    EvalCtx {
         agent_id: "SENDER",
         tool_ref: MSG_TOOL,
         destination: "",
@@ -36,8 +46,7 @@ fn eval_msg_unattended(
         approved,
         control_held_by_user: false,
         unattended,
-    };
-    evaluate_message(&ctx, recipient)
+    }
 }
 
 fn msg(c: &Case, recipient: &Recipient<'_>) -> Decision {
@@ -137,4 +146,125 @@ fn c7_unattended_tainted_message_asks_it_is_not_blocked_as_high_risk() {
     assert_eq!(d.reason, "tainted_input");
     let d = eval_msg_unattended(&c, &r, (&[], AgentMode::Normal, false), true);
     assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
+}
+
+const ROOM: &str = "ROOM";
+const CHAIN: &str = "CHAIN";
+const USER: &str = "USER";
+
+fn members() -> Vec<String> {
+    vec!["SENDER".to_string(), "OTHER".to_string()]
+}
+
+/// The task's place (user `USER`, room `ROOM`, chain `CHAIN`) with a live scope for exactly it.
+fn chain_facts(members: &[String]) -> RoomChainFacts<'_> {
+    RoomChainFacts {
+        task: TaskRoom {
+            user_id: USER,
+            room_id: ROOM,
+            chain_id: CHAIN,
+            members,
+        },
+        scope: Some(ChainScope {
+            user_id: USER,
+            room_id: ROOM,
+            chain_id: CHAIN,
+            expired: false,
+        }),
+    }
+}
+
+fn eval_chain(c: &Case, r: &Recipient<'_>, facts: &RoomChainFacts<'_>) -> Decision {
+    let taint = vec!["web".to_string()];
+    let ctx = msg_ctx(c, (&taint, AgentMode::Normal, false), false);
+    evaluate_message(&ctx, r, Some(facts))
+}
+
+fn assert_taint_ask(d: &Decision) {
+    assert_eq!(stage_of(d), (Outcome::Ask, "taint"));
+    assert_eq!(d.reason, "tainted_input");
+}
+
+#[test]
+fn room_chain_scope_allows_a_tainted_message_to_a_room_member() {
+    let m = members();
+    let d = eval_chain(&Case::new(), &Recipient::Owned("OTHER"), &chain_facts(&m));
+    assert_eq!(stage_of(&d), (Outcome::Allow, "taint"));
+    assert_eq!(d.reason, REASON_ROOM_CHAIN_APPROVED);
+}
+
+#[test]
+fn room_chain_scope_of_another_chain_asks() {
+    let m = members();
+    let mut f = chain_facts(&m);
+    f.task.chain_id = "OTHER_CHAIN";
+    assert_taint_ask(&eval_chain(&Case::new(), &Recipient::Owned("OTHER"), &f));
+}
+
+#[test]
+fn room_chain_scope_of_another_room_asks() {
+    let m = members();
+    let mut f = chain_facts(&m);
+    f.task.room_id = "OTHER_ROOM";
+    assert_taint_ask(&eval_chain(&Case::new(), &Recipient::Owned("OTHER"), &f));
+}
+
+#[test]
+fn room_chain_scope_asks_for_a_recipient_outside_the_room() {
+    let m = members();
+    let d = eval_chain(
+        &Case::new(),
+        &Recipient::Owned("OUTSIDER"),
+        &chain_facts(&m),
+    );
+    assert_taint_ask(&d);
+}
+
+#[test]
+fn room_chain_scope_of_another_user_asks() {
+    let m = members();
+    let mut f = chain_facts(&m);
+    f.task.user_id = "OTHER_USER";
+    assert_taint_ask(&eval_chain(&Case::new(), &Recipient::Owned("OTHER"), &f));
+}
+
+#[test]
+fn room_chain_expired_or_missing_scope_asks() {
+    let m = members();
+    let mut f = chain_facts(&m);
+    f.scope = f.scope.map(|s| ChainScope { expired: true, ..s });
+    assert_taint_ask(&eval_chain(&Case::new(), &Recipient::Owned("OTHER"), &f));
+    f.scope = None;
+    assert_taint_ask(&eval_chain(&Case::new(), &Recipient::Owned("OTHER"), &f));
+}
+
+#[test]
+fn room_chain_scope_never_lifts_a_deny_a_rule_ask_or_a_hard_block() {
+    let m = members();
+    let f = chain_facts(&m);
+    let mut c = Case::new();
+    c.rules = vec![rule(RuleMode::Deny, Scope::Tool, Some(MSG_TOOL))];
+    let d = eval_chain(&c, &Recipient::Owned("OTHER"), &f);
+    assert_eq!(stage_of(&d), (Outcome::Block, "user_rules"));
+    c.rules = vec![rule(RuleMode::Ask, Scope::Tool, Some(MSG_TOOL))];
+    let d = eval_chain(&c, &Recipient::Owned("OTHER"), &f);
+    assert_eq!(stage_of(&d), (Outcome::Ask, "user_rules"));
+    let d = eval_chain(&Case::new(), &Recipient::Owned("SENDER"), &f);
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+}
+
+#[test]
+fn room_chain_scope_does_not_reach_a_tainted_delegation() {
+    // Delegation has no room-chain input at all: the same tainted context that a scope lets
+    // through as a message still asks as a delegation.
+    let m = members();
+    let c = Case::new();
+    let r = Recipient::Owned("OTHER");
+    assert_eq!(eval_chain(&c, &r, &chain_facts(&m)).outcome, Outcome::Allow);
+    let taint = vec!["web".to_string()];
+    let ctx = EvalCtx {
+        tool_ref: crate::config::DELEGATE_TOOL_REF,
+        ..msg_ctx(&c, (&taint, AgentMode::Normal, false), false)
+    };
+    assert_taint_ask(&evaluate_delegate(&ctx, &r, &["OTHER".to_string()], 0));
 }

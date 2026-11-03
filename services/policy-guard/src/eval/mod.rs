@@ -7,6 +7,7 @@ mod delegate;
 mod dest;
 mod hard;
 pub mod matcher;
+pub mod room_chain;
 mod routines;
 #[cfg(test)]
 mod routines_tests;
@@ -362,9 +363,14 @@ pub enum Recipient<'a> {
 }
 
 /// Evaluates a message to another agent: hard rules, user rules and mode, then taint.
-/// There is no judge and no grant; the default is ALLOW.
+/// There is no judge and no grant; the default is ALLOW. A live room-chain scope in `chain`
+/// lifts only the taint ASK (see [`room_chain::lift_taint`]).
 #[must_use]
-pub fn evaluate_message(ctx: &EvalCtx<'_>, recipient: &Recipient<'_>) -> Decision {
+pub fn evaluate_message(
+    ctx: &EvalCtx<'_>,
+    recipient: &Recipient<'_>,
+    chain: Option<&room_chain::RoomChainFacts<'_>>,
+) -> Decision {
     if let Some(d) = hard::message(ctx.agent_id, recipient) {
         return d;
     }
@@ -380,7 +386,7 @@ pub fn evaluate_message(ctx: &EvalCtx<'_>, recipient: &Recipient<'_>) -> Decisio
     } else {
         Decision::allow(STAGE_GRANT, "message_allow")
     };
-    apply_taint(ctx, allow)
+    room_chain::lift_taint(apply_taint(ctx, allow), chain, recipient)
 }
 
 /// Full evaluation with an already-known judge answer.

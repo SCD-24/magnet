@@ -146,10 +146,12 @@ impl Call<'_> {
         self.check_principal().await?;
         let recipient = self.recipient().await?;
         let rules = self.load_rules().await?;
+        let found = self.d.store.room_chain(&self.tp.user_id, &self.req.task_id);
+        let chain = found.await.map_err(|e| Early::Fail(store_err(&e)))?;
+        let facts = chain.as_ref().map(|c| c.facts(&self.tp.user_id));
         let ctx = self.agent_ctx(AGENT_MESSAGE_TOOL_REF, &rules, approved);
-        Ok(Self::agent_evaluated(eval::evaluate_message(
-            &ctx, &recipient,
-        )))
+        let d = eval::evaluate_message(&ctx, &recipient, facts.as_ref());
+        Ok(Self::agent_evaluated(d))
     }
 
     /// Evaluates a delegation to another agent; the task text never reaches the guard, only its

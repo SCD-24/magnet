@@ -104,8 +104,56 @@ describe('ApprovalCard', () => {
     ['denied', 'Denied'],
   ] as const)('shows %s as resolved text without buttons', (outcome, text) => {
     setup({ phase: 'resolved', outcome });
-    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByText(text, { selector: '.approval-status' })).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it.each<[string, CardUi, string]>([
+    ['pending', { phase: 'idle' }, 'Needs your approval'],
+    ['approved', { phase: 'resolved', outcome: 'approved' }, 'Approved'],
+    ['denied', { phase: 'resolved', outcome: 'denied' }, 'Denied'],
+    ['expired', { phase: 'resolved', outcome: 'expired' }, 'Expired'],
+  ])('titles a %s card by its state', (_name, ui, title) => {
+    setup(ui);
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+  });
+
+  it.each([[true], [undefined]])('offers Always allow when convertible is %s', (convertible) => {
+    setup(undefined, { ...APPROVAL, convertible });
+    expect(screen.getByLabelText('Always allow this for @atlas')).toBeInTheDocument();
+  });
+
+  it('hides Always allow and gives the reason when not convertible', () => {
+    const reason = "Agent hand-offs can't be always-allowed.";
+    setup(undefined, { ...APPROVAL, convertible: false, notConvertibleReason: reason });
+    expect(screen.queryByLabelText('Always allow this for @atlas')).toBeNull();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it('explains an agent hand-off instead of showing the raw code', () => {
+    const action = { ...APPROVAL.action, toolRef: 'magnet.send_agent_message' };
+    setup(undefined, {
+      ...APPROVAL,
+      action,
+      convertible: false,
+      notConvertibleReason: 'not_convertible',
+    });
+    expect(screen.getByText(/Agent hand-offs can't be always-allowed/)).toBeInTheDocument();
+    expect(screen.queryByText(/not_convertible/)).toBeNull();
+  });
+
+  it('uses the generic text for a raw code on a non-message tool', () => {
+    setup(undefined, { ...APPROVAL, convertible: false, notConvertibleReason: 'not_convertible' });
+    expect(
+      screen.getByText(/can't be always-allowed; you'll be asked each time/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/not_convertible/)).toBeNull();
+  });
+
+  it('falls back to a generic reason when none is given', () => {
+    setup(undefined, { ...APPROVAL, convertible: false });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByText(/can't be always-allowed/)).toBeInTheDocument();
   });
 
   it('disables the buttons and says Approving… while submitting', () => {

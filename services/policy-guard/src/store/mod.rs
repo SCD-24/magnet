@@ -4,6 +4,7 @@
 mod approvals;
 mod control;
 mod decisions;
+mod room_chain;
 mod rules;
 
 use sqlx::postgres::PgPoolOptions;
@@ -18,6 +19,7 @@ pub use decisions::{
     insert_decision, insert_event, latest_decision_in, lock_request, DecisionRow, NewDecision,
     DECISION_LOCK_SQL,
 };
+pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskRoomRow};
 pub use rules::{insert_rule_from_approval, NewRule};
 
 /// An open transaction scoped to one user.

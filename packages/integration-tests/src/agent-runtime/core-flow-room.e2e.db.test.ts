@@ -72,16 +72,17 @@ const VARIANTS = [
       return (await res.json()) as AgentJson;
     };
 
-    const setup = async () => {
+    const setup = async (extraAgents = 0) => {
       flow.e2e.reset();
       flow.guard?.reset();
       const user = await flow.e2e.signIn();
       const key = await flow.e2e.connectKey(user, 'openrouter', `sk-or-${ulid()}`);
       expect(key.status).toBe(HTTP_OK);
       const [a, b] = [await newAgent(user), await newAgent(user)] as [AgentJson, AgentJson];
-      const roomId = await flow.createRoom(user, [a.id, b.id]);
+      const extra = await Promise.all(Array.from({ length: extraAgents }, () => newAgent(user)));
+      const roomId = await flow.createRoom(user, [a.id, b.id, ...extra.map((e) => e.id)]);
       const stream = await flow.openStream(user);
-      return { user, a, b, roomId, stream };
+      return { user, a, b, c: extra[0] as AgentJson, roomId, stream };
     };
 
     const say = async (user: E2EUser, roomId: string, text: string): Promise<void> => {
@@ -96,6 +97,16 @@ const VARIANTS = [
           [taskId],
         );
         return String(res.rows[0]?.correlation_id);
+      });
+
+    const createdThreadsOf = (user: E2EUser, taskIds: string[]): Promise<string[]> =>
+      flow.asRole('platform_api_reader', user.userId, async (c) => {
+        const res = await c.query<{ thread: string }>(
+          `SELECT payload ->> 'threadId' AS thread FROM event_log.event
+           WHERE type = $1 AND task_id = ANY($2) ORDER BY task_id`,
+          [EVENT_TYPES.taskCreated, taskIds],
+        );
+        return res.rows.map((r) => r.thread);
       });
 
     const replyFrom =
@@ -222,6 +233,73 @@ const VARIANTS = [
           expect(tasks.map((t) => [t.owner_agent_id, t.hop])).toEqual([[a.id, 0]]);
           expect(flow.guard?.callCount).toBe(0);
           expect(flow.e2e.provider.calls('openrouter', 'generate')).toHaveLength(2);
+          expect(await flow.droppedOf(user, roomId)).toEqual([]);
+          stream.close();
+        },
+        TEST_MS,
+      );
+
+      it(
+        'a three-agent chain proposes each hop from a task of one chain whose task.created names the room',
+        async () => {
+          // The Guard stand-in cannot run the room-chain approval logic (that is the Rust Guard's:
+          // services/policy-guard/src/store/room_chain.rs), so this proves what the Guard derives
+          // the chain and room from: every hop's proposing task shares one correlation id, every
+          // task's task.created event names the room, and a new user message starts a new chain.
+          const { user, a, b, c, roomId, stream } = await setup(1);
+          flow.e2e.provider.script(
+            'openrouter',
+            { text: `${b.handle} your turn (1)` },
+            { text: `${c.handle} your turn (2)` },
+            { text: 'done (3)' },
+            { text: `${b.handle} again (4)` },
+            { text: 'done (5)' },
+          );
+          await say(user, roomId, `${a.handle} start`);
+          const first = await stream.waitForFrame(
+            isType(EVENT_TYPES.taskCreated, roomId),
+            HANDOFF_TIMEOUT_MS,
+          );
+          const correlationId = await correlationOf(user, String(payloadOf(first)['taskId']));
+          const tasks = await allDone(user, correlationId, 3);
+          expect(tasks.map((t) => [t.owner_agent_id, t.hop])).toEqual([
+            [a.id, 0],
+            [b.id, 1],
+            [c.id, 2],
+          ]);
+          const threads = await createdThreadsOf(
+            user,
+            tasks.map((t) => t.id),
+          );
+          expect(threads).toEqual([roomId, roomId, roomId]);
+
+          // Exactly one proposal per wake hop, from the previous hop's task, to the woken member.
+          const proposed = flow.guard?.calls ?? [];
+          expect(proposed.map((p) => [p.taskId, p.destination])).toEqual([
+            [tasks[0]?.id, `agent:${b.id}`],
+            [tasks[1]?.id, `agent:${c.id}`],
+          ]);
+          expect(flow.guard?.asked).toEqual([]);
+
+          // A new user message is a new chain: its own correlation and its own single proposal.
+          await say(user, roomId, `${a.handle} again`);
+          const next = await waitFor(
+            async () => {
+              const created = stream.frames.filter(isType(EVENT_TYPES.taskCreated, roomId));
+              const id =
+                created[3] === undefined ? undefined : String(payloadOf(created[3])['taskId']);
+              return id === undefined ? undefined : correlationOf(user, id);
+            },
+            { what: 'second chain task', timeoutMs: HANDOFF_TIMEOUT_MS },
+          );
+          expect(next).not.toBe(correlationId);
+          const second = await allDone(user, next, 2);
+          expect(second.map((t) => [t.owner_agent_id, t.hop])).toEqual([
+            [a.id, 0],
+            [b.id, 1],
+          ]);
+          expect(flow.guard?.callCount).toBe(2 + 1);
+          expect(flow.guard?.calls[2]?.taskId).toBe(second[0]?.id);
           expect(await flow.droppedOf(user, roomId)).toEqual([]);
           stream.close();
         },

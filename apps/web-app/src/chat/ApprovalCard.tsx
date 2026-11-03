@@ -10,6 +10,11 @@ const HOURS_PER_DAY = 24;
 const JSON_INDENT = 2;
 const RULE_ERROR_NOTE =
   "Approved once. Always allow couldn't be saved, so you'll be asked again next time.";
+const PENDING_TITLE = 'Needs your approval';
+const NOT_CONVERTIBLE_TEXT = "This action can't be always-allowed; you'll be asked each time.";
+const AGENT_MESSAGE_TOOL_REF = 'magnet.send_agent_message';
+const AGENT_HANDOFF_TEXT =
+  "Agent hand-offs can't be always-allowed; in a room, one approval covers the rest of that conversation.";
 const EXPIRED_TEXT = 'This request expired. Ask the agent to try again.';
 
 const RISK_WORDS: Record<string, string> = {
@@ -112,12 +117,33 @@ function statusText(ui: CardUi): string {
   return ui.outcome === 'expired' ? EXPIRED_TEXT : 'Already decided';
 }
 
+// The Guard sends machine codes (e.g. "not_convertible") as well as human sentences; only a
+// sentence (contains whitespace) is shown as written.
+function notConvertibleText(approval: Approval): string {
+  if (approval.action.toolRef === AGENT_MESSAGE_TOOL_REF) return AGENT_HANDOFF_TEXT;
+  const reason = approval.notConvertibleReason?.trim() ?? '';
+  return /\s/.test(reason) ? reason : NOT_CONVERTIBLE_TEXT;
+}
+
+const RESOLVED_TITLES: Record<NonNullable<CardUi['outcome']>, string> = {
+  approved: 'Approved',
+  denied: 'Denied',
+  expired: 'Expired',
+  decided: 'Already decided',
+};
+
+function titleText(ui: CardUi): string {
+  if (ui.phase !== 'resolved' || !ui.outcome) return PENDING_TITLE;
+  return RESOLVED_TITLES[ui.outcome];
+}
+
 interface LabelIds {
   titleId: string;
   summaryId: string;
 }
 
 interface ActionsProps extends LabelIds {
+  approval: Approval;
   ui: CardUi;
   handle: string;
   onDecide: ApprovalCardProps['onDecide'];
@@ -180,18 +206,24 @@ function AlwaysAllow({ handle, checked, disabled, onChange }: AlwaysProps) {
 }
 
 interface DecideProps extends LabelIds {
+  approval: Approval;
   busy: boolean;
   handle: string;
   onDecide: ApprovalCardProps['onDecide'];
 }
 
-function DecideControls({ busy, handle, onDecide, titleId, summaryId }: DecideProps) {
+function DecideControls({ approval, busy, handle, onDecide, titleId, summaryId }: DecideProps) {
   const [always, setAlways] = useState(false);
+  const { convertible } = approval;
   return (
     <div className="approval-actions" role="group" aria-labelledby={titleId}>
       <ApproveButton busy={busy} summaryId={summaryId} onClick={() => onDecide(true, always)} />
       <DenyButton busy={busy} summaryId={summaryId} onClick={() => onDecide(false, false)} />
-      <AlwaysAllow handle={handle} checked={always} disabled={busy} onChange={setAlways} />
+      {convertible === false ? (
+        <p className="approval-always">{notConvertibleText(approval)}</p>
+      ) : (
+        <AlwaysAllow handle={handle} checked={always} disabled={busy} onChange={setAlways} />
+      )}
     </div>
   );
 }
@@ -209,13 +241,14 @@ function VerifyButton({ summaryId, onVerify }: { summaryId: string; onVerify: ()
   );
 }
 
-function Actions({ ui, handle, onDecide, onVerify, titleId, summaryId }: ActionsProps) {
+function Actions({ approval, ui, handle, onDecide, onVerify, titleId, summaryId }: ActionsProps) {
   if (ui.phase === 'resolved') return null;
   if (ui.phase === 'step_up_required') {
     return <VerifyButton summaryId={summaryId} onVerify={onVerify} />;
   }
   return (
     <DecideControls
+      approval={approval}
       busy={ui.phase === 'submitting'}
       handle={handle}
       onDecide={onDecide}
@@ -279,11 +312,11 @@ function CardBody({
   return (
     <>
       <h3 id={titleId} className="approval-title">
-        Needs your approval
+        {titleText(ui)}
       </h3>
       <Details approval={approval} handle={handle} now={now} summaryId={summaryId} />
       <StatusRow ui={ui} onDismiss={onDismiss} />
-      <Actions ui={ui} handle={handle} onDecide={onDecide} onVerify={onVerify} {...labels} />
+      <Actions {...{ approval, ui, handle, onDecide, onVerify }} {...labels} />
     </>
   );
 }
