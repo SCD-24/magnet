@@ -1,7 +1,13 @@
 /* System page: one card per guidance section, plus the read-only facts. */
 
-.system-view {
-  max-width: 48rem;
+/* The content column of the full-window views; the scroll container itself is not capped. */
+.system-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
 }
 
 .system-card {

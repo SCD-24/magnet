@@ -258,15 +258,17 @@ export function SkillsPage(props: SkillsPageProps) {
   const state = usePageState();
   return (
     <div className="files-view system-view">
-      <Header onBack={props.onBack} title={state.title} />
-      <p className="system-intro">{SKILLS_INTRO}</p>
-      {noTool && <ToolNote onOpenTools={props.onOpenTools} />}
-      <Toolbar state={state} />
-      <p className="system-status" role="status">
-        {state.status}
-      </p>
-      <Lists skills={skills} state={state} />
-      <Dialogs state={state} skills={skills} onUnauthorized={props.onUnauthorized} />
+      <div className="system-column">
+        <Header onBack={props.onBack} title={state.title} />
+        <p className="system-intro">{SKILLS_INTRO}</p>
+        {noTool && <ToolNote onOpenTools={props.onOpenTools} />}
+        <Toolbar state={state} />
+        <p className="system-status" role="status">
+          {state.status}
+        </p>
+        <Lists skills={skills} state={state} />
+        <Dialogs state={state} skills={skills} onUnauthorized={props.onUnauthorized} />
+      </div>
     </div>
   );
 }
