@@ -7,7 +7,9 @@ const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 interface Step {
+  uses?: string;
   run?: string;
+  with?: Record<string, unknown>;
 }
 interface Job {
   name?: string;
@@ -22,11 +24,31 @@ interface Workflow {
 }
 
 const ci = parse(read('../.github/workflows/ci.yml')) as Workflow;
+const infraWorkflow = parse(read('../.github/workflows/infra.yml')) as Workflow;
 const compose = parse(read('../docker-compose.yml')) as {
   services: Record<string, { image?: string }>;
 };
 const pkg = JSON.parse(read('../package.json')) as { scripts: Record<string, string> };
 const MAX_TIMEOUT_MINUTES = 10;
+
+describe('changes jobs fetch only the paths they read', () => {
+  const checkoutOf = (workflow: Workflow) =>
+    workflow.jobs['changes']?.steps?.find((s) => s.uses?.startsWith('actions/checkout@'));
+
+  // ci.yml: `git diff --name-only` reads trees only, so only the workflow file is checked out.
+  // infra.yml: dorny/paths-filter with inline filters reads no files (API on pull_request, git
+  // objects on push).
+  it.each([
+    ['ci.yml', ci, '.github/workflows/ci.yml'],
+    ['infra.yml', infraWorkflow, '.github/workflows/infra.yml'],
+  ])('%s checks out blobless with an exact non-cone sparse list', (_name, workflow, path) => {
+    expect(checkoutOf(workflow)?.with).toEqual({
+      filter: 'blob:none',
+      'sparse-checkout': path,
+      'sparse-checkout-cone-mode': false,
+    });
+  });
+});
 
 describe('ci.yml Integration job', () => {
   const job = ci.jobs['integration'];

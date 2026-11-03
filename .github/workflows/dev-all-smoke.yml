@@ -36,8 +36,15 @@ jobs:
     outputs:
       smoke: ${{ steps.out.outputs.smoke }}
     steps:
+      # The steps below read no working-tree files: dorny/paths-filter with inline filters reads no files (API on pull_request, git objects on push).
+      # Only this workflow file is checked out, blobless, in non-cone mode (cone mode would add every
+      # root-level file).
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          filter: blob:none
+          sparse-checkout: .github/workflows/dev-all-smoke.yml
+          sparse-checkout-cone-mode: false
 
       - name: Filter changed paths
         id: filter
