@@ -1,0 +1,20 @@
+{
+  "id": "ap-d782712bedfa7541",
+  "status": "pending",
+  "title": "Egress Proxy: VM listener allows credential-free public web browsing",
+  "rationale": "vm-public-web-egress (drift 6cb3b364, accepted). Agent VMs need a usable browser. A separate VM-only listener (compose port 4213, never published) lets tokenless VM traffic reach any public host: CONNECT only to port 443, plain GET/HEAD only on 80/443. Every resolved IP must be public and the dial is pinned to the checked IPs. No credentials are added, and every decision is logged with the VM id. EGRESS_VM_DENYLIST always wins, and a non-empty EGRESS_VM_ALLOWLIST restricts the VM to listed hosts. A CONNECT tunnel is opaque, so read-only is enforced only on plain HTTP. The old text said tokenless requests reach only a per-agent read-only allowlist.",
+  "components": [
+    {
+      "id": "egress-proxy",
+      "name": "Egress Proxy",
+      "type": "service",
+      "description": "The only route to the internet from Agent VMs, the Code Tool Sandbox and the Connector Runner, and the only component that injects credentials. It is a Rust deployment unit. Each credentialed request must carry a single-use Execution Token signed by the Policy Guard. The proxy verifies the signature, expiry, jti replay and the destination, then resolves the credential handle (e.g. cred:amazon) from the Secrets Vault and injects it. Agent VMs also reach a separate, unpublished VM listener that needs no token and never adds credentials: it allows CONNECT tunnels only to port 443 and plain GET/HEAD only on ports 80/443, to public hosts only (every resolved IP is checked and the dial is pinned to the checked addresses). An operator denylist always wins, and a non-empty operator allowlist restricts VMs to the listed hosts. Every VM decision is logged with the VM id. CONNECT tunnels are opaque, so read-only is enforced only for plain HTTP. Other tokenless requests may reach only the per-agent read-only domain allowlist, with no credentials. It enforces domains and tokens only; recipient checks happen in the Policy Guard against structured arguments. It also forwards task-scoped presigned uploads and downloads to Files & Artifacts. It never exposes secrets to the caller."
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-01T23:03:38.585Z"
+}

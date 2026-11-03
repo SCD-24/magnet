@@ -1,0 +1,67 @@
+{
+  "id": "ap-f93a2c71890fb20f",
+  "status": "pending",
+  "title": "files@1: read/list the whole shared folder, write only the agent's own folder",
+  "rationale": "Proven on the homelab (2026-11-02): a user uploaded test-upload.txt to the shared root; @glennch-agent called files@1:list twice, which only covers agents/<agent_id>/ (0 files), and truthfully answered \"your folder is empty\". Agents cannot see files their own user gives them. Shared files are per user only (forced RLS tenant_isolation on computer.shared_file, verified live; object keys under shared/<user_id>/), so widening read access stays inside one user's account. Agents on the VM already see all of /shared through the computer tool. Change: files@1 read and list also accept paths starting with \"/\" (relative to the user's shared root); paths without \"/\" keep their current meaning (the agent's own folder), so existing calls are unchanged; write and delete stay limited to the agent's own folder. Content read from outside the agent's own folder is returned wrapped as untrusted with the web taint, like VM output, because it may hold text other agents saved from the web. The interaction doc docs/architecture/interactions/agent-worker--computer-runtime.md (Contract, ExecuteFileAction line) still says \"on the agent's own agents/<agent_id>/ folder\" and needs the same update.",
+  "components": [
+    {
+      "id": "computer-runtime",
+      "name": "Agent VMs",
+      "type": "custom",
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. The files@1 tool (ExecuteFileAction, no VM needed) reads and lists anywhere in the user's own shared folder (paths starting with / are relative to the shared root; other paths are relative to the agent's own agents/<agent_id>/ folder) and writes and deletes only in the agent's own folder; content read from outside the agent's own folder is returned as untrusted, with the web taint. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT)."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Firecracker (primary real driver, dev default)",
+                "Rust (in-VM daemon, VM orchestrator)",
+                "rcgen (per-VM leaf certificates)",
+                "Playwright over CDP (planned)",
+                "Chromium",
+                "noVNC/WebRTC",
+                "E2B/Modal (later, optional managed adapter)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781486-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "text": "Each VM runs on an isolated network: its own network namespace with no interface, and vsock ports as the only path in or out. It never holds credentials or reaches the control plane or databases directly. Only computer-runtime calls the Rust in-VM daemon, over mTLS on vsock, and only for agent actions Policy Guard allowed (planned: each carrying a signed Execution Token that both computer-runtime and the daemon verify). Its only route out is the Egress Proxy. Treat all output from it as untrusted."
+            },
+            "h": 200,
+            "id": "widget-1791970781872-2",
+            "title": "Isolation boundary",
+            "type": "note",
+            "w": 350,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      }
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-02T12:24:44.469Z"
+}
