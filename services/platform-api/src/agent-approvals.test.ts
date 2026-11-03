@@ -53,6 +53,8 @@ const row = {
   status: 'approved',
   expiresAt: { seconds: 1_700_000_000n, nanos: 500_000_000 },
   decidedAt: { seconds: 1_700_000_100n, nanos: 0 },
+  convertible: true,
+  notConvertibleReason: '',
 };
 
 beforeAll(async () => {
@@ -118,9 +120,24 @@ describe('GET /v1/agents/:id/approvals', () => {
       status: 'approved',
       expiresAt: '2023-11-14T22:13:20.500Z',
       decidedAt: '2023-11-14T22:15:00.000Z',
+      convertible: true,
+      notConvertibleReason: '',
     });
     expect(body.approvals[1]).toMatchObject({ decidedAt: null, action: { arguments: null } });
     expect(body.approvals[0]).not.toHaveProperty('threadId');
+  });
+
+  it('passes a not-convertible reason through unchanged', async () => {
+    listAgentApprovals.mockResolvedValue({
+      approvals: [{ ...row, convertible: false, notConvertibleReason: 'not_convertible' }],
+      nextPageToken: '',
+    });
+    const res = await get(path());
+    const body = (await res.json()) as { approvals: Record<string, unknown>[] };
+    expect(body.approvals[0]).toMatchObject({
+      convertible: false,
+      notConvertibleReason: 'not_convertible',
+    });
   });
 
   it('clamps limit to 200', async () => {
