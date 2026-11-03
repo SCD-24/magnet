@@ -5,8 +5,8 @@
  * provider (Anthropic / OpenAI / OpenRouter shaped), the REAL agent-registry gRPC handlers on
  * Postgres (role `registry_service`), the REAL model-gateway gRPC handlers (real Vault
  * credential store, real SDK adapters, real provider catalogue, injected recording no-op sleep)
- * and the REAL platform-api routes (Postgres pool inheriting `platform_api_reader` and
- * `platform_api_bootstrap`). Worker-written rows go through agent-worker's real `runAgentStep`
+ * and the REAL platform-api routes (Postgres pool holding every role `magnet_platform_api`
+ * holds, via platform-api-roles.ts). Worker-written rows go through agent-worker's real `runAgentStep`
  * on a pool running as `agent_worker_writer`.
  *
  * Needs a migrated Postgres in `DATABASE_URL`. Users are fresh ULID subjects per call to
@@ -114,7 +114,7 @@ export interface E2E {
   registryPool: pg.Pool;
   /** Pool running as `agent_worker_writer`. */
   workerPool: pg.Pool;
-  /** Pool platform-api uses (inherits platform_api_reader + platform_api_bootstrap). */
+  /** Pool platform-api uses (holds every role magnet_platform_api holds, via platform-api-roles.ts). */
   apiPool: pg.Pool;
   /** Backoff delays (ms) the gateway asked its injected sleep for, in order. */
   sleeps: number[];

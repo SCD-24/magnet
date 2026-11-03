@@ -23,6 +23,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${API_TEST_ROLE}') THEN
     CREATE ROLE ${API_TEST_ROLE} NOLOGIN;
   END IF;
+  -- createrole_self_grant gives the creator INHERIT membership, so the RESTRICTIVE
+  -- insert policies on the roles granted below would bind the creator too. Keep SET
+  -- (tests SET ROLE into the role) but drop INHERIT; runs every time to repair a
+  -- cluster where an earlier run left the inheriting grant behind.
+  IF pg_has_role(current_user, '${API_TEST_ROLE}', 'USAGE')
+     AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT %I TO %I WITH INHERIT FALSE, SET TRUE', '${API_TEST_ROLE}', current_user);
+  END IF;
   FOR held IN
     WITH RECURSIVE held(oid) AS (
       SELECT am.roleid FROM pg_auth_members am
