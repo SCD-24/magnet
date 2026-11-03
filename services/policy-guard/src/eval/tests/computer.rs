@@ -76,6 +76,8 @@ fn computer_exec_ui_tree_screenshot_follow_grant_lock_and_mode() {
         ("computer@1:exec", RiskClass::WriteReversible),
         ("computer@1:ui_tree", RiskClass::Read),
         ("computer@1:screenshot", RiskClass::Read),
+        ("computer@1:wait_for", RiskClass::Read),
+        ("computer@1:set_value", RiskClass::WriteReversible),
     ];
     for (tool, risk) in actions {
         let d = computer_internal_eval(tool, risk, true, false, Normal);
@@ -150,6 +152,16 @@ fn computer_reads_are_allowed_without_the_judge() {
     let d = computer_read_eval(&[], false, JudgeResult::Ask);
     assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
     assert_eq!(d.reason, "computer_read");
+}
+
+#[test]
+fn computer_wait_for_is_allowed_without_the_judge_even_when_tainted() {
+    for tainted in [false, true] {
+        let risk = RiskClass::Read;
+        let d = computer_judged_eval("computer@1:wait_for", risk, &[], tainted, JudgeResult::Ask);
+        assert_eq!(stage_of(&d), (Outcome::Allow, "grant"), "{tainted}");
+        assert_eq!(d.reason, "computer_read", "{tainted}");
+    }
 }
 
 #[test]
@@ -265,7 +277,7 @@ fn computer_judged_eval(
 
 #[test]
 fn computer_reversible_writes_skip_the_judge() {
-    for tool in ["computer@1:move", "computer@1:exec"] {
+    for tool in ["computer@1:move", "computer@1:exec", "computer@1:set_value"] {
         for tainted in [false, true] {
             let risk = RiskClass::WriteReversible;
             let d = computer_judged_eval(tool, risk, &[], tainted, JudgeResult::Ask);

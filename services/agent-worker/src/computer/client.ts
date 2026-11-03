@@ -131,6 +131,58 @@ export function isFilesTool(toolRef: string): boolean {
   return toolRef.startsWith(FILES_TOOL_PREFIX);
 }
 
+/** Media type of the JSON the VM daemon returns for input, `wait_for` and `set_value` actions. */
+const JSON_CONTENT_TYPE = 'application/json';
+
+type Json = Record<string, unknown>;
+
+function asObject(v: unknown): Json | undefined {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : undefined;
+}
+
+function focusedText(v: unknown): string {
+  const f = asObject(v);
+  if (f === undefined) return 'none';
+  const parts = [f['role'], f['name'], f['value']].filter((p) => typeof p === 'string' && p !== '');
+  const title = typeof f['window_title'] === 'string' ? f['window_title'] : '';
+  return `${parts.map((p) => JSON.stringify(p)).join(' ')} in ${JSON.stringify(title)}`;
+}
+
+function changedText(v: unknown): string {
+  if (v === true) return 'yes';
+  return v === false ? 'no' : 'unknown';
+}
+
+function waitText(o: Json): string {
+  const m = asObject(o['match']);
+  const at = m === undefined ? '' : ` ${String(m['role'])} ${JSON.stringify(m['name'])}`;
+  return `found=${String(o['found'])} waited_ms=${String(o['waited_ms'])}${at}`;
+}
+
+/**
+ * Render a JSON computer result as one short line for the model: `found=... waited_ms=...` for a
+ * `wait_for`, else `changed=... focused=...` (plus the `set_value` outcome and any observation
+ * error). Returns undefined for anything else so the caller keeps the raw bytes.
+ * @param contentType - media type the runtime reported.
+ * @param result - result bytes; untrusted, they come from inside the VM.
+ * @returns the line, or undefined when the result is not a recognised JSON object.
+ */
+export function formatComputerResult(contentType: string, result: Uint8Array): string | undefined {
+  if (contentType !== JSON_CONTENT_TYPE) return undefined;
+  let o: Json | undefined;
+  try {
+    o = asObject(JSON.parse(new TextDecoder().decode(result)));
+  } catch {
+    return undefined;
+  }
+  if (o === undefined) return undefined;
+  if ('found' in o) return waitText(o);
+  if (!('changed' in o) && !('focused' in o)) return undefined;
+  const set = 'value_after' in o ? `value_after=${JSON.stringify(o['value_after'])} ` : '';
+  const err = typeof o['observation_error'] === 'string' ? ` (${o['observation_error']})` : '';
+  return `${set}changed=${changedText(o['changed'])} focused=${focusedText(o['focused'])}${err}`;
+}
+
 function buildTransport(options: ComputerClientOptions): Transport {
   if (options.transport !== undefined) return options.transport;
   const { tls } = options;
