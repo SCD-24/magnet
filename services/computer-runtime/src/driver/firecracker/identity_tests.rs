@@ -165,18 +165,12 @@ async fn the_env_names_the_agent_of_an_own_computer_vm_and_refuses_a_bad_id() {
     std::fs::create_dir_all(l.root()).unwrap();
     let mut own = spec(ID);
     (own.kind, own.agent_id) = (VmKind::Isolated, Some("01J9ZK3Q4R5S6T7V8W9XYZAGNT".into()));
-    let mut guard = OpGuard::new(l.clone(), false);
-    write_config_drive(&env.cfg, &l, &own, &mut guard)
-        .await
-        .unwrap();
-    guard.disarm();
-    let vars = debugfs(&l.config_drive(), "cat /vm-daemon.env");
+    let vars = daemon_env(&own).unwrap();
     assert!(
         vars.ends_with("VM_DAEMON_SYNC_AGENT_ID=01J9ZK3Q4R5S6T7V8W9XYZAGNT\n"),
         "{vars}"
     );
 
-    std::fs::remove_file(l.config_drive()).unwrap();
     own.user_id = "user\nVM_DAEMON_VM_ID=other".into();
     let mut guard = OpGuard::new(l.clone(), false);
     let err = write_config_drive(&env.cfg, &l, &own, &mut guard)
