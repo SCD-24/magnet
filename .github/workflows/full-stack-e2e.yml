@@ -204,7 +204,10 @@ jobs:
           SHARED_FILES_S3_ENDPOINT: http://localhost:9000
         run: |
           env_value() { sed -n "s/^$1=//p" .env; }
-          export DATABASE_URL="$(env_value DATABASE_URL)"
+          # The test never reads DATABASE_URL; REQUIRE_INTEGRATION_SERVICES=1 needs it set and the
+          # integration-suite guard needs a `_test` name, so pass the derived test database URL.
+          DATABASE_URL="$(env_value DATABASE_URL)"
+          export DATABASE_URL="$(DATABASE_URL="$DATABASE_URL" node --input-type=module -e "import { resolveTestDatabaseUrl } from './scripts/test-db.mjs'; process.stdout.write(resolveTestDatabaseUrl(process.env.DATABASE_URL));")"
           export SHARED_FILES_S3_ACCESS_KEY="$(env_value MINIO_ROOT_USER)"
           export SHARED_FILES_S3_SECRET_KEY="$(env_value MINIO_ROOT_PASSWORD)"
           pnpm --filter ./infra exec vitest run --no-passWithNoTests agent-guard-e2e.test.ts

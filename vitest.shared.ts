@@ -1,4 +1,5 @@
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 
 const COVERAGE_THRESHOLD = 80;
@@ -29,6 +30,9 @@ export const INTEGRATION_TEST_GLOBS = [
   '**/agent-guard-e2e.test.ts',
 ];
 
+/** Setup file that refuses to run integration suites against a non-`_test` DATABASE_URL. */
+const TEST_DB_GUARD = fileURLToPath(new URL('./scripts/test-db-guard.mjs', import.meta.url));
+
 const suite = process.env['VITEST_SUITE'] ?? 'unit';
 if (suite !== 'unit' && suite !== 'integration') {
   throw new Error(`VITEST_SUITE must be 'unit' or 'integration', got '${suite}'`);
@@ -36,7 +40,7 @@ if (suite !== 'unit' && suite !== 'integration') {
 /** Include/exclude options that partition the suites by VITEST_SUITE. */
 const suiteOptions =
   suite === 'integration'
-    ? { include: INTEGRATION_TEST_GLOBS, passWithNoTests: true }
+    ? { include: INTEGRATION_TEST_GLOBS, passWithNoTests: true, setupFiles: [TEST_DB_GUARD] }
     : { exclude: [...configDefaults.exclude, ...INTEGRATION_TEST_GLOBS] };
 
 const reportDir = process.env['VITEST_REPORT_DIR'];
