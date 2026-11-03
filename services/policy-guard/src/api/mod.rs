@@ -9,6 +9,7 @@ mod batch;
 mod channel_approval;
 mod control_token;
 mod convert;
+mod convertible;
 mod decide;
 mod list_approvals;
 mod propose;

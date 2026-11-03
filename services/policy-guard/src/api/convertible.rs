@@ -1,0 +1,104 @@
+//! Whether an approved action can become a standing rule, and the rule's match conditions.
+//!
+//! `ConvertApprovalToRule` and `ListAgentApprovals` share this, so the list never offers a
+//! conversion the guard would refuse for the action's shape.
+
+use serde_json::{json, Value};
+
+use crate::eval::builtin::is_install_packages;
+use crate::eval::{
+    parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
+    INTERNAL_ROUTINES_DESTINATION, INTERNAL_SKILLS_DESTINATION,
+};
+
+/// `ConvertApprovalToRule` refusal for package installs; the Platform API relays it as `ruleError`.
+pub(super) const INSTALL_NO_RULE: &str =
+    "Package installs always need approval; no rule was saved.";
+/// `ConvertApprovalToRule` refusal for an action no rule can match.
+pub(super) const NOT_CONVERTIBLE: &str = "not_convertible";
+
+/// Match conditions of the standing rule for an approved action: the tool, plus the destination
+/// host for an external destination. The Computer Runtime's `internal:*` destinations have no
+/// host, so their rule matches on the tool alone. Agent messages and delegations (`agent:<id>`)
+/// have no host either and never convert.
+pub(super) fn rule_conditions(action: &Value) -> Option<Value> {
+    let tool_ref = action.get("tool_ref")?.as_str()?;
+    let dest = action.get("destination")?.as_str()?;
+    if matches!(
+        dest,
+        INTERNAL_COMPUTER_DESTINATION
+            | INTERNAL_FILES_DESTINATION
+            | INTERNAL_ROUTINES_DESTINATION
+            | INTERNAL_SKILLS_DESTINATION
+    ) {
+        return Some(json!({"tool_ref": tool_ref}));
+    }
+    let host = parse_destination(dest, "GET")?.host;
+    Some(json!({"tool_ref": tool_ref, "destination_host": host}))
+}
+
+/// Why the approved `action` cannot become a standing rule; `None` when its shape can. An
+/// always-ask approval is refused on top of this by `ConvertApprovalToRule`.
+pub(super) fn not_convertible_reason(action: &Value) -> Option<&'static str> {
+    let tool_ref = action.get("tool_ref").and_then(Value::as_str);
+    if tool_ref.is_some_and(is_install_packages) {
+        return Some(INSTALL_NO_RULE);
+    }
+    rule_conditions(action).is_none().then_some(NOT_CONVERTIBLE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
+
+    fn action(tool_ref: &str, destination: &str) -> Value {
+        json!({"tool_ref": tool_ref, "destination": destination})
+    }
+
+    #[test]
+    fn internal_destinations_convert_to_tool_only_conditions() {
+        for (tool, dest) in [
+            ("computer@1:exec", INTERNAL_COMPUTER_DESTINATION),
+            ("files@1:read", INTERNAL_FILES_DESTINATION),
+            ("routines@1:list", INTERNAL_ROUTINES_DESTINATION),
+            ("skills@1:read", INTERNAL_SKILLS_DESTINATION),
+        ] {
+            assert_eq!(
+                rule_conditions(&action(tool, dest)),
+                Some(json!({"tool_ref": tool})),
+                "{dest}"
+            );
+        }
+    }
+
+    #[test]
+    fn agent_messages_delegations_and_installs_are_not_convertible() {
+        let agent = "agent:01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        for (tool, dest, why) in [
+            (AGENT_MESSAGE_TOOL_REF, agent, NOT_CONVERTIBLE),
+            (DELEGATE_TOOL_REF, agent, NOT_CONVERTIBLE),
+            (
+                "computer@1:install_packages",
+                INTERNAL_COMPUTER_DESTINATION,
+                INSTALL_NO_RULE,
+            ),
+        ] {
+            assert_eq!(
+                not_convertible_reason(&action(tool, dest)),
+                Some(why),
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn web_fetch_is_convertible_on_its_host() {
+        let a = action("web_fetch@1:fetch", "https://example.com/page");
+        assert_eq!(not_convertible_reason(&a), None);
+        assert_eq!(
+            rule_conditions(&a),
+            Some(json!({"tool_ref": "web_fetch@1:fetch", "destination_host": "example.com"}))
+        );
+    }
+}

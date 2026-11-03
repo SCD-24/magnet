@@ -11,6 +11,7 @@ use tonic::Status;
 
 use super::approval::authenticate;
 use super::convert::{is_ulid, store_err};
+use super::convertible::not_convertible_reason;
 use super::Deps;
 use crate::store::AgentApprovalRow;
 
@@ -52,7 +53,10 @@ fn to_pb(r: AgentApprovalRow) -> AgentApproval {
         Some(v) if !v.is_null() => v.to_string(),
         _ => String::new(),
     };
+    let reason = not_convertible_reason(&r.action);
     AgentApproval {
+        convertible: reason.is_none(),
+        not_convertible_reason: reason.unwrap_or_default().to_string(),
         tool_ref: text("tool_ref"),
         destination: text("destination"),
         arguments_json,

@@ -25,6 +25,24 @@ const EVENT_DECISION: &str = "policy.decision";
 /// Event type noting that the dispatch of a recorded ALLOW was rejected as invalid arguments.
 const EVENT_DISPATCH_FAILED: &str = "policy.dispatch_failed";
 
+/// Consumes `approval_id` (when set) in `tx`; false when another call already did. A consumed
+/// agent-message approval of a room chain also records its room-chain scope in the same `tx`,
+/// so the scope exists only once the approval is actually used.
+async fn consume(tx: &mut Tx, approval_id: Option<&str>) -> Result<bool, Status> {
+    let Some(a) = approval_id else {
+        return Ok(true);
+    };
+    if !store::consume_approval(tx, a)
+        .await
+        .map_err(|e| store_err(&e))?
+    {
+        return Ok(false);
+    }
+    let scoped = store::record_room_chain_scope(tx, a).await;
+    scoped.map_err(|e| store_err(&e))?;
+    Ok(true)
+}
+
 impl Call<'_> {
     /// Persists `ev` (and dispatches on ALLOW). `approval_id` is the approval to consume.
     pub(super) async fn record(
@@ -145,14 +163,9 @@ impl Call<'_> {
             .begin(&self.tp.user_id)
             .await
             .map_err(|e| store_err(&e))?;
-        if let Some(a) = approval_id {
-            if !store::consume_approval(&mut tx, a)
-                .await
-                .map_err(|e| store_err(&e))?
-            {
-                drop(tx);
-                return self.consume_lost().await;
-            }
+        if !consume(&mut tx, approval_id).await? {
+            drop(tx);
+            return self.consume_lost().await;
         }
         match self
             .persist_allow(&mut tx, (&did, &jti, &minted.kid), now, &ev.decision)
@@ -186,14 +199,9 @@ impl Call<'_> {
             .begin(&self.tp.user_id)
             .await
             .map_err(|e| store_err(&e))?;
-        if let Some(a) = approval_id {
-            if !store::consume_approval(&mut tx, a)
-                .await
-                .map_err(|e| store_err(&e))?
-            {
-                drop(tx);
-                return self.consume_lost().await;
-            }
+        if !consume(&mut tx, approval_id).await? {
+            drop(tx);
+            return self.consume_lost().await;
         }
         let decided_at = match self.persist_decision(&mut tx, &did, &ev.decision).await {
             Ok(at) => at,

@@ -11,13 +11,10 @@ use serde_json::{json, Value};
 use tonic::Status;
 
 use super::convert::{is_ulid, new_ulid, store_err};
+use super::convertible::{rule_conditions, INSTALL_NO_RULE, NOT_CONVERTIBLE};
 use super::Deps;
 use crate::clients::ClientError;
 use crate::eval::builtin::is_install_packages;
-use crate::eval::{
-    parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
-    INTERNAL_ROUTINES_DESTINATION, INTERNAL_SKILLS_DESTINATION,
-};
 use crate::oidc::{step_up_satisfied, OidcError};
 use crate::store::{self, ApprovalDetail, NewRule};
 use crate::token::unix_now;
@@ -26,9 +23,6 @@ use crate::token::unix_now;
 const EVENT_DECIDED: &str = "approval.decided";
 /// Risk classes whose approval needs a step-up authentication.
 const STEP_UP_RISKS: [&str; 2] = ["write_irreversible", "spend"];
-
-/// `ConvertApprovalToRule` refusal for package installs; the Platform API relays it as `ruleError`.
-const INSTALL_NO_RULE: &str = "Package installs always need approval; no rule was saved.";
 
 /// The authenticated user behind a request.
 pub(super) struct Actor {
@@ -296,25 +290,6 @@ pub async fn decide(
     })
 }
 
-/// Match conditions of the standing rule for an approved action: the tool, plus the destination
-/// host for an external destination. The Computer Runtime's `internal:*` destinations have no
-/// host, so their rule matches on the tool alone.
-fn rule_conditions(ap: &ApprovalDetail) -> Option<Value> {
-    let tool_ref = ap.action.get("tool_ref")?.as_str()?;
-    let dest = ap.action.get("destination")?.as_str()?;
-    if matches!(
-        dest,
-        INTERNAL_COMPUTER_DESTINATION
-            | INTERNAL_FILES_DESTINATION
-            | INTERNAL_ROUTINES_DESTINATION
-            | INTERNAL_SKILLS_DESTINATION
-    ) {
-        return Some(json!({"tool_ref": tool_ref}));
-    }
-    let host = parse_destination(dest, "GET")?.host;
-    Some(json!({"tool_ref": tool_ref, "destination_host": host}))
-}
-
 async fn create_rule(
     d: &Deps,
     actor: &Actor,
@@ -365,44 +340,9 @@ pub async fn convert(
         .asked_by_always_ask(&actor.user_id, &ap.request_id)
         .await
         .map_err(|e| store_err(&e))?;
-    let conditions = rule_conditions(&ap)
+    let conditions = rule_conditions(&ap.action)
         .filter(|_| !always)
-        .ok_or_else(|| failed("not_convertible"))?;
+        .ok_or_else(|| failed(NOT_CONVERTIBLE))?;
     let rule_id = create_rule(d, &actor, &ap, &conditions).await?;
     Ok(ConvertApprovalToRuleResponse { rule_id })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn approval(tool_ref: &str, destination: &str) -> ApprovalDetail {
-        ApprovalDetail {
-            id: String::new(),
-            task_id: String::new(),
-            agent_id: String::new(),
-            request_id: String::new(),
-            status: "approved".into(),
-            expired: false,
-            action_hash: Vec::new(),
-            risk_class: "read".into(),
-            action: json!({"tool_ref": tool_ref, "destination": destination}),
-        }
-    }
-
-    #[test]
-    fn internal_destinations_convert_to_tool_only_conditions() {
-        for (tool, dest) in [
-            ("computer@1:exec", INTERNAL_COMPUTER_DESTINATION),
-            ("files@1:read", INTERNAL_FILES_DESTINATION),
-            ("routines@1:list", INTERNAL_ROUTINES_DESTINATION),
-            ("skills@1:read", INTERNAL_SKILLS_DESTINATION),
-        ] {
-            assert_eq!(
-                rule_conditions(&approval(tool, dest)),
-                Some(json!({"tool_ref": tool})),
-                "{dest}"
-            );
-        }
-    }
 }
