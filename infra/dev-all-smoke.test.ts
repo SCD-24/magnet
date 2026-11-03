@@ -16,6 +16,7 @@ interface Step {
   run?: string;
   uses?: string;
   env?: Record<string, string>;
+  with?: Record<string, unknown>;
 }
 
 interface Workflow {
@@ -162,6 +163,18 @@ describe('dev-all-smoke workflow', () => {
     expect(Object.keys(workflow.on).sort()).toEqual(
       ['pull_request', 'push', 'schedule', 'workflow_dispatch'].sort(),
     );
+  });
+
+  it('checks out the changes job blobless with only its own workflow file', () => {
+    // dorny/paths-filter with inline filters reads no files: API on pull_request, git objects on push.
+    const checkout = workflow.jobs.changes.steps.find((s) =>
+      s.uses?.startsWith('actions/checkout@'),
+    );
+    expect(checkout?.with).toEqual({
+      filter: 'blob:none',
+      'sparse-checkout': '.github/workflows/dev-all-smoke.yml',
+      'sparse-checkout-cone-mode': false,
+    });
   });
 
   it('gates the smoke job on changes and bounds its runtime', () => {

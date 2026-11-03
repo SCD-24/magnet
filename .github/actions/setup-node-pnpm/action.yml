@@ -5,6 +5,9 @@ inputs:
   lint-cache:
     description: "Set to 'true' to cache the ESLint and Prettier caches."
     default: 'false'
+  typecheck-cache:
+    description: "Set to 'true' to cache the incremental tsc build info."
+    default: 'false'
 
 runs:
   using: composite
@@ -31,6 +34,19 @@ runs:
         key: lint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml','eslint.config.js','apps/web-app/eslint.config.js','.prettierrc*') }}-${{ github.sha }}
         restore-keys: |
           lint-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml','eslint.config.js','apps/web-app/eslint.config.js','.prettierrc*') }}-
+
+    - name: Cache typecheck
+      if: inputs.typecheck-cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          apps/*/node_modules/.cache/tsc
+          packages/*/node_modules/.cache/tsc
+          services/*/node_modules/.cache/tsc
+          infra/node_modules/.cache/tsc
+        key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml','tsconfig*.json','**/tsconfig*.json','!**/node_modules/**') }}-${{ github.sha }}
+        restore-keys: |
+          tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml','tsconfig*.json','**/tsconfig*.json','!**/node_modules/**') }}-
 
     - name: Install dependencies
       shell: bash

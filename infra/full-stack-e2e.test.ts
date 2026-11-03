@@ -7,9 +7,10 @@ interface Step {
   name?: string;
   id?: string;
   if?: string;
+  uses?: string;
   run?: string;
   env?: Record<string, string>;
-  with?: { filters?: string };
+  with?: { filters?: string; [key: string]: unknown };
 }
 
 interface Job {
@@ -38,6 +39,18 @@ describe('full-stack-e2e workflow', () => {
     expect(Object.keys(workflow.on).sort()).toEqual(
       ['pull_request', 'push', 'schedule', 'workflow_dispatch'].sort(),
     );
+  });
+
+  it('checks out the changes job blobless with only its own workflow file', () => {
+    // dorny/paths-filter with inline filters reads no files: API on pull_request, git objects on push.
+    const checkout = workflow.jobs.changes.steps.find((s) =>
+      s.uses?.startsWith('actions/checkout@'),
+    );
+    expect(checkout?.with).toEqual({
+      filter: 'blob:none',
+      'sparse-checkout': '.github/workflows/full-stack-e2e.yml',
+      'sparse-checkout-cone-mode': false,
+    });
   });
 
   it('gates the e2e job on the changes filter and bounds its runtime', () => {

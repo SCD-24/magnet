@@ -44,6 +44,7 @@ jobs:
         uses: ./.github/actions/setup-node-pnpm
         with:
           lint-cache: 'true'
+          typecheck-cache: 'true'
 
       # Same step list as `pnpm gate` (scripts/lint.mjs); rustfmt and clippy run in the rust job.
       - name: Lint
@@ -90,8 +91,15 @@ jobs:
     outputs:
       integration: ${{ steps.filter.outputs.integration }}
     steps:
+      # The steps below read no working-tree files: git diff --name-only compares trees only.
+      # Only this workflow file is checked out, blobless, in non-cone mode (cone mode would add every
+      # root-level file).
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          filter: blob:none
+          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout-cone-mode: false
 
       - name: Detect integration-relevant changes
         id: filter

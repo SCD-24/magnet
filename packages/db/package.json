@@ -18,7 +18,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/db.tsbuildinfo",
     "test": "vitest run",
     "migrate": "tsx --conditions=development src/migrate.ts",
     "test-dbs": "tsx --conditions=development src/test-databases.ts"

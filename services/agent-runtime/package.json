@@ -9,7 +9,7 @@
     "dev": "tsx watch --conditions=development src/main.ts",
     "register-entry": "tsx --conditions=development src/dev/register-entry.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/agent-runtime.tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {
