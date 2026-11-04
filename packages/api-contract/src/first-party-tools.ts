@@ -65,6 +65,7 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
     actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
   },
   { tool_id: 'skills', version: 1, actions: ['read'] },
+  { tool_id: 'secrets', version: 1, actions: ['request', 'list'] },
 ];
 
 /** One seeded catalogue row (tools.tool plus its version 1 in tools.tool_version). */

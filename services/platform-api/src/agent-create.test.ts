@@ -67,6 +67,7 @@ describe('POST /v1/agents', () => {
           actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
         },
         { tool_id: 'skills', version: 1, actions: ['read'] },
+        { tool_id: 'secrets', version: 1, actions: ['request', 'list'] },
       ]);
     }
   });

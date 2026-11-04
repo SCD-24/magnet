@@ -41,6 +41,7 @@ describe.skipIf(!hasDb)('seedAgent (requires DATABASE_URL)', () => {
       { tool_id: 'computer', mode: 'allow' },
       { tool_id: 'files', mode: 'allow' },
       { tool_id: 'routines', mode: 'allow' },
+      { tool_id: 'secrets', mode: 'allow' },
       { tool_id: 'skills', mode: 'allow' },
       { tool_id: 'web_fetch', mode: 'allow' },
       { tool_id: 'web_search', mode: 'allow' },

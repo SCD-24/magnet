@@ -108,11 +108,12 @@ describe('secrets first-party tool', () => {
   >;
   const nameRe = new RegExp(props.name?.pattern ?? '^$');
 
-  it('is a first-party id and a seed with its own risk classes, and no default grant', () => {
+  it('is a first-party id, a seed with its own risk classes, and a default grant over request and list', () => {
     expect(main.FIRST_PARTY_TOOL_IDS).toContain('secrets');
     expect(seed).toMatchObject({ name: 'secrets', kind: 'builtin' });
     expect(seed?.riskClasses).toEqual({ request: 'write-reversible', list: 'read' });
-    expect(main.DEFAULT_AGENT_TOOLS.some((t) => t.tool_id === 'secrets')).toBe(false);
+    const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'secrets');
+    expect(grant).toEqual({ tool_id: 'secrets', version: 1, actions: ['request', 'list'] });
     expect(TOOL_DISPLAY_NAMES.secrets).toBe('Secrets');
   });
 

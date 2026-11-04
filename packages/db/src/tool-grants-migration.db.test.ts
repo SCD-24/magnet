@@ -49,6 +49,7 @@ describe.skipIf(!dbUrl)('tool grants migration 0064 (integration)', () => {
 
   async function inTx(fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
     try {
       await fn();
     } finally {
