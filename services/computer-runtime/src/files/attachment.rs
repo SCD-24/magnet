@@ -30,10 +30,19 @@ pub const MAX_IMAGE_BYTES: usize = MAX_IMAGE_BASE64_CHARS / 4 * 3;
 pub const ATTACHMENT_REFUSED: &str = "attachment_refused";
 /// Error code: the attachment is an image above [`MAX_IMAGE_BYTES`].
 pub const IMAGE_TOO_LARGE: &str = "image_too_large";
+/// Largest PDF `view` and `read` return as base64 (15 MiB, about 20 MiB once encoded). The
+/// runtime never parses it: the worker extracts the text.
+pub const MAX_PDF_BYTES: usize = 15 * 1024 * 1024;
+/// Error code: the file is declared a PDF above [`MAX_PDF_BYTES`].
+pub const PDF_TOO_LARGE: &str = "pdf_too_large";
 /// Error code of a VM RPC that addresses [`UPLOADS_PREFIX`].
 pub const RESERVED_PATH: &str = "reserved_path";
 /// Sorts after every sane path under [`UPLOADS_PREFIX`], in byte order.
 const PAST_UPLOADS: &str = "uploads/\u{10FFFF}";
+
+/// Content type of a PDF, and the bytes every PDF starts with.
+const PDF_TYPE: &str = "application/pdf";
+const PDF_MAGIC: &[u8] = b"%PDF-";
 
 /// Image types a model can take.
 const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -101,6 +110,49 @@ fn image_type(content_type: &str) -> Option<&'static str> {
         .find(|t| t.eq_ignore_ascii_case(base))
 }
 
+/// Whether `content_type`, without parameters, is `application/pdf`.
+fn declared_pdf(content_type: &str) -> bool {
+    let base = content_type.split(';').next().unwrap_or_default().trim();
+    base.eq_ignore_ascii_case(PDF_TYPE)
+}
+
+/// How many bytes of the non-image `file` to fetch: [`MAX_PDF_BYTES`], or the
+/// [`PDF_TOO_LARGE`] / `not_text` refusal when its size is over that.
+pub(super) fn pdf_limit(file: &SharedFile) -> Result<usize, Fail> {
+    if fits(file, MAX_PDF_BYTES) {
+        Ok(MAX_PDF_BYTES)
+    } else if declared_pdf(&file.content_type) {
+        Err(PDF_TOO_LARGE.into())
+    } else {
+        Err("not_text".into())
+    }
+}
+
+/// The result for fetched `bytes` of `file` showing `path`: a PDF's bytes as base64 (never
+/// parsed here), else a text read. An image type is never sniffed: it stays an image.
+pub(super) fn pdf_or_text(
+    path: &str,
+    file: &SharedFile,
+    bytes: Vec<u8>,
+    (offset, max_chars): (usize, usize),
+) -> Result<Value, Fail> {
+    let sniffed = image_type(&file.content_type).is_none() && bytes.starts_with(PDF_MAGIC);
+    if declared_pdf(&file.content_type) || sniffed {
+        return Ok(json!({
+            "path": path,
+            "version": file.version,
+            "sha256": file.sha256,
+            "media_type": PDF_TYPE,
+            "size_bytes": file.size_bytes,
+            "pdf_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+        }));
+    }
+    if !fits(file, MAX_FETCH_BYTES) {
+        return Err("not_text".into());
+    }
+    text_result(path, file, bytes, offset, max_chars)
+}
+
 fn refused(task_id: &str, reason: &'static str) -> Fail {
     tracing::warn!(task_id, reason, "attachment read refused");
     ATTACHMENT_REFUSED.into()
@@ -111,8 +163,8 @@ fn fits(file: &SharedFile, limit: usize) -> bool {
 }
 
 impl FileActions {
-    /// Reads the file `pin` names for the request's task: an image as base64, anything else under
-    /// the limits of a text read.
+    /// Reads the file `pin` names for the request's task: an image or a PDF as base64, anything
+    /// else under the limits of a text read.
     pub(super) async fn view(
         &self,
         objects: &dyn ObjectStore,
@@ -124,14 +176,10 @@ impl FileActions {
         if let Some(media_type) = image_type(&file.content_type) {
             return self.view_image(objects, req, &file, media_type).await;
         }
-        if !fits(&file, MAX_FETCH_BYTES) {
-            return Err("not_text".into());
-        }
-        let bytes = self
-            .pinned_bytes(objects, req, &file, MAX_FETCH_BYTES)
-            .await?;
+        let limit = pdf_limit(&file)?;
+        let bytes = self.pinned_bytes(objects, req, &file, limit).await?;
         let path = shown(&req.agent_id, true, &file.path);
-        text_result(&path, &file, bytes, offset, max_chars)
+        pdf_or_text(&path, &file, bytes, (offset, max_chars))
     }
 
     async fn view_image(

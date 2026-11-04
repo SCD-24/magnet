@@ -32,6 +32,7 @@ import {
 } from './runtime-refusal.js';
 import { computerResult, taintFiles, viewResult, wrapUntrusted } from './untrusted-output.js';
 import { executeInput, VIEW_ACTION, VIEW_REPLAYED_TEXT } from './computer-allow.js';
+import { pdfToolResult } from './pdf-text.js';
 import type { ComputerAllow } from './computer-allow.js';
 
 export {
@@ -289,6 +290,8 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
     const res = await (files
       ? client.executeFileAction(input)
       : client.executeComputerAction(input));
+    const pdf = await pdfToolResult(a, res, ctx.logger);
+    if (pdf !== undefined) return { result: pdf };
     if (!files && res.contentType !== undefined && res.contentType !== '') {
       return { result: computerResult(a.call, res.result, res.contentType) };
     }

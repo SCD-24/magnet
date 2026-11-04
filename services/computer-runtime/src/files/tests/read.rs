@@ -1,3 +1,5 @@
+use base64::Engine;
+
 use super::*;
 
 #[tokio::test]
@@ -190,6 +192,8 @@ async fn binary_objects_are_not_text() {
         "plain"
     );
     // Larger than the fetch limit.
+    e.objects
+        .insert("huge", &vec![b'x'; MAX_FETCH_BYTES + 1], "text/plain");
     e.files.insert(
         USER,
         &format!("agents/{AGENT}/huge.txt"),
@@ -306,4 +310,77 @@ async fn write_and_delete_reject_slash_paths() {
     let d = e.call("delete", json!({"path": "/x.txt"})).await;
     assert_eq!(d["error"], PATH_OUTSIDE);
     assert_eq!(e.files.files_of(USER).len(), 0);
+}
+
+/// Stores `bytes` as the agent's own `name` with `content_type`.
+fn seed_file(e: &Env, name: &str, bytes: &[u8], content_type: &str) {
+    let path = format!("agents/{AGENT}/{name}");
+    e.objects.insert(name, bytes, content_type);
+    e.files
+        .insert(USER, &path, name, i64::try_from(bytes.len()).unwrap());
+    e.files.set_content_type(USER, &path, content_type);
+}
+
+fn pdf_bytes_of(v: &Value) -> Vec<u8> {
+    let data = v["pdf_base64"].as_str().unwrap();
+    base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_pdf_is_returned_as_exact_bytes_by_content_type_or_by_magic() {
+    let e = env();
+    let declared = [b'%', b'P', b'D', b'F', 0, 255, 1];
+    seed_file(&e, "a.pdf", &declared, "Application/PDF; q=1");
+    let got = e.call("read", json!({"path": "a.pdf"})).await;
+    assert_eq!(pdf_bytes_of(&got), declared);
+    assert_eq!(got["media_type"], "application/pdf");
+    assert_eq!(got["path"], "a.pdf");
+    assert_eq!(got["version"], 1);
+    assert_eq!(got["size_bytes"], 7);
+    assert!(got.get("text").is_none());
+
+    let sniffed = b"%PDF-1.7 \0\xff body";
+    seed_file(&e, "scan.bin", sniffed, "application/octet-stream");
+    let got = e.call("read", json!({"path": "scan.bin"})).await;
+    assert_eq!(pdf_bytes_of(&got), sniffed);
+}
+
+#[tokio::test]
+async fn pdf_size_caps_and_unchanged_text_and_image_results() {
+    let e = env();
+    let size = i64::try_from(MAX_PDF_BYTES).unwrap() + 1;
+    for (name, content_type, error) in [
+        ("big.pdf", "application/pdf", "pdf_too_large"),
+        ("big.txt", "text/plain", "not_text"),
+        ("big.bin", "application/octet-stream", "not_text"),
+    ] {
+        e.files
+            .insert(USER, &format!("agents/{AGENT}/{name}"), "none", size);
+        e.files
+            .set_content_type(USER, &format!("agents/{AGENT}/{name}"), content_type);
+        let got = e.call("read", json!({"path": name})).await;
+        assert_eq!(got, json!({"error": error}), "{name}");
+    }
+    // An image type stays an image, whatever its bytes; text keeps its result.
+    seed_file(&e, "x.png", b"%PDF-1.7", "image/png");
+    let got = e.call("read", json!({"path": "x.png"})).await;
+    assert_eq!(got, json!({"error": "not_text"}));
+    seed_file(&e, "t.txt", b"text with %PDF- inside", "text/plain");
+    let got = e.call("read", json!({"path": "t.txt"})).await;
+    assert_eq!(got["text"], "text with %PDF- inside");
+}
+
+#[tokio::test]
+async fn a_pdf_read_keeps_refusing_uploads_and_paths_outside_the_folder() {
+    let e = env();
+    let path = "uploads/01ARZ3NDEKTSV4RRFFQ69G5FAV/doc.pdf";
+    e.objects.insert("up", b"%PDF-1.7", "application/pdf");
+    e.files.insert(USER, path, "up", 8);
+    e.files.set_content_type(USER, path, "application/pdf");
+    let got = e.call("read", json!({"path": format!("/{path}")})).await;
+    assert_eq!(got, json!({"error": PATH_OUTSIDE}));
+    let got = e.call("read", json!({"path": "../doc.pdf"})).await;
+    assert_eq!(got, json!({"error": PATH_OUTSIDE}));
 }

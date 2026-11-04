@@ -36,7 +36,11 @@ fn args(pin: &PinnedRef) -> Value {
 }
 
 fn decoded(v: &Value) -> Vec<u8> {
-    let data = v["data_base64"].as_str().unwrap();
+    decoded_field(v, "data_base64")
+}
+
+fn decoded_field(v: &Value, field: &str) -> Vec<u8> {
+    let data = v[field].as_str().unwrap();
     base64::engine::general_purpose::STANDARD
         .decode(data)
         .unwrap()
@@ -181,13 +185,6 @@ async fn text_keeps_the_limits_of_a_text_read() {
         e.call("view", args(&pin)).await,
         json!({"error": "not_text"})
     );
-
-    let e = env();
-    let pin = attached(&e, b"%PDF\0\xff", "application/pdf");
-    assert_eq!(
-        e.call("view", args(&pin)).await,
-        json!({"error": "not_text"})
-    );
 }
 
 #[tokio::test]
@@ -253,4 +250,71 @@ async fn write_and_delete_cannot_reach_uploads_by_any_spelling() {
     let rows = e.files.files_of(USER);
     assert_eq!(rows.iter().filter(|f| f.path == PATH).count(), 1);
     assert_eq!(rows.iter().find(|f| f.path == PATH), before.first());
+}
+
+#[tokio::test]
+async fn a_pdf_is_returned_as_exact_bytes_by_content_type_or_by_magic() {
+    let e = env();
+    let declared = b"%PDF\0\xff";
+    let pin = attached(&e, declared, "application/pdf; charset=binary");
+    let got = e.call("view", args(&pin)).await;
+    assert_eq!(decoded_field(&got, "pdf_base64"), declared);
+    assert_eq!(got["media_type"], "application/pdf");
+    assert_eq!(got["path"], format!("/{PATH}"));
+    assert_eq!(got["version"], 1);
+    assert_eq!(got["sha256"], json!(pin.sha256));
+    assert_eq!(got["size_bytes"], 6);
+    assert!(got.get("text").is_none() && got.get("data_base64").is_none());
+
+    let e = env();
+    let sniffed = b"%PDF-1.7 \0\xff body";
+    let pin = attached(&e, sniffed, "application/octet-stream");
+    let got = e.call("view", args(&pin)).await;
+    assert_eq!(decoded_field(&got, "pdf_base64"), sniffed);
+}
+
+#[tokio::test]
+async fn a_pdf_at_the_cap_is_returned_and_a_declared_pdf_over_it_is_a_clear_error() {
+    let e = env();
+    let at_cap = vec![b'%'; MAX_PDF_BYTES];
+    let pin = attached(&e, &at_cap, "application/pdf");
+    let got = e.call("view", args(&pin)).await;
+    assert_eq!(decoded_field(&got, "pdf_base64").len(), MAX_PDF_BYTES);
+
+    let e = env();
+    let over = vec![b'%'; MAX_PDF_BYTES + 1];
+    let pin = attached(&e, &over, "application/pdf");
+    let got = e.call("view", args(&pin)).await;
+    assert_eq!(got, json!({"error": "pdf_too_large"}));
+
+    // Not declared a PDF and over the cap: not text, as before.
+    let e = env();
+    let pin = attached(&e, &over, "application/octet-stream");
+    let got = e.call("view", args(&pin)).await;
+    assert_eq!(got, json!({"error": "not_text"}));
+}
+
+#[tokio::test]
+async fn a_pdf_keeps_every_access_check_of_a_view() {
+    let e = env();
+    let pdf = b"%PDF-1.7 body";
+    let pin = upload(&e, pdf, "application/pdf");
+    assert_eq!(e.call("view", args(&pin)).await, json!({"error": REFUSED}));
+    e.files.attach(USER, AGENT, TASK, pin.clone());
+    e.files.set_sha256(USER, PATH, &sha_of(b"new"));
+    assert_eq!(e.call("view", args(&pin)).await, json!({"error": REFUSED}));
+    e.files.set_sha256(USER, PATH, &pin.sha256);
+    e.objects.insert("up", b"%PDF-evil", "application/pdf");
+    assert_eq!(e.call("view", args(&pin)).await, json!({"error": REFUSED}));
+}
+
+#[tokio::test]
+async fn an_image_type_with_pdf_bytes_stays_on_the_image_path() {
+    let e = env();
+    let bytes = b"%PDF-1.7 body";
+    let pin = attached(&e, bytes, "image/png");
+    let got = e.call("view", args(&pin)).await;
+    assert_eq!(decoded(&got), bytes);
+    assert_eq!(got["media_type"], "image/png");
+    assert!(got.get("pdf_base64").is_none());
 }

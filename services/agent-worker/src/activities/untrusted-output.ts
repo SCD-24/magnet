@@ -90,7 +90,7 @@ export function computerResult(
 /** Image types the view action shows to a model; matches the Computer Runtime's list. */
 const VIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const VIEW_NOT_TEXT =
-  "not_text: this file type cannot be read directly, or it is over 1 MiB. Uploaded files are not copied to your computer either. If you have a computer, ask the user to put a copy in Shared files, and you may then open it in the VM; otherwise tell the user you can't read it.";
+  "not_text: this file type cannot be read directly (only text, images and PDFs can be), or it is over 1 MiB. Uploaded files are not copied to your computer either. If you have a computer, ask the user to put a copy in Shared files, and you may then open it in the VM; otherwise tell the user you can't read it.";
 /** What the model is told for each error the runtime answers a view with. */
 const VIEW_ERRORS = new Map([
   [

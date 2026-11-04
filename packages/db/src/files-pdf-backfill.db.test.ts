@@ -1,0 +1,77 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrate, migrationsDir } from './migrate.js';
+import { dbUrl } from './__fixtures__/db.js';
+
+const MIGRATION_FILE = '0092_files_pdf.sql';
+/** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
+const MIGRATION_LOCK_KEY = 7_421_001;
+const SYSTEM_USER = '00000000000000000000000000';
+const STALE = 'stale';
+const FILES_ROW = `SELECT schema, risk_classes, description FROM tools.tool_version
+  WHERE tool_id = 'files' AND version = 1 AND user_id IS NULL`;
+
+describe.skipIf(!dbUrl)('files pdf descriptions migration 0092 (integration)', () => {
+  let c: pg.Client;
+  const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'files');
+
+  beforeAll(async () => {
+    await migrate(dbUrl);
+    c = new pg.Client({ connectionString: dbUrl });
+    await c.connect();
+  });
+
+  afterAll(async () => {
+    await c.end();
+  });
+
+  /** Make the seeded row stale the way a database migrated up to 0091 has it, then re-apply. */
+  async function staleThenReapply(): Promise<void> {
+    await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+    await c.query('ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY');
+    await c.query('ALTER TABLE tools.tool_version DISABLE TRIGGER tool_version_immutable');
+    await c.query("SELECT set_config('app.user_id', $1, true)", [SYSTEM_USER]);
+    await c.query(
+      `UPDATE tools.tool_version SET description = $1,
+         schema = jsonb_set(schema, '{actions,read,description}', to_jsonb($1::text))
+       WHERE tool_id = 'files' AND version = 1 AND user_id IS NULL`,
+      [STALE],
+    );
+    await c.query('ALTER TABLE tools.tool_version ENABLE TRIGGER tool_version_immutable');
+    await c.query('ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY');
+    await c.query(readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8'));
+  }
+
+  it('leaves the seeded row equal to the contract, with the PDF wording', async () => {
+    const res = await c.query(FILES_ROW);
+    expect(res.rows[0]).toEqual({
+      schema: seed?.schema,
+      risk_classes: seed?.riskClasses,
+      description: seed?.description,
+    });
+    const actions = (seed?.schema as { actions: Record<string, { description: string }> }).actions;
+    expect(actions['read']?.description).toContain('PDF');
+    expect(actions['view']?.description).toContain('PDF');
+  });
+
+  it('rewrites a stale row to the contract and a second run changes nothing', async () => {
+    await c.query('BEGIN');
+    try {
+      await staleThenReapply();
+      const first = await c.query(FILES_ROW);
+      expect(first.rows[0].description).not.toBe(STALE);
+      expect(first.rows[0]).toEqual({
+        schema: seed?.schema,
+        risk_classes: seed?.riskClasses,
+        description: seed?.description,
+      });
+      await c.query(readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8'));
+      expect((await c.query(FILES_ROW)).rows).toEqual(first.rows);
+    } finally {
+      await c.query('ROLLBACK');
+    }
+  });
+});

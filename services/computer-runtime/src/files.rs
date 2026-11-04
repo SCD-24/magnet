@@ -9,7 +9,7 @@
 //! decision exactly as for computer actions (same refusal reasons, claim and audit events, and
 //! the same refusal while the user holds the input lock) but needs no VM. Expected failures
 //! (`not_found`, `version_conflict`, `quota_exceeded`, `too_large`, `not_text`,
-//! `path_outside_agent_folder`, `attachment_refused`, `image_too_large`) are returned as `{"error": code}` results so the model can act
+//! `path_outside_agent_folder`, `attachment_refused`, `image_too_large`, `pdf_too_large`) are returned as `{"error": code}` results so the model can act
 //! on them.
 
 // `tonic::Status` is the error type of every gRPC-facing call.
@@ -40,14 +40,15 @@ use crate::shared::{Caller, ObjectStore, SharedError};
 
 pub use attachment::{
     is_upload, pinned_refs, refuse_upload, AttachmentSource, PinnedRef, ATTACHMENT_REFUSED,
-    IMAGE_TOO_LARGE, MAX_IMAGE_BASE64_CHARS, MAX_IMAGE_BYTES, RESERVED_PATH, UPLOADS_PREFIX,
+    IMAGE_TOO_LARGE, MAX_IMAGE_BASE64_CHARS, MAX_IMAGE_BYTES, MAX_PDF_BYTES, PDF_TOO_LARGE,
+    RESERVED_PATH, UPLOADS_PREFIX,
 };
+use attachment::{pdf_limit, pdf_or_text};
 use fail::{backend, persisted, Fail};
 pub use mem::{MemFileEvent, MemFiles, MemObjects};
 pub use parse::{action_of, folder_of, Action};
 use parse::{rel_of, scope, scope_list, scope_read, shown};
 pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
-use text::text_result;
 
 /// Prefix of the tool references this module executes.
 pub const TOOL_PREFIX: &str = "files@1:";
@@ -257,16 +258,14 @@ impl FileActions {
             .get(&caller.user_id, &full)
             .await?
             .ok_or("not_found")?;
-        if usize::try_from(file.size_bytes).map_or(true, |n| n > MAX_FETCH_BYTES) {
-            return Err("not_text".into());
-        }
+        let limit = pdf_limit(&file)?;
         let bytes = objects
-            .get_object(&file.object_key, MAX_FETCH_BYTES, self.clock.now_secs())
+            .get_object(&file.object_key, limit, self.clock.now_secs())
             .await
             .map_err(backend)?
             .ok_or(Fail::Consumed(SharedError::ObjectMissing))?;
         let path = shown(&caller.agent_id, shared, &file.path);
-        text_result(&path, &file, bytes, offset, max_chars)
+        pdf_or_text(&path, &file, bytes, (offset, max_chars))
     }
 
     async fn list(
