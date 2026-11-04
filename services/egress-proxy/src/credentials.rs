@@ -2,9 +2,14 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use tokio::time::Instant;
+
+use crate::vm::policy::normalize_host;
 
 /// Longest accepted `uid` / credential handle.
 pub const MAX_SEGMENT_LEN: usize = 128;
@@ -12,6 +17,12 @@ pub const MAX_SEGMENT_LEN: usize = 128;
 const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
 /// Timeout for Vault requests.
 const VAULT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Handle prefix of user secrets, the only credentials the host index may name.
+const USER_HANDLE_PREFIX: &str = "user.";
+/// How long a host index answer (present or missing) is reused.
+pub const INDEX_TTL: Duration = Duration::from_secs(30);
+/// Most host index answers kept in memory.
+pub const INDEX_CACHE_MAX: usize = 1024;
 
 /// A header to inject into the outbound request. The value is a secret.
 pub struct Credential {
@@ -30,6 +41,25 @@ impl fmt::Debug for Credential {
     }
 }
 
+/// A credential with the one host its record pins it to, when it names one.
+#[derive(Debug)]
+pub struct CredentialRecord {
+    /// The header to inject.
+    pub cred: Credential,
+    /// The only destination host this credential may be sent to.
+    pub host: Option<String>,
+}
+
+impl CredentialRecord {
+    /// True unless the record pins another host than `host`.
+    #[must_use]
+    pub fn allows(&self, host: &str) -> bool {
+        self.host
+            .as_deref()
+            .is_none_or(|pin| normalize_host(pin) == normalize_host(host))
+    }
+}
+
 /// Credential lookup failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CredError {
@@ -37,6 +67,8 @@ pub enum CredError {
     NotOwned,
     /// The store failed; the proxy fails closed with 502.
     Unavailable,
+    /// The credential is pinned to another host (`credential_host_mismatch`).
+    HostMismatch,
 }
 
 /// Source of credentials, keyed by the owning user and handle.
@@ -44,6 +76,18 @@ pub enum CredError {
 pub trait CredentialStore: Send + Sync {
     /// Resolves `handle` only if it belongs to `uid`.
     async fn resolve(&self, uid: &str, handle: &str) -> Result<Credential, CredError>;
+
+    /// [`Self::resolve`] plus the record's host pin; stores without pins have none.
+    async fn resolve_record(&self, uid: &str, handle: &str) -> Result<CredentialRecord, CredError> {
+        let cred = self.resolve(uid, handle).await?;
+        Ok(CredentialRecord { cred, host: None })
+    }
+
+    /// The handle `uid` stored for `host`, `None` if there is none. Stores
+    /// without a host index fail closed.
+    async fn host_handle(&self, _uid: &str, _host: &str) -> Result<Option<String>, CredError> {
+        Err(CredError::Unavailable)
+    }
 }
 
 /// Store used when Vault is not configured: every lookup fails closed.
@@ -102,22 +146,29 @@ pub fn parse_cred_pins(raw: &str) -> Result<HashMap<String, String>, String> {
 }
 
 #[derive(Deserialize)]
-struct Outer {
-    data: Inner,
+struct Outer<T> {
+    data: Inner<T>,
 }
 
 #[derive(Deserialize)]
-struct Inner {
-    data: Secret,
+struct Inner<T> {
+    data: T,
 }
 
 #[derive(Deserialize)]
 struct Secret {
     header: String,
     value: String,
+    host: Option<String>,
 }
 
-/// Vault KV v2 backed store (`secret/data/users/<uid>/creds/<handle>`).
+#[derive(Deserialize)]
+struct HostEntry {
+    handle: String,
+}
+
+/// Vault KV v2 backed store (`secret/data/users/<uid>/creds/<handle>`, host
+/// index `secret/data/users/<uid>/hosts/<host>`).
 pub struct VaultStore {
     client: reqwest::Client,
     addr: String,
@@ -171,29 +222,128 @@ impl VaultStore {
             CredError::Unavailable
         })
     }
-}
 
-#[tonic::async_trait]
-impl CredentialStore for VaultStore {
-    async fn resolve(&self, uid: &str, handle: &str) -> Result<Credential, CredError> {
-        if !safe_segment(uid) || !safe_handle(handle) {
-            return Err(CredError::NotOwned);
-        }
-        let path = format!("/v1/secret/data/users/{uid}/creds/{handle}");
-        let resp = self.fetch(format!("{}{path}", self.addr)).await?;
+    /// Reads a KV v2 document under `secret/data/`; `None` when it is missing.
+    async fn read_kv<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, CredError> {
+        let url = format!("{}/v1/secret/data/{path}", self.addr);
+        let resp = self.fetch(url).await?;
         let status = resp.status();
         if status == reqwest::StatusCode::NOT_FOUND {
-            return Err(CredError::NotOwned);
+            return Ok(None);
         }
         if !status.is_success() {
             tracing::warn!(status = status.as_u16(), "vault returned an error");
             return Err(CredError::Unavailable);
         }
-        let body: Outer = resp.json().await.map_err(|_| CredError::Unavailable)?;
-        let Secret { header, value } = body.data.data;
-        if header.is_empty() || value.is_empty() {
+        let body: Outer<T> = resp.json().await.map_err(|_| CredError::Unavailable)?;
+        Ok(Some(body.data.data))
+    }
+}
+
+#[tonic::async_trait]
+impl CredentialStore for VaultStore {
+    async fn resolve(&self, uid: &str, handle: &str) -> Result<Credential, CredError> {
+        Ok(self.resolve_record(uid, handle).await?.cred)
+    }
+
+    async fn resolve_record(&self, uid: &str, handle: &str) -> Result<CredentialRecord, CredError> {
+        if !safe_segment(uid) || !safe_handle(handle) {
+            return Err(CredError::NotOwned);
+        }
+        let path = format!("users/{uid}/creds/{handle}");
+        let secret: Option<Secret> = self.read_kv(&path).await?;
+        let Secret {
+            header,
+            value,
+            host,
+        } = secret.ok_or(CredError::NotOwned)?;
+        if header.is_empty() || value.is_empty() || host.as_deref() == Some("") {
             return Err(CredError::Unavailable);
         }
-        Ok(Credential { header, value })
+        let cred = Credential { header, value };
+        Ok(CredentialRecord { cred, host })
+    }
+
+    async fn host_handle(&self, uid: &str, host: &str) -> Result<Option<String>, CredError> {
+        if !safe_segment(uid) || !safe_handle(host) {
+            return Ok(None);
+        }
+        let path = format!("users/{uid}/hosts/{host}");
+        let Some(HostEntry { handle }) = self.read_kv(&path).await? else {
+            return Ok(None);
+        };
+        if !handle.starts_with(USER_HANDLE_PREFIX) || !safe_handle(&handle) {
+            return Err(CredError::Unavailable);
+        }
+        Ok(Some(handle))
+    }
+}
+
+#[derive(Clone)]
+struct IndexAnswer {
+    handle: Option<String>,
+    read_at: Instant,
+}
+
+impl IndexAnswer {
+    fn is_fresh(&self) -> bool {
+        self.read_at.elapsed() < INDEX_TTL
+    }
+}
+
+/// Host index answers per `(uid, host)`, for [`INDEX_TTL`]. Errors are never
+/// cached: the next caller asks the store again.
+#[derive(Default)]
+pub struct HostIndexCache {
+    entries: Mutex<HashMap<(String, String), IndexAnswer>>,
+}
+
+impl HostIndexCache {
+    fn lock(&self) -> MutexGuard<'_, HashMap<(String, String), IndexAnswer>> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn store(&self, key: (String, String), handle: Option<String>) {
+        let mut entries = self.lock();
+        if entries.len() >= INDEX_CACHE_MAX {
+            entries.retain(|_, answer| answer.is_fresh());
+        }
+        if entries.len() >= INDEX_CACHE_MAX {
+            entries.clear();
+        }
+        let read_at = Instant::now();
+        entries.insert(key, IndexAnswer { handle, read_at });
+    }
+
+    /// Answers currently held.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.lock().len()
+    }
+
+    /// True when no answer is held.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The handle `uid` stored for `host`, from the cache or `creds`.
+    ///
+    /// # Errors
+    /// The store failed.
+    pub async fn lookup(
+        &self,
+        creds: &dyn CredentialStore,
+        uid: &str,
+        host: &str,
+    ) -> Result<Option<String>, CredError> {
+        let key = (uid.to_owned(), host.to_owned());
+        let cached = self.lock().get(&key).cloned();
+        if let Some(answer) = cached.filter(IndexAnswer::is_fresh) {
+            return Ok(answer.handle);
+        }
+        let handle = creds.host_handle(uid, host).await?;
+        self.store(key, handle.clone());
+        Ok(handle)
     }
 }

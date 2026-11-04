@@ -1,5 +1,6 @@
 //! `exec` inputs and the `systemd-run` units: the exec unit and the desktop unit share one sandbox.
 
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, Limits};
 use crate::shared::{self, run_ok};
 use crate::transport::{Transport, EGRESS_PROXY_URL};
+use crate::trust;
 
 /// Longest `exec` command, in bytes.
 pub const EXEC_COMMAND_MAX_BYTES: usize = 65_536;
@@ -257,6 +259,17 @@ impl DesktopManager {
 
     /// Sandbox, limits and network rules shared by an agent's desktop unit and its `exec` units.
     fn sandbox_props(&self, user: &str, shared: bool) -> Vec<String> {
+        let ca_env = trust::ca_env(Path::new("/"));
+        self.sandbox_props_with(user, shared, ca_env)
+    }
+
+    /// [`Self::sandbox_props`] with the VM CA's environment (`ca_env`, empty when none).
+    pub(super) fn sandbox_props_with(
+        &self,
+        user: &str,
+        shared: bool,
+        ca_env: Vec<String>,
+    ) -> Vec<String> {
         let home = self.home(user);
         let run_dir = self.run_dir(user);
         let mut writable = format!("{home} {run_dir}");
@@ -284,7 +297,11 @@ impl DesktopManager {
             // The session script creates the cookie here; exec units connect with it.
             format!("Environment=XAUTHORITY={}", self.xauthority(user)),
         ];
-        props.into_iter().chain(self.network_props()).collect()
+        props
+            .into_iter()
+            .chain(self.network_props())
+            .chain(ca_env)
+            .collect()
     }
 
     /// `RestrictAddressFamilies` of the unit: IP families only where the egress relay exists.

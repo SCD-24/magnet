@@ -1,6 +1,12 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
-import { IntentJudge, MessageRole, ModelGateway, ProviderConnections } from '@magnet/guard-proto';
+import {
+  IntentJudge,
+  MessageRole,
+  ModelGateway,
+  ProviderConnections,
+  UserSecrets,
+} from '@magnet/guard-proto';
 import type {
   ChatMessage,
   ContentBlock,
@@ -13,6 +19,7 @@ import type { ModelRef } from './config.js';
 import { loadConnections, providersFor, resolveCandidates } from './connected.js';
 import type { Connected } from './connected.js';
 import { createProviderConnections } from './connections.js';
+import { createUserSecrets } from './secrets.js';
 import { costMicros } from './cost.js';
 import { isUlid, isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
@@ -237,7 +244,7 @@ function callerGuarded<R, T>(allowed: readonly string[], run: (req: R) => Promis
 }
 
 /**
- * Register the ModelGateway and ProviderConnections services on a Connect router. Each RPC is
+ * Register the ModelGateway, ProviderConnections and UserSecrets services on a Connect router. Each RPC is
  * limited to its allowed caller SPIFFE IDs (see MODEL_GATEWAY_CALLERS; overridable via
  * `deps.callers`).
  * @param router - the router.
@@ -252,4 +259,5 @@ export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps):
   });
   router.service(IntentJudge, { judge: callerGuarded(allowed.judge, createIntentJudge(deps)) });
   router.service(ProviderConnections, createProviderConnections(deps));
+  router.service(UserSecrets, createUserSecrets(deps));
 }

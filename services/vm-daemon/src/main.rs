@@ -37,6 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         service_kit::health_router(SERVICE_NAME),
         shutdown(),
     ));
+    vm_daemon::trust::install(&SystemHost, Path::new("/")).await;
     if transport == Transport::Vsock {
         // Fatal: a daemon without the relay port would leave it to whoever binds it first.
         transport::start_egress_relay(transport::EGRESS_PROXY_ADDR, shutdown())

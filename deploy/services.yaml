@@ -777,6 +777,7 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      VAULT_ADDR: http://vault:8200
       EGRESS_TLS_CERT: /var/run/magnet/tls/tls.crt
       EGRESS_TLS_KEY: /var/run/magnet/tls/tls.key
       EGRESS_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
@@ -787,16 +788,30 @@ services:
       EGRESS_MAX_RESPONSE_BYTES: '5242880'
       # credential handle -> the only host that may receive it (comma-separated handle=host pins).
       EGRESS_CRED_HOST_PINS: 'web-search=api.search.brave.com'
+      # Agent VM CA (cert + key) for TLS interception; the same CA computer-runtime stages on guests.
+      # Env and mount always travel together: a half-set CA is a startup error.
+      EGRESS_VM_CA_CERT: /var/run/magnet/vm-ca/ca.crt
+      EGRESS_VM_CA_KEY: /var/run/magnet/vm-ca/ca.key
+    secretEnv:
+      VAULT_TOKEN:
+        path: magnet/egress-proxy/vault
+        key: token
     mtls:
       prefix: EGRESS
       mountPath: /var/run/magnet/tls
+    secretFiles:
+      - mountPath: /var/run/magnet/vm-ca
+        path: magnet/egress-proxy/vm-ca
+        keys: [ca.crt, ca.key]
     # VM listener for the agent desktops. Compose only; 4213 is deliberately not in `ports`, so it is never published on the host.
     compose:
       env:
+        VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
         EGRESS_VM_PROXY_PORT: '4213'
         # Per-VM fair-use limits: max concurrent connections and daily bytes per VM.
         EGRESS_VM_MAX_CONNS_PER_VM: '64'
         EGRESS_VM_DAILY_BYTES_PER_VM: '21474836480'
+      dependsOn: [vault]
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -843,6 +858,8 @@ services:
       COMPUTER_TLS_CERT: /var/run/magnet/tls/tls.crt
       COMPUTER_TLS_KEY: /var/run/magnet/tls/tls.key
       COMPUTER_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
+      # Public cert only of the agent VM CA, staged on guest config drives; never the key.
+      COMPUTER_VM_CA_CERT: /var/run/magnet/vm-ca/ca.crt
     secretEnv:
       DATABASE_URL:
         path: magnet/computer-runtime/db
@@ -850,6 +867,10 @@ services:
     mtls:
       prefix: COMPUTER
       mountPath: /var/run/magnet/tls
+    secretFiles:
+      - mountPath: /var/run/magnet/vm-ca
+        path: magnet/computer-runtime/vm-ca
+        keys: [ca.crt]
     # Compose runs the real Firecracker driver by default (VM_DRIVER=fake in .env on hosts without
     # /dev/kvm). Privileged for /dev/kvm, the jailer (chroot, mknod, setuid) and `ip netns`. The
     # image dir is `pnpm vm:image`'s output: <dir>/<VM_IMAGE_VERSION>/{rootfs.ext4,vmlinux} and

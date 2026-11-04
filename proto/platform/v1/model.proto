@@ -20,6 +20,16 @@ service ProviderConnections {
   rpc HasCredentials(HasCredentialsRequest) returns (HasCredentialsResponse);
 }
 
+// UserSecrets stores a user's own host-pinned secrets in Vault for the egress proxy.
+// Callable by platform-api only. No RPC ever returns the secret value.
+service UserSecrets {
+  // PutSecret stores (or replaces) the secret <name>. One secret per (user, host):
+  // a different name for an already-used host is AlreadyExists.
+  rpc PutSecret(PutSecretRequest) returns (PutSecretResponse);
+  // DeleteSecret removes the secret and its host index entry. Idempotent.
+  rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+}
+
 // ProviderConnection is the non-secret state of one connected provider.
 message ProviderConnection {
   // 'anthropic' | 'openai' | 'openrouter'.
@@ -319,3 +329,28 @@ message ModelPricing {
   // USD per 1M output tokens.
   double output_per_million = 2;
 }
+
+message PutSecretRequest {
+  string user_id = 1;
+  // [a-z0-9-]{1,40}; the credential handle is user.<name>.
+  string name = 2;
+  // Pinned lowercase DNS host name (no port, wildcard or IP address).
+  string host = 3;
+  // 'bearer' | 'basic' | 'header'.
+  string scheme = 4;
+  // Header name; required for scheme 'header' only.
+  string header = 5;
+  // Username; required for scheme 'basic' only.
+  string username = 6;
+  // The raw secret value. Never logged or returned.
+  string value = 7;
+}
+
+message PutSecretResponse {}
+
+message DeleteSecretRequest {
+  string user_id = 1;
+  string name = 2;
+}
+
+message DeleteSecretResponse {}

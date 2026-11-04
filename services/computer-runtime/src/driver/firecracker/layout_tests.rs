@@ -149,3 +149,13 @@ fn the_socket_path_check_covers_the_relay_sockets() {
         .iter()
         .all(|s| s.as_os_str().len() <= MAX_SOCKET_PATH));
 }
+
+#[test]
+fn owner_ids_are_non_empty_ascii_alphanumerics() {
+    assert_eq!(validate_owner_id("User42").unwrap(), "User42");
+    for bad in ["", "a b", "a\n", "a-b", "é"] {
+        assert!(validate_owner_id(bad).is_err(), "{bad:?}");
+    }
+    let l = VmLayout::new(&cfg(false), ID).unwrap();
+    assert_eq!(l.owner_file(), l.root().join("owner"));
+}

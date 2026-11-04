@@ -13,6 +13,9 @@ mod routines;
 mod routines_tests;
 mod rules;
 mod sandbox;
+mod secrets;
+#[cfg(test)]
+mod secrets_tests;
 mod skills;
 #[cfg(test)]
 mod skills_tests;
@@ -29,6 +32,7 @@ pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
 pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOOL_PREFIX};
 use sandbox::is_internal_runtime;
+pub use secrets::{is_secrets_tool, INTERNAL_SECRETS_DESTINATION, SECRETS_TOOL_PREFIX};
 pub use skills::{is_skills_tool, INTERNAL_SKILLS_DESTINATION, SKILLS_TOOL_PREFIX};
 
 /// Stage name: always-ask rules.
@@ -74,10 +78,13 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
     is_computer_tool(tool_ref) || is_files_tool(tool_ref)
 }
 
-/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines or skills action.
+/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills or
+/// secrets action.
 #[must_use]
 pub fn is_worker_executed(tool_ref: &str) -> bool {
-    routines::is_worker_executed(tool_ref) || skills::is_worker_executed(tool_ref)
+    routines::is_worker_executed(tool_ref)
+        || skills::is_worker_executed(tool_ref)
+        || secrets::is_worker_executed(tool_ref)
 }
 
 /// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.
@@ -320,13 +327,16 @@ pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision
     apply_taint(ctx, judged)
 }
 
-/// Whether the action is a `WriteReversible` on one of the sandboxes exempt from the taint ASK:
-/// `internal:files` or `internal:computer`.
+/// Whether the action is a `WriteReversible` on one of the destinations exempt from the taint ASK:
+/// `internal:files`, `internal:computer` or `internal:secrets` (a request only creates a pending
+/// row the user fills).
 fn is_taint_exempt(ctx: &EvalCtx<'_>) -> bool {
     ctx.risk == RiskClass::WriteReversible
         && matches!(
             ctx.destination,
-            INTERNAL_FILES_DESTINATION | INTERNAL_COMPUTER_DESTINATION
+            INTERNAL_FILES_DESTINATION
+                | INTERNAL_COMPUTER_DESTINATION
+                | INTERNAL_SECRETS_DESTINATION
         )
 }
 

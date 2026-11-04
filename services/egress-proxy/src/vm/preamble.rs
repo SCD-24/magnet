@@ -1,4 +1,6 @@
-//! The `MAGNET-VM 1 <vm_id>\r\n` line a guest sends before its HTTP bytes.
+//! The line in front of a guest connection's HTTP bytes: `MAGNET-VM 1 <vm_id>\r\n`
+//! or `MAGNET-VM 2 <vm_id> <user_id>\r\n`. The host-side computer-runtime relay
+//! writes it before any guest byte, so a guest cannot choose its content.
 
 use std::time::Duration;
 
@@ -8,6 +10,8 @@ use crate::decision::{ReasonCode, VM_PREAMBLE_INVALID};
 
 /// Fixed line prefix (magic and version).
 pub const PREAMBLE_PREFIX: &str = "MAGNET-VM 1 ";
+/// Fixed line prefix of the version that also names the VM's user.
+pub const PREAMBLE_V2_PREFIX: &str = "MAGNET-VM 2 ";
 /// Maximum preamble length in bytes, CRLF included.
 pub const MAX_PREAMBLE_BYTES: usize = 80;
 /// Time allowed to receive the whole preamble.
@@ -16,6 +20,15 @@ pub const PREAMBLE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_VM_ID_LEN: usize = 64;
 /// Line terminator.
 const CRLF: &[u8] = b"\r\n";
+
+/// What a preamble says about the connection.
+#[derive(Debug, PartialEq, Eq)]
+pub struct VmPreamble {
+    /// Guest VM id.
+    pub vm_id: String,
+    /// Owner of the VM (version 2 only); enables credential injection.
+    pub user_id: Option<String>,
+}
 
 /// Why a preamble was rejected.
 #[derive(Debug, PartialEq, Eq)]
@@ -60,20 +73,40 @@ async fn read_line<R: AsyncRead + Unpin>(r: &mut R) -> Result<Vec<u8>, PreambleE
     Err(PreambleError::Malformed)
 }
 
-fn parse_line(line: &[u8]) -> Result<String, PreambleError> {
+fn valid_user_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn parse_v2(rest: &str) -> Option<VmPreamble> {
+    let (vm_id, user_id) = rest.split_once(' ')?;
+    (valid_vm_id(vm_id) && valid_user_id(user_id)).then(|| VmPreamble {
+        vm_id: vm_id.to_owned(),
+        user_id: Some(user_id.to_owned()),
+    })
+}
+
+fn parse_v1(rest: &str) -> Option<VmPreamble> {
+    valid_vm_id(rest).then(|| VmPreamble {
+        vm_id: rest.to_owned(),
+        user_id: None,
+    })
+}
+
+fn parse_line(line: &[u8]) -> Result<VmPreamble, PreambleError> {
     let text = std::str::from_utf8(&line[..line.len() - CRLF.len()])
         .map_err(|_| PreambleError::Malformed)?;
-    text.strip_prefix(PREAMBLE_PREFIX)
-        .filter(|id| valid_vm_id(id))
-        .map(str::to_owned)
-        .ok_or(PreambleError::Malformed)
+    let parsed = match text.strip_prefix(PREAMBLE_V2_PREFIX) {
+        Some(rest) => parse_v2(rest),
+        None => text.strip_prefix(PREAMBLE_PREFIX).and_then(parse_v1),
+    };
+    parsed.ok_or(PreambleError::Malformed)
 }
 
 /// Reads and validates the preamble, consuming exactly its bytes.
 ///
 /// # Errors
 /// [`PreambleError`] on a bad line, a stream error, or the 5 s deadline.
-pub async fn read_preamble<R: AsyncRead + Unpin>(r: &mut R) -> Result<String, PreambleError> {
+pub async fn read_preamble<R: AsyncRead + Unpin>(r: &mut R) -> Result<VmPreamble, PreambleError> {
     read_preamble_within(r, PREAMBLE_TIMEOUT).await
 }
 
@@ -84,7 +117,7 @@ pub async fn read_preamble<R: AsyncRead + Unpin>(r: &mut R) -> Result<String, Pr
 pub async fn read_preamble_within<R: AsyncRead + Unpin>(
     r: &mut R,
     limit: Duration,
-) -> Result<String, PreambleError> {
+) -> Result<VmPreamble, PreambleError> {
     let line = tokio::time::timeout(limit, read_line(r))
         .await
         .map_err(|_| PreambleError::Timeout)??;

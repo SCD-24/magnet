@@ -88,6 +88,8 @@ pub struct Decision {
     pub caller: CallerKind,
     /// Guest VM id, when the caller is a VM.
     pub vm_id: Option<String>,
+    /// Credential handle injected (never its value), on intercepted requests.
+    pub cred: Option<String>,
 }
 
 /// Logs one `egress.decision` info line.
@@ -102,6 +104,7 @@ pub fn emit(d: &Decision) {
         status = d.status,
         caller = d.caller.as_str(),
         vm_id = d.vm_id.as_deref().unwrap_or(""),
+        cred = d.cred.as_deref().unwrap_or(""),
     );
 }
 

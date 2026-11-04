@@ -64,6 +64,10 @@ describe('seeded first-party tool input schemas', () => {
     'routines.resume': { routine_id: 'r' },
     'routines.delete': { routine_id: 'r' },
     'skills.read': { name: 'code-review' },
+    'secrets.request': {
+      ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' },
+    },
+    'secrets.list': {},
   };
 
   it('accepts click with and without coordinates', () => {

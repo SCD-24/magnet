@@ -6,13 +6,15 @@
 //!
 //! The drive is [`VmLayout::config_drive`], attached as drive `config` (the third drive, guest
 //! `/dev/vdc`) and mounted by the guest at `/etc/magnet`. Its root holds [`ENV_FILE`],
-//! [`CERT_FILE`], [`KEY_FILE`] (mode 0600) and [`BUNDLE_FILE`]. The files are staged in
+//! [`CERT_FILE`], [`KEY_FILE`] (mode 0600), [`BUNDLE_FILE`] and, when a VM CA is configured,
+//! [`VM_CA_FILE`]. The files are staged in
 //! [`VmLayout::config_staging`], inside the VM root, so the private key never leaves it; the
 //! staging directory is removed once the image is built.
 
 use std::ffi::OsStr;
+use std::fs::Permissions;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -21,7 +23,7 @@ use rcgen::{
     KeyUsagePurpose, SanType,
 };
 
-use super::config::FirecrackerConfig;
+use super::config::{ca_certificate_pem, FirecrackerConfig};
 use super::files::{self, io_err};
 use super::layout::VmLayout;
 use super::process::OpGuard;
@@ -46,6 +48,12 @@ pub const CERT_FILE: &str = "tls.crt";
 pub const KEY_FILE: &str = "tls.key";
 /// The trust bundle on the drive.
 pub const BUNDLE_FILE: &str = "bundle.pem";
+/// The VM CA certificate on the drive (mode 0644), staged only when
+/// [`super::config::IssuerCa::vm_ca_cert`] is set. The guest's VM daemon installs it into its trust
+/// store.
+pub const VM_CA_FILE: &str = "magnet-ca.crt";
+/// Mode of [`VM_CA_FILE`]: it is a public certificate.
+const VM_CA_MODE: u32 = 0o644;
 /// Where the guest mounts the drive.
 const GUEST_DIR: &str = "/etc/magnet";
 /// Size of the drive image: an ext4 without a journal, holding four small files.
@@ -170,7 +178,23 @@ async fn stage(
     let chain = chain_pem(&id.cert_pem, &ca_cert);
     files::write_synced(&dir.join(CERT_FILE), chain.as_bytes()).await?;
     files::write_private(&dir.join(KEY_FILE), id.key_pem.as_bytes()).await?;
-    files::write_synced(&dir.join(BUNDLE_FILE), bundle.as_bytes()).await
+    files::write_synced(&dir.join(BUNDLE_FILE), bundle.as_bytes()).await?;
+    stage_vm_ca(cfg, dir).await
+}
+
+/// Writes [`VM_CA_FILE`] when a VM CA is configured. Only the one certificate
+/// ([`ca_certificate_pem`]) of the configured file is written, never anything else it holds.
+async fn stage_vm_ca(cfg: &FirecrackerConfig, dir: &Path) -> Result<(), DriverError> {
+    let Some(file) = &cfg.issuer.vm_ca_cert else {
+        return Ok(());
+    };
+    let cert = ca_certificate_pem(&read(file).await?)
+        .ok_or_else(|| failed("VM CA certificate", &"not a single PEM certificate"))?;
+    let staged = dir.join(VM_CA_FILE);
+    files::write_synced(&staged, cert.as_bytes()).await?;
+    tokio::fs::set_permissions(&staged, Permissions::from_mode(VM_CA_MODE))
+        .await
+        .map_err(|e| io_err(&staged, &e))
 }
 
 /// The leaf PEM followed by the issuer CA PEM (the [`CERT_FILE`] chain).

@@ -43,9 +43,9 @@ impl std::error::Error for MtlsError {}
 /// PEM material for mTLS: own certificate, private key and trust bundle.
 #[derive(Clone)]
 pub struct MtlsConfig {
-    cert: String,
-    key: String,
-    bundle: String,
+    pub(crate) cert: String,
+    pub(crate) key: String,
+    pub(crate) bundle: String,
 }
 
 impl fmt::Debug for MtlsConfig {
@@ -181,7 +181,7 @@ impl SpiffeId {
 }
 
 /// Returns the single URI SAN of a DER certificate (an SVID has exactly one).
-fn single_uri_san(der: &[u8]) -> Result<String, Status> {
+pub(crate) fn single_uri_san(der: &[u8]) -> Result<String, Status> {
     let (_, cert) = x509_parser::parse_x509_certificate(der)
         .map_err(|_| Status::unauthenticated("unparseable peer certificate"))?;
     let san = cert

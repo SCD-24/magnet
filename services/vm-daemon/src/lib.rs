@@ -21,6 +21,7 @@ pub mod stream;
 pub mod sync;
 pub mod token;
 pub mod transport;
+pub mod trust;
 mod ui_tree;
 pub mod vsock;
 

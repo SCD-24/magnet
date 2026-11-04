@@ -24,6 +24,11 @@
       "development": "./src/skills.ts",
       "default": "./dist/skills.js"
     },
+    "./secrets": {
+      "types": "./src/secrets.ts",
+      "development": "./src/secrets.ts",
+      "default": "./dist/secrets.js"
+    },
     "./system-guidance": {
       "types": "./src/system-guidance.ts",
       "development": "./src/system-guidance.ts",

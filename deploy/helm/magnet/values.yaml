@@ -543,14 +543,26 @@ services:
       EGRESS_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       EGRESS_TLS_KEY: '/var/run/magnet/tls/tls.key'
       EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
+      EGRESS_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
+      EGRESS_VM_CA_KEY: '/var/run/magnet/vm-ca/ca.key'
       LOG_LEVEL: 'info'
-    secretEnv: {}
+      VAULT_ADDR: 'http://vault:8200'
+    secretEnv:
+      VAULT_TOKEN:
+        path: 'magnet/egress-proxy/vault'
+        key: 'token'
     dependsOnMigrations: false
     replicas: 1
     resources: {}
     mtls:
       prefix: 'EGRESS'
       mountPath: '/var/run/magnet/tls'
+    secretFiles:
+      - mountPath: '/var/run/magnet/vm-ca'
+        path: 'magnet/egress-proxy/vm-ca'
+        keys:
+          - 'ca.crt'
+          - 'ca.key'
   oauth-broker:
     enabled: true
     kind: 'deployment'
@@ -582,6 +594,7 @@ services:
       COMPUTER_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       COMPUTER_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      COMPUTER_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       LOG_LEVEL: 'info'
     secretEnv:
       DATABASE_URL:
@@ -593,6 +606,11 @@ services:
     mtls:
       prefix: 'COMPUTER'
       mountPath: '/var/run/magnet/tls'
+    secretFiles:
+      - mountPath: '/var/run/magnet/vm-ca'
+        path: 'magnet/computer-runtime/vm-ca'
+        keys:
+          - 'ca.crt'
   web-app:
     enabled: true
     kind: 'static'

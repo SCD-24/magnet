@@ -10,6 +10,7 @@ import { agentPendings, showsWorking, workingAgentIds } from './chatState';
 import { RoomHeader } from './RoomHeader';
 import { RoomMembersControl } from './RoomMembersControl';
 import { MembersSkeleton } from './RoomMembersTrigger';
+import { SecretRequests } from './SecretRequestCard';
 import { Thread } from './Thread';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
@@ -164,6 +165,7 @@ function RoomConversation(props: ConversationProps) {
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
         <RoomThread room={room} agents={agents} api={api} chat={chat} />
+        <SecretRequests {...{ api, agents, onUnauthorized }} state={chat.state} />
         <div className="status" aria-live="polite">
           {showsWorking(chat.state) && <p>Members are working…</p>}
         </div>

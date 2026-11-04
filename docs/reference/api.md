@@ -103,4 +103,8 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **DELETE** | `/v1/me/skills/:key` |  |
 | **GET** | `/v1/agents/:id/skills` |  |
 | **PUT** | `/v1/agents/:id/skills/:key` |  |
+| **GET** | `/v1/secrets` |  |
+| **POST** | `/v1/secrets` |  |
+| **PUT** | `/v1/secrets/:id/value` |  |
+| **DELETE** | `/v1/secrets/:id` |  |
 <!-- generated:end comp:platform-api -->

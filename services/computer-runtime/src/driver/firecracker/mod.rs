@@ -38,6 +38,7 @@ pub mod layout;
 pub mod net;
 pub mod process;
 pub mod relay;
+pub mod relay_tls;
 pub mod renewal;
 pub mod vsock;
 

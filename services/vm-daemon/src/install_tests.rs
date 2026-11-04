@@ -182,7 +182,7 @@ fn expected_script() -> String {
 
 #[test]
 fn the_unit_runs_apt_as_root_behind_the_egress_relay_only() {
-    let cmd = install_unit("magnet-install-1", &names(&["jq", "g++"]));
+    let cmd = install_unit("magnet-install-1", &names(&["jq", "g++"]), &[]);
     assert_eq!(cmd.program, "systemd-run");
     let script = expected_script();
     let env = "Environment=HTTP_PROXY=http://127.0.0.1:3128 HTTPS_PROXY=http://127.0.0.1:3128 http_proxy=http://127.0.0.1:3128 https_proxy=http://127.0.0.1:3128 NO_PROXY=";
@@ -364,4 +364,22 @@ async fn agent_input_dispatches_install_after_its_display_and_control_checks() {
         .await
         .unwrap();
     assert_eq!(json(&out.result)["installed"][0], "jq=1.6-2");
+}
+
+#[test]
+fn the_vm_ca_environment_is_added_to_the_unit_only_when_given() {
+    let packages = names(&["jq"]);
+    let ca = names(&["Environment=NODE_EXTRA_CA_CERTS=/ca.crt"]);
+    let with = install_unit("magnet-install-1", &packages, &ca);
+    let without = install_unit("magnet-install-1", &packages, &[]);
+    assert!(with.args.contains(&ca[0]));
+    assert!(!without
+        .args
+        .iter()
+        .any(|a| a.contains("NODE_EXTRA_CA_CERTS")));
+    assert_eq!(
+        with.args.len(),
+        without.args.len() + 2,
+        "--property and the value"
+    );
 }

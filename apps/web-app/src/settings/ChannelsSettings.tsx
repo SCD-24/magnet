@@ -7,6 +7,7 @@ import { AppearanceSection } from './AppearanceSection';
 import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
 import { ModelProvidersSection } from './ModelProvidersSection';
+import { SecretsSection } from './SecretsSection';
 import { SettingsTabs } from './SettingsTabs';
 import { useIdentities } from './useIdentities';
 import { useRowHighlight } from './useRowHighlight';
@@ -34,6 +35,7 @@ function accountPanel(props: ChannelsSettingsProps, identities: ReturnType<typeo
         {...{ api, onUnauthorized }}
         onChanged={props.onProvidersChanged ?? noop}
       />
+      <SecretsSection {...{ api, onUnauthorized }} />
       <LinkSection
         {...{ api, stepUp, onUnauthorized }}
         onLinked={identities.reload}

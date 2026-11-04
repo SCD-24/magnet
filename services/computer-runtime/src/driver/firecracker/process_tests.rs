@@ -13,7 +13,7 @@ use super::super::ident::tests::fake_proc;
 use super::super::ident::{self, Owner};
 use super::super::ops::tests::stand_in_cfg;
 use super::super::tests::{layout, serve_running};
-use super::super::vsock;
+use super::super::{relay_tls::tests as tls, vsock};
 use super::*;
 
 const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
@@ -226,7 +226,7 @@ async fn the_wait_fails_fast_when_the_vmm_exits() {
 async fn a_vmm_spawns_owning_the_relays_bound_before_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = cfg_in(dir.path(), None, false);
-    cfg.relays.egress_proxy = Some("127.0.0.1:9".into());
+    cfg.relays.egress_proxy = Some(tls::target("127.0.0.1:9"));
     let layout = VmLayout::new(&cfg, ID).unwrap();
     std::fs::create_dir_all(layout.run_dir()).unwrap();
     let vmm = stand_in(&layout, relay::bind(&cfg, &layout).unwrap());
@@ -246,7 +246,7 @@ async fn the_relays_stop_with_the_vmm_and_the_socket_file_stays() {
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let server = serve_running(&api);
     let mut cfg = stand_in_cfg(&env, &api, "");
-    cfg.relays.egress_proxy = Some(target.local_addr().unwrap().to_string());
+    cfg.relays.egress_proxy = Some(tls::target_of(&target));
     std::fs::create_dir_all(l.root()).unwrap();
 
     let mut guard = OpGuard::new(l.clone(), false);
@@ -256,8 +256,8 @@ async fn the_relays_stop_with_the_vmm_and_the_socket_file_stays() {
     let vmm = guard.take_vmm().unwrap();
     guard.disarm();
     let mut guest = UnixStream::connect(&path).await.unwrap();
-    let accepted = tokio::time::timeout(WAIT, target.accept()).await;
-    let (mut host, _) = accepted.expect("not relayed to the target").unwrap();
+    let accepted = tokio::time::timeout(WAIT, tls::accept_mtls(&target)).await;
+    let mut host = accepted.expect("not relayed to the target");
     let expected = format!("MAGNET-VM 1 {}\r\n", l.vm_id());
     let mut preamble = vec![0u8; expected.len()];
     let read = tokio::time::timeout(WAIT, host.read_exact(&mut preamble)).await;

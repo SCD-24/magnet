@@ -3,6 +3,9 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Component, PathBuf};
 
+use rcgen::CertificateParams;
+
+use super::relay_tls::EgressTarget;
 use super::vsock;
 use crate::config::ConfigError;
 
@@ -42,9 +45,9 @@ pub struct RelayTargets {
     /// The runtime's own gRPC listener, for [`vsock::SYNC_PORT`]. Set by the binary; never
     /// read from the environment.
     pub sync: Option<String>,
-    /// The Egress Proxy's forward-proxy listener (`FIRECRACKER_EGRESS_PROXY_ADDR`), for
-    /// [`vsock::EGRESS_PROXY_PORT`].
-    pub egress_proxy: Option<String>,
+    /// The Egress Proxy's VM listener (`FIRECRACKER_EGRESS_PROXY_ADDR`), for
+    /// [`vsock::EGRESS_PROXY_PORT`], with the mTLS client config that dials it.
+    pub egress_proxy: Option<EgressTarget>,
     /// The object store, for [`vsock::OBJECT_STORE_PORT`]: `FIRECRACKER_OBJECT_STORE_ADDR`,
     /// else the host and port of `SHARED_FILES_S3_PUBLIC_ENDPOINT` (the host the guest's
     /// presigned URLs name), else of `SHARED_FILES_S3_ENDPOINT`.
@@ -56,12 +59,15 @@ impl RelayTargets {
     #[must_use]
     pub fn by_port(&self) -> Vec<(u32, &str)> {
         [
-            (vsock::SYNC_PORT, &self.sync),
-            (vsock::EGRESS_PROXY_PORT, &self.egress_proxy),
-            (vsock::OBJECT_STORE_PORT, &self.object_store),
+            (vsock::SYNC_PORT, self.sync.as_deref()),
+            (
+                vsock::EGRESS_PROXY_PORT,
+                self.egress_proxy.as_ref().map(EgressTarget::addr),
+            ),
+            (vsock::OBJECT_STORE_PORT, self.object_store.as_deref()),
         ]
         .into_iter()
-        .filter_map(|(port, target)| target.as_deref().map(|t| (port, t)))
+        .filter_map(|(port, target)| target.map(|t| (port, t)))
         .collect()
     }
 }
@@ -78,6 +84,10 @@ pub struct IssuerCa {
     /// The runtime's own trust bundle (`COMPUTER_TLS_BUNDLE`), copied to each guest's config
     /// drive as the VM daemon's bundle.
     pub bundle: PathBuf,
+    /// The certificate (`COMPUTER_VM_CA_CERT`, a PEM file) of the CA the guests are to trust,
+    /// staged on each config drive; unset stages nothing. Only a certificate is accepted
+    /// ([`ca_certificate_pem`]), so no key can reach a drive through it.
+    pub vm_ca_cert: Option<PathBuf>,
 }
 
 /// How the Firecracker driver runs VMs.
@@ -207,24 +217,60 @@ fn num<T: std::str::FromStr>(
     get(key).map_or(Ok(default), |v| v.parse().map_err(|_| err(key)))
 }
 
-/// The relay targets read from the environment: the egress proxy and the object store
+/// The relay targets read from the environment: the egress proxy (which needs
+/// `COMPUTER_TLS_*`, [`EgressTarget::from_lookup`]) and the object store
 /// ([`object_store_addr`]). The sync target is the binary's to set.
 fn relays(get: &impl Fn(&str) -> Option<String>) -> Result<RelayTargets, ConfigError> {
     Ok(RelayTargets {
         sync: None,
-        egress_proxy: addr(get, "FIRECRACKER_EGRESS_PROXY_ADDR")?,
+        egress_proxy: addr(get, "FIRECRACKER_EGRESS_PROXY_ADDR")?
+            .map(|a| EgressTarget::from_lookup(a, get))
+            .transpose()?,
         object_store: object_store_addr(get)?,
     })
 }
 
 /// The issuer CA paths (`VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY`) and the trust bundle
-/// (`COMPUTER_TLS_BUNDLE`), all required.
+/// (`COMPUTER_TLS_BUNDLE`), all required, and the optional VM CA certificate.
 fn issuer(get: &impl Fn(&str) -> Option<String>) -> Result<IssuerCa, ConfigError> {
     Ok(IssuerCa {
         cert: path(get, "VM_ISSUER_CA_CERT")?,
         key: path(get, "VM_ISSUER_CA_KEY")?,
         bundle: path(get, "COMPUTER_TLS_BUNDLE")?,
+        vm_ca_cert: vm_ca_cert(get)?,
     })
+}
+
+/// The optional `COMPUTER_VM_CA_CERT`: an absolute path to a file holding one PEM certificate.
+fn vm_ca_cert(get: &impl Fn(&str) -> Option<String>) -> Result<Option<PathBuf>, ConfigError> {
+    const KEY: &str = "COMPUTER_VM_CA_CERT";
+    if get(KEY).is_none() {
+        return Ok(None);
+    }
+    let file = path(get, KEY)?;
+    let pem = std::fs::read_to_string(&file).map_err(|_| err(KEY))?;
+    ca_certificate_pem(&pem).ok_or_else(|| err(KEY))?;
+    Ok(Some(file))
+}
+
+/// The one PEM certificate in `pem`, from its `BEGIN` line to its `END` line, or `None` when
+/// `pem` holds anything else: a second block (a private key above all), a block of another
+/// type, or a certificate that does not parse. Text outside the block is dropped, so what is
+/// returned is all that may be written to a guest's drive.
+#[must_use]
+pub fn ca_certificate_pem(pem: &str) -> Option<String> {
+    const BEGIN: &str = "-----BEGIN ";
+    const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const CERT_END: &str = "-----END CERTIFICATE-----";
+    let start = pem.find(BEGIN)?;
+    let end = pem.find(CERT_END)? + CERT_END.len();
+    let block = pem.get(start..end)?;
+    let single = block.matches(BEGIN).count() == 1 && pem[end..].find(BEGIN).is_none();
+    if !single || !block.starts_with(CERT_BEGIN) {
+        return None;
+    }
+    CertificateParams::from_ca_cert_pem(block).ok()?;
+    Some(format!("{block}\n"))
 }
 
 /// The object-store target, the first one set of: `FIRECRACKER_OBJECT_STORE_ADDR`, the host

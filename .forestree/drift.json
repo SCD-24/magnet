@@ -63,7 +63,15 @@
     "8ae2651f",
     "874bd899",
     "de82d897",
-    "2eba63fe"
+    "2eba63fe",
+    "ba9ed9a2",
+    "ecf2cb3a",
+    "eccdf052",
+    "cb5b3c66",
+    "5ea9cb61",
+    "834756e7",
+    "1e49a95c",
+    "26fa052a"
   ],
   "dismissals": [],
   "decisions": [
@@ -748,6 +756,94 @@
         "at": "2026-11-03T16:31:30.403Z",
         "verified": false
       }
+    },
+    {
+      "id": "ba9ed9a2",
+      "title": "Egress Proxy injects credentials on the VM path with no Execution Token",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T22:28:06.253Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ecf2cb3a",
+      "title": "Model Gateway writes user secrets to Vault outside llm paths",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T22:28:07.924Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "eccdf052",
+      "title": "Agent worker inserts runtime.user_secret requests",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-03T22:28:09.192Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "cb5b3c66",
+      "title": "Relay reaches the proxy's VM listener over mTLS with an owner preamble and TLS interception",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T09:56:57.718Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5ea9cb61",
+      "title": "GET /v1/secrets is not declared on the Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T09:56:59.110Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "834756e7",
+      "title": "POST /v1/secrets is not declared on the Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T09:57:00.853Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "1e49a95c",
+      "title": "PUT /v1/secrets/:id/value is not declared on the Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T09:57:01.908Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "26fa052a",
+      "title": "DELETE /v1/secrets/:id is not declared on the Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T09:57:03.307Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1214,6 +1310,133 @@
           "from": "policy-engine",
           "to": "event-log",
           "protocol": "SQL append (decisions, approval.requested, guard-approved messages & broadcasts); SQL read (task.created thread for room-chain approval scope)"
+        }
+      }
+    },
+    {
+      "id": "ba9ed9a2",
+      "title": "Egress Proxy injects credentials on the VM path with no Execution Token",
+      "target": {
+        "type": "component",
+        "id": "egress-proxy"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "ecf2cb3a",
+      "title": "Model Gateway writes user secrets to Vault outside llm paths",
+      "target": {
+        "type": "connection",
+        "from": "model-gateway",
+        "to": "secrets-vault"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "model-gateway",
+          "to": "secrets-vault",
+          "protocol": "Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)"
+        }
+      }
+    },
+    {
+      "id": "eccdf052",
+      "title": "Agent worker inserts runtime.user_secret requests",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "operational-store",
+          "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)"
+        }
+      }
+    },
+    {
+      "id": "cb5b3c66",
+      "title": "Relay reaches the proxy's VM listener over mTLS with an owner preamble and TLS interception",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "egress-proxy"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "computer-runtime",
+          "to": "egress-proxy",
+          "protocol": "mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise"
+        }
+      }
+    },
+    {
+      "id": "5ea9cb61",
+      "title": "GET /v1/secrets is not declared on the Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/secrets"
+        }
+      }
+    },
+    {
+      "id": "834756e7",
+      "title": "POST /v1/secrets is not declared on the Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/secrets"
+        }
+      }
+    },
+    {
+      "id": "1e49a95c",
+      "title": "PUT /v1/secrets/:id/value is not declared on the Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/secrets/:id/value"
+        }
+      }
+    },
+    {
+      "id": "26fa052a",
+      "title": "DELETE /v1/secrets/:id is not declared on the Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/secrets/:id"
         }
       }
     }

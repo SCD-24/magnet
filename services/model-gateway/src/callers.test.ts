@@ -80,6 +80,7 @@ describe('MODEL_GATEWAY_CALLERS', () => {
     expect(MODEL_GATEWAY_CALLERS.generate).toEqual([spiffeId('agent-worker')]);
     expect(MODEL_GATEWAY_CALLERS.listModels).toEqual([spiffeId('platform-api')]);
     expect(MODEL_GATEWAY_CALLERS.resolveModel).toEqual([spiffeId('platform-api')]);
+    expect(MODEL_GATEWAY_CALLERS.userSecrets).toEqual([spiffeId('platform-api')]);
   });
 });
 

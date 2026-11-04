@@ -1,5 +1,4 @@
-import { Outcome } from '@magnet/guard-proto';
-import type { ActionOutcome } from '@magnet/guard-proto';
+import { Outcome, type ActionOutcome } from '@magnet/guard-proto';
 import { AGENT_MESSAGE_TOOL_NAME, CONTROL_HELD_REASON } from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
@@ -13,6 +12,7 @@ import type pg from 'pg';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import { executeRoutines, isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
+import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
 import type { GuardClient } from '../guard/client.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
@@ -93,8 +93,7 @@ export interface ToolBatch {
 type Call = { toolUseId: string; modelName: string; input: unknown };
 type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
 
-export { toModelBlocks } from './model-blocks.js';
-export type { ResponseBlock } from './model-blocks.js';
+export { toModelBlocks, type ResponseBlock } from './model-blocks.js';
 
 function errorResult(id: string, content: string): ToolResultBlock {
   return { type: 'tool_result', toolUseId: id, content, isError: true };
@@ -142,11 +141,8 @@ function connectorSettle(
 /** Fields of every Guard proposal that come from the step, not the tool use. */
 function proposalBase(ctx: ToolContext) {
   return {
-    taskId: ctx.taskId,
-    agentId: ctx.agentId,
-    definitionVersion: ctx.definitionVersion,
-    justification: '',
-    unattended: ctx.unattended === true,
+    ...{ taskId: ctx.taskId, agentId: ctx.agentId, definitionVersion: ctx.definitionVersion },
+    ...{ justification: '', unattended: ctx.unattended === true },
   };
 }
 
@@ -192,8 +188,8 @@ async function propose(
   // Input that cannot succeed goes back to the model, neither proposed nor retried.
   const bad = inputError(tool, call.input);
   if (bad !== undefined) return { result: errorResult(call.toolUseId, bad) };
-  const refused =
-    isRoutinesTool(tool.toolRef) && unattendedRefusal(ctx.unattended === true, tool.action);
+  const ref = tool.toolRef;
+  const refused = isRoutinesTool(ref) && unattendedRefusal(ctx.unattended === true, tool.action);
   if (refused) return { result: errorResult(call.toolUseId, refused) };
   const out = await withGuardOrUnavailable(ctx, (guard) =>
     proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments),
@@ -204,7 +200,7 @@ async function propose(
   // The connector rejected an ALLOWed call before acting: the model corrects it; nothing ran.
   if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
-  if (!isRoutinesTool(tool.toolRef) && !isSkillsTool(tool.toolRef)) ctx.executed = true;
+  if (!isRoutinesTool(ref) && !isSkillsTool(ref) && !isSecretsTool(ref)) ctx.executed = true;
   return settleAllowed(ctx, { call, requestId, out, resumed, tool, retried: false });
 }
 
@@ -212,6 +208,8 @@ async function propose(
 function settleAllowed(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
   if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
   if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
+  if (isSecretsTool(a.tool.toolRef))
+    return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
   if (!isComputerTool(a.tool.toolRef) && !isFilesTool(a.tool.toolRef)) {
     return connectorSettle(a.call, a.requestId, a.out, a.resumed);
   }

@@ -68,6 +68,8 @@ const relativeFiles = (name: string): string[] => {
 const allRelative = (): string[] => [
   'ca.crt',
   'ca.key',
+  'vm-ca/ca.crt',
+  'vm-ca/ca.key',
   ...targets.flatMap((t) => relativeFiles(t.name)),
 ];
 
@@ -121,10 +123,10 @@ describe('tlsTargets (real manifest)', () => {
     ]);
   });
 
-  it('describes egress-proxy without secret dirs', () => {
+  it('describes egress-proxy with only the vm-ca secret dir', () => {
     const egress = target('egress-proxy');
     expect(egress.files).toEqual(['tls.crt', 'tls.key', 'bundle.pem']);
-    expect(egress.secretDirs).toEqual([]);
+    expect(egress.secretDirs).toEqual([{ dir: 'vm-ca', keys: ['ca.crt', 'ca.key'] }]);
   });
 });
 
@@ -158,7 +160,7 @@ describe('ensureDevTls (spy exec)', () => {
     expect(result.status).toBe('generated');
     expect(result.dir).toBe(dir);
     expect(result.services).toEqual(targets.map((t) => t.name));
-    expect(result.created).toEqual(allRelative());
+    expect([...result.created].sort()).toEqual([...allRelative()].sort());
     for (const rel of allRelative()) expect(existsSync(join(dir, rel))).toBe(true);
 
     expect(calls.every(([file]) => file === 'openssl')).toBe(true);
@@ -167,7 +169,12 @@ describe('ensureDevTls (spy exec)', () => {
     expect(caReq).toContain('basicConstraints=critical,CA:TRUE');
     expect(caReq?.[caReq.indexOf('-out') + 1]).toBe(join(dir, 'ca.crt'));
     expect(caReq?.[caReq.indexOf('-keyout') + 1]).toBe(join(dir, 'ca.key'));
-    expect(calls.filter((c) => c.includes('-x509') && c[1] === 'req')).toHaveLength(1);
+    // Dev CA plus the independent shared VM CA (vm-ca/ca.crt, vm-ca/ca.key).
+    const caReqs = calls.filter((c) => c.includes('-x509') && c[1] === 'req');
+    expect(caReqs.map((c) => c[c.indexOf('-out') + 1])).toEqual([
+      join(dir, 'ca.crt'),
+      join(dir, 'vm-ca', 'ca.crt'),
+    ]);
 
     const signs = calls.filter((c) => c[1] === 'x509' && c[2] === '-req');
     for (const sign of signs) {
@@ -188,7 +195,7 @@ describe('ensureDevTls (spy exec)', () => {
       expect(leafExts[index]).toContain('serverAuth,clientAuth');
     });
     const crts = targets
-      .flatMap((t) => t.secretDirs.flatMap((d) => d.keys))
+      .flatMap((t) => t.secretDirs.filter((d) => d.dir !== 'vm-ca').flatMap((d) => d.keys))
       .filter((k) => k.endsWith('.crt'));
     expect(signs.length - leaves.length).toBe(crts.length);
 

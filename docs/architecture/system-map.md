@@ -54,7 +54,7 @@ graph TD
     agent-worker -->|SQL| interaction-history
     agent-worker -->|gRPC (retrieve / propose memory)| memory-engine
     agent-worker -->|gRPC (model calls)| model-gateway
-    agent-worker -->|SQL (checkpoints)| operational-store
+    agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)| operational-store
     agent-worker -->|gRPC / protobuf (action request; TS→Rust trust boundary)| policy-engine
     agent-worker -->|Temporal activities| temporal
     agent-worker -->|SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)| workload-identity
@@ -63,7 +63,7 @@ graph TD
     channel-gateway -->|Linked channel identity lookup (is sender a verified user?)| identity-provider
     channel-gateway -->|gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)| policy-engine
     code-tool-sandbox -->|HTTPS (proxied)| egress-proxy
-    computer-runtime -->|HTTPS (only egress)| egress-proxy
+    computer-runtime -->|mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise| egress-proxy
     computer-runtime -->|SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)| event-log
     computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer)| operational-store
     connected-apps -->|HTTPS webhooks| event-ingestion
@@ -92,7 +92,7 @@ graph TD
     mobile-apps -->|OIDC (login, step-up)| identity-provider
     mobile-apps -->|HTTPS / WebSocket (OIDC bearer)| platform-api
     model-gateway -->|HTTPS (authenticated)| llm-providers
-    model-gateway -->|Per-user credential read/write (secret/users/<uid>/llm/*)| secrets-vault
+    model-gateway -->|Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)| secrets-vault
     oauth-broker -->|OAuth 2.0 (HTTPS)| connected-apps
     oauth-broker -->|Token read / write| secrets-vault
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
@@ -185,7 +185,7 @@ graph TD
 - [agent-worker → interaction-history](interactions/agent-worker--interaction-history.md) via `SQL`
 - [agent-worker → memory-engine](interactions/agent-worker--memory-engine.md) via `gRPC (retrieve / propose memory)`
 - [agent-worker → model-gateway](interactions/agent-worker--model-gateway.md) via `gRPC (model calls)`
-- [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints)`
+- [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)`
 - [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request; TS→Rust trust boundary)`
 - [agent-worker → temporal](interactions/agent-worker--temporal.md) via `Temporal activities`
 - [agent-worker → workload-identity](interactions/agent-worker--workload-identity.md) via `SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)`
@@ -194,7 +194,7 @@ graph TD
 - [channel-gateway → identity-provider](interactions/channel-gateway--identity-provider.md) via `Linked channel identity lookup (is sender a verified user?)`
 - [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
 - [code-tool-sandbox → egress-proxy](interactions/code-tool-sandbox--egress-proxy.md) via `HTTPS (proxied)`
-- [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `HTTPS (only egress)`
+- [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
 - [computer-runtime → event-log](interactions/computer-runtime--event-log.md) via `SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)`
 - [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer)`
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
@@ -223,7 +223,7 @@ graph TD
 - [mobile-apps → identity-provider](interactions/mobile-apps--identity-provider.md) via `OIDC (login, step-up)`
 - [mobile-apps → platform-api](interactions/mobile-apps--platform-api.md) via `HTTPS / WebSocket (OIDC bearer)`
 - [model-gateway → llm-providers](interactions/model-gateway--llm-providers.md) via `HTTPS (authenticated)`
-- [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Per-user credential read/write (secret/users/<uid>/llm/*)`
+- [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)`
 - [oauth-broker → connected-apps](interactions/oauth-broker--connected-apps.md) via `OAuth 2.0 (HTTPS)`
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `Token read / write`
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`

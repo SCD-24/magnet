@@ -107,6 +107,26 @@ gen_ed25519() { # <path> <key>: PKCS#8 Ed25519 key (format read by services/poli
   [ -f "$pem_file" ] || openssl genpkey -algorithm ed25519 -out "$pem_file"
 }
 
+# The one VM CA shared by egress-proxy (cert + key) and computer-runtime (cert only). A CA already
+# in Vault is reused, so a rerun never rotates it; the key is masked and never printed.
+vm_ca_source=magnet/egress-proxy/vm-ca
+vm_ca_ready=
+ensure_vm_ca() { # -> $work/vm-ca.crt, $work/vm-ca.key
+  [ -z "$vm_ca_ready" ] || return 0
+  local old
+  old=$(vault_api "${addr}/v1/${mount}/data/${vm_ca_source}" 2>/dev/null || true)
+  if [ -n "$old" ] && jq -e '.data.data | has("ca.crt") and has("ca.key")' <<<"$old" >/dev/null 2>&1; then
+    jq -r '.data.data["ca.crt"]' <<<"$old" >"$work/vm-ca.crt"
+    jq -r '.data.data["ca.key"]' <<<"$old" >"$work/vm-ca.key"
+  else
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3 \
+      -keyout "$work/vm-ca.key" -out "$work/vm-ca.crt" -subj '/CN=magnet-smoke-vm-ca' \
+      -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' 2>/dev/null
+  fi
+  mask "$(grep -v -- '-----' "$work/vm-ca.key")"
+  vm_ca_ready=1
+}
+
 # --- plan: <path>\t<key>\t<kind> rows derived from the manifest and chart values ------------
 plan=$(node --input-type=module - <<'JS'
 import { readFileSync } from 'node:fs';
@@ -127,7 +147,7 @@ for (const s of manifest.services) {
   if (values.services?.[s.name]?.mtls) rows.push([`magnet/${s.name}/tls`, '-', `tls:${s.name}`]);
   for (const f of s.secretFiles ?? []) {
     for (const key of f.keys) {
-      const kind = key.endsWith('.pem') ? 'ed25519-pem' : key.endsWith('.json') ? 'ed25519-meta' : 'random';
+      const kind = f.mountPath.endsWith('/vm-ca') ? 'vm-ca' : key.endsWith('.pem') ? 'ed25519-pem' : key.endsWith('.json') ? 'ed25519-meta' : 'random';
       rows.push([f.path, key, kind]);
     }
   }
@@ -169,6 +189,10 @@ while IFS=$'\t' read -r path key kind; do
       gen_ed25519 "$path" "$key"
       mask "$(grep -v -- '-----' "$pem_file")"
       put "$path" "$key" "$(cat "$pem_file")"
+      ;;
+    vm-ca)
+      ensure_vm_ca
+      put "$path" "$key" "$(cat "$work/vm-${key}")"
       ;;
     ed25519-meta)
       now=$(date +%s)

@@ -9,6 +9,7 @@ import { showsWorking } from './chatState';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PackageOfferCard } from './PackageOfferCard';
+import { SecretRequests } from './SecretRequestCard';
 import { Thread } from './Thread';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
 
@@ -166,11 +167,17 @@ function OfferCard({ conversation, chat }: OfferCardProps) {
   );
 }
 
-/** The offer card (if any), the working status and the composer under the thread. */
+/** The offer and secret cards (if any), the working status and the composer under the thread. */
 function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft | undefined) {
   return (
     <>
       <OfferCard conversation={props} chat={chat} />
+      <SecretRequests
+        api={props.api}
+        agents={props.agents}
+        state={chat.state}
+        onUnauthorized={props.onUnauthorized}
+      />
       <ConversationFooter
         working={showsWorking(chat.state)}
         composer={composerProps(props, chat, draft)}

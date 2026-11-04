@@ -100,6 +100,14 @@ export interface CredentialStore {
   hasHandle(userId: string, handle: string): Promise<boolean>;
 }
 
+/** User secrets: `creds/<handle>` = {header, value, host} plus a host index; delete removes both. */
+export interface UserSecretStore {
+  getHostHandle(userId: string, host: string): Promise<string | undefined>;
+  putUserSecret(u: string, h: string, host: string, rec: Record<string, string>): Promise<void>;
+  deleteUserSecret(userId: string, handle: string): Promise<void>;
+}
+export type GatewayStore = CredentialStore & UserSecretStore;
+
 /** Validate ids before any path is built. */
 function checkIds(userId: string, provider: string): Provider {
   if (!isUserId(userId)) throw new Error('invalid user id');
@@ -345,6 +353,34 @@ function handleApi(call: Call, now: () => number): HandleApi {
   };
 }
 
+/** Vault path for a user secret record or host index; the segment is validated first. */
+function userPath(userId: string, dir: 'creds' | 'hosts', segment: string): string {
+  if (!isUserId(userId) || !/^[a-z0-9][a-z0-9.-]*$/.test(segment)) throw new Error('invalid ref');
+  return secretPath(userId, segment, dir);
+}
+
+function userSecretApi(call: Call): UserSecretStore {
+  return {
+    async getHostHandle(userId, host) {
+      const handle = (await readSecret(call, userPath(userId, 'hosts', host)))?.handle;
+      return typeof handle === 'string' ? handle : undefined;
+    },
+    async putUserSecret(userId, handle, host, inject) {
+      await writeSecret(call, userPath(userId, 'creds', handle), { ...inject, host });
+      await writeSecret(call, userPath(userId, 'hosts', host), { handle });
+    },
+    async deleteUserSecret(userId, handle) {
+      const credPath = userPath(userId, 'creds', handle);
+      const host = (await readSecret(call, credPath))?.host;
+      const hostPath = typeof host === 'string' ? userPath(userId, 'hosts', host) : undefined;
+      if (hostPath && (await readSecret(call, hostPath))?.handle === handle) {
+        await removeSecret(call, hostPath);
+      }
+      await removeSecret(call, credPath);
+    },
+  };
+}
+
 type HandleApi = Pick<
   CredentialStore,
   'putHandle' | 'getHandleInfo' | 'deleteHandle' | 'hasHandle'
@@ -355,9 +391,10 @@ type HandleApi = Pick<
  * @param opts - Vault address, token and optional fetch/clock.
  * @returns the credential store.
  */
-export function createCredentialStore(opts: CredentialStoreOptions): CredentialStore {
+export function createCredentialStore(opts: CredentialStoreOptions): GatewayStore {
   const call = makeCall(opts);
   const now = opts.now ?? Date.now;
   const cache = createCache(now);
-  return { ...credApi(call, cache), ...pendingApi(call), ...handleApi(call, now) };
+  const rest = { ...handleApi(call, now), ...userSecretApi(call) };
+  return { ...credApi(call, cache), ...pendingApi(call), ...rest };
 }

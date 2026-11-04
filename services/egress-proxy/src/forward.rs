@@ -140,7 +140,7 @@ fn connection_nominated(headers: &HeaderMap) -> Vec<String> {
         .collect()
 }
 
-fn strip_request_headers(headers: &mut HeaderMap, strip_cookie: bool) {
+pub(crate) fn strip_request_headers(headers: &mut HeaderMap, strip_cookie: bool) {
     let nominated = connection_nominated(headers);
     for name in HOP_BY_HOP.iter().chain(STRIPPED.iter()) {
         headers.remove(*name);
@@ -153,7 +153,7 @@ fn strip_request_headers(headers: &mut HeaderMap, strip_cookie: bool) {
     }
 }
 
-fn inject(headers: &mut HeaderMap, cred: &Credential) -> Result<(), ()> {
+pub(crate) fn inject(headers: &mut HeaderMap, cred: &Credential) -> Result<(), ()> {
     let name = HeaderName::from_bytes(cred.header.as_bytes()).map_err(|_| ())?;
     let mut value = HeaderValue::from_str(&cred.value).map_err(|_| ())?;
     value.set_sensitive(true);
@@ -187,7 +187,7 @@ fn relay_headers(resp: &reqwest::Response, secret: Option<&str>) -> HeaderMap {
 /// A body still streaming at `deadline` ends the same way; with `idle` set the
 /// deadline does not apply and a body that delivers no chunk for `idle` ends
 /// that way instead. A chunk `meter` refuses ends it the same way too.
-fn relay(
+pub(crate) fn relay(
     resp: reqwest::Response,
     secret: Option<&str>,
     cap: Option<u64>,
@@ -247,7 +247,7 @@ struct Hop {
     body: Bytes,
 }
 
-fn upstream_error(e: &reqwest::Error) -> Response<ProxyBody> {
+pub(crate) fn upstream_error(e: &reqwest::Error) -> Response<ProxyBody> {
     if is_private_destination(e) {
         return json_reason(StatusCode::FORBIDDEN, "destination_private");
     }

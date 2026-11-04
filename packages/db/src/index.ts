@@ -81,3 +81,14 @@ export {
   type AgentSkillSummary,
   type SkillRow,
 } from './skills.js';
+export {
+  getUserSecret,
+  insertSecretRequest,
+  listUserSecrets,
+  markSecretRevoked,
+  markSecretSet,
+  type InsertSecretRequestInput,
+  type SecretScheme,
+  type SecretStatus,
+  type UserSecretRow,
+} from './secrets.js';

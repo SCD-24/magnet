@@ -9,7 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::policy::{check_connect_port, check_host, check_plain, HostList};
-use super::preamble::{read_preamble, read_preamble_within, PreambleError};
+use super::preamble::{read_preamble, read_preamble_within, PreambleError, VmPreamble};
 use super::target::{dial, dial_reason, resolve_target};
 use super::*;
 use crate::addr::{HostLookup, PublicResolver};
@@ -142,13 +142,28 @@ async fn preamble_valid_does_not_over_read() {
     c.write_all(b"MAGNET-VM 1 01HZX9\r\nGET / HTTP/1.1\r\n")
         .await
         .unwrap();
-    assert_eq!(read_preamble(&mut s).await.unwrap(), "01HZX9");
+    let got = read_preamble(&mut s).await.unwrap();
+    assert_eq!((got.vm_id.as_str(), got.user_id), ("01HZX9", None));
     let mut rest = [0u8; 5];
     s.read_exact(&mut rest).await.unwrap();
     assert_eq!(&rest, b"GET /");
 }
 
-async fn preamble_of(bytes: &[u8]) -> Result<String, PreambleError> {
+#[tokio::test]
+async fn preamble_v2_names_the_user_and_does_not_over_read() {
+    let (mut c, mut s) = tokio::io::duplex(256);
+    c.write_all(b"MAGNET-VM 2 01HZX9 01ARZ3user\r\nGET /")
+        .await
+        .unwrap();
+    let got = read_preamble(&mut s).await.unwrap();
+    assert_eq!(got.vm_id, "01HZX9");
+    assert_eq!(got.user_id.as_deref(), Some("01ARZ3user"));
+    let mut rest = [0u8; 5];
+    s.read_exact(&mut rest).await.unwrap();
+    assert_eq!(&rest, b"GET /");
+}
+
+async fn preamble_of(bytes: &[u8]) -> Result<VmPreamble, PreambleError> {
     let (mut c, mut s) = tokio::io::duplex(256);
     c.write_all(bytes).await.unwrap();
     drop(c);
@@ -158,8 +173,16 @@ async fn preamble_of(bytes: &[u8]) -> Result<String, PreambleError> {
 #[tokio::test]
 async fn preamble_rejects_bad_input() {
     let long = format!("MAGNET-VM 1 {}\r\n", "A".repeat(70));
-    let cases: [&[u8]; 6] = [
+    let long_v2 = format!("MAGNET-VM 2 ABC {}\r\n", "a".repeat(70));
+    let cases: [&[u8]; 13] = [
         b"MAGNET-VM 2 ABC\r\n",
+        b"MAGNET-VM 2 ABC \r\n",
+        b"MAGNET-VM 2  u1\r\n",
+        b"MAGNET-VM 2 abc u1\r\n",
+        b"MAGNET-VM 2 ABC u/1\r\n",
+        b"MAGNET-VM 2 ABC u1 x\r\n",
+        b"MAGNET-VM 1 ABC u1\r\n",
+        long_v2.as_bytes(),
         b"HELLO ABC\r\n",
         b"MAGNET-VM 1 abc\r\n",
         b"MAGNET-VM 1 ILOU\r\n",
@@ -311,10 +334,11 @@ fn decision_has_no_path_or_secret_fields() {
         status: 403,
         caller: CallerKind::Vm,
         vm_id: Some("ABC".into()),
+        cred: Some("user.gh".into()),
     };
     let dbg = format!("{d:?}");
     for field in [
-        "decision", "reason", "method", "host", "port", "status", "caller", "vm_id",
+        "decision", "reason", "method", "host", "port", "status", "caller", "vm_id", "cred",
     ] {
         assert!(dbg.contains(&format!("{field}:")), "{field}");
     }

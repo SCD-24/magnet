@@ -4,7 +4,7 @@ import type { ModelRef, Provider } from './config.js';
 import type { ProviderCatalog } from './provider-catalog.js';
 import type { ProviderAdapter } from './providers/types.js';
 import type { SubscriptionOAuth } from './subscription-oauth.js';
-import type { Credential, CredentialStore } from './vault.js';
+import type { Credential, CredentialStore, UserSecretStore } from './vault.js';
 
 const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
@@ -24,7 +24,8 @@ export interface Adapters {
 
 /** Dependencies shared by the ModelGateway and ProviderConnections handlers. */
 export interface GenerateDeps {
-  store: CredentialStore;
+  /** User-secret methods are present on the production store (createCredentialStore). */
+  store: CredentialStore & Partial<UserSecretStore>;
   adapters: Adapters;
   oauth: SubscriptionOAuth;
   /** Providers with a configured OAuth client id (subscription sign-in available). */

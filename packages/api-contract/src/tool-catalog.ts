@@ -30,6 +30,7 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<FirstPartyToolId, string>> = {
   computer: 'Computer',
   routines: 'Routines',
   skills: 'Skills',
+  secrets: 'Secrets',
 };
 
 /**

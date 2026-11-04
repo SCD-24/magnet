@@ -5,7 +5,9 @@
 //! failure is 502 `credential_unavailable` (fail closed); an upstream timeout
 //! is 504 `upstream_timeout`; an oversized upstream response is 502
 //! `response_too_large`; `CONNECT` is 405; relative request targets are 400.
-//! The guest-VM listener (CONNECT tunnels, no credentials) lives in `vm_serve`.
+//! The guest-VM listener (CONNECT tunnels, no credentials) lives in `vm_serve`;
+//! `vm_intercept` terminates TLS for VM users' hosts that have a secret;
+//! `vm_tls` lets only computer-runtime onto that listener, over mTLS.
 
 use std::collections::{HashMap, HashSet};
 #[cfg(test)]
@@ -30,11 +32,20 @@ use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
 use crate::vm::VmConfig;
 use token_verify::keys::KeyState;
 
+mod vm_intercept;
+#[cfg(test)]
+mod vm_intercept_tests;
 mod vm_serve;
 #[cfg(test)]
 mod vm_tests;
+mod vm_tls;
+#[cfg(test)]
+mod vm_tls_tests;
 
-pub use vm_serve::{serve_vm, Caller};
+#[cfg(test)]
+pub(crate) use vm_serve::serve_vm;
+pub use vm_serve::Caller;
+pub use vm_tls::{serve_vm_mtls, vm_tls_acceptor};
 
 /// Default proxy listen port (`PORT_PROXY`).
 pub const DEFAULT_PROXY_PORT: u16 = 4212;
@@ -98,6 +109,10 @@ pub struct ProxyConfig {
     /// every policy check passed (loopback test upstreams sit on random ports).
     #[cfg(test)]
     pub vm_test_route: Option<(String, SocketAddr)>,
+    /// Test only: extra root (PEM) the VM egress clients trust, for the local
+    /// TLS upstream.
+    #[cfg(test)]
+    pub vm_test_upstream_root: Option<Vec<u8>>,
 }
 
 impl Default for ProxyConfig {
@@ -114,6 +129,8 @@ impl Default for ProxyConfig {
             vm_private_allowlist: HashSet::new(),
             #[cfg(test)]
             vm_test_route: None,
+            #[cfg(test)]
+            vm_test_upstream_root: None,
         }
     }
 }
@@ -180,6 +197,12 @@ impl ProxyConfig {
 }
 
 impl ProxyConfig {
+    /// Turns TLS interception off, for a proxy with no Vault store: it has no
+    /// secrets to inject. Returns true if a CA was configured and is dropped.
+    pub fn disable_interception(&mut self) -> bool {
+        self.vm.ca.take().is_some()
+    }
+
     fn egress(&self, vm: bool, private_allowlist: HashSet<String>) -> Egress {
         Egress {
             public: self.client(true, vm).expect("http client"),
@@ -284,11 +307,11 @@ async fn tokenless(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pr
 
 /// True if the credential handle is pinned to a different host than the
 /// token's destination (checked before any credential store access).
-fn pin_mismatch(state: &ProxyState, claims: &Claims) -> bool {
+fn pin_mismatch(state: &ProxyState, handle: &str, host: &str) -> bool {
     state
         .cred_pins
-        .get(&claims.cred)
-        .is_some_and(|pin| !pin.eq_ignore_ascii_case(&claims.dst.host))
+        .get(handle)
+        .is_some_and(|pin| !pin.eq_ignore_ascii_case(host))
 }
 
 async fn resolve_cred(
@@ -298,14 +321,21 @@ async fn resolve_cred(
     if claims.cred.is_empty() {
         return Ok(None);
     }
-    let cred = state.creds.resolve(&claims.uid, &claims.cred).await?;
-    Ok(Some(cred))
+    let record = state
+        .creds
+        .resolve_record(&claims.uid, &claims.cred)
+        .await?;
+    if !record.allows(&claims.dst.host) {
+        return Err(CredError::HostMismatch);
+    }
+    Ok(Some(record.cred))
 }
 
 fn cred_failure(err: CredError) -> Response<ProxyBody> {
     match err {
         CredError::NotOwned => forbidden(Reason::CredentialNotOwned),
         CredError::Unavailable => json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable"),
+        CredError::HostMismatch => forbidden(Reason::CredentialHostMismatch),
     }
 }
 
@@ -327,7 +357,7 @@ async fn dispatch(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pro
         Ok(c) => c,
         Err(reason) => return forbidden(reason),
     };
-    if pin_mismatch(state, &claims) {
+    if pin_mismatch(state, &claims.cred, &claims.dst.host) {
         return forbidden(Reason::CredentialHostMismatch);
     }
     match resolve_cred(state, &claims).await {
@@ -356,5 +386,5 @@ pub async fn handle(state: Arc<ProxyState>, req: Request<Incoming>) -> Response<
 
 /// Accepts connections on the service listener forever.
 pub async fn serve(listener: TcpListener, state: Arc<ProxyState>) {
-    vm_serve::accept_loop(listener, state, false).await;
+    vm_serve::serve_service(listener, state).await;
 }

@@ -44,19 +44,20 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     await c.query(`SET LOCAL ROLE ${role}`);
   }
 
-  it('seeds the six global tools with their approved version 1', async () => {
+  it('seeds the seven global tools with their approved version 1', async () => {
     const tools = await c.query<{
       id: string;
       owner_id: string | null;
       kind: string;
       name: string;
     }>(
-      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills') ORDER BY id",
+      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets') ORDER BY id",
     );
     expect(tools.rows.map((r) => r.id)).toEqual([
       'computer',
       'files',
       'routines',
+      'secrets',
       'skills',
       'web_fetch',
       'web_search',
@@ -93,7 +94,6 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
       expect((row as unknown as { name: string }).name).toBe(seed.name);
     }
   });
-
   const GRANT_POLICY_COUNT_SQL =
     "SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'policy' AND tablename = 'grant'";
   const GRANT_INDEX_COUNT_SQL =
@@ -108,7 +108,7 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
   it('seeds exactly the ids in FIRST_PARTY_TOOL_SEEDS, computer, routines and skills included', () => {
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('computer');
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('routines');
-    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(6);
+    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(7);
   });
 
   it('applying migrations again changes nothing', async () => {
@@ -132,9 +132,9 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     try {
       await asRole('tool_registry_service', B);
       const r = await c.query(
-        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills')",
+        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets')",
       );
-      expect(r.rows).toHaveLength(6);
+      expect(r.rows).toHaveLength(7);
     } finally {
       await c.query('ROLLBACK');
     }
@@ -208,12 +208,12 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
   });
 
   it('lets the registry insert and delete a grant for each first-party tool', async () => {
-    for (const seed of FIRST_PARTY_TOOL_SEEDS) {
+    for (const id of FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)) {
       await c.query('BEGIN');
       try {
         const agent = randomUlid();
         await asRole('registry_service', A);
-        await c.query(GRANT_SQL, [agent, seed.id, A]);
+        await c.query(GRANT_SQL, [agent, id, A]);
         const del = await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
         expect(del.rowCount).toBe(1);
       } finally {
@@ -279,11 +279,10 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
           AND policyname IN ('registry_first_party_insert', 'registry_first_party_delete')`,
     );
     expect(res.rows).toHaveLength(2);
-    const wanted = FIRST_PARTY_TOOL_SEEDS.map((s) => s.id).sort();
     for (const row of res.rows) {
       expect(row.permissive).toBe('RESTRICTIVE');
       const literals = [...row.expr.matchAll(/'([^']*)'/g)].map((m) => m[1]).sort();
-      expect(literals).toEqual(wanted);
+      expect(literals).toEqual(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id).sort());
     }
   });
 

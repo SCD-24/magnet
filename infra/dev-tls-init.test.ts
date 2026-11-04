@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,10 @@ const tempDir = (): string => {
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+const modeOf = (path: string): number => statSync(path).mode & 0o777;
+const MODE_PRIVATE = 0o600;
+const MODE_PUBLIC = 0o644;
 
 describe('tls-init (scripts/dev-tls-init.mjs)', () => {
   it('creates agent-runtime and policy-guard material, then leaves it alone', () => {
@@ -54,5 +58,43 @@ describe('tls-init (scripts/dev-tls-init.mjs)', () => {
     expect(serviceTlsUid({ language: 'rust' })).toBe(RUST_SERVICE_UID);
     expect(NODE_SERVICE_UID).toBe(10001);
     expect(RUST_SERVICE_UID).toBe(65532);
+  });
+
+  it('creates one VM CA for egress-proxy and computer-runtime, with the key only in the proxy', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    const [proxy, runtime] = ['egress-proxy', 'computer-runtime'].map((svc) =>
+      join(dir, svc, 'vm-ca'),
+    );
+    expect(readFileSync(join(proxy, 'ca.crt'), 'utf8')).toBe(
+      readFileSync(join(runtime, 'ca.crt'), 'utf8'),
+    );
+    expect(existsSync(join(runtime, 'ca.key'))).toBe(false);
+    expect(modeOf(join(proxy, 'ca.key'))).toBe(MODE_PRIVATE);
+    expect(modeOf(join(proxy, 'ca.crt'))).toBe(MODE_PUBLIC);
+    expect(modeOf(join(runtime, 'ca.crt'))).toBe(MODE_PUBLIC);
+    // applyServiceOwnership chowns a service dir (vm-ca included) when it holds tls.key.
+    for (const svc of ['egress-proxy', 'computer-runtime']) {
+      expect(existsSync(join(dir, svc, 'tls.key')), svc).toBe(true);
+    }
+    if (process.getuid?.() === 0) {
+      expect(statSync(join(proxy, 'ca.key')).uid).toBe(RUST_SERVICE_UID);
+      expect(statSync(join(runtime, 'ca.crt')).uid).toBe(RUST_SERVICE_UID);
+    }
+  });
+
+  it('leaves the VM CA alone on rerun', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    const files = [
+      'vm-ca/ca.crt',
+      'vm-ca/ca.key',
+      'egress-proxy/vm-ca/ca.key',
+      'computer-runtime/vm-ca/ca.crt',
+    ];
+    const read = (): string[] => files.map((file) => readFileSync(join(dir, file), 'utf8'));
+    const before = read();
+    run(manifestPath, dir);
+    expect(read()).toEqual(before);
   });
 });

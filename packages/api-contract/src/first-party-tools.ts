@@ -12,9 +12,16 @@ import {
   SKILLS_SCHEMA,
 } from './first-party-tools-skills.js';
 
+import {
+  SECRETS_DESCRIPTION,
+  SECRETS_RISK_CLASSES,
+  SECRETS_SCHEMA,
+} from './first-party-tools-secrets.js';
+
 export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
 export { SKILLS_DESTINATION } from './first-party-tools-skills.js';
+export { SECRETS_DESTINATION } from './first-party-tools-secrets.js';
 
 /** Tool ids of the first-party tools every user sees as global catalogue rows. */
 export const FIRST_PARTY_TOOL_IDS = [
@@ -24,6 +31,7 @@ export const FIRST_PARTY_TOOL_IDS = [
   'computer',
   'routines',
   'skills',
+  'secrets',
 ] as const;
 
 /** Id of one first-party tool. */
@@ -311,5 +319,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: SKILLS_DESCRIPTION,
     schema: SKILLS_SCHEMA,
     riskClasses: SKILLS_RISK_CLASSES,
+  },
+  {
+    id: 'secrets',
+    name: 'secrets',
+    kind: 'builtin',
+    description: SECRETS_DESCRIPTION,
+    schema: SECRETS_SCHEMA,
+    riskClasses: SECRETS_RISK_CLASSES,
   },
 ];

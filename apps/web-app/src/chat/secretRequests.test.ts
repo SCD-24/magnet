@@ -1,0 +1,188 @@
+import { act, renderHook } from '@testing-library/react';
+import type { SecretSummary } from '@magnet/api-contract/secrets';
+import { ApiError } from '../api';
+import type { SecretsApi } from '../secretsApi';
+import { initialChatState, type ChatState } from './chatTypes';
+import {
+  SECRET_POLL_MS,
+  secretAgentName,
+  secretsOfThread,
+  useSecretRequests,
+} from './secretRequests';
+
+const ROW: SecretSummary = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'github-token',
+  host: 'api.github.com',
+  scheme: 'bearer',
+  status: 'pending',
+  reason: 'To read the repo',
+  requestedByAgent: 'A1',
+  taskId: 'T1',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  setAt: null,
+};
+const OTHER: SecretSummary = {
+  ...ROW,
+  id: '22222222-2222-4222-8222-222222222222',
+  name: 'other-token',
+  taskId: 'T2',
+};
+
+const client = (rows: SecretSummary[] = [ROW]) => ({
+  list: jest.fn().mockResolvedValue(rows),
+  create: jest.fn(),
+  setValue: jest.fn(),
+  revoke: jest.fn(),
+});
+
+function setup(api: SecretsApi, first: Partial<ChatState> = {}) {
+  const onUnauthorized = jest.fn();
+  const view = renderHook(
+    ({ state }: { state: ChatState }) => useSecretRequests(api, state, onUnauthorized),
+    { initialProps: { state: { ...initialChatState, ...first } } },
+  );
+  const update = (state: Partial<ChatState>) =>
+    act(async () => view.rerender({ state: { ...initialChatState, ...state } }));
+  return { ...view, update, onUnauthorized };
+}
+
+const flush = () => act(async () => undefined);
+const tick = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
+
+describe('secretsOfThread', () => {
+  it('keeps only rows whose task belongs to the thread', () => {
+    expect(secretsOfThread([ROW, OTHER], ['T1'])).toEqual([ROW]);
+    expect(secretsOfThread([{ ...ROW, taskId: null }], ['T1'])).toEqual([]);
+  });
+});
+
+describe('secretAgentName', () => {
+  const agents = [{ id: 'A1', handle: 'atlas', status: 'active' }];
+
+  it('uses the handle of a known agent and falls back for any other', () => {
+    expect(secretAgentName(agents, 'A1')).toBe('@atlas');
+    expect(secretAgentName(agents, 'gone')).toBe('An agent');
+    expect(secretAgentName(agents, null)).toBe('An agent');
+  });
+});
+
+describe('useSecretRequests', () => {
+  it('asks for pending secrets and shows only those of the thread', async () => {
+    const api = client([ROW, OTHER]);
+    const { result } = setup(api, { tasks: ['T1'] });
+    await flush();
+    expect(api.list).toHaveBeenCalledWith({ status: 'pending' });
+    expect(result.current.requests).toEqual([ROW]);
+  });
+
+  it('shows a row once its task.created arrives, without another fetch', async () => {
+    const api = client();
+    const { result, update } = setup(api);
+    await flush();
+    expect(result.current.requests).toEqual([]);
+    api.list.mockClear();
+    api.list.mockImplementation(() => new Promise(() => undefined));
+    await update({ tasks: ['T1'] });
+    expect(result.current.requests).toEqual([ROW]);
+  });
+
+  it('polls while a task runs and finds a row with no task.* event at all', async () => {
+    const api = client([]);
+    const state = { tasks: ['T1'], pending: ['T1'], working: true };
+    const { result } = setup(api, state);
+    await flush();
+    expect(result.current.requests).toEqual([]);
+    api.list.mockResolvedValue([ROW]);
+    await tick(SECRET_POLL_MS);
+    expect(result.current.requests).toEqual([ROW]);
+  });
+
+  it('does not poll when idle, and stops when the task ends or on unmount', async () => {
+    const api = client([]);
+    const { update, unmount } = setup(api, { tasks: ['T1'] });
+    await flush();
+    api.list.mockClear();
+    await tick(SECRET_POLL_MS * 3);
+    expect(api.list).not.toHaveBeenCalled();
+
+    await update({ tasks: ['T1'], pending: ['T1'], working: true });
+    api.list.mockClear();
+    await tick(SECRET_POLL_MS);
+    expect(api.list).toHaveBeenCalledTimes(1);
+
+    await update({ tasks: ['T1'] });
+    api.list.mockClear();
+    await tick(SECRET_POLL_MS * 3);
+    expect(api.list).not.toHaveBeenCalled();
+
+    await update({ tasks: ['T1'], pending: ['T1'], working: true });
+    api.list.mockClear();
+    unmount();
+    await tick(SECRET_POLL_MS * 3);
+    expect(api.list).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a step event of the turn', { activity: 1 }],
+    ['a new task', { tasks: ['T1', 'T2'] }],
+    ['the task ending', { pending: ['T1'] }],
+    ['the reply', { turns: [{ id: 'R', role: 'agent' as const, text: 'hi' }] }],
+  ])('fetches again on %s', async (_name, change) => {
+    const api = client([]);
+    const { update } = setup(api, { tasks: ['T1'] });
+    await flush();
+    api.list.mockClear();
+    await update({ tasks: ['T1'], ...change });
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a saved row on show after it leaves the pending list', async () => {
+    const api = client();
+    const { result } = setup(api, { tasks: ['T1'] });
+    await flush();
+    api.list.mockResolvedValue([]);
+    await act(async () => result.current.markSaved(ROW));
+    expect(result.current.requests).toEqual([]);
+    expect(result.current.saved).toEqual([ROW]);
+    await act(async () => result.current.forget(ROW.id));
+    expect(result.current.saved).toEqual([]);
+  });
+
+  it('does not show a saved row as pending while the list still has it', async () => {
+    const api = client();
+    const { result } = setup(api, { tasks: ['T1'] });
+    await flush();
+    await act(async () => result.current.markSaved(ROW));
+    expect(result.current.requests).toEqual([]);
+  });
+
+  it('applies only the latest of overlapping lists', async () => {
+    const api = client([]);
+    const { result, update } = setup(api, { tasks: ['T1'] });
+    await flush();
+    const answers: Array<(rows: SecretSummary[]) => void> = [];
+    api.list.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await update({ tasks: ['T1'], activity: 1 });
+    await update({ tasks: ['T1'], activity: 2 });
+    await act(async () => answers[1]?.([]));
+    await act(async () => answers[0]?.([ROW]));
+    expect(result.current.requests).toEqual([]);
+  });
+
+  it('signs out when the session ended and keeps the rows on other failures', async () => {
+    const api = client();
+    const { result, update, onUnauthorized } = setup(api, { tasks: ['T1'] });
+    await flush();
+    api.list.mockRejectedValueOnce(new ApiError(503, 'unknown'));
+    await update({ tasks: ['T1'], activity: 1 });
+    expect(result.current.requests).toEqual([ROW]);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    api.list.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
+    await update({ tasks: ['T1'], activity: 2 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});

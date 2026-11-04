@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { SecretSummary } from '@magnet/api-contract/secrets';
+import type { Agent } from '../api';
+import { isSecretAuthError, type SecretsApi } from '../secretsApi';
+import type { ChatState } from './chatTypes';
+import { formatHandle } from './handle';
+
+/**
+ * How often the pending secrets are read while a task runs. The worker inserts a pending row in
+ * the middle of a turn and emits no event for it, and step.model_call only fires when the step
+ * ends, so a long tool loop would otherwise show no card until it finished.
+ */
+export const SECRET_POLL_MS = 10_000;
+/** Name of the agent when the summary names none this client knows. */
+const UNKNOWN_AGENT = 'An agent';
+
+/**
+ * The secrets a thread's agents asked for. Filtering here, not when the list arrives, means a row
+ * read before its task.created (or before the history loaded) shows as soon as the task is known.
+ * @param rows - the pending secrets of the user.
+ * @param tasks - ids of the thread's tasks.
+ * @returns the rows of this thread.
+ */
+export function secretsOfThread(rows: SecretSummary[], tasks: string[]): SecretSummary[] {
+  return rows.filter((row) => row.taskId !== null && tasks.includes(row.taskId));
+}
+
+/**
+ * The display name of the agent that asked for a secret.
+ * @param agents - the agents this client knows.
+ * @param agentId - the summary's requestedByAgent.
+ * @returns the @handle, or a generic name when the agent is unknown.
+ */
+export function secretAgentName(agents: Agent[], agentId: string | null): string {
+  const agent = agents.find((candidate) => candidate.id === agentId);
+  return agent ? formatHandle(agent.handle) : UNKNOWN_AGENT;
+}
+
+/** Changes on what the thread really receives: tasks, replies and any event of a running turn. */
+function refreshKey({ tasks, pending, turns, activity }: ChatState): string {
+  return [tasks.length, pending.length, turns.length, activity].join('/');
+}
+
+/** Reads the pending secrets; only the latest read may answer, and none after unmount. */
+function useSecretList(secrets: SecretsApi, onUnauthorized: () => void) {
+  const [rows, setRows] = useState<SecretSummary[]>([]);
+  const latest = useRef(0);
+  const refresh = useCallback(() => {
+    latest.current += 1;
+    const ticket = latest.current;
+    secrets
+      .list({ status: 'pending' })
+      .then((list) => {
+        if (ticket === latest.current) setRows(list);
+      })
+      .catch((error: unknown) => {
+        if (ticket === latest.current && isSecretAuthError(error)) onUnauthorized();
+      });
+  }, [secrets, onUnauthorized]);
+  useEffect(
+    () => () => {
+      latest.current += 1;
+    },
+    [],
+  );
+  return { rows, setRows, refresh };
+}
+
+/** Reads on mount and on every change of the thread, and on a timer while a task runs. */
+function useRefreshSchedule(state: ChatState, refresh: () => void): void {
+  const key = refreshKey(state);
+  useEffect(() => refresh(), [refresh, key]);
+  const { working } = state;
+  useEffect(() => {
+    if (!working) return undefined;
+    const timer = setInterval(refresh, SECRET_POLL_MS);
+    return () => clearInterval(timer);
+  }, [working, refresh]);
+}
+
+/** A row saved here can still be in a list the server answered before the save. */
+function withoutSaved(rows: SecretSummary[], saved: SecretSummary[]): SecretSummary[] {
+  return rows.filter((row) => !saved.some((held) => held.id === row.id));
+}
+
+/** What useSecretRequests returns. */
+export interface SecretRequests {
+  /** Secrets of this thread still waiting for a value. */
+  requests: SecretSummary[];
+  /** Secrets saved here; they stay on show after leaving the pending list. */
+  saved: SecretSummary[];
+  markSaved: (row: SecretSummary) => void;
+  /** Drops a secret from the chat: dismissed, or its saved message closed. */
+  forget: (id: string) => void;
+}
+
+/**
+ * The secret requests of one thread. Holds no secret value: only summaries pass through here.
+ * @param secrets - secrets client.
+ * @param state - the thread's chat state.
+ * @param onUnauthorized - called when the session ended.
+ * @returns the rows to show and how to change them.
+ */
+export function useSecretRequests(
+  secrets: SecretsApi,
+  state: ChatState,
+  onUnauthorized: () => void,
+): SecretRequests {
+  const { rows, setRows, refresh } = useSecretList(secrets, onUnauthorized);
+  const [saved, setSaved] = useState<SecretSummary[]>([]);
+  useRefreshSchedule(state, refresh);
+  const leave = (id: string): void => {
+    setRows((current) => current.filter((row) => row.id !== id));
+    refresh();
+  };
+  return {
+    requests: secretsOfThread(withoutSaved(rows, saved), state.tasks),
+    saved,
+    markSaved: (row) => {
+      setSaved((current) => [...current, row]);
+      leave(row.id);
+    },
+    forget: (id) => {
+      setSaved((current) => current.filter((row) => row.id !== id));
+      leave(id);
+    },
+  };
+}
+
+/**
+ * A Settings form's secret value. It lives only in this hook's state and is cleared the moment the
+ * form is submitted, before the call answers; `send` gets it as an argument and keeps nothing.
+ * @param send - makes the call; resolves to null when it worked, else to the fixed text to show.
+ * @param onDone - runs after a call that worked.
+ * @returns the value, the error and busy flags, and the submit handler.
+ */
+export function useSecretValueEntry(
+  send: (entered: string) => Promise<string | null>,
+  onDone: () => void,
+) {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    const entered = value;
+    setValue('');
+    setBusy(true);
+    const failed = await send(entered);
+    setBusy(false);
+    setError(failed ?? '');
+    if (failed === null) onDone();
+  };
+  return { value, setValue, error, busy, submit };
+}

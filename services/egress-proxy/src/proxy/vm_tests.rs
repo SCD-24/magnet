@@ -333,7 +333,7 @@ impl io::Write for ThreadLog {
 /// Installs a global subscriber once. A scoped `set_default` is not enough:
 /// with a single registered dispatcher, tracing caches callsite interest from
 /// whichever test thread hits the callsite first.
-fn capture_logs() {
+pub(super) fn capture_logs() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         let sub = tracing_subscriber::fmt()
@@ -344,7 +344,7 @@ fn capture_logs() {
     });
 }
 
-fn captured() -> String {
+pub(super) fn captured() -> String {
     THREAD_LOG.with(|l| String::from_utf8_lossy(&l.borrow()).into_owned())
 }
 

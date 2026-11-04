@@ -57,12 +57,12 @@ import { listThreadEvents } from './events.js';
 import { sendMe } from './me.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
-import { isFeatureRoute } from './route-match.js';
+import { dispatchUserSettings, isFeatureRoute, isUserSettingsRoute } from './route-match.js';
 import { handleRoomPause, isRoomPauseRoute } from './room-pauses.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
-import { dispatchUserSettings, isUserSettingsRoute } from './skills.js';
+import type { SecretsDeps } from './secrets.js';
 import type { SharedFilesService } from './shared-files.js';
 import { AGENT_THREADS_PATH, listAgentThreads, parseThreadsLimit } from './threads.js';
 
@@ -72,7 +72,7 @@ export { ME_PROVIDERS_TIMEOUT_MS } from './me.js';
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
 
 /** Dependencies of {@link createRoutes}. */
-export interface RoutesDeps {
+export interface RoutesDeps extends SecretsDeps {
   verifier: Verifier;
   userDirectory: Client<typeof UserDirectory>;
   agents: Client<typeof Agents>;

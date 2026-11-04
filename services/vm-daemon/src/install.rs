@@ -10,6 +10,7 @@
 //! the client resets the stream, and the strip must still run after that.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, Host, HostError, Limited, Limits};
 use crate::shared::run_ok;
 use crate::transport::EGRESS_PROXY_URL;
+use crate::trust;
 
 pub use token_verify::install::{INSTALL_MAX_PACKAGES, INSTALL_STOP_TIMEOUT_S, INSTALL_TIMEOUT_S};
 /// Shortest package name (`^[a-z0-9][a-z0-9+.-]{1,62}$`).
@@ -140,9 +142,10 @@ fn unit_props() -> Vec<String> {
     ]
 }
 
-/// The `systemd-run` invocation of one install as root. Public for the tests that pin it.
+/// The `systemd-run` invocation of one install as root, with `ca_env` (the VM CA's environment,
+/// empty when none) beside the unit's own. Public for the tests that pin it.
 #[must_use]
-pub fn install_unit(unit: &str, packages: &[String]) -> Cmd {
+pub fn install_unit(unit: &str, packages: &[String], ca_env: &[String]) -> Cmd {
     let mut args: Vec<String> = vec![
         format!("--unit={unit}"),
         "--collect".into(),
@@ -150,7 +153,7 @@ pub fn install_unit(unit: &str, packages: &[String]) -> Cmd {
         "--wait".into(),
         "--pipe".into(),
     ];
-    for p in unit_props() {
+    for p in unit_props().into_iter().chain(ca_env.iter().cloned()) {
         args.push("--property".into());
         args.push(p);
     }
@@ -262,9 +265,10 @@ impl Run {
             max_stdout: INSTALL_OUTPUT_TAIL_BYTES,
             max_stderr: INSTALL_STDERR_MAX_BYTES,
         };
+        let ca_env = trust::ca_env(Path::new("/"));
         let out = self
             .host
-            .run_limited(&install_unit(unit, packages), &limits)
+            .run_limited(&install_unit(unit, packages, &ca_env), &limits)
             .await?;
         if out.timed_out {
             let unit = format!("{unit}.service");

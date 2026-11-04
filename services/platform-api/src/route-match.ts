@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isAgentBudgetRoute } from './agent-budget.js';
 import { isAgentDelegatesRoute } from './agent-delegates.js';
 import { isAgentMemoryRoute } from './agent-memory.js';
@@ -11,7 +12,14 @@ import { isModelProviderRoute } from './model-providers.js';
 import { isRoomPauseRoute } from './room-pauses.js';
 import { isRoomRoute } from './rooms.js';
 import { isRoutineRoute } from './routines.js';
+import { dispatchSecrets, isSecretsRoute } from './secrets.js';
+import type { SecretsDeps } from './secrets.js';
 import { isSharedFilesRoute } from './shared-files.js';
+import {
+  dispatchUserSettings as dispatchSkillSettings,
+  isUserSettingsRoute as isSkillSettingsRoute,
+} from './skills.js';
+import type { SkillsDeps } from './skills.js';
 import { isSystemGuidanceRoute } from './system-guidance.js';
 
 /**
@@ -37,5 +45,36 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isRoomRoute(method, path) ||
     isRoomPauseRoute(method, path) ||
     isSystemGuidanceRoute(method, path)
+  );
+}
+
+/**
+ * Whether a request is a `/v1/me` settings route, a skill route or a secret route.
+ * @param method - request method.
+ * @param path - request path.
+ */
+export function isUserSettingsRoute(method: string | undefined, path: string): boolean {
+  return isSkillSettingsRoute(method, path) || isSecretsRoute(method, path);
+}
+
+/**
+ * The `/v1/me` settings and skill routes, then the secret routes.
+ * @param deps - route dependencies.
+ * @param userId - authenticated caller.
+ * @param req - request.
+ * @param path - request path.
+ * @param res - response.
+ * @returns the handler promise, or null when none matches.
+ */
+export function dispatchUserSettings(
+  deps: SkillsDeps & SecretsDeps,
+  userId: string,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> | null {
+  return (
+    dispatchSkillSettings(deps, userId, req, path, res) ??
+    dispatchSecrets(deps, userId, req, path, res)
   );
 }

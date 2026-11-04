@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { ModelSelectionFixtureName } from '@magnet/api-contract/fixtures';
+import * as secrets from '@magnet/api-contract/secrets';
 import * as main from './index.js';
+import { TOOL_DISPLAY_NAMES } from './tool-catalog.js';
 
 // Type-only self-reference: typecheck fails if the './fixtures' export map entry breaks.
 const sampleFixture: ModelSelectionFixtureName = 'set-model.409.json';
@@ -94,6 +96,139 @@ describe('skills first-party tool', () => {
   });
 });
 
+describe('secrets first-party tool', () => {
+  const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'secrets');
+  const schema = seed?.schema as {
+    allowed_domains: string[];
+    actions: Record<string, { destination: string; input_schema: Record<string, unknown> }>;
+  };
+  const props = schema.actions.request?.input_schema.properties as Record<
+    string,
+    { pattern?: string; enum?: string[]; maxLength?: number }
+  >;
+  const nameRe = new RegExp(props.name?.pattern ?? '^$');
+
+  it('is a first-party id and a seed with its own risk classes, and no default grant', () => {
+    expect(main.FIRST_PARTY_TOOL_IDS).toContain('secrets');
+    expect(seed).toMatchObject({ name: 'secrets', kind: 'builtin' });
+    expect(seed?.riskClasses).toEqual({ request: 'write-reversible', list: 'read' });
+    expect(main.DEFAULT_AGENT_TOOLS.some((t) => t.tool_id === 'secrets')).toBe(false);
+    expect(TOOL_DISPLAY_NAMES.secrets).toBe('Secrets');
+  });
+
+  it('requests a secret for one host and lists them with no input', () => {
+    expect(main.SECRETS_DESTINATION).toBe('internal:secrets');
+    expect(schema.allowed_domains).toEqual(['internal:secrets']);
+    expect(Object.keys(schema.actions)).toEqual(['request', 'list']);
+    for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:secrets');
+    expect(schema.actions.request?.input_schema).toMatchObject({
+      required: ['name', 'host', 'scheme', 'reason'],
+      additionalProperties: false,
+    });
+    expect(schema.actions.list?.input_schema).toEqual({
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    });
+  });
+
+  it.each(['a', 'my-key-1', 'a'.repeat(40)])('accepts the name %s', (name) => {
+    expect(nameRe.test(name)).toBe(true);
+  });
+
+  it.each(['', 'A', 'my_key', 'has space', 'a'.repeat(41)])('rejects the name %j', (name) => {
+    expect(nameRe.test(name)).toBe(false);
+  });
+
+  it('offers the three schemes and caps the reason at 500 characters', () => {
+    expect(props.scheme?.enum).toEqual(['bearer', 'basic', 'header']);
+    expect(props.reason).toMatchObject({ maxLength: 500 });
+  });
+});
+
+describe('secrets HTTP schemas', () => {
+  const { CreateSecretRequest, SecretSummary, SetSecretValueRequest } = secrets;
+  const base = { name: 'github', host: 'api.github.com', scheme: 'bearer', value: 'ghp_example' };
+  const LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(63), 'a'.repeat(63), 'a'.repeat(61)].join('.');
+  const OVER_LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(63), 'a'.repeat(63), 'a'.repeat(63)].join(
+    '.',
+  );
+
+  it('accepts a bearer, basic or header body with the fields its scheme takes', () => {
+    expect(CreateSecretRequest.safeParse(base).success).toBe(true);
+    expect(
+      CreateSecretRequest.safeParse({ ...base, scheme: 'basic', username: 'ci' }).success,
+    ).toBe(true);
+    expect(
+      CreateSecretRequest.safeParse({ ...base, scheme: 'header', header: 'X-Api-Key' }).success,
+    ).toBe(true);
+  });
+
+  it('accepts the longest name, host and value', () => {
+    const longest = { ...base, name: 'a'.repeat(40), host: LONGEST_HOST, value: 'x'.repeat(8192) };
+    expect(CreateSecretRequest.safeParse(longest).success).toBe(true);
+  });
+
+  it.each([
+    ['uppercase name', { name: 'GitHub' }],
+    ['underscore in name', { name: 'git_hub' }],
+    ['name over 40 characters', { name: 'a'.repeat(41) }],
+    ['host with a port', { host: 'api.github.com:443' }],
+    ['uppercase host', { host: 'API.github.com' }],
+    ['wildcard host', { host: '*.github.com' }],
+    ['IPv4 address as host', { host: '10.0.0.1' }],
+    ['host over 253 characters', { host: OVER_LONGEST_HOST }],
+    ['unknown scheme', { scheme: 'digest' }],
+    ['header on bearer', { header: 'X-Api-Key' }],
+    ['username on bearer', { username: 'ci' }],
+    ['header scheme without a header', { scheme: 'header' }],
+    ['header named Host', { scheme: 'header', header: 'Host' }],
+    ['header named Cookie', { scheme: 'header', header: 'Cookie' }],
+    ['header named Proxy-Authorization', { scheme: 'header', header: 'Proxy-Authorization' }],
+    ['header with a space', { scheme: 'header', header: 'X Key' }],
+    ['basic without a username', { scheme: 'basic' }],
+    ['basic username with a colon', { scheme: 'basic', username: 'a:b' }],
+    ['empty value', { value: '' }],
+    ['value over 8192 characters', { value: 'x'.repeat(8193) }],
+    ['value with a control character', { value: 'ab\u0001' }],
+    ['unknown field', { reason: 'not on this body' }],
+  ])('rejects a create body with %s', (_label, patch) => {
+    expect(CreateSecretRequest.safeParse({ ...base, ...patch }).success).toBe(false);
+  });
+
+  it.each([
+    ['a single character', 'x'],
+    ['the longest value', 'x'.repeat(8192)],
+  ])('sets a value of %s', (_label, value) => {
+    expect(SetSecretValueRequest.safeParse({ value }).success).toBe(true);
+  });
+
+  it.each([
+    ['an empty value', ''],
+    ['a value over 8192 characters', 'x'.repeat(8193)],
+    ['a value with a newline', 'ab\n'],
+  ])('rejects a set body with %s', (_label, value) => {
+    expect(SetSecretValueRequest.safeParse({ value }).success).toBe(false);
+  });
+
+  it('lists a secret by its handle fields and never carries the value', () => {
+    const row = {
+      id: '6f1c2e3a-8b7d-4c9e-9a1b-2d3e4f5a6b7c',
+      name: 'github',
+      host: 'api.github.com',
+      scheme: 'bearer',
+      status: 'pending',
+      reason: 'needed for the repo sync',
+      requestedByAgent: 'agent-1',
+      taskId: null,
+      createdAt: '2026-11-01T10:00:00Z',
+      setAt: null,
+    };
+    expect(SecretSummary.parse({ ...row, value: 'ghp_example' })).toEqual(row);
+    expect(SecretSummary.safeParse({ ...row, status: 'active' }).success).toBe(false);
+  });
+});
+
 describe('main entry is browser-safe', () => {
   it('does not export the node-only fixture loader', () => {
     const keys = Object.keys(main);
@@ -147,6 +282,7 @@ describe('main entry is browser-safe', () => {
       'COMPUTER_DESTINATION',
       'ROUTINES_DESTINATION',
       'SKILLS_DESTINATION',
+      'SECRETS_DESTINATION',
       'FIRST_PARTY_TOOL_SEEDS',
       'WEB_SEARCH_CONNECTION',
       'WEB_SEARCH_MAX_KEY_LENGTH',

@@ -97,7 +97,7 @@ async fn boot_and_restore_bind_the_configured_relays_and_stop_releases_them() {
         let api = env.cfg.image_dir.with_file_name("api.sock");
         let server = serve_running(&api);
         let mut cfg = stand_in_cfg(&env, &api, "");
-        cfg.relays.egress_proxy = Some("127.0.0.1:9".into());
+        cfg.relays.egress_proxy = Some(super::super::relay_tls::tests::target("127.0.0.1:9"));
         let d = FirecrackerDriver::open(cfg).await.unwrap();
 
         if snapshot {

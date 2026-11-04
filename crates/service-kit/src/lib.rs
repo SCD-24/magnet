@@ -1,6 +1,9 @@
 //! Shared helpers for Rust services: tracing, health endpoint, serving.
 
 pub mod mtls;
+pub mod mtls_stream;
+#[cfg(test)]
+mod mtls_stream_tests;
 #[cfg(test)]
 mod mtls_tests;
 pub mod pump;

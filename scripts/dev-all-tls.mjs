@@ -10,6 +10,8 @@
  * A `secretFiles` (or Compose-only `compose.secretFiles`) entry may also list `<name>.crt` followed by `<name>.key`: that pair is an
  * intermediate CA (CN <name>, CA:TRUE pathlen:0) signed by the dev CA, for services that mint
  * their own leaves (computer-runtime's `vm-issuer`). List the `.crt` first; it writes both files.
+ * A secret dir named `vm-ca` is the exception: each service gets the keys it lists from one shared
+ * self-signed CA at <tlsDir>/vm-ca, independent of the dev CA.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -23,6 +25,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+
+import { issueVmCa, VM_CA_DIR } from './dev-all-tls-vm-ca.mjs';
 
 export const DEV_ALL_TLS_DIR = '../../infra/tls/dev-all';
 
@@ -103,14 +107,15 @@ export function tlsTargets(manifest) {
  * Absolute paths a target is expected to contain.
  * @param {string} tlsDir - TLS directory.
  * @param {{name: string, files: string[], secretDirs: {dir: string, keys: string[]}[]}} target - target.
+ * @param {boolean} [withVmCa] - include the shared-CA `vm-ca` dir (default true).
  * @returns {string[]} absolute paths.
  */
-function expectedPaths(tlsDir, target) {
+function expectedPaths(tlsDir, target, withVmCa = true) {
   const base = join(tlsDir, target.name);
   const files = target.files.map((file) => join(base, file));
-  const secrets = target.secretDirs.flatMap(({ dir, keys }) =>
-    keys.map((key) => join(base, dir, key)),
-  );
+  const secrets = target.secretDirs
+    .filter(({ dir }) => withVmCa || dir !== VM_CA_DIR)
+    .flatMap(({ dir, keys }) => keys.map((key) => join(base, dir, key)));
   return [...files, ...secrets];
 }
 
@@ -286,6 +291,7 @@ function writeSecretFile(openssl, tlsDir, path, now) {
 function issueSecretDirs(openssl, tlsDir, target, now) {
   const created = [];
   for (const { dir, keys } of target.secretDirs) {
+    if (dir === VM_CA_DIR) continue;
     mkdirSync(join(tlsDir, target.name, dir), { recursive: true });
     for (const key of keys) {
       const path = join(tlsDir, target.name, dir, key);
@@ -307,12 +313,35 @@ function prepareCa(openssl, tlsDir, targets) {
   if (existsSync(join(tlsDir, 'ca.crt')) && existsSync(join(tlsDir, 'ca.key'))) {
     return { hasCa: true, created: [] };
   }
-  if (targets.some((target) => expectedPaths(tlsDir, target).some((p) => existsSync(p)))) {
+  // vm-ca material is independent of the dev CA, so it never makes the directory "incomplete".
+  if (targets.some((target) => expectedPaths(tlsDir, target, false).some((p) => existsSync(p)))) {
     throw new Error(
       `incomplete TLS material in ${tlsDir} and no ca.crt/ca.key to sign the rest; remove the directory to regenerate, or provide every file`,
     );
   }
   return { hasCa: false, created: createCa(openssl, tlsDir) };
+}
+
+/**
+ * Whether a target lacks any file the dev CA signs or generates (the shared `vm-ca` dir excluded).
+ * @param {string} tlsDir - TLS directory.
+ * @param {any} target - target.
+ * @returns {boolean} true when something is missing.
+ */
+function missingOwnFiles(tlsDir, target) {
+  return expectedPaths(tlsDir, target, false).some((path) => !existsSync(path));
+}
+
+/**
+ * Names of the targets that own at least one created path.
+ * @param {{name: string}[]} targets - all targets.
+ * @param {string[]} created - created paths relative to tlsDir.
+ * @returns {string[]} service names.
+ */
+function touchedNames(targets, created) {
+  return targets
+    .filter((t) => created.some((path) => path.startsWith(`${t.name}/`)))
+    .map((t) => t.name);
 }
 
 /**
@@ -331,10 +360,11 @@ export function ensureDevTls({
   if (targets.length === 0 || missingTlsFiles(tlsDir, targets).length === 0) return skipped;
   const openssl = makeOpenssl(exec, tlsDir);
   const { hasCa, created } = prepareCa(openssl, tlsDir, targets);
-  const todo = hasCa ? targets.filter((t) => missingTlsFiles(tlsDir, [t]).length > 0) : targets;
+  const todo = hasCa ? targets.filter((t) => missingOwnFiles(tlsDir, t)) : targets;
   for (const target of todo) {
     created.push(...issueLeaf(openssl, tlsDir, target));
     created.push(...issueSecretDirs(openssl, tlsDir, target, now()));
   }
-  return { status: 'generated', dir: tlsDir, services: todo.map((t) => t.name), created };
+  created.push(...issueVmCa(openssl, tlsDir, targets));
+  return { status: 'generated', dir: tlsDir, services: touchedNames(targets, created), created };
 }

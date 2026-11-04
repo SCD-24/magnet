@@ -32,18 +32,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let proxy_port = service_kit::env_or("PORT_PROXY", DEFAULT_PROXY_PORT);
     let allow_raw = std::env::var(ALLOWLIST_ENV).unwrap_or_default();
-    let config = ProxyConfig::from_env()?;
+    let mut config = ProxyConfig::from_env()?;
+    let vault = VaultStore::from_env();
+    if vault.is_none() && config.disable_interception() {
+        tracing::warn!(
+            "VAULT_ADDR/VAULT_TOKEN unset: VM TLS interception is off, HTTPS is tunnelled"
+        );
+    }
     log_private_allowlist(&config);
     let vm_port = config.vm.port;
     let proxy_state = Arc::new(ProxyState::with_config(
         state.clone(),
-        credential_store(),
+        credential_store(vault),
         ProxyState::parse_allowlist(&allow_raw),
         config,
     ));
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], proxy_port))).await?;
     if let Some(port) = vm_port {
-        spawn_vm_listener(port, proxy_state.clone()).await?;
+        spawn_vm_listener(port, proxy_state.clone(), &tls).await?;
     }
     tokio::spawn(proxy::serve(listener, proxy_state));
 
@@ -67,11 +73,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Guest-VM listener: only enabled when `EGRESS_VM_PROXY_PORT` is set. It must
-/// never be published outside the host's VM network.
-async fn spawn_vm_listener(port: u16, state: Arc<ProxyState>) -> std::io::Result<()> {
+/// never be published outside the host's VM network. Unusable mTLS material
+/// stops the service here.
+async fn spawn_vm_listener(
+    port: u16,
+    state: Arc<ProxyState>,
+    tls: &MtlsConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let acceptor = proxy::vm_tls_acceptor(tls)?;
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
     tracing::info!(port, "egress.vm_listener");
-    tokio::spawn(proxy::serve_vm(listener, state));
+    tokio::spawn(proxy::serve_vm_mtls(listener, state, acceptor));
     Ok(())
 }
 
@@ -89,8 +101,8 @@ fn log_private_allowlist(config: &ProxyConfig) {
     tracing::warn!(entries = %entries.join(","), "egress.private_allowlist");
 }
 
-fn credential_store() -> Arc<dyn CredentialStore> {
-    if let Some(vault) = VaultStore::from_env() {
+fn credential_store(vault: Option<VaultStore>) -> Arc<dyn CredentialStore> {
+    if let Some(vault) = vault {
         return Arc::new(vault);
     }
     tracing::warn!("VAULT_ADDR/VAULT_TOKEN unset: credential lookups will fail closed");

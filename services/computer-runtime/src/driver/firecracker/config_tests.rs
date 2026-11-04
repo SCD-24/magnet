@@ -201,25 +201,6 @@ fn explicit_values_override_the_defaults() {
 }
 
 #[test]
-fn relay_targets_are_read_and_mapped_to_their_vsock_ports() {
-    let mut env = base_env();
-    env.insert("FIRECRACKER_EGRESS_PROXY_ADDR", "egress-proxy:4212".into());
-    env.insert("FIRECRACKER_OBJECT_STORE_ADDR", "10.0.0.7:9000".into());
-    env.insert("SHARED_FILES_S3_ENDPOINT", "http://minio:9000".into());
-    let mut cfg = parse(&env).unwrap();
-    assert_eq!(cfg.relays.sync, None, "never read from the environment");
-    cfg.relays.sync = Some("127.0.0.1:4241".into());
-    assert_eq!(
-        cfg.relays.by_port(),
-        [
-            (4241, "127.0.0.1:4241"),
-            (4212, "egress-proxy:4212"),
-            (4243, "10.0.0.7:9000"),
-        ]
-    );
-}
-
-#[test]
 fn the_object_store_target_defaults_to_the_s3_endpoint() {
     for (endpoint, want) in [
         ("http://minio:9000", "minio:9000"),
@@ -364,4 +345,42 @@ fn malformed_relay_targets_are_refused() {
     ] {
         assert!(is_host_port(good), "{good}");
     }
+}
+
+/// A throwaway CA certificate and a private key, both PEM.
+fn ca_and_key() -> (String, String) {
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::new(vec![]).unwrap();
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    (params.self_signed(&key).unwrap().pem(), key.serialize_pem())
+}
+
+#[test]
+fn the_vm_ca_is_optional_and_only_a_single_pem_certificate_is_accepted() {
+    assert_eq!(parse(&base_env()).unwrap().issuer.vm_ca_cert, None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let (cert, key) = ca_and_key();
+    let cases = [
+        (cert.clone(), true),
+        (format!("junk\n{cert}"), true),
+        (key.clone(), false),
+        (format!("{cert}{key}"), false),
+        (format!("{key}{cert}"), false),
+        (cert.replace("CERTIFICATE", "PUBLIC KEY"), false),
+        ("not pem".to_string(), false),
+    ];
+    for (n, (content, ok)) in cases.into_iter().enumerate() {
+        let file = dir.path().join(format!("ca{n}.pem"));
+        std::fs::write(&file, content).unwrap();
+        let mut env = base_env();
+        env.insert("COMPUTER_VM_CA_CERT", file.display().to_string());
+        match parse(&env) {
+            Ok(cfg) => assert!(ok && cfg.issuer.vm_ca_cert == Some(file), "case {n}"),
+            Err(e) => assert!(!ok && e.0 == "COMPUTER_VM_CA_CERT", "case {n}: {e:?}"),
+        }
+    }
+    let mut env = base_env();
+    env.insert("COMPUTER_VM_CA_CERT", "/nonexistent/ca.pem".into());
+    assert_eq!(parse(&env).unwrap_err().0, "COMPUTER_VM_CA_CERT");
 }

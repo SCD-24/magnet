@@ -49,6 +49,7 @@ impl FirecrackerDriver {
             files::own(&self.cfg, &path)?;
         }
         identity::write_config_drive(&self.cfg, layout, vm, guard).await?;
+        record_owner(layout, &vm.user_id).await?;
         self.network_up(layout).await?;
         process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
         self.configure(&vmm_api(guard)?, layout).await
@@ -192,11 +193,51 @@ pub(super) fn image_digest(
     }
 }
 
+/// Records `user_id` as the VM's owner in [`VmLayout::owner_file`] (temp file, synced, renamed
+/// into place, root synced) for the relays to read ([`super::relay::bind`]), also after a
+/// runtime restart. An id that is not a valid owner id is an error.
+async fn record_owner(layout: &VmLayout, user_id: &str) -> Result<(), DriverError> {
+    let owner = layout::validate_owner_id(user_id)?;
+    let path = layout.owner_file();
+    let tmp = path.with_extension("tmp");
+    files::write_synced(&tmp, owner.as_bytes()).await?;
+    files::rename(&tmp, &path)?;
+    files::sync(vec![layout.root().to_path_buf()]).await
+}
+
 fn vmm_api(guard: &mut OpGuard) -> Result<ApiClient, DriverError> {
     guard
         .vmm_mut()
         .map(|v| v.api().clone())
         .ok_or_else(|| DriverError::new("no vmm launched"))
+}
+
+#[cfg(test)]
+mod record_owner_tests {
+    use super::super::config::tests::{base_env, parse};
+    use super::*;
+
+    #[tokio::test]
+    async fn the_owner_is_written_atomically_and_an_invalid_id_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = base_env();
+        env.insert("FIRECRACKER_STATE_DIR", dir.path().display().to_string());
+        let layout = VmLayout::new(&parse(&env).unwrap(), "01J9ZK3Q4R5S6T7V8W9XYZABCD").unwrap();
+        std::fs::create_dir_all(layout.root()).unwrap();
+
+        record_owner(&layout, "user1").await.unwrap();
+        record_owner(&layout, "user2").await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(layout.owner_file()).unwrap(),
+            "user2"
+        );
+        assert!(!layout.owner_file().with_extension("tmp").exists());
+        assert!(record_owner(&layout, "bad id").await.is_err());
+        assert_eq!(
+            std::fs::read_to_string(layout.owner_file()).unwrap(),
+            "user2"
+        );
+    }
 }
 
 #[cfg(test)]

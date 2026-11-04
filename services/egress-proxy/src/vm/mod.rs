@@ -1,20 +1,25 @@
 //! Guest-VM listener building blocks: configuration, host policy, preamble
 //! parsing and destination resolution. Pure pieces; serving is wired elsewhere.
 
+pub mod ca;
 pub mod policy;
 pub mod preamble;
 pub mod quota;
 pub mod target;
 
 #[cfg(test)]
+pub(crate) mod ca_tests;
+#[cfg(test)]
 mod quota_tests;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::decision::ReasonCode;
 use crate::proxy::CONNECT_TIMEOUT_ENV;
+use ca::VmCa;
 use policy::HostList;
 
 /// Env var with the VM listener port; unset disables the listener.
@@ -33,6 +38,14 @@ pub const VM_MAX_RESPONSE_ENV: &str = "EGRESS_VM_MAX_RESPONSE_BYTES";
 pub const VM_MAX_CONNS_PER_VM_ENV: &str = "EGRESS_VM_MAX_CONNS_PER_VM";
 /// Env var with the bytes per VM in a rolling 24 h window.
 pub const VM_DAILY_BYTES_ENV: &str = "EGRESS_VM_DAILY_BYTES_PER_VM";
+/// Env var with the path of the interception CA certificate (PEM).
+pub const VM_CA_CERT_ENV: &str = "EGRESS_VM_CA_CERT";
+/// Env var with the path of the interception CA private key (PEM).
+pub const VM_CA_KEY_ENV: &str = "EGRESS_VM_CA_KEY";
+/// Env var with the largest request body forwarded on an intercepted connection.
+pub const VM_MAX_REQUEST_ENV: &str = "EGRESS_VM_MAX_REQUEST_BYTES";
+/// Default intercepted request body cap (1 GiB).
+pub const DEFAULT_MAX_REQUEST_BYTES: u64 = 1_073_741_824;
 /// Default tunnel idle timeout (5 minutes).
 pub const DEFAULT_TUNNEL_IDLE_MS: u64 = 300_000;
 /// Default concurrent tunnel cap.
@@ -65,6 +78,10 @@ pub struct VmConfig {
     pub max_conns_per_vm: usize,
     /// Bytes per VM (both directions) in a rolling 24 h window.
     pub daily_bytes_per_vm: u64,
+    /// CA for TLS interception; `None` leaves every CONNECT an opaque tunnel.
+    pub ca: Option<Arc<VmCa>>,
+    /// Largest request body forwarded on an intercepted connection.
+    pub max_request_bytes: u64,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -124,6 +141,8 @@ impl VmConfig {
             max_conns_per_vm: usize::try_from(conns)
                 .map_err(|_| format!("{VM_MAX_CONNS_PER_VM_ENV} too large"))?,
             daily_bytes_per_vm: positive(get, VM_DAILY_BYTES_ENV, DEFAULT_DAILY_BYTES_PER_VM)?,
+            ca: VmCa::from_vars(get)?.map(Arc::new),
+            max_request_bytes: positive(get, VM_MAX_REQUEST_ENV, DEFAULT_MAX_REQUEST_BYTES)?,
         })
     }
 

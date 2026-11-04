@@ -7,11 +7,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
 import { AgentSkillList, SkillList } from '@magnet/api-contract/skills';
-import type { ZodType } from 'zod';
+import { z, type ZodType } from 'zod';
+// A relative path: the web app's jest and vite configs do not map this contract entry.
+import { SecretSummary } from '../../../../packages/api-contract/src/secrets';
 import { AGENT_A_ID, fixtureId } from '../../e2e/mock/ids.js';
 import { handleAgentTemplates, resetAgentTemplates } from '../../e2e/mock/agentTemplates.js';
 import { ORIGIN } from '../../e2e/mock/http.js';
 import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
+import { handleSecrets, resetSecrets, seedPendingSecret } from '../../e2e/mock/secrets.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
 import { handleSkills, resetSkills } from '../../e2e/mock/skills.js';
 import { RoomDetail, RoomsPage } from '../roomsApi';
@@ -49,6 +52,7 @@ beforeEach(() => {
   resetRooms();
   resetRoutines();
   resetSkills();
+  resetSecrets();
 });
 
 describe('e2e mock server matches the web app schemas', () => {
@@ -73,6 +77,14 @@ describe('e2e mock server matches the web app schemas', () => {
     const handle: Handle = (req, res, url) => handleSkills(req, res, url.pathname);
     expectValid(handle, '/v1/me/skills', SkillList);
     expectValid(handle, `/v1/agents/${AGENT_A_ID}/skills`, AgentSkillList);
+  });
+
+  it('GET /v1/secrets answers a bare list of SecretSummary, filtered by status', () => {
+    const summaries = z.array(SecretSummary).min(1);
+    seedPendingSecret();
+    expectValid(handleSecrets, '/v1/secrets', summaries);
+    expectValid(handleSecrets, '/v1/secrets?status=pending', summaries);
+    expect(get(handleSecrets, '/v1/secrets?status=set').body).toEqual([]);
   });
 
   it('GET /v1/routines/:id/runs matches RoutineRunsPage', () => {

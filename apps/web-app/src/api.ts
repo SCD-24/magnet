@@ -7,6 +7,7 @@ import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
 import { roomsApi, type RoomsApi } from './roomsApi';
 import { routinesApi, type RoutinesApi } from './routinesApi';
+import { secretsApi, type SecretsApi } from './secretsApi';
 import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
 
 const HTTP_BAD_REQUEST = 400;
@@ -232,6 +233,8 @@ export interface Api
   postMessage(input: PostMessageInput): Promise<{ eventId: string }>;
   listApprovals(query?: ApprovalsQuery): Promise<ApprovalsPage>;
   decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
+  /** Always set by createApi; optional so partial Api fakes need no secrets client. */
+  secrets?: SecretsApi;
 }
 
 /** Where to reach the backends and how to get the bearer token. */
@@ -371,6 +374,7 @@ export function createApi(config: ApiConfig): Api {
     ...modelProvidersApi(config),
     ...roomsApi(config),
     ...routinesApi(config),
+    secrets: secretsApi(config),
   };
 }
 

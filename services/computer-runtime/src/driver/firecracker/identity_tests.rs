@@ -332,3 +332,45 @@ async fn a_snapshot_without_its_config_drive_needs_a_reset() {
         server.abort();
     }
 }
+
+/// With no VM CA configured the drive has no `magnet-ca.crt`; with one, it holds the
+/// certificate (0644) and nothing else of the configured file, never its private key.
+#[tokio::test]
+async fn the_vm_ca_certificate_is_staged_only_when_configured_and_never_a_key() {
+    let mut env = env();
+    let l = layout(&env);
+    std::fs::create_dir_all(l.root()).unwrap();
+    let build = |cfg: FirecrackerConfig| {
+        let (l, vm) = (l.clone(), spec(ID));
+        async move {
+            let mut guard = OpGuard::new(l.clone(), false);
+            let built = write_config_drive(&cfg, &l, &vm, &mut guard).await;
+            guard.disarm();
+            built
+        }
+    };
+    build(env.cfg.clone()).await.unwrap();
+    let listing = debugfs(&l.config_drive(), "ls -l /");
+    assert!(!listing.contains(VM_CA_FILE), "{listing}");
+
+    let key = KeyPair::generate().unwrap();
+    let cert = ca_params("vm ca").self_signed(&key).unwrap().pem();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("vm-ca.pem");
+    // A key after the certificate: the config accepts neither, and staging re-checks.
+    std::fs::write(&source, format!("{cert}{}", key.serialize_pem())).unwrap();
+    env.cfg.issuer.vm_ca_cert = Some(source.clone());
+    let err = build(env.cfg.clone()).await.unwrap_err();
+    assert!(err.message().contains("VM CA certificate"), "{err}");
+
+    std::fs::write(&source, format!("{cert}\n")).unwrap();
+    build(env.cfg.clone()).await.unwrap();
+    let drive = l.config_drive();
+    assert_eq!(
+        debugfs(&drive, "cat /magnet-ca.crt"),
+        cert.trim_end().to_string() + "\n"
+    );
+    let stat = debugfs(&drive, "stat /magnet-ca.crt");
+    assert!(stat.contains("Mode:  0644"), "{stat}");
+    assert!(!debugfs(&drive, "cat /magnet-ca.crt").contains("PRIVATE KEY"));
+}

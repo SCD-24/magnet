@@ -30,6 +30,16 @@ pub fn validate_vm_id(id: &str) -> Result<&str, DriverError> {
     }
 }
 
+/// Accepts an owner (user) id safe to write on the egress proxy's attribution line: non-empty,
+/// ASCII letters and digits only (the rule `identity` applies to ids in the guest's env file).
+pub fn validate_owner_id(id: &str) -> Result<&str, DriverError> {
+    if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        Ok(id)
+    } else {
+        Err(DriverError::new(format!("invalid owner id {id:?}")))
+    }
+}
+
 /// Accepts an image version usable as one path component: `[A-Za-z0-9._-]`, 1 to 64 long,
 /// not starting with a dot.
 pub fn validate_image_version(version: &str) -> Result<&str, DriverError> {
@@ -127,6 +137,13 @@ impl VmLayout {
     #[must_use]
     pub fn volume_id(&self) -> PathBuf {
         self.root.join("volume-id")
+    }
+
+    /// The VM owner's user id, recorded at bring-up so the host-side relays can attribute the
+    /// VM to its owner after a runtime restart.
+    #[must_use]
+    pub fn owner_file(&self) -> PathBuf {
+        self.root.join("owner")
     }
 
     /// The read-only config drive (`/dev/vdc`): the guest's mTLS identity, rebuilt on every

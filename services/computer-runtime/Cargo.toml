@@ -16,11 +16,13 @@ libc.workspace = true
 # sign with an existing CA certificate (`CertificateParams::from_ca_cert_pem`).
 rcgen = { workspace = true, features = ["x509-parser"] }
 reqwest.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json.workspace = true
 sha2.workspace = true
 service-kit.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-stream.workspace = true
 token-verify.workspace = true
 tonic.workspace = true

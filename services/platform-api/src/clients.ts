@@ -11,6 +11,7 @@ import {
   ProviderConnections,
   ToolAdmin,
   UserDirectory,
+  UserSecrets,
 } from '@magnet/guard-proto';
 import { createGrpcClient } from '@magnet/service-kit';
 
@@ -61,6 +62,7 @@ export type Clients = {
   agentAdmin: Client<typeof AgentAdmin> | undefined;
   models: Client<typeof ModelGateway> | undefined;
   providerConnections: Client<typeof ProviderConnections> | undefined;
+  userSecrets: Client<typeof UserSecrets> | undefined;
   computer: Client<typeof Computer> | undefined;
   memoryAdmin: Client<typeof MemoryAdmin> | undefined;
   toolAdmin: Client<typeof ToolAdmin> | undefined;
@@ -162,6 +164,7 @@ export function buildClients(deps: ClientDeps): Clients {
     agentAdmin: registryAdminClient(AgentAdmin, deps),
     models: modelsClient(ModelGateway, deps.modelGatewayUrl, deps.tls),
     providerConnections: modelsClient(ProviderConnections, deps.modelGatewayUrl, deps.tls),
+    userSecrets: modelsClient(UserSecrets, deps.modelGatewayUrl, deps.tls),
     computer: computerClient(deps),
     memoryAdmin: modelsClient(MemoryAdmin, deps.memoryEngineUrl, deps.tls),
     toolAdmin: modelsClient(ToolAdmin, deps.toolRegistryUrl, deps.tls),

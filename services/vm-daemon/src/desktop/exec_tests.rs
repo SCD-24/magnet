@@ -306,3 +306,14 @@ async fn new_kinds_reject_malformed_arguments_before_touching_the_host() {
     }
     assert_eq!(host.lines().len(), before);
 }
+
+#[tokio::test]
+async fn desktop_and_exec_units_get_the_vm_ca_environment_only_when_given() {
+    let m = manager(&healthy_host());
+    let ca = strings(&["Environment=NODE_EXTRA_CA_CERTS=/ca.crt"]);
+    assert!(m
+        .sandbox_props_with(USER, false, ca.clone())
+        .contains(&ca[0]));
+    let plain = m.sandbox_props_with(USER, false, Vec::new());
+    assert!(!plain.iter().any(|p| p.contains("NODE_EXTRA_CA_CERTS")));
+}

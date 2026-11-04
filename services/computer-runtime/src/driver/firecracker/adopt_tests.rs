@@ -15,7 +15,7 @@ use super::super::layout::VmLayout;
 use super::super::ops::tests::{as_root, writable};
 use super::super::process::{self, tests::vmm_like, Vmm};
 use super::super::tests::{driver, layout, serve, serve_running, spec, ID};
-use super::super::{config, vsock, FirecrackerDriver};
+use super::super::{config, relay_tls::tests as tls, vsock, FirecrackerDriver};
 use crate::driver::{Observe, VmDriver, VmmState};
 
 #[tokio::test]
@@ -257,7 +257,7 @@ async fn adoption_binds_the_relays_and_a_bind_failure_keeps_the_vmm() {
         }
         let env = env();
         let mut cfg = env.cfg.clone();
-        cfg.relays.egress_proxy = Some("127.0.0.1:9".into());
+        cfg.relays.egress_proxy = Some(tls::target("127.0.0.1:9"));
         let l = layout(&env);
         let (mut child, _stdin, server) = unregistered(&l);
         if !bindable {
@@ -287,6 +287,32 @@ async fn adoption_binds_the_relays_and_a_bind_failure_keeps_the_vmm() {
         );
         server.abort();
     }
+}
+
+/// Adoption after a runtime restart has only the layout: the owner recorded at bring-up
+/// reaches the egress proxy as a version 2 preamble, over the same mTLS as a boot.
+#[tokio::test]
+async fn adopted_relays_attribute_the_vm_to_its_recorded_owner() {
+    let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let env = env();
+    let mut cfg = env.cfg.clone();
+    cfg.relays.egress_proxy = Some(tls::target_of(&proxy));
+    let l = layout(&env);
+    let (child, _stdin, server) = unregistered(&l);
+    std::fs::write(l.owner_file(), "user1").unwrap();
+
+    let d = FirecrackerDriver::open(cfg).await.unwrap();
+    let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
+    let _guest = UnixStream::connect(&path).await.unwrap();
+    let mut host = tls::accept_mtls(&proxy).await;
+    let mut line = vec![0; format!("MAGNET-VM 2 {ID} user1\r\n").len()];
+    tokio::io::AsyncReadExt::read_exact(&mut host, &mut line)
+        .await
+        .unwrap();
+    assert_eq!(line, format!("MAGNET-VM 2 {ID} user1\r\n").as_bytes());
+    d.stop(&spec(ID)).await.unwrap();
+    assert_reaped(child).await;
+    server.abort();
 }
 
 /// Stop adopts an unregistered VMM of the VM's own and kills it before releasing its pidfile,

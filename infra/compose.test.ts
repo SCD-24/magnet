@@ -242,13 +242,22 @@ describe('docker-compose.yml', () => {
       services: Record<string, Record<string, unknown> & { env: Record<string, string> }>;
     };
     const k8s = helm.services['computer-runtime'];
-    for (const key of ['privileged', 'volumes', 'target', 'secretFiles']) {
+    for (const key of ['privileged', 'volumes', 'target']) {
       expect(k8s, key).not.toHaveProperty(key);
     }
+    // The only Helm secret file is the VM CA certificate guests are to trust (no key).
+    expect(k8s).toHaveProperty('secretFiles', [
+      {
+        mountPath: '/var/run/magnet/vm-ca',
+        path: 'magnet/computer-runtime/vm-ca',
+        keys: ['ca.crt'],
+      },
+    ]);
     expect(Object.keys(k8s?.env ?? {}).sort()).toEqual([
       'COMPUTER_TLS_BUNDLE',
       'COMPUTER_TLS_CERT',
       'COMPUTER_TLS_KEY',
+      'COMPUTER_VM_CA_CERT',
       'LOG_LEVEL',
     ]);
   });

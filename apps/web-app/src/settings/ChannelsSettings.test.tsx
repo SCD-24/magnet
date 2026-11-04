@@ -201,3 +201,21 @@ describe('ChannelsSettings identities', () => {
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
   });
 });
+
+describe('ChannelsSettings secrets', () => {
+  it('shows Secrets after Model providers when the api has a secrets client', async () => {
+    const secrets = { list: jest.fn().mockResolvedValue([]) };
+    const listAgents = jest.fn().mockResolvedValue({ agents: [], nextPageToken: null });
+    setup({ ...makeApi(), secrets, listAgents } as never);
+    const heading = await screen.findByRole('heading', { name: 'Secrets' });
+    await screen.findByText('No secrets yet');
+    const providers = screen.getByRole('heading', { name: 'Model providers' });
+    expect(providers.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('shows no Secrets section without a secrets client', async () => {
+    setup();
+    await screen.findByText('No linked channels yet');
+    expect(screen.queryByRole('heading', { name: 'Secrets' })).toBeNull();
+  });
+});

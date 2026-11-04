@@ -2,7 +2,7 @@
 # Interaction: Agent VMs → Egress Proxy
 
 - **Participants:** `computer-runtime` → `egress-proxy`
-- **Transport:** `HTTPS (only egress)`
+- **Transport:** `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
 <!-- generated:end edge:computer-runtime→egress-proxy -->
 
 ## Contract

@@ -2831,6 +2831,26 @@
                   "desc": "",
                   "method": "PUT",
                   "path": "/v1/agents/:id/skills/:key"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/secrets"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/secrets"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/secrets/:id/value"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/secrets/:id"
                 }
               ]
             },
@@ -3036,11 +3056,6 @@
       "to": "interaction-history"
     },
     {
-      "from": "agent-worker",
-      "protocol": "SQL (checkpoints)",
-      "to": "operational-store"
-    },
-    {
       "from": "memory-engine",
       "protocol": "SQL",
       "to": "memory-store"
@@ -3059,11 +3074,6 @@
       "from": "model-gateway",
       "protocol": "HTTPS (authenticated)",
       "to": "llm-providers"
-    },
-    {
-      "from": "model-gateway",
-      "protocol": "Per-user credential read/write (secret/users/<uid>/llm/*)",
-      "to": "secrets-vault"
     },
     {
       "from": "channel-gateway",
@@ -3088,11 +3098,6 @@
     {
       "from": "connector-runner",
       "protocol": "HTTPS (proxied)",
-      "to": "egress-proxy"
-    },
-    {
-      "from": "computer-runtime",
-      "protocol": "HTTPS (only egress)",
       "to": "egress-proxy"
     },
     {
@@ -3449,6 +3454,21 @@
       "from": "policy-engine",
       "protocol": "SQL append (decisions, approval.requested, guard-approved messages & broadcasts); SQL read (task.created thread for room-chain approval scope)",
       "to": "event-log"
+    },
+    {
+      "from": "model-gateway",
+      "protocol": "Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)",
+      "to": "secrets-vault"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)",
+      "to": "operational-store"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise",
+      "to": "egress-proxy"
     }
   ],
   "definitions": [
