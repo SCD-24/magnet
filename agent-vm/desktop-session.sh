@@ -2,7 +2,8 @@
 # Desktop session of one agent, run by vm-daemon inside the agent's sandboxed systemd service:
 #   desktop-session <display-number> <vnc-unix-socket>
 # Starts Xvfb, a session D-Bus and the AT-SPI accessibility bus, Chromium on the agent's own
-# profile and x11vnc. VNC is served on the unix socket only; there is no TCP listener (Xvfb
+# profile and x11vnc. Chromium is supervised: it is restarted after any exit (a crash, a kill, or
+# the user closing its window in live view), with a backoff so a crash loop does not spin. VNC is served on the unix socket only; there is no TCP listener (Xvfb
 # -nolisten tcp, x11vnc -rfbport 0 -rfbportv6 0). The session bus listens on <run dir>/bus (the
 # directory of the VNC socket), where vm-daemon's ui_tree helper finds it.
 # X access control: Xvfb's abstract socket is reachable by every agent on the VM, so the server
@@ -65,8 +66,55 @@ done
 /usr/libexec/at-spi-bus-launcher --launch-immediately &
 pids="$pids $!"
 
-chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage --hide-crash-restore-bubble \
-  --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 about:blank &
+# chromium-supervision:begin
+# Restart delay: starts at the first value, doubles per exit up to the cap, and starts over after
+# a run that lasted at least the healthy time.
+chromium_delay_start=1
+chromium_delay_max=30
+chromium_healthy_secs=60
+
+# Runs in the supervisor subshell (which does not inherit the traps): stop what it waits on.
+stop_supervised() {
+  # shellcheck disable=SC2086
+  [ -z "$supervised" ] || kill $supervised 2>/dev/null || true
+  exit 0
+}
+
+# Chromium and the backoff sleep run in the background and are waited on, so TERM interrupts the
+# wait and stop_supervised can kill them; a foreground child would delay the trap and be orphaned.
+run_chromium() {
+  chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage --hide-crash-restore-bubble \
+    --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 about:blank &
+  supervised=$!
+  status=0
+  wait "$supervised" || status=$?
+  supervised=""
+}
+
+back_off() {
+  sleep "$delay" &
+  supervised=$!
+  wait "$supervised" || true
+  supervised=""
+  delay=$((delay * 2))
+  [ "$delay" -le "$chromium_delay_max" ] || delay=$chromium_delay_max
+}
+
+supervise_chromium() {
+  trap stop_supervised TERM INT
+  supervised=""
+  delay=$chromium_delay_start
+  while :; do
+    started=$(date +%s)
+    run_chromium
+    [ $(($(date +%s) - started)) -lt "$chromium_healthy_secs" ] || delay=$chromium_delay_start
+    echo "chromium exited with status $status; restarting in ${delay}s" >&2
+    back_off
+  done
+}
+# chromium-supervision:end
+
+supervise_chromium &
 pids="$pids $!"
 
 rm -f "$socket"

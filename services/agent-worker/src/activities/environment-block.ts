@@ -49,6 +49,9 @@ const NO_INSTALL_LINE =
   'You do not have install_packages: you cannot install system packages; tell the user if something needs one.';
 /** An opening or closing `<your_environment>` tag, any case, with stray whitespace. */
 const ENVIRONMENT_TAG = /<\s*(\/?)\s*your_environment\s*>/gi;
+/** How the browser on the desktop works and what not to do to it; said when the computer is granted. */
+const BROWSER_RULES =
+  'Your browser is already open on your desktop and restarts by itself if it closes. Use your click, type, key and screenshot tools to drive it. Do not kill, start or restart Chromium, and do not use --no-sandbox or another profile. Anything started from exec stops when that command ends, so exec cannot keep a browser or other background process running. If the screen is black, take another screenshot after a few seconds rather than launching a browser.';
 
 /** Escape markup and flatten line breaks so stored text cannot close a block or fake lines. */
 export function escapeField(value: string): string {
@@ -132,6 +135,7 @@ function computerLines(tools: readonly AgentTool[], context: RunContext): string
   return [
     `${placementLine(context.computer)} Placement changes apply when the computer next wakes.`,
     facts.join(' '),
+    BROWSER_RULES,
     `Installed commands: ${commands.join(', ')}.`,
     `Not installed: ${VM_NOT_INSTALLED.join(', ')}.`,
   ];

@@ -51,6 +51,7 @@ describe('environmentBlock tools', () => {
     );
     expect(text).not.toContain('Installed commands');
     expect(text).not.toContain(guidanceDefault('computer_use'));
+    expect(text).not.toContain('Your browser is already open on your desktop');
     expect(text).not.toContain('<routines>');
   });
 
@@ -81,6 +82,17 @@ describe('environmentBlock computer', () => {
     expect(text).toMatch(/Installed commands: bash, sh, .*chromium, import\./);
     expect(text).not.toContain('imagemagick');
     expect(text).toContain(`Not installed: ${VM_NOT_INSTALLED.join(', ')}.`);
+  });
+
+  it('tells the agent how its browser works and does not say to background GUI apps', () => {
+    const text = environmentBlock({ tools: COMPUTER, context: base });
+    expect(text).toContain(
+      'Your browser is already open on your desktop and restarts by itself if it closes.',
+    );
+    expect(text).toContain(
+      'Do not kill, start or restart Chromium, and do not use --no-sandbox or another profile.',
+    );
+    expect(text).not.toContain('Start GUI apps in the background');
   });
 
   it('drops the install_packages sentence when that action is not granted', () => {

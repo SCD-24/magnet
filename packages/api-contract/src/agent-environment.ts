@@ -76,7 +76,6 @@ export const VM_NOT_INSTALLED: readonly string[] = [
 /** Short statements about the VM that agents have got wrong without them. */
 export const VM_FACTS: readonly string[] = [
   'Your desktop (Xvfb) is already running and DISPLAY is already set for every command; never install or start Xvfb.',
-  'Start GUI apps in the background, then take a screenshot to see them.',
   'Your home folder /home survives computer resets; everything outside it is restored from the image on a reset.',
   'You have no root and no sudo.',
   "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",

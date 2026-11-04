@@ -1,7 +1,19 @@
-import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+/* eslint-disable max-lines -- the desktop-session supervision test harness lives beside the image-build tests */
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -28,6 +40,108 @@ function listImages(...flags: string[]): unknown {
   expect(result.stderr).toBe('');
   expect(result.status).toBe(0);
   return JSON.parse(result.stdout);
+}
+
+/** The Chromium supervision block of desktop-session.sh (constants and functions), as shell text. */
+function supervisionBlock(script: string): string {
+  const match = /^# chromium-supervision:begin\n[\s\S]*?^# chromium-supervision:end$/m.exec(script);
+  expect(match, 'desktop-session.sh has no chromium-supervision block').not.toBeNull();
+  return match?.[0] ?? '';
+}
+
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function waitFor(condition: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/**
+ * Runs the supervision block under /bin/sh with stand-in chromium, sleep and date on PATH. The
+ * stand-in chromium takes its behaviour from the next line of `plan` (quick: exit 1; long: advance
+ * the fake clock 100 s and exit 0; block: stay up until killed). Stand-in sleep logs its argument
+ * and returns at once, or blocks while `hold` exists. Stand-in date prints the `now` file.
+ */
+class Supervision {
+  readonly dir = mkdtempSync(join(tmpdir(), 'desktop-session-'));
+  stderr = '';
+  private child: ChildProcess | undefined;
+
+  constructor(script: string, plan: string[], hold = false) {
+    const bin = join(this.dir, 'bin');
+    mkdirSync(bin);
+    const standIn = (name: string, body: string): void => {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    standIn(
+      'chromium',
+      `echo "$*" >> "$T/chromium.log"; echo $$ >> "$T/chromium.pids"
+step=$(sed -n 1p "$T/plan"); sed -i 1d "$T/plan"
+case $step in
+  quick) exit 1 ;;
+  long) echo $(($(cat "$T/now") + 100)) > "$T/now"; exit 0 ;;
+  *) exec /bin/sleep 600 ;;
+esac`,
+    );
+    standIn(
+      'sleep',
+      `echo "$1" >> "$T/sleep.log"
+[ -e "$T/hold" ] || exit 0
+echo $$ >> "$T/sleep.pids"; exec /bin/sleep 600`,
+    );
+    standIn('date', 'cat "$T/now"');
+    writeFileSync(join(this.dir, 'plan'), `${plan.join('\n')}\n`);
+    writeFileSync(join(this.dir, 'now'), '1000\n');
+    if (hold) writeFileSync(join(this.dir, 'hold'), '');
+    const driver = `set -eu; profile=/p\n${supervisionBlock(script)}\nsupervise_chromium &\necho $! > "$T/supervisor.pid"; wait`;
+    this.child = spawn('/bin/sh', ['-c', driver], {
+      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, T: this.dir },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    this.child.stderr?.on('data', (chunk: Buffer) => (this.stderr += chunk.toString()));
+  }
+
+  lines(file: string): string[] {
+    const path = join(this.dir, file);
+    return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
+  }
+
+  pids(file: string): number[] {
+    return this.lines(file).map(Number);
+  }
+
+  get supervisor(): number {
+    return Number(this.lines('supervisor.pid')[0]);
+  }
+
+  dispose(): void {
+    for (const pid of [
+      ...this.pids('chromium.pids'),
+      ...this.pids('sleep.pids'),
+      this.supervisor,
+    ]) {
+      if (pid > 0) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // already gone
+        }
+      }
+    }
+    this.child?.kill('SIGKILL');
+    rmSync(this.dir, { recursive: true, force: true });
+  }
 }
 
 /** Dockerfile instruction lines (comments dropped), with `\` continuations joined. */
@@ -166,6 +280,49 @@ describe('agent-vm.Dockerfile isolation properties', () => {
   it('sends Chromium through the egress relay on loopback', () => {
     // The guest has no NIC: 127.0.0.1:3128 is the vm-daemon relay to the egress proxy.
     expect(session).toContain('--proxy-server=http://127.0.0.1:3128');
+  });
+
+  it('supervises Chromium so it restarts with the same flags after any exit', () => {
+    expect(session).toContain('# chromium-supervision:begin');
+    expect(session).toMatch(/^supervise_chromium &$/m);
+    expect(session).not.toMatch(/^chromium .*&$/m);
+    expect(session).toContain('wait "$x11vnc_pid"');
+  });
+
+  describe('Chromium supervision loop', () => {
+    let run: Supervision | undefined;
+    afterEach(() => run?.dispose());
+
+    it('restarts a killed Chromium with the same arguments and leaves nothing behind on TERM', async () => {
+      run = new Supervision(session, ['block', 'block']);
+      await waitFor(() => run!.lines('chromium.log').length === 1, 'first chromium');
+      process.kill(run.pids('chromium.pids')[0]!, 'SIGKILL');
+      await waitFor(() => run!.lines('chromium.log').length === 2, 'restarted chromium');
+      const [first, second] = run.lines('chromium.log');
+      expect(second).toBe(first);
+      expect(first).toContain('--proxy-server=http://127.0.0.1:3128');
+      expect(first).toContain('--user-data-dir=/p ');
+      expect(run.stderr).toMatch(/chromium exited with status 137; restarting in 1s/);
+
+      const pids = [...run.pids('chromium.pids'), run.supervisor];
+      process.kill(run.supervisor, 'SIGTERM');
+      await waitFor(() => pids.every((pid) => !isAlive(pid)), 'supervisor and chromium to exit');
+    });
+
+    it('doubles the delay up to the cap and resets it after a long run', async () => {
+      run = new Supervision(session, [...Array<string>(7).fill('quick'), 'long', 'quick', 'block']);
+      await waitFor(() => run!.lines('chromium.log').length === 10, 'ten chromium runs');
+      expect(run.lines('sleep.log')).toEqual(['1', '2', '4', '8', '16', '30', '30', '1', '2']);
+    });
+
+    it('stops during the backoff without starting another Chromium', async () => {
+      run = new Supervision(session, ['quick', 'block'], true);
+      await waitFor(() => run!.pids('sleep.pids').length === 1, 'backoff sleep');
+      const pids = [run.supervisor, ...run.pids('sleep.pids')];
+      process.kill(run.supervisor, 'SIGTERM');
+      await waitFor(() => pids.every((pid) => !isAlive(pid)), 'supervisor and sleep to exit');
+      expect(run.lines('chromium.log')).toHaveLength(1);
+    });
   });
 
   it('hides the Chromium restore-pages bubble after a cold boot', () => {
