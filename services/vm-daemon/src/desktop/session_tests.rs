@@ -1,5 +1,6 @@
 //! Tests of the desktop lifecycle (`ensure` / `stop`), plus the helpers the sibling desktop tests share.
 
+use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,22 +32,42 @@ pub(super) fn req(kind: VmKind, shared_enabled: bool) -> DesktopRequest {
     }
 }
 
-pub(super) fn manager(host: &Arc<FakeHost>) -> DesktopManager {
+/// A manager whose `home_root` is a temp dir that lives as long as it: the uid map is written there.
+pub(super) struct TestManager {
+    manager: DesktopManager,
+    _home: tempfile::TempDir,
+}
+
+impl Deref for TestManager {
+    type Target = DesktopManager;
+
+    fn deref(&self) -> &DesktopManager {
+        &self.manager
+    }
+}
+
+pub(super) fn manager(host: &Arc<FakeHost>) -> TestManager {
     manager_with(host, FakeProbe::ready_after(0))
 }
 
-pub(super) fn manager_with(host: &Arc<FakeHost>, probe: Arc<FakeProbe>) -> DesktopManager {
+pub(super) fn manager_with(host: &Arc<FakeHost>, probe: Arc<dyn SocketProbe>) -> TestManager {
+    let home = tempfile::tempdir().unwrap();
     let cfg = DesktopConfig {
+        home_root: home.path().to_str().unwrap().into(),
         ready_timeout: TEST_CAP,
         ..DesktopConfig::default()
     };
-    DesktopManager::with_probe(host.clone(), cfg, probe)
+    TestManager {
+        manager: DesktopManager::with_probe(host.clone(), cfg, probe),
+        _home: home,
+    }
 }
 
 /// A host where the user does not exist until `useradd` ran, then has uid 20001.
 fn fresh_host() -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::new());
     host.reply("id -u", 1, "");
+    host.reply("getent group", 2, "");
     host.reply("systemctl is-active", 3, "");
     host
 }
@@ -54,6 +75,12 @@ fn fresh_host() -> Arc<FakeHost> {
 pub(super) fn healthy_host() -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::new());
     host.reply("id -u", 0, "20001\n");
+    // Two agents never share a uid: the uid map refuses that.
+    host.reply(
+        &format!("id -u {}", user_name(&OTHER.to_ascii_lowercase())),
+        0,
+        "20002\n",
+    );
     host.reply("systemctl is-active", 3, "");
     host
 }
@@ -63,7 +90,7 @@ pub(super) fn strings(v: &[&str]) -> Vec<String> {
 }
 
 /// A manager with `AGENT`'s desktop started on display 3, and the number of host lines so far.
-pub(super) async fn running(host: &Arc<FakeHost>) -> (DesktopManager, usize) {
+pub(super) async fn running(host: &Arc<FakeHost>) -> (TestManager, usize) {
     let m = manager(host);
     m.ensure(&req(VmKind::Isolated, false)).await.unwrap();
     (m, host.lines().len())
@@ -119,9 +146,8 @@ async fn creates_a_user_in_the_agent_uid_range() {
         .into_iter()
         .find(|l| l.starts_with("useradd"))
         .unwrap();
-    assert!(useradd.contains("-K UID_MIN=20000"));
-    assert!(useradd.contains("-K UID_MAX=59999"));
-    assert!(useradd.contains(&format!("--home-dir /home/{USER}")));
+    assert!(useradd.contains("--uid 20000 --gid 20000"));
+    assert!(useradd.contains(&format!("--home-dir {}", m.home(USER))));
     assert!(useradd.contains("--shell /usr/sbin/nologin"));
     assert!(useradd.ends_with(USER));
 }
@@ -141,18 +167,17 @@ async fn refuses_an_existing_user_with_a_system_uid() {
 #[tokio::test]
 async fn ensure_builds_private_home_profile_run_dir_and_starts_the_unit() {
     let host = healthy_host();
-    let info = manager(&host)
-        .ensure(&req(VmKind::Isolated, false))
-        .await
-        .unwrap();
+    let m = manager(&host);
+    let info = m.ensure(&req(VmKind::Isolated, false)).await.unwrap();
+    let home = m.home(USER);
     assert_eq!(info.user, USER);
     assert_eq!(info.display, 3);
     assert_eq!(info.vnc_socket, format!("/run/magnet/{USER}/vnc.sock"));
     let lines = host.lines();
     for expected in [
-        format!("chown {USER}:{USER} /home/{USER}"),
-        format!("chmod 0700 /home/{USER}"),
-        format!("install -d -m 0700 -o {USER} -g {USER} /home/{USER}/.config/chromium-profile"),
+        format!("chown {USER}:{USER} {home}"),
+        format!("chmod 0700 {home}"),
+        format!("install -d -m 0700 -o {USER} -g {USER} {home}/.config/chromium-profile"),
         "install -d -m 0711 -o root -g root /run/magnet".to_string(),
         format!("install -d -m 0700 -o {USER} -g {USER} /run/magnet/{USER}"),
         format!("rm --force /run/magnet/{USER}/vnc.sock"),
@@ -263,14 +288,7 @@ impl SocketProbe for GatedProbe {
 async fn a_cap_does_not_stop_a_unit_a_newer_start_replaced() {
     let host = healthy_host();
     let probe = Arc::new(GatedProbe::default());
-    let m = DesktopManager::with_probe(
-        host.clone(),
-        DesktopConfig {
-            ready_timeout: TEST_CAP,
-            ..DesktopConfig::default()
-        },
-        probe.clone(),
-    );
+    let m = manager_with(&host, probe.clone());
     let r = req(VmKind::Isolated, false);
     let replace = async {
         probe.paused.notified().await;

@@ -112,6 +112,8 @@ pub struct DesktopManager {
     start_tokens: StdMutex<HashMap<String, u64>>,
     /// Agents (lowercase ids) whose last `ensure` gave them `/shared`; their `exec` may write it.
     pub(super) shared_agents: StdMutex<HashSet<String>>,
+    /// Users whose home is known to hold no file of another owner, for this daemon's life.
+    pub(super) clean_homes: StdMutex<HashSet<String>>,
     /// Source of the per-run `exec` unit names.
     pub(super) exec_counter: AtomicU64,
     /// Runs `install` inputs as root, one at a time.
@@ -143,6 +145,7 @@ impl DesktopManager {
             start_counter: AtomicU64::new(0),
             start_tokens: StdMutex::new(HashMap::new()),
             shared_agents: StdMutex::new(HashSet::new()),
+            clean_homes: StdMutex::new(HashSet::new()),
             exec_counter: AtomicU64::new(0),
             installer,
         }
@@ -221,6 +224,7 @@ impl DesktopManager {
 
         shared::provision(host, shared).await?;
         self.ensure_user(&user).await?;
+        self.repair_home(&user).await?;
         self.ensure_dirs(&user).await?;
         shared::set_membership(host, &user, shared).await?;
         self.record_shared(&id, shared);

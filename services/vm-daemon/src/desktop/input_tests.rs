@@ -29,9 +29,10 @@ fn observation(out: &InputOutput) -> Value {
 async fn every_xdotool_input_runs_as_the_agent_between_a_hash_and_an_observation() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
-    reply_mode(&host, "hash", &json!({"hash": "aa"}));
+    reply_mode(&host, &m, "hash", &json!({"hash": "aa"}));
     let focused = json!({"window_title": "Shop", "role": "entry", "name": "Qty"});
-    reply_mode(&host, "observe", &json!({"hash": "bb", "focused": focused}));
+    let observed = json!({"hash": "bb", "focused": focused});
+    reply_mode(&host, &m, "observe", &observed);
     for (kind, args, xdo) in [
         ("move", &["5", "6"][..], "mousemove 5 6"),
         ("click", &["1"], "click 1"),
@@ -45,9 +46,9 @@ async fn every_xdotool_input_runs_as_the_agent_between_a_hash_and_an_observation
         assert_eq!(observation(&out), expected, "{kind}");
         let lines = &host.lines()[before..];
         assert_eq!(lines.len(), 3, "{kind}");
-        assert!(lines[0].starts_with(&mode_line("hash")), "{kind}");
+        assert!(lines[0].starts_with(&mode_line(&m, "hash")), "{kind}");
         assert_eq!(lines[1], xdotool_line(xdo), "{kind}");
-        assert!(lines[2].starts_with(&mode_line("observe")), "{kind}");
+        assert!(lines[2].starts_with(&mode_line(&m, "observe")), "{kind}");
     }
 }
 

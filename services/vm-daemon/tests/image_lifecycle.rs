@@ -8,10 +8,14 @@ mod image_common;
 use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::StopDesktopRequest;
 use image_common::*;
+use tokio::sync::Mutex;
 use tonic::Code;
 
 /// First display of this target's range (see [`image_common::next_display`]).
 const DISPLAY_BASE: i32 = 400;
+
+/// The tests on the FLIP VM take turns: one deletes users and restarts the daemon.
+static FLIP_VM: Mutex<()> = Mutex::const_new(());
 
 #[tokio::test]
 async fn stop_and_restart_keep_the_user_home_and_chromium_profile() {
@@ -198,4 +202,171 @@ async fn invalid_ids_displays_kinds_and_callers_are_refused_and_create_no_user()
         users_after.iter().all(|u| valid_user(u)),
         "malformed agent users: {users_after:?} (before: {users_before:?})"
     );
+}
+
+/// A uid that has no passwd entry; it is inside the agent range, but nothing relies on that.
+const OLD_UID: u32 = 31_337;
+
+#[tokio::test]
+async fn a_home_with_old_owners_is_repaired_without_touching_symlink_targets() {
+    let Some(vm) = vm(Role::Shared) else { return };
+    let (a, b) = (new_agent(), new_agent());
+    let (user_a, user_b) = (user_of(&a), user_of(&b));
+    let (home_a, home_b) = (format!("/home/{user_a}"), format!("/home/{user_b}"));
+    let etc_target = format!("/etc/home-repair-target-{user_a}");
+    ensure(&vm, &b, false).await;
+    sh(
+        &vm,
+        &format!("echo b-secret > '{home_b}/secret' && chown {user_b}:{user_b} '{home_b}/secret' && echo x > '{etc_target}'"),
+    )
+    .must("plant the targets");
+
+    // A home as an earlier uid left it: owned by OLD_UID, with a nested 0600 file and symlinks
+    // to files of another agent and of /etc.
+    sh(
+        &vm,
+        &format!(
+            "mkdir -p '{home_a}/.config/chromium-profile' '{home_a}/work' && \
+             echo old_owner_file > '{home_a}/.config/chromium-profile/old-owner-file' && \
+             chmod 0600 '{home_a}/.config/chromium-profile/old-owner-file' && \
+             ln -s '{home_b}/secret' '{home_a}/link-agent' && ln -s '{etc_target}' '{home_a}/link-etc' && \
+             chown -hR {OLD_UID}:{OLD_UID} '{home_a}'"
+        ),
+    )
+    .must("plant the old home");
+    let owners =
+        |paths: &[&str]| sh(&vm, &format!("stat -c %u:%g {}", paths.join(" "))).must("stat");
+    let targets = [home_b.as_str().to_string() + "/secret", etc_target.clone()];
+    let before = owners(&[&targets[0], &targets[1]]);
+
+    ensure(&vm, &a, false).await;
+
+    let leftovers = sh(
+        &vm,
+        &format!("find '{home_a}' -xdev \\( ! -user {user_a} -o ! -group {user_a} \\) -print"),
+    )
+    .must("find leftovers owners");
+    assert_eq!(leftovers, "", "files still owned by another uid");
+    let old_owner_file = format!("{home_a}/.config/chromium-profile/old-owner-file");
+    assert_eq!(
+        exec(&vm, &["stat", "-c", "%U:%G %a", &old_owner_file]).must("stat old-owner-file"),
+        format!("{user_a}:{user_a} 600")
+    );
+    let links = [format!("{home_a}/link-agent"), format!("{home_a}/link-etc")];
+    for link in &links {
+        let owner = exec(&vm, &["stat", "-c", "%U", link]).must("stat link");
+        assert_eq!(owner, user_a, "the link itself is the agent's: {link}");
+    }
+    let after = owners(&[&targets[0], &targets[1]]);
+    assert_eq!(after, before, "a symlink target changed owner");
+
+    // The repair opened nothing to the other agent: its unit still cannot read this home.
+    let read = in_unit(&vm, &b, &format!("cat '{old_owner_file}'"));
+    assert!(!read.ok(), "another agent read the home: {}", read.text());
+    sh(&vm, &format!("rm -f '{etc_target}'")).must("remove the /etc target");
+}
+
+/// Prints the two lowest agent-range uids that are in neither `passwd`, the uid map nor owning
+/// (as user or group) anything under `/home`: what the daemon would hand out next.
+const NEXT_FREE_UIDS: &str = "{ getent passwd | cut -d: -f3; cut -d' ' -f2 /home/.magnet-agent-uids; \
+     find /home -xdev -printf '%U\\n%G\\n'; } | \
+     awk -v min=20000 '{ used[$1] = 1 } END { for (i = min; n < 2; i++) if (!used[i]) { print i; n++ } }'";
+
+#[tokio::test]
+async fn a_new_agent_skips_uids_that_own_files_under_home_but_not_symlink_targets() {
+    let Some(vm) = vm(Role::Flip) else { return };
+    let _turn = FLIP_VM.lock().await;
+    let (a, b) = (new_agent(), new_agent());
+    let (user_a, user_b) = (user_of(&a), user_of(&b));
+    let (home_b, target) = (
+        format!("/home/{user_b}"),
+        format!("/etc/uid-guard-{user_a}"),
+    );
+    ensure(&vm, &b, false).await;
+    let free = sh(&vm, NEXT_FREE_UIDS).must("the next free uids");
+    let ids: Vec<u32> = free.lines().map(|l| l.parse().unwrap()).collect();
+    let (owned, linked) = (ids[0], ids[1]);
+
+    // `owned` is the uid the next agent would get, and now owns a file deep in another home;
+    // `linked` owns only the target of a symlink in that home.
+    sh(
+        &vm,
+        &format!(
+            "mkdir -p '{home_b}/deep/er/still' && echo old > '{home_b}/deep/er/still/file' && \
+             chown -h {owned}:{owned} '{home_b}/deep/er/still/file' && \
+             echo x > '{target}' && chown {linked}:{linked} '{target}' && ln -s '{target}' '{home_b}/link'"
+        ),
+    )
+    .must("plant the owners");
+    ensure(&vm, &a, false).await;
+
+    let uid_a = sh(&vm, &format!("id -u {user_a}")).must("id -u");
+    sh(
+        &vm,
+        &format!("rm -rf '{home_b}/deep' '{home_b}/link' '{target}'"),
+    )
+    .must("clean up");
+    assert_ne!(
+        uid_a,
+        owned.to_string(),
+        "the new agent got a uid that owns files"
+    );
+    assert_eq!(
+        uid_a,
+        linked.to_string(),
+        "a symlink target's owner was treated as taken"
+    );
+}
+
+/// Removes the agent's user and group from `passwd` and `group` and keeps its home.
+fn delete_account_keep_home(vm: &Vm, user: &str) {
+    sh(
+        vm,
+        &format!(
+            "userdel '{user}' && {{ ! getent group '{user}' >/dev/null || groupdel '{user}'; }}"
+        ),
+    )
+    .must("delete the account");
+    assert!(!exec(vm, &["id", "-u", user]).ok(), "{user} still exists");
+}
+
+/// Simulates a VM reset; it is NOT a VM reset (no Firecracker, no fresh rootfs). A reset gives the
+/// VM a new rootfs, so `passwd` and `group` lose the agents, while `/home` and the uid map in it
+/// stay on the workspace disk. Here the real `userdel` removes the accounts without their homes
+/// and the real daemon restarts. The agents start in the other order; each must get its old uid
+/// from the map, because first-come allocation would swap them and leave homes with a stranger.
+#[tokio::test]
+async fn agents_keep_their_uids_when_accounts_vanish_and_start_in_another_order() {
+    let Some(vm) = vm(Role::Flip) else { return };
+    let _turn = FLIP_VM.lock().await;
+    let (a, b) = (new_agent(), new_agent());
+    let agents = [(&a, user_of(&a)), (&b, user_of(&b))];
+    let mut old_uids = Vec::new();
+    for (id, user) in &agents {
+        ensure(&vm, id, false).await;
+        old_uids.push(exec(&vm, &["id", "-u", user]).must("id -u"));
+        in_unit(&vm, id, &format!("echo secret > '/home/{user}/private'")).must("write a file");
+    }
+
+    for (id, user) in &agents {
+        stop(&vm, id).await;
+        delete_account_keep_home(&vm, user);
+    }
+    sh(&vm, "systemctl restart vm-daemon").must("restart the daemon");
+    wait_until("the daemon to be healthy", || {
+        sh(&vm, "curl -fsS http://127.0.0.1:4230/healthz").ok()
+    });
+
+    for (id, _) in agents.iter().rev() {
+        ensure(&vm, id, false).await;
+    }
+    for ((id, user), old_uid) in agents.iter().zip(&old_uids) {
+        let home = format!("/home/{user}");
+        let uid = exec(&vm, &["id", "-u", user]).must("id -u");
+        assert_eq!(&uid, old_uid, "{user} got another uid after the reset");
+        let strays = sh(&vm, &format!("find '{home}' -xdev ! -user {user} -print"));
+        assert_eq!(strays.must("find"), "", "files of {user} lost their owner");
+        let read = in_unit(&vm, id, &format!("cat '{home}/private'"));
+        assert_eq!(read.must("read the file in the unit"), "secret");
+    }
 }

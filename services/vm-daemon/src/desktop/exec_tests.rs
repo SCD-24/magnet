@@ -62,13 +62,13 @@ async fn exec_runs_sh_c_as_the_agent_in_a_sandboxed_unit_in_its_home() {
     for arg in [
         format!("--uid={USER}"),
         format!("--gid={USER}"),
-        format!("--working-directory=/home/{USER}"),
+        format!("--working-directory={}", m.home(USER)),
         "--slice=magnet_agent_01arz3ndektsv4rrffq69g5faw.slice".into(),
         "--wait".into(),
         "--pipe".into(),
         "NoNewPrivileges=yes".into(),
         "ProtectHome=tmpfs".into(),
-        format!("BindPaths=/home/{USER}"),
+        format!("BindPaths={}", m.home(USER)),
         "RestrictAddressFamilies=AF_UNIX".into(),
         "Environment=DISPLAY=:3".into(),
         format!("Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority"),
@@ -156,10 +156,8 @@ fn the_largest_exec_result_fits_the_daemon_result_cap() {
 #[tokio::test]
 async fn the_unit_is_sandboxed_limited_and_listens_on_a_unix_socket_only() {
     let host = healthy_host();
-    manager(&host)
-        .ensure(&req(VmKind::Isolated, false))
-        .await
-        .unwrap();
+    let m = manager(&host);
+    m.ensure(&req(VmKind::Isolated, false)).await.unwrap();
     let run = host.lines().pop().unwrap();
     for needle in [
         &format!("--uid={USER}"),
@@ -167,7 +165,7 @@ async fn the_unit_is_sandboxed_limited_and_listens_on_a_unix_socket_only() {
         "NoNewPrivileges=yes",
         "PrivateTmp=yes",
         "ProtectHome=tmpfs",
-        &format!("BindPaths=/home/{USER}"),
+        &format!("BindPaths={}", m.home(USER)),
         "RestrictAddressFamilies=AF_UNIX",
         "UMask=0077",
         "MemoryMax=2G",
@@ -186,7 +184,9 @@ async fn the_unit_is_sandboxed_limited_and_listens_on_a_unix_socket_only() {
 
 async fn unit_args(transport: Transport) -> Vec<String> {
     let host = healthy_host();
+    let home = tempfile::tempdir().unwrap();
     let cfg = DesktopConfig {
+        home_root: home.path().to_str().unwrap().into(),
         transport,
         ready_timeout: TEST_CAP,
         ..DesktopConfig::default()

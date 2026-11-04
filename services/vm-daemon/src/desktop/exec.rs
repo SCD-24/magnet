@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::input::{service_name, slice_name, user_name, InputOutput, CONTENT_TYPE_JSON};
 use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
+use super::uid_map::{create_user, UidMap};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Limits};
 use crate::shared::{self, run_ok};
@@ -106,37 +107,25 @@ impl DesktopManager {
         Cmd::new("systemd-run", args)
     }
 
-    /// Creates the user if missing and checks its uid is in the agent range.
+    /// Creates the user if missing, with the uid the map holds for it across VM resets, and checks
+    /// an existing user's uid against the agent range and the map.
     pub(super) async fn ensure_user(&self, user: &str) -> Result<(), DesktopError> {
         let host = self.host.as_ref();
-        let mut uid = self.uid_of(user).await?;
-        if uid.is_none() {
-            run_ok(
-                host,
-                &Cmd::new(
-                    "useradd",
-                    [
-                        "--create-home",
-                        "--home-dir",
-                        &self.home(user),
-                        "--shell",
-                        "/usr/sbin/nologin",
-                        "--user-group",
-                        "-K",
-                        &format!("UID_MIN={MIN_AGENT_UID}"),
-                        "-K",
-                        &format!("UID_MAX={MAX_AGENT_UID}"),
-                        user,
-                    ],
-                ),
-            )
-            .await?;
-            uid = self.uid_of(user).await?;
+        let mut map = UidMap::load(&self.cfg.home_root)?;
+        if let Some(u) = self.uid_of(user).await? {
+            if !(MIN_AGENT_UID..=MAX_AGENT_UID).contains(&u) {
+                return Err(DesktopError::Policy(format!(
+                    "{user} has uid {u}, outside {MIN_AGENT_UID}..={MAX_AGENT_UID}"
+                )));
+            }
+            return map.adopt(user, u);
         }
-        match uid {
-            Some(u) if (MIN_AGENT_UID..=MAX_AGENT_UID).contains(&u) => Ok(()),
+        let uid = map.uid_for_new_user(host, user).await?;
+        create_user(host, user, &self.home(user), uid).await?;
+        match self.uid_of(user).await? {
+            Some(u) if u == uid => Ok(()),
             Some(u) => Err(DesktopError::Policy(format!(
-                "{user} has uid {u}, outside {MIN_AGENT_UID}..={MAX_AGENT_UID}"
+                "{user} has uid {u}, not the mapped {uid}"
             ))),
             None => Err(DesktopError::Policy(format!("{user} was not created"))),
         }

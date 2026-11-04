@@ -118,8 +118,13 @@ async fn set_value_runs_the_helper_as_the_agent_and_returns_the_element_and_obse
     let host = healthy_host();
     let (m, before) = running(&host).await;
     let ok = json!({"ok": true, "role": "combo box", "name": "Colour", "value_after": "Blue"});
-    reply_mode(&host, "set_value", &ok);
-    reply_mode(&host, "observe", &json!({"hash": null, "focused": null}));
+    reply_mode(&host, &m, "set_value", &ok);
+    reply_mode(
+        &host,
+        &m,
+        "observe",
+        &json!({"hash": null, "focused": null}),
+    );
     let args = strings(&["25", "5", "Blue"]);
     let out = m.agent_input(AGENT, 3, "set_value", &args).await.unwrap();
     let out: Value = serde_json::from_slice(&out.result).unwrap();
@@ -127,7 +132,7 @@ async fn set_value_runs_the_helper_as_the_agent_and_returns_the_element_and_obse
     expected["changed"] = Value::Null;
     expected["focused"] = Value::Null;
     assert_eq!(out, expected);
-    let mut call = helper_prefix();
+    let mut call = helper_prefix(&m);
     call.extend(strings(&[
         "python3",
         "-I",
@@ -155,6 +160,7 @@ async fn set_value_fails_with_a_named_error_when_the_element_takes_no_value() {
     ] {
         reply_mode(
             &host,
+            &m,
             "set_value",
             &json!({"ok": false, "error": reason, "role": "label"}),
         );
@@ -172,6 +178,7 @@ async fn set_value_fails_with_a_named_error_when_the_element_takes_no_value() {
     }
     reply_mode(
         &host,
+        &m,
         "set_value",
         &json!({"ok": false, "error": "accessibility"}),
     );

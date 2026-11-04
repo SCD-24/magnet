@@ -22,10 +22,10 @@ async fn wait(m: &DesktopManager, args: &[&str]) -> Result<Value, DesktopError> 
     Ok(serde_json::from_slice(&out.result).unwrap())
 }
 
-fn finds(host: &FakeHost) -> usize {
+fn finds(host: &FakeHost, m: &DesktopManager) -> usize {
     host.lines()
         .iter()
-        .filter(|l| l.starts_with(&mode_line("find")))
+        .filter(|l| l.starts_with(&mode_line(m, "find")))
         .count()
 }
 
@@ -63,11 +63,11 @@ fn wait_for_takes_text_timeout_and_gone_within_bounds() {
 async fn a_present_text_is_found_at_once_by_the_find_helper_run_as_the_agent() {
     let host = healthy_host();
     let (m, before) = running(&host).await;
-    reply_mode(&host, "find", &saved());
+    reply_mode(&host, &m, "find", &saved());
     let out = wait(&m, &["Saved", "10", "false"]).await.unwrap();
     let bounds = json!({"role": "label", "name": "Saved", "bounds": [1, 2, 3, 4]});
     assert_eq!(out, json!({"found": true, "waited_ms": 0, "match": bounds}));
-    let mut expected = helper_prefix();
+    let mut expected = helper_prefix(&m);
     expected.extend(strings(&[
         "python3",
         "-I",
@@ -84,21 +84,21 @@ async fn a_present_text_is_found_at_once_by_the_find_helper_run_as_the_agent() {
 async fn a_text_that_never_appears_times_out_as_a_normal_result() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
-    reply_mode(&host, "find", &json!({"match": null}));
+    reply_mode(&host, &m, "find", &json!({"match": null}));
     let out = wait(&m, &["Saved", "2", "false"]).await.unwrap();
     assert_eq!(out, json!({"found": false, "waited_ms": 2000}));
     let polls = 2000 / POLL_INTERVAL.as_millis() + 1;
-    assert_eq!(finds(&host), usize::try_from(polls).unwrap());
+    assert_eq!(finds(&host, &m), usize::try_from(polls).unwrap());
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_text_that_appears_later_is_found_on_the_next_poll() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
-    reply_mode(&host, "find", &json!({"match": null}));
+    reply_mode(&host, &m, "find", &json!({"match": null}));
     let appear = async {
         tokio::time::sleep(Duration::from_millis(600)).await;
-        reply_mode(&host, "find", &saved());
+        reply_mode(&host, &m, "find", &saved());
     };
     let (out, ()) = tokio::join!(wait(&m, &["Saved", "10", "false"]), appear);
     let out = out.unwrap();
@@ -112,11 +112,11 @@ async fn a_text_that_appears_later_is_found_on_the_next_poll() {
 async fn gone_waits_for_the_text_to_disappear() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
-    reply_mode(&host, "find", &json!({"match": null}));
+    reply_mode(&host, &m, "find", &json!({"match": null}));
     let out = wait(&m, &["Saved", "5", "true"]).await.unwrap();
     assert_eq!(out, json!({"found": true, "waited_ms": 0}));
 
-    reply_mode(&host, "find", &saved());
+    reply_mode(&host, &m, "find", &saved());
     let out = wait(&m, &["Saved", "1", "true"]).await.unwrap();
     assert_eq!(
         (&out["found"], &out["waited_ms"]),
@@ -130,6 +130,7 @@ async fn gone_waits_for_the_text_to_disappear() {
 
     reply_mode(
         &host,
+        &m,
         "find",
         &json!({"match": null, "error": "accessibility"}),
     );
@@ -149,7 +150,7 @@ async fn a_failing_helper_fails_the_wait() {
         status: 1,
         ..LimitedReply::default()
     };
-    host.reply_limited(&mode_line("find"), failed);
+    host.reply_limited(&mode_line(&m, "find"), failed);
     let err = wait(&m, &["Saved", "5", "false"]).await.unwrap_err();
     assert!(
         matches!(err, DesktopError::CommandFailed { status: 1, .. }),

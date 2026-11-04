@@ -10,9 +10,12 @@
 
 mod capture;
 mod exec;
+mod home_owners;
+mod home_repair;
 mod input;
 mod session;
 mod set_value;
+mod uid_map;
 mod wait;
 
 #[cfg(test)]

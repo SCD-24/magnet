@@ -324,9 +324,14 @@ mod tests {
         }
 
         async fn serve(ca: &TestCa, host: &Arc<FakeHost>, keys: Arc<TrustedKeys>) -> u16 {
+            let home = tempfile::tempdir().unwrap();
+            let config = DesktopConfig {
+                home_root: home.path().to_str().unwrap().into(),
+                ..DesktopConfig::default()
+            };
             let manager = Arc::new(DesktopManager::with_probe(
                 host.clone(),
-                DesktopConfig::default(),
+                config,
                 FakeProbe::ready_after(0),
             ));
             let service = DesktopService::new(manager, keys, Arc::new(Ledger::new()));
@@ -337,7 +342,11 @@ mod tests {
                 .unwrap()
                 .add_service(service.into_server())
                 .serve_with_incoming(TcpListenerStream::new(listener));
-            tokio::spawn(server);
+            // The temp home goes with the server task when the test's runtime shuts down.
+            tokio::spawn(async move {
+                let _home = home;
+                server.await
+            });
             port
         }
 

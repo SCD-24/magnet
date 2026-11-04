@@ -17,7 +17,7 @@ use crate::host::{FakeHost, LimitedReply};
 use crate::shared::VmKind;
 
 /// The `runuser ... env -i` prefix every helper of `AGENT` on display 3 starts with.
-pub(super) fn helper_prefix() -> Vec<String> {
+pub(super) fn helper_prefix(m: &DesktopManager) -> Vec<String> {
     strings(&[
         "-u",
         USER,
@@ -25,7 +25,7 @@ pub(super) fn helper_prefix() -> Vec<String> {
         "env",
         "-i",
         "PATH=/usr/local/bin:/usr/bin:/bin",
-        &format!("HOME=/home/{USER}"),
+        &format!("HOME={}", m.home(USER)),
         "DISPLAY=:3",
         &format!("XAUTHORITY=/run/magnet/{USER}/Xauthority"),
         &format!("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/magnet/{USER}/bus"),
@@ -48,7 +48,7 @@ async fn ui_tree_runs_the_helper_as_the_agent_on_its_own_display() {
     assert!(text.starts_with("UI tree; [n] role"), "{text}");
     let call = &host.calls()[before];
     assert_eq!(call.program, "runuser");
-    let mut expected = helper_prefix();
+    let mut expected = helper_prefix(&m);
     expected.extend(strings(&[
         "python3",
         "-I",
@@ -92,7 +92,7 @@ async fn screenshot_captures_only_the_agents_display_scaled_and_capped() {
         }
     );
     let call = &host.calls()[before];
-    let mut expected = helper_prefix();
+    let mut expected = helper_prefix(&m);
     expected.extend(strings(&[
         "import",
         "-window",
@@ -257,26 +257,26 @@ async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_ag
 }
 
 /// The command line of `AGENT`'s helper in `mode` on display 3, up to the mode's arguments.
-pub(super) fn mode_line(mode: &str) -> String {
+pub(super) fn mode_line(m: &DesktopManager, mode: &str) -> String {
     format!(
         "runuser {} python3 -I -c {UI_TREE_SCRIPT} {mode}",
-        helper_prefix().join(" ")
+        helper_prefix(m).join(" ")
     )
 }
 
 /// Makes `AGENT`'s helper in `mode` print `json`.
-pub(super) fn reply_mode(host: &FakeHost, mode: &str, json: &Value) {
+pub(super) fn reply_mode(host: &FakeHost, m: &DesktopManager, mode: &str, json: &Value) {
     let reply = LimitedReply {
         stdout: json.to_string().into_bytes(),
         ..LimitedReply::default()
     };
-    host.reply_limited(&mode_line(mode), reply);
+    host.reply_limited(&mode_line(m, mode), reply);
 }
 
 /// `set_value` at 5,6 to `7`, with the element set as a slider.
 async fn set_slider(host: &FakeHost, m: &DesktopManager) -> Value {
     let ok = json!({"ok": true, "role": "slider", "name": "Volume", "value_after": "7.0"});
-    reply_mode(host, "set_value", &ok);
+    reply_mode(host, m, "set_value", &ok);
     let out = m
         .agent_input(AGENT, 3, "set_value", &strings(&["5", "6", "7"]))
         .await
@@ -289,11 +289,16 @@ async fn set_slider(host: &FakeHost, m: &DesktopManager) -> Value {
 async fn an_input_reports_whether_the_screen_changed_and_what_has_focus_after_settling() {
     let host = healthy_host();
     let (m, before) = running(&host).await;
-    reply_mode(&host, "hash", &json!({"hash": "aa"}));
+    reply_mode(&host, &m, "hash", &json!({"hash": "aa"}));
     let long = "v".repeat(FIELD_MAX_CHARS + 1);
     let focused =
         json!({"window_title": "Shop", "role": "entry", "name": "Qty", "value": long, "x": 1});
-    reply_mode(&host, "observe", &json!({"hash": "bb", "focused": focused}));
+    reply_mode(
+        &host,
+        &m,
+        "observe",
+        &json!({"hash": "bb", "focused": focused}),
+    );
     let start = Instant::now();
     let out = set_slider(&host, &m).await;
     assert!(
@@ -306,7 +311,7 @@ async fn an_input_reports_whether_the_screen_changed_and_what_has_focus_after_se
     assert_eq!(out["focused"], shown, "known fields only, capped");
     let modes: Vec<String> = host.calls()[before..]
         .iter()
-        .map(|c| c.args[helper_prefix().len() + 4].clone())
+        .map(|c| c.args[helper_prefix(&m).len() + 4].clone())
         .collect();
     assert_eq!(modes, ["hash", "set_value", "observe"]);
     let limits = host.limits();
@@ -316,7 +321,12 @@ async fn an_input_reports_whether_the_screen_changed_and_what_has_focus_after_se
     );
     assert!(limits.iter().all(|l| l.max_stdout == MODE_MAX_BYTES));
 
-    reply_mode(&host, "observe", &json!({"hash": "aa", "focused": null}));
+    reply_mode(
+        &host,
+        &m,
+        "observe",
+        &json!({"hash": "aa", "focused": null}),
+    );
     let out = set_slider(&host, &m).await;
     assert_eq!(
         (&out["changed"], &out["focused"]),
@@ -332,13 +342,18 @@ async fn an_observation_that_cannot_be_made_says_so_and_the_input_still_succeeds
         status: 1,
         ..LimitedReply::default()
     };
-    host.reply_limited(&mode_line("hash"), failed.clone());
-    reply_mode(&host, "observe", &json!({"hash": "bb", "focused": null}));
+    host.reply_limited(&mode_line(&m, "hash"), failed.clone());
+    reply_mode(
+        &host,
+        &m,
+        "observe",
+        &json!({"hash": "bb", "focused": null}),
+    );
     let out = set_slider(&host, &m).await;
     assert_eq!(out["changed"], Value::Null, "no hash before the input");
     assert_eq!(out["ok"], json!(true));
 
-    host.reply_limited(&mode_line("observe"), failed);
+    host.reply_limited(&mode_line(&m, "observe"), failed);
     let out = set_slider(&host, &m).await;
     assert_eq!(out["changed"], Value::Null);
     assert_eq!(out["focused"], Value::Null);

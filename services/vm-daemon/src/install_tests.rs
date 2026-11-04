@@ -331,10 +331,12 @@ async fn a_second_install_while_one_runs_is_refused_not_queued() {
 }
 
 /// A manager with `AGENT`'s desktop running on display 3.
-async fn running(host: &Arc<AptHost>) -> DesktopManager {
+async fn running(host: &Arc<AptHost>) -> (DesktopManager, tempfile::TempDir) {
     host.inner.reply("id -u", 0, "20001\n");
     host.inner.reply("systemctl is-active", 3, "");
+    let home = tempfile::tempdir().unwrap();
     let cfg = DesktopConfig {
+        home_root: home.path().to_str().unwrap().into(),
         ready_timeout: Duration::from_secs(1),
         ..DesktopConfig::default()
     };
@@ -346,13 +348,13 @@ async fn running(host: &Arc<AptHost>) -> DesktopManager {
         display: 3,
     };
     m.ensure(&req).await.unwrap();
-    m
+    (m, home)
 }
 
 #[tokio::test]
 async fn agent_input_dispatches_install_after_its_display_and_control_checks() {
     let host = AptHost::new();
-    let m = running(&host).await;
+    let (m, _home) = running(&host).await;
     let bad = m.agent_input(AGENT, 3, "install", &names(&["sudo"])).await;
     assert!(matches!(bad, Err(DesktopError::InvalidArgument(_))));
     m.set_control(AGENT, true).unwrap();
