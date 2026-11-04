@@ -68,6 +68,9 @@ describe('seeded first-party tool input schemas', () => {
       ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' },
     },
     'secrets.list': {},
+    'rooms.list': {},
+    'rooms.read': { room_id: 'r', limit: 20, before: 'm' },
+    'rooms.post': { room_id: 'r', text: 'hi' },
   };
 
   it('accepts click with and without coordinates', () => {

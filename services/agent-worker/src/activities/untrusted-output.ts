@@ -16,7 +16,7 @@ const SCREENSHOT_TEXT = 'Screenshot of the desktop attached.';
  * Taint label of fresh VM output. The Policy Guard asks for any non-read action under any
  * non-empty taint and defines no other kinds, so this reuses the label web content carries.
  */
-const VM_OUTPUT_TAINT = 'web';
+export const VM_OUTPUT_TAINT = 'web';
 
 /** The fields of a tool call that the untrusted-output mapping reads. */
 type UntrustedCall = { toolUseId: string; modelName: string };

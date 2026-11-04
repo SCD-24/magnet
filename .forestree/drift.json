@@ -71,7 +71,9 @@
     "5ea9cb61",
     "834756e7",
     "1e49a95c",
-    "26fa052a"
+    "26fa052a",
+    "eccdf052:bf71b391",
+    "c6e20e24"
   ],
   "dismissals": [],
   "decisions": [
@@ -844,6 +846,28 @@
         "at": "2026-11-04T09:57:03.307Z",
         "verified": false
       }
+    },
+    {
+      "id": "eccdf052:bf71b391",
+      "title": "Agent worker now reads room tables and a registry handle function over SQL",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T14:26:20.287Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c6e20e24",
+      "title": "Agent worker now reads a room post count from the Event Log",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T14:53:10.943Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1437,6 +1461,40 @@
           "componentId": "platform-api",
           "method": "DELETE",
           "path": "/v1/secrets/:id"
+        }
+      }
+    },
+    {
+      "id": "eccdf052:bf71b391",
+      "title": "Agent worker now reads room tables and a registry handle function over SQL",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "operational-store",
+          "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)"
+        }
+      }
+    },
+    {
+      "id": "c6e20e24",
+      "title": "Agent worker now reads a room post count from the Event Log",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "event-log"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "event-log",
+          "protocol": "SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)"
         }
       }
     }

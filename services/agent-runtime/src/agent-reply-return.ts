@@ -59,10 +59,10 @@ interface Return {
   definitionVersion: string;
 }
 
-/** The answer an agent.reply event carries; undefined when the payload does not parse. */
+/** The answer an agent.reply event carries; undefined when it does not parse or is a room post. */
 function replyAnswer(row: EventRow): Answer | undefined {
   const parsed = replySchema.safeParse(row.payload);
-  if (!parsed.success) return undefined;
+  if (!parsed.success || parsed.data.via !== undefined) return undefined;
   const { taskId, agentId, text, taint } = parsed.data;
   return { taskId, agentId, text, taint: taint ?? [] };
 }

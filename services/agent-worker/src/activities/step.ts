@@ -123,6 +123,8 @@ export interface ActivityDeps {
    * reachable from every worker). Absent = such rounds are not checkpointed and a retry redoes them.
    */
   resultStore?: ResultStore;
+  /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); absent = the default. */
+  roomPostMaxPerTask?: number;
 }
 
 function toChatMessage(m: ModelMessage): GenerateRequest['messages'][number] {
@@ -180,6 +182,8 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext 
     taskId: input.taskId,
     userId: input.userId,
     agentId: input.agentId,
+    threadId: input.threadId,
+    roomPostMaxPerTask: deps.roomPostMaxPerTask,
     definitionVersion: input.definitionVersion,
     tools: input.tools,
     guardFor: deps.guardClientFor ?? guardNotConfigured,

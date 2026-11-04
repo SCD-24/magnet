@@ -2,7 +2,7 @@
 # Interaction: Agent Instances & Ephemeral Workers → Operational State
 
 - **Participants:** `agent-worker` → `operational-store`
-- **Transport:** `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)`
+- **Transport:** `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)`
 <!-- generated:end edge:agent-worker→operational-store -->
 
 ## Contract

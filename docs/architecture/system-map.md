@@ -50,11 +50,11 @@ graph TD
     agent-orchestrator -->|SPIRE registration API (register / remove agent-instance identities)| workload-identity
     agent-registry -->|SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)| operational-store
     agent-worker -->|gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)| computer-runtime
-    agent-worker -->|SQL append (step events only; role-restricted)| event-log
+    agent-worker -->|SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)| event-log
     agent-worker -->|SQL| interaction-history
     agent-worker -->|gRPC (retrieve / propose memory)| memory-engine
     agent-worker -->|gRPC (model calls)| model-gateway
-    agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)| operational-store
+    agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)| operational-store
     agent-worker -->|gRPC / protobuf (action request; TS→Rust trust boundary)| policy-engine
     agent-worker -->|Temporal activities| temporal
     agent-worker -->|SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)| workload-identity
@@ -181,11 +181,11 @@ graph TD
 - [agent-orchestrator → workload-identity](interactions/agent-orchestrator--workload-identity.md) via `SPIRE registration API (register / remove agent-instance identities)`
 - [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)`
 - [agent-worker → computer-runtime](interactions/agent-worker--computer-runtime.md) via `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)`
-- [agent-worker → event-log](interactions/agent-worker--event-log.md) via `SQL append (step events only; role-restricted)`
+- [agent-worker → event-log](interactions/agent-worker--event-log.md) via `SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)`
 - [agent-worker → interaction-history](interactions/agent-worker--interaction-history.md) via `SQL`
 - [agent-worker → memory-engine](interactions/agent-worker--memory-engine.md) via `gRPC (retrieve / propose memory)`
 - [agent-worker → model-gateway](interactions/agent-worker--model-gateway.md) via `gRPC (model calls)`
-- [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)`
+- [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)`
 - [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request; TS→Rust trust boundary)`
 - [agent-worker → temporal](interactions/agent-worker--temporal.md) via `Temporal activities`
 - [agent-worker → workload-identity](interactions/agent-worker--workload-identity.md) via `SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)`

@@ -144,6 +144,9 @@ export interface StepModelCallPayload {
   fallbackFrom?: string;
 }
 
+/** `via` of an agent.reply that the rooms tool's post action wrote. */
+export const AGENT_REPLY_VIA_ROOM_POST = 'room_post';
+
 /** Payload of agent.reply. */
 export interface AgentReplyPayload {
   taskId: string;
@@ -152,6 +155,11 @@ export interface AgentReplyPayload {
   text: string;
   /** Guard taint labels of the replying round (e.g. ["web"]); absent on old events = []. */
   taint?: string[];
+  /**
+   * Set on a message a task posted to a room on its way: it is shown and routed in the room, but
+   * it is not the task's answer and does not end the task. Absent on a task's own reply.
+   */
+  via?: typeof AGENT_REPLY_VIA_ROOM_POST;
 }
 
 /** Payload of trigger.fired. */

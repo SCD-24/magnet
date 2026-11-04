@@ -173,9 +173,17 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
           outcome: 'completed' as const,
         },
       };
+      // A room post the delegate makes after its answer has the same type and task_id.
+      const post = { ...reply, threadId: ulid(), text: 'posted to a room', via: 'room_post' };
+      await query(
+        `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, $2, $3, 'agent.reply', $4, now(), $5, 'agent-worker', 'untrusted')`,
+        [ulid(), workerId, res.childTaskId, JSON.stringify(post), userId],
+      );
       const first = await collect(input);
       expect(await collect(input)).toEqual(first);
       expect(first).toMatchObject({ isError: false, taint: ['web'] });
+      expect(first.content).not.toContain('posted to a room');
       expect(first.content).toContain("This is @worker's result for the task you delegated.");
       expect(first.content).toContain(REPLY_TEXT);
       const rows = await query<Record<string, unknown>>(

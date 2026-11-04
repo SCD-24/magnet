@@ -254,7 +254,7 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       }
     };
 
-    it('is created with a default agent and ListGrants returns its seven allow grants', async () => {
+    it('is created with a default agent and ListGrants returns its eight allow grants', async () => {
       const id = await create(DEFAULT_AGENT_TOOLS.map((t) => ({ ...t, actions: [...t.actions] })));
       const found = await rules(id);
       expect(found).toHaveLength(2);
@@ -267,6 +267,7 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       expect(granted).toEqual([
         `computer:${GrantMode.ALLOW}`,
         `files:${GrantMode.ALLOW}`,
+        `rooms:${GrantMode.ALLOW}`,
         `routines:${GrantMode.ALLOW}`,
         `secrets:${GrantMode.ALLOW}`,
         `skills:${GrantMode.ALLOW}`,

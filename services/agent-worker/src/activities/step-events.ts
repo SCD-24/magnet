@@ -7,8 +7,10 @@ import type { ActivityDeps, GenerateResult } from './step.js';
 import { hasUsage, modelUsageOf } from './usage.js';
 import type { StepOutcome, UsageTotal } from './usage.js';
 
-const EVENT_SOURCE = 'agent-worker';
-const EVENT_TRUST = 'untrusted';
+/** Source of the events the worker writes. */
+export const EVENT_SOURCE = 'agent-worker';
+/** Trust of the events the worker writes. */
+export const EVENT_TRUST = 'untrusted';
 
 /** Appends step.model_call ($6-$8) and agent.reply ($9-$11) sharing agent, task, user, source, trust ($1-$5). */
 const INSERT_STEP_EVENTS = `INSERT INTO event_log.event

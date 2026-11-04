@@ -2,7 +2,7 @@
 # Interaction: Agent Instances & Ephemeral Workers → Event Log
 
 - **Participants:** `agent-worker` → `event-log`
-- **Transport:** `SQL append (step events only; role-restricted)`
+- **Transport:** `SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)`
 <!-- generated:end edge:agent-worker→event-log -->
 
 ## Contract

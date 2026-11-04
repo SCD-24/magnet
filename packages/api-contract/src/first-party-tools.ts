@@ -12,6 +12,8 @@ import {
   SKILLS_SCHEMA,
 } from './first-party-tools-skills.js';
 
+import { ROOMS_DESCRIPTION, ROOMS_RISK_CLASSES, ROOMS_SCHEMA } from './first-party-tools-rooms.js';
+
 import {
   SECRETS_DESCRIPTION,
   SECRETS_RISK_CLASSES,
@@ -22,6 +24,12 @@ export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
 export { SKILLS_DESTINATION } from './first-party-tools-skills.js';
 export { SECRETS_DESTINATION } from './first-party-tools-secrets.js';
+export {
+  ROOMS_DESTINATION,
+  ROOMS_POST_MAX_CHARS,
+  ROOMS_READ_DEFAULT_LIMIT,
+  ROOMS_READ_MAX_LIMIT,
+} from './first-party-tools-rooms.js';
 
 /** Tool ids of the first-party tools every user sees as global catalogue rows. */
 export const FIRST_PARTY_TOOL_IDS = [
@@ -32,6 +40,7 @@ export const FIRST_PARTY_TOOL_IDS = [
   'routines',
   'skills',
   'secrets',
+  'rooms',
 ] as const;
 
 /** Id of one first-party tool. */
@@ -66,6 +75,7 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
   },
   { tool_id: 'skills', version: 1, actions: ['read'] },
   { tool_id: 'secrets', version: 1, actions: ['request', 'list'] },
+  { tool_id: 'rooms', version: 1, actions: ['list', 'read', 'post'] },
 ];
 
 /** One seeded catalogue row (tools.tool plus its version 1 in tools.tool_version). */
@@ -328,5 +338,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: SECRETS_DESCRIPTION,
     schema: SECRETS_SCHEMA,
     riskClasses: SECRETS_RISK_CLASSES,
+  },
+  {
+    id: 'rooms',
+    name: 'rooms',
+    kind: 'builtin',
+    description: ROOMS_DESCRIPTION,
+    schema: ROOMS_SCHEMA,
+    riskClasses: ROOMS_RISK_CLASSES,
   },
 ];

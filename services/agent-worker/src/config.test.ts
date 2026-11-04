@@ -7,6 +7,12 @@ describe('configSchema', () => {
     expect(cfg.TEMPORAL_ADDRESS).toBe('localhost:7233');
     expect(cfg.TEMPORAL_NAMESPACE).toBe('default');
     expect(cfg.DATABASE_URL).toBeUndefined();
+    expect(cfg.ROOM_POST_MAX_PER_TASK).toBe(3);
+  });
+
+  it('reads ROOM_POST_MAX_PER_TASK and rejects a cap below one', () => {
+    expect(configSchema.parse({ ROOM_POST_MAX_PER_TASK: '5' }).ROOM_POST_MAX_PER_TASK).toBe(5);
+    expect(configSchema.safeParse({ ROOM_POST_MAX_PER_TASK: '0' }).success).toBe(false);
   });
 
   it('requires DATABASE_URL and MODEL_GATEWAY_URL in production', () => {

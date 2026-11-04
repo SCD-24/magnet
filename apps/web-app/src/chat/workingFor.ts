@@ -8,6 +8,8 @@ const TYPE_TASK_FAILED = 'task.failed';
 const TYPE_TASK_CANCELLED = 'task.cancelled';
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_DROPPED = 'agent.message.dropped';
+/** `via` of an agent.reply that is a room post; mirrors AGENT_REPLY_VIA_ROOM_POST. */
+const VIA_ROOM_POST = 'room_post';
 /** Finished task ids remembered for a task.created that arrives after its own completion. */
 const MAX_CLOSED = 100;
 
@@ -80,6 +82,8 @@ function close(state: WorkingForState, taskId: string): WorkingForState {
 }
 
 function onReply(state: WorkingForState, payload: Record<string, unknown>): WorkingForState {
+  // A task that posts to a room is still working.
+  if (str(payload, 'via') === VIA_ROOM_POST) return state;
   const taskId = str(payload, 'taskId');
   if (taskId) return close(state, taskId);
   const agentId = str(payload, 'agentId');

@@ -45,6 +45,8 @@ export interface RouteOpts {
   /** Agents in the room (default 4: the sender, A, B and C). */
   members?: number;
   taint?: string[];
+  /** The event is a room post. */
+  via?: 'room_post';
   guard?: GuardClient;
   /**
    * The mentioned member's task for this reply already exists (a lookback replay): true for every
@@ -72,7 +74,10 @@ export interface RouteOpts {
 export async function route(text: string, opts: RouteOpts = {}) {
   const seen: Seen = { tasks: [], events: [], seeded: 0, cursor: [] };
   const alerts: { event: string; fields: Record<string, unknown> }[] = [];
-  const base = { taskId: TASK, threadId: ROOM, agentId: SENDER, text };
+  const base = {
+    ...{ taskId: TASK, threadId: ROOM, agentId: SENDER, text },
+    ...(opts.via === undefined ? {} : { via: opts.via }),
+  };
   const payload = opts.taint === undefined ? base : { ...base, taint: opts.taint };
   const rows = [{ id: REPLY, user_id: USER, payload }];
   if (opts.next !== undefined) {

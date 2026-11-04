@@ -14,6 +14,7 @@ import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import { executeRoutines, isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
+import { isRoomsTool, isWorkerExecutedTool, runRooms, type RoomsScope } from './worker-tools.js';
 import type { GuardClient } from '../guard/client.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
 import { computerRequestId, connectorRequestId } from './request-id.js';
@@ -52,7 +53,7 @@ export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
 export type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
 
 /** What the tool executor needs from the step. */
-export interface ToolContext {
+export interface ToolContext extends RoomsScope {
   taskId: string;
   userId: string;
   agentId: string;
@@ -200,7 +201,7 @@ async function propose(
   // The connector rejected an ALLOWed call before acting: the model corrects it; nothing ran.
   if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
   if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
-  if (!isRoutinesTool(ref) && !isSkillsTool(ref) && !isSecretsTool(ref)) ctx.executed = true;
+  if (!isWorkerExecutedTool(ref)) ctx.executed = true;
   return settleAllowed(ctx, { call, requestId, out, resumed, tool, retried: false });
 }
 
@@ -210,6 +211,7 @@ function settleAllowed(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | S
   if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
   if (isSecretsTool(a.tool.toolRef))
     return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
+  if (isRoomsTool(a.tool.toolRef)) return runRooms(ctx, a);
   if (!isComputerTool(a.tool.toolRef) && !isFilesTool(a.tool.toolRef)) {
     return connectorSettle(a.call, a.requestId, a.out, a.resumed);
   }

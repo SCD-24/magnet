@@ -78,6 +78,11 @@ describe('workingFor clear', () => {
     expect(run(message(), created(), done).active).toEqual({});
   });
 
+  it('keeps working through a room post of the task', () => {
+    const post = event('agent.reply', { taskId: 'T1', agentId: 'R', via: 'room_post' });
+    expect(run(message(), created(), post).active).toHaveProperty('R');
+  });
+
   it('clears on the agent reply, by task id or by agent id', () => {
     expect(run(message(), created(), event('agent.reply', { taskId: 'T1' })).active).toEqual({});
     expect(run(message(), created(), event('agent.reply', { agentId: 'R' })).active).toEqual({});

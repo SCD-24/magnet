@@ -3321,11 +3321,6 @@
       "to": "artifact-store"
     },
     {
-      "from": "agent-worker",
-      "protocol": "SQL append (step events only; role-restricted)",
-      "to": "event-log"
-    },
-    {
       "from": "policy-engine",
       "protocol": "gRPC (authorized action + Execution Token)",
       "to": "connector-runner"
@@ -3461,14 +3456,19 @@
       "to": "secrets-vault"
     },
     {
-      "from": "agent-worker",
-      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only)",
-      "to": "operational-store"
-    },
-    {
       "from": "computer-runtime",
       "protocol": "mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise",
       "to": "egress-proxy"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)",
+      "to": "event-log"
     }
   ],
   "definitions": [

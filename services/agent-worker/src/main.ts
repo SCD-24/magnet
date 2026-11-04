@@ -121,6 +121,7 @@ async function createWorker(
       pool,
       logger,
       guardClientFor,
+      roomPostMaxPerTask: config.ROOM_POST_MAX_PER_TASK,
       ...computerClient(config),
       ...resultStore(config),
     }),

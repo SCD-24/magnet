@@ -1,5 +1,6 @@
 import { withUserContext } from '@magnet/db';
 import {
+  AGENT_REPLY_VIA_ROOM_POST,
   DEFAULT_AGENT_MESSAGE_LIMITS,
   EVENT_TYPES,
   effectiveRoomHops,
@@ -36,6 +37,8 @@ export const replySchema = z.object({
   text: z.string(),
   // The replying round's taint labels; absent on events from before the field existed.
   taint: z.array(z.string()).optional(),
+  // Set on a room post, which is routed like a reply but is never its task's answer.
+  via: z.literal(AGENT_REPLY_VIA_ROOM_POST).optional(),
 });
 export type Reply = z.infer<typeof replySchema>;
 

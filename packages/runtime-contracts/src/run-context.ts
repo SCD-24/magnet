@@ -12,6 +12,13 @@ export interface RunContext {
    */
   roomMembers?: RoomMemberContext[];
   /**
+   * Solo turns only: the rooms this agent is a member of, not archived, by id and title. Set only
+   * when the rooms tool is offered this turn; unset when the lookup failed. Optional for replay.
+   */
+  rooms?: { id: string; title: string }[];
+  /** Set with `rooms` when the agent is in more rooms than the list holds; the list is then partial. */
+  roomsPartial?: boolean;
+  /**
    * True when this deployment cannot run agent computers (no real VM driver yet), so the agent must
    * not claim or promise VM access. Unset otherwise; optional so in-flight workflows replay.
    */

@@ -35,9 +35,11 @@ interface Delegation {
   senderThreadId: string | null;
 }
 
-// The child's last reply is its final answer; the task_id column scopes it to the child task.
+// The child's last reply is its final answer; the task_id column scopes it to the child task. A
+// room post of the child has the same type and column but is not an answer.
 const SELECT_REPLY = `SELECT payload FROM event_log.event
   WHERE task_id = $1 AND type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted'
+    AND payload->>'via' IS NULL
   ORDER BY id DESC LIMIT 1`;
 
 const SELECT_DELEGATION = `SELECT m.correlation_id, m.hop, e.payload->>'senderThreadId' AS sender_thread_id

@@ -52,6 +52,22 @@ describe('room reply mentions', () => {
     expect(r.start).toHaveBeenCalledTimes(1);
   });
 
+  it('routes a room post like a reply: a mention wakes through the Guard, no mention wakes nobody', async () => {
+    const g = guardOf(Outcome.ALLOW);
+    const woke = await route('over to @a please', { via: 'room_post', guard: g.guard });
+    expect(woke.tasks.map((t) => [t.agentId, t.hop, t.correlationId])).toEqual([[A, 1, CORR]]);
+    expect(g.proposals).toHaveLength(1);
+    expect((await route('no mentions here', { via: 'room_post' })).tasks).toEqual([]);
+  });
+
+  it('holds a tainted room post mention for approval', async () => {
+    const g = guardOf(Outcome.ASK);
+    const r = await route('hi @a', { via: 'room_post', taint: ['web'], guard: g.guard });
+    expect(r.tasks).toEqual([]);
+    expect(g.proposals[0]).toMatchObject({ taint: ['web'] });
+    expect(droppedReasons(r)).toEqual(['taint_held']);
+  });
+
   it('ignores self, @everyone and @all, and records real non-members only (an unknown handle leaves no note)', async () => {
     const r = await route('@sender @everyone @all @outsider @ghost');
     expect(r.tasks).toEqual([]);

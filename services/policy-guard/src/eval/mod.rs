@@ -8,6 +8,9 @@ mod dest;
 mod hard;
 pub mod matcher;
 pub mod room_chain;
+mod rooms;
+#[cfg(test)]
+mod rooms_tests;
 mod routines;
 #[cfg(test)]
 mod routines_tests;
@@ -30,6 +33,7 @@ pub use ::action_hash::{
 pub use delegate::evaluate_delegate;
 pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
+pub use rooms::{is_rooms_action, is_rooms_tool, INTERNAL_ROOMS_DESTINATION};
 pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOOL_PREFIX};
 use sandbox::is_internal_runtime;
 pub use secrets::{is_secrets_tool, INTERNAL_SECRETS_DESTINATION, SECRETS_TOOL_PREFIX};
@@ -78,12 +82,13 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
     is_computer_tool(tool_ref) || is_files_tool(tool_ref)
 }
 
-/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills or
-/// secrets action.
+/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills, rooms
+/// or secrets action.
 #[must_use]
 pub fn is_worker_executed(tool_ref: &str) -> bool {
     routines::is_worker_executed(tool_ref)
         || skills::is_worker_executed(tool_ref)
+        || rooms::is_worker_executed(tool_ref)
         || secrets::is_worker_executed(tool_ref)
 }
 

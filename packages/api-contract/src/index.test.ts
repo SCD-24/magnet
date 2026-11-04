@@ -96,6 +96,54 @@ describe('skills first-party tool', () => {
   });
 });
 
+describe('rooms first-party tool', () => {
+  const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'rooms');
+  const schema = seed?.schema as {
+    allowed_domains: string[];
+    actions: Record<string, { destination: string; input_schema: Record<string, unknown> }>;
+  };
+
+  it('is a first-party id, a seed and a default grant over list, read and post', () => {
+    expect(main.FIRST_PARTY_TOOL_IDS).toContain('rooms');
+    expect(seed).toMatchObject({ name: 'rooms', kind: 'builtin' });
+    expect(seed?.riskClasses).toEqual({ list: 'read', read: 'read', post: 'write-reversible' });
+    expect(main.ROOMS_DESTINATION).toBe('internal:rooms');
+    expect(main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'rooms')).toEqual({
+      tool_id: 'rooms',
+      version: 1,
+      actions: ['list', 'read', 'post'],
+    });
+    expect(TOOL_DISPLAY_NAMES.rooms).toBe('Rooms');
+  });
+
+  it('lists with no input, reads with a bounded limit and cursor, and posts bounded text', () => {
+    expect(schema.allowed_domains).toEqual(['internal:rooms']);
+    expect(Object.keys(schema.actions)).toEqual(['list', 'read', 'post']);
+    expect(schema.actions.post?.input_schema).toMatchObject({
+      properties: {
+        room_id: { type: 'string' },
+        text: { type: 'string', minLength: 1, maxLength: main.ROOMS_POST_MAX_CHARS },
+      },
+      required: ['room_id', 'text'],
+      additionalProperties: false,
+    });
+    for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:rooms');
+    expect(schema.actions.list?.input_schema).toMatchObject({
+      properties: {},
+      additionalProperties: false,
+    });
+    const read = schema.actions.read?.input_schema as {
+      required: string[];
+      additionalProperties: boolean;
+      properties: Record<string, { minimum?: number; maximum?: number }>;
+    };
+    expect(read.required).toEqual(['room_id']);
+    expect(read.additionalProperties).toBe(false);
+    expect(Object.keys(read.properties)).toEqual(['room_id', 'limit', 'before']);
+    expect(read.properties.limit).toMatchObject({ minimum: 1, maximum: 50 });
+  });
+});
+
 describe('secrets first-party tool', () => {
   const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'secrets');
   const schema = seed?.schema as {
@@ -284,6 +332,10 @@ describe('main entry is browser-safe', () => {
       'ROUTINES_DESTINATION',
       'SKILLS_DESTINATION',
       'SECRETS_DESTINATION',
+      'ROOMS_DESTINATION',
+      'ROOMS_READ_DEFAULT_LIMIT',
+      'ROOMS_READ_MAX_LIMIT',
+      'ROOMS_POST_MAX_CHARS',
       'FIRST_PARTY_TOOL_SEEDS',
       'WEB_SEARCH_CONNECTION',
       'WEB_SEARCH_MAX_KEY_LENGTH',

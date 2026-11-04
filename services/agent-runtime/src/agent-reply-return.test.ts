@@ -53,6 +53,8 @@ interface Opts {
   handle?: string | Error;
   /** The reply text (default 'the answer is 42'). */
   text?: string;
+  /** The event is a room post. */
+  via?: 'room_post';
 }
 
 interface Written {
@@ -86,7 +88,11 @@ function eventRow(opts: Opts) {
     agentId: A,
     text: opts.text ?? 'the answer is 42',
   };
-  const payload = opts.taint === undefined ? base : { ...base, taint: opts.taint };
+  const payload = {
+    ...base,
+    ...(opts.taint === undefined ? {} : { taint: opts.taint }),
+    ...(opts.via === undefined ? {} : { via: opts.via }),
+  };
   return { type: 'agent.reply', row: { id: REPLY, user_id: USER, payload } };
 }
 
@@ -178,6 +184,15 @@ describe('agent reply return', () => {
     expect(r.sent[0]).toMatchObject({ senderThreadId: SOURCE.threadId });
     expect(g.proposals).toHaveLength(1);
     expect(g.proposals[0]).toMatchObject({ destination: `agent:${SENDER}`, taint: [] });
+  });
+
+  it('never returns a room post as the answer, and leaves the task to answer later', async () => {
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({ guard: g.guard, via: 'room_post' });
+    expect(r.messages).toEqual([]);
+    expect(g.proposals).toEqual([]);
+    expect(r.events).toEqual([]);
+    expect(await returnApprovedAnswer(r.deps as never, r.row)).toBe(false);
   });
 
   it('falls back to the message thread when the message names no sender thread', async () => {

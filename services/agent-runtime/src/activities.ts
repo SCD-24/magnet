@@ -2,14 +2,14 @@ import { withUserContext } from '@magnet/db';
 import type { AgentMessageLimits, AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { agentMessageTool, createSendAgentMessage } from './agent-message.js';
+import { createSendAgentMessage } from './agent-message.js';
 import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
-import { COMPUTER_TOOL_PREFIX, withoutDisabledComputer } from './computer-gate.js';
 import { contextFlags } from './context-flags.js';
 import { environmentFacts, hasSkillsTool } from './context-environment.js';
 import type { ComputerSettingsClient } from './context-environment.js';
-import { delegationActivities, delegationOffer } from './delegation-context.js';
+import { memberRooms } from './context-rooms.js';
+import { delegationActivities } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
 import { readRosterPage, rosterOf } from './context-roster.js';
 import { roomView } from './room-context.js';
@@ -17,9 +17,8 @@ import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
 import { ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
 import type { SpireEntries } from './spire-entries.js';
-import { withoutDisabledWebSearch } from './web-search-gate.js';
 import type { WebSearchDeps } from './web-search-gate.js';
-import { describeOrSkip } from './tool-describe.js';
+import { turnSetup } from './turn-setup.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
 export type { DescribedTool, ToolRef } from './tool-describe.js';
@@ -96,50 +95,6 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   computerRuntime?: ComputerSettingsClient;
 }
 
-function toAgentTool(t: DescribedTool): AgentTool | undefined {
-  try {
-    const inputSchema: unknown = JSON.parse(t.inputSchemaJson);
-    return {
-      modelName: t.modelName,
-      toolRef: t.toolRef,
-      toolId: t.toolId,
-      version: t.version,
-      action: t.action,
-      description: t.description,
-      inputSchema,
-      destination: t.destination,
-      credentialHandle: t.credentialHandle,
-      ...(t.destinationArg === undefined || t.destinationArg === ''
-        ? {}
-        : { destinationArg: t.destinationArg }),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-async function resolveTools(
-  deps: RuntimeActivityDeps,
-  userId: string,
-  refs: ToolRef[],
-): Promise<AgentTool[]> {
-  if (refs.length === 0) return [];
-  if (deps.tools === undefined) {
-    console.warn(
-      `buildContext: tool catalog not configured; skipped ${String(refs.length)} tool(s)`,
-    );
-    return [];
-  }
-  const tools = await describeOrSkip(deps.tools, userId, refs);
-  if (tools === undefined) return [];
-  const mapped = tools.map(toAgentTool).filter((t): t is AgentTool => t !== undefined);
-  const dropped = tools.length - mapped.length;
-  if (dropped > 0) {
-    console.warn(`buildContext: dropped ${String(dropped)} tool(s) with invalid schema`);
-  }
-  return mapped;
-}
-
 /** The `model` field of the agent's pinned model; empty unless both provider and id are non-empty. */
 function pinnedModel(agent: { modelProvider?: string; modelId?: string }): {
   model?: { provider: string; id: string };
@@ -180,48 +135,6 @@ async function readThread(
     ...(room === undefined ? {} : { maxTurns: ROOM_TRANSCRIPT_TURNS }),
   });
   return { room, turns: ctx.turns, memoryItems: ctx.memoryItems };
-}
-
-/** Why web_search was dropped for a user who should have it. */
-type WebSearchFlags = { needsKey: boolean; unavailable: boolean };
-
-/**
- * The model tools of a turn: catalog tools (computer ones only when configured) and messaging;
- * `webSearchNeedsKey` is set when web_search was dropped only for want of the user's key.
- */
-async function contextTools(
-  deps: RuntimeActivityDeps,
-  req: { userId: string; agentId: string },
-  refs: ToolRef[],
-  messaging: boolean,
-): Promise<{ tools: AgentTool[]; webSearch: WebSearchFlags }> {
-  const catalog = withoutDisabledComputer(
-    deps,
-    await resolveTools(deps, req.userId, refs),
-    req.agentId,
-  );
-  const search = await withoutDisabledWebSearch(deps, catalog, req);
-  return {
-    tools: [...search.tools, ...(messaging ? [agentMessageTool()] : [])],
-    webSearch: { needsKey: search.needsKey, unavailable: search.unavailable },
-  };
-}
-
-/** The run-context flags of a turn; a computer tool that survived filtering adds VM guidance. */
-function turnFlags(
-  deps: RuntimeActivityDeps,
-  messaging: boolean,
-  found: { tools: AgentTool[]; webSearch: WebSearchFlags },
-  handles?: string[],
-): ReturnType<typeof contextFlags> {
-  const computer = found.tools.some((t) => t.toolRef.startsWith(COMPUTER_TOOL_PREFIX));
-  return contextFlags(
-    deps.computerConfigured === true,
-    messaging,
-    found.webSearch,
-    computer,
-    handles,
-  );
 }
 
 /** The turns of the context: a room's attributed transcript and members, or the plain turns. */
@@ -274,18 +187,6 @@ function turnEnvironment(
   });
 }
 
-/** The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms. */
-async function turnSetup(
-  deps: RuntimeActivityDeps,
-  req: { userId: string; agentId: string; threadId: string },
-  agent: Awaited<ReturnType<typeof loadAgent>>,
-  messaging: boolean,
-) {
-  const found = await contextTools(deps, req, agent.tools ?? [], messaging);
-  const offer = await delegationOffer(deps.agents, messaging, { userId: req.userId, agent, found });
-  return { found, offer, flags: turnFlags(deps, messaging, found, offer.handles) };
-}
-
 /** Rooms hand off by @mention: no send_agent_message tool and no teammate roster there. */
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messagingOn = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
@@ -296,14 +197,16 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       loadAgent(deps, { userId, agentId }, taskId),
       readRosterPage(deps, userId),
     ]);
-    const messaging = messagingOn && thread.room === undefined;
-    const { found, offer, flags } = await turnSetup(deps, req, agent, messaging);
+    const solo = thread.room === undefined;
+    const messaging = messagingOn && solo;
+    const { found, offer, flags } = await turnSetup(deps, req, agent, messaging, solo);
     return {
       context: {
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
         ...rosterOf(page, agentId, agent, thread.room === undefined),
         ...flags,
+        ...(await memberRooms(deps, { userId, agentId }, found.tools, solo)),
         ...(await turnEnvironment(deps, { userId, agentId }, flags, found.tools, unattended)),
       },
       ...agentFields(agent, offer.tools),

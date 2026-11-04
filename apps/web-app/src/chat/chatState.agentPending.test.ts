@@ -126,4 +126,15 @@ describe('per-agent phase', () => {
     expect(state.turns.filter((turn) => turn.role === 'note')).toHaveLength(1);
     expect(state.working).toBe(true);
   });
+
+  it('neither shows nor closes on a room post made by the task of this thread', () => {
+    const post: ThreadItem = {
+      id: 'P1',
+      type: 'agent.reply',
+      payload: { taskId: 'T1', threadId: 'other-room', agentId: 'A', text: 'hi', via: 'room_post' },
+    };
+    const state = apply(post, apply(created('T1', 'A')));
+    expect(state.turns).toEqual([]);
+    expect(state.pending).toEqual(['T1']);
+  });
 });
