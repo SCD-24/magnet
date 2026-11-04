@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 
+use super::AttachmentSource;
 use crate::shared::{Caller, SharedError, SharedFile};
 
 /// A write that the store applies atomically.
@@ -52,7 +53,7 @@ pub struct Removed {
 /// and a change appends its untrusted `shared_file.*` audit event in that transaction. Events
 /// carry `{path, version, size_bytes, sha256}`, never content.
 #[async_trait]
-pub trait FileStore: Send + Sync {
+pub trait FileStore: AttachmentSource + Send + Sync {
     /// The file at the stored `path`.
     async fn get(&self, user_id: &str, path: &str) -> Result<Option<SharedFile>, SharedError>;
 

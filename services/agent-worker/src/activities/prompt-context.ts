@@ -1,4 +1,5 @@
-import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
+import type { AgentTool, AttachmentRef, RunContext } from '@magnet/runtime-contracts';
+import { attachmentsBlock } from './attachment-refs.js';
 import { environmentBlock, escapeField } from './environment-block.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 
@@ -154,24 +155,30 @@ function webSearchBlock(context: RunContext): string {
 
 /**
  * The gateway `context` text: known facts, then the room members block (room turns only), then
+ * the attachments block of the message being answered, then
  * the teammates block when the run context has an identity or roster, then the delegation
  * targets block when the agent can delegate, then the computer notice
  * when this deployment has no agent computers, then the <your_environment> block when the
  * offered tools are given, then the web search notice when the user has no key.
  * @param context - the run context built by agent-runtime.
  * @param env - the tools offered this turn and, with a routines tool, the routines read at step
- *   start; absent = no environment block.
+ *   start, and the attachments of the waking message; absent = no environment block.
  * @returns the context string; empty when there is nothing to say.
  */
 export function promptContext(
   context: RunContext,
-  env?: { tools: readonly AgentTool[]; routines?: RoutinesSnapshot | undefined },
+  env?: {
+    tools: readonly AgentTool[];
+    routines?: RoutinesSnapshot | undefined;
+    attachments?: readonly AttachmentRef[] | undefined;
+  },
 ): string {
   const facts = context.memoryItems.map((m) => `- ${m.content}`).join('\n');
   return [
     facts === '' ? '' : `Known facts:\n${facts}`,
     roomMembersBlock(context),
     roomsBlock(context, env?.tools),
+    attachmentsBlock(env?.attachments, env?.tools),
     teammatesBlock(context),
     delegationBlock(context),
     computerBlock(context),

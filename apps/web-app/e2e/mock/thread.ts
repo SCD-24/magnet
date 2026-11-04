@@ -24,6 +24,7 @@ interface PersistedMessage {
   threadId: string;
   agentId: string;
   text: string;
+  attachments?: unknown[];
 }
 
 /** Text of the reply the mock stores for a persisted message. */
@@ -38,7 +39,7 @@ export function persistedReplyId(n: number): string {
 
 function isMessageBody(
   body: unknown,
-): body is { threadId: string; text: string; targetAgentId?: string } {
+): body is { threadId: string; text: string; targetAgentId?: string; attachments?: unknown[] } {
   if (typeof body !== 'object' || body === null) return false;
   const { threadId, text } = body as Record<string, unknown>;
   return typeof threadId === 'string' && typeof text === 'string';
@@ -56,6 +57,7 @@ export function recordMessage(body: unknown): void {
     threadId: body.threadId,
     agentId: body.targetAgentId ?? AGENT_A_ID,
     text: body.text,
+    ...(body.attachments ? { attachments: body.attachments } : {}),
   });
 }
 
@@ -95,12 +97,13 @@ function persistedEvents(threadId: string): unknown[] {
   return persisted.flatMap((message, i) => {
     if (message.threadId !== threadId) return [];
     const payload = { threadId, agentId: message.agentId };
+    const files = message.attachments ? { attachments: message.attachments } : {};
     return [
       {
         id: fixtureId('sent', i + 1),
         type: 'message.received',
         occurred_at: FIXED_TIME,
-        payload: { ...payload, text: message.text, targetAgentId: message.agentId },
+        payload: { ...payload, ...files, text: message.text, targetAgentId: message.agentId },
       },
       {
         id: persistedReplyId(i + 1),

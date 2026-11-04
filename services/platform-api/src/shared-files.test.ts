@@ -1,10 +1,7 @@
-import { request } from 'node:http';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createRoutes } from './routes.js';
 import type { SharedFilesService } from './shared-files.js';
 import {
   contentDisposition,
@@ -14,7 +11,7 @@ import {
   rawPath,
   toSharedFileJson,
 } from './shared-files-http.js';
-import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
+import { raw, serve } from './shared-files-test-kit.js';
 
 const storage = vi.hoisted(() => ({
   put: vi.fn(),
@@ -88,58 +85,6 @@ describe('helpers', () => {
     expect(agent.updated_at).toBe('1970-01-01T00:00:00.000Z');
   });
 });
-
-/** Send a request with a raw path (fetch would collapse `%2e%2e`). */
-function raw(
-  port: number,
-  method: string,
-  path: string,
-  headers: Record<string, string> = {},
-  body?: string,
-): Promise<{ status: number; json: Record<string, unknown>; headers: Record<string, unknown> }> {
-  return new Promise((resolve, reject) => {
-    const req = request(
-      {
-        host: '127.0.0.1',
-        port,
-        method,
-        path,
-        headers: { authorization: 'Bearer good-a', ...headers },
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
-          const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-          resolve({ status: res.statusCode ?? 0, json, headers: res.headers });
-        });
-      },
-    );
-    req.on('error', reject);
-    if (body !== undefined) req.write(body);
-    // A declared length with no body sent: flush headers only; the server must not wait.
-    if (headers['content-length'] === undefined || body !== undefined) req.end();
-    else req.flushHeaders();
-  });
-}
-
-function serve(sharedFiles: SharedFilesService | undefined): Promise<HttpServer> {
-  return startHttpServer({
-    service: 'platform-api',
-    port: 0,
-    host: '127.0.0.1',
-    logger: createLogger('test', 'silent'),
-    handler: createRoutes({
-      verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: USER_A }),
-      agents: stubAgents(() => ({})),
-      pool: {} as pg.Pool,
-      webOrigin: 'https://app.example',
-      sharedFiles,
-    }),
-  });
-}
 
 // Validation runs before any database or object-store access, so empty fakes suffice here;
 // the database paths are covered by shared-files.db.test.ts.

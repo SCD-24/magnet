@@ -154,7 +154,7 @@ export function buildGenerateRequest(
   messages: ModelMessage[] = input.resume?.messages ?? initialMessages(input),
   routines?: RoutinesSnapshot,
 ): GenerateRequest {
-  const context = promptContext(input.context, { tools: input.tools, routines });
+  const context = promptContext(input.context, { ...input, routines });
   const identity = selfIdentityLine(input.context);
   return {
     userId: input.userId,

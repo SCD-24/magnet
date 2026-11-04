@@ -1,9 +1,11 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
+import type { AttachmentRef } from '@magnet/runtime-contracts';
 import {
   EVENT_TYPES,
-  messageReceivedSchema,
+  hasTextOrAttachments,
+  messageReceivedBaseSchema,
   normalizeMentionHyphens,
 } from '@magnet/runtime-contracts';
 import {
@@ -37,7 +39,9 @@ export const AUTH_RETRY_AFTER_SECONDS = 5;
 const BEARER_PATTERN = /^Bearer\s+\S+/i;
 const MENTION_PATTERN = /@([a-z0-9-]+)/g;
 // channel is set only by the mTLS channel route, never by a web caller.
-const bodySchema = messageReceivedSchema.omit({ mentions: true, channel: true });
+const bodySchema = messageReceivedBaseSchema
+  .omit({ mentions: true, channel: true })
+  .refine(hasTextOrAttachments, { message: 'message needs text or an attachment', path: ['text'] });
 
 const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -181,9 +185,10 @@ async function checkRoom(
 }
 
 interface WebMessage {
-  text: string;
+  text?: string | undefined;
   threadId: string;
   targetAgentId?: string | undefined;
+  attachments?: AttachmentRef[] | undefined;
 }
 
 function insertEvent(
@@ -191,7 +196,7 @@ function insertEvent(
   userId: string,
   body: WebMessage,
 ): Promise<{ eventId: string } | Rejection> {
-  const text = body.text.trim();
+  const text = (body.text ?? '').trim();
   const payload = { ...body, text, mentions: extractMentions(text) };
   return withUserContext(pool, userId, async (client) => {
     const rejected = await checkRoom(client, body.threadId, body.targetAgentId);

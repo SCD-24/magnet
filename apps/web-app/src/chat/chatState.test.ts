@@ -4,7 +4,7 @@ import {
   DROP_NOTE_TEXT,
   chatReducer,
   initialChatState,
-  retryText,
+  retryTurn,
   showsWorking,
   type DropReason,
 } from './chatState';
@@ -226,13 +226,20 @@ describe('chatReducer', () => {
       const failedState = apply(failed('provider'), running());
       const card = failedState.turns.find((turn) => turn.role === 'failure');
       expect(card).toMatchObject({ userTurnId: 'u1', retryCount: 0 });
-      expect(retryText(failedState, 'task-error-T1')).toBe('do it');
+      expect(retryTurn(failedState, 'task-error-T1')?.text).toBe('do it');
       const retried = chatReducer(failedState, { type: 'retried', id: 'task-error-T1' });
       expect(retried.turns.map((turn) => turn.role)).toEqual(['user']);
       expect(retried.working).toBe(true);
       expect(retried.retries).toEqual({ u1: 1 });
-      expect(retryText(retried, 'task-error-T1')).toBeUndefined();
+      expect(retryTurn(retried, 'task-error-T1')).toBeUndefined();
       expect(chatReducer(retried, { type: 'retried', id: 'task-error-T1' })).toBe(retried);
+    });
+
+    it('finds the attachments of the message to retry, also with no text', () => {
+      const ref = { path: 'uploads/T/1-a', version: 1, sha256: 'a'.repeat(64), name: 'a' };
+      const only = { ...user, text: '', attachments: [{ ...ref, mediaType: 'a/b', size: 1 }] };
+      const failedState = apply(failed('provider'), { ...running(), turns: [only] });
+      expect(retryTurn(failedState, 'task-error-T1')).toBe(only);
     });
 
     it('stamps the retry count of the message on its next failure', () => {
@@ -243,7 +250,7 @@ describe('chatReducer', () => {
 
     it('retry on a stalled turn abandons it silently and sends again', () => {
       const stalled = chatReducer(running(), { type: 'phase', phase: 'stalled' });
-      expect(retryText(stalled, 'stalled')).toBe('do it');
+      expect(retryTurn(stalled, 'stalled')?.text).toBe('do it');
       const retried = chatReducer(stalled, { type: 'retried', id: 'stalled' });
       expect(retried.turns).toEqual([user]);
       expect(retried.pending).toEqual([]);

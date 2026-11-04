@@ -1,6 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
+import { attachmentRefSchema } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
@@ -171,6 +172,32 @@ describe('wakeAgent', () => {
     const f = fakeDeps();
     await wakeAgent(f.deps, wake([]));
     expect(f.starts[0]).not.toHaveProperty('taint');
+  });
+});
+
+describe('wakeAgent attachments', () => {
+  const ref = attachmentRefSchema.parse({
+    path: 'uploads/a.png',
+    version: 1,
+    sha256: 'd'.repeat(64),
+    name: 'a.png',
+    mediaType: 'image/png',
+    size: 5,
+  });
+
+  it('carries the chain references on the input, while the goal and framed text stay file-free', async () => {
+    const f = fakeDeps();
+    await wakeAgent(f.deps, { ...wake([]), attachments: [ref] });
+    expect(f.starts[0]?.attachments).toEqual([ref]);
+    expect(f.starts[0]).not.toHaveProperty('taint');
+    expect(JSON.stringify(f.starts[0]?.userText)).not.toContain('a.png');
+  });
+
+  it('omits the attachments key for a wake without references', async () => {
+    const f = fakeDeps();
+    await wakeAgent(f.deps, { ...wake([]), attachments: [] });
+    await wakeAgent(f.deps, wake([]));
+    expect(f.starts[0]).not.toHaveProperty('attachments');
   });
 });
 

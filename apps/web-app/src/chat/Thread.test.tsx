@@ -166,6 +166,44 @@ describe('Thread', () => {
       expect(onResend).toHaveBeenCalledWith('second');
     });
 
+    it('resends the attachments of the previous user turn and shows an attachment-only turn', () => {
+      const onResend = jest.fn();
+      const attachments = [
+        {
+          path: 'uploads/T/01JAAAAAAAAAAAAAAAAAAAAAAA-a.png',
+          version: 1,
+          sha256: 'a'.repeat(64),
+          name: 'a.png',
+          mediaType: 'image/png',
+          size: 5,
+        },
+      ];
+      const error = { id: 'e1', role: 'error', text: 'Error: boom' } as Turn;
+      const turns = [{ ...user('u1', ''), attachments }, error];
+      const { container } = render(<Thread turns={turns} agents={AGENTS} onResend={onResend} />);
+      expect(container.querySelectorAll('.turn-user')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(onResend).toHaveBeenCalledWith('', attachments);
+    });
+
+    it('shows an attachment-only user turn as its files, with no empty text bubble', () => {
+      const attachments = [
+        {
+          path: 'uploads/T/b',
+          version: 1,
+          sha256: 'b'.repeat(64),
+          name: 'b.pdf',
+          mediaType: 'application/pdf',
+          size: 5,
+        },
+      ];
+      const { container } = render(
+        <Thread turns={[{ ...user('u1', ''), attachments }]} agents={AGENTS} />,
+      );
+      expect(container.querySelector('.turn-user .turn-bubble')).toBeNull();
+      expect(screen.getByRole('list', { name: 'Attachments' })).toHaveTextContent('b.pdf');
+    });
+
     const agentMessage = (id: string, over: Partial<Turn> = {}) =>
       ({
         id,

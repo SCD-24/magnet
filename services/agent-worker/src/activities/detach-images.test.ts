@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelBlock, ModelMessage } from '@magnet/runtime-contracts';
-import { keepRecentImages, SCREENSHOT_DETACHED_TEXT } from './detach-images.js';
+import { keepRecentImages, IMAGE_DETACHED_TEXT } from './detach-images.js';
 
 const screenshot = (id: string): ModelBlock => ({
   type: 'tool_result',
@@ -16,7 +16,7 @@ const screenshot = (id: string): ModelBlock => ({
 const detached = (id: string): ModelBlock => ({
   type: 'tool_result',
   toolUseId: id,
-  content: SCREENSHOT_DETACHED_TEXT,
+  content: IMAGE_DETACHED_TEXT,
   isError: false,
 });
 
@@ -37,6 +37,14 @@ const history: ModelMessage[] = [
   { role: 'user', blocks: [screenshot('s3')] },
   { role: 'user', blocks: [screenshot('s4')] },
 ];
+
+describe('the detached marker', () => {
+  it('says image and tells how to see a screenshot or a viewed file again', () => {
+    expect(IMAGE_DETACHED_TEXT).toContain('image');
+    expect(IMAGE_DETACHED_TEXT).toContain('new screenshot');
+    expect(IMAGE_DETACHED_TEXT).toContain('files view');
+  });
+});
 
 describe('keepRecentImages', () => {
   it('keeps the newest two screenshots and detaches the older two', () => {

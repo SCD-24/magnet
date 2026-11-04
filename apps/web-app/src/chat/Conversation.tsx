@@ -124,6 +124,7 @@ function composerProps(props: ConversationProps, chat: Chat, draft: ComposerDraf
   return {
     busy: chat.posting,
     onSend: chat.send,
+    attachments: { threadId: chat.threadId, onUnauthorized: props.onUnauthorized },
     draft,
     handle,
     ...focusProps(props),

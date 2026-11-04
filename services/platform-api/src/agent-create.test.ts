@@ -43,7 +43,7 @@ describe('POST /v1/agents', () => {
       expect((sentSpec() as { tools: unknown }).tools).toEqual([
         { tool_id: 'web_fetch', version: 1, actions: ['fetch'] },
         { tool_id: 'web_search', version: 1, actions: ['search'] },
-        { tool_id: 'files', version: 1, actions: ['read', 'write', 'list', 'delete'] },
+        { tool_id: 'files', version: 1, actions: ['read', 'view', 'write', 'list', 'delete'] },
         {
           tool_id: 'computer',
           version: 1,

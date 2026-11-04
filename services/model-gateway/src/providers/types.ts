@@ -2,7 +2,7 @@
 export const MAX_IMAGE_BASE64_CHARS = 5_242_880;
 
 /** Text substituted for an image that is oversize or that the model cannot take. */
-export const IMAGE_OMITTED_TEXT = '[Screenshot omitted: image not available to this model.]';
+export const IMAGE_OMITTED_TEXT = '[Image omitted: image not available to this model.]';
 
 /** Base64 image content (Anthropic shape), e.g. a PNG screenshot inside a tool result. */
 export interface ImageBlock {

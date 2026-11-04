@@ -1,4 +1,4 @@
-import type { ThreadItem } from '../api';
+import type { AttachmentRef, ThreadItem } from '../api';
 import type { MessageKind } from './actionVerb';
 import type { FailureCode } from './failureCopy';
 
@@ -194,6 +194,8 @@ export interface Turn {
   inReplyTo?: string;
   /** ISO time the agent replied, taken from the reply event when it carries one. */
   at?: string;
+  /** 'user' turns: the files sent with the message; absent when there are none. */
+  attachments?: AttachmentRef[];
   /** 'user' turns: true once the turn's message.received event was applied (sent or loaded). */
   confirmed?: boolean;
   /** Reason of a 'note' turn, as the agent.message.dropped event carries it. */
@@ -210,6 +212,30 @@ export interface Turn {
   resumed?: boolean;
   /** Resumed pause notes: held agents that had left the room and were not woken. */
   skippedAgentIds?: string[];
+}
+
+/**
+ * The arguments that send a user turn's message again: its text, then its files if any.
+ * @param turn - the user turn.
+ */
+export function resendArgs(turn: Turn): [string, AttachmentRef[]?] {
+  return turn.attachments ? [turn.text, turn.attachments] : [turn.text];
+}
+
+/** True for a user turn that carries files and no text (it has no text bubble). */
+export function isAttachmentOnly(turn: Turn): boolean {
+  return turn.text.trim() === '' && (turn.attachments?.length ?? 0) > 0;
+}
+
+const UNSAFE_NAME_CHARS = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu;
+
+/**
+ * The name of an attachment as shown: the client-supplied name without control and bidi
+ * characters, so it cannot reorder the text around it. Empty when nothing printable is left.
+ * @param attachment - the attached file's reference.
+ */
+export function attachmentLabel(attachment: AttachmentRef): string {
+  return attachment.name.replace(UNSAFE_NAME_CHARS, '').trim();
 }
 
 /** State of one conversation. */

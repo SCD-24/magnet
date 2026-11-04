@@ -1,0 +1,20 @@
+/**
+ * Pinned reference to an uploaded chat attachment: mirrors `AttachmentRef` of runtime-contracts.
+ * Bytes never travel in a message; readers fetch them by path, version and hash.
+ */
+export interface AttachmentRef {
+  path: string;
+  version: number;
+  sha256: string;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+
+/** Body of POST /v1/messages. `text` may be empty when `attachments` holds at least one file. */
+export interface PostMessageInput {
+  threadId: string;
+  text: string;
+  targetAgentId?: string;
+  attachments?: AttachmentRef[];
+}

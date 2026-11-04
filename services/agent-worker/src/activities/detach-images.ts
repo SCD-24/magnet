@@ -1,8 +1,8 @@
 import type { ModelBlock, ModelMessage, ToolResultModelBlock } from '@magnet/runtime-contracts';
 
-/** What replaces a screenshot once it leaves the activity run that took it. */
-export const SCREENSHOT_DETACHED_TEXT =
-  '[A screenshot was taken here earlier; the image is no longer attached. Take a new screenshot to see the desktop.]';
+/** What replaces an image (a screenshot or a viewed file) once it leaves the activity run that got it. */
+export const IMAGE_DETACHED_TEXT =
+  '[An image was shown here earlier; it is no longer attached. To see it again, take a new screenshot if it showed the desktop, or repeat the files view call if it was a file.]';
 
 /**
  * A tool result with any image dropped: one carrying an image becomes the detached marker.
@@ -13,7 +13,7 @@ export const SCREENSHOT_DETACHED_TEXT =
  */
 export function detachImages(block: ToolResultModelBlock): ToolResultModelBlock {
   if (block.parts?.some((p) => p.type === 'image') !== true) return block;
-  const detached = { ...block, content: SCREENSHOT_DETACHED_TEXT };
+  const detached = { ...block, content: IMAGE_DETACHED_TEXT };
   delete detached.parts;
   return detached;
 }

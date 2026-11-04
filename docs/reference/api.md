@@ -24,6 +24,23 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/v1/channel-messages` | mTLS, channel-gateway only: verified channel message → message.received (source=<channel>, trust=user, payload.channel) |
 <!-- generated:end comp:event-ingestion -->
 
+### Message attachments (`POST /v1/messages`)
+
+`attachments` is optional: up to 10 pinned references `{ path, version, sha256, name, mediaType, size }`, where `path` lies under the reserved shared-file prefix `uploads/`. Bytes are never sent in the request, the event or Temporal; readers fetch them by reference. `text` may be empty when at least one attachment is present; a message with neither is refused with `400 invalid_body`. Event payloads are append-only, so attachment names stored in a `message.received` payload cannot be removed later.
+
+### Chat attachment upload (`POST /v1/shared-files:upload`)
+
+`POST /v1/shared-files:upload?thread=<threadId>&name=<original name>` stores one chat attachment. The body is the raw bytes (up to 25 MiB) and the request `Content-Type` is stored with the file. `thread` is 1-64 characters of letters, digits, `_` and `-`. The server stores the file create-only at `uploads/<threadId>/<ulid>-<safe name>`; `name` is reduced to a base name of letters, digits, space, `.`, `-` and `_` (at most 50 characters), so a client cannot choose or overwrite a path.
+
+Success is `201` with the shared-file JSON (as for `PUT /v1/shared-files/{path}`) and `ETag: "<version>"`. Refusals, as `{code, message}`:
+
+- `400 invalid_request`: `thread` or `name` is missing or malformed.
+- `413 too_large`: the body exceeds 25 MiB.
+- `507 quota_exceeded`: the user's storage quota is full.
+- `429 rate_limited`: more than 30 uploads per user in 60 s, or more than 4 per user or 8 in total are being buffered at once.
+
+The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST /v1/shared-files:move` into `uploads/` answer `400 invalid_path`.
+
 <!-- generated:start comp:platform-api -->
 ## Platform API (`platform-api`)
 
@@ -107,4 +124,5 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/v1/secrets` |  |
 | **PUT** | `/v1/secrets/:id/value` |  |
 | **DELETE** | `/v1/secrets/:id` |  |
+| **POST** | `/v1/shared-files:upload` |  |
 <!-- generated:end comp:platform-api -->

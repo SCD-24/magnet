@@ -114,6 +114,25 @@ describe('isInternalEvent', () => {
     expect(isInternalEvent({ type: 'custom', source: 'task-scheduler' })).toBe(true);
     expect(isInternalEvent({ type: 'custom', source: 'web' })).toBe(false);
   });
+
+  it('flags shared_file events about the reserved uploads/ prefix only', () => {
+    const at = (payload: unknown, type = 'shared_file.created') => ({
+      type,
+      source: 'platform-api',
+      payload,
+    });
+    expect(isInternalEvent(at({ path: 'uploads/t1/01A-a.png' }))).toBe(true);
+    expect(isInternalEvent(at({ path: 'uploads/t1/01A-a.png' }, 'shared_file.deleted'))).toBe(true);
+    expect(
+      isInternalEvent(at({ from: 'uploads/t1/01A-a.png', to: 'b.png' }, 'shared_file.moved')),
+    ).toBe(true);
+    expect(isInternalEvent(at({ path: 'docs/a.md' }))).toBe(false);
+    expect(isInternalEvent(at({ path: 'uploads.txt' }))).toBe(false);
+    expect(isInternalEvent(at(null))).toBe(false);
+    expect(isInternalEvent({ type: 'custom', source: 'web', payload: { path: 'uploads/x' } })).toBe(
+      false,
+    );
+  });
 });
 
 describe('buildUserText', () => {

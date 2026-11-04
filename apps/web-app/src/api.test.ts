@@ -58,6 +58,26 @@ describe('api', () => {
     expect(JSON.parse(init.body)).toEqual({ threadId: 'T', text: 'hi', targetAgentId: 'A' });
   });
 
+  it('posts attachment references with empty text', async () => {
+    reply(202, { eventId: 'E' });
+    const attachments = [
+      {
+        path: 'uploads/T/01JAAAAAAAAAAAAAAAAAAAAAAA-a.png',
+        version: 1,
+        sha256: 'a'.repeat(64),
+        name: 'a.png',
+        mediaType: 'image/png',
+        size: 5,
+      },
+    ];
+    await api.postMessage({ threadId: 'T', text: '', attachments });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      threadId: 'T',
+      text: '',
+      attachments,
+    });
+  });
+
   it('creates an agent with a POST to /v1/agents and resolves the agent', async () => {
     const agent = { id: 'A9', handle: '@dev-1', status: 'active' };
     reply(201, agent);

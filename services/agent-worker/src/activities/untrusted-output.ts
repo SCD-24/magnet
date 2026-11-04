@@ -1,4 +1,4 @@
-/** Untrusted tool output: the model-facing wrapper and the mapping of fresh computer (VM) results. */
+/** Untrusted tool output: the model-facing wrapper and the mapping of fresh VM and attachment results. */
 import type { PendingToolUse } from '@magnet/runtime-contracts';
 import { formatComputerResult, isFilesTool } from '../computer/client.js';
 import type { ToolResultBlock } from './tools.js';
@@ -45,19 +45,18 @@ function escapeMarkup(s: string): string {
   return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-/** The content of a screenshot result: an image part plus untrusted text, or a too-large note. */
-function screenshotContent(
+/** The content of an image result: an image part plus untrusted text, or a too-large note. */
+function imageContent(
   call: UntrustedCall,
-  bytes: Uint8Array,
-  contentType: string,
+  image: { mediaType: string; dataBase64: string },
+  text: { shown: string; tooLarge: string },
 ): Pick<ToolResultBlock, 'content' | 'parts'> {
-  const dataBase64 = Buffer.from(bytes).toString('base64');
-  if (dataBase64.length > MAX_SCREENSHOT_BASE64_CHARS) {
-    return { content: wrapUntrusted(call.modelName, SCREENSHOT_TOO_LARGE_TEXT) };
+  if (image.dataBase64.length > MAX_SCREENSHOT_BASE64_CHARS) {
+    return { content: wrapUntrusted(call.modelName, text.tooLarge) };
   }
-  const content = wrapUntrusted(call.modelName, SCREENSHOT_TEXT);
+  const content = wrapUntrusted(call.modelName, text.shown);
   const parts = [
-    { type: 'image' as const, mediaType: contentType, dataBase64 },
+    { type: 'image' as const, ...image },
     { type: 'text' as const, text: content },
   ];
   return { content, parts };
@@ -76,7 +75,9 @@ export function computerResult(
   const fields = { type: 'tool_result' as const, toolUseId: call.toolUseId, isError: false };
   const taint = [VM_OUTPUT_TAINT];
   if (contentType.startsWith('image/')) {
-    return { ...fields, ...screenshotContent(call, bytes, contentType), taint };
+    const image = { mediaType: contentType, dataBase64: Buffer.from(bytes).toString('base64') };
+    const text = { shown: SCREENSHOT_TEXT, tooLarge: SCREENSHOT_TOO_LARGE_TEXT };
+    return { ...fields, ...imageContent(call, image, text), taint };
   }
   const raw = formatComputerResult(contentType, bytes) ?? new TextDecoder().decode(bytes);
   const capped =
@@ -86,10 +87,81 @@ export function computerResult(
   return { ...fields, content: wrapUntrusted(call.modelName, capped), taint };
 }
 
+/** Image types the view action shows to a model; matches the Computer Runtime's list. */
+const VIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const VIEW_NOT_TEXT =
+  "not_text: this file type cannot be read directly, or it is over 1 MiB. Uploaded files are not copied to your computer either. If you have a computer, ask the user to put a copy in Shared files, and you may then open it in the VM; otherwise tell the user you can't read it.";
+/** What the model is told for each error the runtime answers a view with. */
+const VIEW_ERRORS = new Map([
+  [
+    'attachment_refused',
+    'attachment_refused: this file cannot be opened. It is not attached to a message you were sent in this conversation, or it changed or was removed. Do not try other paths; ask the user to send it again.',
+  ],
+  [
+    'image_too_large',
+    'image_too_large: this image is over the 3.75 MiB limit, so it cannot be shown to you. Ask the user for a smaller copy.',
+  ],
+  ['not_text', VIEW_NOT_TEXT],
+]);
+
+/** The JSON object of a runtime result, or undefined for anything else. */
+function jsonObject(bytes: Uint8Array): { [key: string]: unknown } | undefined {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    const isObject = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+    return isObject ? (parsed as { [key: string]: unknown }) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The tool result of a view that answered an image; other types never let their bytes through. */
+function viewImage(call: UntrustedCall, body: { [key: string]: unknown }): ToolResultBlock {
+  const fields = { type: 'tool_result' as const, toolUseId: call.toolUseId };
+  const { data_base64: data, media_type: mediaType, path, version } = body;
+  if (
+    typeof data !== 'string' ||
+    typeof mediaType !== 'string' ||
+    !VIEW_IMAGE_TYPES.has(mediaType)
+  ) {
+    return { ...fields, content: VIEW_NOT_TEXT, isError: true };
+  }
+  const name = `${String(path)} version ${String(version)}`;
+  const text = {
+    shown: `The attached image ${name} (${mediaType}).`,
+    tooLarge: `[attached image ${name} omitted: image too large]`,
+  };
+  const content = imageContent(call, { mediaType, dataBase64: data }, text);
+  return { ...fields, ...content, isError: false, taint: [VM_OUTPUT_TAINT] };
+}
+
+/**
+ * Map a fresh `files@1:view` result to a tool result. An image goes the way of a screenshot, as an
+ * image part the worker can detach and the gateway can omit; its bytes never reach text. Text comes
+ * back wrapped, in the shape of a read. Either carries the `web` taint here, so {@link taintFiles}
+ * does not apply: an attachment is outside content whatever its path. An {error} body is a worded
+ * error: no content, no taint.
+ * @param call - the tool call.
+ * @param bytes - the runtime result; never a replay's recorded summary.
+ * @returns the tool result.
+ */
+export function viewResult(call: UntrustedCall, bytes: Uint8Array): ToolResultBlock {
+  const fields = { type: 'tool_result' as const, toolUseId: call.toolUseId };
+  const body = jsonObject(bytes);
+  if (typeof body?.['error'] === 'string') {
+    const code = body['error'];
+    const content = VIEW_ERRORS.get(code) ?? wrapUntrusted(call.modelName, code);
+    return { ...fields, content, isError: true };
+  }
+  if (body !== undefined && 'data_base64' in body) return viewImage(call, body);
+  const content = wrapUntrusted(call.modelName, new TextDecoder().decode(bytes));
+  return { ...fields, content, isError: false, taint: [VM_OUTPUT_TAINT] };
+}
+
 /** A settled outcome of a runtime call, as `settle` in tools.ts produces it. */
 type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
 
-/** The argument that addresses the shared root, per files@1 action that reads it. */
+/** The argument that addresses the shared root, per files@1 action that reads it; never view. */
 const SHARED_ROOT_ARG = new Map([
   ['read', 'path'],
   ['list', 'prefix'],

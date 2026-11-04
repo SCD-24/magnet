@@ -2,7 +2,7 @@
 # Interaction: Agent VMs → Event Log
 
 - **Participants:** `computer-runtime` → `event-log`
-- **Transport:** `SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)`
+- **Transport:** `SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only`
 <!-- generated:end edge:computer-runtime→event-log -->
 
 ## Contract

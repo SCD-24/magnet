@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createRouterTransport } from '@connectrpc/connect';
+import { createGrpcTransport } from '@connectrpc/connect-node';
 import { Computer } from '@magnet/guard-proto';
+import { createLogger, startGrpcServer } from '@magnet/service-kit';
 import {
   createComputerClient,
   EXEC_DEADLINE_MARGIN_MS,
@@ -225,5 +227,34 @@ describe('computer client deadlines', () => {
     const b = harness();
     await b.client.executeComputerAction({ ...input, toolRef: 'computer@1:screenshot' });
     expectDeadline(b.timeouts, 420_000);
+  });
+});
+
+describe('computer client transport limits', () => {
+  it('receives a view result at the 5 MiB base64 image cap over the real gRPC transport', async () => {
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
+    const body = JSON.stringify({ media_type: 'image/png', data_base64: 'A'.repeat(5_242_880) });
+    const server = await startGrpcServer({
+      service: 'computer-test',
+      port: 0,
+      host: '127.0.0.1',
+      logger: createLogger('computer-test', 'silent'),
+      routes: (r) =>
+        r.service(Computer, {
+          executeFileAction: () => ({
+            status: 'executed',
+            result: new TextEncoder().encode(body),
+          }),
+        }),
+    });
+    try {
+      const transport = createGrpcTransport({ baseUrl: `http://127.0.0.1:${server.port}` });
+      const client = createComputerClient({ url: 'unused', transport });
+      const res = await client.executeFileAction(input);
+      expect(res.result.length).toBe(body.length);
+    } finally {
+      await server.close();
+      vi.unstubAllEnvs();
+    }
   });
 });

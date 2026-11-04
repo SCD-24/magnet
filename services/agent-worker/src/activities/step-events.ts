@@ -3,6 +3,7 @@ import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import type { RunAgentStepInput, StepModelCallPayload } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import { withAttachmentMarker } from './attachment-refs.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
 import { hasUsage, modelUsageOf } from './usage.js';
 import type { StepOutcome, UsageTotal } from './usage.js';
@@ -45,11 +46,12 @@ async function insertTurns(
   ids: Ids,
 ): Promise<boolean> {
   const { userId, agentId, taskId, threadId } = input;
+  const content = withAttachmentMarker(input.userText, input.attachments);
   const turns = await client.query<{ role: string }>(
     `INSERT INTO history.interaction_turn (id, user_id, thread_id, agent_id, role, content, task_id)
      VALUES ($1, $2, $3, $4, 'user', $5, $6), ($7, $2, $3, $4, 'agent', $8, $6)
      ON CONFLICT DO NOTHING RETURNING role`,
-    [ids.userTurnId, userId, threadId, agentId, input.userText, taskId, ids.replyId, result.text],
+    [ids.userTurnId, userId, threadId, agentId, content, taskId, ids.replyId, result.text],
   );
   return turns.rows.some((r) => r.role === 'agent');
 }

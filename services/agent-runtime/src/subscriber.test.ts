@@ -1,9 +1,15 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AGENT_RUNTIME_QUEUE, TASK_WORKFLOW_NAME, workflowIdFor } from '@magnet/runtime-contracts';
+import {
+  AGENT_RUNTIME_QUEUE,
+  attachmentRefSchema,
+  TASK_WORKFLOW_NAME,
+  workflowIdFor,
+} from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { describe, expect, it, vi } from 'vitest';
 import { fakePool } from '@magnet/db/testing';
+import { ATTACHMENT_ONLY_GOAL, ATTACHMENT_ONLY_USER_TEXT } from './attachment-chain.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import { createSubscriber } from './subscriber.js';
 
@@ -57,6 +63,8 @@ function setup(
     agents,
     start,
     createdEvents,
+    taskGoals: (): unknown[] =>
+      calls.filter((c) => c.sql.startsWith('INSERT INTO runtime.task')).map((c) => c.params?.[2]),
     get sql(): string[] {
       return calls.map((c) => c.sql);
     },
@@ -170,5 +178,43 @@ describe('subscriber routing', () => {
     const t = setup({ nope: true });
     await t.sub.drain();
     expect(t.start).not.toHaveBeenCalled();
+  });
+
+  describe('attachments', () => {
+    const ref = attachmentRefSchema.parse({
+      path: 'uploads/secret-plan.pdf',
+      version: 1,
+      sha256: 'c'.repeat(64),
+      name: 'secret-plan.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const startedInput = (t: ReturnType<typeof setup>) =>
+      (t.start.mock.calls[0]?.[1] as { args: [ChannelTaskInput] }).args[0];
+
+    it('carries the references into the input, with a goal that names no file and no taint', async () => {
+      const t = setup({ threadId: THREAD, text: 'summarise', attachments: [ref] });
+      await t.sub.drain();
+      expect(startedInput(t).attachments).toEqual([ref]);
+      expect(startedInput(t)).not.toHaveProperty('taint');
+      expect(t.taskGoals()).toEqual(['summarise']);
+    });
+
+    it('runs an attachment-only message with the fixed goal and user text', async () => {
+      const t = setup({ threadId: THREAD, text: '', attachments: [ref] });
+      await t.sub.drain();
+      expect(startedInput(t)).toMatchObject({
+        userText: ATTACHMENT_ONLY_USER_TEXT,
+        attachments: [ref],
+      });
+      expect(t.taskGoals()).toEqual([ATTACHMENT_ONLY_GOAL]);
+      expect(JSON.stringify(t.taskGoals())).not.toContain('secret-plan');
+    });
+
+    it('omits the attachments key when the message has none', async () => {
+      const t = setup({ threadId: THREAD, text: 'hi', attachments: [] });
+      await t.sub.drain();
+      expect(startedInput(t)).not.toHaveProperty('attachments');
+    });
   });
 });

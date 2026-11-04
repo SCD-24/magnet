@@ -249,6 +249,9 @@ function toStepInput(
     ...(input.unattended === true ? { unattended: true } : {}),
     // Taint inherited from the agent turn that woke this task: kept for the whole run.
     ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
+    ...(input.attachments === undefined || input.attachments.length === 0
+      ? {}
+      : { attachments: input.attachments }),
   };
 }
 

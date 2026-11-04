@@ -1,6 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
+import { attachmentRefSchema } from '@magnet/runtime-contracts';
+import type { AttachmentRef } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { vi } from 'vitest';
 import type pg from 'pg';
@@ -22,6 +24,16 @@ export const C = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 /** The recipient's active definition version; each woken task is pinned to it (#350). */
 export const RECIPIENT_VERSION = 4;
 const logger = createLogger('test', 'silent');
+
+/** A pinned reference as the room's source message carries it (passes attachmentRefSchema). */
+export const SOURCE_ATTACHMENT: AttachmentRef = attachmentRefSchema.parse({
+  path: 'uploads/brief.pdf',
+  version: 3,
+  sha256: 'b'.repeat(64),
+  name: 'brief.pdf',
+  mediaType: 'application/pdf',
+  size: 2048,
+});
 
 const HANDLES: Record<string, string> = { a: A, b: B, c: C, sender: SENDER, outsider: 'Z' };
 
@@ -69,6 +81,8 @@ export interface RouteOpts {
   wakeRetry?: { maxAttempts: number; maxAgeMs: number };
   now?: () => number;
   recordFails?: boolean;
+  /** The conversation's source message.received (trust 'user', id CORR) carries these. */
+  sourceAttachments?: AttachmentRef[];
 }
 
 export async function route(text: string, opts: RouteOpts = {}) {
@@ -91,6 +105,11 @@ export async function route(text: string, opts: RouteOpts = {}) {
     if (sql.startsWith('SELECT id, user_id, payload')) return Promise.resolve({ rows });
     if (sql.includes('runtime.subscription_cursor') && sql.includes('GREATEST')) {
       seen.cursor.push(String(params[1]));
+    }
+    if (sql.includes("type = 'message.received'")) {
+      const mine = sql.includes("trust = 'user'") && params[0] === CORR;
+      const payload = { threadId: ROOM, text: 'see attached', attachments: opts.sourceAttachments };
+      return Promise.resolve({ rows: mine && opts.sourceAttachments ? [{ payload }] : [] });
     }
     if (sql.includes('FROM runtime.room_member')) {
       const ids = [SENDER, A, B, C, ...Array.from({ length: 16 }, (_, i) => `M${i}`)];

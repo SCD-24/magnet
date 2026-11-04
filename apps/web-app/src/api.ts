@@ -1,5 +1,6 @@
 import type { AgentMessageItem, AgentThreadList } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
+import type { PostMessageInput } from './messageInput';
 import { channelsApi } from './channelsApi';
 import type { ChannelsApi } from './channelTypes';
 import { modelProvidersApi } from './modelProvidersApi';
@@ -113,12 +114,7 @@ export interface EventsPage {
   nextAfter: string | null;
 }
 
-/** Body of POST /v1/messages. */
-export interface PostMessageInput {
-  threadId: string;
-  text: string;
-  targetAgentId?: string;
-}
+export type { AttachmentRef, PostMessageInput } from './messageInput';
 
 export type { CreateAgentInput, NewAgentRole } from './agentsApi';
 

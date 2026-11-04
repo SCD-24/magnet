@@ -139,29 +139,15 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
     const tools = await defaultAgentTools(user);
     expect(refs(tools)).toContain('web_search@1:search');
     const r = await gate(user, 'brave', tools);
-    const computerGrant = DEFAULT_AGENT_TOOLS.find((grant) => grant.tool_id === 'computer');
-    const computerRefs = (computerGrant?.actions ?? [])
-      .map((action) => `computer@${String(computerGrant?.version)}:${action}`)
+    const expectedRefs = DEFAULT_AGENT_TOOLS.filter((grant) => grant.tool_id !== 'web_search')
+      .flatMap((grant) =>
+        grant.actions.map((action) => `${grant.tool_id}@${String(grant.version)}:${action}`),
+      )
       .sort();
-    expect(computerRefs).not.toHaveLength(0);
-    expect(refs(r.tools).sort()).toEqual([
-      ...computerRefs,
-      'files@1:delete',
-      'files@1:list',
-      'files@1:read',
-      'files@1:write',
-      'rooms@1:list',
-      'rooms@1:post',
-      'rooms@1:read',
-      'routines@1:create',
-      'routines@1:delete',
-      'routines@1:list',
-      'routines@1:pause',
-      'routines@1:resume',
-      'routines@1:update',
-      'skills@1:read',
-      'web_fetch@1:fetch',
-    ]);
+    expect(expectedRefs).not.toHaveLength(0);
+    expect(expectedRefs).toContain('files@1:read');
+    expect(refs(r.tools).some((ref) => ref.startsWith('web_search@'))).toBe(false);
+    expect(refs(r.tools).sort()).toEqual(expectedRefs);
     expect(r.needsKey).toBe(true);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatchObject({ event: 'web_search.disabled', reason: 'no_credential' });

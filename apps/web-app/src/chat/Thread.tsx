@@ -5,7 +5,7 @@ import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './Agent
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { ApprovalCard, approvalDomId } from './ApprovalCard';
 import { IDLE, type Approvals } from './approvals';
-import { STALLED_ID, type PendingView, type Turn } from './chatState';
+import { resendArgs, STALLED_ID, type PendingView, type Turn } from './chatState';
 import { isContinuablePause } from './droppedNotes';
 import { FailureCard, PendingRow } from './PendingTurns';
 import {
@@ -21,7 +21,7 @@ import { formatHandle } from './handle';
 import { noteBody } from './noteBody';
 import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
 import { AgentText } from './AgentText';
-import { MessageText } from './MessageText';
+import { UserTurn } from './UserTurn';
 import { ReplyActions } from './ReplyActions';
 import { dayBreaks, type DayLabel } from './dayDivider';
 import { timeOf } from './turnTime';
@@ -51,7 +51,7 @@ export interface ThreadProps {
   /** Agent whose reply is streaming; shows the typing bubble after the last turn. */
   streaming?: Pick<Agent, 'id' | 'handle'>;
   /** Resends the user text before a failed turn; without it error bubbles show no Retry. */
-  onResend?: (text: string) => void;
+  onResend?: (text: string, attachments?: Turn['attachments']) => void;
   /** Disables Retry while a send is in flight. */
   resendDisabled?: boolean;
   /** Phase of the pending turn; shows 'Still working…', the approval wait or the stalled card. */
@@ -117,23 +117,12 @@ function turnAgent(turn: Turn, agents: Agent[]): Pick<Agent, 'id' | 'handle'> | 
   return { id: turn.agentId ?? 'unknown', handle: 'agent' };
 }
 
-/** Text of the user turn a failure follows, if any. */
-function previousUserText(turns: Turn[], index: number): string | undefined {
+/** The user turn a failure follows, if any. */
+function previousUser(turns: Turn[], index: number): Turn | undefined {
   for (let i = index - 1; i >= 0; i -= 1) {
-    if (turns[i].role === 'user') return turns[i].text;
+    if (turns[i].role === 'user') return turns[i];
   }
   return undefined;
-}
-
-function UserTurn({ turn }: { turn: Turn }) {
-  return (
-    <li className="turn turn-user">
-      <div className="turn-bubble">
-        <span className="visually-hidden">You: </span>
-        <MessageText text={turn.text} />
-      </div>
-    </li>
-  );
 }
 
 function NoteTurn({ turn, agents, pause }: { turn: Turn; agents: Agent[]; pause?: PauseControl }) {
@@ -276,8 +265,8 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadView) {
   }
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} pause={props.pause} />;
   if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;
-  const previous = previousUserText(turns, index);
-  const resend = onResend && previous !== undefined ? () => onResend(previous) : undefined;
+  const previous = previousUser(turns, index);
+  const resend = onResend && previous ? () => onResend(...resendArgs(previous)) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
 }
 

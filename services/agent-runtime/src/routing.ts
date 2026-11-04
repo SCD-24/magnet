@@ -16,6 +16,7 @@ import type {
 import type pg from 'pg';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import type { GuardClient } from './agent-message-guard.js';
+import { attachmentsInput, goalOfMessage, userTextOfMessage } from './attachment-chain.js';
 import type { WakeRetryLimits } from './config.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
@@ -379,14 +380,15 @@ export async function createTask(
   await createTaskFromSeed(deps, {
     row,
     agentId,
-    goal: payload.text,
+    goal: goalOfMessage(payload.text),
     requestedBy: 'user',
     hop: 0,
     correlationId,
     input: {
       threadId: payload.threadId,
       mode: 'normal',
-      userText: payload.text,
+      userText: userTextOfMessage(payload.text),
+      ...attachmentsInput(payload.attachments),
       ...(payload.channel === undefined ? {} : { channel: payload.channel }),
     },
   });

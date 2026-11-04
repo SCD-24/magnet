@@ -140,6 +140,7 @@ function RoomComposer(props: ConversationProps & { chat: Chat }) {
     <Composer
       busy={chat.posting}
       onSend={chat.send}
+      attachments={{ threadId: chat.threadId, onUnauthorized: props.onUnauthorized }}
       handle={room.title}
       mentionHandles={mentionHandles(members)}
       noMentionHint={noWake ? NO_WAKE_HINT : undefined}

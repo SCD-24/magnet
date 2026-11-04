@@ -2851,6 +2851,11 @@
                   "desc": "",
                   "method": "DELETE",
                   "path": "/v1/secrets/:id"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/shared-files:upload"
                 }
               ]
             },
@@ -3431,16 +3436,6 @@
       "to": "workload-identity"
     },
     {
-      "from": "computer-runtime",
-      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer)",
-      "to": "operational-store"
-    },
-    {
-      "from": "computer-runtime",
-      "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted)",
-      "to": "event-log"
-    },
-    {
       "from": "agent-orchestrator",
       "protocol": "gRPC mTLS (GetComputerSettings: agent placement for the run context)",
       "to": "computer-runtime"
@@ -3469,6 +3464,16 @@
       "from": "agent-worker",
       "protocol": "SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)",
       "to": "event-log"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
+      "to": "event-log"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only",
+      "to": "operational-store"
     }
   ],
   "definitions": [

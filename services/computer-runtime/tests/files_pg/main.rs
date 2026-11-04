@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod attachments;
 mod audit;
 mod decisions;
 mod discard;
@@ -96,8 +97,20 @@ impl Env {
     /// Seeds an allow decision for exactly `tool` with `args`, decided just now, for `agent` of
     /// `user`; returns the request that executes it.
     async fn decision(&self, user: &str, agent: &str, tool: &str, args: &Value) -> ActionRequest {
-        let (decision, request, task) = (ulid(), ulid(), ulid());
-        let hash = hash_of(user, agent, &task, tool, "", "", args);
+        self.decision_on(user, agent, &ulid(), tool, args).await
+    }
+
+    /// Like `decision`, for the existing `task`.
+    async fn decision_on(
+        &self,
+        user: &str,
+        agent: &str,
+        task: &str,
+        tool: &str,
+        args: &Value,
+    ) -> ActionRequest {
+        let (decision, request) = (ulid(), ulid());
+        let hash = hash_of(user, agent, task, tool, "", "", args);
         // Decisions are written by the policy engine, whose table owner is the only role that may.
         let mut tx = scoped(&self.admin, "policy_owner", user).await;
         sqlx::query(
@@ -109,7 +122,7 @@ impl Env {
         .bind(&decision)
         .bind(user)
         .bind(agent)
-        .bind(&task)
+        .bind(task)
         .bind(hash.to_vec())
         .bind(self.clock.now_secs() - 5)
         .bind(&request)
@@ -121,7 +134,7 @@ impl Env {
         signed_request(&Call {
             decision_id: decision,
             request_id: request,
-            task_id: task,
+            task_id: task.into(),
             user_id: user.into(),
             agent_id: agent.into(),
             tool_ref: tool.into(),

@@ -7,7 +7,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{MAX_READ_CHARS, PATH_OUTSIDE, TOOL_PREFIX};
+use super::{PinnedRef, MAX_READ_CHARS, PATH_OUTSIDE, TOOL_PREFIX};
 use crate::shared_path::{self, PathError};
 
 /// A parsed `files@1` call. Paths are still relative to the agent's folder.
@@ -20,6 +20,15 @@ pub enum Action {
         /// First character to return.
         offset: usize,
         /// Most characters to return.
+        max_chars: usize,
+    },
+    /// `files@1:view`
+    View {
+        /// The attachment, as the task's message pins it.
+        pin: PinnedRef,
+        /// First character to return of a text file.
+        offset: usize,
+        /// Most characters to return of a text file.
         max_chars: usize,
     },
     /// `files@1:list`
@@ -81,6 +90,7 @@ pub fn action_of(tool_ref: &str, arguments: &Value) -> Option<Action> {
     let obj = arguments.as_object()?;
     let allowed: &[&str] = match name {
         "read" => &["path", "offset", "max_chars"],
+        "view" => &["path", "version", "sha256", "offset", "max_chars"],
         "list" => &["prefix", "cursor"],
         "write" => &["path", "content", "expected_version"],
         "delete" => &["path", "expected_version"],
@@ -93,6 +103,17 @@ pub fn action_of(tool_ref: &str, arguments: &Value) -> Option<Action> {
     Some(match name {
         "read" => Action::Read {
             path: path()?,
+            offset: opt(obj, "offset", count)?.unwrap_or(0),
+            max_chars: opt(obj, "max_chars", count)?
+                .unwrap_or(MAX_READ_CHARS)
+                .clamp(1, MAX_READ_CHARS),
+        },
+        "view" => Action::View {
+            pin: PinnedRef {
+                path: path()?,
+                version: opt(obj, "version", version).flatten()?,
+                sha256: opt(obj, "sha256", string).flatten()?,
+            },
             offset: opt(obj, "offset", count)?.unwrap_or(0),
             max_chars: opt(obj, "max_chars", count)?
                 .unwrap_or(MAX_READ_CHARS)

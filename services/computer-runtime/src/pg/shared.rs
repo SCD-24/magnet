@@ -5,6 +5,7 @@ use serde_json::json;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
 
+use crate::files::{pinned_refs, refuse_upload, AttachmentSource, PinnedRef, UPLOADS_PREFIX};
 use crate::presign::object_key;
 use crate::shared::{
     check_version, Caller, Change, Cursor, NewFile, SharedError, SharedFile, SharedStore,
@@ -131,6 +132,7 @@ impl SharedStore for PgStore {
         expected_version: Option<i32>,
         quota: i64,
     ) -> Result<(), SharedError> {
+        refuse_upload(path)?;
         let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
         lock_user(&mut tx, user_id)
             .await
@@ -153,6 +155,7 @@ impl SharedStore for PgStore {
         expected_version: Option<i32>,
         quota: i64,
     ) -> Result<SharedFile, SharedError> {
+        refuse_upload(&file.path)?;
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
@@ -232,6 +235,8 @@ impl SharedStore for PgStore {
         to: &str,
         expected_version: Option<i32>,
     ) -> Result<SharedFile, SharedError> {
+        refuse_upload(from)?;
+        refuse_upload(to)?;
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
@@ -284,6 +289,7 @@ impl SharedStore for PgStore {
         path: &str,
         expected_version: Option<i32>,
     ) -> Result<SharedFile, SharedError> {
+        refuse_upload(path)?;
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
@@ -319,11 +325,13 @@ impl SharedStore for PgStore {
         let sql = format!(
             "SELECT {FILE_COLUMNS}, change_seq, false AS deleted FROM computer.shared_file \
              WHERE user_id = $1::text AND change_seq > $2::bigint \
+             AND NOT starts_with(path COLLATE \"C\", $5::text COLLATE \"C\") \
              UNION ALL \
              SELECT ''::text, path, ''::text, 0, $4::text, sha256, version, ''::text, \
                  (extract(epoch FROM deleted_at) * 1000000)::bigint, change_seq, true \
              FROM computer.shared_file_tombstone \
              WHERE user_id = $1::text AND change_seq > $2::bigint \
+             AND NOT starts_with(path COLLATE \"C\", $5::text COLLATE \"C\") \
              ORDER BY change_seq LIMIT $3"
         );
         let rows = sqlx::query(&sql)
@@ -331,6 +339,7 @@ impl SharedStore for PgStore {
             .bind(after.seq)
             .bind(limit)
             .bind(DEFAULT_CONTENT_TYPE)
+            .bind(UPLOADS_PREFIX)
             .fetch_all(&mut *tx)
             .await
             .map_err(|e| shared_err(&e))?;
@@ -339,5 +348,26 @@ impl SharedStore for PgStore {
             .map(change_of)
             .collect::<Result<_, _>>()
             .map_err(|e| shared_err(&e))
+    }
+}
+
+#[async_trait]
+impl AttachmentSource for PgStore {
+    async fn source_attachments(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        task_id: &str,
+    ) -> Result<Vec<PinnedRef>, SharedError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
+        let found: Option<serde_json::Value> =
+            sqlx::query_scalar("SELECT computer.task_source_attachments($1, $2)")
+                .bind(task_id)
+                .bind(agent_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| shared_err(&e))?;
+        tx.rollback().await.map_err(|e| shared_err(&e))?;
+        Ok(found.as_ref().map_or_else(Vec::new, pinned_refs))
     }
 }

@@ -2,13 +2,14 @@ import { ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
+import type { AgentMessageDroppedPayload, AttachmentRef } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { guardArguments, propose } from './agent-message-guard.js';
 import type { GuardClient } from './agent-message-guard.js';
+import { attachmentsInput } from './attachment-chain.js';
 import { guardErrorCode, isTransientGuardError, noteGuardFailure } from './guard-error.js';
 import type { AlertRecorder } from './guard-error.js';
 import { createTaskFromSeed, insertDelegatedTask } from './routing.js';
@@ -170,6 +171,8 @@ export interface AgentWake {
   kind?: 'message' | 'reply';
   /** The sender turn's taint; the woken task starts with it and keeps it. */
   taint: readonly string[];
+  /** The chain's source message references (read from that event, never from the text). */
+  attachments?: readonly AttachmentRef[];
   /** Per-conversation wake cap and the dropped event recorded when it is reached. */
   wakeCap: { limit: number; dropped: AgentMessageDroppedPayload };
 }
@@ -222,6 +225,7 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
       mode: 'normal',
       userText: framedUserText(w),
       ...(w.taint.length === 0 ? {} : { taint: [...w.taint] }),
+      ...attachmentsInput(w.attachments),
     },
   });
 }

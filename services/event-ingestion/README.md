@@ -8,7 +8,9 @@ Authenticated with `Authorization: Bearer <OIDC access token>`. The token subjec
 
 Request (JSON, max 64 KiB): `{ "threadId": "<ULID>", "text": "<1..8000 chars>", "targetAgentId": "<ULID>" (optional) }`.
 
-Response `202`: `{ "eventId": "<ULID>" }`. One `message.received` event (source `web-app`, trust `user`) is appended with payload `{ threadId, text, targetAgentId?, mentions }`; `mentions` are the distinct `@name` tokens of the text (max 10).
+Optional `attachments`: up to 10 pinned references `{ "path": "uploads/...", "version": <int>, "sha256": "<64 hex>", "name", "mediaType", "size" }` to files in shared storage. With attachments, `text` may be empty; a message with neither text nor attachments is refused (`400 invalid_body`). Ingestion validates reference shape only (no grant on `shared_file`); ownership is enforced when the file is read under the user's RLS. The 64 KiB body cap still applies. Event payloads are append-only, so attachment names stored in a `message.received` payload cannot be removed later.
+
+Response `202`: `{ "eventId": "<ULID>" }`. One `message.received` event (source `web-app`, trust `user`) is appended with payload `{ threadId, text, targetAgentId?, attachments?, mentions }`; `mentions` are the distinct `@name` tokens of the text (max 10).
 
 | Status | Body                                                                               |
 | ------ | ---------------------------------------------------------------------------------- |

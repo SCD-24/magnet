@@ -37,6 +37,7 @@ interface StepControl {
     unattended?: unknown;
     tools?: unknown;
     context?: unknown;
+    attachments?: unknown;
   }[];
 }
 
@@ -58,7 +59,7 @@ export interface Harness {
   start(unattended?: boolean): Promise<Handle>;
   calls: string[];
   events: { type: string; payload: unknown }[];
-  run(failStep: boolean, unattended?: boolean): Promise<unknown>;
+  run(failStep: boolean, unattended?: boolean, extra?: object): Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -127,6 +128,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       unattended?: unknown;
       tools?: unknown;
       context?: unknown;
+      attachments?: unknown;
     }) => {
       calls.push('runAgentStep');
       step.inputs.push(i);
@@ -161,13 +163,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     calls,
     events,
-    run: (fail, unattended = false) => {
+    run: (fail, unattended = false, extra = {}) => {
       failStep = fail;
       runs += 1;
       return env.workflowClient.execute('taskWorkflow', {
         taskQueue: 'agent-runtime',
         workflowId: `wf-${String(runs)}`,
-        args: [unattended ? { ...input, unattended: true } : input],
+        args: [{ ...(unattended ? { ...input, unattended: true } : input), ...extra }],
       });
     },
     close: async () => {

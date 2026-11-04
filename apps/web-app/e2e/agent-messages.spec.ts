@@ -258,7 +258,7 @@ async function checkNoSend({ app, page }: Opened): Promise<void> {
   app.deliver([message('quiet-1', 'Hello.')]);
   await expect(cards(page)).toHaveCount(ONE);
   await expect(page.getByRole('textbox')).toHaveCount(ONE);
-  await expect(page.locator('.composer button')).toHaveCount(ONE);
+  await expect(page.locator('.composer button')).toHaveCount(TWO);
   await expect(page.getByRole('button', { name: OFFER })).toHaveCount(0);
   await page.getByRole('button', { name: 'Agent details' }).click();
   await expect(page.getByRole('button', { name: OFFER })).toHaveCount(0);

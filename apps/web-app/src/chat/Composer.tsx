@@ -6,8 +6,12 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import type { AttachmentRef } from '../api';
+import { LIMITS_TEXT } from './attachmentLimits';
+import { AttachButton, AttachmentTray, LIMITS_ID } from './AttachmentTray';
 import { autosize } from './autosize';
 import { useMentions, MentionList, hasMention, type MentionControl } from './mentions';
+import { useComposerTray, type AttachmentTarget, type Tray } from './useAttachments';
 
 /** Text to place in the composer; a new nonce applies it again. */
 export interface ComposerDraft {
@@ -18,7 +22,10 @@ export interface ComposerDraft {
 /** Props of Composer. */
 export interface ComposerProps {
   busy: boolean;
-  onSend: (text: string) => void;
+  /** `attachments` is set only when the message carries files; `text` may then be empty. */
+  onSend: (text: string, attachments?: AttachmentRef[]) => void;
+  /** Turns on attaching files (attach, drop, paste) when the shared-files client is there. */
+  attachments?: AttachmentTarget;
   /** Fills the textarea and focuses it when its nonce changes; never sends. */
   draft?: ComposerDraft;
   /** Focuses the message box when this composer mounts (or the flag turns on). */
@@ -53,34 +60,43 @@ function useDraft(
   }, [nonce]);
 }
 
-function useSend(
-  value: string,
-  busy: boolean,
-  onSend: (text: string) => void,
-  clear: () => void,
-  mentions: MentionControl,
-) {
-  const canSend = value.trim().length > 0 && !busy;
-  const submit = (): void => {
-    if (!canSend) return;
-    onSend(value.trim());
-    clear();
-  };
-  const onSubmit = (event: FormEvent): void => {
-    event.preventDefault();
-    submit();
-  };
-  const onKeyDown = (event: KeyboardEvent): void => {
+function enterSends(mentions: MentionControl, submit: () => void) {
+  return (event: KeyboardEvent): void => {
     if (mentions.onKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     submit();
   };
-  return { canSend, onSubmit, onKeyDown };
 }
 
-function useComposer({ busy, onSend, draft, focusOnMount, mentionHandles }: ComposerProps) {
+function useSend(
+  value: string,
+  busy: boolean,
+  onSend: ComposerProps['onSend'],
+  clear: () => void,
+  mentions: MentionControl,
+  tray: Tray,
+) {
+  const { refs } = tray;
+  const canSend = (value.trim().length > 0 || refs.length > 0) && !busy && !tray.uploading;
+  const submit = (): void => {
+    if (!canSend) return;
+    if (refs.length > 0) onSend(value.trim(), refs);
+    else onSend(value.trim());
+    clear();
+    tray.clear();
+  };
+  const onSubmit = (event: FormEvent): void => {
+    event.preventDefault();
+    submit();
+  };
+  return { canSend, onSubmit, onKeyDown: enterSends(mentions, submit) };
+}
+
+function useComposer(props: ComposerProps) {
+  const { busy, onSend, draft, focusOnMount, mentionHandles, attachments, disabled } = props;
   const [value, setValue] = useState('');
+  const files = useComposerTray(attachments, disabled === true);
   const input = useRef<HTMLTextAreaElement>(null);
   const mentions = useMentions(mentionHandles, value, setValue, input);
   useDraft(draft, setValue, input);
@@ -90,8 +106,8 @@ function useComposer({ busy, onSend, draft, focusOnMount, mentionHandles }: Comp
   useEffect(() => {
     if (focusOnMount) input.current?.focus();
   }, [focusOnMount]);
-  const send = useSend(value, busy, onSend, () => setValue(''), mentions);
-  return { value, setValue, input, mentions, ...send };
+  const send = useSend(value, busy, onSend, () => setValue(''), mentions, files.tray);
+  return { value, setValue, input, mentions, files, ...send };
 }
 
 interface InputProps {
@@ -102,7 +118,7 @@ interface InputProps {
 }
 
 function MessageInput({ composer, placeholder, disabled, describedBy }: InputProps) {
-  const { value, setValue, input, mentions, onKeyDown } = composer;
+  const { value, setValue, input, mentions, onKeyDown, files } = composer;
   return (
     <textarea
       ref={input}
@@ -119,6 +135,7 @@ function MessageInput({ composer, placeholder, disabled, describedBy }: InputPro
       }}
       onClick={(event) => mentions.onCaret(value, event.currentTarget.selectionStart)}
       onKeyDown={onKeyDown}
+      onPaste={files.onPaste}
     />
   );
 }
@@ -147,10 +164,39 @@ function Hint({ warning }: { warning?: string }) {
   );
 }
 
+interface BoxProps {
+  composer: ReturnType<typeof useComposer>;
+  placeholder: string;
+  disabled: boolean;
+  describedBy?: string;
+}
+
+function ComposerBox({ composer, placeholder, disabled, describedBy }: BoxProps) {
+  const { files } = composer;
+  const boxClass = files.dragging ? 'composer-box composer-box-dragging' : 'composer-box';
+  return (
+    <div className={boxClass} {...files.dropHandlers}>
+      {files.enabled && <AttachmentTray tray={files.tray} />}
+      <MessageInput {...{ composer, placeholder, disabled, describedBy }} />
+      <MentionList control={composer.mentions} />
+      {files.enabled && <AttachButton onFiles={files.tray.add} disabled={!files.tray.ready} />}
+      <SendButton disabled={!composer.canSend || disabled} />
+      {files.enabled && (
+        <p id={LIMITS_ID} className="composer-limits">
+          {LIMITS_TEXT}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Docked message form: Enter sends, Shift+Enter inserts a newline. With mention handles, typing
- * '@' offers them in a listbox (arrows move, Enter or Tab inserts, Escape closes).
- * @param props - busy flag, send callback, optional draft, handle, mention and disabled options.
+ * '@' offers them in a listbox (arrows move, Enter or Tab inserts, Escape closes). With an
+ * attachment target, files can be attached, dropped or pasted; they upload first and go by
+ * reference, and Send waits for them.
+ * @param props - busy flag, send callback, optional draft, handle, mention, attachment and disabled
+ * options.
  * @returns the composer form.
  */
 export function Composer(props: ComposerProps) {
@@ -161,16 +207,12 @@ export function Composer(props: ComposerProps) {
   const warn = noMentionHint !== undefined && text !== '' && !hasMention(text);
   return (
     <form className="composer" onSubmit={composer.onSubmit}>
-      <div className="composer-box">
-        <MessageInput
-          composer={composer}
-          placeholder={placeholder}
-          disabled={disabled}
-          describedBy={warn ? 'composer-no-mention' : undefined}
-        />
-        <MentionList control={composer.mentions} />
-        <SendButton disabled={!composer.canSend || disabled} />
-      </div>
+      <ComposerBox
+        composer={composer}
+        placeholder={placeholder}
+        disabled={disabled}
+        describedBy={warn ? 'composer-no-mention' : undefined}
+      />
       <Hint warning={warn ? noMentionHint : undefined} />
     </form>
   );

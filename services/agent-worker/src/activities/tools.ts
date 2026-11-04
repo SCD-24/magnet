@@ -10,7 +10,7 @@ import type {
 import { ConnectError } from '@connectrpc/connect';
 import type pg from 'pg';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
-import type { ComputerClient, ExecuteInput } from '../computer/client.js';
+import type { ComputerClient, ExecuteResult } from '../computer/client.js';
 import { executeRoutines, isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
@@ -30,7 +30,9 @@ import {
   REJECTED_ARGUMENTS_TEXT,
   refusalText,
 } from './runtime-refusal.js';
-import { computerResult, taintFiles, wrapUntrusted } from './untrusted-output.js';
+import { computerResult, taintFiles, viewResult, wrapUntrusted } from './untrusted-output.js';
+import { executeInput, VIEW_ACTION, VIEW_REPLAYED_TEXT } from './computer-allow.js';
+import type { ComputerAllow } from './computer-allow.js';
 
 export {
   MAX_COMPUTER_TEXT_CHARS,
@@ -91,7 +93,7 @@ export interface ToolBatch {
   delegateCalls: DelegateCall[];
 }
 
-type Call = { toolUseId: string; modelName: string; input: unknown };
+export type Call = { toolUseId: string; modelName: string; input: unknown };
 type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
 
 export { toModelBlocks, type ResponseBlock } from './model-blocks.js';
@@ -233,45 +235,39 @@ async function executeRoutinesCall(ctx: ToolContext, a: ComputerAllow): Promise<
   return settle(a.call, a.requestId, a.out, a.resumed, bytes);
 }
 
-interface ComputerAllow {
-  call: Call;
-  requestId: string;
-  out: ActionOutcome;
-  resumed: boolean;
-  tool: AgentTool;
-  /** True once an expired decision was re-proposed; a second expiry is an error. */
-  retried: boolean;
-}
-
-function executeInput(ctx: ToolContext, a: ComputerAllow): ExecuteInput {
-  return {
-    decisionId: a.out.decisionId,
-    requestId: a.requestId,
-    taskId: ctx.taskId,
-    userId: ctx.userId,
-    agentId: ctx.agentId,
-    toolRef: a.tool.toolRef,
-    arguments: a.call.input,
-    destination: a.tool.destination,
-    credentialHandle: a.tool.credentialHandle,
-    executionToken: a.out.executionToken,
-  };
-}
-
 /**
- * The ALLOW outlived the runtime's decision age before it was executed (nothing ran): propose the
- * same action again once. The Guard supersedes the expired ALLOW under the same request id, so the
- * action still runs at most once.
+ * Propose the same action again, once. With the same request id: the ALLOW outlived the runtime's
+ * decision age before it was executed (nothing ran), the Guard supersedes it, and the action still
+ * runs at most once. With a fresh one: a view whose earlier run answered only its summary.
  */
-async function reproposeExpired(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+async function repropose(
+  ctx: ToolContext,
+  a: ComputerAllow,
+  requestId: string = a.requestId,
+): Promise<Settled> {
   const out = await withGuardOrUnavailable(ctx, (guard) =>
-    proposeToGuard(ctx, guard, a.call, a.tool, a.requestId),
+    proposeToGuard(ctx, guard, a.call, a.tool, requestId),
   );
   if (out === GUARD_UNAVAILABLE) {
     return { result: errorResult(a.call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
   }
-  if (out.outcome !== Outcome.ALLOW) return settle(a.call, a.requestId, out, a.resumed);
-  return executeComputer(ctx, { ...a, out, retried: true });
+  if (out.outcome !== Outcome.ALLOW) return settle(a.call, requestId, out, a.resumed);
+  return executeComputer(ctx, { ...a, requestId, out, retried: true });
+}
+
+/**
+ * Settle a view. A replay (a retried step re-derived the id of an earlier run) answers a summary,
+ * not the file, and nothing keeps the file for a retry, so the view runs once more under a fresh
+ * id; a view changes nothing, so running it twice is safe.
+ */
+function settleView(
+  ctx: ToolContext,
+  a: ComputerAllow,
+  res: ExecuteResult,
+): Promise<Settled> | Settled {
+  if (!res.alreadyExecuted) return { result: viewResult(a.call, res.result) };
+  if (a.retried) return { result: errorResult(a.call.toolUseId, VIEW_REPLAYED_TEXT) };
+  return repropose(ctx, a, ctx.newRequestId());
 }
 
 /**
@@ -296,6 +292,7 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
     if (!files && res.contentType !== undefined && res.contentType !== '') {
       return { result: computerResult(a.call, res.result, res.contentType) };
     }
+    if (files && a.tool.action === VIEW_ACTION) return await settleView(ctx, a, res);
     return taintFiles(settle(a.call, a.requestId, a.out, a.resumed, res.result), a, res.result);
   } catch (err) {
     return executeFailed(ctx, a, err, files);
@@ -309,7 +306,7 @@ async function executeFailed(
   err: unknown,
   files: boolean,
 ): Promise<Settled> {
-  if (isDecisionExpired(err) && !a.retried) return reproposeExpired(ctx, a);
+  if (isDecisionExpired(err) && !a.retried) return repropose(ctx, a);
   // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so wait
   // for the hand-back like a Guard BLOCK would (once; a repeat after the wait is an error).
   if (!files && isControlHeld(err) && !a.resumed) {

@@ -4,7 +4,7 @@ import {
   type ListSharedFilesQuery,
   type SharedFile as SharedFileRow,
 } from '@magnet/api-contract';
-import { ApiError, toError, type ApiCode, type ApiConfig } from './api';
+import { ApiError, toError, withQuery, type ApiCode, type ApiConfig } from './api';
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
@@ -44,6 +44,12 @@ export interface SharedFilesApi {
   listAllSharedFiles(prefix?: string): Promise<SharedFileRow[]>;
   /** Writes the bytes at `path`; rejects with reason `version_mismatch` (412) on a version clash. */
   uploadSharedFile(path: string, file: Blob, options?: UploadOptions): Promise<SharedFileRow>;
+  /** Stores a chat attachment of `threadId` at a path the server picks; it never overwrites. */
+  uploadChatAttachment(
+    threadId: string,
+    file: File,
+    options?: Pick<UploadOptions, 'onProgress' | 'signal'>,
+  ): Promise<SharedFileRow>;
   /** Fetches the bytes of `path`. */
   downloadSharedFile(path: string): Promise<DownloadedFile>;
   /** Deletes `path`, optionally only at the given version. */
@@ -118,16 +124,16 @@ function uploadHeaders(file: Blob, replaceVersion: number | undefined): Record<s
   return headers;
 }
 
-/** PUT with upload progress, which fetch cannot report. */
-function putWithProgress(
+/** PUT or POST with upload progress, which fetch cannot report. */
+function sendWithProgress(
   url: string,
   headers: Record<string, string>,
   file: Blob,
-  options: UploadOptions,
+  options: UploadOptions & { method?: 'POST' },
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url);
+    xhr.open(options.method ?? 'PUT', url);
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => options.onProgress?.(event.loaded, file.size);
     xhr.onerror = () => reject(new ApiError(0, 'unknown'));
@@ -180,7 +186,24 @@ async function upload(
     Authorization: bearer(config),
   };
   const url = sharedFileUrl(config.apiUrl, path);
-  return SharedFile.parse(await putWithProgress(url, headers, file, options));
+  return SharedFile.parse(await sendWithProgress(url, headers, file, options));
+}
+
+async function uploadAttachment(
+  config: ApiConfig,
+  threadId: string,
+  file: File,
+  options: UploadOptions,
+): Promise<SharedFileRow> {
+  const headers = {
+    Authorization: bearer(config),
+    'Content-Type': file.type || 'application/octet-stream',
+  };
+  const query = { thread: threadId, name: file.name };
+  const url = withQuery(`${config.apiUrl}/v1/shared-files:upload`, query);
+  return SharedFile.parse(
+    await sendWithProgress(url, headers, file, { ...options, method: 'POST' }),
+  );
 }
 
 async function download(config: ApiConfig, path: string): Promise<{ blob: Blob; name: string }> {
@@ -202,6 +225,8 @@ export function sharedFilesApi(config: ApiConfig): SharedFilesApi {
     listSharedFiles,
     listAllSharedFiles: (prefix) => listEverything(listSharedFiles, prefix),
     uploadSharedFile: (path, file, options = {}) => upload(config, path, file, options),
+    uploadChatAttachment: (threadId, file, options = {}) =>
+      uploadAttachment(config, threadId, file, options),
     downloadSharedFile: (path) => download(config, path),
     deleteSharedFile: async (path, expectedVersion) => {
       const url = sharedFileUrl(config.apiUrl, path);

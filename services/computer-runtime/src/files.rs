@@ -3,18 +3,20 @@
 //! single leading `/`, relative to the user's whole shared root (other agents' folders included;
 //! results then show `/`-prefixed paths, but only while the agent's live computer settings give
 //! it shared files: an isolated agent with `shared_enabled` off gets `path_outside_agent_folder`);
-//! `write` and `delete` never leave the agent's folder.
+//! `write` and `delete` never leave the agent's folder. `view` reads a chat attachment by pinned
+//! reference (see [`attachment`]); `read` and `list` never show the `uploads/` it lives in.
 //! The runtime re-checks the Policy Guard's
 //! decision exactly as for computer actions (same refusal reasons, claim and audit events, and
 //! the same refusal while the user holds the input lock) but needs no VM. Expected failures
 //! (`not_found`, `version_conflict`, `quota_exceeded`, `too_large`, `not_text`,
-//! `path_outside_agent_folder`) are returned as `{"error": code}` results so the model can act
+//! `path_outside_agent_folder`, `attachment_refused`, `image_too_large`) are returned as `{"error": code}` results so the model can act
 //! on them.
 
 // `tonic::Status` is the error type of every gRPC-facing call.
 #![allow(clippy::result_large_err)]
 
 mod access;
+mod attachment;
 mod fail;
 mod mem;
 mod parse;
@@ -36,12 +38,16 @@ use crate::presign::rfc3339;
 use crate::settings::SettingsStore;
 use crate::shared::{Caller, ObjectStore, SharedError};
 
+pub use attachment::{
+    is_upload, pinned_refs, refuse_upload, AttachmentSource, PinnedRef, ATTACHMENT_REFUSED,
+    IMAGE_TOO_LARGE, MAX_IMAGE_BASE64_CHARS, MAX_IMAGE_BYTES, RESERVED_PATH, UPLOADS_PREFIX,
+};
 use fail::{backend, persisted, Fail};
 pub use mem::{MemFileEvent, MemFiles, MemObjects};
 pub use parse::{action_of, folder_of, Action};
 use parse::{rel_of, scope, scope_list, scope_read, shown};
 pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
-use text::text_of;
+use text::text_result;
 
 /// Prefix of the tool references this module executes.
 pub const TOOL_PREFIX: &str = "files@1:";
@@ -200,6 +206,11 @@ impl FileActions {
                 offset,
                 max_chars,
             } => self.read(objects, &caller, path, *offset, *max_chars).await,
+            Action::View {
+                pin,
+                offset,
+                max_chars,
+            } => self.view(objects, req, pin, (*offset, *max_chars)).await,
             Action::List { prefix, cursor } => self.list(&caller, prefix, cursor.as_deref()).await,
             Action::Write {
                 path,
@@ -238,6 +249,9 @@ impl FileActions {
     ) -> Result<Value, Fail> {
         let (full, shared) = scope_read(&caller.agent_id, path)?;
         self.guard_root(caller, shared).await?;
+        if is_upload(&full) {
+            return Err(PATH_OUTSIDE.into());
+        }
         let file = self
             .files
             .get(&caller.user_id, &full)
@@ -251,20 +265,8 @@ impl FileActions {
             .await
             .map_err(backend)?
             .ok_or(Fail::Consumed(SharedError::ObjectMissing))?;
-        let text = text_of(&file.content_type, bytes).ok_or("not_text")?;
-        let total = text.chars().count();
-        let start = offset.min(total);
-        let window: String = text.chars().skip(start).take(max_chars).collect();
-        let end = start + window.chars().count();
-        Ok(json!({
-            "path": shown(&caller.agent_id, shared, &file.path),
-            "version": file.version,
-            "content_type": file.content_type,
-            "text": window,
-            "offset": start,
-            "next_offset": (end < total).then_some(end),
-            "total_chars": total,
-        }))
+        let path = shown(&caller.agent_id, shared, &file.path);
+        text_result(&path, &file, bytes, offset, max_chars)
     }
 
     async fn list(
@@ -282,8 +284,7 @@ impl FileActions {
         };
         let limit = i64::try_from(LIST_PAGE + 1).unwrap_or(i64::MAX);
         let mut rows = self
-            .files
-            .list(&caller.user_id, &full_prefix, after.as_deref(), limit)
+            .listed_files(&caller.user_id, &full_prefix, after.as_deref(), limit)
             .await?;
         let more = rows.len() > LIST_PAGE;
         rows.truncate(LIST_PAGE);

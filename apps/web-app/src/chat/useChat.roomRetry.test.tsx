@@ -78,3 +78,74 @@ describe('useChat retry targeting', () => {
     });
   });
 });
+
+describe('useChat attachments', () => {
+  const REF = {
+    path: 'uploads/NEW/01JAAAAAAAAAAAAAAAAAAAAAAA-a.png',
+    version: 1,
+    sha256: 'a'.repeat(64),
+    name: 'a.png',
+    mediaType: 'image/png',
+    size: 5,
+  };
+
+  async function sendOnly() {
+    const chat = setup(undefined);
+    await act(async () => undefined);
+    act(() => chat.view.result.current.send('', [REF]));
+    await act(async () => undefined);
+    return chat;
+  }
+
+  it('exposes the thread id only once the lookup settled', async () => {
+    const { view } = setup(undefined);
+    expect(view.result.current.threadId).toBeUndefined();
+    await act(async () => undefined);
+    expect(view.result.current.threadId).toBe('NEW');
+  });
+
+  it('sends the references and shows an attachment-only turn', async () => {
+    const { view, postMessage } = await sendOnly();
+    expect(postMessage).toHaveBeenCalledWith({
+      threadId: 'NEW',
+      text: '',
+      attachments: [REF],
+      targetAgentId: AGENT.id,
+    });
+    expect(view.result.current.state.turns).toMatchObject([
+      { role: 'user', text: '', attachments: [REF] },
+    ]);
+  });
+
+  it('keeps the references when a failed task is retried', async () => {
+    const { view, postMessage, handlers } = await sendOnly();
+    const payload = { taskId: 'T1', threadId: 'NEW' };
+    act(() => handlers.current?.onEvent({ id: 'C1', type: 'task.created', payload }));
+    const failed = { ...payload, code: 'provider' };
+    act(() => handlers.current?.onEvent({ id: 'F1', type: 'task.failed', payload: failed }));
+    postMessage.mockClear();
+    act(() => view.result.current.retry('task-error-T1'));
+    await act(async () => undefined);
+    expect(postMessage).toHaveBeenCalledWith({
+      threadId: 'NEW',
+      text: '',
+      attachments: [REF],
+      targetAgentId: AGENT.id,
+    });
+  });
+
+  it('confirms the optimistic turn on its echo and keeps two identical sends as two', async () => {
+    const { view, handlers } = await sendOnly();
+    act(() => view.result.current.send('', [REF]));
+    await act(async () => undefined);
+    const echo = (id: string) => ({
+      id,
+      type: 'message.received',
+      payload: { threadId: 'NEW', text: '', attachments: [REF] },
+    });
+    act(() => handlers.current?.onEvent(echo('E1')));
+    act(() => handlers.current?.onEvent(echo('E2')));
+    const turns = view.result.current.state.turns;
+    expect(turns.map((turn) => turn.confirmed)).toEqual([true, true]);
+  });
+});

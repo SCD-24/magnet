@@ -172,21 +172,21 @@ function cancelTurn(state: ChatState): ChatState {
 }
 
 /**
- * Text of the user message a failed or stalled turn belongs to.
+ * The user message a failed or stalled turn belongs to.
  * @param state - current state.
  * @param id - id of the failure turn, or STALLED_ID.
- * @returns the text, or undefined when the turn is gone (already retried).
+ * @returns the user turn, or undefined when the turn is gone (already retried).
  */
-export function retryText(state: ChatState, id: string): string | undefined {
+export function retryTurn(state: ChatState, id: string): Turn | undefined {
   const failure = state.turns.find((turn) => turn.id === id && turn.role === 'failure');
   if (id !== STALLED_ID && !failure) return undefined;
   if (id === STALLED_ID && !(state.working && state.phase === 'stalled')) return undefined;
   const userId = failure?.userTurnId ?? lastUserTurnId(state.turns);
-  return state.turns.find((turn) => turn.id === userId)?.text;
+  return state.turns.find((turn) => turn.id === userId);
 }
 
 function retry(state: ChatState, id: string, quiet: boolean): ChatState {
-  if (retryText(state, id) === undefined) return state;
+  if (retryTurn(state, id) === undefined) return state;
   const failure = state.turns.find((turn) => turn.id === id);
   const base = failure ? state : abandon(state);
   const userId = failure?.userTurnId ?? lastUserTurnId(state.turns);

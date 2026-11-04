@@ -14,12 +14,13 @@ import {
   chatReducer,
   initialChatState,
   pendingView,
-  retryText,
+  retryTurn,
   type ChatAction,
   type ChatState,
   type PendingView,
   type Turn,
 } from './chatState';
+import { postBody, sentTurn } from './messageBody';
 
 /** Dependencies of a conversation. */
 export interface ChatDeps {
@@ -58,7 +59,9 @@ export { STALLED_AFTER_MS, STILL_WORKING_AFTER_MS };
 export interface Chat {
   state: ChatState;
   posting: boolean;
-  send: (text: string) => void;
+  /** Thread id to upload attachments to; undefined until the thread lookup settled. */
+  threadId?: string;
+  send: (text: string, attachments?: Turn['attachments']) => void;
   /** The pending row's phase while a turn is pending; undefined otherwise. */
   pending?: PendingView;
   /** Retries the message of a failure card (or the stalled row) as a new attempt, once. */
@@ -228,24 +231,16 @@ interface SendArgs {
   setPosting: (posting: boolean) => void;
 }
 
-function postBody(deps: ChatDeps, threadId: string, text: string, targetAgentId?: string) {
-  if (deps.room === undefined) return { threadId, text, targetAgentId: deps.agent.id };
-  return targetAgentId ? { threadId, text, targetAgentId } : { threadId, text };
-}
-
 function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send'] {
   const { api, newId, onUnauthorized, room } = deps;
   return useCallback(
-    (text: string) => {
+    (text: string, attachments?: Turn['attachments']) => {
       const quiet = room !== undefined;
-      dispatch({
-        type: 'sent',
-        turn: { id: `user-${newId()}`, role: 'user', text, at: new Date().toISOString() },
-        quiet,
-      });
+      const turn = sentTurn(`user-${newId()}`, text, attachments);
+      dispatch({ type: 'sent', turn, quiet });
       setPosting(true);
       api
-        .postMessage(postBody(deps, threadId, text))
+        .postMessage(postBody(deps, threadId, turn))
         .catch((error: unknown) =>
           isUnauthorized(error)
             ? onUnauthorized()
@@ -276,11 +271,11 @@ function useCancelTask(dispatch: Dispatch<ChatAction>): Chat['cancelTask'] {
 }
 
 /** Posts the message again; a failed post brings the failure card back. */
-function resend(a: SendArgs, id: string, text: string, card: Turn | undefined): Promise<void> {
+function resend(a: SendArgs, id: string, user: Turn, card: Turn | undefined): Promise<void> {
   const { deps, threadId, dispatch } = a;
   const quiet = deps.room !== undefined;
   return deps.api
-    .postMessage(postBody(deps, threadId, text, card?.agentId))
+    .postMessage(postBody(deps, threadId, user, card?.agentId))
     .then(() => undefined)
     .catch((error: unknown) => {
       if (isUnauthorized(error)) deps.onUnauthorized();
@@ -298,13 +293,13 @@ function useRetry(args: SendArgs, state: ChatState) {
   });
   return useCallback(
     (id: string) => {
-      const text = retryText(latest.current, id);
-      if (text === undefined || inFlight.current.has(id)) return;
+      const user = retryTurn(latest.current, id);
+      if (user === undefined || inFlight.current.has(id)) return;
       inFlight.current.add(id);
       const card = latest.current.turns.find((turn) => turn.id === id);
       dispatch({ type: 'retried', id, quiet: args.deps.room !== undefined });
       setPosting(true);
-      void resend(args, id, text, card).finally(() => {
+      void resend(args, id, user, card).finally(() => {
         inFlight.current.delete(id);
         setPosting(false);
       });
@@ -395,5 +390,6 @@ export function useChat(deps: ChatDeps): Chat {
   useMarkVerified(resume, approvals);
   const actions = useActions({ deps, threadId, state, approvals, dispatch });
   const gated = gateByLookup(choice, { ...actions, history, retryHistory });
-  return { ...actions, state, approvals, ...gated };
+  const known = choice.status === 'ready' ? threadId : undefined;
+  return { ...actions, state, approvals, ...gated, threadId: known };
 }

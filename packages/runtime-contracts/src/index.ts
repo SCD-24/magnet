@@ -83,13 +83,67 @@ export const channelOriginSchema = z.object({
 /** Channel origin of a message. */
 export type ChannelOrigin = z.infer<typeof channelOriginSchema>;
 
-/** Zod schema of the message.received payload. */
-export const messageReceivedSchema = z.object({
+/** Max attachment references on one message. */
+export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
+/** Reserved shared-file path prefix under which chat attachment bytes live. */
+export const ATTACHMENT_PATH_PREFIX = 'uploads/';
+const MAX_ATTACHMENT_PATH_LENGTH = 1024;
+const MAX_ATTACHMENT_NAME_LENGTH = 255;
+const MAX_MEDIA_TYPE_LENGTH = 255;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * Zod schema of a pinned reference to an uploaded shared file: the exact version and content
+ * hash the sender attached. Bytes never travel in events; readers fetch them by reference.
+ */
+export const attachmentRefSchema = z.object({
+  path: z
+    .string()
+    .max(MAX_ATTACHMENT_PATH_LENGTH)
+    .refine(
+      (p) =>
+        p.startsWith(ATTACHMENT_PATH_PREFIX) &&
+        p.length > ATTACHMENT_PATH_PREFIX.length &&
+        !p.split('/').some((seg) => seg === '..' || seg === '.'),
+      { message: `path must be a file under ${ATTACHMENT_PATH_PREFIX}` },
+    ),
+  version: z.number().int().positive(),
+  sha256: z.string().regex(SHA256_HEX),
+  name: z.string().min(1).max(MAX_ATTACHMENT_NAME_LENGTH),
+  mediaType: z.string().min(1).max(MAX_MEDIA_TYPE_LENGTH),
+  size: z.number().int().nonnegative(),
+});
+
+/** Pinned reference to an uploaded shared file attached to a message. */
+export type AttachmentRef = z.infer<typeof attachmentRefSchema>;
+
+/** Zod schema of the attachments list of one message (at most MAX_ATTACHMENTS_PER_MESSAGE). */
+export const attachmentsSchema = z.array(attachmentRefSchema).max(MAX_ATTACHMENTS_PER_MESSAGE);
+
+/** Object shape of message.received before the text-or-attachments rule; use for omit/extend. */
+export const messageReceivedBaseSchema = z.object({
   channel: channelOriginSchema.optional(),
   threadId: ulid,
-  text: z.string().trim().min(1).max(MAX_TEXT_LENGTH),
+  text: z.string().trim().max(MAX_TEXT_LENGTH).default(''),
   targetAgentId: ulid.optional(),
   mentions: z.array(z.string()).default([]),
+  attachments: attachmentsSchema.optional(),
+});
+
+/**
+ * Refinement shared by every schema built on messageReceivedBaseSchema: a message needs text or
+ * at least one attachment.
+ * @param m - parsed message fields.
+ * @returns true when the message carries text or attachments.
+ */
+export function hasTextOrAttachments(m: { text: string; attachments?: unknown[] | undefined }) {
+  return m.text.length > 0 || (m.attachments?.length ?? 0) > 0;
+}
+
+/** Zod schema of the message.received payload. */
+export const messageReceivedSchema = messageReceivedBaseSchema.refine(hasTextOrAttachments, {
+  message: 'message needs text or an attachment',
+  path: ['text'],
 });
 
 /** Payload of message.received. */
@@ -208,6 +262,8 @@ export interface TaskWorkflowInput {
   unattended?: boolean;
   /** Guard taint labels inherited from the waking agent turn, kept for the whole run; absent = []. */
   taint?: string[];
+  /** Pinned attachment references of the waking message; optional for in-flight replay. */
+  attachments?: AttachmentRef[];
 }
 
 /** Input of the sendAgentMessage activity. */
@@ -290,6 +346,8 @@ export interface RunAgentStepInput {
   taint?: string[]; // inherited from the waking agent turn; merged into every proposal's taint
   /** Present when resuming a step suspended on approvals. */
   resume?: StepState;
+  /** Pinned attachment references of the waking message; optional so in-flight workflows replay. */
+  attachments?: AttachmentRef[];
 }
 
 /** Activities implemented by agent-worker. */

@@ -3,13 +3,17 @@
 // Test doubles: their mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 
+mod attachments;
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use super::{FileStore, FileWrite, Removed, Written, EVENT_CREATED, EVENT_DELETED, EVENT_UPDATED};
+use super::{
+    FileStore, FileWrite, PinnedRef, Removed, Written, EVENT_CREATED, EVENT_DELETED, EVENT_UPDATED,
+};
 use crate::shared::{check_version, Caller, ObjectStore, SharedError, SharedFile};
 
 /// A recorded audit event of the in-memory file store.
@@ -36,6 +40,8 @@ struct MemFilesInner {
     clock: i64,
     /// How many of the next `write` and `remove` calls land and then fail (a lost commit reply).
     fail_after_commit: usize,
+    /// References on the source message of each (user, agent, task).
+    sources: HashMap<(String, String, String), Vec<PinnedRef>>,
 }
 
 /// A process-local [`FileStore`] with the same rules as the Postgres one.

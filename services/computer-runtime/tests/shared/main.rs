@@ -5,6 +5,7 @@
 mod common;
 
 mod changes;
+mod uploads;
 mod writes;
 
 use std::sync::Arc;

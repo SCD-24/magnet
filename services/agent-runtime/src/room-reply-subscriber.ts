@@ -7,6 +7,7 @@ import {
 } from '@magnet/runtime-contracts';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
+import { attachmentsInput, attachmentsOfChain } from './attachment-chain.js';
 import { deriveRequestId } from './agent-message-recipients.js';
 import {
   alreadyWoken,
@@ -130,7 +131,12 @@ export async function wakeWithHandle(
 ): Promise<AgentWake> {
   const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
   const senderHandle = await senderHandleOf(deps, row, reply.agentId);
-  return wakeOf(row, reply, target, { maxWakes: limits.maxWakesPerCorrelation, senderHandle });
+  const wake = wakeOf(row, reply, target, {
+    maxWakes: limits.maxWakesPerCorrelation,
+    senderHandle,
+  });
+  const attachments = await attachmentsOfChain(deps, row.user_id, target.correlationId);
+  return { ...wake, ...attachmentsInput(attachments) };
 }
 
 type HeldVerdict = Extract<WakeVerdict, { allowed: false }>;

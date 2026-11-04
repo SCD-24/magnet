@@ -9,9 +9,11 @@ import {
   type Handler,
   readBody,
 } from './http.js';
-import { AGENT_A_ID } from './ids.js';
+import { AGENT_A_ID, fixtureId } from './ids.js';
 
 const FILE_PATH = /^\/v1\/shared-files\/(.+)$/;
+const UPLOAD_PATH = '/v1/shared-files:upload';
+const STATUS_CREATED = 201;
 const STATUS_PRECONDITION_FAILED = 412;
 const VERSION_HEADER = /^"(\d+)"$/;
 
@@ -32,10 +34,12 @@ interface SeedFile {
 }
 
 let files = new Map<string, Stored>();
+let attachmentCount = 0;
 
 /** Forgets every shared file. */
 export function resetSharedFiles(): void {
   files = new Map();
+  attachmentCount = 0;
 }
 
 function actorOf(actor: SeedFile['actor']): Stored['actor'] {
@@ -95,6 +99,30 @@ async function upload(req: IncomingMessage, res: ServerResponse, path: string): 
   sendJson(res, STATUS_OK, row(path, stored));
 }
 
+/** A chat attachment: the mock, like the server, picks the path under uploads/<thread>/. */
+async function uploadAttachment(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<void> {
+  const thread = url.searchParams.get('thread');
+  const name = url.searchParams.get('name');
+  if (!thread || !name) {
+    sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_request', message: 'thread and name' });
+    return;
+  }
+  attachmentCount += 1;
+  const path = `uploads/${thread}/${fixtureId('upload', attachmentCount)}-${name}`;
+  const stored: Stored = {
+    content: Buffer.from(await readBody(req), 'utf8'),
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    actor: actorOf('user'),
+  };
+  files.set(path, stored);
+  sendJson(res, STATUS_CREATED, row(path, stored));
+}
+
 function remove(res: ServerResponse, path: string): void {
   const deleted = files.delete(path);
   if (deleted) res.writeHead(STATUS_NO_CONTENT).end();
@@ -102,8 +130,8 @@ function remove(res: ServerResponse, path: string): void {
 }
 
 /**
- * Serves /v1/shared-files from memory: list, download, upload with If-None-Match / If-Match and
- * delete. Requests are already authenticated by the caller.
+ * Serves /v1/shared-files from memory: list, download, upload with If-None-Match / If-Match, chat
+ * attachment upload and delete. Requests are already authenticated by the caller.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -112,6 +140,10 @@ function remove(res: ServerResponse, path: string): void {
 export const handleSharedFiles: Handler = (req, res, url) => {
   if (url.pathname === '/v1/shared-files' && req.method === 'GET') {
     list(res, url);
+    return true;
+  }
+  if (url.pathname === UPLOAD_PATH && req.method === 'POST') {
+    void uploadAttachment(req, res, url);
     return true;
   }
   const hit = FILE_PATH.exec(url.pathname);

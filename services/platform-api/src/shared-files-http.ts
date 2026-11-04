@@ -28,6 +28,8 @@ const HEX_RADIX = 16;
 export const SHARED_ROOT = '/v1/shared-files';
 /** Path of the move action. */
 export const SHARED_MOVE_PATH = '/v1/shared-files:move';
+/** Path of the chat-attachment upload action. */
+export const SHARED_UPLOAD_PATH = '/v1/shared-files:upload';
 /** Prefix of per-file routes; the (percent-encoded) file path follows. */
 export const SHARED_FILE_PREFIX = '/v1/shared-files/';
 
@@ -41,7 +43,7 @@ const OPAQUE = 'application/octet-stream';
  */
 export function isSharedFilesRoute(method: string | undefined, path: string): boolean {
   if (path === SHARED_ROOT) return method === 'GET';
-  if (path === SHARED_MOVE_PATH) return method === 'POST';
+  if (path === SHARED_MOVE_PATH || path === SHARED_UPLOAD_PATH) return method === 'POST';
   if (!path.startsWith(SHARED_FILE_PREFIX) || path.length === SHARED_FILE_PREFIX.length) {
     return false;
   }
@@ -205,38 +207,42 @@ export function contentDisposition(path: string): string {
 }
 
 /** Answer 413, then drop the connection so a rejected upload is not read to the end. */
-function tooLarge(req: IncomingMessage, res: ServerResponse): void {
+function tooLarge(req: IncomingMessage, res: ServerResponse, limit: number): void {
   res.setHeader('connection', 'close');
-  fail(res, HTTP_TOO_LARGE, 'too_large', `file exceeds ${MAX_SHARED_FILE_BYTES} bytes`);
+  fail(res, HTTP_TOO_LARGE, 'too_large', `file exceeds ${limit} bytes`);
   res.once('finish', () => req.destroy());
 }
 
 /**
  * Read the request body, answering 413 as soon as Content-Length or the bytes received exceed
- * the 100 MiB limit.
+ * the limit (100 MiB unless `limit` is lower).
  * @param req - request.
  * @param res - response.
+ * @param limit - most bytes accepted.
  * @returns the body, or undefined after answering 413.
  */
-export function readBody(req: IncomingMessage, res: ServerResponse): Promise<Buffer | undefined> {
-  if (Number(req.headers['content-length'] ?? 0) > MAX_SHARED_FILE_BYTES) {
-    tooLarge(req, res);
+export function readBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  limit: number = MAX_SHARED_FILE_BYTES,
+): Promise<Buffer | undefined> {
+  if (Number(req.headers['content-length'] ?? 0) > limit) {
+    tooLarge(req, res, limit);
     return Promise.resolve(undefined);
   }
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    let rejected = false;
     req.on('data', (chunk: Buffer) => {
-      if (rejected) return;
+      const before = size;
       size += chunk.length;
-      if (size <= MAX_SHARED_FILE_BYTES) return void chunks.push(chunk);
-      rejected = true;
+      if (size <= limit) return void chunks.push(chunk);
+      if (before > limit) return;
       chunks.length = 0;
-      tooLarge(req, res);
+      tooLarge(req, res, limit);
       resolve(undefined);
     });
-    req.on('end', () => resolve(rejected ? undefined : Buffer.concat(chunks)));
+    req.on('end', () => resolve(size > limit ? undefined : Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }

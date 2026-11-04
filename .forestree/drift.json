@@ -73,7 +73,10 @@
     "1e49a95c",
     "26fa052a",
     "eccdf052:bf71b391",
-    "c6e20e24"
+    "c6e20e24",
+    "f72b80e4",
+    "2bed7b38:595515d6",
+    "02f4f6e6:544432c0"
   ],
   "dismissals": [],
   "decisions": [
@@ -868,6 +871,39 @@
         "at": "2026-11-04T14:53:10.943Z",
         "verified": false
       }
+    },
+    {
+      "id": "f72b80e4",
+      "title": "Platform API has a new route POST /v1/shared-files:upload",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T18:36:17.357Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "2bed7b38:595515d6",
+      "title": "computer-runtime now reads message events from the Event Log",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T18:36:18.800Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "02f4f6e6:544432c0",
+      "title": "computer-runtime now reads runtime.task from Operational State",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-04T18:36:20.099Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1495,6 +1531,56 @@
           "from": "agent-worker",
           "to": "event-log",
           "protocol": "SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)"
+        }
+      }
+    },
+    {
+      "id": "f72b80e4",
+      "title": "Platform API has a new route POST /v1/shared-files:upload",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/shared-files:upload"
+        }
+      }
+    },
+    {
+      "id": "2bed7b38:595515d6",
+      "title": "computer-runtime now reads message events from the Event Log",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "event-log"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "computer-runtime",
+          "to": "event-log",
+          "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only"
+        }
+      }
+    },
+    {
+      "id": "02f4f6e6:544432c0",
+      "title": "computer-runtime now reads runtime.task from Operational State",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "computer-runtime",
+          "to": "operational-store",
+          "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only"
         }
       }
     }

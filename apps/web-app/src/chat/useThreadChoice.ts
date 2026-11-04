@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, type Api } from '../api';
+import { ApiError, type Api, type AttachmentRef } from '../api';
 import type { HistoryStatus } from './useChat';
 
 /** Where the lookup of the agent's latest 1:1 thread stands. */
@@ -110,7 +110,7 @@ export function streamMode({ status, resumed }: ThreadChoice): StreamMode {
 
 /** The chat outputs the lookup status overrides. */
 interface Gated {
-  send: (text: string) => void;
+  send: (text: string, attachments?: AttachmentRef[]) => void;
   posting: boolean;
   history: HistoryStatus;
   retryHistory: () => void;

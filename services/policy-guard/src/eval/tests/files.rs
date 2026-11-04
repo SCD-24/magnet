@@ -92,13 +92,22 @@ const NON_ALLOW_JUDGE_RESULTS: [JudgeResult; 3] = [
 
 #[test]
 fn files_reads_skip_the_judge() {
-    for tool in ["files@1:read", "files@1:list"] {
+    for tool in ["files@1:read", "files@1:view", "files@1:list"] {
         for judge in NON_ALLOW_JUDGE_RESULTS {
             let d = FilesCase::new(tool, RiskClass::Read).eval_judged(judge);
             assert_eq!(stage_of(&d), (Outcome::Allow, "grant"), "{tool} {judge:?}");
             assert_eq!(d.reason, "files_read", "{tool} {judge:?}");
         }
     }
+}
+
+#[test]
+fn a_tainted_turn_can_still_view_an_attachment() {
+    let d = FilesCase::new("files@1:view", RiskClass::Read)
+        .tainted()
+        .eval_judged(JudgeResult::Ask);
+    assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
+    assert_eq!(d.reason, "files_read");
 }
 
 #[test]

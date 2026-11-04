@@ -87,6 +87,7 @@ describe('SharedFileErrorBody', () => {
       'invalid_request',
       'not_found',
       'quota_exceeded',
+      'rate_limited',
       'shared_files_unavailable',
       'too_large',
       'version_mismatch',

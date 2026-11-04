@@ -48,6 +48,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ['web_fetch@1:fetch', RiskClass.READ, ['*'], 'url', 3],
         ['web_search@1:search', RiskClass.READ, ['api.search.brave.com'], '', 0],
         ['files@1:read', RiskClass.READ, ['internal:files'], '', 0],
+        ['files@1:view', RiskClass.READ, ['internal:files'], '', 0],
         ['files@1:list', RiskClass.READ, ['internal:files'], '', 0],
         ['files@1:write', RiskClass.WRITE_REVERSIBLE, ['internal:files'], '', 0],
         ['files@1:delete', RiskClass.WRITE_IRREVERSIBLE, ['internal:files'], '', 0],

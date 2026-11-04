@@ -7,13 +7,23 @@ import { useSharedImageAccess, type SharedImageAccess } from './sharedImageConte
 export const SHARED_SRC_PREFIX = '/shared/';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+/**
+ * True for the image types shown inline (png, jpeg, gif, webp). SVG is excluded: it can carry script.
+ * @param type - a media type, as the client or the blob states it.
+ */
+export function isImageType(type: string): boolean {
+  return IMAGE_TYPES.has(type.toLowerCase());
+}
+
 /** A file the agent just wrote may not have synced yet: 500, 1000, 2000, 4000, 8000 ms (~15 s). */
 const RETRY_BASE_MS = 500;
 const RETRY_FACTOR = 2;
 const MAX_RETRIES = 5;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-type ImageState = { path: string; kind: 'image'; url: string } | { path: string; kind: 'fallback' };
+/** Result of useSharedImage: an object URL, or the signal to show something else. */
+export type ImageState =
+  { path: string; kind: 'image'; url: string } | { path: string; kind: 'fallback' };
 
 function isUnsafePath(path: string): boolean {
   if (!path || path.includes('\\') || SCHEME.test(path)) return true;
@@ -49,28 +59,39 @@ async function fetchWithRetry(
   api: SharedFilesApi,
   path: string,
   live: Live,
+  maxRetries: number,
 ): Promise<Blob | undefined> {
   for (let attempt = 0; live.on; attempt++) {
     try {
       return (await api.downloadSharedFile(path)).blob;
     } catch (error) {
       const retry = error instanceof ApiError && error.code === 'not_found';
-      if (!retry || attempt >= MAX_RETRIES) return undefined;
+      if (!retry || attempt >= maxRetries) return undefined;
       await sleep(RETRY_BASE_MS * RETRY_FACTOR ** attempt, live);
     }
   }
   return undefined;
 }
 
-/** Loads the file as an object URL (revoked on unmount or path change); undefined while loading. */
-function useSharedImage(api: SharedFilesApi, path: string): ImageState | undefined {
+/**
+ * Loads the file as an object URL (revoked on unmount or path change); undefined while loading.
+ * Only an allowlisted blob type becomes a URL; anything else, or a failure, is a fallback.
+ * @param api - the shared-files client.
+ * @param path - the file to load.
+ * @param maxRetries - how often a not_found is retried; 0 for files that are not being synced.
+ */
+export function useSharedImage(
+  api: SharedFilesApi,
+  path: string,
+  maxRetries = MAX_RETRIES,
+): ImageState | undefined {
   const [state, setState] = useState<ImageState>();
   useEffect(() => {
     const live: Live = { on: true };
     let objectUrl: string | undefined;
-    void fetchWithRetry(api, path, live).then((blob) => {
+    void fetchWithRetry(api, path, live, maxRetries).then((blob) => {
       if (!live.on) return;
-      if (!blob || !IMAGE_TYPES.has(blob.type)) return setState({ path, kind: 'fallback' });
+      if (!blob || !isImageType(blob.type)) return setState({ path, kind: 'fallback' });
       objectUrl = URL.createObjectURL(blob);
       setState({ path, kind: 'image', url: objectUrl });
     });
@@ -79,7 +100,7 @@ function useSharedImage(api: SharedFilesApi, path: string): ImageState | undefin
       live.wake?.();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [api, path]);
+  }, [api, path, maxRetries]);
   return state?.path === path ? state : undefined;
 }
 

@@ -16,6 +16,9 @@ export const MAX_ATTR_CHARS = 200;
 export const MAX_GOAL_CHARS_WITH_EVENT = 2000;
 /** Source stamped on events the scheduler emits. */
 export const SCHEDULER_SOURCE = 'task-scheduler';
+/** Shared-file prefix reserved for chat attachments (platform-api UPLOADS_PREFIX); never triggers. */
+export const UPLOADS_PREFIX = 'uploads/';
+const SHARED_FILE_EVENT_PREFIX = 'shared_file.';
 
 /** Filter an event trigger matches against. */
 export interface EventSpec {
@@ -176,12 +179,32 @@ export function matchesEvent(filter: EventSpec, event: EventLike): boolean {
   return entries.every(([key, expected]) => key in record && record[key] === expected);
 }
 
+/** Whether a shared_file.* event concerns a chat attachment under the reserved prefix. */
+function isUploadEvent(event: { type: string; payload?: unknown }): boolean {
+  if (!event.type.startsWith(SHARED_FILE_EVENT_PREFIX)) return false;
+  const payload = event.payload;
+  if (typeof payload !== 'object' || payload === null) return false;
+  const p = payload as Record<string, unknown>;
+  return [p['path'], p['from'], p['to']].some(
+    (v) => typeof v === 'string' && v.startsWith(UPLOADS_PREFIX),
+  );
+}
+
 /**
- * Whether an event was emitted by the platform itself (never fires triggers).
- * @param event - type and source of the event.
+ * Whether an event was emitted by the platform itself (never fires triggers), or is a chat
+ * attachment upload event, which must not fire a user's event trigger by accident.
+ * @param event - type, source and (optionally) payload of the event.
  */
-export function isInternalEvent(event: { type: string; source: string }): boolean {
-  return INTERNAL_EVENT_TYPES.has(event.type) || event.source === SCHEDULER_SOURCE;
+export function isInternalEvent(event: {
+  type: string;
+  source: string;
+  payload?: unknown;
+}): boolean {
+  return (
+    INTERNAL_EVENT_TYPES.has(event.type) ||
+    event.source === SCHEDULER_SOURCE ||
+    isUploadEvent(event)
+  );
 }
 
 /** Escape markup characters in serialized JSON (still valid JSON). */

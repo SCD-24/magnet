@@ -19,6 +19,7 @@ import {
   SHARED_FILE_PREFIX,
   SHARED_MOVE_PATH,
   SHARED_ROOT,
+  SHARED_UPLOAD_PATH,
   checkPath,
   contentDisposition,
   contentType,
@@ -34,6 +35,14 @@ import {
   toSharedFileJson,
 } from './shared-files-http.js';
 
+import {
+  UPLOAD_MAX_BYTES,
+  UploadGuard,
+  isThreadId,
+  isUploadsPath,
+  uploadPath,
+} from './shared-uploads.js';
+
 export { isSharedFilesRoute, rawPath } from './shared-files-http.js';
 
 /** Dependencies of the shared-files routes. */
@@ -45,11 +54,15 @@ export interface SharedFilesService {
   quotaBytes: number;
   /** Told about objects that could not be removed (see `SharedFilesDeps.onOrphan`). */
   onOrphan?: ((key: string, error: unknown) => void) | undefined;
+  /** Upload limiter (per process); created on first upload when absent. */
+  uploadGuard?: UploadGuard | undefined;
 }
 
+const HTTP_BAD_REQUEST = 400;
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
+const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_UNAVAILABLE = 503;
 const HTTP_INSUFFICIENT_STORAGE = 507;
 const MOVE_BODY_MAX_BYTES = 8192;
@@ -123,14 +136,14 @@ async function store(
   userId: string,
   path: string,
   body: Buffer,
-  req: IncomingMessage,
+  put: { req: IncomingMessage; expected: number | undefined },
   res: ServerResponse,
 ): Promise<PutSharedFileResult | undefined> {
   if (await overQuota(svc, userId, path, body.length)) {
     fail(res, HTTP_INSUFFICIENT_STORAGE, 'quota_exceeded', 'storage quota exceeded');
     return undefined;
   }
-  const expected = writePrecondition(req);
+  const { req, expected } = put;
   return putSharedFileDetailed(svc, {
     ...{ userId, path, body, contentType: contentType(req), actor: USER },
     quotaBytes: svc.quotaBytes,
@@ -148,11 +161,25 @@ async function upload(
   const path = filePath(res, encoded);
   const expected = writePrecondition(req);
   if (path === undefined) return;
+  if (isUploadsPath(path)) return reservedPath(res);
   if (expected === null) return invalidRequest(res, 'invalid If-Match');
   const body = await readBody(req, res);
   if (body === undefined) return;
+  await saveBody(svc, { userId, path, body, req, expected }, res);
+}
+
+function reservedPath(res: ServerResponse): void {
+  fail(res, HTTP_BAD_REQUEST, 'invalid_path', 'uploads/ is reserved; use /v1/shared-files:upload');
+}
+
+async function saveBody(
+  svc: Svc,
+  put: { userId: string; path: string; body: Buffer; req: IncomingMessage; expected?: number },
+  res: ServerResponse,
+): Promise<void> {
+  const { userId, path, body, req, expected } = put;
   try {
-    const result = await store(svc, userId, path, body, req, res);
+    const result = await store(svc, userId, path, body, { req, expected }, res);
     if (result === undefined) return;
     const { file, created } = result;
     res.setHeader('etag', `"${file.version}"`);
@@ -160,6 +187,35 @@ async function upload(
   } catch (err) {
     // A conflict on an unconditional write is a lost create race: "exists", not a stale version.
     sendDbError(res, err, expected === undefined ? path : undefined);
+  }
+}
+
+/**
+ * Store a chat attachment at a server-generated `uploads/<threadId>/<ulid>-<name>` path, create-only
+ * (version 0), so no client-chosen name can collide with or replace an existing upload.
+ */
+async function uploadAttachment(
+  svc: Svc,
+  userId: string,
+  req: IncomingMessage,
+  query: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  const thread = query.get('thread') ?? '';
+  const name = query.get('name') ?? '';
+  if (!isThreadId(thread) || name === '') return invalidRequest(res, 'thread and name required');
+  svc.uploadGuard ??= new UploadGuard();
+  const slot = svc.uploadGuard.acquire(userId);
+  if (typeof slot === 'string') {
+    return fail(res, HTTP_TOO_MANY_REQUESTS, 'rate_limited', 'too many uploads');
+  }
+  try {
+    const body = await readBody(req, res, UPLOAD_MAX_BYTES);
+    if (body === undefined) return;
+    const path = uploadPath(thread, name);
+    await saveBody(svc, { userId, path, body, req, expected: 0 }, res);
+  } finally {
+    slot();
   }
 }
 
@@ -241,6 +297,7 @@ async function move(
   const from = checkPath(res, parsed.data.from);
   const to = from === undefined ? undefined : checkPath(res, parsed.data.to);
   if (from === undefined || to === undefined) return;
+  if (isUploadsPath(to)) return reservedPath(res);
   const { expected_version: expectedVersion } = parsed.data;
   try {
     const moved = await moveSharedFile(svc, {
@@ -277,6 +334,7 @@ export async function handleSharedFiles(
   }
   if (path === SHARED_ROOT) return list(svc, userId, query, res);
   if (path === SHARED_MOVE_PATH) return move(svc, userId, req, res);
+  if (path === SHARED_UPLOAD_PATH) return uploadAttachment(svc, userId, req, query, res);
   const encoded = path.slice(SHARED_FILE_PREFIX.length);
   if (req.method === 'PUT') return upload(svc, userId, encoded, req, res);
   if (req.method === 'DELETE') return remove(svc, userId, encoded, req, res);

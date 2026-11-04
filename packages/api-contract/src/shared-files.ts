@@ -59,7 +59,7 @@ export type MoveSharedFileRequest = z.infer<typeof MoveSharedFileRequest>;
 /**
  * Error codes of the shared-files routes, with their HTTP status: `invalid_path` 400,
  * `invalid_request` 400 (malformed query, body, page token or If-Match), `version_mismatch` 412,
- * `exists` 409, `too_large` 413, `quota_exceeded` 507. A missing file (or one owned by another
+ * `exists` 409, `too_large` 413, `quota_exceeded` 507, `rate_limited` 429 (upload route only). A missing file (or one owned by another
  * user) is `not_found` 404; an unconfigured object store is `shared_files_unavailable` 503.
  */
 export const SharedFileErrorCode = z.enum([
@@ -69,6 +69,7 @@ export const SharedFileErrorCode = z.enum([
   'exists',
   'too_large',
   'quota_exceeded',
+  'rate_limited',
   'not_found',
   'shared_files_unavailable',
 ]);

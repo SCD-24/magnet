@@ -274,6 +274,7 @@ version = "0.0.0"
 dependencies = [
  "action-hash",
  "async-trait",
+ "base64 0.22.1",
  "exec-token",
  "guard-proto",
  "hex",

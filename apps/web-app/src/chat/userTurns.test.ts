@@ -49,3 +49,83 @@ describe('applyUserMessage timestamps', () => {
     expect(breaks[1]).toBeUndefined();
   });
 });
+
+describe('applyUserMessage attachments', () => {
+  const REF = {
+    path: 'uploads/T1/01JAAAAAAAAAAAAAAAAAAAAAAA-a.png',
+    version: 1,
+    sha256: 'a'.repeat(64),
+    name: 'a.png',
+    mediaType: 'image/png',
+    size: 5,
+  };
+  const OTHER = { ...REF, path: 'uploads/T1/01JBBBBBBBBBBBBBBBBBBBBBBB-a.png' };
+  const event = (id: string, attachments: unknown, text = ''): ApiEvent => ({
+    id,
+    type: TYPE_MESSAGE_RECEIVED,
+    occurred_at: SERVER_TIME,
+    payload: { threadId: THREAD, text, attachments },
+  });
+
+  it('keeps an attachment-only message loaded from history', () => {
+    const next = applyUserMessage(initialChatState, event('E1', [REF]), THREAD);
+    expect(next.turns).toEqual([
+      {
+        id: 'user-event-E1',
+        role: 'user',
+        text: '',
+        attachments: [REF],
+        confirmed: true,
+        at: SERVER_TIME,
+      },
+    ]);
+  });
+
+  it('still drops a message with neither text nor valid attachments', () => {
+    expect(applyUserMessage(initialChatState, event('E1', []), THREAD).turns).toEqual([]);
+    const junk = [{ path: 'uploads/T1/x' }, 'nope', null];
+    expect(applyUserMessage(initialChatState, event('E2', junk), THREAD).turns).toEqual([]);
+  });
+
+  it('confirms two identical attachment-only messages one by one', () => {
+    const optimistic = (id: string) => ({
+      id,
+      role: 'user' as const,
+      text: '',
+      attachments: [REF],
+    });
+    const start = { ...initialChatState, turns: [optimistic('u1'), optimistic('u2')] };
+    const once = applyUserMessage(start, event('E1', [REF]), THREAD);
+    const twice = applyUserMessage(once, event('E2', [REF]), THREAD);
+    expect(once.turns.map((turn) => turn.confirmed)).toEqual([true, undefined]);
+    expect(twice.turns.map((turn) => [turn.id, turn.confirmed])).toEqual([
+      ['u1', true],
+      ['u2', true],
+    ]);
+  });
+
+  it('confirms the optimistic turn holding the same files, not just the same text', () => {
+    const turns = [
+      { id: 'u1', role: 'user' as const, text: '', attachments: [REF] },
+      { id: 'u2', role: 'user' as const, text: '', attachments: [OTHER] },
+    ];
+    const next = applyUserMessage({ ...initialChatState, turns }, event('E1', [OTHER]), THREAD);
+    expect(next.turns.map((turn) => turn.confirmed)).toEqual([undefined, true]);
+  });
+
+  it('does not confirm a text-only optimistic turn with a message that carries files', () => {
+    const turns = [{ id: 'u1', role: 'user' as const, text: 'see', at: SENT_TIME }];
+    const next = applyUserMessage(
+      { ...initialChatState, turns },
+      event('E1', [REF], 'see'),
+      THREAD,
+    );
+    expect(next.turns).toHaveLength(2);
+    expect(next.turns[1]).toMatchObject({ attachments: [REF], text: 'see' });
+  });
+
+  it('keeps two identical attachment-only messages from history as two turns', () => {
+    const once = applyUserMessage(initialChatState, event('E1', [REF]), THREAD);
+    expect(applyUserMessage(once, event('E2', [REF]), THREAD).turns).toHaveLength(2);
+  });
+});

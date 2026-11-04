@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
+import { messageReceivedSchema } from '@magnet/runtime-contracts';
 import { AuthError, createLogger } from '@magnet/service-kit';
 import type { BearerVerifier } from '@magnet/service-kit';
 import { AUTH_RETRY_AFTER_SECONDS, createMessagesHandler, extractMentions } from './messages.js';
@@ -17,6 +18,14 @@ import {
 } from './messages-harness.js';
 
 const OVERSIZE = 70 * 1024;
+const ATTACHMENT = {
+  path: 'uploads/2026/cat.png',
+  version: 3,
+  sha256: 'b'.repeat(64),
+  name: 'cat.png',
+  mediaType: 'image/png',
+  size: 99,
+};
 
 const unreachable = new Proxy(
   {},
@@ -90,6 +99,53 @@ describe('POST /v1/messages (no db)', () => {
     });
     expect(res.status).toBe(204);
     expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+  });
+});
+
+/** Pool whose client records every query, so the stored event payload can be read back. */
+function recordingPool(): { pool: pg.Pool; inserts: unknown[][] } {
+  const inserts: unknown[][] = [];
+  const client = {
+    query: async (sql: string, params?: unknown[]) => {
+      if (sql.startsWith('INSERT INTO event_log.event')) inserts.push(params ?? []);
+      return { rows: [], rowCount: 0 };
+    },
+    release: () => undefined,
+  };
+  return { pool: { connect: async () => client } as unknown as pg.Pool, inserts };
+}
+
+describe('POST /v1/messages attachments', () => {
+  const { pool, inserts } = recordingPool();
+  let server: Server;
+  beforeAll(async () => {
+    server = await listen(pool);
+  });
+  afterAll(() => new Promise((r) => server.close(r)));
+
+  it('stores pinned references that parse back through messageReceivedSchema', async () => {
+    const res = await post(server, { threadId, text: ' see ', attachments: [ATTACHMENT] });
+    expect(res.status).toBe(202);
+    const stored = JSON.parse(inserts.at(-1)?.[2] as string);
+    const parsed = messageReceivedSchema.parse(stored);
+    expect(parsed.attachments).toEqual([ATTACHMENT]);
+    expect(parsed.text).toBe('see');
+  });
+  it('accepts an attachment-only message', async () => {
+    const res = await post(server, { threadId, attachments: [ATTACHMENT] });
+    expect(res.status).toBe(202);
+    const parsed = messageReceivedSchema.parse(JSON.parse(inserts.at(-1)?.[2] as string));
+    expect(parsed.attachments).toEqual([ATTACHMENT]);
+  });
+  it('400 with neither text nor attachments, outside uploads/, or 11 references', async () => {
+    const before = inserts.length;
+    const bad = [
+      { threadId, attachments: [] },
+      { threadId, attachments: [{ ...ATTACHMENT, path: 'files/a.png' }] },
+      { threadId, attachments: Array.from({ length: 11 }, () => ATTACHMENT) },
+    ];
+    for (const body of bad) expect((await post(server, body)).status).toBe(400);
+    expect(inserts.length).toBe(before);
   });
 });
 

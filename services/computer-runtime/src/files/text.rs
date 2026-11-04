@@ -1,4 +1,9 @@
-//! Which stored objects a model can read as text.
+//! Which stored objects a model can read as text, and the result of reading one.
+
+use serde_json::{json, Value};
+
+use super::fail::Fail;
+use crate::shared::SharedFile;
 
 /// Content types a model can read as text without sniffing.
 fn text_like(content_type: &str) -> bool {
@@ -36,4 +41,29 @@ pub(super) fn text_of(content_type: &str, bytes: Vec<u8>) -> Option<String> {
     } else {
         None
     }
+}
+
+/// The result of a text read of `file` showing `path`: the window of at most `max_chars`
+/// characters from `offset`, or `not_text` when `bytes` are not text.
+pub(super) fn text_result(
+    path: &str,
+    file: &SharedFile,
+    bytes: Vec<u8>,
+    offset: usize,
+    max_chars: usize,
+) -> Result<Value, Fail> {
+    let text = text_of(&file.content_type, bytes).ok_or("not_text")?;
+    let total = text.chars().count();
+    let start = offset.min(total);
+    let window: String = text.chars().skip(start).take(max_chars).collect();
+    let end = start + window.chars().count();
+    Ok(json!({
+        "path": path,
+        "version": file.version,
+        "content_type": file.content_type,
+        "text": window,
+        "offset": start,
+        "next_offset": (end < total).then_some(end),
+        "total_chars": total,
+    }))
 }

@@ -117,6 +117,39 @@ describe('listAllSharedFiles', () => {
   });
 });
 
+describe('uploadChatAttachment', () => {
+  const finish = (status: number, body: unknown): void => {
+    xhr.status = status;
+    xhr.responseText = JSON.stringify(body);
+    xhr.onload?.();
+  };
+
+  it('posts the bytes with the thread, name and type and parses the file', async () => {
+    const file = new File(['hello'], 'a b.png', { type: 'image/png' });
+    const progress = jest.fn();
+    const done = api.uploadChatAttachment('T1', file, { onProgress: progress });
+    expect(xhr.method).toBe('POST');
+    expect(xhr.url).toBe('http://api/v1/shared-files:upload?thread=T1&name=a+b.png');
+    expect(xhr.headers).toEqual({ Authorization: 'Bearer tok', 'Content-Type': 'image/png' });
+    expect(xhr.sent).toBe(file);
+    xhr.upload.onprogress?.({ loaded: 2 });
+    expect(progress).toHaveBeenCalledWith(2, 5);
+    finish(201, fileRow('uploads/T1/01J-a b.png'));
+    await expect(done).resolves.toMatchObject({ path: 'uploads/T1/01J-a b.png', version: 1 });
+  });
+
+  it('labels a file without a type as application/octet-stream', () => {
+    void api.uploadChatAttachment('T1', new File(['x'], 'a'));
+    expect(xhr.headers['Content-Type']).toBe('application/octet-stream');
+  });
+
+  it('rejects a refusal with its status and reason', async () => {
+    const done = api.uploadChatAttachment('T1', new File(['x'], 'a'));
+    finish(507, { code: 'quota_exceeded', message: 'm' });
+    await expect(done).rejects.toMatchObject({ status: 507, reason: 'quota_exceeded' });
+  });
+});
+
 describe('uploadSharedFile', () => {
   const blob = new Blob(['hello'], { type: 'text/plain' });
 
