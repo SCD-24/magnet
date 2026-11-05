@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::input::{slice_name, user_name, InputOutput};
-use super::programs::json_output;
+use super::programs::{json_output, PROGRAM_PORT_MAX, PROGRAM_PORT_MIN};
 use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
 use crate::error::DesktopError;
 use crate::host::{Cmd, HostError, Limits};
@@ -63,6 +63,49 @@ rc=$({ { /bin/sh -c "$1" 2>&1 3>&-; echo "$?" >&3; } | {
 }; } 3>&1)
 [ -n "$rc" ] && exit "$rc"
 exit 1
+"#;
+/// X's TCP port of display 0; display `n` listens on this plus `n`.
+const X_TCP_PORT: u16 = 6_000;
+/// First display number of a program's own display: its port is the bottom of the program range,
+/// the only ports the agent's uid may bind.
+const FIRST_PROGRAM_DISPLAY: u16 = PROGRAM_PORT_MIN - X_TCP_PORT;
+/// How many display numbers keep the display's port inside the program range.
+const PROGRAM_DISPLAYS: u16 = PROGRAM_PORT_MAX - PROGRAM_PORT_MIN + 1;
+/// Starts a program's own hidden display, runs [`PROGRAM_WRAPPER`] on it, and stops the display
+/// when that returns. Runs as the agent in the unit. `$1` the program wrapper, `$2` the first
+/// display number, `$3` how many there are, then the program wrapper's arguments. The display is
+/// TCP only, as the unit cannot create `AF_UNIX` sockets: neither Xvfb nor the program can reach
+/// the agent's desktop, whose Xvfb listens on unix sockets only (`-nolisten tcp`). Loopback is
+/// shared with other agents, so the server takes only a fresh cookie, kept in the unit's private
+/// `/tmp` and never in an argv; the wildcard entry matches the `127.0.0.1` the program connects
+/// to. A taken port fails Xvfb, so up to 8 random numbers are tried; with none, the program does
+/// not run and its log says why. A program that forks into the background loses its display when
+/// its main process ends.
+pub(super) const DISPLAY_WRAPPER: &str = r#"wrapper=$1 first=$2 count=$3
+shift 3
+auth=$(mktemp) && ready=$(mktemp -u) && mkfifo -m 600 -- "$ready" || exit 1
+xvfb= tries=0
+while [ -z "$xvfb" ] && [ "$tries" -lt 8 ]; do
+  tries=$((tries + 1))
+  n=$((first + $(od -An -N2 -tu2 /dev/urandom) % count))
+  len=$(printf '\\%03o' "${#n}")
+  { printf "\377\377\000\000\000$len%s\000\022MIT-MAGIC-COOKIE-1\000\020" "$n"
+    head -c 16 /dev/urandom; } >"$auth" || exit 1
+  Xvfb ":$n" -screen 0 1280x800x24 -listen tcp -nolisten unix -nolisten local -auth "$auth" \
+    -displayfd 5 5>"$ready" >/dev/null 2>&1 &
+  xvfb=$!
+  read -r shown <"$ready" || shown=
+  [ "$shown" = "$n" ] || { wait "$xvfb"; xvfb=; }
+done
+if [ -n "$xvfb" ]; then
+  DISPLAY="127.0.0.1:$n" XAUTHORITY="$auth" /bin/sh -c "$wrapper" program "$@"
+  rc=$?
+  kill "$xvfb" 2>/dev/null
+  wait "$xvfb"
+  exit "$rc"
+fi
+shift
+exec /bin/sh -c "$wrapper" program 'echo "the display did not start" >&2; exit 1' "$@"
 "#;
 /// The interpreter of [`NAMESPACE_INIT`]. Part of the image: `perl-base` is essential in Debian.
 const INIT_INTERPRETER: &str = "/usr/bin/perl";
@@ -129,6 +172,28 @@ fn pid_namespace_prefix(user: &str) -> Vec<String> {
     .to_vec()
 }
 
+/// What the namespace's init runs: the log wrapper, behind the display wrapper when the program
+/// has a display of its own. The log wrapper's arguments follow.
+fn runner_argv(display: bool) -> Vec<String> {
+    let mut argv = vec!["/bin/sh".to_string(), "-c".into()];
+    if display {
+        let (first, count) = (
+            FIRST_PROGRAM_DISPLAY.to_string(),
+            PROGRAM_DISPLAYS.to_string(),
+        );
+        argv.extend([
+            DISPLAY_WRAPPER.into(),
+            "display".into(),
+            PROGRAM_WRAPPER.into(),
+            first,
+            count,
+        ]);
+    } else {
+        argv.extend([PROGRAM_WRAPPER.into(), "program".into()]);
+    }
+    argv
+}
+
 fn logs_output(name: &str, stdout: &[u8]) -> InputOutput {
     let text = String::from_utf8_lossy(stdout);
     json_output(&json!({
@@ -167,6 +232,21 @@ impl DesktopManager {
         command: &str,
         shared: bool,
     ) -> Cmd {
+        self.program_unit_on(id, unit, name, command, shared, false)
+    }
+
+    /// [`Self::program_unit`], on a hidden display of the program's own when `display` is set.
+    /// Its sandbox is the same either way.
+    #[must_use]
+    pub fn program_unit_on(
+        &self,
+        id: &str,
+        unit: &str,
+        name: &str,
+        command: &str,
+        shared: bool,
+        display: bool,
+    ) -> Cmd {
         let user = user_name(id);
         let mut args: Vec<String> = vec![
             format!("--unit={unit}"),
@@ -179,33 +259,21 @@ impl DesktopManager {
             args.push(p);
         }
         args.push("--".into());
-        args.extend(self.program_exec(&user, name, command));
+        args.extend(self.program_exec(&user, name, command, display));
         Cmd::new("systemd-run", args)
     }
 
-    /// What the unit executes: into the namespace, then the init, the wrapper and the command.
-    fn program_exec(&self, user: &str, name: &str, command: &str) -> Vec<String> {
+    /// What the unit executes: into the namespace, then the init, the wrappers and the command.
+    fn program_exec(&self, user: &str, name: &str, command: &str, display: bool) -> Vec<String> {
         let segment = LOG_SEGMENT_BYTES.to_string();
         let home = self.home(user);
         let log_dir = format!("{home}/{LOG_DIR}");
         let log_file = self.log_file(user, name);
         let mut argv = pid_namespace_prefix(user);
+        let init = [INIT_INTERPRETER, "-e", NAMESPACE_INIT, "--"].map(String::from);
+        let wrapped = [command, &log_dir, &log_file, &segment, &home].map(String::from);
+        let program_argv = init.into_iter().chain(runner_argv(display)).chain(wrapped);
         // systemd expands `${VAR}` and `$$` in the argv it runs; `$$` passes one `$` through.
-        let program_argv = [
-            INIT_INTERPRETER,
-            "-e",
-            NAMESPACE_INIT,
-            "--",
-            "/bin/sh",
-            "-c",
-            PROGRAM_WRAPPER,
-            "program",
-            command,
-            &log_dir,
-            &log_file,
-            &segment,
-            &home,
-        ];
         argv.extend(program_argv.map(|a| a.replace('$', "$$")));
         argv
     }

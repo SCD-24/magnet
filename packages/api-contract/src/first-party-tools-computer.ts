@@ -151,7 +151,13 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
           maxLength: PROGRAM_COMMAND_MAX_CHARS,
           description: 'The shell command to run in the background.',
         },
+        display: {
+          type: 'boolean',
+          description:
+            'Set true to give the program a hidden display of its own, separate from your desktop. Omit for none.',
+        },
       },
+      ['display'],
     ),
     list_programs: computerAction(
       'List your background programs with their name and state: running, exited or failed.',

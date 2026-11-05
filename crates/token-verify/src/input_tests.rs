@@ -286,6 +286,20 @@ fn program_actions_map_to_inputs_with_defaults_filled_in() {
         input("start_program", &["web-1_a", "python3 -m http.server"])
     );
     assert_eq!(
+        program_input(
+            "start_program",
+            json!({"name": "web", "command": "ls", "display": true})
+        ),
+        input("start_program", &["web", "ls", "true"])
+    );
+    assert_eq!(
+        program_input(
+            "start_program",
+            json!({"name": "web", "command": "ls", "display": false})
+        ),
+        input("start_program", &["web", "ls"])
+    );
+    assert_eq!(
         program_input("list_programs", json!({})),
         input("list_programs", &[])
     );
@@ -353,6 +367,10 @@ fn invalid_program_arguments_map_to_nothing() {
         json!({"name": "web", "command": too_long_command}),
         json!({"name": "web", "command": 7}),
         json!({"name": "web", "command": "ls", "extra": 1}),
+        json!({"name": "web", "command": "ls", "display": "true"}),
+        json!({"name": "web", "command": "ls", "display": 1}),
+        json!({"name": "web", "command": "ls", "display": null}),
+        json!({"name": "web", "command": "ls", "display": true, "extra": 1}),
     ] {
         assert_eq!(program_input("start_program", bad.clone()), None, "{bad}");
     }

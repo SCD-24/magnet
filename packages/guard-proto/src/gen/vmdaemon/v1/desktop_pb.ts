@@ -416,7 +416,9 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
   /**
    * One of: move (x y), click (button), scroll (direction [amount [x y]]), type (text),
    * key (combo), set_value (x y value), wait_for (text timeout_s gone), exec (command timeout_s),
-   * install (packages...), ui_tree (no args), screenshot (no args).
+   * install (packages...), ui_tree (no args), screenshot (no args),
+   * start_program (name command [display]; display is "true" when the program asks for a hidden
+   * display of its own, and absent otherwise).
    *
    * @generated from field: string kind = 3;
    */

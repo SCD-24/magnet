@@ -1,7 +1,9 @@
 //! Tests of when a program ends: the namespace's init, a runtime stop racing a start, and what the
 //! runtime is told about running programs. Orphans need a real PID namespace, so the reaping itself
-//! is proved on the image, in `tests/image_input/programs_lifecycle.rs`.
+//! is proved on the image, in `tests/image_input/programs_lifecycle.rs`. Also the program's own
+//! display: its unit, and its wrapper run against a stand-in Xvfb (the real one is not on the host).
 
+use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
@@ -9,8 +11,10 @@ use async_trait::async_trait;
 use tokio::sync::{Notify, Semaphore};
 
 use super::programs::parse_start;
-use super::programs_tests::{start_args, unit_line, vsock, vsock_on, Vsock, ID, LIST, RANDOM};
-use super::programs_unit::NAMESPACE_INIT;
+use super::programs_tests::{
+    start_args, unit_line, vsock, vsock_on, vsock_running, Vsock, ID, LIST, RANDOM,
+};
+use super::programs_unit::{DISPLAY_WRAPPER, NAMESPACE_INIT, PROGRAM_WRAPPER};
 use super::session_tests::{healthy_host, AGENT};
 use crate::error::DesktopError;
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, Limits, Output};
@@ -176,4 +180,145 @@ fn the_init_passes_on_how_the_wrapper_ended() {
     assert_eq!(init_status(&["/bin/sh", "-c", "exit 7"]), Some(7));
     assert_eq!(init_status(&["/bin/sh", "-c", "kill -9 $$"]), Some(137));
     assert_eq!(init_status(&["/no/such/wrapper"]), Some(127));
+}
+
+#[test]
+fn a_display_program_keeps_the_sandbox_and_gets_only_its_own_tcp_display() {
+    let m = vsock(&healthy_host());
+    let plain = m.program_unit(ID, "u", "web", "serve", false).args;
+    let shown = m.program_unit_on(ID, "u", "web", "serve", false, true).args;
+    let props = |args: &[String]| args[..args.iter().position(|a| a == "--").unwrap()].to_vec();
+    // No AF_UNIX, no run directory (the desktop's cookie), no desktop DISPLAY or XAUTHORITY.
+    assert_eq!(props(&shown), props(&plain), "the sandbox is the same");
+    let init = shown.iter().position(|a| a == "/usr/bin/perl").unwrap();
+    let escaped = |s: &str| s.replace('$', "$$");
+    let runner = [
+        "/bin/sh".to_string(),
+        "-c".into(),
+        escaped(DISPLAY_WRAPPER),
+        "display".into(),
+        escaped(PROGRAM_WRAPPER),
+        "35000".into(),
+        "8000".into(),
+    ];
+    assert_eq!(shown[init + 4..init + 11], runner);
+    assert_eq!(
+        shown[init + 11..],
+        plain[init + 8..],
+        "the log wrapper's arguments follow"
+    );
+    assert!(!DISPLAY_WRAPPER.contains("X11-unix") && !DISPLAY_WRAPPER.contains("nolisten tcp"));
+}
+
+#[tokio::test]
+async fn only_a_start_that_asks_for_a_display_gets_one() {
+    let host = healthy_host();
+    let (m, _) = vsock_running(&host).await;
+    let mut args = start_args();
+    args.push("true".into());
+    m.agent_input(AGENT, 3, "start_program", &args)
+        .await
+        .unwrap();
+    assert!(host.lines().pop().unwrap().contains("Xvfb"));
+    m.agent_input(AGENT, 3, "start_program", &start_args())
+        .await
+        .unwrap();
+    assert!(!host.lines().pop().unwrap().contains("Xvfb"));
+}
+
+/// Runs the real display wrapper over the real log wrapper, with a stand-in `Xvfb` that records
+/// its arguments and pid, then announces its display or, with `fail`, exits at once.
+fn run_display_wrapper(command: &str, fail: bool) -> (Option<i32>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("Xvfb");
+    let server = r#"echo "$$ $*" >>"$XVFB_CALLS"; [ -z "$XVFB_FAIL" ] || exit 1
+printf '%s\n' "${1#:}" >&5; exec sleep 600"#;
+    std::fs::write(&fake, format!("#!/bin/sh\n{server}\n")).unwrap();
+    Command::new("chmod")
+        .arg("755")
+        .arg(&fake)
+        .status()
+        .unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let mut wrapper = Command::new("/bin/sh");
+    wrapper.args([
+        "-c",
+        DISPLAY_WRAPPER,
+        "display",
+        PROGRAM_WRAPPER,
+        "35000",
+        "8000",
+        command,
+    ]);
+    wrapper
+        .arg(dir.path().join("logs"))
+        .arg(dir.path().join("logs/web.log"));
+    wrapper
+        .arg("4096")
+        .arg(dir.path())
+        .env("PATH", path)
+        .env("TMPDIR", dir.path());
+    wrapper.env("XVFB_CALLS", dir.path().join("calls"));
+    if fail {
+        wrapper.env("XVFB_FAIL", "1");
+    }
+    (wrapper.status().unwrap().code(), dir)
+}
+
+fn read(dir: &Path, name: &str) -> String {
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+#[test]
+fn the_program_runs_on_its_own_tcp_display_which_stops_with_it() {
+    let command = r#"echo "$DISPLAY"; od -An -tx1 -N2 "$XAUTHORITY"; exit 7"#;
+    let (status, dir) = run_display_wrapper(command, false);
+    assert_eq!(status, Some(7), "the program's status passes through");
+    let log = read(dir.path(), "logs/web.log");
+    let mut lines = log.lines();
+    let number: u16 = lines
+        .next()
+        .unwrap()
+        .strip_prefix("127.0.0.1:")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        (35_000..43_000).contains(&number),
+        "port {} is a program port",
+        6_000 + number
+    );
+    assert_eq!(
+        lines.next().unwrap().trim(),
+        "ff ff",
+        "a wildcard cookie entry"
+    );
+    let calls = read(dir.path(), "calls");
+    let (pid, args) = calls.trim().split_once(' ').unwrap();
+    assert!(args.starts_with(&format!(
+        ":{number} -screen 0 1280x800x24 -listen tcp -nolisten unix"
+    )));
+    assert!(
+        args.contains(" -auth ") && args.ends_with(" -displayfd 5"),
+        "{args}"
+    );
+    assert!(
+        !Path::new(&format!("/proc/{pid}")).exists(),
+        "the display outlived the program"
+    );
+}
+
+#[test]
+fn a_display_that_never_starts_is_retried_then_said_in_the_log() {
+    let (status, dir) = run_display_wrapper("echo ran", true);
+    assert_eq!(status, Some(1));
+    assert_eq!(read(dir.path(), "calls").lines().count(), 8);
+    assert_eq!(
+        read(dir.path(), "logs/web.log"),
+        "the display did not start\n"
+    );
 }

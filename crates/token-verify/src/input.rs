@@ -212,14 +212,28 @@ fn program_name(arguments: &Value) -> Option<&str> {
 }
 
 /// `start_program` is `[name, command]`: a valid name and a command of
-/// [`PROGRAM_COMMAND_MIN_CHARS`] to [`PROGRAM_COMMAND_MAX_CHARS`] characters without NUL.
+/// [`PROGRAM_COMMAND_MIN_CHARS`] to [`PROGRAM_COMMAND_MAX_CHARS`] characters without NUL. The
+/// optional boolean `display` asks for a hidden display of the program's own; `true` appends
+/// `"true"` as a third argument, while `false` and an absent key both leave `[name, command]`.
 fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
     let name = program_name(arguments)?;
     let command = arguments.get("command")?.as_str().filter(|c| {
         (PROGRAM_COMMAND_MIN_CHARS..=PROGRAM_COMMAND_MAX_CHARS).contains(&c.chars().count())
             && !c.contains('\0')
     })?;
-    (arguments.as_object()?.len() == 2).then(|| vec![name.to_owned(), command.to_owned()])
+    let obj = arguments.as_object()?;
+    let display = match obj.get("display") {
+        None => false,
+        Some(v) => v.as_bool()?,
+    };
+    let keys = 2 + usize::from(obj.contains_key("display"));
+    (obj.len() == keys).then(|| {
+        let mut args = vec![name.to_owned(), command.to_owned()];
+        if display {
+            args.push(display.to_string());
+        }
+        args
+    })
 }
 
 /// `program_logs` is always `[name, tail_lines]`, with the default filled in.

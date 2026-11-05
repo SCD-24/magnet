@@ -3,12 +3,12 @@
 //!
 //! A program has less than an `exec` unit, because it keeps running while the user holds control
 //! and the control lock only gates *starting* an action. It must not be able to send input then
-//! (requirement 9 of docs/architecture/agent-computer.md), so it gets no `DISPLAY`, cannot read the
-//! run directory, and cannot create `AF_UNIX` sockets at all, which also shuts out the abstract X
-//! socket with a cookie copied by `exec`. It runs in its own PID namespace, so with the desktop's
-//! uid it still cannot signal those processes or write to their `/proc/<pid>/mem`. Known leftovers:
-//! it can read and write everything in the home, the Chromium profile included, and an X
-//! connection passed by fd from a live `exec` would survive.
+//! (requirement 9 of docs/architecture/agent-computer.md), so it never gets the desktop's display
+//! (only, if asked, its own: `DISPLAY_WRAPPER`), cannot read the run directory, and cannot create
+//! `AF_UNIX` sockets, which shuts out the abstract X socket with a cookie copied by `exec`. It
+//! runs in its own PID namespace, so with the desktop's uid it still cannot signal those processes
+//! or write to their `/proc/<pid>/mem`. Known leftovers: it can read and write all of the home,
+//! the Chromium profile included, and an X connection passed by fd from a live `exec` survives.
 //!
 //! Ports: loopback is not per-uid, so agents on a shared VM can reach each other's programs. The
 //! image's systemd lacks `BPF_FRAMEWORK`, so `SocketBindAllow` is not enforced. Binds are limited by
@@ -66,11 +66,12 @@ const _: () = assert!(PROGRAM_PORT_MAX < EPHEMERAL_PORT_MIN);
 /// Bytes of the random part of a unit name.
 const UNIT_RANDOM_BYTES: usize = 8;
 
-/// A validated `start_program`.
+/// A validated `start_program`; `display` puts it on a hidden display of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct StartProgram {
     name: String,
     command: String,
+    display: bool,
 }
 
 /// What systemd says about a loaded program unit.
@@ -102,10 +103,12 @@ struct Program {
     state: State,
 }
 
-/// Validates `start_program`'s `[name, command]`; the values are never trusted from the token.
+/// Validates `start_program`'s `[name, command]` or `[name, command, "true"]` (own display).
 pub(super) fn parse_start(args: &[String]) -> Result<StartProgram, DesktopError> {
-    let [name, command] = args else {
-        return Err(bad_input("malformed input arguments"));
+    let (name, command, display) = match args {
+        [name, command] => (name, command, false),
+        [name, command, flag] if flag == "true" => (name, command, true),
+        _ => return Err(bad_input("malformed input arguments")),
     };
     let chars = command.chars().count();
     if !program_name_ok(name)
@@ -118,6 +121,7 @@ pub(super) fn parse_start(args: &[String]) -> Result<StartProgram, DesktopError>
     Ok(StartProgram {
         name: name.clone(),
         command: command.clone(),
+        display,
     })
 }
 
@@ -294,12 +298,12 @@ impl DesktopManager {
 
     /// Caps the slice and starts the program's unit.
     async fn launch_unit(&self, id: &str, program: &StartProgram) -> Result<(), DesktopError> {
-        let name = &program.name;
+        let (name, command) = (&program.name, &program.command);
         let shared = self.shared_agents.lock().unwrap().contains(id);
         let unit = program_unit_name(id, &random_hex()?, name);
         let host = self.host.as_ref();
         shared::run_ok(host, &self.program_slice_limits(id)).await?;
-        let cmd = self.program_unit(id, &unit, name, &program.command, shared);
+        let cmd = self.program_unit_on(id, &unit, name, command, shared, program.display);
         let out = host.run(&cmd).await?;
         if out.ok() {
             return Ok(());
