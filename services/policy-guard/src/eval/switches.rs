@@ -9,6 +9,7 @@
 use super::{
     after_rules, mode_check, Decision, EvalCtx, JudgeResult, Outcome, Stage, STAGE_USER_RULES,
 };
+use crate::config::GateMode;
 
 /// Reason of an ALLOW that skip-all let through.
 pub const REASON_SKIP_ALL_LIFTED: &str = "skip_all_lifted";
@@ -32,9 +33,16 @@ impl GateSwitches {
     }
 }
 
-/// Lifts a plain rule ask under skip-all; the bool says it did.
+/// Lifts a plain rule ask under skip-all; the bool says it did. The gate modes are forwarded so
+/// a lifted computer write keeps the same taint exemption as the stages that produced `stage`.
 #[must_use]
-pub fn lift_rule_ask(ctx: &EvalCtx<'_>, stage: Stage, switches: GateSwitches) -> (Stage, bool) {
+pub fn lift_rule_ask(
+    gate_mode: GateMode,
+    vm_gate: GateMode,
+    ctx: &EvalCtx<'_>,
+    stage: Stage,
+    switches: GateSwitches,
+) -> (Stage, bool) {
     let rule_ask = matches!(&stage, Stage::Done(d) if d.outcome == Outcome::Ask && d.stage == STAGE_USER_RULES);
     if !switches.skip_all || !rule_ask {
         return (stage, false);
@@ -42,7 +50,7 @@ pub fn lift_rule_ask(ctx: &EvalCtx<'_>, stage: Stage, switches: GateSwitches) ->
     if let Some(blocked) = mode_check(ctx) {
         return (Stage::Done(blocked), false);
     }
-    (after_rules(ctx), true)
+    (after_rules(gate_mode, vm_gate, ctx), true)
 }
 
 /// Lifts a judge ask under skip-all; the bool says it did.
@@ -80,6 +88,7 @@ mod tests {
         STAGE_ALWAYS_ASK, STAGE_HARD, STAGE_MODE,
     };
     use super::*;
+    use crate::config::GateMode;
 
     const SKIP_ALL: GateSwitches = GateSwitches {
         skip_all: true,
@@ -136,7 +145,13 @@ mod tests {
     }
 
     fn lifted_stage(c: &EvalCtx<'_>, switches: GateSwitches) -> (Stage, bool) {
-        lift_rule_ask(c, run_stages(c), switches)
+        lift_rule_ask(
+            GateMode::Off,
+            GateMode::Off,
+            c,
+            run_stages(GateMode::Off, GateMode::Off, c),
+            switches,
+        )
     }
 
     #[test]

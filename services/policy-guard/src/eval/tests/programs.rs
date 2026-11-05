@@ -86,7 +86,13 @@ fn the_start_rule_leaves_stop_list_and_logs_alone() {
     ];
     for (tool, risk) in actions {
         let d = program_eval(tool, risk, &rules, &web_taint());
-        assert_eq!(d.outcome, Outcome::Allow, "{tool}");
+        if risk == RiskClass::Read {
+            assert_eq!(d.outcome, Outcome::Allow, "{tool}");
+        } else {
+            // The start rule does not apply. Taint asks while the VM gate is off.
+            assert_eq!(stage_of(&d), (Outcome::Ask, "taint"), "{tool}");
+            assert_eq!(d.reason, "tainted_input", "{tool}");
+        }
     }
 }
 

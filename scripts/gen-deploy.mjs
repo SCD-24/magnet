@@ -68,6 +68,78 @@ const longRunningCondition = (dep) =>
   Object.hasOwn(COMPOSE_LONG_RUNNING, dep) ? COMPOSE_LONG_RUNNING[dep] : undefined;
 const isComposeOnly = (dep) => COMPOSE_ONE_SHOTS.includes(dep) || !!longRunningCondition(dep);
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
+const VM_GATE_ENV = 'EGRESS_VM_GATE_MODE';
+const VM_GATE_SERVICES = ['policy-guard', 'egress-proxy'];
+const GATE_MODES = new Set(['off', 'shadow', 'enforce']);
+
+/**
+ * A service's own EGRESS_VM_GATE_MODE for one slot, if it set one.
+ * @param {any} svc - manifest service.
+ * @param {'helm' | 'compose'} slot - which rendered env.
+ * @returns {string | undefined} the declared mode.
+ */
+function declaredVmGate(svc, slot) {
+  const fromEnv = svc.env?.[VM_GATE_ENV];
+  if (slot === 'helm') return svc.helmEnv?.[VM_GATE_ENV] ?? fromEnv;
+  return svc.compose?.env?.[VM_GATE_ENV] ?? fromEnv;
+}
+
+/**
+ * Fail when policy-guard and egress-proxy would not share `vmGateMode`. A missing
+ * shared mode, or a per-service EGRESS_VM_GATE_MODE that differs from it or from
+ * the other service, is an error. `--check` runs this before comparing files.
+ * @param {{ vmGateMode?: { helm?: string, compose?: string }, services?: any[] }} manifest
+ * @returns {string[]} problems; empty when the pair is absent or agrees.
+ */
+export function vmGateModeErrors(manifest) {
+  const services = manifest?.services ?? [];
+  const pair = VM_GATE_SERVICES.map((name) => services.find((svc) => svc.name === name));
+  if (pair.some((svc) => svc === undefined)) return [];
+  const mode = manifest.vmGateMode ?? {};
+  const errors = [];
+  for (const slot of ['helm', 'compose']) {
+    const shared = mode[slot];
+    if (!GATE_MODES.has(shared)) {
+      errors.push(`vmGateMode.${slot} must be off, shadow or enforce`);
+      continue;
+    }
+    const values = pair.map((svc) => declaredVmGate(svc, slot) ?? shared);
+    if (new Set(values).size > 1) {
+      const shown = pair.map((svc, i) => `${svc.name}=${values[i]}`).join(', ');
+      errors.push(`EGRESS_VM_GATE_MODE ${slot} disagrees: ${shown}`);
+    }
+    for (const svc of pair) {
+      const own = declaredVmGate(svc, slot);
+      if (own !== undefined && own !== shared) {
+        errors.push(
+          `${svc.name} sets EGRESS_VM_GATE_MODE=${own} for ${slot}; vmGateMode.${slot} is ${shared}`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
+/**
+ * Copy `vmGateMode` onto policy-guard and egress-proxy. Other services are unchanged.
+ * @param {{ vmGateMode?: { helm: string, compose: string }, services: any[] }} manifest
+ * @returns {any[]} services with the shared mode applied.
+ */
+export function stampVmGate(manifest) {
+  const mode = manifest.vmGateMode;
+  if (!mode) return manifest.services;
+  return manifest.services.map((svc) => {
+    if (!VM_GATE_SERVICES.includes(svc.name)) return svc;
+    return {
+      ...svc,
+      helmEnv: { ...(svc.helmEnv ?? {}), [VM_GATE_ENV]: mode.helm },
+      compose: {
+        ...(svc.compose ?? {}),
+        env: { ...(svc.compose?.env ?? {}), [VM_GATE_ENV]: mode.compose },
+      },
+    };
+  });
+}
 
 /**
  * Validate the manifest against the JSON schema.
@@ -141,9 +213,10 @@ export function loadServices() {
   const errors = [
     ...manifest.services.flatMap((svc) => checkService(svc, names, ports)),
     ...checkDependsOn(manifest.services),
+    ...vmGateModeErrors(manifest),
   ];
   if (errors.length > 0) throw new Error(`${MANIFEST}:\n  ${errors.join('\n  ')}`);
-  return manifest.services;
+  return stampVmGate(manifest);
 }
 
 /**

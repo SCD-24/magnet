@@ -44,6 +44,18 @@
 #                deploy/compose/, `${VAR:-default}` allowed). Compose only.
 #   compose.target  Dockerfile build target for the Compose build (Compose only).
 #   dependsOnMigrations  Helm waits for the migrator Job before starting.
+#   vmGateMode   the one VM destination-gate mode. gen-deploy copies it onto
+#                policy-guard and egress-proxy as EGRESS_VM_GATE_MODE. A per-service
+#                value that differs fails `pnpm deploy:check`.
+
+# Helm enforce also needs policy-guard GATE_MODE=enforce (helmEnv below): the proxy
+# answers gate_unavailable until the Guard enforces. Compose shadow sets the Guard's
+# own GATE_MODE=shadow so CheckEgress observations and the worker's GetGateMode match
+# the proxy. CheckEgress still answers allow or approval_required when GATE_MODE is
+# off; shadow is what makes that answer the gate's mode.
+vmGateMode:
+  helm: enforce
+  compose: shadow
 
 services:
   - name: platform-api
@@ -735,6 +747,9 @@ services:
       PRINCIPALS_URL: https://agent-registry:4101
       EXECUTOR_URL: https://connector-runner:4121
       INTENT_JUDGE_URL: https://model-gateway:4102
+      # The proxy's enforce mode answers gate_unavailable until this enforces too.
+      # This is every tool call, not only VM egress. See the chart README upgrade notes.
+      GATE_MODE: enforce
     secretFiles:
       - env: GUARD_SIGNING_KEY_DIR
         mountPath: /var/run/magnet/guard-keys
@@ -753,6 +768,9 @@ services:
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+        # Matches vmGateMode.compose. Off would still answer CheckEgress, and would
+        # tell the worker the destination gate is off.
+        GATE_MODE: shadow
       dependsOn: [postgres, temporal, keycloak]
     dependsOnMigrations: true
     deploy:
@@ -792,8 +810,8 @@ services:
       EGRESS_VM_CA_CERT: /var/run/magnet/vm-ca/ca.crt
       EGRESS_VM_CA_KEY: /var/run/magnet/vm-ca/ca.key
       # Policy Guard CheckEgress client (mTLS with the EGRESS_TLS_* leaf; peer identity
-      # spiffe://magnet.local/egress-proxy, the only workload the Guard accepts). Read only when
-      # EGRESS_VM_GATE_MODE is shadow or enforce. That variable is deliberately unset (= off) here.
+      # spiffe://magnet.local/egress-proxy, the only workload the Guard accepts). Read when
+      # EGRESS_VM_GATE_MODE is shadow or enforce. That mode comes from vmGateMode.
       GUARD_URL: https://policy-guard:4201
       # Package mirror the agent VM's apt sources name (debian:bookworm-slim); the only hosts system
       # traffic reaches when the gate enforces. Does nothing while the gate is off.

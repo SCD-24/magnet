@@ -30,6 +30,8 @@ mod tests;
 
 use serde_json::Value;
 
+use crate::config::GateMode;
+
 pub use ::action_hash::{
     action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments,
 };
@@ -41,6 +43,7 @@ pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOO
 use sandbox::is_internal_runtime;
 pub use secrets::{is_secrets_tool, INTERNAL_SECRETS_DESTINATION, SECRETS_TOOL_PREFIX};
 pub use skills::{is_skills_tool, INTERNAL_SKILLS_DESTINATION, SKILLS_TOOL_PREFIX};
+use taint::apply_taint_in;
 pub use taint::{
     apply_taint, judge_taint, lift_approved_host, lift_handoff, lift_room_post, taint_lift_host,
     REASON_HANDOFF_LIFTED, REASON_TAINT_LIFTED_APPROVED_HOST,
@@ -301,10 +304,9 @@ fn mode_check(ctx: &EvalCtx<'_>) -> Option<Decision> {
         .then(|| Decision::block(STAGE_MODE, "proactive_write_blocked"))
 }
 
-/// Runs always-ask, hard rules, user rules and mode. A user-rule ALLOW or `sandbox_allow_reason`
-/// match skips the judge (taint applies); any other ALLOW needs it.
+/// Stages before the judge. A tainted computer write stays allowed only when both gates enforce.
 #[must_use]
-pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
+pub fn run_stages(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {
     let early = hard::unattended(ctx)
         .or_else(|| rules::always_ask(ctx))
         .or_else(|| hard::check(ctx));
@@ -317,23 +319,28 @@ pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
     }
     if resolved == rules::Resolved::Allow {
         let allow = Decision::allow(STAGE_USER_RULES, "rule_allow");
-        return Stage::Done(apply_taint(ctx, allow));
+        return Stage::Done(apply_taint_in(gate_mode, vm_gate, ctx, allow));
     }
-    after_rules(ctx)
+    after_rules(gate_mode, vm_gate, ctx)
 }
 
-/// What follows the rule and mode stages when no rule decided: a sandbox ALLOW or the judge.
-fn after_rules(ctx: &EvalCtx<'_>) -> Stage {
+fn after_rules(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {
     if let Some(reason) = sandbox::sandbox_allow_reason(ctx) {
-        return Stage::Done(apply_taint(ctx, Decision::allow(STAGE_GRANT, reason)));
+        let allow = Decision::allow(STAGE_GRANT, reason);
+        return Stage::Done(apply_taint_in(gate_mode, vm_gate, ctx, allow));
     }
     Stage::NeedsJudge(Decision::allow(STAGE_GRANT, "grant_allow"))
 }
 
-/// Applies the judge (tightening only) and then taint to a base ALLOW. An approval satisfies a
-/// judge ASK or unavailable judge (the base ALLOW stands); a judge BLOCK still blocks.
+/// Judge then taint. An approval satisfies a judge ask or an unavailable judge; a block stands.
 #[must_use]
-pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision {
+pub fn finish(
+    gate_mode: GateMode,
+    vm_gate: GateMode,
+    ctx: &EvalCtx<'_>,
+    base: Decision,
+    judge: JudgeResult,
+) -> Decision {
     let judged = match judge {
         JudgeResult::Allow => base,
         JudgeResult::Block => Decision::block(STAGE_JUDGE, "judge_block"),
@@ -341,7 +348,7 @@ pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision
         JudgeResult::Ask => Decision::ask(STAGE_JUDGE, "judge_ask"),
         JudgeResult::Unavailable => Decision::ask(STAGE_JUDGE, "judge_unavailable"),
     };
-    apply_taint(ctx, judged)
+    apply_taint_in(gate_mode, vm_gate, ctx, judged)
 }
 
 /// The recipient of a message to another agent.
@@ -382,11 +389,11 @@ pub fn evaluate_message(
     room_chain::lift_taint(apply_taint(ctx, allow), chain, recipient)
 }
 
-/// Full evaluation with an already-known judge answer.
+/// Full evaluation. Both gates are off, so a tainted computer write asks, as in [`apply_taint`].
 #[must_use]
 pub fn evaluate(ctx: &EvalCtx<'_>, judge: JudgeResult) -> Decision {
-    match run_stages(ctx) {
+    match run_stages(GateMode::Off, GateMode::Off, ctx) {
         Stage::Done(d) => d,
-        Stage::NeedsJudge(base) => finish(ctx, base, judge),
+        Stage::NeedsJudge(base) => finish(GateMode::Off, GateMode::Off, ctx, base, judge),
     }
 }

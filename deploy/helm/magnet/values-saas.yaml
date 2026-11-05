@@ -73,5 +73,9 @@ services:
   connector-runner:
     env:
       NODE_ENV: production
+  # Rust, not Node: NODE_ENV=production makes an off VM gate refuse to start (#531).
+  egress-proxy:
+    env:
+      NODE_ENV: production
   web-app:
     replicas: 2

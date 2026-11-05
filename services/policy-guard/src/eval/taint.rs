@@ -18,38 +18,47 @@ pub const REASON_HANDOFF_LIFTED: &str = "handoff_taint_lifted";
 /// Reason of a tainted reversible write allowed because the gate already decided its host.
 pub const REASON_TAINT_LIFTED_APPROVED_HOST: &str = "taint_lifted_approved_host";
 
-/// Whether the action is a `WriteReversible` on one of the destinations exempt from the taint ASK:
-/// `internal:files`, `internal:computer` or `internal:secrets` (a request only creates a pending
-/// row the user fills).
-fn is_taint_exempt(ctx: &EvalCtx<'_>) -> bool {
-    ctx.risk == RiskClass::WriteReversible
-        && matches!(
-            ctx.destination,
-            INTERNAL_FILES_DESTINATION
-                | INTERNAL_COMPUTER_DESTINATION
-                | INTERNAL_SECRETS_DESTINATION
-        )
+/// Whether the action is a `WriteReversible` exempt from the taint ASK: `internal:files` or
+/// `internal:secrets` (a request only creates a pending row the user fills), or `internal:computer`
+/// only when both the Guard destination gate and the VM egress gate enforce. Either gate off or
+/// shadow leaves a VM `exec` asking, so a drifted config cannot reopen that path.
+fn is_taint_exempt(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> bool {
+    if ctx.risk != RiskClass::WriteReversible {
+        return false;
+    }
+    let computer = gate_mode == GateMode::Enforce && vm_gate == GateMode::Enforce;
+    match ctx.destination {
+        INTERNAL_FILES_DESTINATION | INTERNAL_SECRETS_DESTINATION => true,
+        INTERNAL_COMPUTER_DESTINATION => computer,
+        _ => false,
+    }
 }
 
-/// Taint tightens a non-READ ALLOW to ASK unless the action is approved. The narrow exemptions are
-/// a `WriteReversible` action on `internal:files` and on `internal:computer`, which stay ALLOW. The
-/// computer exemption is a user decision: `internal:computer` is the agent's own sandboxed VM, and
-/// its internet egress still goes through the Egress Proxy. When unapproved, irreversible writes
-/// (including `files@1:delete`), spend, other `internal:*` destinations and external destinations
-/// ask: taint tracking can miss a path, and a future internal tool must not reopen the hole.
+/// Taint tightens a non-READ ALLOW to ASK unless the action is approved. [`apply_taint`] passes
+/// off for both gates, so a tainted computer write asks. [`apply_taint_in`] keeps that write
+/// allowed only when both gates enforce. Irreversible writes (including `files@1:delete`), spend,
+/// other `internal:*` destinations and external destinations ask.
 #[must_use]
 pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
-    if d.outcome == Outcome::Allow
+    apply_taint_in(GateMode::Off, GateMode::Off, ctx, d)
+}
+
+/// [`apply_taint`] with the Guard destination gate and the VM egress gate.
+#[must_use]
+pub(super) fn apply_taint_in(
+    gate_mode: GateMode,
+    vm_gate: GateMode,
+    ctx: &EvalCtx<'_>,
+    d: Decision,
+) -> Decision {
+    let tighten = d.outcome == Outcome::Allow
         && !ctx.approved
         && !ctx.taint.is_empty()
-        && ctx.risk != RiskClass::Read
-    {
-        if is_taint_exempt(ctx) {
-            return d;
-        }
-        return Decision::ask(STAGE_TAINT, "tainted_input");
+        && ctx.risk != RiskClass::Read;
+    if !tighten || is_taint_exempt(gate_mode, vm_gate, ctx) {
+        return d;
     }
-    d
+    Decision::ask(STAGE_TAINT, "tainted_input")
 }
 
 /// Lifts a hand-off's taint ASK to ALLOW when the gate enforces; every other decision (a block, a
@@ -115,7 +124,10 @@ pub fn judge_taint(gate_mode: GateMode, taint: &[String]) -> Vec<String> {
 mod tests {
     use serde_json::Value;
 
-    use super::super::{AgentMode, STAGE_GRANT, STAGE_HARD};
+    use super::super::{
+        AgentMode, Grant, GrantMode, Stage, INTERNAL_COMPUTER_DESTINATION,
+        INTERNAL_FILES_DESTINATION, INTERNAL_SECRETS_DESTINATION, STAGE_GRANT, STAGE_HARD,
+    };
     use super::*;
 
     const ALLOWLISTED: DestinationFacts = DestinationFacts {
@@ -222,5 +234,102 @@ mod tests {
             let kept = lift_approved_host(GateMode::Enforce, &write, &ALLOWLISTED, d.clone());
             assert_eq!(kept, d);
         }
+    }
+
+    fn reversible<'a>(destination: &'a str, taint: &'a [String]) -> EvalCtx<'a> {
+        static NULL: Value = Value::Null;
+        EvalCtx {
+            agent_id: "A",
+            tool_ref: "computer@1:exec",
+            destination,
+            host: None,
+            arguments: &NULL,
+            taint,
+            justification: "",
+            mode: AgentMode::Normal,
+            risk: RiskClass::WriteReversible,
+            allowed_domains: &[],
+            credential_handle: "",
+            destination_arg: "",
+            grant: None,
+            rules: &[],
+            approved: false,
+            control_held_by_user: false,
+            unattended: false,
+        }
+    }
+
+    #[test]
+    fn computer_write_is_taint_exempt_only_when_both_gates_enforce() {
+        let labels = vec!["web".to_string()];
+        let computer = reversible(INTERNAL_COMPUTER_DESTINATION, &labels);
+        let exempt = |gate, vm| is_taint_exempt(gate, vm, &computer);
+        assert!(exempt(GateMode::Enforce, GateMode::Enforce));
+        for (gate, vm) in [
+            (GateMode::Off, GateMode::Enforce),
+            (GateMode::Shadow, GateMode::Enforce),
+            (GateMode::Enforce, GateMode::Off),
+            (GateMode::Enforce, GateMode::Shadow),
+        ] {
+            assert!(!exempt(gate, vm), "{gate:?} {vm:?}");
+        }
+        let allow = Decision::allow(STAGE_GRANT, "computer_write");
+        let asked = apply_taint_in(
+            GateMode::Enforce,
+            GateMode::Shadow,
+            &computer,
+            allow.clone(),
+        );
+        assert_eq!(asked, Decision::ask(STAGE_TAINT, "tainted_input"));
+        let kept = apply_taint_in(GateMode::Enforce, GateMode::Enforce, &computer, allow);
+        assert_eq!(kept.reason, "computer_write");
+        for gate in [GateMode::Off, GateMode::Shadow, GateMode::Enforce] {
+            let files = reversible(INTERNAL_FILES_DESTINATION, &labels);
+            let secrets = reversible(INTERNAL_SECRETS_DESTINATION, &labels);
+            assert!(
+                is_taint_exempt(gate, GateMode::Off, &files),
+                "{gate:?} files"
+            );
+            assert!(is_taint_exempt(gate, GateMode::Off, &secrets), "{gate:?}");
+        }
+    }
+
+    #[test]
+    fn run_stages_asks_a_tainted_computer_exec_unless_both_gates_enforce() {
+        let args = Value::Null;
+        let grant = Grant {
+            mode: GrantMode::Allow,
+            limits: Value::Null,
+        };
+        let domains = vec![INTERNAL_COMPUTER_DESTINATION.to_string()];
+        let taint = vec!["page".to_string()];
+        let ctx = EvalCtx {
+            tool_ref: "computer@1:exec",
+            destination: INTERNAL_COMPUTER_DESTINATION,
+            arguments: &args,
+            taint: &taint,
+            allowed_domains: &domains,
+            grant: Some(&grant),
+            ..reversible(INTERNAL_COMPUTER_DESTINATION, &taint)
+        };
+        let stages = |gate, vm| super::super::run_stages(gate, vm, &ctx);
+        for (gate, vm) in [
+            (GateMode::Off, GateMode::Enforce),
+            (GateMode::Enforce, GateMode::Shadow),
+            (GateMode::Shadow, GateMode::Shadow),
+        ] {
+            let Stage::Done(asked) = stages(gate, vm) else {
+                panic!("{gate:?} {vm:?}")
+            };
+            assert_eq!(asked, Decision::ask(STAGE_TAINT, "tainted_input"));
+        }
+        let on = stages(GateMode::Enforce, GateMode::Enforce);
+        let Stage::Done(allowed) = on else {
+            panic!("{on:?}")
+        };
+        assert_eq!(
+            (allowed.outcome, allowed.reason.as_str()),
+            (Outcome::Allow, "computer_write")
+        );
     }
 }

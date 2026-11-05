@@ -45,13 +45,15 @@ impl Call<'_> {
         } else {
             load_gate_switches(self.d, &self.tp.user_id, ctx.agent_id).await
         };
-        let (stage, rule_lifted) = lift_rule_ask(ctx, eval::run_stages(ctx), switches);
+        let (gate, vm_gate) = (self.d.gate_mode, self.d.vm_gate_mode);
+        let staged = eval::run_stages(gate, vm_gate, ctx);
+        let (stage, rule_lifted) = lift_rule_ask(gate, vm_gate, ctx, staged, switches);
         let (stage, gate_lifted) = self.gate_or_lift(ctx, stage, switches).await?;
         let (decision, judge_lifted) = match stage {
             Stage::Done(d) => (d, false),
             Stage::NeedsJudge(base) => {
                 let (judge, lifted) = lift_judge_ask(self.judge().await, switches);
-                (eval::finish(ctx, base, judge), lifted)
+                (eval::finish(gate, vm_gate, ctx, base, judge), lifted)
             }
         };
         let lifted = rule_lifted || gate_lifted || judge_lifted;

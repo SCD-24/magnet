@@ -213,7 +213,7 @@ fn tainted_computer_eval(
 }
 
 #[test]
-fn tainted_computer_reversible_write_with_allow_rule_is_allowed() {
+fn tainted_computer_reversible_write_with_allow_rule_asks_until_the_vm_gate_enforces() {
     let rules = [rule(RuleMode::Allow, Scope::User, None)];
     let d = tainted_computer_eval(
         "computer@1:type",
@@ -222,12 +222,12 @@ fn tainted_computer_reversible_write_with_allow_rule_is_allowed() {
         &rules,
         false,
     );
-    assert_eq!(stage_of(&d), (Outcome::Allow, "user_rules"));
-    assert_eq!(d.reason, "rule_allow");
+    assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
+    assert_eq!(d.reason, "tainted_input");
 }
 
 #[test]
-fn tainted_computer_exec_without_rule_is_allowed_without_the_judge() {
+fn tainted_computer_exec_asks_without_the_judge_until_the_vm_gate_enforces() {
     let d = tainted_computer_eval(
         "computer@1:exec",
         INTERNAL_COMPUTER_DESTINATION,
@@ -235,8 +235,8 @@ fn tainted_computer_exec_without_rule_is_allowed_without_the_judge() {
         &[],
         false,
     );
-    assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
-    assert_eq!(d.reason, "computer_write");
+    assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
+    assert_eq!(d.reason, "tainted_input");
 }
 
 /// A `computer@1:*` action on `internal:computer` with the given risk, rules, taint and judge.
@@ -279,12 +279,14 @@ fn computer_judged_eval(
 #[test]
 fn computer_reversible_writes_skip_the_judge() {
     for tool in ["computer@1:move", "computer@1:exec", "computer@1:set_value"] {
-        for tainted in [false, true] {
-            let risk = RiskClass::WriteReversible;
-            let d = computer_judged_eval(tool, risk, &[], tainted, JudgeResult::Ask);
-            assert_eq!(stage_of(&d), (Outcome::Allow, "grant"), "{tool} {tainted}");
-            assert_eq!(d.reason, "computer_write", "{tool} {tainted}");
-        }
+        let risk = RiskClass::WriteReversible;
+        let clean = computer_judged_eval(tool, risk, &[], false, JudgeResult::Ask);
+        assert_eq!(stage_of(&clean), (Outcome::Allow, "grant"), "{tool}");
+        assert_eq!(clean.reason, "computer_write", "{tool}");
+        // The judge's Ask is not the decision: taint asks while the VM gate is off.
+        let tainted = computer_judged_eval(tool, risk, &[], true, JudgeResult::Ask);
+        assert_eq!(stage_of(&tainted), (Outcome::Ask, "taint"), "{tool}");
+        assert_eq!(tainted.reason, "tainted_input", "{tool}");
     }
 }
 

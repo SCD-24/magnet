@@ -1,5 +1,6 @@
 //! The computer tool's program actions name no host, so the destination gate has nothing to rule on:
 //! each mode answers them alike, through the public handlers (DB-gated on `DATABASE_URL`).
+//! The VM gate stays off in this fixture, so a tainted reversible computer write asks.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -57,9 +58,9 @@ async fn the_gate_modes_leave_the_program_actions_alone() {
             "stop_program",
             "reversible",
             true,
-            Outcome::Allow,
-            "grant",
-            "computer_write",
+            Outcome::Ask,
+            "taint",
+            "tainted_input",
         ),
         (
             "start_program",

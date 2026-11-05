@@ -233,6 +233,34 @@ describe('magnet umbrella chart (static checks)', () => {
     }
   });
 
+  it('enforces the VM gate on both services in Helm and shadows it in Compose', () => {
+    const gate = (env: Record<string, string> | undefined) => env?.EGRESS_VM_GATE_MODE;
+    const base = parse(read('values.yaml')) as HelmValues;
+    for (const rel of ['values.yaml', 'values-saas.yaml', 'values-selfhost.yaml']) {
+      const values = rel === 'values.yaml' ? base : (parse(read(rel)) as HelmValues);
+      const merged = (name: string) =>
+        rel === 'values.yaml' ? values.services?.[name]?.env : renderedEnv(rel, name);
+      for (const name of ['policy-guard', 'egress-proxy']) {
+        expect(gate(merged(name)), `${rel} ${name}`).toBe('enforce');
+      }
+      expect(merged('policy-guard')?.GATE_MODE, rel).toBe('enforce');
+    }
+    for (const rel of ['values-saas.yaml', 'values-selfhost.yaml']) {
+      expect(renderedEnv(rel, 'egress-proxy').NODE_ENV, rel).toBe('production');
+    }
+    const compose = parse(
+      readFileSync(
+        fileURLToPath(new URL('../deploy/compose/services.generated.yml', import.meta.url)),
+        'utf8',
+      ),
+    ) as { services: Record<string, { environment?: Record<string, string> }> };
+    const composeMode = (name: string) => compose.services[name]?.environment?.EGRESS_VM_GATE_MODE;
+    expect(composeMode('policy-guard')).toBe('shadow');
+    expect(composeMode('egress-proxy')).toBe(composeMode('policy-guard'));
+    expect(composeMode('egress-proxy')).not.toBe('enforce');
+    expect(compose.services['policy-guard']?.environment?.GATE_MODE).toBe('shadow');
+  });
+
   // Rendered env of one service after `-f overlay`: maps merge per key, empty values are dropped.
   const renderedEnv = (overlay: string, name: string): Record<string, string> => {
     const base = parse(read('values.yaml')) as HelmValues;

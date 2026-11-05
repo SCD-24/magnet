@@ -56,6 +56,10 @@ pub const VM_CA_KEY_ENV: &str = "EGRESS_VM_CA_KEY";
 pub const VM_MAX_REQUEST_ENV: &str = "EGRESS_VM_MAX_REQUEST_BYTES";
 /// Env var with the Guard egress-check mode: `off` (default), `shadow` or `enforce`.
 pub const VM_GATE_MODE_ENV: &str = "EGRESS_VM_GATE_MODE";
+/// Opt-out that lets `off` start when `NODE_ENV=production`.
+pub const VM_GATE_ALLOW_OFF_ENV: &str = "EGRESS_VM_GATE_ALLOW_OFF";
+/// Production marker. An off gate refuses to start when this is `production`.
+const NODE_ENV: &str = "NODE_ENV";
 /// Env var with the only hosts root system traffic may reach while the gate enforces.
 pub const VM_SYSTEM_ALLOWLIST_ENV: &str = "EGRESS_VM_SYSTEM_ALLOWLIST";
 /// Default intercepted request body cap (1 GiB).
@@ -84,15 +88,34 @@ pub enum GateMode {
 
 impl GateMode {
     fn parse(get: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
-        match get(VM_GATE_MODE_ENV).as_deref() {
-            None | Some("off") => Ok(Self::Off),
-            Some("shadow") => Ok(Self::Shadow),
-            Some("enforce") => Ok(Self::Enforce),
-            Some(_) => Err(format!(
-                "{VM_GATE_MODE_ENV} must be one of off, shadow, enforce"
-            )),
-        }
+        let mode = match get(VM_GATE_MODE_ENV).as_deref() {
+            None | Some("off") => Self::Off,
+            Some("shadow") => Self::Shadow,
+            Some("enforce") => Self::Enforce,
+            Some(_) => {
+                return Err(format!(
+                    "{VM_GATE_MODE_ENV} must be one of off, shadow, enforce"
+                ));
+            }
+        };
+        refuse_off_in_production(get, mode)?;
+        Ok(mode)
     }
+}
+
+/// Off is the dev default. Production must name shadow or enforce, or opt out explicitly.
+fn refuse_off_in_production(
+    get: &dyn Fn(&str) -> Option<String>,
+    mode: GateMode,
+) -> Result<(), String> {
+    let production = get(NODE_ENV).as_deref() == Some("production");
+    let allow_off = get(VM_GATE_ALLOW_OFF_ENV).as_deref() == Some("1");
+    if mode == GateMode::Off && production && !allow_off {
+        return Err(format!(
+            "{VM_GATE_MODE_ENV} is off while {NODE_ENV}=production; set shadow or enforce, or {VM_GATE_ALLOW_OFF_ENV}=1"
+        ));
+    }
+    Ok(())
 }
 
 /// Settings for the guest-VM listener.

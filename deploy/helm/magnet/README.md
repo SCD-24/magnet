@@ -65,6 +65,32 @@ releases of 43-53 chars can get different object names on `helm upgrade`. Delete
 ExternalSecrets/Secrets (and any leftover hook Jobs) after upgrading, or use a release name of at
 most 42 chars, which never truncates.
 
+## Destination gate
+
+Helm installs run the Policy Guard with `GATE_MODE=enforce` and the Egress Proxy with
+`EGRESS_VM_GATE_MODE=enforce`. Those two VM-gate values are copied from one `vmGateMode` key in
+`deploy/services.yaml`, so a generated chart cannot set them differently. `GATE_MODE` is the
+destination gate for every tool call, not only VM traffic. It also lifts tainted handoffs and
+tainted reversible writes to a host the gate has already allowed.
+
+What changes on upgrade from a cluster that left the gate off:
+
+- A connector, HTTP tool or other call to a host that is not on the user's allow list, and not
+  covered by a live run grant, asks. The card is the Guard's; nothing is sent until it is approved.
+- VM connects to a new public host ask the same way (`approval_required`) instead of connecting.
+- Package installs from the guest still use `EGRESS_VM_SYSTEM_ALLOWLIST` (default `deb.debian.org`).
+  Other hosts the agents already use need allow-list rows before unattended or routine runs, or
+  those runs are refused with no card.
+
+Seed the allow list for the hosts you intend to keep reaching, then upgrade. A tainted computer
+write (including `exec`) stays allowed only while both modes are `enforce`; if either is `shadow`
+or `off`, that write asks.
+
+Rollback is an overlay, not a chart default. Set `services.policy-guard.env.GATE_MODE` and
+`services.egress-proxy.env.EGRESS_VM_GATE_MODE` to the same mode (`shadow`, or `off`) and upgrade.
+Override both. Production (`NODE_ENV=production` on the proxy in the saas and self-host overlays)
+refuses to start when the VM gate is `off` unless `EGRESS_VM_GATE_ALLOW_OFF` is exactly `1`.
+
 ## Adding a service
 
 Edit `deploy/services.yaml`, then run `pnpm deploy:gen`.

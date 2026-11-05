@@ -64,6 +64,8 @@ pub const RESIGNAL_BACKOFF_MAX: Duration = Duration::from_secs(120);
 
 /// Environment variable selecting the destination gate mode.
 const GATE_MODE_VAR: &str = "GATE_MODE";
+/// The egress proxy's VM gate. The computer taint exemption applies only in `enforce`.
+const VM_GATE_MODE_VAR: &str = "EGRESS_VM_GATE_MODE";
 
 /// What the destination gate does with a tool call to a host that is not allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -88,13 +90,13 @@ impl GateMode {
         }
     }
 
-    /// Reads `GATE_MODE`; unset or empty is off and any other unknown value is an error.
-    fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        match get(GATE_MODE_VAR).as_deref() {
+    /// Reads `var`; unset or empty is off and any other unknown value is an error.
+    fn from_var(var: &str, get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        match get(var).as_deref() {
             None | Some("" | "off") => Ok(Self::Off),
             Some("shadow") => Ok(Self::Shadow),
             Some("enforce") => Ok(Self::Enforce),
-            Some(_) => Err(ConfigError(GATE_MODE_VAR.to_string())),
+            Some(_) => Err(ConfigError(var.to_string())),
         }
     }
 }
@@ -156,6 +158,8 @@ pub struct Config {
     pub computer_decision_ttl_secs: i64,
     /// Destination gate mode (`GATE_MODE`).
     pub gate_mode: GateMode,
+    /// VM egress gate (`EGRESS_VM_GATE_MODE`). Off and shadow ask on a tainted computer write.
+    pub vm_gate_mode: GateMode,
 }
 
 impl Config {
@@ -166,7 +170,8 @@ impl Config {
 
     /// Reads the configuration through `get` (an environment lookup).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let gate_mode = GateMode::from_lookup(&get)?;
+        let gate_mode = GateMode::from_var(GATE_MODE_VAR, &get)?;
+        let vm_gate_mode = GateMode::from_var(VM_GATE_MODE_VAR, &get)?;
         let req = |k: &str| get(k).ok_or_else(|| ConfigError(k.to_string()));
         let or = |k: &str, d: &str| get(k).unwrap_or_else(|| d.to_string());
         let max_age = match get("STEP_UP_MAX_AGE_SECS") {
@@ -217,6 +222,7 @@ impl Config {
             temporal_namespace: req("TEMPORAL_NAMESPACE")?,
             computer_decision_ttl_secs: computer_ttl,
             gate_mode,
+            vm_gate_mode,
         })
     }
 }
@@ -285,7 +291,9 @@ mod tests {
 
     #[test]
     fn gate_mode_defaults_to_off_and_an_unknown_value_is_an_error() {
-        assert_eq!(parse(&env(&[])).unwrap().gate_mode, GateMode::Off);
+        let unset = parse(&env(&[])).unwrap();
+        assert_eq!(unset.gate_mode, GateMode::Off);
+        assert_eq!(unset.vm_gate_mode, GateMode::Off);
         for (value, want) in [
             ("", GateMode::Off),
             ("off", GateMode::Off),
@@ -299,6 +307,9 @@ mod tests {
             let err = parse(&env(&[("GATE_MODE", bad)])).unwrap_err();
             assert_eq!(err.0, "GATE_MODE", "{bad}");
         }
+        let vm = parse(&env(&[("EGRESS_VM_GATE_MODE", "enforce")])).unwrap();
+        assert_eq!(vm.vm_gate_mode, GateMode::Enforce);
+        assert_eq!(vm.gate_mode, GateMode::Off);
     }
 
     #[test]

@@ -104,6 +104,8 @@ pub struct Deps {
     pub signals: Arc<dyn WorkflowSignals>,
     /// Destination gate mode.
     pub gate_mode: GateMode,
+    /// VM egress gate. The computer taint exemption applies only while this enforces.
+    pub vm_gate_mode: GateMode,
 }
 
 /// The `PolicyGuard` gRPC service.

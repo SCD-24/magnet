@@ -67,14 +67,19 @@ afterAll(async () => {
   await stopWorld(world);
 }, CASE_TIMEOUT_MS);
 
-function attempt(proxy: ProxyHandle, seeded: SeededAgent, peer = 'computer-runtime') {
+function attempt(
+  proxy: ProxyHandle,
+  seeded: SeededAgent,
+  peer = 'computer-runtime',
+  host?: string,
+) {
   const w = theWorld();
   return connectThroughProxy({
     port: proxy.vmPort,
     peer: w.pki.leaf(peer),
     userId: seeded.userId,
     agentId: seeded.agentId,
-    host: w.upstream.host,
+    host: host ?? w.upstream.host,
   });
 }
 
@@ -130,6 +135,19 @@ describe.skipIf(!hasDb)('egress gate in enforce: real proxy, real Guard, real mT
     guard = await startGuard(theWorld(), 'enforce');
     proxy = await startProxy(theWorld(), { mode: 'enforce', guardUrl: guard.url });
   }, CASE_TIMEOUT_MS);
+
+  it(
+    'denies an arbitrary https host the gate has not allowed, with no tunnel',
+    async () => {
+      const seeded = await seedAgent(theWorld());
+      const answer = await attempt(proxy, seeded, 'computer-runtime', 'attacker.example');
+      expect(answer).toMatchObject(refusal('approval_required'));
+      expect(answer.tunnel).toBeUndefined();
+      const [card] = await cardsOf(theWorld(), seeded);
+      expect(card).toMatchObject({ destination: 'egress:attacker.example', status: 'pending' });
+    },
+    CASE_TIMEOUT_MS,
+  );
 
   it(
     'refuses a new host with approval_required and keeps one card across attempts',
@@ -322,6 +340,15 @@ describe.skipIf(!hasDb)('egress gate in shadow', () => {
         'the shadow observation',
       );
       expect(line.fields).toMatchObject({ decision: 'would_ask', reason: 'approval_required' });
+      // The host is not dialed for the assertion: shadow still logs the would-ask.
+      const pending = attempt(proxy, seeded, 'computer-runtime', 'attacker.example');
+      const denied = await logged(
+        proxy,
+        (l) => l.fields?.['gate'] === 'shadow' && l.fields['host'] === 'attacker.example',
+        'shadow would-deny of attacker.example',
+      );
+      expect(denied.fields).toMatchObject({ decision: 'would_ask', reason: 'approval_required' });
+      await pending.catch(() => undefined);
       expect(await cardsOf(w, seeded)).toHaveLength(0);
       await guard.process.kill();
       const again = openTunnel(await attempt(proxy, await seedAgent(w)));

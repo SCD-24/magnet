@@ -13,7 +13,7 @@ use super::shadow::{
     observe_request, EgressCheck, ShadowChecker, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES,
     MAX_CONCURRENT_CHECKS,
 };
-use super::{GateMode, VmConfig, VM_GATE_MODE_ENV};
+use super::{GateMode, VmConfig, VM_GATE_ALLOW_OFF_ENV, VM_GATE_MODE_ENV};
 use crate::decision::{GateEvent, GateOutcome};
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -240,4 +240,37 @@ fn gate_mode_defaults_off_and_rejects_unknown_values() {
     for bad in ["", "Shadow", "on", "true"] {
         assert!(mode(bad).is_err(), "{bad:?}");
     }
+}
+
+fn owned_env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+    let owned: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+        .collect();
+    move |key| {
+        owned
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.clone())
+    }
+}
+
+#[test]
+fn off_refuses_to_start_in_production_unless_opted_out() {
+    let off = VmConfig::from_vars(owned_env(&[("NODE_ENV", "production")]));
+    assert!(off.is_err(), "production off must not start");
+    let opted = [
+        ("NODE_ENV", "production"),
+        (VM_GATE_MODE_ENV, "off"),
+        (VM_GATE_ALLOW_OFF_ENV, "1"),
+    ];
+    let opted = VmConfig::from_vars(owned_env(&opted)).unwrap();
+    assert_eq!(opted.gate_mode, GateMode::Off);
+    for mode in ["shadow", "enforce"] {
+        let set = [("NODE_ENV", "production"), (VM_GATE_MODE_ENV, mode)];
+        assert!(VmConfig::from_vars(owned_env(&set)).is_ok(), "{mode}");
+    }
+    let dev = [("NODE_ENV", "development"), (VM_GATE_MODE_ENV, "off")];
+    let dev = VmConfig::from_vars(owned_env(&dev)).unwrap();
+    assert_eq!(dev.gate_mode, GateMode::Off);
 }

@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { interpolate } from './dev-all-env.mjs';
 import { resolveTlsDir, secretFilesOf, tlsSpec } from './dev-all-tls.mjs';
+import { stampVmGate } from './gen-deploy.mjs';
 
 const INFRA_HOSTS = ['postgres', 'keycloak', 'temporal', 'vault', 'minio', 'spire-server'];
 const DEFAULT_PG_PORT = '5432';
@@ -231,7 +232,7 @@ export function buildServiceList(manifest, rawDotenv, options) {
     tlsBase: options.tlsDir ?? resolveTlsDir(options.composeDir),
     pgPort: dotenv.POSTGRES_PORT || DEFAULT_PG_PORT,
   };
-  return manifest.services.map((svc) => buildSpec(svc, dotenv, ctx));
+  return stampVmGate(manifest).map((svc) => buildSpec(svc, dotenv, ctx));
 }
 
 /**

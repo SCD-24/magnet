@@ -2,7 +2,41 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { checkDependsOn, loadServices, renderCompose } from '../scripts/gen-deploy.mjs';
+import {
+  checkDependsOn,
+  loadServices,
+  renderCompose,
+  vmGateModeErrors,
+} from '../scripts/gen-deploy.mjs';
+
+describe('vm gate mode', () => {
+  it('rejects two services that disagree with each other or with vmGateMode', () => {
+    const errors = vmGateModeErrors({
+      vmGateMode: { helm: 'enforce', compose: 'shadow' },
+      services: [
+        { name: 'policy-guard', helmEnv: { EGRESS_VM_GATE_MODE: 'enforce' } },
+        {
+          name: 'egress-proxy',
+          helmEnv: { EGRESS_VM_GATE_MODE: 'off' },
+          compose: { env: { EGRESS_VM_GATE_MODE: 'enforce' } },
+        },
+      ],
+    });
+    expect(errors.join('\n')).toContain('EGRESS_VM_GATE_MODE helm disagrees');
+    expect(errors.join('\n')).toContain(
+      'egress-proxy sets EGRESS_VM_GATE_MODE=enforce for compose',
+    );
+  });
+
+  it('accepts the shared mode when neither service sets its own', () => {
+    expect(
+      vmGateModeErrors({
+        vmGateMode: { helm: 'enforce', compose: 'shadow' },
+        services: [{ name: 'policy-guard' }, { name: 'egress-proxy' }],
+      }),
+    ).toEqual([]);
+  });
+});
 
 describe('deploy config drift', () => {
   it('generated Compose and Helm files match deploy/services.yaml', () => {
