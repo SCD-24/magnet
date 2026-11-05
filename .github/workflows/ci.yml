@@ -152,9 +152,15 @@ jobs:
       # them freeze the object store to prove requests fail fast instead of hanging.
       MINIO_ROOT_USER: ci-minio-user
       MINIO_ROOT_PASSWORD: ci-only-password
+      # One MinIO user per service, created by bootstrap-buckets.sh below. The end-to-end tests run
+      # as platform-api's user; the scoped-user and checkpoint tests use the others' passwords.
+      MINIO_PLATFORM_API_PASSWORD: ci-only-password-api
+      MINIO_AGENT_WORKER_PASSWORD: ci-only-password-worker
+      MINIO_COMPUTER_RUNTIME_PASSWORD: ci-only-password-runtime
+      MINIO_MC_IMAGE: magnet/minio-dev:ci
       SHARED_FILES_S3_ENDPOINT: http://127.0.0.1:9000
-      SHARED_FILES_S3_ACCESS_KEY: ci-minio-user
-      SHARED_FILES_S3_SECRET_KEY: ci-only-password
+      SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
+      SHARED_FILES_S3_SECRET_KEY: ci-only-password-api
       SHARED_FILES_S3_PAUSE_COMMAND: docker pause minio
       SHARED_FILES_S3_RESUME_COMMAND: docker unpause minio
     steps:
@@ -191,13 +197,15 @@ jobs:
           cache-from: type=gha,scope=minio
           cache-to: type=gha,mode=max,scope=minio
 
-      - name: Start MinIO and create the magnet-shared bucket
+      - name: Start MinIO and create the magnet-shared bucket and service users
         run: |
           docker run -d --name minio --network host \
             -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
             magnet/minio-dev:ci server /data
           docker run --rm --network host \
             -e MINIO_ENDPOINT=http://127.0.0.1:9000 -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            -e MINIO_PLATFORM_API_PASSWORD -e MINIO_AGENT_WORKER_PASSWORD \
+            -e MINIO_COMPUTER_RUNTIME_PASSWORD \
             -v "$PWD/infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro" \
             --entrypoint /bin/sh magnet/minio-dev:ci /bootstrap-buckets.sh magnet-shared
 

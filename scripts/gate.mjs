@@ -36,6 +36,12 @@ const UNIT_ENV_CLEARED = {
   SHARED_FILES_S3_ENDPOINT: undefined,
   SHARED_FILES_S3_ACCESS_KEY: undefined,
   SHARED_FILES_S3_SECRET_KEY: undefined,
+  MINIO_ROOT_USER: undefined,
+  MINIO_ROOT_PASSWORD: undefined,
+  MINIO_PLATFORM_API_PASSWORD: undefined,
+  MINIO_AGENT_WORKER_PASSWORD: undefined,
+  MINIO_COMPUTER_RUNTIME_PASSWORD: undefined,
+  MINIO_MC_IMAGE: undefined,
   REQUIRE_INTEGRATION_SERVICES: undefined,
   VITEST_SUITE: 'unit',
 };
@@ -54,6 +60,18 @@ export const REQUIRED_ENV = [
   ],
   ['SHARED_FILES_S3_ACCESS_KEY', 'MinIO access key (from .env)'],
   ['SHARED_FILES_S3_SECRET_KEY', 'MinIO secret key (from .env)'],
+  ['MINIO_ROOT_USER', 'MinIO root user the scoped-user test provisions with (from .env)'],
+  ['MINIO_ROOT_PASSWORD', 'MinIO root password (from .env)'],
+  ['MINIO_PLATFORM_API_PASSWORD', 'password of the magnet-platform-api MinIO user (from .env)'],
+  ['MINIO_AGENT_WORKER_PASSWORD', 'password of the magnet-agent-worker MinIO user (from .env)'],
+  [
+    'MINIO_COMPUTER_RUNTIME_PASSWORD',
+    'password of the magnet-computer-runtime MinIO user (from .env)',
+  ],
+  [
+    'MINIO_MC_IMAGE',
+    'image holding mc that re-runs infra/minio/bootstrap-buckets.sh, e.g. the magnet/minio-dev build',
+  ],
   [
     'TEMPORAL_TEST_SERVER',
     'set it explicitly, e.g. TEMPORAL_TEST_SERVER=1; the gate does not use the silent default',

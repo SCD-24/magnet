@@ -12,9 +12,8 @@ import {
   REAL_SERVICES,
   deriveEnv,
   readManifest,
-  realStoreEnv,
-  S3_KEYS,
 } from './core-flow-e2e-harness.js';
+import { realStoreEnv, S3_KEYS, WORKER_S3_USER } from './core-flow-e2e-store-harness.js';
 import type { Targets } from './core-flow-e2e-harness.js';
 
 const DB_URL = 'postgres://magnet:ci-only-password@127.0.0.1:55541/magnet';
@@ -100,19 +99,28 @@ describe('core-flow harness environment', () => {
     expect(Object.keys(full).filter((key) => !(key in dropped))).toEqual(['REGISTRY_URL']);
   });
 
-  it('leaves the object store to the run: manifest store keys are wired out, real ones pass through', () => {
-    const real = {
+  it('leaves the object store to the run: manifest store keys are wired out, the worker gets its own user', () => {
+    const run = {
       SHARED_FILES_S3_ENDPOINT: 'http://127.0.0.1:59000',
-      SHARED_FILES_S3_ACCESS_KEY: 'ci-minio-user',
-      SHARED_FILES_S3_SECRET_KEY: 'ci-only-password',
+      SHARED_FILES_S3_ACCESS_KEY: 'magnet-platform-api',
+      SHARED_FILES_S3_SECRET_KEY: 'ci-only-password-api',
+      MINIO_AGENT_WORKER_PASSWORD: 'ci-only-password-worker',
     };
     for (const key of S3_KEYS) {
       expect(isWiredOut('agent-worker', key)).toBe(true);
       expect(deriveEnv('agent-worker', DB_URL, TARGETS).env).not.toHaveProperty(key);
     }
-    expect(realStoreEnv({ ...real, UNRELATED: 'x' })).toEqual(real);
-    expect(realStoreEnv({ ...real, SHARED_FILES_S3_SECRET_KEY: '' })).toEqual({});
+    expect(realStoreEnv({ ...run, UNRELATED: 'x' })).toEqual({
+      SHARED_FILES_S3_ENDPOINT: 'http://127.0.0.1:59000',
+      SHARED_FILES_S3_ACCESS_KEY: WORKER_S3_USER,
+      SHARED_FILES_S3_SECRET_KEY: 'ci-only-password-worker',
+    });
+    expect(WORKER_S3_USER).toBe('magnet-agent-worker');
+    expect(realStoreEnv({ ...run, SHARED_FILES_S3_ENDPOINT: '' })).toEqual({});
     expect(realStoreEnv({})).toEqual({});
+    expect(() => realStoreEnv({ ...run, MINIO_AGENT_WORKER_PASSWORD: '' })).toThrow(
+      /MINIO_AGENT_WORKER_PASSWORD/,
+    );
   });
 
   it('fails loudly when a real service would keep a dev-default localhost endpoint', () => {

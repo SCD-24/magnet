@@ -10,7 +10,7 @@
  * `INTEGRATION_CARGO_FEATURES="firecracker-it"`), in which case it runs with `--features`.
  * `INTEGRATION_REPORT_DIR` overrides where the Vitest JSON reports go (default `test-results`); `pnpm gate` uses it.
  * Usage: DATABASE_URL=postgres://... SHARED_FILES_S3_ENDPOINT=... SHARED_FILES_S3_ACCESS_KEY=...
- * SHARED_FILES_S3_SECRET_KEY=... pnpm test:integration
+ * SHARED_FILES_S3_SECRET_KEY=... MINIO_ROOT_USER=... MINIO_ROOT_PASSWORD=... MINIO_*_PASSWORD=... MINIO_MC_IMAGE=... pnpm test:integration
  */
 import console from 'node:console';
 import { spawnSync } from 'node:child_process';
@@ -45,6 +45,15 @@ const S3_VARS = [
   'SHARED_FILES_S3_ENDPOINT',
   'SHARED_FILES_S3_ACCESS_KEY',
   'SHARED_FILES_S3_SECRET_KEY',
+];
+/** MinIO root credentials, per-service passwords and the mc image of the scoped-user tests. */
+const MINIO_VARS = [
+  'MINIO_ROOT_USER',
+  'MINIO_ROOT_PASSWORD',
+  'MINIO_PLATFORM_API_PASSWORD',
+  'MINIO_AGENT_WORKER_PASSWORD',
+  'MINIO_COMPUTER_RUNTIME_PASSWORD',
+  'MINIO_MC_IMAGE',
 ];
 
 /**
@@ -262,8 +271,12 @@ function envProblem() {
     return 'DATABASE_URL must be set (see README "Integration tests").';
   }
   const missingS3 = S3_VARS.filter((name) => !process.env[name]);
-  if (missingS3.length === 0) return undefined;
-  return `${missingS3.join(', ')} must be set to a MinIO with the magnet-shared bucket (see README "Integration tests").`;
+  if (missingS3.length > 0) {
+    return `${missingS3.join(', ')} must be set to a MinIO with the magnet-shared bucket (see README "Integration tests").`;
+  }
+  const missingMinio = MINIO_VARS.filter((name) => !process.env[name]);
+  if (missingMinio.length === 0) return undefined;
+  return `${missingMinio.join(', ')} must be set for the scoped MinIO user tests (see README "Integration tests").`;
 }
 
 /**

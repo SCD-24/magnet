@@ -1,8 +1,10 @@
 /**
  * Checkpointed tool results in a real MinIO `magnet-shared` bucket (issue #270): a result saved by
  * one worker's store client is read back through a fresh client, as a retried activity that lands
- * on another worker would. Needs `SHARED_FILES_S3_ENDPOINT`, `_ACCESS_KEY` and `_SECRET_KEY`;
- * skipped without them, and failing instead under `REQUIRE_INTEGRATION_SERVICES=1`.
+ * on another worker would. Runs as agent-worker's own MinIO user (`magnet-agent-worker`, created
+ * by infra/minio/bootstrap-buckets.sh), so it also proves the worker's policy covers its real
+ * calls. Needs `SHARED_FILES_S3_ENDPOINT` and `MINIO_AGENT_WORKER_PASSWORD`; skipped without
+ * them, and failing instead under `REQUIRE_INTEGRATION_SERVICES=1`.
  */
 import { randomUUID } from 'node:crypto';
 import { SHARED_BUCKET, createS3Store } from '@magnet/db';
@@ -16,9 +18,9 @@ import {
 import type { CheckpointRound } from './checkpoint.js';
 
 const endpoint = process.env['SHARED_FILES_S3_ENDPOINT'];
-const accessKey = process.env['SHARED_FILES_S3_ACCESS_KEY'];
-const secretKey = process.env['SHARED_FILES_S3_SECRET_KEY'];
-const configured = endpoint !== undefined && accessKey !== undefined && secretKey !== undefined;
+const accessKey = 'magnet-agent-worker';
+const secretKey = process.env['MINIO_AGENT_WORKER_PASSWORD'];
+const configured = endpoint !== undefined && secretKey !== undefined;
 
 const usage: StepUsage = {
   model: 'm',
@@ -36,7 +38,7 @@ const client = () =>
   sharedFilesResultStore(
     createS3Store({
       endpoint: endpoint ?? '',
-      accessKey: accessKey ?? '',
+      accessKey,
       secretKey: secretKey ?? '',
       region: process.env['SHARED_FILES_S3_REGION'],
       bucket: SHARED_BUCKET,
@@ -45,8 +47,10 @@ const client = () =>
 
 if (!configured && process.env['REQUIRE_INTEGRATION_SERVICES'] === '1') {
   describe('step checkpoints in MinIO (services required)', () => {
-    it('has the SHARED_FILES_S3_* variables', () => {
-      throw new Error('REQUIRE_INTEGRATION_SERVICES=1 but SHARED_FILES_S3_* is unset');
+    it('has the MinIO variables', () => {
+      throw new Error(
+        'REQUIRE_INTEGRATION_SERVICES=1 but SHARED_FILES_S3_ENDPOINT or MINIO_AGENT_WORKER_PASSWORD is unset',
+      );
     });
   });
 }

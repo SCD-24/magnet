@@ -103,7 +103,7 @@ The quota is enforced inside the write transaction under a per-user advisory loc
 
 `src/shared-files-s3.db.test.ts` (round trip, bucket privacy, actors in the event log, tenancy, traversal, VM states) and `src/shared-files-s3-limits.db.test.ts` (quota and races under concurrency, store/database failures, size limits, a frozen object store) drive the real routes over real Postgres RLS and a real MinIO. They are skipped unless `DATABASE_URL` and `SHARED_FILES_S3_ENDPOINT`/`_ACCESS_KEY`/`_SECRET_KEY` are all set, and fails instead when `REQUIRE_INTEGRATION_SERVICES=1` (`pnpm test:integration`, CI `Integration`).
 
-Locally (any MinIO with a private `magnet-shared` bucket works; `infra/minio/bootstrap-buckets.sh` creates it):
+Locally (any MinIO with a private `magnet-shared` bucket works; `infra/minio/bootstrap-buckets.sh` creates it and needs the root credentials plus `MINIO_PLATFORM_API_PASSWORD`, `MINIO_AGENT_WORKER_PASSWORD` and `MINIO_COMPUTER_RUNTIME_PASSWORD`):
 
 ```sh
 createdb -h localhost -U postgres s190

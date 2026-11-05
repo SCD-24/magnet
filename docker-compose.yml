@@ -209,8 +209,8 @@ services:
     volumes:
       - minio-data:/data
 
-  # One-shot: creates the private magnet-shared bucket (shared folder bytes) on every `up`;
-  # existing buckets are left as they are.
+  # One-shot: creates the private magnet-shared bucket (shared folder bytes) and one scoped MinIO
+  # user per service on every `up`; existing buckets and objects are left as they are.
   minio-init:
     build:
       context: ./infra/minio
@@ -223,6 +223,9 @@ services:
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set in .env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in .env}
+      MINIO_PLATFORM_API_PASSWORD: ${MINIO_PLATFORM_API_PASSWORD:?set in .env}
+      MINIO_AGENT_WORKER_PASSWORD: ${MINIO_AGENT_WORKER_PASSWORD:?set in .env}
+      MINIO_COMPUTER_RUNTIME_PASSWORD: ${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}
     volumes:
       - ./infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro
     depends_on:

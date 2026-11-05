@@ -32,7 +32,7 @@ const manifest = parse(read('../deploy/services.yaml')) as Manifest;
 const exampleText = read('../.env.example');
 const exampleKeys = Object.keys(parseEnv(exampleText));
 
-const SECRET_KEY = /(_DB_PASSWORD|^(POSTGRES|KEYCLOAK_ADMIN|MINIO_ROOT)_PASSWORD)$/;
+const SECRET_KEY = /(_DB_PASSWORD|^(POSTGRES|KEYCLOAK_ADMIN|MINIO_[A-Z_]+)_PASSWORD)$/;
 
 const counter = (): (() => string) => {
   let n = 0;

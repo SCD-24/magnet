@@ -37,6 +37,7 @@ import type { Closer } from './core-flow-e2e-edge-harness.js';
 import type { GuardStub } from '../../../../services/agent-runtime/src/agent-message-e2e-harness.js';
 import { openStreamCapture } from './agent-message-e2e-platform-harness.js';
 import { preflightRuntime, preflightWorker } from './core-flow-e2e-preflight-harness.js';
+import { realStoreEnv, S3_KEYS } from './core-flow-e2e-store-harness.js';
 import { roomHarness } from './core-flow-e2e-rooms-harness.js';
 import type { RoomHarness } from './core-flow-e2e-rooms-harness.js';
 import type { StreamCapture } from './agent-message-e2e-platform-harness.js';
@@ -84,14 +85,6 @@ export const COMPUTER_WIRING_KEYS: readonly string[] = [
   'COMPUTER_TLS_KEY',
   'COMPUTER_TLS_CA',
 ];
-
-export const S3_KEYS = ['ENDPOINT', 'ACCESS_KEY', 'SECRET_KEY'].map((k) => `SHARED_FILES_S3_${k}`);
-
-/** The run's real object store (CI: MinIO, `magnet-shared`) from `env`: all of S3_KEYS, else `{}`. */
-export function realStoreEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  const set = S3_KEYS.map((key) => [key, env[key] ?? ''] as const);
-  return set.some(([, value]) => value === '') ? {} : Object.fromEntries(set);
-}
 
 /** Whether the harness leaves `key` out of `service`'s env (it needs a service not run in-process). */
 export function isWiredOut(service: string, key: string): boolean {

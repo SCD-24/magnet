@@ -349,14 +349,57 @@ describe('docker-compose.yml', () => {
     expect(read('../infra/minio/Dockerfile')).toContain('COPY --from=mc-build /out/mc /usr/bin/mc');
   });
 
+  it('gives minio-init one required password per service and runs no service as MinIO root', () => {
+    const init = services['minio-init'] as
+      (Service & { environment?: Record<string, string> }) | undefined;
+    for (const name of ['PLATFORM_API', 'AGENT_WORKER', 'COMPUTER_RUNTIME']) {
+      expect(init?.environment?.[`MINIO_${name}_PASSWORD`]).toBe(
+        '${' + `MINIO_${name}_PASSWORD:?set in .env}`,
+      );
+      expect(envText).toMatch(new RegExp(`^MINIO_${name}_PASSWORD=$`, 'm'));
+    }
+    const runtime = Object.fromEntries(envEntries(generated['computer-runtime'] as Service));
+    expect(runtime.SHARED_FILES_S3_ACCESS_KEY).toBe('magnet-computer-runtime');
+    expect(runtime.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_COMPUTER_RUNTIME_PASSWORD:?');
+    expect(generatedText).not.toMatch(/MINIO_ROOT_(USER|PASSWORD)/);
+  });
+
+  it('creates one scoped user and policy per service without echoing secrets or failing silently', () => {
+    const script = read('../infra/minio/bootstrap-buckets.sh');
+    for (const name of ['PLATFORM_API', 'AGENT_WORKER', 'COMPUTER_RUNTIME']) {
+      expect(script).toContain(
+        `: "\${MINIO_${name}_PASSWORD:?MINIO_${name}_PASSWORD is required}"`,
+      );
+    }
+    expect(script).toContain('MIN_SECRET_LENGTH=8');
+    expect(script).not.toMatch(/set -\w*x|echo .*PASSWORD/);
+    expect(script).toContain('mc admin user add local "$user" "$password"');
+    expect(script).toContain('mc admin policy create local "$user"');
+    // attach is skipped only when the user already carries the policy; other failures stop the script
+    expect(script).toContain('mc admin user info local "$user" | grep -q "PolicyName: $user');
+    expect(script).toContain('mc admin policy attach local "$user" --user "$user"');
+    expect(script).not.toMatch(/attach[^\n]*\|\|/);
+    expect(script).not.toMatch(/mc (rb|rm)\b/);
+    // agent-worker: its checkpoint prefix only
+    const worker = script.slice(
+      script.indexOf('worker_policy()'),
+      script.indexOf('platform_policy()'),
+    );
+    expect(worker).toContain('arn:aws:s3:::$SHARED_BUCKET/$CHECKPOINT_PREFIX/*');
+    expect(worker).not.toContain('Deny');
+    expect(worker.match(/"Resource"/g)).toHaveLength(2);
+    expect(script).toContain('CHECKPOINT_PREFIX=step-checkpoints');
+    expect(script).toContain('RUNTIME_PREFIX=shared');
+  });
+
   it('wires SHARED_FILES_S3_* into agent-worker for Compose and Kubernetes (#295)', () => {
     const worker = generated['agent-worker'] as Service & {
       depends_on?: Record<string, { condition: string }>;
     };
     const env = Object.fromEntries(envEntries(worker));
     expect(env.SHARED_FILES_S3_ENDPOINT).toBe('http://minio:9000');
-    expect(env.SHARED_FILES_S3_ACCESS_KEY).toContain('${MINIO_ROOT_USER');
-    expect(env.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_ROOT_PASSWORD');
+    expect(env.SHARED_FILES_S3_ACCESS_KEY).toBe('magnet-agent-worker');
+    expect(env.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_AGENT_WORKER_PASSWORD:?');
     expect(worker.depends_on?.['minio-init']).toEqual({
       condition: 'service_completed_successfully',
     });
@@ -385,8 +428,8 @@ describe('docker-compose.yml', () => {
     };
     const env = Object.fromEntries(envEntries(api));
     expect(env.SHARED_FILES_S3_ENDPOINT).toBe('http://minio:9000');
-    expect(env.SHARED_FILES_S3_ACCESS_KEY).toContain('${MINIO_ROOT_USER');
-    expect(env.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_ROOT_PASSWORD');
+    expect(env.SHARED_FILES_S3_ACCESS_KEY).toBe('magnet-platform-api');
+    expect(env.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_PLATFORM_API_PASSWORD:?');
     expect(api.depends_on?.['minio-init']).toEqual({
       condition: 'service_completed_successfully',
     });
@@ -530,6 +573,8 @@ describe('docker-compose.yml', () => {
         if (value.startsWith('/var/run/magnet/')) continue;
         // Plain endpoint URLs (e.g. EGRESS_KEYS_URL, the mTLS endpoint policy-guard pushes signing keys to) carry no credentials.
         if (key.endsWith('_URL') && /^https?:\/\/[^@/]+(\/|$)/.test(value)) continue;
+        // The S3 access key id is the fixed, non-secret name of the service's MinIO user.
+        if (key === 'SHARED_FILES_S3_ACCESS_KEY') continue;
         if (/PASSWORD|TOKEN|SECRET|KEY/.test(key)) expect(value, `${name}.${key}`).toContain('${');
       }
     }

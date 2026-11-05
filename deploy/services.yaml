@@ -131,10 +131,10 @@ services:
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
         COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
-        # Shared folder: the MinIO root credentials the default stack already requires (as
-        # agent-worker's are); the magnet-shared bucket is created by the minio-init one-shot.
-        SHARED_FILES_S3_ACCESS_KEY: '${MINIO_ROOT_USER:?set in .env}'
-        SHARED_FILES_S3_SECRET_KEY: '${MINIO_ROOT_PASSWORD:?set in .env}'
+        # Shared folder: platform-api's own MinIO user (not root); the minio-init one-shot creates
+        # the magnet-shared bucket and the user with this password.
+        SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
+        SHARED_FILES_S3_SECRET_KEY: '${MINIO_PLATFORM_API_PASSWORD:?set in .env}'
         # Plaintext registry AgentAdmin/ChannelLinks fallback (REGISTRY_URL) needs the opt-in; remove
         # once platform-api uses REGISTRY_MTLS_URL (#422).
         MAGNET_INSECURE_DEV_AUTH: '1'
@@ -398,11 +398,10 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-        # Reuse the MinIO root credentials the default stack already requires (as .env.example
-        # documents for the SHARED_FILES_S3_* settings); the magnet-shared bucket is created by
-        # the minio-init one-shot.
-        SHARED_FILES_S3_ACCESS_KEY: '${MINIO_ROOT_USER:?set in .env}'
-        SHARED_FILES_S3_SECRET_KEY: '${MINIO_ROOT_PASSWORD:?set in .env}'
+        # agent-worker's own MinIO user, limited to the step-checkpoints/ prefix (not root); the
+        # minio-init one-shot creates the user with this password.
+        SHARED_FILES_S3_ACCESS_KEY: magnet-agent-worker
+        SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
         # ExecuteComputerAction on computer-runtime over mTLS; tls-init issues the client cert
         # (SPIFFE id spiffe://magnet.local/agent-worker). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241
@@ -893,8 +892,8 @@ services:
         FIRECRACKER_EGRESS_PROXY_ADDR: egress-proxy:4213
         FIRECRACKER_OBJECT_STORE_ADDR: minio:9000
         SHARED_FILES_S3_ENDPOINT: http://minio:9000
-        SHARED_FILES_S3_ACCESS_KEY: '${MINIO_ROOT_USER:?set in .env}'
-        SHARED_FILES_S3_SECRET_KEY: '${MINIO_ROOT_PASSWORD:?set in .env}'
+        SHARED_FILES_S3_ACCESS_KEY: magnet-computer-runtime
+        SHARED_FILES_S3_SECRET_KEY: '${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}'
         # The vm-issuer intermediate CA tls-init issues (compose.secretFiles); ignored by the fake.
         VM_ISSUER_CA_CERT: /var/run/magnet/vm-issuer/vm-issuer.crt
         VM_ISSUER_CA_KEY: /var/run/magnet/vm-issuer/vm-issuer.key
