@@ -6,6 +6,7 @@ use std::sync::Arc;
 use egress_proxy::credentials::{CredentialStore, NoCredentials, VaultStore};
 use egress_proxy::proxy::{self, ProxyConfig, ProxyState, ALLOWLIST_ENV, DEFAULT_PROXY_PORT};
 use egress_proxy::vm::gate::{warn_if_no_system_hosts, EnforceGate};
+use egress_proxy::vm::report::{self as gate_report, REPORT_EVERY};
 use egress_proxy::vm::shadow::{GuardCheck, ShadowChecker, GUARD_URL_ENV};
 use egress_proxy::vm::{GateMode, VmConfig};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
@@ -43,7 +44,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     log_private_allowlist(&config);
-    wire_gate(&mut config.vm, &tls)?;
+    let guard = wire_gate(&mut config.vm, &tls)?;
+    if let Some(guard) = guard {
+        tokio::spawn(gate_report::run(guard, config.vm.gate_mode, REPORT_EVERY));
+    }
     let vm_port = config.vm.port;
     let proxy_state = Arc::new(ProxyState::with_config(
         state.clone(),
@@ -91,22 +95,26 @@ async fn spawn_vm_listener(
     Ok(())
 }
 
-/// The Guard client, built only when the gate is on so that `off` needs no
-/// Guard URL: a shadow checker or the enforcing gate, by mode.
-fn wire_gate(vm: &mut VmConfig, tls: &MtlsConfig) -> Result<(), Box<dyn std::error::Error>> {
-    if vm.gate_mode == GateMode::Off {
-        return Ok(());
+/// The Guard client: a shadow checker or the enforcing gate, by mode. `off`
+/// builds no client and needs no Guard URL, so it never touches the Guard. The
+/// client is returned for the mode report.
+fn wire_gate(
+    vm: &mut VmConfig,
+    tls: &MtlsConfig,
+) -> Result<Option<Arc<GuardCheck>>, Box<dyn std::error::Error>> {
+    if !gate_report::reports_mode(vm.gate_mode) {
+        return Ok(None);
     }
     let url = std::env::var(GUARD_URL_ENV).map_err(|_| format!("{GUARD_URL_ENV} must be set"))?;
     let backend = Arc::new(GuardCheck::connect(&url, tls)?);
     tracing::info!(mode = ?vm.gate_mode, "egress.vm_gate");
     if vm.gate_mode == GateMode::Enforce {
-        vm.gate = Some(Arc::new(EnforceGate::new(backend)));
+        vm.gate = Some(Arc::new(EnforceGate::new(backend.clone())));
     } else {
-        vm.shadow = Some(Arc::new(ShadowChecker::new(backend)));
+        vm.shadow = Some(Arc::new(ShadowChecker::new(backend.clone())));
     }
     warn_if_no_system_hosts(vm);
-    Ok(())
+    Ok(Some(backend))
 }
 
 /// Private destinations weaken the public-only guarantee: always make them visible.

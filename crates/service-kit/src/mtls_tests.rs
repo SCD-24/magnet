@@ -17,9 +17,9 @@ use guard_proto::guard::v1::{
     ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
     ListDestinationBundlesRequest, ListDestinationBundlesResponse, RaiseEgressApprovalRequest,
     RaiseEgressApprovalResponse, RemoveDestinationAllowRequest, RemoveDestinationAllowResponse,
-    RemoveDestinationBundleRequest, RemoveDestinationBundleResponse, SetAgentOverrideRequest,
-    SetAgentOverrideResponse, SetDestinationBundleAllowedRequest, SetSkipAllRequest,
-    SetSkipAllResponse,
+    RemoveDestinationBundleRequest, RemoveDestinationBundleResponse, ReportEgressGateModeRequest,
+    ReportEgressGateModeResponse, SetAgentOverrideRequest, SetAgentOverrideResponse,
+    SetDestinationBundleAllowedRequest, SetSkipAllRequest, SetSkipAllResponse,
 };
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
@@ -119,6 +119,13 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<GetGateModeRequest>,
     ) -> Result<Response<GetGateModeResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn report_egress_gate_mode(
+        &self,
+        _: Request<ReportEgressGateModeRequest>,
+    ) -> Result<Response<ReportEgressGateModeResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
 

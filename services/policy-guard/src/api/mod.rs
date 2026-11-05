@@ -24,6 +24,7 @@ mod propose;
 mod raise_egress;
 mod record;
 mod record_ask;
+pub mod report_gate_mode;
 mod resignal;
 mod resume;
 mod set_switches;
@@ -43,8 +44,9 @@ use guard_proto::guard::v1::{
     ListDestinationAllowResponse, ListDestinationBundlesRequest, ListDestinationBundlesResponse,
     RaiseEgressApprovalRequest, RaiseEgressApprovalResponse, RemoveDestinationAllowRequest,
     RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
-    RemoveDestinationBundleResponse, SetAgentOverrideRequest, SetAgentOverrideResponse,
-    SetDestinationBundleAllowedRequest, SetSkipAllRequest, SetSkipAllResponse,
+    RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
+    SetAgentOverrideRequest, SetAgentOverrideResponse, SetDestinationBundleAllowedRequest,
+    SetSkipAllRequest, SetSkipAllResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Response, Status};
@@ -106,6 +108,8 @@ pub struct Deps {
     pub gate_mode: GateMode,
     /// VM egress gate. The computer taint exemption applies only while this enforces.
     pub vm_gate_mode: GateMode,
+    /// The egress proxy's last reported VM gate mode; see [`Deps::effective_vm_gate`].
+    pub vm_gate_report: report_gate_mode::GateReport,
 }
 
 /// The `PolicyGuard` gRPC service.
@@ -262,6 +266,14 @@ impl PolicyGuard for Guard {
         check_egress_proxy(&peer_spiffe_id(&request)?)?;
         let out = raise_egress::handle(&self.deps, request.into_inner()).await?;
         Ok(Response::new(out))
+    }
+
+    async fn report_egress_gate_mode(
+        &self,
+        request: Request<ReportEgressGateModeRequest>,
+    ) -> Result<Response<ReportEgressGateModeResponse>, Status> {
+        check_egress_proxy(&peer_spiffe_id(&request)?)?;
+        report_gate_mode::handle(&self.deps, request.get_ref()).map(Response::new)
     }
 
     async fn set_agent_override(

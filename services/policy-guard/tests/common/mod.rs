@@ -416,6 +416,7 @@ impl Harness {
             signals: signals.clone(),
             gate_mode: policy_guard::config::GateMode::Off,
             vm_gate_mode: policy_guard::config::GateMode::Off,
+            vm_gate_report: policy_guard::api::report_gate_mode::GateReport::default(),
         };
         Self {
             deps,

@@ -45,7 +45,7 @@ impl Call<'_> {
         } else {
             load_gate_switches(self.d, &self.tp.user_id, ctx.agent_id).await
         };
-        let (gate, vm_gate) = (self.d.gate_mode, self.d.vm_gate_mode);
+        let (gate, vm_gate) = (self.d.gate_mode, self.d.effective_vm_gate());
         let staged = eval::run_stages(gate, vm_gate, ctx);
         let (stage, rule_lifted) = lift_rule_ask(gate, vm_gate, ctx, staged, switches);
         let (stage, gate_lifted) = self.gate_or_lift(ctx, stage, switches).await?;

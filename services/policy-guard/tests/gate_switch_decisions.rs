@@ -4,17 +4,28 @@
 mod common;
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use common::gate::{assert_allow, assert_gate_ask, shape, Fixture, CONNECTOR_HOST, TOKEN};
-use common::{new_id, Harness};
-use guard_proto::guard::v1::{ActionOutcome, GrantMode, JudgeVerdict, Outcome};
-use policy_guard::api::{load_gate_switches, try_load_gate_switches};
+use common::{lazy_store, new_id, Harness};
+use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
+use guard_proto::guard::v1::{
+    ActionOutcome, ActionRequest, GrantMode, JudgeVerdict, Outcome, ReportEgressGateModeRequest,
+};
+use policy_guard::api::report_gate_mode::{GateReport, REPORT_FRESH_FOR};
+use policy_guard::api::{load_gate_switches, try_load_gate_switches, Deps, Guard};
 use policy_guard::config::GateMode;
 use policy_guard::eval::switches::{
     GateSwitches, REASON_AGENT_OVERRIDE_LIFTED, REASON_SKIP_ALL_LIFTED,
 };
 use policy_guard::store::Store;
+use service_kit::mtls::MtlsConfig;
+use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use sqlx::postgres::PgPoolOptions;
+use tokio_stream::wrappers::TcpListenerStream;
+use tonic::transport::{Endpoint, Server};
+use tonic::{Code, Status};
 
 fn assert_answer(out: &ActionOutcome, outcome: Outcome, stage: &str, reason: &str) {
     assert_eq!(out.outcome(), outcome, "{out:?}");
@@ -334,4 +345,105 @@ async fn a_lifted_unattended_gate_writes_no_refusal_event() {
     let refused = f.switch_events("policy.destination_refused").await;
     assert_eq!(refused.len(), 0);
     f.seed.cleanup().await;
+}
+
+/// A tainted `computer@1:exec`, distinct per `n` so no earlier decision answers it.
+fn tainted_exec(f: &Fixture, n: usize) -> ActionRequest {
+    let mut req = f.seed.request();
+    req.tool_ref = "computer@1:exec".into();
+    req.destination = "internal:computer".into();
+    req.arguments = format!(r#"{{"command":"echo {n}","timeout_s":30}}"#).into_bytes();
+    req.credential_handle = String::new();
+    req.taint = vec!["web".into()];
+    req
+}
+
+/// Both gates enforce and the computer grant allows; the proxy's report is aged by the returned
+/// clock, which only the test moves.
+async fn computer_fixture() -> Option<(Fixture, Arc<Mutex<Instant>>)> {
+    let mut f = enforce().await?;
+    let computer = ("computer".to_string(), GrantMode::Allow);
+    f.h.principals.extra_grants.lock().unwrap().push(computer);
+    f.h.risk.computer_internal.store(true, Ordering::SeqCst);
+    f.h.deps.vm_gate_mode = GateMode::Enforce;
+    let now = Arc::new(Mutex::new(Instant::now()));
+    let read = now.clone();
+    f.h.deps.vm_gate_report = GateReport::new(Arc::new(move || *read.lock().unwrap()));
+    Some((f, now))
+}
+
+#[tokio::test]
+async fn a_tainted_computer_exec_is_exempt_only_under_a_fresh_enforce_report() {
+    let Some((f, now)) = computer_fixture().await else {
+        return;
+    };
+    let (over, zero) = (REPORT_FRESH_FOR + Duration::from_secs(1), Duration::ZERO);
+    // (report sent, age of the last report, exempt): none, off, shadow, enforce, 30 s, 31 s.
+    let unfresh = [
+        ("", zero, false),
+        ("off", zero, false),
+        ("shadow", zero, false),
+    ];
+    let fresh = [
+        ("enforce", zero, true),
+        ("", REPORT_FRESH_FOR, true),
+        ("", over, false),
+    ];
+    let mut sent = *now.lock().unwrap();
+    for (n, (mode, age, exempt)) in unfresh.into_iter().chain(fresh).enumerate() {
+        if !mode.is_empty() {
+            f.h.deps.vm_gate_report.record(mode).unwrap();
+            sent = *now.lock().unwrap();
+        }
+        *now.lock().unwrap() = sent + age;
+        let out = f.propose(tainted_exec(&f, n)).await;
+        let want = if exempt {
+            (Outcome::Allow, "grant", "computer_write")
+        } else {
+            (Outcome::Ask, "taint", "tainted_input")
+        };
+        assert_answer(&out, want.0, want.1, want.2);
+    }
+    f.seed.cleanup_with_executions().await;
+}
+
+/// Serves `deps` over mTLS and sends an `enforce` report from the SVID `uri`.
+async fn report_as(ca: &TestCa, deps: &Arc<Deps>, uri: &str) -> Result<(), Status> {
+    let svid = |uri: &str| {
+        let s = ca.issue(uri);
+        MtlsConfig::from_pems(s.cert_pem, s.key_pem, ca.ca_pem())
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "https://{TEST_DNS_NAME}:{}",
+        listener.local_addr().unwrap().port()
+    );
+    let server = Server::builder()
+        .tls_config(svid("spiffe://magnet.local/policy-guard").server_tls())
+        .unwrap()
+        .add_service(Guard::new(deps.clone()).into_server())
+        .serve_with_incoming(TcpListenerStream::new(listener));
+    tokio::spawn(server);
+    let tls = svid(uri).client_tls(TEST_DNS_NAME);
+    let endpoint = Endpoint::from_shared(url).unwrap().tls_config(tls).unwrap();
+    let mut client = PolicyGuardClient::new(endpoint.connect().await.unwrap());
+    let gate_mode = GateMode::Enforce.as_str().to_string();
+    let sent = client.report_egress_gate_mode(ReportEgressGateModeRequest { gate_mode });
+    sent.await.map(drop)
+}
+
+#[tokio::test]
+async fn only_the_egress_proxy_may_report_its_gate_mode() {
+    let (ca, deps) = (TestCa::new(), Arc::new(Harness::new(lazy_store()).deps));
+    let agent = format!("spiffe://magnet.local/agent/{}", new_id());
+    for uri in [agent.as_str(), "spiffe://magnet.local/platform-api"] {
+        let err = report_as(&ca, &deps, uri).await.unwrap_err();
+        assert_eq!(err.code(), Code::PermissionDenied, "{uri}");
+        assert_eq!(err.message(), "caller_not_allowed");
+        assert_eq!(deps.vm_gate_report.fresh(), None, "{uri}");
+    }
+    report_as(&ca, &deps, "spiffe://magnet.local/egress-proxy")
+        .await
+        .unwrap();
+    assert_eq!(deps.vm_gate_report.fresh(), Some(GateMode::Enforce));
 }

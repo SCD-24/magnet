@@ -6,6 +6,7 @@ pub mod gate;
 pub mod policy;
 pub mod preamble;
 pub mod quota;
+pub mod report;
 pub mod shadow;
 pub mod target;
 
@@ -17,6 +18,8 @@ pub(crate) mod gate_tests;
 mod gate_watch_tests;
 #[cfg(test)]
 mod quota_tests;
+#[cfg(test)]
+mod report_tests;
 #[cfg(test)]
 mod shadow_tests;
 #[cfg(test)]
@@ -87,6 +90,16 @@ pub enum GateMode {
 }
 
 impl GateMode {
+    /// The mode as the env var and the Guard's report spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Shadow => "shadow",
+            Self::Enforce => "enforce",
+        }
+    }
+
     fn parse(get: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
         let mode = match get(VM_GATE_MODE_ENV).as_deref() {
             None | Some("off") => Self::Off,

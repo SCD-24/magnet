@@ -21,7 +21,8 @@ pub const REASON_TAINT_LIFTED_APPROVED_HOST: &str = "taint_lifted_approved_host"
 /// Whether the action is a `WriteReversible` exempt from the taint ASK: `internal:files` or
 /// `internal:secrets` (a request only creates a pending row the user fills), or `internal:computer`
 /// only when both the Guard destination gate and the VM egress gate enforce. Either gate off or
-/// shadow leaves a VM `exec` asking, so a drifted config cannot reopen that path.
+/// shadow leaves a VM `exec` asking, so a drifted config cannot reopen that path. The handlers
+/// pass [`crate::api::Deps::effective_vm_gate`], which is off without the proxy's fresh report.
 fn is_taint_exempt(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> bool {
     if ctx.risk != RiskClass::WriteReversible {
         return false;

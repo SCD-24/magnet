@@ -33,6 +33,8 @@ service PolicyGuard {
   // per agent, run and host. Egress proxy only. The run is that of the agent's most recent
   // unfinished task; the answer says when no card was raised. Refusals as CheckEgress.
   rpc RaiseEgressApproval(RaiseEgressApprovalRequest) returns (RaiseEgressApprovalResponse);
+  // ReportEgressGateMode reports the egress proxy's VM gate mode: `off`, `shadow` or `enforce`.
+  rpc ReportEgressGateMode(ReportEgressGateModeRequest) returns (ReportEgressGateModeResponse);
   // SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.
   // It lifts only the destination gate, for that agent, in enforce mode. Platform API only; the
   // user is taken from the relayed OIDC token and must own the agent. Turning it off clears that
@@ -374,6 +376,15 @@ message RaiseEgressApprovalResponse {
   // The raised or pending approval; empty when there is no card.
   string approval_id = 2;
 }
+
+// ReportEgressGateModeRequest carries the egress proxy's VM gate mode.
+message ReportEgressGateModeRequest {
+  // `off`, `shadow` or `enforce`.
+  string gate_mode = 1;
+}
+
+// ReportEgressGateModeResponse is empty.
+message ReportEgressGateModeResponse {}
 
 // SetAgentOverrideRequest turns one agent's switch on or off.
 message SetAgentOverrideRequest {

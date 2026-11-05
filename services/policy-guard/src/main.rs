@@ -57,6 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         computer_decision_ttl_secs: cfg.computer_decision_ttl_secs,
         gate_mode: cfg.gate_mode,
         vm_gate_mode: cfg.vm_gate_mode,
+        vm_gate_report: policy_guard::api::report_gate_mode::GateReport::default(),
         oidc: Arc::new(JwksVerifier::new(OidcConfig {
             issuer: cfg.oidc_issuer.clone(),
             audience: cfg.oidc_audience.clone(),

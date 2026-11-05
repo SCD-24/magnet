@@ -16,7 +16,7 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - `EGRESS_VM_MAX_RESPONSE_BYTES` (unset): response body cap for VM plain requests; unset means no cap, otherwise a positive integer (malformed is a startup error). Never inherits `EGRESS_MAX_RESPONSE_BYTES`.
 - `EGRESS_VM_CA_CERT`, `EGRESS_VM_CA_KEY` (unset): paths of the PEM CA certificate and its PKCS#8 key used for TLS interception. Both unset (or blank) leaves interception off. A CA without `VAULT_ADDR`/`VAULT_TOKEN` also leaves interception off: there are no secrets to inject, so startup logs one warning and VM HTTPS is tunnelled. With Vault configured, a Vault error still refuses (below). One without the other, an unreadable file, invalid PEM, a key that is not the certificate's, or a certificate that is no CA is a startup error.
 - `EGRESS_VM_MAX_REQUEST_BYTES` (1073741824 = 1 GiB): request body cap on intercepted connections.
-- `EGRESS_VM_GATE_MODE` (`off` in the binary; Helm `enforce`, Compose `shadow`): Guard destination gate for VM traffic: `off`, `shadow` or `enforce` (below). `GUARD_URL` (https) must be set in `shadow` and `enforce`. When `NODE_ENV=production` and the mode is `off`, the process refuses to start unless `EGRESS_VM_GATE_ALLOW_OFF` is exactly `1` (any other value, including `true`, is not an opt-out).
+- `EGRESS_VM_GATE_MODE` (`off` in the binary; Helm `enforce`, Compose `shadow`): Guard destination gate for VM traffic: `off`, `shadow` or `enforce` (below). `GUARD_URL` (https) must be set in `shadow` and `enforce`; `off` ignores it and builds no Guard client. When `NODE_ENV=production` and the mode is `off`, the process refuses to start unless `EGRESS_VM_GATE_ALLOW_OFF` is exactly `1` (any other value, including `true`, is not an opt-out).
 - `EGRESS_VM_SYSTEM_ALLOWLIST` (empty): the only hosts root system traffic (`MAGNET-AGENT system`) may reach in `enforce`, in the same list format as `EGRESS_VM_ALLOWLIST`. It is parsed at startup in every mode, so a malformed value stops the proxy even in `off`; only `enforce` uses it. Empty in `enforce` logs a startup warning `egress.vm_system_allowlist_empty` and refuses all system traffic.
 - `EGRESS_IDLE_TIMEOUT_MS` (60000): on both listeners, a connection that does not deliver a complete request head within this time, including an idle keep-alive connection between requests, is closed.
 - `EGRESS_READONLY_ALLOWLIST` (empty): comma-separated hosts (exact, case-insensitive) that tokenless GET/HEAD may reach.
@@ -58,11 +58,13 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 
 `EGRESS_VM_GATE_MODE` decides what the Guard's answer does to a VM request. It runs after the port, shape and deny/allow checks.
 
-- `off`: no Guard call, no client, nothing refused or cut.
+- `off`: no egress check, nothing refused or cut. The proxy builds no Guard client and sends no report; the Guard reads silence as `off`.
 - `shadow`: the Guard is asked off the connection's path and the answer is logged. Nothing is refused, delayed or cut.
 - `enforce`: the proxy asks the Guard before it resolves or dials. A connection is never held open waiting on a human: it is refused at once and the agent retries after approval.
 
 The proxy mode and the Guard's own `GATE_MODE` are separate settings, and `enforce` needs both. A proxy in `enforce` with a Guard not in `enforce` refuses with `gate_unavailable`, because the Guard answers a raise with `NOT_ENFORCING`. Taking the user's control lock into account is also the Guard's job in its own `enforce`.
+
+Mode report: in `shadow` and `enforce` the proxy calls the Guard's `ReportEgressGateMode` RPC with the mode it runs (`shadow` or `enforce`, as parsed from `EGRESS_VM_GATE_MODE`). It reports once at startup and again every 10 s, over the same mTLS client identity as the other Guard calls. The Guard grants an exemption only while it holds an `enforce` report no older than 30 s, and reads silence (no report, or a last report older than 30 s) as `off`. Each report is bounded at 2 s. A failed report (Guard error, timeout, Guard down) logs a warning (`egress.gate_mode_report_failed` or `egress.gate_mode_report_timeout`) and is retried at the next tick; it never delays or refuses a request. In `off` the proxy sends nothing.
 
 Answers in `enforce` (all refusals are 403):
 
