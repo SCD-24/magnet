@@ -29,7 +29,17 @@ WORKDIR /src
 
 FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+# cargo-chef's recipe lists every target Cargo finds, and Cargo auto-discovers tests/*.rs and tests/*/main.rs.
+# An unnamed test file would change the recipe, and miss the cook layer, with no dependency change. So drop
+# each test file that no [[test]] path names, before prepare. This stage only writes recipe.json; `build`
+# still copies and compiles every test source.
+RUN keep="$(mktemp)" \
+ && for m in $(find . -name Cargo.toml); do \
+      awk -v d="$(dirname "$m")" '/^\[\[test\]\]/{t=1; next} /^\[/{t=0} t && /^[[:space:]]*path[[:space:]]*=/{gsub(/.*=[[:space:]]*"|"[[:space:]]*$/, ""); print d "/" $0}' "$m"; \
+    done > "$keep" \
+ && find . -path '*/tests/*' -type f | while read -r f; do grep -qxF "$f" "$keep" || rm -f "$f"; done \
+ && rm -f "$keep" \
+ && cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS cook
 COPY --from=planner /src/recipe.json recipe.json

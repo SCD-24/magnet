@@ -149,8 +149,9 @@ jobs:
       # The app images build in one parallel bake from deploy/ci/list-images.mjs --bake (shared
       # rust-bins/node-workspace stages, per-image gha cache scope), as in infra.yml's smoke-kind.
       # Where a compose service builds a different Dockerfile stage (computer-runtime's
-      # computer-runtime-firecracker), its target takes that stage under its own cache scope. The
-      # compose-only images (tls-init, minio, spire-*) are then built by compose.
+      # computer-runtime-firecracker), its target takes that stage under its own cache scope.
+      # minio builds in the same bake (context ./infra/minio, MINIO_RELEASE and tag from compose, own
+      # cache scope); the remaining compose-only images (tls-init, spire-*) are then built by compose.
       - name: Build images
         timeout-minutes: 30
         run: |
@@ -163,9 +164,19 @@ jobs:
                 | .target[$s.key].target = $stage
                 | .target[$s.key]["cache-from"] = ["type=gha,scope=" + $scope]
                 | .target[$s.key]["cache-to"] = ["type=gha,mode=min,scope=" + $scope + ",ignore-error=true"]
-              else . end)' >"$RUNNER_TEMP/bake.json"
+              else . end)
+            | ($compose[0].services.minio) as $m
+            | .group.default.targets += ["minio"]
+            | .target.minio = {
+                context: "./infra/minio",
+                args: {MINIO_RELEASE: $m.build.args.MINIO_RELEASE},
+                tags: [$m.image],
+                "cache-from": ["type=gha,scope=minio"],
+                "cache-to": ["type=gha,mode=max,scope=minio,ignore-error=true"],
+                output: ["type=docker"]
+              }' >"$RUNNER_TEMP/bake.json"
           docker buildx bake -f "$RUNNER_TEMP/bake.json" --progress=plain
-          mapfile -t missing < <(jq -r '.services | to_entries[] | select(.value.build != null) | "\(.key) \(.value.image)"' "$RUNNER_TEMP/compose.json" |
+          mapfile -t missing < <(jq -r '.services | to_entries[] | select(.value.build != null and (.key == "tls-init" or (.key | startswith("spire-")))) | "\(.key) \(.value.image)"' "$RUNNER_TEMP/compose.json" |
             while read -r service image; do docker image inspect "$image" >/dev/null 2>&1 || echo "$service"; done)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "compose build: ${missing[*]}"
