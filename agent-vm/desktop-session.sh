@@ -1,7 +1,7 @@
 #!/bin/sh
 # Desktop session of one agent, run by vm-daemon inside the agent's sandboxed systemd service:
 #   desktop-session <display-number> <vnc-unix-socket>
-# Starts Xvfb, a session D-Bus and the AT-SPI accessibility bus, Chromium on the agent's own
+# Starts Xvfb, a session D-Bus and the AT-SPI accessibility bus, openbox, Chromium on the agent's own
 # profile and x11vnc. Chromium is supervised: it is restarted after any exit (a crash, a kill, or
 # the user closing its window in live view), with a backoff so a crash loop does not spin. VNC is served on the unix socket only; there is no TCP listener (Xvfb
 # -nolisten tcp, x11vnc -rfbport 0 -rfbportv6 0). The session bus listens on <run dir>/bus (the
@@ -64,6 +64,11 @@ while [ ! -S "$bus" ]; do
 done
 
 /usr/libexec/at-spi-bus-launcher --launch-immediately &
+pids="$pids $!"
+
+# Window manager, so a person who takes over can switch windows and, from the root menu
+# (right-click on the empty desktop), open a terminal even after Chromium is closed.
+openbox &
 pids="$pids $!"
 
 # chromium-supervision:begin

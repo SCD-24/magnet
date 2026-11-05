@@ -246,6 +246,12 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(packages).toEqual(expect.arrayContaining(['curl', 'wget', 'zip', 'unzip', 'nano']));
     expect(packages.filter((p) => dev.split(' ').includes(p))).toEqual([]);
   });
+
+  it('ships a window manager and a terminal, and starts the window manager in the session', () => {
+    const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
+    expect(packages).toEqual(expect.arrayContaining(['openbox', 'xterm']));
+    expect(session).toMatch(/^openbox &$/m);
+  });
   it('never bakes /shared into the image (the daemon provisions it per VM policy)', () => {
     expect(text).not.toMatch(/(?:mkdir|install)[^\n]*\/shared\b/);
     expect(text).not.toMatch(/^(?:VOLUME|COPY)\b[^\n]*\/shared\b/m);
