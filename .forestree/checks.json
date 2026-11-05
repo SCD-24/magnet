@@ -5,7 +5,7 @@
       "id": "test",
       "name": "Tests (ci.yml)",
       "kind": "test",
-      "command": "COREPACK_HOME=/tmp/corepack node scripts/run-tests.mjs",
+      "command": "COREPACK_HOME=/tmp/corepack CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only nice -n 19 node scripts/run-tests.mjs",
       "enabled": true,
       "scope": "repo"
     },
@@ -13,7 +13,7 @@
       "id": "rust",
       "name": "Rust fmt/clippy/test (ci.yml)",
       "kind": "external",
-      "command": "PATH=\"$HOME/.cargo/bin:$PATH\" sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'",
+      "command": "PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only nice -n 19 sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'",
       "enabled": true,
       "scope": "repo"
     },
