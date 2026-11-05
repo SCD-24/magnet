@@ -9,6 +9,9 @@
  * every feature it needs is listed in `INTEGRATION_CARGO_FEATURES` (comma- or space-separated, e.g.
  * `INTEGRATION_CARGO_FEATURES="firecracker-it"`), in which case it runs with `--features`.
  * `INTEGRATION_REPORT_DIR` overrides where the Vitest JSON reports go (default `test-results`); `pnpm gate` uses it.
+ * `INTEGRATION_PART` picks one half so CI can run them as parallel jobs: `vitest` runs only the Vitest suites
+ * (and asserts none skipped), `rust` runs only the Rust targets and needs only DATABASE_URL; unset runs both.
+ * Any other value is an error.
  * Usage: DATABASE_URL=postgres://... SHARED_FILES_S3_ENDPOINT=... SHARED_FILES_S3_ACCESS_KEY=...
  * SHARED_FILES_S3_SECRET_KEY=... MINIO_ROOT_USER=... MINIO_ROOT_PASSWORD=... MINIO_*_PASSWORD=... MINIO_MC_IMAGE=... pnpm test:integration
  */
@@ -40,6 +43,8 @@ const TEST_KIND = 'test';
  * @typedef {{pkg: string, target: string, features: string[]}} CargoSkippedTarget - a gated target whose features are off.
  * @typedef {{runs: CargoTestRun[], skipped: CargoSkippedTarget[], missing: string[], unknownFeatures: string[]}} CargoTestSelection
  */
+/** Values of INTEGRATION_PART; unset runs every part. */
+const PARTS = ['vitest', 'rust'];
 /** Object store of the shared-folder end-to-end tests. */
 const S3_VARS = [
   'SHARED_FILES_S3_ENDPOINT',
@@ -263,13 +268,26 @@ function vitestCounts(dir) {
 }
 
 /**
- * Check the environment this runner needs.
+ * Parse INTEGRATION_PART into the parts to run.
+ * @param {string | undefined} value - INTEGRATION_PART.
+ * @returns {{vitest: boolean, rust: boolean} | undefined} parts to run, or undefined for an invalid value.
+ */
+function selectParts(value) {
+  if (value === undefined) return { vitest: true, rust: true };
+  if (!PARTS.includes(value)) return undefined;
+  return { vitest: value === 'vitest', rust: value === 'rust' };
+}
+
+/**
+ * Check the environment this runner needs; the S3 and MinIO variables only matter to the Vitest part.
+ * @param {{vitest: boolean, rust: boolean}} parts - parts to run.
  * @returns {string | undefined} an error message, or undefined when the environment is complete.
  */
-function envProblem() {
+function envProblem(parts) {
   if (!process.env.DATABASE_URL) {
     return 'DATABASE_URL must be set (see README "Integration tests").';
   }
+  if (!parts.vitest) return undefined;
   const missingS3 = S3_VARS.filter((name) => !process.env[name]);
   if (missingS3.length > 0) {
     return `${missingS3.join(', ')} must be set to a MinIO with the magnet-shared bucket (see README "Integration tests").`;
@@ -284,7 +302,12 @@ function envProblem() {
  * @returns {{status: number, summary: {vitest: {passed: number, skipped: number, failed: number}, cargo: {passed: number, ignored: number, failed: number}} | undefined}} exit code and counts (undefined when the environment was incomplete).
  */
 export function runIntegration() {
-  const problem = envProblem();
+  const parts = selectParts(process.env.INTEGRATION_PART);
+  if (!parts) {
+    console.error(`INTEGRATION_PART must be unset or one of: ${PARTS.join(', ')}`);
+    return { status: 1, summary: undefined };
+  }
+  const problem = envProblem(parts);
   if (problem) {
     console.error(problem);
     return { status: 1, summary: undefined };
@@ -300,9 +323,28 @@ export function runIntegration() {
     VITEST_REPORT_DIR: reportDir,
     VITEST_SUITE: 'integration',
   };
+  const vitest = parts.vitest ? execVitest(env, reportDir) : 0;
+  const cargo = parts.rust
+    ? execCargo(env)
+    : { status: 0, counts: { passed: 0, ignored: 0, failed: 0 } };
+  const skipped = parts.vitest ? assertNoSkipped([reportDir]) : 0;
+  const vitestSummary = parts.vitest
+    ? vitestCounts(reportDir)
+    : { passed: 0, skipped: 0, failed: 0 };
+  const summary = { vitest: vitestSummary, cargo: cargo.counts };
+  return { status: vitest || cargo.status || skipped ? 1 : 0, summary };
+}
+
+/**
+ * Run the service-backed Vitest suites of every package into a fresh report directory.
+ * @param {NodeJS.ProcessEnv} env - environment.
+ * @param {string} reportDir - Vitest JSON report directory, emptied first.
+ * @returns {number} exit status.
+ */
+function execVitest(env, reportDir) {
   rmSync(reportDir, { recursive: true, force: true });
   mkdirSync(reportDir, { recursive: true });
-  const vitest = exec(
+  return exec(
     'pnpm',
     [
       '--workspace-concurrency=1',
@@ -318,10 +360,6 @@ export function runIntegration() {
     ],
     env,
   );
-  const cargo = execCargo(env);
-  const skipped = assertNoSkipped([reportDir]);
-  const summary = { vitest: vitestCounts(reportDir), cargo: cargo.counts };
-  return { status: vitest || cargo.status || skipped ? 1 : 0, summary };
 }
 
 /**

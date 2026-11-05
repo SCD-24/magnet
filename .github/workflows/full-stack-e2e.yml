@@ -102,11 +102,17 @@ jobs:
       - name: Set TLS dir
         run: echo "MAGNET_TLS_DIR=$RUNNER_TEMP/magnet-tls" >>"$GITHUB_ENV"
       # Hosted runners start with limited free disk; drop preinstalled toolchains we never use.
+      # Untested bet: the removals run in parallel (same paths, same free space) and should cut the
+      # ~127s serial step. A step that is still slow, or a lower free-space figure in the final
+      # `df`, disproves it. The docker prune stays: hosted runners ship preloaded images.
       - name: Free runner disk space
         run: |
           df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
-          docker system prune -af || true
+          for dir in /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; do
+            sudo rm -rf "$dir" &
+          done
+          docker system prune -af || true &
+          wait
           df -h /
 
       - name: Checkout

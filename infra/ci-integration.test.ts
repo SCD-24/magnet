@@ -13,6 +13,8 @@ interface Step {
 }
 interface Job {
   name?: string;
+  needs?: string[];
+  if?: string;
   'timeout-minutes'?: number;
   env?: Record<string, unknown>;
   services?: Record<string, { image?: string }>;
@@ -30,7 +32,11 @@ const compose = parse(read('../docker-compose.yml')) as {
   services: Record<string, { image?: string }>;
 };
 const pkg = JSON.parse(read('../package.json')) as { scripts: Record<string, string> };
-const MAX_TIMEOUT_MINUTES = 18;
+// ~1.5x each half's share of green run 42008115475 (Vitest ~7 min, Rust ~5 min).
+const INTEGRATION_JOBS = [
+  { id: 'integration', name: 'Integration', part: 'vitest', maxTimeoutMinutes: 11 },
+  { id: 'integration-rust', name: 'Integration (Rust)', part: 'rust', maxTimeoutMinutes: 8 },
+];
 const WORKSPACE_PARENTS = ['apps', 'packages', 'services'];
 // tsc --noEmit invocations across workspace typecheck scripts at the time of writing; a lower
 // count means the directory walk is missing packages.
@@ -55,27 +61,45 @@ describe('changes jobs fetch only the paths they read', () => {
   });
 });
 
-describe('ci.yml Integration job', () => {
-  const job = ci.jobs['integration'];
+describe.each(INTEGRATION_JOBS)('ci.yml $name job', ({ id, name, part, maxTimeoutMinutes }) => {
+  const job = ci.jobs[id];
 
   it('has the changes and integration jobs', () => {
     expect(ci.jobs['changes']).toBeDefined();
     expect(job).toBeDefined();
   });
 
-  it('is named Integration with a bounded timeout', () => {
-    expect(job?.name).toBe('Integration');
-    expect(job?.['timeout-minutes']).toBeLessThanOrEqual(MAX_TIMEOUT_MINUTES);
+  it('has its name and a bounded timeout', () => {
+    expect(job?.name).toBe(name);
+    expect(job?.['timeout-minutes']).toBeLessThanOrEqual(maxTimeoutMinutes);
+  });
+
+  it('waits only for the changes filter, not the TypeScript job', () => {
+    expect(job?.needs).toEqual(['changes']);
+    expect(job?.if).toBe("needs.changes.outputs.integration == 'true'");
   });
 
   it('uses the same postgres image as docker-compose', () => {
     expect(job?.services?.['postgres']?.image).toBe(compose.services['postgres']?.image);
   });
 
-  it('sets the service env and runs pnpm test:integration', () => {
+  it('sets its integration part and runs pnpm test:integration', () => {
     expect(job?.env).toHaveProperty('DATABASE_URL');
-    expect(job?.env).toHaveProperty('TEMPORAL_TEST_SERVER');
+    expect(job?.env?.['INTEGRATION_PART']).toBe(part);
     expect(job?.steps?.some((s) => s.run === 'pnpm test:integration')).toBe(true);
+  });
+});
+
+describe('ci.yml integration split', () => {
+  it('runs every integration part in exactly one job', () => {
+    const parts = Object.values(ci.jobs)
+      .map((j) => j.env?.['INTEGRATION_PART'])
+      .filter((p) => p !== undefined);
+    expect(parts.sort()).toEqual(['rust', 'vitest']);
+  });
+
+  it('gives the Vitest half its Temporal test server', () => {
+    expect(ci.jobs['integration']?.env).toHaveProperty('TEMPORAL_TEST_SERVER');
   });
 
   it('is path-filtered by the changes job, not workflow-level paths', () => {
