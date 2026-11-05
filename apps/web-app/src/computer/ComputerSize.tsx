@@ -3,16 +3,19 @@ import type { ComputerSettings } from '@magnet/api-contract';
 import {
   SIZE_FAILURE_TEXT,
   SIZE_FIELDS,
+  SIZE_PRESETS,
   SIZE_LABELS,
   SIZE_REFUSAL_TEXT,
   bootedSize,
   describeSize,
   inputLimitsOf,
   limitsOf,
+  presetDraft,
   rangeProblem,
   resolvedStored,
   sizePending,
   type SizeField,
+  type SizePreset,
 } from './sizeRange';
 import type { ComputerSettingsControl } from './useComputerSettings';
 
@@ -96,6 +99,41 @@ function SizeInput({ settings, saved, field }: InputProps) {
   );
 }
 
+const PRESET_ORDER: readonly SizePreset[] = ['standard', 'dev'];
+
+interface PresetProps {
+  settings: ComputerSettingsControl;
+  saved: ComputerSettings;
+  preset: SizePreset;
+}
+
+function PresetButton({ settings, saved, preset }: PresetProps) {
+  const fill = presetDraft(saved, preset);
+  const pressed = SIZE_FIELDS.every((field) => settings.draft[field] === fill[field]);
+  return (
+    <button
+      type="button"
+      className="placement-size-preset"
+      aria-pressed={pressed}
+      disabled={settings.saving}
+      onClick={() => settings.edit(fill)}
+    >
+      {SIZE_PRESETS[preset].label}
+    </button>
+  );
+}
+
+/** Standard and Dev buttons that only fill the size inputs; saving is the form's Save. */
+function Presets({ settings, saved }: Omit<PresetProps, 'preset'>) {
+  return (
+    <div className="placement-size-presets" role="group" aria-label="Size presets">
+      {PRESET_ORDER.map((preset) => (
+        <PresetButton key={preset} settings={settings} saved={saved} preset={preset} />
+      ))}
+    </div>
+  );
+}
+
 /** "Now: …" from the booted size and "After restart: …" when the stored size differs. */
 function Pending({ saved }: { saved: ComputerSettings }) {
   const booted = bootedSize(saved);
@@ -143,6 +181,7 @@ export function ComputerSize({ settings }: { settings: ComputerSettingsControl }
   if (saved === null) return null;
   return (
     <div className="placement-size placement-files" role="group" aria-label="Computer size">
+      <Presets settings={settings} saved={saved} />
       {SIZE_FIELDS.map((field) => (
         <SizeInput key={field} settings={settings} saved={saved} field={field} />
       ))}

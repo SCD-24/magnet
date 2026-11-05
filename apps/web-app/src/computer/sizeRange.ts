@@ -29,6 +29,25 @@ const MAXIMA = {
   mem_mib: 'max_mem_mib',
   workspace_gib: 'max_workspace_gib',
 } as const;
+/** The one-click sizes offered for an agent's own computer. */
+export type SizePreset = 'standard' | 'dev';
+
+const DEV_VCPUS = 4;
+const DEV_MEM_MIB = 8192;
+const DEV_WORKSPACE_GIB = 40;
+
+/**
+ * The wanted size of each preset. Standard is the deployment default (null); Dev is a size for
+ * running an IDE and a build, to be clamped into the server's limits before use.
+ */
+export const SIZE_PRESETS: Record<SizePreset, { label: string; wanted: SizeDraft }> = {
+  standard: { label: 'Standard', wanted: { vcpus: null, mem_mib: null, workspace_gib: null } },
+  dev: {
+    label: 'Dev',
+    wanted: { vcpus: DEV_VCPUS, mem_mib: DEV_MEM_MIB, workspace_gib: DEV_WORKSPACE_GIB },
+  },
+};
+
 /** The stored size fields of the settings (null = default). */
 export function storedSize(s: ComputerSettings): SizeDraft {
   return { vcpus: s.vcpus, mem_mib: s.mem_mib, workspace_gib: s.workspace_gib };
@@ -42,6 +61,21 @@ export function limitsOf(s: ComputerSettings, field: SizeField): { min: number; 
   const floor = s[DEFAULTS[field]];
   const stored = field === 'workspace_gib' ? (s.workspace_gib ?? 0) : 0;
   return { min: Math.max(floor, stored), max: s[MAXIMA[field]] };
+}
+
+/**
+ * The draft a preset fills: each field is the preset's wanted size (the default when it wants
+ * none) held inside the field's limits, so the disk is never below the stored one and no field
+ * is outside what the server accepts.
+ */
+export function presetDraft(s: ComputerSettings, preset: SizePreset): SizeDraft {
+  const { wanted } = SIZE_PRESETS[preset];
+  const draft = { ...wanted };
+  for (const field of SIZE_FIELDS) {
+    const { min, max } = limitsOf(s, field);
+    draft[field] = Math.min(max, Math.max(min, wanted[field] ?? min));
+  }
+  return draft;
 }
 
 /**

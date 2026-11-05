@@ -166,4 +166,37 @@ describe('ComputerSize', () => {
     await settle();
     expect(putComputerSettings).toHaveBeenCalledTimes(1);
   });
+
+  it('fills the inputs from Dev and Standard without saving', async () => {
+    const { putComputerSettings } = setup(settingsFixture(OWN));
+    await settle();
+    const dev = screen.getByRole('button', { name: 'Dev' });
+    expect(dev).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(dev);
+    expect([cpu(), memory(), disk()].map((input) => (input as HTMLInputElement).value)).toEqual([
+      '4',
+      '8192',
+      '40',
+    ]);
+    expect(dev).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Standard' }));
+    expect([cpu(), memory(), disk()].map((input) => (input as HTMLInputElement).value)).toEqual([
+      '2',
+      '2048',
+      '10',
+    ]);
+    expect(screen.getByRole('group', { name: 'Size presets' })).toBeInTheDocument();
+    expect(putComputerSettings).not.toHaveBeenCalled();
+  });
+
+  it('clamps Dev to the limits and keeps the stored disk', async () => {
+    setup(settingsFixture({ ...OWN, workspace_gib: 60, max_vcpus: 3, max_mem_mib: 4096 }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Dev' }));
+    expect(cpu()).toHaveValue(3);
+    expect(memory()).toHaveValue(4096);
+    expect(disk()).toHaveValue(60);
+    fireEvent.click(screen.getByRole('button', { name: 'Standard' }));
+    expect(disk()).toHaveValue(60);
+  });
 });
