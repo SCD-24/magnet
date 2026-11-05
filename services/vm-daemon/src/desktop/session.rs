@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 use super::input::{service_name, user_name, validate_agent};
+use super::programs::{DEFAULT_PROGRAM_MEMORY_MAX, EPHEMERAL_RANGE_SYSCTL, PORT_FLOOR_SYSCTL};
 use crate::desktop_ready::{self, SocketProbe, UnixProbe};
 use crate::displays::{self, Displays};
 use crate::error::DesktopError;
@@ -23,7 +24,7 @@ pub const MAX_AGENT_UID: u32 = 59_999;
 /// Highest X display number accepted.
 pub(super) const MAX_DISPLAY: i32 = 9_999;
 /// Exit status of `systemctl stop` for a unit that is not loaded.
-const SYSTEMCTL_NOT_LOADED: i32 = 5;
+pub(super) const SYSTEMCTL_NOT_LOADED: i32 = 5;
 /// Name of the agent's Xauthority file in its run directory. `desktop-session` writes a fresh
 /// MIT-MAGIC-COOKIE-1 there and starts Xvfb with `-auth` on it, so only clients that can read
 /// the agent's `0700` run directory (its own uid, and root) may connect to its display.
@@ -44,6 +45,12 @@ pub struct DesktopConfig {
     pub cpu_quota: String,
     /// `TasksMax` of an agent slice.
     pub tasks_max: u32,
+    /// `MemoryMax` of all of an agent's programs together (its programs slice).
+    pub program_memory_max: String,
+    /// The sysctl file holding the lowest port an agent may bind; see `raise_port_floor`.
+    pub port_floor_path: String,
+    /// The sysctl file holding the ephemeral port range; see `raise_port_floor`.
+    pub ephemeral_range_path: String,
     /// How the daemon reaches the platform; only `Vsock` gives desktops loopback IP.
     pub transport: Transport,
     /// How long `ensure` waits for the VNC socket to accept a connection. The default is
@@ -60,6 +67,9 @@ impl Default for DesktopConfig {
             memory_max: "2G".into(),
             cpu_quota: "200%".into(),
             tasks_max: 512,
+            program_memory_max: DEFAULT_PROGRAM_MEMORY_MAX.into(),
+            port_floor_path: PORT_FLOOR_SYSCTL.into(),
+            ephemeral_range_path: EPHEMERAL_RANGE_SYSCTL.into(),
             transport: Transport::Tcp,
             ready_timeout: desktop_ready::ready_timeout(
                 std::env::var(desktop_ready::READY_SECS_ENV).ok().as_deref(),
@@ -118,6 +128,10 @@ pub struct DesktopManager {
     pub(super) exec_counter: AtomicU64,
     /// Runs `install` inputs as root, one at a time.
     pub(super) installer: Installer,
+    /// Serialises `start_program`, so two starts cannot both pass the name and cap checks. Never
+    /// taken by `stop_program`, list or logs; `stop_all_programs` takes it, so it cannot run
+    /// mid-start.
+    pub(super) program_starts: Mutex<()>,
 }
 
 impl DesktopManager {
@@ -148,6 +162,7 @@ impl DesktopManager {
             clean_homes: StdMutex::new(HashSet::new()),
             exec_counter: AtomicU64::new(0),
             installer,
+            program_starts: Mutex::new(()),
         }
     }
 

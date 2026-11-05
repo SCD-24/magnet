@@ -1,5 +1,6 @@
 //! Deadlines of the `AgentInput` calls from the computer runtime to a VM daemon. Installs can
-//! take minutes, so only the `install` kind gets one; every other kind keeps its call unbounded.
+//! take minutes, and a start must end before the owner row's in-flight mark does, so `install` and
+//! `start_program` get one; every other kind keeps its call unbounded.
 
 use std::future::Future;
 use std::time::Duration;
@@ -18,13 +19,24 @@ const INSTALL_ANSWER_SLACK_S: u64 = 30;
 pub const INSTALL_DEADLINE_MARGIN_S: u64 =
     INSTALL_STOP_BUDGET_S + INSTALL_HARDEN_ALLOWANCE_S + INSTALL_ANSWER_SLACK_S;
 
+/// How long a `start_program` may take: the daemon's own work is short, but it queues behind a
+/// stop of the agent's programs. `crate::programs::PROGRAM_START_TRACK_S` must outlast this, or a
+/// stop could forget an owner while its start is still on the wire.
+pub const START_PROGRAM_DEADLINE_S: u64 = 120;
+
 const INSTALL_KIND: &str = "install";
+const START_PROGRAM_KIND: &str = "start_program";
 
 /// The deadline of an `AgentInput` of `kind`; `None` when that kind has none.
 #[must_use]
 pub fn input_deadline(kind: &str) -> Option<Duration> {
-    (kind == INSTALL_KIND)
-        .then(|| Duration::from_secs(INSTALL_TIMEOUT_S + INSTALL_DEADLINE_MARGIN_S))
+    match kind {
+        INSTALL_KIND => Some(Duration::from_secs(
+            INSTALL_TIMEOUT_S + INSTALL_DEADLINE_MARGIN_S,
+        )),
+        START_PROGRAM_KIND => Some(Duration::from_secs(START_PROGRAM_DEADLINE_S)),
+        _ => None,
+    }
 }
 
 /// Runs `call` for at most `deadline` when there is one. `None` when the deadline passed first;
@@ -44,12 +56,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_install_has_a_deadline_and_it_is_the_timeout_plus_margin() {
+    fn only_install_and_start_program_have_a_deadline() {
         assert_eq!(
             input_deadline("install"),
             Some(Duration::from_secs(
                 INSTALL_TIMEOUT_S + INSTALL_DEADLINE_MARGIN_S
             ))
+        );
+        assert_eq!(
+            input_deadline("start_program"),
+            Some(Duration::from_secs(START_PROGRAM_DEADLINE_S))
         );
         for kind in [
             "move",
@@ -60,6 +76,9 @@ mod tests {
             "exec",
             "ui_tree",
             "screenshot",
+            "list_programs",
+            "program_logs",
+            "stop_program",
         ] {
             assert_eq!(input_deadline(kind), None, "{kind}");
         }

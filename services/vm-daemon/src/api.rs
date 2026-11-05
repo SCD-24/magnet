@@ -9,9 +9,10 @@ use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, ReinstallPackagesRequest,
-    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopDesktopRequest,
-    StopDesktopResponse, StreamDesktopRequest,
+    EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
+    ListAgentProgramsResponse, ReinstallPackagesRequest, ReinstallPackagesResponse,
+    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
+    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio_stream::StreamExt;
@@ -183,6 +184,35 @@ impl Desktop for DesktopService {
         Ok(Response::new(out.map_err(|e| status_of(&e))?))
     }
 
+    // Takes no Guard token: the Computer Runtime starts this stop itself, for an agent that may no
+    // longer exist, so none could be minted. Only the Computer Runtime may call it.
+    async fn stop_agent_programs(
+        &self,
+        request: Request<StopAgentProgramsRequest>,
+    ) -> Result<Response<StopAgentProgramsResponse>, Status> {
+        authorize(&request)?;
+        self.manager
+            .stop_all_programs(&request.into_inner().agent_id)
+            .await
+            .map_err(|e| status_of(&e))?;
+        Ok(Response::new(StopAgentProgramsResponse {}))
+    }
+
+    // Takes no Guard token: the idle scan asks this about an agent with no action in hand. It only
+    // reads, and only the Computer Runtime may call it.
+    async fn list_agent_programs(
+        &self,
+        request: Request<ListAgentProgramsRequest>,
+    ) -> Result<Response<ListAgentProgramsResponse>, Status> {
+        authorize(&request)?;
+        let running = self
+            .manager
+            .agent_has_running_programs(&request.into_inner().agent_id)
+            .await
+            .map_err(|e| status_of(&e))?;
+        Ok(Response::new(ListAgentProgramsResponse { running }))
+    }
+
     type StreamDesktopStream = stream::Outbound;
 
     async fn stream_desktop(
@@ -211,6 +241,10 @@ impl Desktop for DesktopService {
         Ok(Response::new(stream::relay(io, inbound, allow_input)))
     }
 }
+
+#[cfg(test)]
+#[path = "api_list_programs_tests.rs"]
+mod list_programs_tests;
 
 #[cfg(test)]
 mod tests {

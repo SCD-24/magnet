@@ -57,7 +57,7 @@ use tokio::sync::OwnedMutexGuard;
 use self::config::FirecrackerConfig;
 use self::layout::VmLayout;
 use self::process::{OpGuard, Vmm};
-use super::{DriverError, Observe, Observed, VmDriver, VmSpec, VmmState};
+use super::{DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
 
 /// Per-request timeout of the Firecracker API (a full snapshot writes all guest memory).
 const API_TIMEOUT: Duration = Duration::from_secs(120);
@@ -169,9 +169,14 @@ impl FirecrackerDriver {
 
     /// Logs, serialises and runs one operation, after [`Self::reconcile`] made the registry
     /// agree with the pidfile.
-    async fn run<'a, F>(&'a self, op: &'static str, vm: &'a VmSpec, f: F) -> Result<(), DriverError>
+    async fn run<'a, F, T>(
+        &'a self,
+        op: &'static str,
+        vm: &'a VmSpec,
+        f: F,
+    ) -> Result<T, DriverError>
     where
-        F: std::future::Future<Output = Result<(), DriverError>> + Send + 'a,
+        F: std::future::Future<Output = Result<T, DriverError>> + Send + 'a,
     {
         let (_lock, reconciled) = Box::pin(self.enter(op, vm)).await;
         let result = match reconciled {
@@ -179,7 +184,7 @@ impl FirecrackerDriver {
             Err(e) => Err(e),
         };
         match &result {
-            Ok(()) => tracing::info!(vm_id = %vm.id, op, "driver op done"),
+            Ok(_) => tracing::info!(vm_id = %vm.id, op, "driver op done"),
             Err(e) => tracing::warn!(vm_id = %vm.id, op, error = %e, "driver op failed"),
         }
         result
@@ -200,7 +205,7 @@ impl VmDriver for FirecrackerDriver {
     async fn hibernate(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("hibernate", vm, self.hibernate_locked(vm)).await
     }
-    async fn restore(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    async fn restore(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         self.run("restore", vm, self.restore_locked(vm)).await
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
@@ -212,7 +217,7 @@ impl VmDriver for FirecrackerDriver {
     async fn archive(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("archive", vm, self.archive_locked(vm)).await
     }
-    async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    async fn restore_archived(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         self.run("restore_archived", vm, self.restore_archived_locked(vm))
             .await
     }

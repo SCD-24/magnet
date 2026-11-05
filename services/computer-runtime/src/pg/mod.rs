@@ -10,6 +10,7 @@ mod control;
 mod delete;
 mod files;
 mod packages;
+mod programs;
 mod rows;
 mod settings;
 mod shared;

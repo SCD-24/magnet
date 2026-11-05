@@ -38,11 +38,29 @@ const PACKAGE_NAME_MIN: usize = 2;
 /// Longest package name, in bytes.
 pub(crate) const PACKAGE_NAME_MAX: usize = 63;
 
+/// Most characters of a program name.
+pub const PROGRAM_NAME_MAX_CHARS: usize = 32;
+/// Fewest characters a `start_program` command has.
+pub const PROGRAM_COMMAND_MIN_CHARS: usize = 1;
+/// Most characters a `start_program` command has.
+pub const PROGRAM_COMMAND_MAX_CHARS: usize = 4_096;
+/// Fewest lines of one `program_logs`.
+pub const PROGRAM_LOG_LINES_MIN: i64 = 1;
+/// Most lines of one `program_logs`.
+pub const PROGRAM_LOG_LINES_MAX: i64 = 1_000;
+/// Lines of one `program_logs` when the call names none.
+pub const PROGRAM_LOG_LINES_DEFAULT: i64 = 200;
+/// The only inputs allowed while the user holds control or the desktop is broken or absent. They
+/// never touch the display, and an agent must always be able to see and stop its own programs. One
+/// definition, because the VM daemon, the Computer Runtime and the Policy Guard must all agree.
+pub const CONTROL_FREE_KINDS: [&str; 3] = ["list_programs", "program_logs", "stop_program"];
+
 /// One input action for the VM daemon's `AgentInput`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `install`, `ui_tree`, `screenshot`,
-    /// `wait_for` or `set_value`.
+    /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs` or
+    /// `stop_program`.
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
     pub args: Vec<String>,
@@ -167,6 +185,67 @@ fn set_value_args(arguments: &Value) -> Option<Vec<String>> {
     (arguments.as_object()?.len() == 3).then(|| vec![x.to_string(), y.to_string(), value.into()])
 }
 
+/// Whether `kind` is exactly one of [`CONTROL_FREE_KINDS`]; never a prefix or substring match.
+#[must_use]
+pub fn is_control_free(kind: &str) -> bool {
+    CONTROL_FREE_KINDS.contains(&kind)
+}
+
+/// Whether `name` matches `^[a-z0-9][a-z0-9_-]{0,31}$`.
+#[must_use]
+pub fn program_name_ok(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let alnum = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (1..=PROGRAM_NAME_MAX_CHARS).contains(&bytes.len())
+        && bytes.first().is_some_and(alnum)
+        && bytes[1..]
+            .iter()
+            .all(|b| alnum(b) || matches!(b, b'_' | b'-'))
+}
+
+/// The valid program `name` of `arguments`.
+fn program_name(arguments: &Value) -> Option<&str> {
+    arguments
+        .get("name")?
+        .as_str()
+        .filter(|n| program_name_ok(n))
+}
+
+/// `start_program` is `[name, command]`: a valid name and a command of
+/// [`PROGRAM_COMMAND_MIN_CHARS`] to [`PROGRAM_COMMAND_MAX_CHARS`] characters without NUL.
+fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
+    let name = program_name(arguments)?;
+    let command = arguments.get("command")?.as_str().filter(|c| {
+        (PROGRAM_COMMAND_MIN_CHARS..=PROGRAM_COMMAND_MAX_CHARS).contains(&c.chars().count())
+            && !c.contains('\0')
+    })?;
+    (arguments.as_object()?.len() == 2).then(|| vec![name.to_owned(), command.to_owned()])
+}
+
+/// `program_logs` is always `[name, tail_lines]`, with the default filled in.
+fn program_logs_args(arguments: &Value) -> Option<Vec<String>> {
+    let name = program_name(arguments)?;
+    let lines = optional_int(
+        arguments,
+        "tail_lines",
+        PROGRAM_LOG_LINES_MIN..=PROGRAM_LOG_LINES_MAX,
+    )
+    .ok()?;
+    let keys = 1 + usize::from(lines.is_some());
+    (arguments.as_object()?.len() == keys).then(|| {
+        vec![
+            name.to_owned(),
+            lines.unwrap_or(PROGRAM_LOG_LINES_DEFAULT).to_string(),
+        ]
+    })
+}
+
+/// `stop_program` is `[name]`.
+fn stop_program_args(arguments: &Value) -> Option<Vec<String>> {
+    let name = program_name(arguments)?;
+    (arguments.as_object()?.len() == 1).then(|| vec![name.to_owned()])
+}
+
 /// The input kind and argument mapping of a tool whose arguments are more than a fixed key
 /// list; `None` for any other tool.
 fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
@@ -175,6 +254,9 @@ fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
         "scroll" => Some(("scroll", scroll_args)),
         "wait_for" => Some(("wait_for", wait_for_args)),
         "set_value" => Some(("set_value", set_value_args)),
+        "start_program" => Some(("start_program", start_program_args)),
+        "program_logs" => Some(("program_logs", program_logs_args)),
+        "stop_program" => Some(("stop_program", stop_program_args)),
         _ => None,
     }
 }
@@ -225,6 +307,7 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         "exec" => ("exec", &["command", "timeout_s"]),
         "ui_tree" => ("ui_tree", &[]),
         "screenshot" => ("screenshot", &[]),
+        "list_programs" => ("list_programs", &[]),
         _ => return None,
     };
     if obj.len() != keys.len() {

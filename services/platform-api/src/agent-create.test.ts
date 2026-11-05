@@ -59,6 +59,10 @@ describe('POST /v1/agents', () => {
             'ui_tree',
             'screenshot',
             'install_packages',
+            'start_program',
+            'list_programs',
+            'program_logs',
+            'stop_program',
           ],
         },
         {

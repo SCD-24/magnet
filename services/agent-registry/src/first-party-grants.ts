@@ -3,14 +3,22 @@ import type pg from 'pg';
 import { newId } from './common.js';
 import { syncToolGrants } from './tool-grants.js';
 
+/** The action a default always-ask rule covers, and the rule's conditions as jsonb text. */
+export interface DefaultAskRule {
+  action: string;
+  conditions: string;
+}
+
 /**
- * Conditions of the default per-agent always-ask rule for the `delete` action of each first-party
- * tool that has one, keyed by tool id. Each must match, byte for byte as jsonb, the shape the
- * registry_service RLS policies of migrations 0056 and 0070 admit.
+ * The default per-agent always-ask rule of each first-party tool that has one, keyed by tool id:
+ * `delete` for files and routines, `start_program` for computer (a program outlives the call, so
+ * starting one asks unless the user relaxes it). Each `conditions` must match, as jsonb, the shape
+ * the registry_service RLS policies of migrations 0056, 0070 and 0101 admit.
  */
-export const DEFAULT_DELETE_RULE_CONDITIONS: ReadonlyMap<string, string> = new Map([
-  ['files', '{"tool_ref":"files@*:delete"}'],
-  ['routines', '{"tool_ref":"routines@*:delete"}'],
+export const DEFAULT_ASK_RULES: ReadonlyMap<string, DefaultAskRule> = new Map([
+  ['files', { action: 'delete', conditions: '{"tool_ref":"files@*:delete"}' }],
+  ['routines', { action: 'delete', conditions: '{"tool_ref":"routines@*:delete"}' }],
+  ['computer', { action: 'start_program', conditions: '{"tool_ref":"computer@*:start_program"}' }],
 ]);
 
 /**
@@ -44,12 +52,13 @@ async function allowlistedFirstParty(
  * let the agent call the tool. Runs in the caller's transaction, so the allowlist and its
  * grants change together or not at all. A grant for any other tool is left to syncToolGrants, and a
  * first-party grant that already exists (for instance set to `approve`) is kept as it is.
- * A newly inserted `files` or `routines` grant also seeds the default agent-scope always-ask rule
- * for its `delete` action, so every delete asks the user (the Guard denies it outright for
+ * A newly inserted `files`, `routines` or `computer` grant also seeds the default agent-scope
+ * always-ask rule of DEFAULT_ASK_RULES (`delete`, or `start_program` for computer), so every such
+ * action asks the user (the Guard denies it outright for
  * unattended runs); the user may relax it per agent later, and a later sync does not resurrect a
  * rule the user removed because it only inserts alongside a newly inserted grant. Removing that
  * grant removes the default-shaped rule. registry_service may only insert or delete rules of
- * exactly those shapes (migrations 0056 and 0070).
+ * exactly those shapes (migrations 0056, 0070 and 0101).
  * Grants for user-registered and MCP tools are synced by the same call (syncToolGrants), which
  * is why this is the single entry point of the three call sites.
  * Concurrent syncs are safe: the partial unique index grant_first_party_key (migration 0056)
@@ -70,9 +79,9 @@ export async function syncFirstPartyGrants(
 ): Promise<void> {
   const wanted = await allowlistedFirstParty(client, agentId, version);
   const removed = await removeGrants(client, agentId, ownerId, wanted);
-  for (const toolId of removed) await deleteDefaultDeleteRule(client, agentId, ownerId, toolId);
+  for (const toolId of removed) await deleteDefaultAskRule(client, agentId, ownerId, toolId);
   const added = await addGrants(client, agentId, ownerId, wanted);
-  for (const toolId of added) await insertDefaultDeleteRule(client, agentId, ownerId, toolId);
+  for (const toolId of added) await insertDefaultAskRule(client, agentId, ownerId, toolId);
   await syncToolGrants(client, agentId, ownerId, version, previous);
 }
 
@@ -111,14 +120,14 @@ async function addGrants(
   return res.rows.map((r) => r.tool_id);
 }
 
-/** Deletes the default delete rule of `toolId`; a tool without one is a no-op. */
-async function deleteDefaultDeleteRule(
+/** Deletes the default always-ask rule of `toolId`; a tool without one is a no-op. */
+async function deleteDefaultAskRule(
   client: pg.PoolClient,
   agentId: string,
   ownerId: string,
   toolId: string,
 ): Promise<void> {
-  const conditions = DEFAULT_DELETE_RULE_CONDITIONS.get(toolId);
+  const conditions = DEFAULT_ASK_RULES.get(toolId)?.conditions;
   if (conditions === undefined) return;
   await client.query(
     `DELETE FROM policy.policy_rule
@@ -129,14 +138,14 @@ async function deleteDefaultDeleteRule(
   );
 }
 
-/** Inserts the default delete rule of `toolId`; a tool without one is a no-op. */
-async function insertDefaultDeleteRule(
+/** Inserts the default always-ask rule of `toolId`; a tool without one is a no-op. */
+async function insertDefaultAskRule(
   client: pg.PoolClient,
   agentId: string,
   ownerId: string,
   toolId: string,
 ): Promise<void> {
-  const conditions = DEFAULT_DELETE_RULE_CONDITIONS.get(toolId);
+  const conditions = DEFAULT_ASK_RULES.get(toolId)?.conditions;
   if (conditions === undefined) return;
   await client.query(
     `INSERT INTO policy.policy_rule (id, user_id, scope, scope_ref, conditions, mode, always_ask)

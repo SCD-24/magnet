@@ -11,5 +11,8 @@ mod actions;
 mod control;
 mod desktop;
 mod packages;
+mod program_clear;
+mod program_epoch;
+mod programs;
 mod settings;
 mod vm;

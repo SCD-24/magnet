@@ -7,6 +7,8 @@
 mod image_common;
 #[path = "image_input/keys.rs"]
 mod keys;
+#[path = "image_input/programs.rs"]
+mod programs;
 
 use guard_proto::vmdaemon::v1::{AgentInputRequest, SetControlRequest};
 use image_common::*;

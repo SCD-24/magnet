@@ -3,6 +3,7 @@
 use serde_json::Map;
 
 use super::exec::EXEC_COMMAND_MAX_BYTES;
+use super::programs::{self, StartProgram};
 use super::session::{DesktopManager, MAX_DISPLAY};
 use super::set_value::{self, SetValue};
 use super::wait::{self, WaitFor};
@@ -11,7 +12,7 @@ use crate::host::Cmd;
 use crate::install;
 use crate::shared::run_ok;
 use token_verify::input::{
-    EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S, SCROLL_AMOUNT_MAX, SCROLL_AMOUNT_MIN,
+    is_control_free, EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S, SCROLL_AMOUNT_MAX, SCROLL_AMOUNT_MIN,
 };
 
 /// Length of a ULID string.
@@ -51,6 +52,8 @@ enum Action {
     WaitFor(WaitFor),
     /// Sets the value of the accessible at a point.
     SetValue(SetValue),
+    /// Starts a background program.
+    StartProgram(StartProgram),
 }
 
 pub(crate) fn is_ulid(s: &str) -> bool {
@@ -92,7 +95,7 @@ pub(super) fn slice_name(lower_id: &str) -> String {
     format!("magnet_agent_{lower_id}.slice")
 }
 
-fn bad_input(m: &str) -> DesktopError {
+pub(super) fn bad_input(m: &str) -> DesktopError {
     DesktopError::InvalidArgument(m.to_string())
 }
 
@@ -206,7 +209,7 @@ pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, D
         }
         _ => Err(bad_input(
             "kind must be move, click, scroll, type, key, set_value, wait_for, exec, ui_tree, \
-             screenshot or install",
+             screenshot, install, start_program, list_programs, program_logs or stop_program",
         )),
     }
 }
@@ -237,6 +240,7 @@ fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
         ("install", _) => install::parse(args).map(Action::Install),
         ("wait_for", _) => wait::parse(args).map(Action::WaitFor),
         ("set_value", _) => set_value::parse(args).map(Action::SetValue),
+        ("start_program", _) => programs::parse_start(args).map(Action::StartProgram),
         ("exec" | "ui_tree" | "screenshot", _) => Err(bad_input("malformed input arguments")),
         _ => xdotool_args(kind, args).map(Action::Xdotool),
     }
@@ -271,7 +275,9 @@ impl DesktopManager {
     /// `sh -c` in a sandboxed unit for `exec`, and the `ui_tree` / `screenshot` / `wait_for` /
     /// `set_value` helpers on the agent's own display. Refused with [`DesktopError::ControlHeldByUser`], before anything
     /// runs, while the user holds the lock, and with [`DesktopError::DisplayMismatch`] unless
-    /// `display` is the one [`Self::ensure`] recorded for the agent's running desktop.
+    /// `display` is the one [`Self::ensure`] recorded for the agent's running desktop. Only the
+    /// exact kinds of [`is_control_free`] skip both checks and the display range check: they never
+    /// touch the display, and they must work during takeover and with no working desktop.
     ///
     /// # Errors
     /// On an invalid agent, display or action, a display that is not the agent's, or while the
@@ -287,25 +293,39 @@ impl DesktopManager {
         args: &[String],
     ) -> Result<InputOutput, DesktopError> {
         let id = validate_agent(agent_id)?;
+        if is_control_free(kind) {
+            return self.control_free_program_input(&id, kind, args).await;
+        }
         if !(1..=MAX_DISPLAY).contains(&display) {
             return Err(DesktopError::InvalidArgument(format!(
                 "display must be 1..={MAX_DISPLAY}"
             )));
         }
         let action = action_of(kind, args)?;
-        if self.displays.of(&id) != Some(display) {
-            tracing::warn!(user = %user_name(&id), "display_mismatch: agent input refused");
+        self.check_display_and_control(&id, display, kind)?;
+        self.run_action((&id, display), action).await
+    }
+
+    /// Refuses unless `display` is the agent's and the user does not hold its lock.
+    fn check_display_and_control(
+        &self,
+        id: &str,
+        display: i32,
+        kind: &str,
+    ) -> Result<(), DesktopError> {
+        if self.displays.of(id) != Some(display) {
+            tracing::warn!(user = %user_name(id), "display_mismatch: agent input refused");
             return Err(DesktopError::DisplayMismatch);
         }
-        if self.held_by_user.lock().unwrap().contains(&id) {
+        if self.held_by_user.lock().unwrap().contains(id) {
             tracing::warn!(
-                user = %user_name(&id),
+                user = %user_name(id),
                 kind,
                 "control_held_by_user: agent input refused while the user holds the lock"
             );
             return Err(DesktopError::ControlHeldByUser);
         }
-        self.run_action((&id, display), action).await
+        Ok(())
     }
 
     /// Runs a validated, permitted action on the agent's display.
@@ -325,6 +345,7 @@ impl DesktopManager {
             Action::Install(packages) => self.installer.install(&packages).await,
             Action::WaitFor(w) => self.wait_for(target, &w).await,
             Action::SetValue(v) => self.set_value(target, &v).await,
+            Action::StartProgram(p) => self.start_program(id, &p).await,
         }
     }
 

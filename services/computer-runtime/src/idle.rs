@@ -1,4 +1,5 @@
-//! The idle loop: pauses, hibernates and archives VMs as their last activity ages.
+//! The idle loop: pauses, hibernates and archives VMs as their last activity ages, and stops the
+//! background programs that must end.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,9 +17,12 @@ impl Lifecycle {
     /// moves at most one step per scan (stages run last-to-first), and every step appends
     /// exactly one `computer.state_changed` event. Rows holding a claim are left alone. A
     /// FAILED VM is retired `archive_after` its failure: retiring stops its VMM and archives
-    /// its workspace volume (and any snapshot) to cold storage. Returns the steps taken.
+    /// its workspace volume (and any snapshot) to cold storage. Programs due to stop are stopped
+    /// first, so a stopped owner holds nothing awake. A RUNNING VM stays awake only while the
+    /// owner of a running program on it has an unfinished task. Returns the steps taken.
     pub async fn idle_tick(&self, timers: &IdleTimers) -> usize {
         let failed = self.fail_stale_claims().await;
+        self.sweep_programs().await;
         let mut steps = failed.len();
         let stages = [
             (VmState::Failed, timers.archive_after, Transition::Retire),
@@ -76,14 +80,17 @@ impl Lifecycle {
     /// Moves `row` one step with `t`. A RUNNING row with no VMM and no local snapshot is failed
     /// (`vmm_lost`) instead of paused: a pause cannot succeed. A PAUSED row is hibernated first;
     /// it is failed only when that hibernate fails and the driver then holds neither a VMM nor a
-    /// snapshot. A local snapshot is never discarded: a reset deletes it. Returns whether the
-    /// row changed state.
+    /// snapshot. A local snapshot is never discarded: a reset deletes it. A RUNNING row
+    /// [`Self::held_awake`] is left as it is. Returns whether the row changed state.
     async fn step_row(&self, row: &VmRow, state: VmState, t: Transition) -> bool {
         if state == VmState::Running {
             match self.fail_lost(row).await {
                 Ok(true) => return true,
                 Ok(false) => {}
                 Err(()) => return false,
+            }
+            if self.held_awake(row).await {
+                return false;
             }
         }
         match self.advance(row, t).await {

@@ -79,6 +79,7 @@ Turning it on:
 
 - The flip needs the Guard and the proxy: `GATE_MODE=enforce` on the Guard and `EGRESS_VM_GATE_MODE=enforce` here. The worker follows the Guard.
 - The proxy rolls before the new VM image. A new image against an old proxy feeds the identity line to HTTP parsing.
+- Required before `enforce`: program traffic must be told apart from desktop traffic. A program started with `start_program` keeps the agent's identity during a user's control hold, and `CheckEgress` allows any host for it with reason `user_control`.
 
 Known limits:
 

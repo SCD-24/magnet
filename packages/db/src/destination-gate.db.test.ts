@@ -12,6 +12,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  lockMigrationDdl,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
@@ -123,6 +124,7 @@ describe.skipIf(!dbUrl)('destination gate storage (0093, integration)', () => {
 
   it('purges an agent’s allowlist entries and run grants and keeps the rest', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       await asTenant(c, A);
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [A, `dg-${A}`]);
       await c.query('INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, $3)', [

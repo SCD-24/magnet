@@ -12,11 +12,12 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentInput, AgentOutput, DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, InputError,
-    PackageCheck, PackageDriver, Reinstall, ReinstallError, ToDesktop, FAKE_RFB_BANNER,
-    STREAM_BUFFER,
+    Reinstall, ToDesktop, FAKE_RFB_BANNER, STREAM_BUFFER,
 };
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::FailedPackage;
+
+mod seams;
 
 /// What the fake desktop answers to an `exec` input.
 pub const FAKE_EXEC_RESULT: &[u8] = br#"{"exit_code":0,"stdout":"fake-exec","stderr":""}"#;
@@ -53,9 +54,11 @@ pub struct FakeDesktopDriver {
     inputs: Mutex<Vec<FakeInput>>,
     held_by_user: Mutex<bool>,
     input_delay: Mutex<Duration>,
+    stop_programs_delay: Mutex<Duration>,
     output_override: Mutex<Option<AgentOutput>>,
     ready_delay: Mutex<Duration>,
     packages: Mutex<FakePackages>,
+    programs: Mutex<super::fake_programs::RunningPrograms>,
 }
 
 /// The fake daemon's packages: what dpkg lists, how reinstalls answer, and what was asked.
@@ -152,6 +155,11 @@ impl FakeDesktopDriver {
         *self.input_delay.lock().unwrap() = delay;
     }
 
+    /// Makes every later `stop_programs` take `delay` before it acts.
+    pub fn set_stop_programs_delay(&self, delay: Duration) {
+        *self.stop_programs_delay.lock().unwrap() = delay;
+    }
+
     /// Makes every later `agent_input` answer with `output` whatever its kind.
     pub fn set_output(&self, output: AgentOutput) {
         *self.output_override.lock().unwrap() = Some(output);
@@ -196,6 +204,23 @@ impl FakeDesktopDriver {
         self.packages.lock().unwrap().reinstalls.clone()
     }
 
+    /// Makes `name` a running program of `agent_id` on `vm_id`, as a start the runtime never heard
+    /// the end of would.
+    pub fn run_program(&self, vm_id: &str, agent_id: &str, name: &str) {
+        self.programs.lock().unwrap().start(vm_id, agent_id, name);
+    }
+
+    /// Ends every program of `agent_id`, as a crash or its own exit would.
+    pub fn exit_programs(&self, agent_id: &str) {
+        self.programs.lock().unwrap().end(None, agent_id);
+    }
+
+    /// The names of the running programs of `agent_id`.
+    #[must_use]
+    pub fn running_programs(&self, agent_id: &str) -> Vec<String> {
+        self.programs.lock().unwrap().names(agent_id)
+    }
+
     /// Every byte the streams opened so far delivered to the fake desktop.
     #[must_use]
     pub fn received(&self) -> Vec<u8> {
@@ -230,6 +255,8 @@ impl DesktopDriver for FakeDesktopDriver {
         Ok(())
     }
 
+    /// While `fail_on("agent_input")` holds, fails as if the daemon gave no answer; while
+    /// `fail_on("agent_input_answer")` holds, the daemon answers that the input failed.
     async fn agent_input(
         &self,
         vm: &VmSpec,
@@ -246,8 +273,14 @@ impl DesktopDriver for FakeDesktopDriver {
             held_by_user: false,
         })
         .map_err(InputError::Driver)?;
-        if *self.held_by_user.lock().unwrap() {
+        // As the daemon: the control-free kinds skip the hold, and any display will do for them.
+        let held = *self.held_by_user.lock().unwrap();
+        if held && !token_verify::input::is_control_free(&input.kind) {
             return Err(InputError::HeldByUser);
+        }
+        if self.failing.lock().unwrap().contains("agent_input_answer") {
+            let answer = DriverError::new("vm-daemon: desktop_failed");
+            return Err(InputError::Failed(answer));
         }
         self.inputs.lock().unwrap().push(FakeInput {
             vm_id: vm.id.clone(),
@@ -259,6 +292,9 @@ impl DesktopDriver for FakeDesktopDriver {
             tool_ref: input.tool_ref.clone(),
             arguments: input.arguments.clone(),
         });
+        let mut programs = self.programs.lock().unwrap();
+        programs.apply(&vm.id, &input.agent_id, &input.kind, &input.args);
+        drop(programs);
         if let Some(o) = self.output_override.lock().unwrap().clone() {
             return Ok(o);
         }
@@ -267,7 +303,7 @@ impl DesktopDriver for FakeDesktopDriver {
             "install" => (FAKE_INSTALL_RESULT, "application/json"),
             "ui_tree" => (FAKE_UI_TREE_RESULT, "application/json"),
             "screenshot" => (FAKE_SCREENSHOT_RESULT, "image/png"),
-            _ => (&b""[..], ""),
+            other => super::fake_programs::program_output(other).unwrap_or((&b""[..], "")),
         };
         Ok(AgentOutput {
             result: result.to_vec(),
@@ -351,50 +387,5 @@ impl DesktopDriver for FakeDesktopDriver {
             to_desktop,
             from_desktop,
         })
-    }
-}
-
-#[async_trait]
-impl PackageDriver for FakeDesktopDriver {
-    /// Fails while `fail_on("check_packages")` holds.
-    async fn check_packages(
-        &self,
-        _vm: &VmSpec,
-        packages: &[String],
-    ) -> Result<PackageCheck, DriverError> {
-        let delay = self.packages.lock().unwrap().check_delay;
-        tokio::time::sleep(delay).await;
-        if self.failing.lock().unwrap().contains("check_packages") {
-            return Err(DriverError::new("check_packages failed"));
-        }
-        let mut p = self.packages.lock().unwrap();
-        p.checks.push(packages.to_vec());
-        let (present, missing) = packages
-            .iter()
-            .cloned()
-            .partition(|n| p.installed.contains(n));
-        Ok(PackageCheck {
-            present,
-            missing,
-            invalid: Vec::new(),
-        })
-    }
-
-    /// Fails while `fail_on("reinstall_packages")` holds; installs every name not made to fail.
-    async fn reinstall_packages(
-        &self,
-        _vm: &VmSpec,
-        packages: &[String],
-    ) -> Result<Reinstall, ReinstallError> {
-        if self.failing.lock().unwrap().contains("reinstall_packages") {
-            let e = DriverError::new("reinstall_packages failed");
-            return Err(ReinstallError::Driver(e));
-        }
-        let mut p = self.packages.lock().unwrap();
-        if p.busy > 0 {
-            p.busy -= 1;
-            return Err(ReinstallError::Busy);
-        }
-        Ok(p.reinstall(packages))
     }
 }

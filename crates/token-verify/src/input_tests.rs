@@ -3,8 +3,9 @@
 use serde_json::{json, Value};
 
 use crate::input::{
-    input_of, Input, EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S, INSTALL_PACKAGES_MAX,
-    PACKAGE_NAME_MAX, SCROLL_AMOUNT_MAX, SET_VALUE_MAX_BYTES, WAIT_TEXT_MAX_CHARS,
+    input_of, is_control_free, Input, EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S, INSTALL_PACKAGES_MAX,
+    PACKAGE_NAME_MAX, PROGRAM_COMMAND_MAX_CHARS, PROGRAM_LOG_LINES_DEFAULT, PROGRAM_LOG_LINES_MAX,
+    PROGRAM_NAME_MAX_CHARS, SCROLL_AMOUNT_MAX, SET_VALUE_MAX_BYTES, WAIT_TEXT_MAX_CHARS,
     WAIT_TIMEOUT_MAX_S, WAIT_TIMEOUT_MIN_S,
 };
 
@@ -257,5 +258,143 @@ fn invalid_install_packages_map_to_nothing() {
         json!({"packages": ["curl"], "extra": 1}),
     ] {
         assert_eq!(install(bad.clone()), None, "{bad}");
+    }
+}
+
+// Takes the arguments by value so each case reads as one literal.
+#[allow(clippy::needless_pass_by_value)]
+fn program_input(action: &str, args: Value) -> Option<Input> {
+    input_of(&format!("computer@1:{action}"), &args)
+}
+
+// Returns an `Option` so it compares directly with `input_of`.
+#[allow(clippy::unnecessary_wraps)]
+fn input(kind: &'static str, args: &[&str]) -> Option<Input> {
+    Some(Input {
+        kind,
+        args: args.iter().map(|a| (*a).to_owned()).collect(),
+    })
+}
+
+#[test]
+fn program_actions_map_to_inputs_with_defaults_filled_in() {
+    assert_eq!(
+        program_input(
+            "start_program",
+            json!({"name": "web-1_a", "command": "python3 -m http.server"})
+        ),
+        input("start_program", &["web-1_a", "python3 -m http.server"])
+    );
+    assert_eq!(
+        program_input("list_programs", json!({})),
+        input("list_programs", &[])
+    );
+    assert_eq!(
+        program_input("program_logs", json!({"name": "web"})),
+        input(
+            "program_logs",
+            &["web", &PROGRAM_LOG_LINES_DEFAULT.to_string()]
+        )
+    );
+    assert_eq!(
+        program_input("program_logs", json!({"name": "web", "tail_lines": 5})),
+        input("program_logs", &["web", "5"])
+    );
+    assert_eq!(
+        program_input("stop_program", json!({"name": "web"})),
+        input("stop_program", &["web"])
+    );
+}
+
+#[test]
+fn program_names_and_commands_at_their_limits_are_accepted() {
+    let longest = format!("a{}", "b".repeat(PROGRAM_NAME_MAX_CHARS - 1));
+    let command = "x".repeat(PROGRAM_COMMAND_MAX_CHARS);
+    assert!(program_input(
+        "start_program",
+        json!({"name": longest, "command": command})
+    )
+    .is_some());
+    let lines = json!({"name": "web", "tail_lines": PROGRAM_LOG_LINES_MAX});
+    assert!(program_input("program_logs", lines).is_some());
+}
+
+#[test]
+fn invalid_program_arguments_map_to_nothing() {
+    let too_long_name = "a".repeat(PROGRAM_NAME_MAX_CHARS + 1);
+    let too_long_command = "x".repeat(PROGRAM_COMMAND_MAX_CHARS + 1);
+    let bad_name = |action: &str, name: Value| {
+        let mut args = json!({"name": name});
+        if action == "start_program" {
+            args["command"] = json!("ls");
+        }
+        program_input(action, args)
+    };
+    for action in ["start_program", "program_logs", "stop_program"] {
+        for name in [
+            json!(""),
+            json!("Web"),
+            json!("-web"),
+            json!("_web"),
+            json!("we b"),
+            json!("web/../x"),
+            json!(too_long_name),
+            json!(5),
+            json!(null),
+        ] {
+            assert_eq!(bad_name(action, name.clone()), None, "{action} {name}");
+        }
+    }
+    for bad in [
+        json!({"name": "web"}),
+        json!({"command": "ls"}),
+        json!({"name": "web", "command": ""}),
+        json!({"name": "web", "command": "a\u{0}b"}),
+        json!({"name": "web", "command": too_long_command}),
+        json!({"name": "web", "command": 7}),
+        json!({"name": "web", "command": "ls", "extra": 1}),
+    ] {
+        assert_eq!(program_input("start_program", bad.clone()), None, "{bad}");
+    }
+}
+
+#[test]
+fn invalid_program_logs_stop_and_list_arguments_map_to_nothing() {
+    for bad in [
+        json!({}),
+        json!({"name": "web", "tail_lines": 0}),
+        json!({"name": "web", "tail_lines": PROGRAM_LOG_LINES_MAX + 1}),
+        json!({"name": "web", "tail_lines": "5"}),
+        json!({"name": "web", "tail_lines": 1.5}),
+        json!({"name": "web", "extra": 1}),
+    ] {
+        assert_eq!(program_input("program_logs", bad.clone()), None, "{bad}");
+    }
+    assert_eq!(program_input("stop_program", json!({})), None);
+    assert_eq!(
+        program_input("stop_program", json!({"name": "web", "extra": 1})),
+        None
+    );
+    assert_eq!(program_input("list_programs", json!({"name": "web"})), None);
+}
+
+#[test]
+fn only_the_three_exact_program_kinds_are_control_free() {
+    for kind in ["list_programs", "program_logs", "stop_program"] {
+        assert!(is_control_free(kind), "{kind}");
+    }
+    for kind in [
+        "start_program",
+        "exec",
+        "install",
+        "screenshot",
+        "stop_program_x",
+        "xstop_program",
+        "stop_programs",
+        "STOP_PROGRAM",
+        " stop_program",
+        "",
+    ] {
+        assert!(!is_control_free(kind), "{kind:?}");
     }
 }

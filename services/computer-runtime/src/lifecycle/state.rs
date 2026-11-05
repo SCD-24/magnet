@@ -232,6 +232,8 @@ impl Lifecycle {
             .settle(&claimed, VmOp::Wake, settle, &unseen)
             .await?
             .ok_or_else(conflict)?;
+        // Stops that waited for this VM to wake run before anything else reaches it.
+        self.stop_due_programs(&woke).await;
         Ok(Some(woke))
     }
 
@@ -463,8 +465,11 @@ impl Lifecycle {
             reason: Transition::Started.as_str(),
             active: true,
         };
-        self.settle(&starting, op, settle, &unseen)
+        let booted = self
+            .settle(&starting, op, settle, &unseen)
             .await?
-            .ok_or_else(conflict)
+            .ok_or_else(conflict)?;
+        self.forget_programs(&booted).await;
+        Ok(booted)
     }
 }

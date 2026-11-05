@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use computer_runtime::config::IdleTimers;
-use computer_runtime::driver::{DriverError, FakeDriver, VmDriver, VmSpec};
+use computer_runtime::driver::{DriverError, FakeDriver, Restored, VmDriver, VmSpec};
 use computer_runtime::machine::VmState;
 use sqlx::postgres::PgPool;
 use std::sync::Arc;
@@ -253,7 +253,7 @@ impl VmDriver for GatedDriver {
     async fn hibernate(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.hibernate(vm).await
     }
-    async fn restore(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    async fn restore(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         self.inner.restore(vm).await
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
@@ -269,7 +269,7 @@ impl VmDriver for GatedDriver {
     async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.destroy(vm).await
     }
-    async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    async fn restore_archived(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         self.inner.restore_archived(vm).await
     }
 }

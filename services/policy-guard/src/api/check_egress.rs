@@ -96,6 +96,10 @@ async fn lift_reason(
     user_id: &str,
     agent_id: &str,
 ) -> Result<Option<EgressAllowReason>, Status> {
+    // This allow assumes the traffic is the user's browser. A background program started with
+    // start_program keeps running during a hold and carries the same agent identity, so it could
+    // reach any host during a hold. Program traffic must be told apart from desktop traffic before
+    // enforce is turned on.
     if user_holds_lock(d, user_id, agent_id).await? {
         return Ok(Some(EgressAllowReason::UserControl));
     }

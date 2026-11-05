@@ -198,6 +198,7 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
   describe('default files.delete always-ask rule', () => {
     const DEFAULT_CONDITIONS = { tool_ref: 'files@*:delete' };
     const ROUTINES_CONDITIONS = { tool_ref: 'routines@*:delete' };
+    const COMPUTER_CONDITIONS = { tool_ref: 'computer@*:start_program' };
     interface RuleRow {
       scope: string;
       scope_ref: string;
@@ -257,9 +258,9 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
     it('is created with a default agent and ListGrants returns its eight allow grants', async () => {
       const id = await create(DEFAULT_AGENT_TOOLS.map((t) => ({ ...t, actions: [...t.actions] })));
       const found = await rules(id);
-      expect(found).toHaveLength(2);
+      expect(found).toHaveLength(3);
       expect(found.map((r) => r.conditions)).toEqual(
-        expect.arrayContaining([DEFAULT_CONDITIONS, ROUTINES_CONDITIONS]),
+        expect.arrayContaining([DEFAULT_CONDITIONS, ROUTINES_CONDITIONS, COMPUTER_CONDITIONS]),
       );
       expect(found.every((r) => r.mode === 'ask' && r.always_ask)).toBe(true);
       const list = await createPrincipalsHandlers(pool).listGrants({ userId: user, agentId: id });

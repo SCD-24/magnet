@@ -6,7 +6,7 @@ use super::api::ApiClient;
 use super::layout::VmLayout;
 use super::{archive, files, net, renewal};
 use super::{FirecrackerDriver, OpGuard, TERMINATE_WAIT};
-use crate::driver::{DriverError, VmSpec, VmmState};
+use crate::driver::{DriverError, Restored, VmSpec, VmmState};
 
 impl FirecrackerDriver {
     /// Boots from the image unless a registered VMM already answers.
@@ -121,10 +121,10 @@ impl FirecrackerDriver {
     /// Restores from the local snapshot unless a registered VMM already answers; cold-boots
     /// instead, as a reset does, when the identity the snapshot's guest serves is due for
     /// renewal ([`renewal::restore_refused`]).
-    pub(super) async fn restore_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    pub(super) async fn restore_locked(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         let layout = self.layout(vm)?;
         if self.answers(&layout).await {
-            return Ok(());
+            return Ok(Restored::Guest);
         }
         self.kill(&layout).await?;
         if !archive::has_snapshot(&layout) {
@@ -134,13 +134,14 @@ impl FirecrackerDriver {
             )));
         }
         if renewal::restore_refused(&layout)? {
-            return self.rebuild(vm, &layout).await;
+            self.rebuild(vm, &layout).await?;
+            return Ok(Restored::ColdBoot);
         }
         let mut guard = self.guard(&layout);
         self.load_snapshot(&mut guard, &layout).await?;
         self.finish(guard, &layout, VmmState::Running)?;
         self.tidy(&layout, true, false).await;
-        Ok(())
+        Ok(Restored::Guest)
     }
 
     /// Kills any VMM, then [`Self::rebuild`]s the VM.
@@ -200,12 +201,15 @@ impl FirecrackerDriver {
 
     /// Brings the archive back ([`Self::bring_back`]); the archive is deleted once the VM is
     /// up.
-    pub(super) async fn restore_archived_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    pub(super) async fn restore_archived_locked(
+        &self,
+        vm: &VmSpec,
+    ) -> Result<Restored, DriverError> {
         let layout = self.layout(vm)?;
         let manifest = archive::complete(&self.cfg, &vm.id)?;
         if self.answers(&layout).await {
             self.tidy(&layout, false, manifest.is_some()).await;
-            return Ok(());
+            return Ok(Restored::Guest);
         }
         let Some(manifest) = manifest else {
             return Err(DriverError::nothing_archived(format!(
@@ -218,7 +222,11 @@ impl FirecrackerDriver {
         let restored = self.bring_back(&mut guard, &layout, vm, &manifest).await?;
         self.finish(guard, &layout, VmmState::Running)?;
         self.tidy(&layout, restored, true).await;
-        Ok(())
+        Ok(if restored {
+            Restored::Guest
+        } else {
+            Restored::ColdBoot
+        })
     }
 
     /// Fetches the archive back unless a local volume (never older) exists, then restores the

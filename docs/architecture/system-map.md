@@ -65,7 +65,7 @@ graph TD
     code-tool-sandbox -->|HTTPS (proxied)| egress-proxy
     computer-runtime -->|mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise| egress-proxy
     computer-runtime -->|SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only| event-log
-    computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only| operational-store
+    computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only| operational-store
     connected-apps -->|HTTPS webhooks| event-ingestion
     connector-runner -->|File / S3 API| artifact-store
     connector-runner -->|HTTPS (proxied)| egress-proxy
@@ -197,7 +197,7 @@ graph TD
 - [code-tool-sandbox → egress-proxy](interactions/code-tool-sandbox--egress-proxy.md) via `HTTPS (proxied)`
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
 - [computer-runtime → event-log](interactions/computer-runtime--event-log.md) via `SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only`
-- [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only`
+- [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only`
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
 - [connector-runner → artifact-store](interactions/connector-runner--artifact-store.md) via `File / S3 API`
 - [connector-runner → egress-proxy](interactions/connector-runner--egress-proxy.md) via `HTTPS (proxied)`

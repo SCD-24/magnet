@@ -130,6 +130,20 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::ReinstallPackagesResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+
+    async fn stop_agent_programs(
+        &self,
+        _: Request<pb::StopAgentProgramsRequest>,
+    ) -> Result<Response<pb::StopAgentProgramsResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
+    async fn list_agent_programs(
+        &self,
+        _: Request<pb::ListAgentProgramsRequest>,
+    ) -> Result<Response<pb::ListAgentProgramsResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 /// The stub daemon: `KeyDistribution` over mTLS, answering the runtime `PERMISSION_DENIED`
@@ -349,19 +363,6 @@ async fn ready_fails_at_its_cap_when_the_daemon_refuses_the_client_certificate()
         format!("vm-daemon: vm {VM_ID} not ready within 50 ms")
     );
     rig.stop().await;
-}
-
-#[test]
-fn the_url_dialer_substitutes_the_vm_id() {
-    let dialer = UrlDialer::new(
-        mtls(&TestCa::new(), RUNTIME_URI),
-        "https://{vm_id}.vms.internal:4231".to_string(),
-        TEST_DNS_NAME.to_string(),
-    );
-    assert_eq!(
-        dialer.url(&vm()),
-        format!("https://{VM_ID}.vms.internal:4231")
-    );
 }
 
 /// An input of `kind` with `args`, as the runtime hands it to the driver.

@@ -17,6 +17,12 @@ const ROUTINES: Entry = {
   actions: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
 };
 
+const COMPUTER: Entry = {
+  tool_id: 'computer',
+  version: 1,
+  actions: ['exec', 'start_program', 'list_programs', 'program_logs', 'stop_program'],
+};
+
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
@@ -214,6 +220,22 @@ describe.skipIf(!hasDb)('Get/SetToolPermissions (requires DATABASE_URL)', () => 
     expect(await levels(id, 'routines')).toMatchObject({ delete: Level.ASK, create: Level.ALLOW });
   });
 
+  it('toggles the first-party computer start_program rule between ask and allow', async () => {
+    const id = await create([COMPUTER]);
+    expect((await levels(id, 'computer')).start_program).toBe(Level.ASK);
+    expect(
+      (await get(id, 'computer')).actions?.find((a) => a.action === 'start_program')?.riskClass,
+    ).toBe('write-irreversible');
+    await set(id, 'computer', [{ action: 'start_program', level: Level.ALLOW }]);
+    expect(await ruleModes(id, 'computer@*:start_program')).toEqual([]);
+    await set(id, 'computer', [{ action: 'start_program', level: Level.ASK }]);
+    expect(await ruleModes(id, 'computer@*:start_program')).toEqual(['ask']);
+    expect(await levels(id, 'computer')).toMatchObject({
+      exec: Level.ALLOW,
+      stop_program: Level.ALLOW,
+    });
+  });
+
   it('keeps one files delete rule when concurrent Sets ask for it', async () => {
     const id = await create([FILES]);
     await set(id, 'files', [{ action: 'delete', level: Level.ALLOW }]);
@@ -223,7 +245,7 @@ describe.skipIf(!hasDb)('Get/SetToolPermissions (requires DATABASE_URL)', () => 
   });
 
   it('refuses every other first-party change with FailedPrecondition', async () => {
-    const id = await create([FILES, WEB_FETCH, ROUTINES]);
+    const id = await create([FILES, WEB_FETCH, ROUTINES, COMPUTER]);
     const refused: [string, string, number][] = [
       ['files', 'delete', Level.DENY],
       ['files', 'write', Level.ASK],
@@ -231,6 +253,7 @@ describe.skipIf(!hasDb)('Get/SetToolPermissions (requires DATABASE_URL)', () => 
       ['routines', 'delete', Level.DENY],
       ['routines', 'create', Level.ASK],
     ];
+    refused.push(['computer', 'exec', Level.ASK], ['computer', 'start_program', Level.DENY]);
     for (const [tool, action, level] of refused) {
       expect(await codeOf(set(id, tool, [{ action, level }])), `${tool}.${action}`).toBe(
         Code.FailedPrecondition,

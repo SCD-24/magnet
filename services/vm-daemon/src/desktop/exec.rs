@@ -247,7 +247,7 @@ impl DesktopManager {
     }
 
     /// Sandbox, limits and network rules shared by an agent's desktop unit and its `exec` units.
-    fn sandbox_props(&self, user: &str, shared: bool) -> Vec<String> {
+    pub(super) fn sandbox_props(&self, user: &str, shared: bool) -> Vec<String> {
         let ca_env = trust::ca_env(Path::new("/"));
         self.sandbox_props_with(user, shared, ca_env)
     }
@@ -312,8 +312,10 @@ impl DesktopManager {
             // --proxy-server=http://127.0.0.1:3128 (agent-vm/desktop-session.sh) to reach it.
             "IPAddressDeny=any".to_string(),
             "IPAddressAllow=localhost".to_string(),
-            // Never binds an IP socket (IPv4/IPv6), so it cannot take 127.0.0.1:3128; unix
-            // sockets (its VNC socket) still bind.
+            // Has no effect in the image: its systemd is built without BPF_FRAMEWORK, so this bind
+            // rule is accepted and not enforced. What keeps a unit off 127.0.0.1:3128 is the port
+            // floor the daemon sets at startup (`programs::raise_port_floor`), and the daemon
+            // holding the port.
             "SocketBindDeny=any".to_string(),
             // Proxy env points at the relay (see above).
             format!("Environment=HTTP_PROXY={EGRESS_PROXY_URL} HTTPS_PROXY={EGRESS_PROXY_URL} http_proxy={EGRESS_PROXY_URL} https_proxy={EGRESS_PROXY_URL} NO_PROXY="),

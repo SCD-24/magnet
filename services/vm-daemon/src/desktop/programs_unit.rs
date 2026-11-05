@@ -1,0 +1,326 @@
+//! The unit of a background program (its sandbox, limits and log wrapper) and the reading of its
+//! log. See `programs.rs`.
+
+use std::time::Duration;
+
+use serde_json::json;
+
+use super::input::{slice_name, user_name, InputOutput};
+use super::programs::json_output;
+use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
+use crate::error::DesktopError;
+use crate::host::{Cmd, HostError, Limits};
+use crate::shared;
+
+const PROGRAM_TASKS_MAX: u32 = 128;
+/// Positive, so the OOM killer takes a program before the desktop.
+const PROGRAM_OOM_SCORE_ADJUST: i32 = 500;
+/// Below systemd's default of 100, so a busy program does not starve the desktop.
+const PROGRAM_CPU_WEIGHT: u32 = 20;
+/// Bounds `systemctl stop` on a program that ignores SIGTERM: stop must always finish.
+const PROGRAM_STOP_TIMEOUT_S: u32 = 10;
+/// Log directory in the agent's home.
+const LOG_DIR: &str = ".magnet-programs";
+/// Size of one log file. The older one is kept as `<name>.log.1`, so a program holds at most
+/// twice this on disk.
+const LOG_SEGMENT_BYTES: u32 = 4 * 1024 * 1024;
+/// All the unit's wrapper needs: to make the namespaces and mount `/proc`, and to drop to the agent.
+const WRAPPER_CAPABILITIES: &str = "CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP";
+/// Bytes of log one `program_logs` returns; at most 6 times this once escaped as JSON, which fits
+/// `RESULT_MAX_BYTES`.
+pub(super) const LOG_READ_MAX_BYTES: usize = 256 * 1024;
+const LOG_READ_STDERR_MAX_BYTES: usize = 4 * 1024;
+const LOG_READ_LIMITS: Limits = Limits {
+    timeout: Duration::from_secs(5),
+    max_stdout: LOG_READ_MAX_BYTES,
+    max_stderr: LOG_READ_STDERR_MAX_BYTES,
+};
+/// What [`DesktopManager::program_props`] takes out of the `exec` sandbox to set itself.
+const REPLACED_PROPS: [&str; 6] = [
+    "MemoryMax=",
+    "TasksMax=",
+    "ReadWritePaths=",
+    "RestrictAddressFamilies=",
+    "SocketBindDeny=",
+    "Environment=XAUTHORITY=",
+];
+/// Runs the command with its output going to the log. Written to run as the agent inside the unit:
+/// root must never open a path the agent controls, or a symlink would make it append anywhere.
+/// `$1` command, `$2` log directory, `$3` log file, `$4` segment size, `$5` home. The command's exit status
+/// comes back through fd 3. Past a failed log write the output is drained, never left to SIGPIPE.
+/// `stdbuf`: `head` buffers its output otherwise, and a running server's log would stay empty.
+pub(super) const PROGRAM_WRAPPER: &str = r#"cd -- "$5"
+mkdir -p -- "$2"
+rm -f -- "$3.1"
+rc=$({ { /bin/sh -c "$1" 2>&1 3>&-; echo "$?" >&3; } | {
+  exec 3>&-
+  while :; do
+    stdbuf -o0 head -c "$4" >"$3"
+    [ "$(wc -c <"$3" || echo 0)" -ge "$4" ] || break
+    mv -f -- "$3" "$3.1"
+  done
+  cat >/dev/null
+}; } 3>&1)
+[ -n "$rc" ] && exit "$rc"
+exit 1
+"#;
+/// The interpreter of [`NAMESPACE_INIT`]. Part of the image: `perl-base` is essential in Debian.
+const INIT_INTERPRETER: &str = "/usr/bin/perl";
+/// PID 1 of the namespace, whose arguments are the [`PROGRAM_WRAPPER`] line. When PID 1 exits the
+/// kernel kills the namespace, so it stays until `wait` says it has no child left: every orphan is
+/// its child, so that means no process is left, however the program backgrounded itself. The same
+/// `wait` reaps those orphans at once, and zombies would otherwise use up `TasksMax`. It exits with
+/// the wrapper's status, whatever ended last. It blocks, so an idle program costs no CPU, and it
+/// never forks after the first line. A `dash` PID 1 cannot do this: its `wait` takes known jobs
+/// only, so it would have to poll with a forked `sleep`, and at `TasksMax` a failed fork ends the
+/// shell, and so the whole program.
+pub(super) const NAMESPACE_INIT: &str = r"my $runner = fork // exit 1;
+exec { $ARGV[0] } @ARGV or exit 127 unless $runner;
+my $status = 256;
+while ((my $pid = wait) > 0) { $status = $? if $pid == $runner }
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
+";
+/// Reads a log's newest lines; runs as the agent. `$1` log file, `$2` lines, `$3` bytes.
+const LOG_READER: &str = r#"cat -- "$1.1" "$1" 2>/dev/null | tail -n "$2" | tail -c "$3""#;
+
+pub(super) fn unit_prefix(lower_id: &str) -> String {
+    format!("magnet-prog-{lower_id}-")
+}
+
+/// The unit (no `.service`) of one start of a program. Never matches `magnet-desktop-`, which the
+/// display scan reads. Public for the image tests.
+#[must_use]
+pub fn program_unit_name(lower_id: &str, random: &str, name: &str) -> String {
+    format!("{}{random}-{name}", unit_prefix(lower_id))
+}
+
+/// The agent's child slice: the dash nests it inside `magnet_agent_<id>.slice`. The cap sits here
+/// because the parent also holds the desktop and `exec`, whose limits must not change.
+fn programs_slice(lower_id: &str) -> String {
+    format!(
+        "{}-programs.slice",
+        slice_name(lower_id).trim_end_matches(".slice")
+    )
+}
+
+/// What the unit runs before the program. systemd 252 has no `PrivatePIDs`, so the unit starts as
+/// root with only [`WRAPPER_CAPABILITIES`], makes the PID namespace and its `/proc`, and `setpriv`
+/// becomes the agent with no capabilities at all, in any set, before the program runs. Only the
+/// `unshare` parent stays root: it waits for the namespace's first process, [`NAMESPACE_INIT`], and
+/// passes on its exit status, and the program cannot see it. A setuid clears `--kill-child`'s signal, so stopping
+/// relies on the unit's cgroup: every process gets SIGTERM, then SIGKILL at the stop timeout.
+fn pid_namespace_prefix(user: &str) -> Vec<String> {
+    [
+        "/usr/bin/unshare",
+        "--pid",
+        "--fork",
+        "--mount-proc",
+        "--kill-child",
+        "/usr/bin/setpriv",
+        &format!("--reuid={user}"),
+        &format!("--regid={user}"),
+        "--clear-groups",
+        "--inh-caps=-all",
+        "--bounding-set=-all",
+        "--no-new-privs",
+        "--",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+fn logs_output(name: &str, stdout: &[u8]) -> InputOutput {
+    let text = String::from_utf8_lossy(stdout);
+    json_output(&json!({
+        "name": name,
+        "lines": text.lines().collect::<Vec<_>>(),
+        "truncated": stdout.len() >= LOG_READ_MAX_BYTES,
+    }))
+}
+
+impl DesktopManager {
+    /// Sets the cap on the agent's programs slice. It works before the slice is loaded, and it does
+    /// not outlive a boot, so it runs at every start. Public for the image tests.
+    #[must_use]
+    pub fn program_slice_limits(&self, id: &str) -> Cmd {
+        let memory = format!("MemoryMax={}", self.cfg.program_memory_max);
+        Cmd::new(
+            "systemctl",
+            [
+                "set-property",
+                "--runtime",
+                &programs_slice(id),
+                &memory,
+                "MemorySwapMax=0",
+            ],
+        )
+    }
+
+    /// The `systemd-run` invocation of one program. Public for the tests that pin its sandbox and
+    /// the image tests that run it.
+    #[must_use]
+    pub fn program_unit(
+        &self,
+        id: &str,
+        unit: &str,
+        name: &str,
+        command: &str,
+        shared: bool,
+    ) -> Cmd {
+        let user = user_name(id);
+        let mut args: Vec<String> = vec![
+            format!("--unit={unit}"),
+            format!("--slice={}", programs_slice(id)),
+            format!("--description=program {name}"),
+            "--quiet".into(),
+        ];
+        for p in self.program_props(&user, shared) {
+            args.push("--property".into());
+            args.push(p);
+        }
+        args.push("--".into());
+        args.extend(self.program_exec(&user, name, command));
+        Cmd::new("systemd-run", args)
+    }
+
+    /// What the unit executes: into the namespace, then the init, the wrapper and the command.
+    fn program_exec(&self, user: &str, name: &str, command: &str) -> Vec<String> {
+        let segment = LOG_SEGMENT_BYTES.to_string();
+        let home = self.home(user);
+        let log_dir = format!("{home}/{LOG_DIR}");
+        let log_file = self.log_file(user, name);
+        let mut argv = pid_namespace_prefix(user);
+        // systemd expands `${VAR}` and `$$` in the argv it runs; `$$` passes one `$` through.
+        let program_argv = [
+            INIT_INTERPRETER,
+            "-e",
+            NAMESPACE_INIT,
+            "--",
+            "/bin/sh",
+            "-c",
+            PROGRAM_WRAPPER,
+            "program",
+            command,
+            &log_dir,
+            &log_file,
+            &segment,
+            &home,
+        ];
+        argv.extend(program_argv.map(|a| a.replace('$', "$$")));
+        argv
+    }
+
+    /// The `exec` sandbox with what a program must not have taken out, then its own limits.
+    fn program_props(&self, user: &str, shared: bool) -> Vec<String> {
+        let mut writable = self.home(user);
+        if shared {
+            writable.push(' ');
+            writable.push_str(shared::SHARED_PATH);
+        }
+        let mut props = self.sandbox_props(user, shared);
+        props.retain(|p| !REPLACED_PROPS.iter().any(|r| p.starts_with(r)));
+        props.extend([
+            format!("ReadWritePaths={writable}"),
+            format!("InaccessiblePaths={}", self.run_dir(user)),
+            // No AF_UNIX for socket(): no abstract X socket, path socket or session bus, even with
+            // a copied cookie. socketpair() is not affected.
+            "RestrictAddressFamilies=AF_INET AF_INET6".into(),
+            "SystemCallFilter=~@debug".into(),
+            format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
+            format!("Environment=USER={user} LOGNAME={user}"),
+        ]);
+        props.extend(self.program_limits());
+        props
+    }
+
+    /// The unit's resource limits and how it ends.
+    fn program_limits(&self) -> [String; 9] {
+        let no_proxy = "127.0.0.1,localhost";
+        [
+            format!("MemoryMax={}", self.cfg.program_memory_max),
+            "MemorySwapMax=0".into(),
+            format!("OOMScoreAdjust={PROGRAM_OOM_SCORE_ADJUST}"),
+            format!("CPUWeight={PROGRAM_CPU_WEIGHT}"),
+            format!("TasksMax={PROGRAM_TASKS_MAX}"),
+            format!("TimeoutStopSec={PROGRAM_STOP_TIMEOUT_S}"),
+            // A clean exit would otherwise unload the unit at once, and it could not be listed.
+            "RemainAfterExit=yes".into(),
+            // `NAMESPACE_INIT` keeps `unshare`, the main process, alive until the namespace is
+            // empty, and this holds the unit running until those last two have gone as well.
+            "ExitType=cgroup".into(),
+            format!("Environment=NO_PROXY={no_proxy} no_proxy={no_proxy}"),
+        ]
+    }
+
+    pub(super) fn log_file(&self, user: &str, name: &str) -> String {
+        format!("{}/{LOG_DIR}/{name}.log", self.home(user))
+    }
+
+    /// The newest lines of a program's log, read with the agent's uid so that a symlink in its home
+    /// gives it nothing it could not read anyway. The uid comes from the home, because after a VM
+    /// reset the user may not exist yet while the logs do.
+    pub(super) async fn program_logs(
+        &self,
+        id: &str,
+        name: &str,
+        lines: i64,
+    ) -> Result<InputOutput, DesktopError> {
+        let user = user_name(id);
+        let empty = json!({"name": name, "lines": [], "truncated": false});
+        let Some(uid) = self.home_owner(&user).await? else {
+            return Ok(json_output(&empty));
+        };
+        let cmd = self.log_read(uid, &user, name, lines);
+        let out = self.host.run_limited(&cmd, &LOG_READ_LIMITS).await?;
+        if out.timed_out {
+            return Err(DesktopError::Host(HostError(
+                "program_logs timed out".into(),
+            )));
+        }
+        Ok(logs_output(name, &out.stdout))
+    }
+
+    fn log_read(&self, uid: u32, user: &str, name: &str, lines: i64) -> Cmd {
+        let log = self.log_file(user, name);
+        let (lines, max) = (lines.to_string(), LOG_READ_MAX_BYTES.to_string());
+        let (set_uid, set_gid) = (format!("--reuid={uid}"), format!("--regid={uid}"));
+        Cmd::new(
+            "setpriv",
+            [
+                set_uid.as_str(),
+                &set_gid,
+                "--clear-groups",
+                "--no-new-privs",
+                "--",
+                "env",
+                "-i",
+                "/bin/sh",
+                "-c",
+                LOG_READER,
+                "program",
+                &log,
+                &lines,
+                &max,
+            ],
+        )
+    }
+
+    /// The uid owning the agent's home; `None` with no home. Refuses any uid outside the agent
+    /// range, so a log is never read as root or a system account.
+    async fn home_owner(&self, user: &str) -> Result<Option<u32>, DesktopError> {
+        let home = self.home(user);
+        let out = self
+            .host
+            .run(&Cmd::new("stat", ["-c", "%u", &home]))
+            .await?;
+        if !out.ok() {
+            return Ok(None);
+        }
+        match out.stdout.trim().parse() {
+            Ok(uid) if (MIN_AGENT_UID..=MAX_AGENT_UID).contains(&uid) => Ok(Some(uid)),
+            _ => Err(DesktopError::Policy(format!(
+                "{home} is not owned by an agent uid"
+            ))),
+        }
+    }
+}

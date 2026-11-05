@@ -7,17 +7,16 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent } from './agents.js';
 import { newId, notFound, parseInput, ulidSchema, userIdSchema } from './common.js';
-import { DEFAULT_DELETE_RULE_CONDITIONS } from './first-party-grants.js';
+import { DEFAULT_ASK_RULES } from './first-party-grants.js';
 import { TOOL_REF_PART } from './tool-grants.js';
 
 type PermissionsInit = MessageInitShape<typeof ToolPermissionsResponseSchema>;
 
 /** Risk class reported for an action the catalogue has no class for. */
 const UNKNOWN_RISK = 'unknown';
-const DELETE_ACTION = 'delete';
 const MAX_ACTIONS = 20;
 const FIRST_PARTY_MESSAGE =
-  'built-in tool levels cannot be changed except files delete and routines delete';
+  'built-in tool levels cannot be changed except files delete, routines delete and computer start_program';
 const LEVELS = [
   ToolPermissionLevel.ALLOW,
   ToolPermissionLevel.ASK,
@@ -137,7 +136,7 @@ async function describe(
  * expiry, conditions exactly {"tool_ref":"<tool_id>@*:<action>"}): a deny rule wins over an ask
  * rule, and no rule means allow. risk_class is the class in tools.tool_version for the
  * allowlisted version, or "unknown" when there is none. Works for built-in tools too (files and
- * routines delete are ask by default).
+ * routines delete and computer start_program are ask by default).
  * @param client - client scoped to the acting user.
  * @param req - request: userId, agentId, toolId.
  * @returns the tool's actions with level and risk class.
@@ -170,9 +169,7 @@ function checkChanges(
   if (!(FIRST_PARTY_TOOL_IDS as readonly string[]).includes(toolId)) return;
   const only = changes.every(
     (c) =>
-      DEFAULT_DELETE_RULE_CONDITIONS.has(toolId) &&
-      c.action === DELETE_ACTION &&
-      c.level !== ToolPermissionLevel.DENY,
+      DEFAULT_ASK_RULES.get(toolId)?.action === c.action && c.level !== ToolPermissionLevel.DENY,
   );
   if (!only) throw new ConnectError(FIRST_PARTY_MESSAGE, Code.FailedPrecondition);
 }

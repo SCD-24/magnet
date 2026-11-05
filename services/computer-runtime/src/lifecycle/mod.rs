@@ -49,7 +49,8 @@
 //! then answers `UNAVAILABLE` (`vm_not_ready`) and the decision stays unused and unaudited.
 //! The claim, the action and its audit run on their own task too, so a dropped caller never
 //! leaves a claimed decision without its audit: a failure before the input is sent releases
-//! the claim, anything after it is recorded durably.
+//! the claim, anything after it is recorded durably. The three control-free kinds
+//! ([`token_verify::input::CONTROL_FREE_KINDS`]) skip the input lock and never start a desktop.
 
 // `tonic::Status` is the error type of every gRPC-facing call.
 #![allow(clippy::result_large_err)]
@@ -61,21 +62,21 @@ use tonic::Status;
 use crate::clock::Clock;
 use crate::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS;
 use crate::control::{Control, LockStore, MemLockStore};
-use crate::desktop::{AgentInput, AgentOutput, DesktopDriver, FakeDesktopDriver, InputError};
-use crate::driver::{DriverError, VmDriver, VmSpec};
-use crate::execute::{
-    finish_durably, release_claim, ActionRequest, ActionStore, Claim, Input, Outcome,
-    MAX_RESULT_BYTES,
-};
-use crate::machine::{VmKind, VmState};
+use crate::desktop::{DesktopDriver, FakeDesktopDriver};
+use crate::driver::{DriverError, VmDriver};
+use crate::execute::ActionStore;
+use crate::machine::VmKind;
 use crate::packages::PackageStore;
+use crate::programs::{MemPrograms, ProgramStore};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
 
+mod action;
 mod delete;
 mod desktop;
 mod fence;
 mod lease;
+mod programs;
 mod ready;
 mod reconcile;
 mod renew;
@@ -89,8 +90,6 @@ const MAX_ATTEMPTS: usize = 5;
 pub(crate) const REASON_TIMEOUT: &str = "timeout";
 /// Event reason of a RUNNING or PAUSED VM failed because the driver holds no VMM for it.
 pub(crate) const REASON_VMM_LOST: &str = "vmm_lost";
-/// Error of an action whose VM is not running after preparation; it consumes the decision.
-const VM_NOT_RUNNING: &str = "vm_not_running";
 
 /// Drives VM lifecycle transitions.
 pub struct Lifecycle {
@@ -109,6 +108,8 @@ pub struct Lifecycle {
     pub(crate) packages: Option<Arc<dyn PackageStore>>,
     /// The VMs with a package offer check in flight.
     pub(crate) offering: crate::packages::OfferGate,
+    /// Who may have background programs where; in memory until [`Lifecycle::with_programs`].
+    programs: Arc<dyn ProgramStore>,
     /// How many seconds a VM claim lives without renewal (see the lease in the module doc).
     pub(crate) claim_timeout: i64,
 }
@@ -142,6 +143,7 @@ impl Lifecycle {
         let locks: Arc<dyn LockStore> = Arc::new(MemLockStore::new());
         let desktops: Arc<dyn DesktopDriver> = Arc::new(FakeDesktopDriver::new());
         let control = Self::wire(&locks, &clock, &store, &desktops);
+        let programs = Arc::new(MemPrograms::new(store.clone()));
         Self {
             store,
             driver,
@@ -154,6 +156,7 @@ impl Lifecycle {
             actions: None,
             packages: None,
             offering: crate::packages::OfferGate::default(),
+            programs,
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
         }
     }
@@ -176,6 +179,13 @@ impl Lifecycle {
     #[must_use]
     pub fn with_actions(mut self, actions: Arc<dyn ActionStore>) -> Self {
         self.actions = Some(actions);
+        self
+    }
+
+    /// Records who may have background programs where in `programs`.
+    #[must_use]
+    pub fn with_programs(mut self, programs: Arc<dyn ProgramStore>) -> Self {
+        self.programs = programs;
         self
     }
 
@@ -226,7 +236,8 @@ impl Lifecycle {
     /// `ABORTED` (`version_conflict`) when `change.expected_version` is stale;
     /// `PERMISSION_DENIED` when `user_id` does not own the agent. `shared_enabled` is honoured
     /// at once by shared-folder calls and `GetStatus`; the VM row and the desktop mount follow
-    /// at the next wake or `ensure_desktop`.
+    /// at the next wake or `ensure_desktop`. A placement change marks the agent's programs on the
+    /// VM it left for stopping: the next idle scan or wake stops them.
     pub async fn update_settings(
         &self,
         user_id: &str,
@@ -234,10 +245,14 @@ impl Lifecycle {
         change: &Change,
     ) -> Result<Settings, Status> {
         let now = self.clock.now_secs();
-        self.settings
+        let saved = self
+            .settings
             .save(user_id, agent_id, change, now)
             .await?
-            .ok_or_else(version_conflict)
+            .ok_or_else(version_conflict)?;
+        let place = Placement::resolve(user_id, agent_id, saved);
+        self.mark_moved_programs(user_id, agent_id, &place).await;
+        Ok(saved)
     }
 
     /// Where `agent_id`'s desktop lives, from its settings: the user's shared VM unless the
@@ -262,139 +277,5 @@ impl Lifecycle {
     /// live `shared_enabled` setting.
     pub async fn shared_access(&self, vm: &VmRow, agent_id: &str) -> Result<bool, Status> {
         Ok(shared_access(self.store.as_ref(), vm, agent_id).await?)
-    }
-
-    /// Carries out `input` on the agent's desktop, but only after re-checking the Policy Guard's
-    /// decision: it must be an unexpired ALLOW for exactly this action, not executed before, and
-    /// the user must not hold the input lock. A decision that already executed is not run again:
-    /// the call answers `Outcome::Replayed` with the recorded summary and touches no VM.
-    /// Otherwise the VM is placed from the agent's settings and woken if needed, before the
-    /// input lock is read and the decision claimed: a VM not RUNNING within `claim_timeout`
-    /// answers `UNAVAILABLE` (`vm_not_ready`) and leaves the decision unused and unaudited. The
-    /// decision's age is judged when the call arrives, so a slow wake never expires it. A
-    /// refusal executes nothing and is audited. A failure while preparing the desktop, before
-    /// the input is sent, releases the claim, so the same request may retry; a VM that is not
-    /// running (`vm_not_running`), and every failure of sending the input, consumes the
-    /// decision. The end of an execution is recorded durably: when it cannot be, the call
-    /// answers `INTERNAL` (`audit_not_recorded`) instead of success.
-    pub async fn execute_action(
-        self: &Arc<Self>,
-        req: &ActionRequest,
-        input: &Input,
-    ) -> Result<Outcome, Status> {
-        let actions = self
-            .actions
-            .clone()
-            .ok_or_else(|| Status::unavailable("actions_unavailable"))?;
-        if let Some(summary) = actions.executed(req).await? {
-            return Ok(Outcome::Replayed(summary));
-        }
-        let place = self.place(&req.user_id, &req.agent_id).await?;
-        self.wait_running(&place.key).await?;
-        let held = self
-            .control
-            .get(&req.user_id, &req.agent_id)
-            .await?
-            .state
-            .blocks_agent();
-        let this = Arc::clone(self);
-        let (req, input) = (req.clone(), input.clone());
-        tokio::spawn(async move {
-            this.claim_and_perform(actions.as_ref(), &req, held, &place.key, &input)
-                .await
-        })
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "action task failed");
-            Status::internal("action_failed")
-        })?
-    }
-
-    /// Claims the decision of `req`, then carries `input` out and records
-    /// how that ended: a preparation failure other than `vm_not_running` releases the claim,
-    /// any other end is finished durably. Runs on its own task: once claimed, a decision always
-    /// gets its audit.
-    async fn claim_and_perform(
-        &self,
-        actions: &dyn ActionStore,
-        req: &ActionRequest,
-        held: bool,
-        key: &VmKey,
-        input: &Input,
-    ) -> Result<Outcome, Status> {
-        let now = self.clock.now_secs();
-        let claim_id = match actions.claim(req, held, now).await? {
-            Ok(Claim::Run(claim_id)) => claim_id,
-            Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
-            Err(reason) => return Err(reason.status()),
-        };
-        let done = match self.prepare(req, key).await {
-            Ok((vm, display)) => self.send(&vm, display, req, input).await,
-            Err(e) if e.message() != VM_NOT_RUNNING => {
-                release_claim(actions, req, &claim_id, self.clock.now_secs()).await;
-                return Err(e);
-            }
-            Err(e) => Err(e),
-        };
-        let audit = finish_durably(
-            actions,
-            req,
-            &claim_id,
-            done.is_ok(),
-            done.as_ref().ok(),
-            self.clock.now_secs(),
-        )
-        .await;
-        let output = done?;
-        audit?;
-        self.record_packages(req, input, &output).await;
-        if output.result.len() > MAX_RESULT_BYTES {
-            return Err(Status::resource_exhausted("result_too_large"));
-        }
-        Ok(Outcome::Executed(output))
-    }
-
-    /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up
-    /// the agent's desktop; returns the VM and the desktop's display.
-    async fn prepare(&self, req: &ActionRequest, key: &VmKey) -> Result<(VmSpec, i32), Status> {
-        let vm = self.ensure_running(key).await?;
-        if vm.state != VmState::Running {
-            return Err(Status::failed_precondition(VM_NOT_RUNNING));
-        }
-        let (desktop, _) = self.ensure_desktop(key, &req.agent_id).await?;
-        self.store.touch(&vm, self.clock.now_secs()).await?;
-        Ok((vm.spec(), desktop.display))
-    }
-
-    /// Forwards `input` to the daemon of a prepared desktop, with `req`'s action token and the
-    /// Action Hash inputs the daemon checks it against.
-    async fn send(
-        &self,
-        vm: &VmSpec,
-        display: i32,
-        req: &ActionRequest,
-        input: &Input,
-    ) -> Result<AgentOutput, Status> {
-        let input = AgentInput {
-            agent_id: req.agent_id.clone(),
-            display,
-            kind: input.kind.to_string(),
-            args: input.args.clone(),
-            execution_token: req.execution_token.clone(),
-            tool_ref: req.tool_ref.clone(),
-            arguments: req.arguments.clone(),
-            destination: req.destination.clone(),
-            credential_handle: req.credential_handle.clone(),
-        };
-        self.desktops
-            .agent_input(vm, &input)
-            .await
-            .map_err(|e| match e {
-                InputError::HeldByUser => Status::failed_precondition("control_held_by_user"),
-                InputError::Rejected => Status::invalid_argument("input_rejected"),
-                InputError::TokenRefused => Status::failed_precondition("vm_token_refused"),
-                InputError::DisplayMismatch => Status::failed_precondition("vm_display_mismatch"),
-                InputError::Driver(e) => driver_status(&e),
-            })
     }
 }

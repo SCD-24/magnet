@@ -5,6 +5,7 @@
 mod common;
 
 mod failures;
+mod hold;
 mod placement;
 mod refusals;
 mod replay;

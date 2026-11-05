@@ -29,6 +29,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     service_kit::init_tracing(SERVICE_NAME, &log_level);
     let transport = Transport::from_env()?;
     tracing::info!(?transport, "transport selected");
+    // Before anything is served. Not fatal: exec and desktops work without it, and start_program
+    // reads the value back and refuses.
+    let port_limits = vm_daemon::desktop::raise_port_floor(
+        vm_daemon::desktop::PORT_FLOOR_SYSCTL,
+        vm_daemon::desktop::EPHEMERAL_RANGE_SYSCTL,
+    );
+    if let Err(e) = port_limits {
+        tracing::error!(error = %e, "port floor not set: start_program is refused");
+    }
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
 

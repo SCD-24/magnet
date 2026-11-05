@@ -10,7 +10,7 @@ use tonic::{Code, Status};
 use super::lease::{Fault, Leased};
 use super::{vm_not_ready, Lifecycle};
 use crate::desktop::PackageDriver;
-use crate::driver::DriverErrorKind;
+use crate::driver::{DriverErrorKind, Restored};
 use crate::machine::VmState;
 use crate::packages::OfferCheck;
 use crate::store::{Pending, VmKey, VmOp, VmRow};
@@ -52,22 +52,30 @@ impl Lifecycle {
     }
 
     /// [`Self::bring_up`], also telling whether the driver call itself succeeded (so a
-    /// failure came from the daemon's `ready`, after the machine was brought up).
+    /// failure came from the daemon's `ready`, after the machine was brought up). A restore that
+    /// cold-booted forgets the VM's program owners here, before anything can act on them, whatever
+    /// `ready` then did: the next attempt finds the new guest and reports no cold boot. A start or
+    /// reset does so once it settles. Only while the row is still the one this holder last saw
+    /// ([`Self::forget_programs`]): a holder that stalled past a takeover forgets nothing.
     async fn bring_up_staged(&self, claimed: VmRow, how: BringUp) -> (Leased, bool) {
         let spec = claimed.spec();
         let mut driven = false;
+        let mut restored = Restored::Guest;
         let up = async {
             match how {
-                BringUp::Start => self.driver.start(&spec).await,
-                BringUp::Reset => self.driver.reset(&spec).await,
-                BringUp::Resume => self.driver.resume(&spec).await,
-                BringUp::Restore => self.driver.restore(&spec).await,
-                BringUp::RestoreArchived => self.driver.restore_archived(&spec).await,
-            }?;
+                BringUp::Start => self.driver.start(&spec).await?,
+                BringUp::Reset => self.driver.reset(&spec).await?,
+                BringUp::Resume => self.driver.resume(&spec).await?,
+                BringUp::Restore => restored = self.driver.restore(&spec).await?,
+                BringUp::RestoreArchived => restored = self.driver.restore_archived(&spec).await?,
+            }
             driven = true;
             self.desktops.ready(&spec).await
         };
         let leased = self.leased(claimed, up).await;
+        if restored == Restored::ColdBoot {
+            self.forget_programs(&leased.row).await;
+        }
         if leased.done.is_ok() && !matches!(how, BringUp::Resume) {
             self.offer_packages(&leased.row);
         }

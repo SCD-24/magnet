@@ -21,11 +21,11 @@ async fn run(d: &FakeDriver, op: &str, vm: &VmSpec) -> Result<(), super::DriverE
         "pause" => d.pause(vm).await,
         "resume" => d.resume(vm).await,
         "hibernate" => d.hibernate(vm).await,
-        "restore" => d.restore(vm).await,
+        "restore" => d.restore(vm).await.map(|_| ()),
         "reset" => d.reset(vm).await,
         "stop" => d.stop(vm).await,
         "archive" => d.archive(vm).await,
-        "restore_archived" => d.restore_archived(vm).await,
+        "restore_archived" => d.restore_archived(vm).await.map(|_| ()),
         _ => unreachable!("{op}"),
     }
 }

@@ -14,6 +14,7 @@ use computer_runtime::execute::{
 };
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::memory::MemStore;
+use computer_runtime::programs::MemPrograms;
 use exec_token::{mint_action, ActionClaims, KeySet, SigningKey, AUDIENCE_AGENT_COMPUTER};
 use guard_proto::guard::v1::KeySet as ProtoKeySet;
 use serde_json::{json, Value};
@@ -37,6 +38,7 @@ pub struct Env<F> {
     pub desktops: Arc<FakeDesktopDriver>,
     pub actions: Arc<MemActions>,
     pub locks: Arc<MemLockStore>,
+    pub programs: Arc<MemPrograms>,
     pub lifecycle: Arc<Lifecycle>,
 }
 
@@ -184,12 +186,14 @@ fn build<F>(
     let locks = Arc::new(MemLockStore::new());
     locks.add_agent(USER, AGENT);
     actions.add_decision(USER, DECISION, decision());
+    let programs = Arc::new(MemPrograms::new(store.clone()));
     let lifecycle = Arc::new(
         Lifecycle::new(store.clone(), driver.clone(), clock, IMAGE.into())
             .with_settings(store.clone())
             .with_desktops(desktops.clone())
             .with_locks(locks.clone() as Arc<dyn LockStore>)
             .with_actions(actions.clone() as Arc<dyn ActionStore>)
+            .with_programs(programs.clone())
             .with_claim_timeout(claim_timeout),
     );
     Env {
@@ -197,6 +201,7 @@ fn build<F>(
         desktops,
         actions,
         locks,
+        programs,
         lifecycle,
     }
 }
@@ -210,6 +215,33 @@ pub async fn run_outcome<F>(e: &Env<F>, req: &ActionRequest) -> Result<Outcome, 
 #[allow(clippy::result_large_err)]
 pub async fn run<F>(e: &Env<F>, req: &ActionRequest) -> Result<(), tonic::Status> {
     run_outcome(e, req).await.map(|_| ())
+}
+
+/// Runs `tool_ref` with `arguments` under a fresh ALLOW decision of `AGENT`.
+#[allow(clippy::result_large_err)]
+pub async fn run_tool<F>(
+    e: &Env<F>,
+    tool_ref: &str,
+    arguments: Value,
+) -> Result<Outcome, tonic::Status> {
+    let decision_id = ulid::Ulid::new().to_string();
+    e.actions.add_decision(USER, &decision_id, decision());
+    let input = input_of(tool_ref, &arguments).unwrap();
+    let call = Call {
+        decision_id,
+        tool_ref: tool_ref.into(),
+        arguments,
+        ..Call::click()
+    };
+    e.lifecycle
+        .execute_action(&signed_request(&call), &input)
+        .await
+}
+
+/// `AGENT` starts a program called `web` on the VM its settings place it on.
+pub async fn start_web<F>(e: &Env<F>) {
+    let args = json!({ "name": "web", "command": "python3 -m http.server" });
+    run_tool(e, "computer@1:start_program", args).await.unwrap();
 }
 
 /// The reasons of every `computer.action_refused` event so far.

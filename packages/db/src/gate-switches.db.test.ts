@@ -12,6 +12,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  lockMigrationDdl,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
@@ -107,6 +108,7 @@ describe.skipIf(!dbUrl)('gate switch storage (0100, integration)', () => {
 
   it('purges an agent’s override and keeps its sibling’s and the user’s skip-all', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       await asTenant(c, A);
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [A, `gs-${A}`]);
       for (const [id, status] of [

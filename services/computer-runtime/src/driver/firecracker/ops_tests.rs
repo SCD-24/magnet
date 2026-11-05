@@ -265,7 +265,7 @@ async fn a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_gue
         "{restored:?}: stale snapshot"
     );
     match restored {
-        Ok(()) => assert!(ran && process::alive(pid_of(&l))),
+        Ok(_) => assert!(ran && process::alive(pid_of(&l))),
         Err(e) => assert!(!ran && archive::has_snapshot(&l), "{e}"),
     }
     d.stop(&spec(ID)).await.unwrap();

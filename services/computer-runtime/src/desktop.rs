@@ -4,7 +4,12 @@
 mod deadline;
 mod dial;
 mod fake;
+mod fake_programs;
 mod packages;
+mod programs;
+
+#[cfg(test)]
+mod answered_tests;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,15 +31,21 @@ use tonic::transport::Channel;
 use crate::driver::{DriverError, VmSpec};
 use crate::execute::MAX_RESULT_BYTES;
 
+pub use deadline::START_PROGRAM_DEADLINE_S;
 pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
 pub use fake::{
     fake_user, DesktopCall, FakeDesktopDriver, FakeInput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT,
     FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
 };
+pub use fake_programs::{
+    FAKE_PROGRAM_LIST_RESULT, FAKE_PROGRAM_LOGS_RESULT, FAKE_PROGRAM_RESULT,
+    FAKE_PROGRAM_STOP_RESULT,
+};
 pub use packages::{
     PackageCheck, PackageDriver, Reinstall, ReinstallError, CHECK_DEADLINE_S,
     MAX_PACKAGES_PER_CALL, REINSTALL_DEADLINE_S, REINSTALL_PACKAGES_PER_CALL,
 };
+pub use programs::{ProgramDriver, LIST_PROGRAMS_DEADLINE_S, STOP_PROGRAMS_DEADLINE_S};
 
 /// Chunks buffered in each direction of a desktop stream.
 pub const STREAM_BUFFER: usize = 32;
@@ -53,6 +64,10 @@ const HELD_BY_USER: &str = "control_held_by_user";
 const DISPLAY_MISMATCH: &str = "display_mismatch";
 /// Prefix of the daemon's refusal messages for the action token.
 const TOKEN_REFUSAL_PREFIX: &str = "token_";
+/// The daemon's answer when its own work on an input failed.
+const DESKTOP_FAILED: &str = "desktop_failed";
+/// The daemon's refusal of a caller other than this runtime.
+const CALLER_NOT_ALLOWED: &str = "caller_not_allowed";
 
 /// Why the daemon did not carry out an agent input.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,7 +81,10 @@ pub enum InputError {
     /// The display is not the one of the agent's running desktop (`FAILED_PRECONDITION`
     /// `display_mismatch`); nothing was sent to the desktop.
     DisplayMismatch,
-    /// The daemon could not be reached or failed.
+    /// The daemon answered that the input failed; it ended there and can land no more.
+    Failed(DriverError),
+    /// No answer of the daemon's own: it could not be reached, or the call broke or passed its
+    /// deadline. The input may still have run.
     Driver(DriverError),
 }
 
@@ -177,7 +195,7 @@ pub struct DesktopHandle {
 
 /// Starts and stops agent desktops inside a VM. Operations must be idempotent.
 #[async_trait]
-pub trait DesktopDriver: PackageDriver + Send + Sync {
+pub trait DesktopDriver: PackageDriver + ProgramDriver + Send + Sync {
     /// Makes the agent's desktop exist and run.
     async fn ensure(
         &self,
@@ -256,6 +274,17 @@ impl GrpcDesktopDriver {
     }
 }
 
+/// Whether `s` is the daemon's own failure answer. The code alone cannot tell: tonic's client makes
+/// `INTERNAL` and `PERMISSION_DENIED` itself out of an HTTP/2 error such as a dropped connection,
+/// after which the input may still land.
+fn daemon_answered_failure(s: &tonic::Status) -> bool {
+    matches!(
+        (s.code(), s.message()),
+        (tonic::Code::Internal, DESKTOP_FAILED)
+            | (tonic::Code::PermissionDenied, CALLER_NOT_ALLOWED)
+    )
+}
+
 /// Relays the runtime's key set (its `signed_key_set` unchanged) to the daemon. A refusal is
 /// only logged: the daemon then checks the token with the keys it already trusts.
 /// A `Desktop` client on `channel` that decodes responses up to [`MAX_DAEMON_RESPONSE_BYTES`].
@@ -311,9 +340,8 @@ impl DesktopDriver for GrpcDesktopDriver {
         input: &AgentInput,
     ) -> Result<AgentOutput, InputError> {
         let channel = self.dialer.connect(vm).await.map_err(InputError::Driver)?;
-        self.publish_keys(channel.clone()).await;
-        let mut client = desktop_client(channel);
-        let call = client.agent_input(AgentInputRequest {
+        let mut client = desktop_client(channel.clone());
+        let request = AgentInputRequest {
             agent_id: input.agent_id.clone(),
             display: input.display,
             kind: input.kind.clone(),
@@ -323,7 +351,12 @@ impl DesktopDriver for GrpcDesktopDriver {
             arguments: input.arguments.clone(),
             destination: input.destination.clone(),
             credential_handle: input.credential_handle.clone(),
-        });
+        };
+        // The key push counts too: a deadline bounds when the input can still land.
+        let call = async {
+            self.publish_keys(channel).await;
+            client.agent_input(request).await
+        };
         let Some(res) = deadline::within(deadline::input_deadline(&input.kind), call).await else {
             return Err(InputError::Driver(DriverError::new(
                 "vm-daemon: input deadline exceeded",
@@ -357,6 +390,9 @@ impl DesktopDriver for GrpcDesktopDriver {
                 Err(InputError::TokenRefused)
             }
             Err(s) if s.code() == tonic::Code::InvalidArgument => Err(InputError::Rejected),
+            Err(s) if daemon_answered_failure(&s) => Err(InputError::Failed(DriverError::new(
+                format!("vm-daemon: {}", s.code()),
+            ))),
             Err(s) => Err(InputError::Driver(DriverError::new(format!(
                 "vm-daemon: {}",
                 s.code()

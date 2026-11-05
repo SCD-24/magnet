@@ -3,11 +3,13 @@
 
 use std::time::Duration;
 
-use crate::common::actions::{request, run, timed_env, Env};
-use crate::common::{shared, TimedFixture, USER};
-use crate::row_of;
+use crate::common::actions::{env, request, run, start_web, timed_env, Env};
+use crate::common::{shared, TimedFixture, AGENT, USER};
+use crate::{row_of, SHORT_LEASE};
+use computer_runtime::clock::Clock;
 use computer_runtime::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS as LEASE;
 use computer_runtime::machine::{Transition, VmState};
+use computer_runtime::programs::{ProgramStore, PROGRAM_START_TRACK_S};
 use tonic::Code;
 
 /// A timed env whose shared VM ran, then slept `sleeps` times (3 also archives it).
@@ -82,6 +84,66 @@ async fn a_wake_from_each_sleep_state_waits_for_the_daemon_and_fails_without_it(
             (VmState::Failed, None),
             "{driver_op}"
         );
+    }
+}
+
+/// A restore that rebuilt the guest ends the programs on it whether or not the daemon then answers,
+/// and the next attempt will not report a cold boot. A start in flight may still land, so it stays.
+#[tokio::test(start_paused = true)]
+async fn a_cold_boot_forgets_the_program_rows_even_when_the_daemon_never_answers() {
+    const STARTING: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+    for misses_the_deadline in [true, false] {
+        let e = timed_env(SHORT_LEASE);
+        start_web(&e).await;
+        e.lifecycle.sleep(&shared(USER)).await.unwrap();
+        e.lifecycle.sleep(&shared(USER)).await.unwrap();
+        let vm = row_of(&e.f.store);
+        let now = e.f.clock.now_secs();
+        let until = now + PROGRAM_START_TRACK_S;
+        let store = &e.programs;
+        store.record_owner(&vm, STARTING, now, until).await.unwrap();
+        e.f.driver.set_renewal_due(&vm.id);
+        if misses_the_deadline {
+            e.desktops.set_ready_delay(Duration::from_secs(3_600));
+        } else {
+            e.desktops.fail_on("ready");
+        }
+        e.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+        assert_eq!(e.f.driver.count("restore"), 1);
+        let rows = e.programs.rows();
+        let agents: Vec<&str> = rows.iter().map(|o| o.agent_id.as_str()).collect();
+        assert_eq!(agents, [STARTING], "deadline missed: {misses_the_deadline}");
+    }
+}
+
+/// A holder's restore cold-booted and it stalled past its claim, while another holder brought the
+/// VM up and a program of that guest started and ended its mark. However the stalled call ends (the
+/// daemon's answer first, or the holder giving up), the live program keeps its row.
+#[tokio::test(start_paused = true)]
+async fn a_stalled_holder_forgets_no_row_of_the_holder_that_took_over() {
+    let lease = LEASE.unsigned_abs();
+    for (stall, ended) in [(10, "concurrent_update"), (lease, "lease_lost")] {
+        let e = env();
+        e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+        e.lifecycle.sleep(&shared(USER)).await.unwrap();
+        e.lifecycle.sleep(&shared(USER)).await.unwrap();
+        e.f.driver.set_renewal_due(&row_of(&e.f.store).id);
+        e.desktops.set_ready_delay(Duration::from_secs(stall));
+        let lc = e.lifecycle.clone();
+        let stalled = tokio::spawn(async move { lc.ensure_running(&shared(USER)).await });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(e.f.driver.count("restore"), 1);
+
+        e.desktops.set_ready_delay(Duration::ZERO);
+        e.f.clock.advance(LEASE + 1);
+        e.lifecycle.reset(&shared(USER)).await.unwrap();
+        start_web(&e).await;
+        assert_eq!(e.programs.rows()[0].starts_open, 0, "{ended}");
+
+        let err = stalled.await.unwrap().unwrap_err();
+        assert_eq!(err.message(), ended);
+        assert_eq!(e.programs.rows().len(), 1, "{ended}");
+        assert_eq!(e.desktops.running_programs(AGENT), ["web"], "{ended}");
     }
 }
 

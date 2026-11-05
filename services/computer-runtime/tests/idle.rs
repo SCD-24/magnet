@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use common::{isolated, shared, Fixture, AGENT, IMAGE, T0, USER};
 use computer_runtime::clock::FakeClock;
 use computer_runtime::config::IdleTimers;
-use computer_runtime::driver::{DriverError, FakeDriver, VmDriver, VmSpec};
+use computer_runtime::driver::{DriverError, FakeDriver, Restored, VmDriver, VmSpec};
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::{Transition, VmState};
 use computer_runtime::memory::MemStore;
@@ -309,7 +309,7 @@ impl VmDriver for HangingDriver {
     async fn hibernate(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.hibernate(vm).await
     }
-    async fn restore(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    async fn restore(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         self.inner.restore(vm).await
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
@@ -324,7 +324,7 @@ impl VmDriver for HangingDriver {
     async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.inner.destroy(vm).await
     }
-    async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
+    async fn restore_archived(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         self.inner.restore_archived(vm).await
     }
 }

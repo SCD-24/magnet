@@ -7,7 +7,9 @@ use common::actions::{self, refusal, token_keys, Call, DECISION, TOKEN_KID, TOKE
 use common::grpc::{serve, serve_actions, status, Env, AGENT2, OTHER_USER};
 use common::{Fixture, AGENT, T0, USER};
 use computer_runtime::desktop::{
-    AgentOutput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT, FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
+    AgentOutput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT, FAKE_PROGRAM_LIST_RESULT,
+    FAKE_PROGRAM_LOGS_RESULT, FAKE_PROGRAM_RESULT, FAKE_PROGRAM_STOP_RESULT,
+    FAKE_SCREENSHOT_RESULT, FAKE_UI_TREE_RESULT,
 };
 use computer_runtime::execute::{EVENT_EXECUTED, MAX_RESULT_BYTES};
 use exec_token::SigningKey;
@@ -392,7 +394,7 @@ async fn the_audited_action_hash_binds_the_destination_and_credential_handle() {
 
 /// `(tool_ref, arguments, the fake desktop's result, its content type)` of the kinds that return
 /// output.
-fn output_kinds() -> [(&'static str, serde_json::Value, &'static [u8], &'static str); 4] {
+fn output_kinds() -> [(&'static str, serde_json::Value, &'static [u8], &'static str); 8] {
     [
         (
             "computer@1:exec",
@@ -417,6 +419,30 @@ fn output_kinds() -> [(&'static str, serde_json::Value, &'static [u8], &'static 
             json!({}),
             FAKE_SCREENSHOT_RESULT,
             "image/png",
+        ),
+        (
+            "computer@1:start_program",
+            json!({ "name": "web", "command": "python3 -m http.server" }),
+            FAKE_PROGRAM_RESULT,
+            "application/json",
+        ),
+        (
+            "computer@1:list_programs",
+            json!({}),
+            FAKE_PROGRAM_LIST_RESULT,
+            "application/json",
+        ),
+        (
+            "computer@1:program_logs",
+            json!({ "name": "web" }),
+            FAKE_PROGRAM_LOGS_RESULT,
+            "application/json",
+        ),
+        (
+            "computer@1:stop_program",
+            json!({ "name": "web" }),
+            FAKE_PROGRAM_STOP_RESULT,
+            "application/json",
         ),
     ]
 }

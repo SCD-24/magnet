@@ -35,6 +35,22 @@ const WAIT_TIMEOUT_MAX_S = 30;
 const WAIT_TIMEOUT_DEFAULT_S = 10;
 /** Longest `set_value` value, in bytes. */
 const SET_VALUE_MAX_BYTES = 4096;
+/** Name of a background program: lowercase, digits, `_` and `-`, 1 to 32 characters. */
+const PROGRAM_NAME_PATTERN = '^[a-z0-9][a-z0-9_-]{0,31}$';
+/** Characters a `start_program` command may have. */
+const PROGRAM_COMMAND_MIN_CHARS = 1;
+const PROGRAM_COMMAND_MAX_CHARS = 4096;
+/** Lines `program_logs` may return; the daemon's default is 200. */
+const PROGRAM_LOG_LINES_MIN = 1;
+const PROGRAM_LOG_LINES_MAX = 1000;
+const PROGRAM_LOG_LINES_DEFAULT = 200;
+
+/** The `name` argument shared by every action that addresses one program. */
+const PROGRAM_NAME_PROPERTY = {
+  type: 'string',
+  pattern: PROGRAM_NAME_PATTERN,
+  description: 'Name of the program, as given to start_program.',
+};
 
 export const COMPUTER_SCHEMA: Record<string, unknown> = {
   allowed_domains: [COMPUTER_DESTINATION],
@@ -122,5 +138,39 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
         },
       },
     ),
+    start_program: computerAction(
+      'Start a long-running command (a server or daemon) in your VM so it keeps running after this call returns, unlike exec. Ask the user first by default. The VM stays awake only while you have an unfinished task; after that the program freezes with the VM until its next wake. It does not restart after the VM boots cold. It must listen on a loopback TCP port in 41000-48999. It cannot use unix domain sockets, so set any software that needs one to TCP.',
+      {
+        name: {
+          ...PROGRAM_NAME_PROPERTY,
+          description: 'A new name for the program; one name per running program.',
+        },
+        command: {
+          type: 'string',
+          minLength: PROGRAM_COMMAND_MIN_CHARS,
+          maxLength: PROGRAM_COMMAND_MAX_CHARS,
+          description: 'The shell command to run in the background.',
+        },
+      },
+    ),
+    list_programs: computerAction(
+      'List your background programs with their name and state: running, exited or failed.',
+    ),
+    program_logs: computerAction(
+      'Return the most recent output lines of a background program, running or stopped.',
+      {
+        name: PROGRAM_NAME_PROPERTY,
+        tail_lines: {
+          type: 'integer',
+          minimum: PROGRAM_LOG_LINES_MIN,
+          maximum: PROGRAM_LOG_LINES_MAX,
+          description: `Lines to return from the end, ${PROGRAM_LOG_LINES_MIN} to ${PROGRAM_LOG_LINES_MAX}; default ${PROGRAM_LOG_LINES_DEFAULT}.`,
+        },
+      },
+      ['tail_lines'],
+    ),
+    stop_program: computerAction('Stop a background program you started.', {
+      name: PROGRAM_NAME_PROPERTY,
+    }),
   },
 };

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use super::{DriverError, Observe, Observed, VmDriver, VmSpec, VmmState};
+use super::{DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
 
 /// One recorded driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,6 +238,30 @@ impl FakeDriver {
     }
 }
 
+impl FakeDriver {
+    /// What `read` says of `vm`; false for a VM never seen.
+    fn observed(&self, vm: &VmSpec, read: impl FnOnce(&FakeVm) -> bool) -> bool {
+        self.vms.lock().unwrap().get(&vm.id).is_some_and(read)
+    }
+
+    /// Runs the restore `op`, which, as the real driver's does, cold-boots when `cold` and no VMM
+    /// answers yet; a cold boot renews the identity.
+    async fn run_restore(
+        &self,
+        op: &'static str,
+        vm: &VmSpec,
+        cold: bool,
+    ) -> Result<Restored, DriverError> {
+        let up = self.observed(vm, |v| v.vmm != VmmState::None);
+        self.run(op, vm).await?;
+        if up || !cold {
+            return Ok(Restored::Guest);
+        }
+        self.renewals.lock().unwrap().remove(&vm.id);
+        Ok(Restored::ColdBoot)
+    }
+}
+
 #[async_trait]
 impl VmDriver for FakeDriver {
     async fn start(&self, vm: &VmSpec) -> Result<(), DriverError> {
@@ -252,8 +276,9 @@ impl VmDriver for FakeDriver {
     async fn hibernate(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("hibernate", vm).await
     }
-    async fn restore(&self, vm: &VmSpec) -> Result<(), DriverError> {
-        self.run("restore", vm).await
+    async fn restore(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
+        let due = self.renewals.lock().unwrap().contains(&vm.id);
+        self.run_restore("restore", vm, due).await
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("reset", vm).await
@@ -264,8 +289,11 @@ impl VmDriver for FakeDriver {
     async fn archive(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("archive", vm).await
     }
-    async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError> {
-        self.run("restore_archived", vm).await
+    async fn restore_archived(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
+        let due = self.renewals.lock().unwrap().contains(&vm.id);
+        let no_snapshot = !self.observed(vm, |v| v.archived_snapshot);
+        self.run_restore("restore_archived", vm, due || no_snapshot)
+            .await
     }
     async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("destroy", vm).await

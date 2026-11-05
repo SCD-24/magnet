@@ -10,6 +10,24 @@ const DEFAULT_AMOUNT_PATH: &str = "/amount";
 /// Allowed-domain entry matching any host (credential-less tools only).
 const WILDCARD: &str = "*";
 
+/// The one pinned version of the computer tool whose actions the VM daemon carries out.
+const COMPUTER_ACTION_PREFIX: &str = "computer@1:";
+
+/// The only computer actions that run while the user holds control: they never touch the display,
+/// and an agent must always be able to see and stop its own programs. Kept here so the Guard's
+/// hard rule stays self-contained; a test holds it equal to the definition the runtime and the VM
+/// daemon share (`token_verify::input::CONTROL_FREE_KINDS`).
+pub(super) const CONTROL_FREE_ACTIONS: [&str; 3] =
+    ["list_programs", "program_logs", "stop_program"];
+
+/// Whether `tool_ref` is exactly a pinned computer call of a [`CONTROL_FREE_ACTIONS`] action; never
+/// a prefix or substring match, and a `tool_ref` that does not parse is not one.
+pub(super) fn is_control_free_action(tool_ref: &str) -> bool {
+    tool_ref
+        .strip_prefix(COMPUTER_ACTION_PREFIX)
+        .is_some_and(|action| CONTROL_FREE_ACTIONS.contains(&action))
+}
+
 /// The destination must equal the argument named by `destination_arg` (when set).
 fn destination_bound(ctx: &EvalCtx<'_>) -> bool {
     ctx.destination_arg.is_empty()
@@ -78,7 +96,11 @@ pub(super) fn message(sender: &str, recipient: &Recipient<'_>) -> Option<Decisio
 
 /// Evaluates the hard rules; `Some` is terminal.
 pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
-    if ctx.control_held_by_user && is_computer_tool(ctx.tool_ref) {
+    // Only the hold is skipped: grant, destination, spend and approval below still apply.
+    if ctx.control_held_by_user
+        && is_computer_tool(ctx.tool_ref)
+        && !is_control_free_action(ctx.tool_ref)
+    {
         return Some(Decision::block(STAGE_HARD, "control_held_by_user"));
     }
     let Some(grant) = ctx.grant else {

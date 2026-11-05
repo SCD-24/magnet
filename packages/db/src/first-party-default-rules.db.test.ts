@@ -9,6 +9,7 @@ import {
   PG_INSUFFICIENT_PRIVILEGE,
   PG_UNIQUE_VIOLATION,
   randomUlid,
+  lockMigrationDdl,
 } from './__fixtures__/db.js';
 import { migrate } from './migrate.js';
 
@@ -207,6 +208,7 @@ describe.skipIf(!dbUrl)('first-party default files.delete rule (integration)', (
   it('purges the default rule and grants of an archived agent, and only those', async () => {
     await c.query('BEGIN');
     try {
+      await lockMigrationDdl(c);
       const agent = randomUlid();
       const sibling = randomUlid();
       const approvalRule = randomUlid();

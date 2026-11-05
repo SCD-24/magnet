@@ -67,7 +67,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_actions(pg.clone())
         .with_claim_timeout(cfg.claim_timeout)
         .with_locks(pg.clone())
-        .with_packages(pg.clone()),
+        .with_packages(pg.clone())
+        .with_programs(pg.clone()),
     );
     let lost = lifecycle.reconcile_vmms().await;
     tracing::info!(failed = lost, "reconciled vms against the driver");

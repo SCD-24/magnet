@@ -10,11 +10,15 @@ use common::{Fixture, AGENT, USER};
 use computer_runtime::api::ComputerService;
 use computer_runtime::clock::FakeClock;
 use computer_runtime::control::{Action, LockStore, MemLockStore};
-use computer_runtime::desktop::GrpcDesktopDriver;
+use computer_runtime::desktop::{
+    AgentInput, DesktopDriver, GrpcDesktopDriver, InputError, ProgramDriver,
+};
+use computer_runtime::driver::VmSpec;
 use computer_runtime::execute::{
     input_of, ActionRequest, ActionStore, MemActions, Outcome, EVENT_REFUSED, MAX_RESULT_BYTES,
 };
 use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::machine::VmKind;
 use exec_token::KeySet;
 use guard_proto::computer::v1::{EnsureRunningRequest, OpenStreamRequest};
 use guard_proto::guard::v1::key_distribution_server::{KeyDistribution, KeyDistributionServer};
@@ -22,9 +26,10 @@ use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublicKey, PublishKeysRespon
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, ReinstallPackagesRequest,
-    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopDesktopRequest,
-    StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse,
+    EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
+    ListAgentProgramsResponse, ReinstallPackagesRequest, ReinstallPackagesResponse,
+    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
+    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -40,7 +45,12 @@ enum Seen {
     Keys(ProtoKeySet),
     Input(AgentInputRequest),
     Stream(StreamDesktopRequest),
+    StopPrograms(StopAgentProgramsRequest),
+    ListPrograms(ListAgentProgramsRequest),
 }
+
+/// How the stub daemon fails an input.
+type FailInput = fn() -> Status;
 
 /// A VM daemon that records key pushes and inputs and refuses them with the given messages.
 #[derive(Clone, Default)]
@@ -49,6 +59,8 @@ struct StubDaemon {
     recorded: Arc<Notify>,
     refuse_keys: Option<&'static str>,
     refuse_input: Option<&'static str>,
+    /// What the daemon does with each input instead of carrying it out.
+    fail_input: Arc<Mutex<Option<FailInput>>>,
     /// Bytes of output the daemon answers each input with.
     result_len: usize,
 }
@@ -145,6 +157,10 @@ impl Desktop for StubDaemon {
         request: Request<AgentInputRequest>,
     ) -> Result<Response<AgentInputResponse>, Status> {
         self.record(Seen::Input(request.into_inner()));
+        let fail = *self.fail_input.lock().unwrap();
+        if let Some(fail) = fail {
+            return Err(fail());
+        }
         match self.refuse_input {
             Some(reason) => Err(Status::failed_precondition(reason)),
             None => Ok(Response::new(AgentInputResponse {
@@ -166,6 +182,22 @@ impl Desktop for StubDaemon {
         _: Request<ReinstallPackagesRequest>,
     ) -> Result<Response<ReinstallPackagesResponse>, Status> {
         Ok(Response::new(ReinstallPackagesResponse::default()))
+    }
+
+    async fn stop_agent_programs(
+        &self,
+        request: Request<StopAgentProgramsRequest>,
+    ) -> Result<Response<StopAgentProgramsResponse>, Status> {
+        self.record(Seen::StopPrograms(request.into_inner()));
+        Ok(Response::new(StopAgentProgramsResponse {}))
+    }
+
+    async fn list_agent_programs(
+        &self,
+        request: Request<ListAgentProgramsRequest>,
+    ) -> Result<Response<ListAgentProgramsResponse>, Status> {
+        self.record(Seen::ListPrograms(request.into_inner()));
+        Ok(Response::new(ListAgentProgramsResponse { running: true }))
     }
 }
 
@@ -197,6 +229,7 @@ fn published_keys() -> Arc<KeyState> {
 /// A lifecycle executing actions through a `GrpcDesktopDriver` against `daemon`.
 struct Relay {
     lifecycle: Arc<Lifecycle>,
+    desktops: Arc<GrpcDesktopDriver>,
     actions: Arc<MemActions>,
     keys: Arc<KeyState>,
     clock: Arc<FakeClock>,
@@ -240,12 +273,13 @@ async fn relay(daemon: &StubDaemon) -> Relay {
             common::IMAGE.into(),
         )
         .with_settings(f.store.clone())
-        .with_desktops(desktops)
+        .with_desktops(desktops.clone())
         .with_locks(locks as Arc<dyn LockStore>)
         .with_actions(actions.clone() as Arc<dyn ActionStore>),
     );
     Relay {
         lifecycle,
+        desktops,
         actions,
         keys,
         clock: f.clock,
@@ -281,6 +315,39 @@ fn expected_input(req: &ActionRequest) -> AgentInputRequest {
         destination: req.destination.clone(),
         credential_handle: req.credential_handle.clone(),
     }
+}
+
+#[tokio::test]
+async fn a_runtime_stop_of_programs_names_the_agent_and_needs_no_token_or_key_push() {
+    let daemon = StubDaemon::default();
+    let r = relay(&daemon).await;
+    let vm = r
+        .lifecycle
+        .ensure_running(&common::shared(USER))
+        .await
+        .unwrap();
+    r.desktops.stop_programs(&vm.spec(), AGENT).await.unwrap();
+    let want = StopAgentProgramsRequest {
+        agent_id: AGENT.into(),
+    };
+    assert_eq!(daemon.seen(), [Seen::StopPrograms(want)]);
+}
+
+#[tokio::test]
+async fn asking_for_running_programs_names_the_agent_and_returns_the_daemons_answer() {
+    let daemon = StubDaemon::default();
+    let r = relay(&daemon).await;
+    let vm = r
+        .lifecycle
+        .ensure_running(&common::shared(USER))
+        .await
+        .unwrap();
+    let running = r.desktops.has_running_programs(&vm.spec(), AGENT).await;
+    assert!(running.unwrap());
+    let want = ListAgentProgramsRequest {
+        agent_id: AGENT.into(),
+    };
+    assert_eq!(daemon.seen(), [Seen::ListPrograms(want)]);
 }
 
 #[tokio::test]
@@ -368,6 +435,50 @@ async fn a_daemon_refusal_consumes_the_decision_as_execution_failed() {
             .map(|ev| ev.payload["reason"].as_str().unwrap().to_string())
             .collect();
         assert_eq!(refusals, ["execution_failed"], "{refusal}");
+    }
+}
+
+/// Kills the stub's call, so the client sees a broken call and no answer from the daemon.
+fn break_the_call() -> Status {
+    panic!("the stub daemon dies mid-input")
+}
+
+/// The daemon's own answer and a broken call, over the wire: `daemon_answered_failure`'s table has
+/// the codes tonic's client makes from HTTP/2 errors.
+#[tokio::test]
+async fn only_the_daemons_own_answer_counts_as_a_failed_input() {
+    let cases: [(FailInput, bool); 2] = [
+        (|| Status::internal("desktop_failed"), true),
+        (break_the_call, false),
+    ];
+    let daemon = StubDaemon::default();
+    let r = relay(&daemon).await;
+    let vm = VmSpec {
+        id: ulid::Ulid::new().to_string(),
+        user_id: USER.into(),
+        kind: VmKind::Shared,
+        agent_id: None,
+        image_version: common::IMAGE.into(),
+    };
+    let input = AgentInput {
+        agent_id: AGENT.into(),
+        display: 1,
+        kind: "start_program".into(),
+        args: vec!["web".into()],
+        execution_token: String::new(),
+        tool_ref: String::new(),
+        arguments: Vec::new(),
+        destination: String::new(),
+        credential_handle: String::new(),
+    };
+    for (fail_input, answered) in cases {
+        *daemon.fail_input.lock().unwrap() = Some(fail_input);
+        let err = r.desktops.agent_input(&vm, &input).await;
+        match err.unwrap_err() {
+            InputError::Failed(_) => assert!(answered),
+            InputError::Driver(_) => assert!(!answered),
+            other => panic!("{other:?}"),
+        }
     }
 }
 

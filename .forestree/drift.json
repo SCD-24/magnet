@@ -77,6 +77,10 @@
     "f72b80e4",
     "2bed7b38:595515d6",
     "02f4f6e6:544432c0",
+    "9ffb907a",
+    "20321fb3",
+    "ff3e051a",
+    "998773b3",
     "a3e2022c",
     "cb5b3c66:7678c0e0",
     "bf7d4ee8",
@@ -910,6 +914,50 @@
       }
     },
     {
+      "id": "9ffb907a",
+      "title": "New daemon RPCs StopAgentPrograms and ListAgentPrograms run with no Policy Guard decision",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T07:42:30.683Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "20321fb3",
+      "title": "Policy Guard hold rule now excepts list_programs, program_logs and stop_program",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T07:42:31.395Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ff3e051a",
+      "title": "A running VM no longer always idles down after 10 minutes",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T07:42:32.879Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "998773b3",
+      "title": "computer-runtime gains table computer.vm_program_owner and new reads of registry.agent and runtime.task",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T07:42:34.275Z",
+        "verified": false
+      }
+    },
+    {
       "id": "a3e2022c",
       "title": "Egress Proxy calls Policy Guard over gRPC with no declared edge",
       "status": "accepted",
@@ -1630,6 +1678,54 @@
           "to": "operational-store",
           "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only"
         }
+      }
+    },
+    {
+      "id": "9ffb907a",
+      "title": "New daemon RPCs StopAgentPrograms and ListAgentPrograms run with no Policy Guard decision",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "20321fb3",
+      "title": "Policy Guard hold rule now excepts list_programs, program_logs and stop_program",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "ff3e051a",
+      "title": "A running VM no longer always idles down after 10 minutes",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "998773b3",
+      "title": "computer-runtime gains table computer.vm_program_owner and new reads of registry.agent and runtime.task",
+      "target": {
+        "type": "component",
+        "id": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
       }
     },
     {

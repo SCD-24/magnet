@@ -89,6 +89,11 @@ fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
         "scroll" => &["direction"],
         "type" => &["text"],
         "key" => &["combo"],
+        "exec" => &["command", "timeout_s"],
+        "start_program" => &["name", "command"],
+        "list_programs" => &[],
+        "program_logs" => &["name", "tail_lines"],
+        "stop_program" => &["name"],
         other => panic!("no tool for input kind {other}"),
     };
     assert_eq!(names.len(), args.len(), "{kind} takes {names:?}");
@@ -96,10 +101,12 @@ fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
         .iter()
         .zip(args)
         .map(|(n, a)| {
-            (
-                (*n).to_string(),
-                serde_json::Value::String((*a).to_string()),
-            )
+            let value = if matches!(*n, "timeout_s" | "tail_lines") {
+                serde_json::Value::from(a.parse::<i64>().expect("an integer argument"))
+            } else {
+                serde_json::Value::String((*a).to_string())
+            };
+            ((*n).to_string(), value)
         })
         .collect();
     let bytes = serde_json::to_vec(&object).unwrap();

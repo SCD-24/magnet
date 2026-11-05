@@ -41,6 +41,31 @@ service Desktop {
   // apt list cleanup run after apt, also when it fails. INVALID_ARGUMENT for more than 200 names;
   // FAILED_PRECONDITION "install_already_running" while another install runs.
   rpc ReinstallPackages(ReinstallPackagesRequest) returns (ReinstallPackagesResponse);
+  // Stops every background program of the agent, for a stop the Computer Runtime starts itself
+  // (agent deleted or archived, placement changed): no Guard token can be minted for those. Reaches
+  // only that agent's program units, never a desktop or an exec; an agent with none is already
+  // done. INVALID_ARGUMENT for a malformed agent_id. Idempotent.
+  rpc StopAgentPrograms(StopAgentProgramsRequest) returns (StopAgentProgramsResponse);
+  // Whether an agent has a running program, so the idle scan can drop a record of programs that are
+  // gone (stopped, crashed or never started). Read-only, and like StopAgentPrograms takes no Guard
+  // token: the runtime asks about an agent with no action in hand. INVALID_ARGUMENT for a malformed
+  // agent_id.
+  rpc ListAgentPrograms(ListAgentProgramsRequest) returns (ListAgentProgramsResponse);
+}
+
+message StopAgentProgramsRequest {
+  string agent_id = 1;
+}
+
+message StopAgentProgramsResponse {}
+
+message ListAgentProgramsRequest {
+  string agent_id = 1;
+}
+
+message ListAgentProgramsResponse {
+  // At least one of the agent's programs is running. An exited or failed one does not count.
+  bool running = 1;
 }
 
 message CheckPackagesRequest {

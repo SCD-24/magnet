@@ -19,7 +19,7 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
     title: 'Using the computer',
     description: 'How the agent chooses between commands, reading the screen and screenshots.',
     defaultText:
-      'Prefer exec for commands and ui_tree to read the screen; use screenshot for visual context or to verify an outcome. wait_for waits until given text appears or disappears on screen; move, click, type, key, scroll and set_value report whether the screen changed and what is focused.',
+      'Prefer exec for commands that finish, start_program for long-running programs, and ui_tree to read the screen; use screenshot for visual context or to verify an outcome. wait_for waits until given text appears or disappears on screen; move, click, type, key, scroll and set_value report whether the screen changed and what is focused.',
   },
   {
     key: 'installing_software',

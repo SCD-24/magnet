@@ -32,7 +32,9 @@ impl Lifecycle {
     /// the deleted VM's id, or `None` when there was none (success: a retry finds nothing).
     /// `Unused` is refused (`FAILED_PRECONDITION`, `own_computer_in_use`) while the agent's
     /// settings say isolated, checked again under the claim before the destroy; `AgentDeleted`
-    /// also deletes the agent's settings, with or without a VM. A live claim answers `UNAVAILABLE` (`vm_busy`). Otherwise the VM is claimed
+    /// also deletes the agent's settings, with or without a VM, and first marks the agent's
+    /// programs on any VM for stopping, so they stop at the next idle scan or wake without a token;
+    /// a mark that cannot be written fails the call, which the platform retries. A live claim answers `UNAVAILABLE` (`vm_busy`). Otherwise the VM is claimed
     /// (`delete`), destroyed under the lease, and its row deleted with one `computer.deleted`
     /// event. A destroy that fails leaves the row with its claim released, so a retry may
     /// delete it: `UNAVAILABLE` (`cold_tier_unavailable`) when the cold tier is down.
@@ -44,6 +46,9 @@ impl Lifecycle {
     ) -> Result<Option<String>, Status> {
         if reason == DeleteReason::Unused && self.settings(user_id, agent_id).await?.isolated {
             return Err(own_computer_in_use());
+        }
+        if reason == DeleteReason::AgentDeleted {
+            self.mark_agent_programs(user_id, agent_id).await?;
         }
         let Some(row) = self.store.get(&own_key(user_id, agent_id)).await? else {
             if reason == DeleteReason::AgentDeleted {

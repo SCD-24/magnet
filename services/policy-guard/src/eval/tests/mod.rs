@@ -8,6 +8,7 @@ mod computer;
 mod files;
 mod install;
 mod messages;
+mod programs;
 
 struct Case {
     args: Value,

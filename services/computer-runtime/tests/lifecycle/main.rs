@@ -7,6 +7,8 @@ mod identity;
 mod image;
 mod inflight;
 mod lease;
+mod program_rows;
+mod programs;
 mod ready;
 mod renewal;
 mod reset;

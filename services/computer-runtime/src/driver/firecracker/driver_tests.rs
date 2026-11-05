@@ -137,8 +137,11 @@ async fn unmet_preconditions_are_refused_before_anything_spawns() {
         ("pause", d.pause(&vm).await),
         ("resume", d.resume(&vm).await),
         ("hibernate", d.hibernate(&vm).await),
-        ("restore", d.restore(&vm).await),
-        ("restore_archived", d.restore_archived(&vm).await),
+        ("restore", d.restore(&vm).await.map(|_| ())),
+        (
+            "restore_archived",
+            d.restore_archived(&vm).await.map(|_| ()),
+        ),
     ] {
         let err = err.expect_err(op);
         assert!(err.message().starts_with(op), "{op}: {err}");

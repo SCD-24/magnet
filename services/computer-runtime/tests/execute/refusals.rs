@@ -1,4 +1,6 @@
 use super::*;
+use common::actions::run_tool;
+use serde_json::json;
 
 #[tokio::test]
 async fn unknown_and_foreign_decisions_are_refused() {
@@ -92,6 +94,74 @@ async fn a_user_hold_refuses_every_blocking_state_and_leaves_the_decision_unused
     c.apply(USER, AGENT, Action::HandBack, None).await.unwrap();
     run(&e, &request()).await.unwrap();
     assert_eq!(e.locks.events().last().unwrap().to, ControlState::Agent);
+}
+
+/// The three program inputs run during a hold, with a desktop that cannot start, and leave the lock
+/// and the desktop exactly as they were.
+#[tokio::test]
+async fn the_control_free_kinds_run_during_a_hold_and_disturb_nothing() {
+    let e = env();
+    e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    let c = &e.lifecycle.control;
+    c.apply(USER, AGENT, Action::TakeOver, None).await.unwrap();
+    let before = c.get(USER, AGENT).await.unwrap();
+    let lock_events = e.locks.events().len();
+    e.desktops.fail_on("ensure");
+    e.desktops.fail_on("set_control");
+    let calls = e.desktops.calls().len();
+    for (tool, arguments) in [
+        ("computer@1:list_programs", json!({})),
+        ("computer@1:program_logs", json!({ "name": "web" })),
+        ("computer@1:stop_program", json!({ "name": "web" })),
+    ] {
+        run_tool(&e, tool, arguments).await.unwrap();
+    }
+    let inputs = e.desktops.inputs();
+    assert_eq!(inputs.len(), 3);
+    assert!(inputs.iter().all(|i| i.display == 0), "{inputs:?}");
+    let after = c.get(USER, AGENT).await.unwrap();
+    assert_eq!((after.state, after.version), (before.state, before.version));
+    assert_eq!(e.locks.events().len(), lock_events);
+    let ops = e.desktops.calls()[calls..]
+        .iter()
+        .map(|c| c.op)
+        .collect::<Vec<_>>();
+    assert_eq!(ops, ["agent_input"; 3], "no desktop start and no lock push");
+    assert_eq!(refusal(&e), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn every_other_kind_stays_refused_during_a_hold() {
+    let e = env();
+    let c = &e.lifecycle.control;
+    c.apply(USER, AGENT, Action::TakeOver, None).await.unwrap();
+    for (tool, arguments) in [
+        (
+            "computer@1:start_program",
+            json!({ "name": "web", "command": "true" }),
+        ),
+        (
+            "computer@1:exec",
+            json!({ "command": "true", "timeout_s": 5 }),
+        ),
+        ("computer@1:install_packages", json!({ "packages": ["jq"] })),
+        ("computer@1:screenshot", json!({})),
+    ] {
+        let err = run_tool(&e, tool, arguments).await.unwrap_err();
+        assert_eq!(err.message(), "control_held_by_user", "{tool}");
+    }
+    assert_eq!(e.desktops.inputs().len(), 0);
+}
+
+#[tokio::test]
+async fn the_control_free_kinds_start_no_desktop_with_no_hold_either() {
+    let e = env();
+    e.desktops.fail_on("ensure");
+    run_tool(&e, "computer@1:list_programs", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(e.desktops.inputs().len(), 1);
+    assert_eq!(e.f.store.rows().len(), 1);
 }
 
 #[tokio::test]

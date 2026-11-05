@@ -10,6 +10,7 @@ import {
   expectDenied,
   fixture,
   inTx,
+  lockMigrationDdl,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
@@ -58,6 +59,7 @@ describe.skipIf(!dbUrl)(
 
     it('purges an archived agent with its definitions, handle and requests, and records agent.deleted', async () => {
       await inTx(async (c) => {
+        await lockMigrationDdl(c);
         await seedUsers(c);
         await c.query(
           'INSERT INTO registry.agent_definition (agent_id, version, spec) VALUES ($1, 1, $2)',

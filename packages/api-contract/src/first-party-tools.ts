@@ -66,6 +66,10 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
       'ui_tree',
       'screenshot',
       'install_packages',
+      'start_program',
+      'list_programs',
+      'program_logs',
+      'stop_program',
     ],
   },
   {
@@ -338,7 +342,9 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       'flat numbered list: [n] role "name" = value {states} @x,y,w,h. move, click, type, key, ' +
       'scroll and set_value return JSON {changed, focused}: changed says whether the screen ' +
       'changed (null when unknown); focused is the focused element {window_title, role, name, ' +
-      'value?} or null. wait_for returns JSON {found, waited_ms, match?}.',
+      'value?} or null. wait_for returns JSON {found, waited_ms, match?}. exec stops when its ' +
+      'command ends; use start_program for a server or daemon that must keep running, then ' +
+      'list_programs, program_logs and stop_program.',
     schema: COMPUTER_SCHEMA,
     riskClasses: {
       move: 'write-reversible',
@@ -352,6 +358,11 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       ui_tree: 'read',
       screenshot: 'read',
       install_packages: 'write-irreversible',
+      // Irreversible: a reversible computer write skips the judge and the taint ask.
+      start_program: 'write-irreversible',
+      list_programs: 'read',
+      program_logs: 'read',
+      stop_program: 'write-reversible',
     },
   },
   {

@@ -52,6 +52,11 @@ describe('environmentBlock tools', () => {
     expect(text).not.toContain('Installed commands');
     expect(text).not.toContain(guidanceDefault('computer_use'));
     expect(text).not.toContain('Your browser is already open on your desktop');
+    expect(text).not.toContain('start_program');
+    expect(text).not.toContain('Programs have no display');
+    expect(text).not.toContain('DISPLAY is set for every exec command');
+    expect(text).not.toContain('cannot bind ports below 41000');
+    expect(text).not.toContain('refused as high risk');
     expect(text).not.toContain('<routines>');
   });
 
@@ -95,6 +100,27 @@ describe('environmentBlock computer', () => {
       'Do not kill, start or restart Chromium, and do not use --no-sandbox or another profile.',
     );
     expect(text).not.toContain('Start GUI apps in the background');
+  });
+
+  it('explains long-running programs, their limits and their actions', () => {
+    const text = environmentBlock({ tools: COMPUTER, context: base });
+    expect(text).toContain('Use start_program for a long-running program');
+    expect(text).toContain('Programs have no display and cannot drive the desktop.');
+    expect(text).toContain('programs started with start_program have no display.');
+    expect(text).toContain('Programs cannot use unix domain sockets, so set any software');
+    expect(text).toContain('listen on loopback ports 41000-48999');
+    expect(text).toContain(
+      'Exec commands and programs cannot bind ports below 41000, so a server run from exec on a lower port fails.',
+    );
+    expect(text).toContain(
+      'in an unattended task such as a routine it is refused as high risk, even if the user relaxed the ask rule.',
+    );
+    expect(text).toContain('after that a program freezes with the VM until its next wake.');
+    expect(text).toContain('they do not restart by themselves.');
+    expect(text).toContain(
+      'The actions are start_program, list_programs, program_logs and stop_program.',
+    );
+    expect(text).not.toContain('exec cannot keep');
   });
 
   it('drops the install_packages sentence when that action is not granted', () => {
@@ -148,6 +174,7 @@ describe('environmentBlock guidance', () => {
   it('falls back to the defaults for the computer sections when the context has no guidance', () => {
     const text = environmentBlock({ tools: COMPUTER, context: base });
     expect(text).toContain(`Using the computer: ${guidanceDefault('computer_use')}`);
+    expect(guidanceDefault('computer_use')).toContain('start_program for long-running programs');
     expect(text).toContain('Batching tool calls: Batching: independent read-only calls');
     expect(text).not.toContain('Scheduled and recurring work');
   });

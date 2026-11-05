@@ -78,6 +78,7 @@ fn computer_exec_ui_tree_screenshot_follow_grant_lock_and_mode() {
         ("computer@1:screenshot", RiskClass::Read),
         ("computer@1:wait_for", RiskClass::Read),
         ("computer@1:set_value", RiskClass::WriteReversible),
+        ("computer@1:start_program", RiskClass::WriteIrreversible),
     ];
     for (tool, risk) in actions {
         let d = computer_internal_eval(tool, risk, true, false, Normal);

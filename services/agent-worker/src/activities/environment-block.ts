@@ -51,7 +51,10 @@ const NO_INSTALL_LINE =
 const ENVIRONMENT_TAG = /<\s*(\/?)\s*your_environment\s*>/gi;
 /** How the browser on the desktop works and what not to do to it; said when the computer is granted. */
 const BROWSER_RULES =
-  'Your browser is already open on your desktop and restarts by itself if it closes. Use your click, type, key and screenshot tools to drive it. Do not kill, start or restart Chromium, and do not use --no-sandbox or another profile. Anything started from exec stops when that command ends, so exec cannot keep a browser or other background process running. If the screen is black, take another screenshot after a few seconds rather than launching a browser.';
+  'Your browser is already open on your desktop and restarts by itself if it closes. Use your click, type, key and screenshot tools to drive it. Do not kill, start or restart Chromium, and do not use --no-sandbox or another profile. If the screen is black, take another screenshot after a few seconds rather than launching a browser.';
+/** How long-running programs work and what they cannot do; said when the computer is granted. */
+const PROGRAM_RULES =
+  'Anything started from exec stops when that command ends. Use start_program for a long-running program (a server or daemon); it may ask the user first; in an unattended task such as a routine it is refused as high risk, even if the user relaxed the ask rule. Programs have no display and cannot drive the desktop. Programs cannot use unix domain sockets, so set any software that needs one to TCP. Programs must listen on loopback ports 41000-48999; other agents on a shared VM can reach those ports. Exec commands and programs cannot bind ports below 41000, so a server run from exec on a lower port fails. The VM stays awake only while you have an unfinished task; after that a program freezes with the VM until its next wake. A VM reset ends programs, and they do not restart by themselves. The actions are start_program, list_programs, program_logs and stop_program.';
 
 /** Escape markup and flatten line breaks so stored text cannot close a block or fake lines. */
 export function escapeField(value: string): string {
@@ -136,6 +139,7 @@ function computerLines(tools: readonly AgentTool[], context: RunContext): string
     `${placementLine(context.computer)} Placement changes apply when the computer next wakes.`,
     facts.join(' '),
     BROWSER_RULES,
+    PROGRAM_RULES,
     `Installed commands: ${commands.join(', ')}.`,
     `Not installed: ${VM_NOT_INSTALLED.join(', ')}.`,
   ];

@@ -252,6 +252,40 @@ fn vsock_connector(
 #[path = "dial_tests.rs"]
 mod tests;
 
+/// The URL dialer's template.
+#[cfg(test)]
+mod url_tests {
+    use service_kit::mtls::MtlsConfig;
+    use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+
+    use super::*;
+    use crate::machine::VmKind;
+
+    const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
+
+    #[test]
+    fn the_url_dialer_substitutes_the_vm_id() {
+        let ca = TestCa::new();
+        let svid = ca.issue("spiffe://magnet.local/computer-runtime");
+        let dialer = UrlDialer::new(
+            MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem()),
+            "https://{vm_id}.vms.internal:4231".to_string(),
+            TEST_DNS_NAME.to_string(),
+        );
+        let vm = VmSpec {
+            id: VM_ID.into(),
+            user_id: "user".into(),
+            kind: VmKind::Shared,
+            agent_id: None,
+            image_version: "img".into(),
+        };
+        assert_eq!(
+            dialer.url(&vm),
+            format!("https://{VM_ID}.vms.internal:4231")
+        );
+    }
+}
+
 /// Tests kept in this file: the socket check before a vsock dial and the text of [`fail`].
 #[cfg(test)]
 mod inline_tests {

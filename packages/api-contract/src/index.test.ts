@@ -22,6 +22,10 @@ describe('computer first-party tool', () => {
     'ui_tree',
     'screenshot',
     'install_packages',
+    'start_program',
+    'list_programs',
+    'program_logs',
+    'stop_program',
   ];
 
   it('is a first-party id, a seed and a default grant over the same actions', () => {
@@ -37,6 +41,10 @@ describe('computer first-party tool', () => {
       exec: 'write-reversible',
       click: 'write-reversible',
       install_packages: 'write-irreversible',
+      start_program: 'write-irreversible',
+      list_programs: 'read',
+      program_logs: 'read',
+      stop_program: 'write-reversible',
     });
     for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:computer');
     const click = schema.actions.click as unknown as {

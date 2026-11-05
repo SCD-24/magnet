@@ -14,6 +14,16 @@ pub mod firecracker;
 
 pub use fake::{DriverCall, FakeDriver};
 
+/// What a restore left running. The lifecycle needs it because a cold boot ends every background
+/// program, and a restore may cold-boot instead of loading a snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restored {
+    /// The guest as it was: its snapshot was loaded, or its VMM still answered.
+    Guest,
+    /// A new guest booted from the image.
+    ColdBoot,
+}
+
 /// What the driver needs to know about a VM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VmSpec {
@@ -126,8 +136,8 @@ pub trait VmDriver: Send + Sync {
     /// VM: the snapshot and the workspace volume stay on disk.
     async fn hibernate(&self, vm: &VmSpec) -> Result<(), DriverError>;
     /// Restores a hibernated VM from its snapshot. The snapshot is consumed: it is deleted once
-    /// the restore succeeded.
-    async fn restore(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// the restore succeeded. Cold-boots instead when the snapshot's identity is due for renewal.
+    async fn restore(&self, vm: &VmSpec) -> Result<Restored, DriverError>;
     /// Rebuilds the VM from its image, keeping the workspace volume (fetched back from cold
     /// storage if the VM was archived) and dropping any snapshot. The per-user home disk
     /// (`/shared`) lives on the platform side.
@@ -141,7 +151,7 @@ pub trait VmDriver: Send + Sync {
     /// Brings an archived VM back from cold storage, then restores its snapshot if one was
     /// archived, else cold-boots from the image with the restored volume. Ends running. Fails
     /// with [`DriverErrorKind::NothingArchived`] when there is no archive and no VMM.
-    async fn restore_archived(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    async fn restore_archived(&self, vm: &VmSpec) -> Result<Restored, DriverError>;
     /// Kills any VMM, deletes the workspace volume, the snapshot and the rootfs copy, and
     /// discards the cold archive: the VM is gone for good. `Ok` when nothing is left.
     async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError>;
