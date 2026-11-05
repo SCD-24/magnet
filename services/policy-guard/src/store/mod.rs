@@ -72,6 +72,8 @@ pub struct TaskPrincipal {
     pub requested_by: Option<String>,
     /// Routine that created the task, if any.
     pub routine_id: Option<String>,
+    /// Taint labels the task inherited from the tainted agent turn that woke it (empty when none).
+    pub inherited_taint: Vec<String>,
 }
 
 impl TaskPrincipal {
@@ -135,8 +137,8 @@ impl Store {
     ) -> Result<Option<TaskPrincipal>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT user_id::text AS user_id, owner_agent_id::text AS owner, mode, \
-             definition_version, goal, hop, delegation_depth, requested_by, routine_id::text AS routine_id \
-             FROM policy.task_principal(($1::text)::public.ulid)",
+             definition_version, goal, hop, delegation_depth, requested_by, routine_id::text AS routine_id, \
+             inherited_taint FROM policy.task_principal(($1::text)::public.ulid)",
         )
         .bind(task_id)
         .fetch_optional(&self.pool)
@@ -154,6 +156,9 @@ impl Store {
                     .unwrap_or(0),
                 requested_by: r.try_get("requested_by")?,
                 routine_id: r.try_get("routine_id")?,
+                inherited_taint: r
+                    .try_get::<Option<Vec<String>>, _>("inherited_taint")?
+                    .unwrap_or_default(),
             })
         })
         .transpose()
@@ -175,6 +180,7 @@ mod tests {
             delegation_depth: 0,
             requested_by: requested_by.map(str::to_string),
             routine_id: routine.map(str::to_string),
+            inherited_taint: Vec::new(),
         }
     }
 

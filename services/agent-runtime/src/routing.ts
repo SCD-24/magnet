@@ -121,8 +121,8 @@ export interface TaskSeed {
 }
 
 const INSERT_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, run_id)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10, $11)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, inherited_taint, run_id)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10, $11, $12)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
 const INSERT_DELEGATED_TASK = `INSERT INTO runtime.task
@@ -248,10 +248,10 @@ async function insertOrFind(
 ): Promise<{ taskId: string; inserted: boolean } | undefined> {
   const { row, agentId } = seed;
   const newTaskId = deps.newId();
-  const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
+  const params: (string | number | null | readonly string[])[] = [newTaskId, agentId, seed.goal];
   const version = await activeVersionOf(deps, row.user_id, agentId);
   params.push(workflowIdFor(newTaskId), row.user_id, row.id, seed.requestedBy, seed.hop);
-  params.push(seed.correlationId, version);
+  params.push(seed.correlationId, version, [...(seed.input.taint ?? [])]);
   return withUserContext(deps.pool, row.user_id, async (c) => {
     if (await wakeCapped(c, seed)) {
       const { wakeCap } = seed;

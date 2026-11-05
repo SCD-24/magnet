@@ -179,10 +179,10 @@ describe('subscriber routing', () => {
     const t = setup({ threadId: THREAD, text: 'hi' });
     await t.sub.drain();
     const params = t.taskInsert()?.params ?? [];
-    // [..., requestedBy, hop, correlationId, definitionVersion, runId]
+    // [..., requestedBy, hop, correlationId, definitionVersion, inheritedTaint, runId]
     expect(params.slice(6, 8)).toEqual(['user', 0]);
     expect(params[8]).toBeNull();
-    expect(params[10]).toBe(EVENT);
+    expect(params[11]).toBe(EVENT);
     expect(t.sql.some((s) => s.includes('pg_advisory_xact_lock'))).toBe(false);
     expect(t.sql.some((s) => s.startsWith('SELECT run_id'))).toBe(false);
   });

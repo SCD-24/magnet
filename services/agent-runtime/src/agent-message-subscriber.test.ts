@@ -28,7 +28,7 @@ describe('agent-message subscriber', () => {
     expect(db.createdEvents()).toBe(1);
     expect(t.started.size).toBe(1);
     const task = [...db.tasks.values()][0];
-    // [id, owner, goal, workflowId, user, sourceEvent, requestedBy, hop, correlationId, version, runId]
+    // [id, owner, goal, workflowId, user, sourceEvent, requestedBy, hop, correlationId, version, inheritedTaint, runId]
     expect(task?.params.slice(1)).toEqual([
       RECIPIENT,
       `Respond to a message from agent ${SENDER}`,
@@ -39,6 +39,7 @@ describe('agent-message subscriber', () => {
       2,
       CORRELATION,
       4,
+      [],
       null, // the fake has no run for the sender task
     ]);
     expect(t.calls[0]?.input).toMatchObject({

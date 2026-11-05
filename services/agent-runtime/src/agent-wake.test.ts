@@ -114,12 +114,12 @@ describe('wakeAgent run id', () => {
   it('continues the sender task run, leaving hop and correlation id as given', async () => {
     const params = await wakeWith([{ run_id: 'RUN' }]);
     expect(params.slice(7, 9)).toEqual([1, 'C']);
-    expect(params[10]).toBe('RUN');
+    expect(params[11]).toBe('RUN');
   });
 
   it('stays null when the sender task has no run (created before run ids)', async () => {
-    expect((await wakeWith([{ run_id: null }]))[10]).toBeNull();
-    expect((await wakeWith([]))[10]).toBeNull();
+    expect((await wakeWith([{ run_id: null }]))[11]).toBeNull();
+    expect((await wakeWith([]))[11]).toBeNull();
   });
 });
 

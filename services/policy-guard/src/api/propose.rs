@@ -20,6 +20,8 @@ pub(super) struct Call<'a> {
     pub pre: Option<&'a Prefetched>,
     pub args: Value,
     pub hash: [u8; 32],
+    /// The request's taint joined with the task's inherited taint: what every stage reads.
+    pub taint: Vec<String>,
 }
 
 pub(super) fn validate_ids(req: &ActionRequest) -> Result<(), Status> {
@@ -49,6 +51,28 @@ fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<Decision> {
         )),
         Some(_) => None,
     }
+}
+
+/// The request's taint labels, de-duplicated in request order, followed by any label the task
+/// inherited that the request omitted. The Guard does not trust the worker to carry inherited taint.
+fn effective_taint(tp: &TaskPrincipal, req: &ActionRequest) -> Vec<String> {
+    let mut taint: Vec<String> = Vec::new();
+    for label in &req.taint {
+        if !taint.contains(label) {
+            taint.push(label.clone());
+        }
+    }
+    let floor = taint.len();
+    for label in &tp.inherited_taint {
+        if !taint.contains(label) {
+            taint.push(label.clone());
+        }
+    }
+    if taint.len() > floor {
+        let added = &taint[floor..];
+        tracing::warn!(task_id = %req.task_id, labels = ?added, "taint_floor_applied");
+    }
+    taint
 }
 
 fn hash_request(tp: &TaskPrincipal, req: &ActionRequest) -> Result<(Value, [u8; 32]), Status> {
@@ -102,6 +126,7 @@ pub(super) async fn process(
         pre,
         args,
         hash,
+        taint: effective_taint(tp, req),
     };
     // The task is resolved (uid known), so these blocks are persisted like any decision.
     if let Some(blocked) = task_checks(tp, req) {
@@ -214,6 +239,7 @@ mod tests {
             delegation_depth: 0,
             requested_by: None,
             routine_id: None,
+            inherited_taint: Vec::new(),
         }
     }
 
@@ -229,5 +255,16 @@ mod tests {
             let (_, with) = hash_request(&tp, &request(origin)).unwrap();
             assert_eq!(with, bare, "{origin:?}");
         }
+    }
+
+    #[test]
+    fn effective_taint_is_the_deduplicated_union_in_request_order() {
+        let mut tp = principal();
+        let mut req = request(None);
+        assert_eq!(effective_taint(&tp, &req), Vec::<String>::new());
+        tp.inherited_taint = vec!["web".into(), "mail".into()];
+        assert_eq!(effective_taint(&tp, &req), ["web", "mail"]);
+        req.taint = vec!["mail".into(), "file".into(), "mail".into()];
+        assert_eq!(effective_taint(&tp, &req), ["mail", "file", "web"]);
     }
 }

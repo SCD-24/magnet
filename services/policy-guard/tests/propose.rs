@@ -594,6 +594,32 @@ async fn message_of_a_routed_task_with_a_pinned_version_allows_untainted_and_ask
     seed.cleanup().await;
 }
 
+/// A task woken by a tainted turn carries its taint in the store (#378): a MESSAGE proposal with an
+/// empty request taint is ASK `tainted_input` for it, and still ALLOW for an untainted task.
+#[tokio::test]
+async fn message_of_a_task_with_inherited_taint_asks_even_with_an_empty_request_taint() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let recipient = new_id();
+    let clean = seed.message_request(&recipient);
+    let out = propose_action(&h.deps, &seed.agent, clean).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow);
+    seed.exec(
+        "UPDATE runtime.task SET inherited_taint = '{web}' WHERE id = $1::text",
+        &seed.task,
+    )
+    .await;
+    let clean = seed.message_request(&recipient);
+    assert_eq!(clean.taint, Vec::<String>::new());
+    let out = propose_action(&h.deps, &seed.agent, clean).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask);
+    assert_eq!(out.stage, "taint");
+    assert_eq!(out.reason, "tainted_input");
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
 /// The failure mode the runtime pinning prevents: a task without a version blocks every proposal.
 #[tokio::test]
 async fn message_of_a_task_without_a_pinned_version_is_blocked() {
