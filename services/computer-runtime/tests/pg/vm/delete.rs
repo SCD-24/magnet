@@ -29,6 +29,7 @@ async fn save_isolated(e: &Env, user: &str, agent: &str) {
         isolated: true,
         shared_enabled: false,
         expected_version: 0,
+        ..Change::default()
     };
     e.lifecycle
         .update_settings(user, agent, &change)

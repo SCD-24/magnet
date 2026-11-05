@@ -1,8 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { PutComputerSettings } from '@magnet/api-contract';
-import type { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
+import {
+  COMPUTER_RESTART_REFUSALS,
+  COMPUTER_SIZE_REFUSALS,
+  PutComputerSettings,
+  RestartComputer,
+} from '@magnet/api-contract';
+import type {
+  ComputerRestarted,
+  ComputerSettings,
+  ComputerSettingsSaved,
+} from '@magnet/api-contract';
+import { VmState } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { answerOwnership, checkOwnership } from './computer.js';
@@ -13,6 +23,8 @@ const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
 /** Path of an agent's computer settings (GET, PUT); capture 1 is the agent id. */
 export const COMPUTER_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
+/** Path of an agent's computer restart (POST); capture 1 is the agent id. */
+export const COMPUTER_RESTART_PATH = /^\/v1\/agents\/([^/]+)\/computer\/restart$/;
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -25,23 +37,41 @@ const MAX_BODY_BYTES = 1024;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 /**
- * Whether a request is the computer settings route.
+ * Whether a request is the computer settings route or the restart route.
  * @param method - HTTP method.
  * @param path - request path.
  */
 export function isComputerSettingsRoute(method: string | undefined, path: string): boolean {
+  if (method === 'POST') return COMPUTER_RESTART_PATH.test(path);
   return (method === 'GET' || method === 'PUT') && COMPUTER_SETTINGS_PATH.test(path);
 }
 
 type Ids = { userId: string; agentId: string };
 
+type RuntimeSettings = Awaited<ReturnType<Client<typeof Computer>['getComputerSettings']>>;
+
 /** The settings as the REST contract has them (the runtime owns the store). */
-function toSettings(s: {
-  isolated: boolean;
-  sharedEnabled: boolean;
-  version: number;
-}): ComputerSettings {
-  return { isolated: s.isolated, shared_enabled: s.sharedEnabled, version: s.version };
+function toSettings(s: RuntimeSettings): ComputerSettings {
+  return {
+    isolated: s.isolated,
+    shared_enabled: s.sharedEnabled,
+    version: s.version,
+    vcpus: s.vcpus ?? null,
+    mem_mib: s.memMib ?? null,
+    workspace_gib: s.workspaceGib ?? null,
+    default_vcpus: s.defaultVcpus,
+    default_mem_mib: s.defaultMemMib,
+    default_workspace_gib: s.defaultWorkspaceGib,
+    max_vcpus: s.maxVcpus,
+    max_mem_mib: s.maxMemMib,
+    max_workspace_gib: s.maxWorkspaceGib,
+    booted_vcpus: s.bootedVcpus ?? null,
+    booted_mem_mib: s.bootedMemMib ?? null,
+    booted_workspace_gib: s.bootedWorkspaceGib ?? null,
+    size_failure_reason: s.sizeFailureReason ?? null,
+    programs_running: s.programsRunning,
+    agents_on_vm: s.agentsOnVm,
+  };
 }
 
 async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
@@ -68,6 +98,65 @@ async function parsePut(
   return undefined;
 }
 
+type Size = Pick<ComputerSettings, 'vcpus' | 'mem_mib' | 'workspace_gib'>;
+
+/**
+ * The size to store: what the body says, `null` clearing it. A field left out keeps the stored
+ * value, because the runtime clears whatever an update does not carry.
+ */
+async function sizeOf(
+  computer: Client<typeof Computer>,
+  ids: Ids,
+  input: PutComputerSettings,
+): Promise<Size> {
+  const { vcpus, mem_mib: memMib, workspace_gib: workspaceGib } = input;
+  if (vcpus !== undefined && memMib !== undefined && workspaceGib !== undefined) {
+    return { vcpus, mem_mib: memMib, workspace_gib: workspaceGib };
+  }
+  const stored = toSettings(await computer.getComputerSettings(ids, RPC));
+  return {
+    vcpus: vcpus === undefined ? stored.vcpus : vcpus,
+    mem_mib: memMib === undefined ? stored.mem_mib : memMib,
+    workspace_gib: workspaceGib === undefined ? stored.workspace_gib : workspaceGib,
+  };
+}
+
+/** The refusal code the runtime put in the message, when it is one of the known ones. */
+function refusalCode(err: ConnectError, known: readonly string[]): string | undefined {
+  return known.includes(err.rawMessage) ? err.rawMessage : undefined;
+}
+
+/** Answer a refused save: the runtime's size code as 400, a stale version as 409, else rethrow. */
+async function refuseSave(
+  computer: Client<typeof Computer>,
+  ids: Ids,
+  err: unknown,
+  res: ServerResponse,
+): Promise<void> {
+  if (!(err instanceof ConnectError)) throw err;
+  if (err.code === Code.InvalidArgument) {
+    const code = refusalCode(err, COMPUTER_SIZE_REFUSALS) ?? 'invalid_request';
+    return sendError(res, HTTP_BAD_REQUEST, code, code.replace(/_/g, ' '));
+  }
+  if (err.code !== Code.Aborted) throw err;
+  const settings = toSettings(await computer.getComputerSettings(ids, RPC));
+  const message = 'the settings changed; reload them';
+  sendError(res, HTTP_CONFLICT, 'version_conflict', message, { settings });
+}
+
+/** The runtime's update request: the edited placement and the size to store (unset clears). */
+function updateOf(ids: Ids, input: PutComputerSettings, size: Size) {
+  return {
+    ...ids,
+    isolated: input.isolated,
+    sharedEnabled: input.shared_enabled,
+    expectedVersion: input.expected_version,
+    vcpus: size.vcpus ?? undefined,
+    memMib: size.mem_mib ?? undefined,
+    workspaceGib: size.workspace_gib ?? undefined,
+  };
+}
+
 /** Save through the runtime; a stale version answers 409 with the settings now stored. */
 async function save(
   computer: Client<typeof Computer>,
@@ -75,23 +164,13 @@ async function save(
   input: PutComputerSettings,
   res: ServerResponse,
 ): Promise<void> {
+  const size = await sizeOf(computer, ids, input);
   try {
-    const saved = await computer.updateComputerSettings(
-      {
-        ...ids,
-        isolated: input.isolated,
-        sharedEnabled: input.shared_enabled,
-        expectedVersion: input.expected_version,
-      },
-      RPC,
-    );
+    const saved = await computer.updateComputerSettings(updateOf(ids, input, size), RPC);
     const body: ComputerSettingsSaved = { ...toSettings(saved), applies_on_next_wake: true };
     sendJson(res, HTTP_OK, body);
   } catch (err) {
-    if (!(err instanceof ConnectError && err.code === Code.Aborted)) throw err;
-    const settings = toSettings(await computer.getComputerSettings(ids, RPC));
-    const message = 'the settings changed; reload them';
-    sendError(res, HTTP_CONFLICT, 'version_conflict', message, { settings });
+    await refuseSave(computer, ids, err, res);
   }
 }
 
@@ -121,11 +200,66 @@ function failSettings(err: unknown, res: ServerResponse): void {
   sendError(res, HTTP_BAD_GATEWAY, 'settings_unavailable', 'settings unavailable');
 }
 
+/** Answer a refused restart: 409 with the runtime's code, 404 `vm_not_found`, else as settings. */
+function failRestart(err: unknown, res: ServerResponse): void {
+  if (!(err instanceof ConnectError)) return failSettings(err, res);
+  if (err.code === Code.Aborted) {
+    return sendError(res, HTTP_CONFLICT, 'restart_conflict', 'the computer changed; try again');
+  }
+  const refused = refusalCode(err, COMPUTER_RESTART_REFUSALS);
+  if (err.code === Code.FailedPrecondition && refused !== undefined) {
+    return sendError(res, HTTP_CONFLICT, refused, refused.replace(/_/g, ' '));
+  }
+  if (err.code === Code.NotFound && err.rawMessage === 'vm_not_found') {
+    return sendError(res, HTTP_NOT_FOUND, 'vm_not_found', 'the computer is not running');
+  }
+  failSettings(err, res);
+}
+
+/** The restart body; a missing body or field means "not confirmed". Undefined after a 400. */
+async function parseRestart(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<RestartComputer | undefined> {
+  const raw = await readBody(req, res);
+  if (raw === null) return undefined;
+  const parsed = RestartComputer.safeParse({ confirm_stop_programs: false, ...(raw as object) });
+  if (parsed.success) return parsed.data;
+  sendError(res, HTTP_BAD_REQUEST, 'invalid_request', 'confirm_stop_programs must be a boolean');
+  return undefined;
+}
+
+/** Restart the computer so a stored size applies; the runtime decides whether it may. */
+async function restart(
+  computer: Client<typeof Computer>,
+  ids: Ids,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const input = await parseRestart(req, res);
+  if (input === undefined) return;
+  try {
+    const done = await computer.restartToApply(
+      { ...ids, confirmStopPrograms: input.confirm_stop_programs },
+      RPC,
+    );
+    const body: ComputerRestarted = {
+      vm_id: done.vmId,
+      state: VmState[done.state] ?? 'UNSPECIFIED',
+      version: done.version,
+    };
+    sendJson(res, HTTP_OK, body);
+  } catch (err) {
+    failRestart(err, res);
+  }
+}
+
 /**
- * Handle `GET` and `PUT /v1/agents/:id/computer/settings` by proxying to the Computer Runtime,
+ * Handle `GET` and `PUT /v1/agents/:id/computer/settings` and `POST /v1/agents/:id/computer/restart` by proxying to the Computer Runtime,
  * which owns the settings: whether the agent works in the user's shared VM (the default) or in an
  * isolated VM of its own, and whether an isolated VM gets the shared folder. A change applies the
- * next time the computer wakes; a stale `expected_version` is refused with 409 `version_conflict`.
+ * next time the computer wakes (a size, when it restarts); a stale `expected_version` is refused
+ * with 409 `version_conflict`. A restart is refused with 409 and the runtime's code.
  * Anyone but the agent's owner gets the same 404 as for a missing agent.
  * @param deps - registry and Computer Runtime clients.
  * @param userId - authenticated caller.
@@ -140,7 +274,8 @@ export async function handleComputerSettings(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const agentId = COMPUTER_SETTINGS_PATH.exec(path)?.[1] ?? '';
+  const agentId =
+    (COMPUTER_SETTINGS_PATH.exec(path) ?? COMPUTER_RESTART_PATH.exec(path))?.[1] ?? '';
   if (!ULID.test(agentId)) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
   }
@@ -150,6 +285,7 @@ export async function handleComputerSettings(
   }
   if (!answerOwnership(await checkOwnership(deps.agents, userId, agentId), res)) return;
   try {
+    if (req.method === 'POST') return await restart(computer, { userId, agentId }, req, res);
     if (req.method === 'PUT') return await put(computer, { userId, agentId }, req, res);
     sendJson(res, HTTP_OK, await readSettings(computer, { userId, agentId }));
   } catch (err) {

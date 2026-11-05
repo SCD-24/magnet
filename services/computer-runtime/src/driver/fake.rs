@@ -10,6 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use super::{DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
+use crate::size::{BootSize, SizeLimits};
 
 /// One recorded driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,7 @@ struct FakeVm {
     archived: bool,
     archived_snapshot: bool,
     volume_id: Option<String>,
+    volume_gib: u32,
 }
 
 impl FakeVm {
@@ -126,6 +128,8 @@ pub struct FakeDriver {
     vms: Mutex<HashMap<String, FakeVm>>,
     renewals: Mutex<HashSet<String>>,
     image_digest: Mutex<Option<String>>,
+    boots: Mutex<Vec<Option<BootSize>>>,
+    max_boot_mem_mib: Mutex<Option<u32>>,
     strict: bool,
 }
 
@@ -180,6 +184,18 @@ impl FakeDriver {
     /// Makes [`VmDriver::image_digest`] answer `digest` for every VM (`None` by default).
     pub fn set_image_digest(&self, digest: Option<&str>) {
         *self.image_digest.lock().unwrap() = digest.map(str::to_string);
+    }
+
+    /// Makes a cold boot that asks for more memory than `mib` fail, as the real driver's does when
+    /// the host lacks it.
+    pub fn set_max_boot_mem_mib(&self, mib: Option<u32>) {
+        *self.max_boot_mem_mib.lock().unwrap() = mib;
+    }
+
+    /// The size each cold boot asked for, in order, failed ones too.
+    #[must_use]
+    pub fn boots(&self) -> Vec<Option<BootSize>> {
+        self.boots.lock().unwrap().clone()
     }
 
     /// Makes every call take `delay`, widening race windows in tests.
@@ -239,6 +255,28 @@ impl FakeDriver {
 }
 
 impl FakeDriver {
+    /// Records a cold boot of `vm`, refused when it asks for more memory than allowed.
+    fn cold_boot(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        self.boots.lock().unwrap().push(vm.size);
+        let asked = vm.size.and_then(|s| s.mem_mib);
+        let most = *self.max_boot_mem_mib.lock().unwrap();
+        if asked.zip(most).is_some_and(|(asked, most)| asked > most) {
+            return Err(DriverError::host_memory_insufficient(
+                crate::size::HOST_MEMORY_INSUFFICIENT,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Grows the volume of `vm`, which just cold-booted: to its size, or the default, never down.
+    fn grow(&self, vm: &VmSpec) {
+        let wanted = vm.size.and_then(|s| s.workspace_gib);
+        let wanted = wanted.unwrap_or(SizeLimits::UNCONFIGURED.default.workspace_gib);
+        let mut vms = self.vms.lock().unwrap();
+        let held = vms.entry(vm.id.clone()).or_default();
+        held.volume_gib = held.volume_gib.max(wanted);
+    }
+
     /// What `read` says of `vm`; false for a VM never seen.
     fn observed(&self, vm: &VmSpec, read: impl FnOnce(&FakeVm) -> bool) -> bool {
         self.vms.lock().unwrap().get(&vm.id).is_some_and(read)
@@ -253,10 +291,14 @@ impl FakeDriver {
         cold: bool,
     ) -> Result<Restored, DriverError> {
         let up = self.observed(vm, |v| v.vmm != VmmState::None);
+        if !up && cold {
+            self.cold_boot(vm)?;
+        }
         self.run(op, vm).await?;
         if up || !cold {
             return Ok(Restored::Guest);
         }
+        self.grow(vm);
         self.renewals.lock().unwrap().remove(&vm.id);
         Ok(Restored::ColdBoot)
     }
@@ -265,7 +307,10 @@ impl FakeDriver {
 #[async_trait]
 impl VmDriver for FakeDriver {
     async fn start(&self, vm: &VmSpec) -> Result<(), DriverError> {
-        self.run("start", vm).await
+        self.cold_boot(vm)?;
+        self.run("start", vm).await?;
+        self.grow(vm);
+        Ok(())
     }
     async fn pause(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("pause", vm).await
@@ -281,7 +326,10 @@ impl VmDriver for FakeDriver {
         self.run_restore("restore", vm, due).await
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
-        self.run("reset", vm).await
+        self.cold_boot(vm)?;
+        self.run("reset", vm).await?;
+        self.grow(vm);
+        Ok(())
     }
     async fn stop(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("stop", vm).await
@@ -317,6 +365,11 @@ impl VmDriver for FakeDriver {
         let vms = self.vms.lock().unwrap();
         Ok(vms.get(&vm.id).is_some_and(|v| v.snapshot))
     }
+    /// Not recorded as a call.
+    async fn workspace_gib(&self, vm: &VmSpec) -> Result<Option<u32>, DriverError> {
+        let vms = self.vms.lock().unwrap();
+        Ok(vms.get(&vm.id).map(|v| v.volume_gib))
+    }
 }
 
 #[async_trait]
@@ -343,6 +396,7 @@ mod destroy_tests {
             kind: VmKind::Shared,
             agent_id: None,
             image_version: "img".into(),
+            size: None,
         }
     }
 

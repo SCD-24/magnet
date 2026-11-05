@@ -6,13 +6,15 @@ use sqlx::postgres::PgRow;
 use sqlx::Row;
 
 use crate::machine::{VmKind, VmState};
+use crate::size::VmSize;
 use crate::store::{DesktopRow, DesktopState, IdleVm, Pending, StoreError, VmOp, VmRow};
 
 use super::{backend, Tx, EVENT_SOURCE, EVENT_TYPE};
 
 pub(super) const COLUMNS: &str =
     "id::text AS id, user_id::text AS user_id, kind, agent_id::text AS agent_id, \
-     state, shared_enabled, image_version, image_digest, \
+     state, shared_enabled, image_version, image_digest, booted_vcpus, booted_mem_mib, \
+     booted_workspace_gib, \
      extract(epoch FROM last_active_at)::bigint AS last_active, \
      extract(epoch FROM state_changed_at)::bigint AS state_changed, version, pending_op, \
      extract(epoch FROM pending_until)::bigint AS pending_until";
@@ -31,6 +33,22 @@ pub(super) fn desktop_of(r: &PgRow) -> Result<DesktopRow, sqlx::Error> {
             sqlx::Error::Decode(format!("unknown desktop state {state:?}").into())
         })?,
     })
+}
+
+/// The size a VM row last cold-booted at; `None` until all three columns are written.
+fn booted_of(r: &PgRow) -> Result<Option<VmSize>, sqlx::Error> {
+    let vcpus: Option<i32> = r.try_get("booted_vcpus")?;
+    let mem_mib: Option<i32> = r.try_get("booted_mem_mib")?;
+    let workspace_gib: Option<i32> = r.try_get("booted_workspace_gib")?;
+    let (Some(vcpus), Some(mem_mib), Some(workspace_gib)) = (vcpus, mem_mib, workspace_gib) else {
+        return Ok(None);
+    };
+    let unsigned = |v: i32| u32::try_from(v).map_err(|e| sqlx::Error::Decode(Box::new(e)));
+    Ok(Some(VmSize {
+        vcpus: unsigned(vcpus)?,
+        mem_mib: unsigned(mem_mib)?,
+        workspace_gib: unsigned(workspace_gib)?,
+    }))
 }
 
 pub(super) fn row_of(r: &PgRow) -> Result<VmRow, sqlx::Error> {
@@ -55,6 +73,7 @@ pub(super) fn row_of(r: &PgRow) -> Result<VmRow, sqlx::Error> {
         shared_enabled: r.try_get("shared_enabled")?,
         image_version: r.try_get("image_version")?,
         image_digest: r.try_get("image_digest")?,
+        booted: booted_of(r)?,
         last_active_at: r.try_get("last_active")?,
         state_changed_at: r.try_get("state_changed")?,
         version: r.try_get("version")?,

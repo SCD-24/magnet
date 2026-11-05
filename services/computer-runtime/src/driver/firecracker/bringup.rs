@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::api::ApiClient;
 use super::config::FirecrackerConfig;
 use super::layout::{self, VmLayout};
-use super::{archive, files, identity, net, process};
+use super::{archive, files, grow, identity, net, process, size};
 use super::{FirecrackerDriver, OpGuard, API_TIMEOUT};
 use crate::driver::{DriverError, VmSpec};
 
@@ -14,10 +14,11 @@ use crate::driver::{DriverError, VmSpec};
 const GUEST_CID: u32 = 3;
 
 impl FirecrackerDriver {
-    /// Cold boot into `guard`: fetches the volume back from `manifest` if it is only in cold
-    /// storage, drops any (now stale) snapshot, ensures the volume, copies kernel and rootfs
-    /// from the image, builds the config drive with a fresh identity
-    /// ([`identity::write_config_drive`]), then launches and configures the VMM.
+    /// Cold boot into `guard`: refuses a size the host lacks the memory for, fetches the volume
+    /// back from `manifest` if it is only in cold storage, drops any (now stale) snapshot, ensures
+    /// and grows the volume ([`Self::size_volume`]), copies kernel and rootfs from the image,
+    /// builds the config drive with a fresh identity ([`identity::write_config_drive`]), then
+    /// launches and configures the VMM at `vm`'s size.
     pub(super) async fn boot(
         &self,
         guard: &mut OpGuard,
@@ -25,12 +26,16 @@ impl FirecrackerDriver {
         vm: &VmSpec,
         manifest: Option<&archive::Manifest>,
     ) -> Result<(), DriverError> {
+        if let Some(mem_mib) = vm.size.and_then(|s| s.mem_mib) {
+            size::check_this_host(mem_mib)?;
+        }
         files::mkdir(layout.root())?;
         if let Some(m) = manifest.filter(|_| !layout.workspace().exists()) {
             archive::fetch(&self.cfg, layout, m, false, guard).await?;
         }
         files::remove(&layout.snapshot_dir()).await?;
-        self.ensure_volume(guard, layout).await?;
+        self.ensure_volume(guard, layout, vm).await?;
+        self.size_volume(layout, vm).await?;
         let image = [
             (
                 layout::image_kernel(&self.cfg, &vm.image_version)?,
@@ -52,22 +57,41 @@ impl FirecrackerDriver {
         record_owner(layout, &vm.user_id).await?;
         self.network_up(layout).await?;
         process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
-        self.configure(&vmm_api(guard)?, layout).await
+        self.configure(&vmm_api(guard)?, layout, vm).await
     }
 
-    /// Creates the sparse workspace volume (staged as `workspace.ext4.tmp`) and its id when
-    /// missing.
+    /// Grows the volume of a sized boot to what it asks for, or the default, never down. A boot
+    /// with no size leaves the volume alone. A grow that fails fails the boot, unless the size
+    /// says it is best effort: then the VM boots on the volume as it is, still usable.
+    async fn size_volume(&self, layout: &VmLayout, vm: &VmSpec) -> Result<(), DriverError> {
+        let Some(size) = vm.size else {
+            return Ok(());
+        };
+        let volume = layout.workspace();
+        let target = self.cfg.volume_bytes(vm);
+        match grow::grow_volume(&volume, target, self.cfg.grow_timeout()).await {
+            Err(e) if size.grow_best_effort => {
+                tracing::warn!(vm_id = %vm.id, error = %e, "booting on the volume as it is");
+                Ok(())
+            }
+            done => done,
+        }
+    }
+
+    /// Creates the sparse workspace volume (staged as `workspace.ext4.tmp`), at `vm`'s size, and
+    /// its id when missing.
     async fn ensure_volume(
         &self,
         guard: &mut OpGuard,
         layout: &VmLayout,
+        vm: &VmSpec,
     ) -> Result<(), DriverError> {
         let volume = layout.workspace();
         if !volume.exists() {
             let tmp: PathBuf = volume.with_extension("ext4.tmp");
             files::remove(&tmp).await?;
             guard.track_temp(tmp.clone());
-            files::create_volume(&tmp, u64::from(self.cfg.workspace_gib) << 30).await?;
+            files::create_volume(&tmp, self.cfg.volume_bytes(vm)).await?;
             files::sync(vec![tmp.clone()]).await?;
             files::rename(&tmp, &volume)?;
             files::remove(&layout.volume_id()).await?;
@@ -82,9 +106,15 @@ impl FirecrackerDriver {
     /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`, read-only config `vdc`), vsock,
     /// then `InstanceStart`.
     /// No network interface: the vsock ports are the guest's only way out.
-    async fn configure(&self, api: &ApiClient, layout: &VmLayout) -> Result<(), DriverError> {
+    async fn configure(
+        &self,
+        api: &ApiClient,
+        layout: &VmLayout,
+        vm: &VmSpec,
+    ) -> Result<(), DriverError> {
         let cfg = &self.cfg;
-        api.machine_config(cfg.vcpus, cfg.mem_mib).await?;
+        let (vcpus, mem_mib) = cfg.machine_of(vm)?;
+        api.machine_config(vcpus, mem_mib).await?;
         api.boot_source(&layout.api_path(&layout.kernel())?, &cfg.boot_args)
             .await?;
         api.drive("rootfs", &layout.api_path(&layout.rootfs())?, true, false)

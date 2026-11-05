@@ -2,9 +2,9 @@
 //!
 //! These drive a booted `deploy/docker/agent-vm.Dockerfile` image the way the Computer Runtime
 //! does: over the daemon's mTLS `vmdaemon.v1.Desktop` gRPC API (port 4231), then inspect the VM
-//! with `<engine> exec`. `scripts/agent-vm-test.sh` builds the image, boots three privileged
-//! systemd containers (SHARED, ISOLATED and FLIP, see below), mints throwaway certificates and
-//! runs this file with the environment documented there.
+//! with `<engine> exec`. `scripts/agent-vm-test.sh` builds the image, boots four privileged
+//! systemd containers (SHARED, ISOLATED, FLIP and LARGE, see below), mints throwaway certificates
+//! and runs this file with the environment documented there.
 //!
 //! The tests are gated on `AGENT_VM_IMAGE`: without it they print a note and pass, so
 //! `cargo test` stays usable without a container engine. CI sets `REQUIRE_AGENT_VM_IMAGE=1`, which
@@ -21,6 +21,12 @@
 //! - SHARED: a `VM_KIND_SHARED` VM; every agent is in group `shared`.
 //! - ISOLATED: a `VM_KIND_ISOLATED` VM that never enables sharing; it must have no `/shared`.
 //! - FLIP: an isolated VM whose single test toggles `shared_enabled`.
+//! - LARGE: an isolated VM bigger than the default size, for the guest-size limits.
+//!
+//! ISOLATED and FLIP are confined to the default VM size (2 GiB, 2 CPUs), so the daemon computes the
+//! default limits on any host. SHARED has 4 GiB and 2 CPUs; the desktop keeps the default 2G and
+//! 200% there, because half of its memory does not exceed the 2 GiB floor, but the programs memory
+//! cap is 2048M, not 768M.
 
 #![allow(clippy::too_many_lines, clippy::result_large_err)]
 mod image_common;
@@ -336,14 +342,27 @@ async fn the_image_provides_every_base_command_and_the_desktop_display_is_set() 
         assert!(found.ok(), "`{command}` is missing in the agent's unit");
     }
 
-    // The desktop unit's own environment carries DISPLAY, so the agent never starts an X server.
-    let environ = sh(
-        &vm,
-        &format!("tr '\\0' '\\n' < /proc/{}/environ", main_pid(&vm, &id)),
-    )
-    .must("read the desktop unit environment");
+    // The unit's main process (the session script) is not given DISPLAY at exec; the script exports
+    // it for what it starts. So read the environment of x11vnc, which the script starts after the
+    // export and which needs the display: the desktop's processes have it, so the agent never
+    // starts an X server. (Chromium rewrites its /proc/<pid>/environ with its command line.) x11vnc
+    // may still be starting, and a process shows an empty environment while it execs.
+    let cgroup = show(&vm, &unit_of(&id), "ControlGroup");
+    let find_x11vnc = format!(
+        "for p in $(cat '/sys/fs/cgroup{cgroup}/cgroup.procs'); do \
+           [ \"$(cat /proc/$p/comm 2>/dev/null)\" = x11vnc ] || continue; \
+           env=$(tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null); \
+           [ -n \"$env\" ] && {{ echo \"$env\"; exit 0; }}; \
+         done; exit 1"
+    );
+    let mut environ = String::new();
+    wait_until("x11vnc in the desktop unit", || {
+        let out = sh(&vm, &find_x11vnc);
+        environ = out.text();
+        out.ok()
+    });
     assert!(
         environ.lines().any(|l| l == format!("DISPLAY=:{display}")),
-        "DISPLAY=:{display} is not set in the desktop unit: {environ}"
+        "DISPLAY=:{display} is not set in x11vnc of the desktop unit: {environ}"
     );
 }

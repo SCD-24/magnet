@@ -7,11 +7,10 @@ import type {
 } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerApi } from '../computerApi';
+import { settingsFixture } from './computerFixtures';
 import { ComputerPlacement, type ComputerPlacementProps } from './ComputerPlacement';
 
-function settings(over: Partial<ComputerSettings> = {}): ComputerSettings {
-  return { isolated: false, shared_enabled: false, version: 0, ...over };
-}
+const settings = settingsFixture;
 
 function saved(over: Partial<ComputerSettings> = {}): ComputerSettingsSaved {
   return { ...settings(over), applies_on_next_wake: true };
@@ -172,6 +171,9 @@ describe('ComputerPlacement', () => {
       isolated: true,
       shared_enabled: true,
       expected_version: 3,
+      vcpus: null,
+      mem_mib: null,
+      workspace_gib: null,
     });
     expect(screen.queryByRole('button', { name: /^Sav/ })).not.toBeInTheDocument();
     expect(own()).toBeEnabled();
@@ -185,6 +187,9 @@ describe('ComputerPlacement', () => {
       isolated: false,
       shared_enabled: true,
       expected_version: 4,
+      vcpus: null,
+      mem_mib: null,
+      workspace_gib: null,
     });
   });
 
@@ -199,6 +204,9 @@ describe('ComputerPlacement', () => {
       isolated: false,
       shared_enabled: true,
       expected_version: 0,
+      vcpus: null,
+      mem_mib: null,
+      workspace_gib: null,
     });
   });
 

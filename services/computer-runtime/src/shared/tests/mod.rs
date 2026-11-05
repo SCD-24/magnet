@@ -198,6 +198,7 @@ impl Fixture {
             isolated: true,
             shared_enabled,
             expected_version,
+            ..Change::default()
         };
         SettingsStore::save(self.vms.as_ref(), USER, AGENT, &change, 1)
             .await

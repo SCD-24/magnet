@@ -1,5 +1,6 @@
 import { ApiError } from './api';
 import { computerApi, computerStreamTarget } from './computerApi';
+import { savedFixture, settingsFixture } from './computer/computerFixtures';
 
 const fetchMock = jest.fn();
 const api = computerApi({ apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => 'tok' });
@@ -97,7 +98,7 @@ describe('setControl', () => {
 
 describe('getComputerSettings', () => {
   it('GETs the settings and parses them', async () => {
-    const settings = { isolated: true, shared_enabled: false, version: 2 };
+    const settings = settingsFixture({ isolated: true, version: 2, vcpus: 4, agents_on_vm: 1 });
     reply(200, settings);
     await expect(api.getComputerSettings('a/1')).resolves.toEqual(settings);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -120,7 +121,7 @@ describe('putComputerSettings', () => {
   const request = { isolated: true, shared_enabled: true, expected_version: 1 };
 
   it('PUTs the settings with the expected version and parses the saved settings', async () => {
-    const saved = { isolated: true, shared_enabled: true, version: 2, applies_on_next_wake: true };
+    const saved = savedFixture({ isolated: true, shared_enabled: true, version: 2 });
     reply(200, saved);
     await expect(api.putComputerSettings('a', request)).resolves.toEqual(saved);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -130,7 +131,7 @@ describe('putComputerSettings', () => {
   });
 
   it('keeps the stored settings of a 409 in the error body', async () => {
-    const settings = { isolated: false, shared_enabled: true, version: 4 };
+    const settings = settingsFixture({ shared_enabled: true, version: 4 });
     reply(409, { code: 'version_conflict', message: 'reload', settings });
     const error = (await api
       .putComputerSettings('a', request)
@@ -142,6 +143,26 @@ describe('putComputerSettings', () => {
   it('rejects a response that does not match the contract', async () => {
     reply(200, { isolated: true, shared_enabled: true, version: 2 });
     await expect(api.putComputerSettings('a', request)).rejects.toThrow();
+  });
+});
+
+describe('restartComputer', () => {
+  it('POSTs the confirmation and parses the new state', async () => {
+    const body = { vm_id: 'vm1', state: 'STARTING', version: 3 };
+    reply(200, body);
+    await expect(api.restartComputer('a', { confirm_stop_programs: true })).resolves.toEqual(body);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/agents/a/computer/restart');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ confirm_stop_programs: true });
+  });
+
+  it('rejects with the refusal code of a 409', async () => {
+    reply(409, { code: 'restart_input_held', message: 'held' });
+    await expect(api.restartComputer('a', { confirm_stop_programs: false })).rejects.toMatchObject({
+      status: 409,
+      reason: 'restart_input_held',
+    });
   });
 });
 

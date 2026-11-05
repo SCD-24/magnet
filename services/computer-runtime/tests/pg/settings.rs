@@ -1,7 +1,9 @@
 //! Agent settings against Postgres: versioning, audit and placement.
 
 use computer_runtime::machine::VmKind;
-use computer_runtime::settings::Change;
+use computer_runtime::settings::{Change, SettingsStore};
+use computer_runtime::size::{SizeFailure, SizeRequest, VmSize};
+use computer_runtime::store::VmStore;
 use sqlx::postgres::PgPool;
 use tonic::Code;
 
@@ -32,6 +34,7 @@ async fn shared_access_follows_the_stored_setting_on_an_isolated_vm() {
         isolated: true,
         shared_enabled,
         expected_version,
+        ..Change::default()
     };
 
     // No settings row: off.
@@ -81,6 +84,7 @@ async fn settings_are_versioned_audited_and_decide_placement() {
         isolated,
         shared_enabled,
         expected_version,
+        ..Change::default()
     };
     let saved = e
         .lifecycle
@@ -133,10 +137,109 @@ async fn settings_cannot_be_saved_for_an_agent_the_user_does_not_own() {
                 isolated: true,
                 shared_enabled: false,
                 expected_version: 0,
+                ..Change::default()
             },
         )
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::PermissionDenied);
     assert_eq!(settings_events(&e.admin, &owner, &foreign).await.len(), 0);
+}
+
+#[tokio::test]
+async fn a_size_is_stored_read_back_and_audited_and_a_failure_clears_with_a_new_size() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let big = SizeRequest {
+        vcpus: Some(4),
+        mem_mib: Some(8192),
+        workspace_gib: Some(20),
+    };
+    let change = |size, expected_version| Change {
+        isolated: true,
+        expected_version,
+        size,
+        ..Change::default()
+    };
+    let saved = e
+        .lifecycle
+        .update_settings(&user, &agent, &change(big, 0))
+        .await
+        .unwrap();
+    assert_eq!(saved.size, big);
+    let events = settings_events(&e.admin, &user, &agent).await;
+    assert_eq!(events[0]["vcpus"], 4);
+    assert_eq!(events[0]["mem_mib"], 8192);
+    assert_eq!(events[0]["workspace_gib"], 20);
+
+    let key = isolated(&user, &agent);
+    let vm = e.lifecycle.ensure_running(&key).await.unwrap();
+    let booted = VmSize {
+        vcpus: 4,
+        mem_mib: 8192,
+        workspace_gib: 20,
+    };
+    assert_eq!(vm.booted, Some(booted));
+    assert_eq!(e.lifecycle.status(&key).await.unwrap().booted, Some(booted));
+
+    let failed = Some(SizeFailure::HostMemoryInsufficient);
+    SettingsStore::set_size_failure(&e.store, &user, &agent, failed)
+        .await
+        .unwrap();
+    let held = e.lifecycle.settings(&user, &agent).await.unwrap();
+    assert_eq!(
+        (held.size_failure, held.version),
+        (failed, 1),
+        "no new version"
+    );
+
+    let same = e
+        .lifecycle
+        .update_settings(&user, &agent, &change(big, 1))
+        .await
+        .unwrap();
+    assert_eq!(same.size_failure, failed, "the same size is no new size");
+
+    let cleared = e
+        .lifecycle
+        .update_settings(&user, &agent, &change(SizeRequest::default(), 2))
+        .await
+        .unwrap();
+    assert_eq!(cleared.size, SizeRequest::default());
+    assert_eq!(cleared.size_failure, None);
+}
+
+#[tokio::test]
+async fn the_agents_on_a_vm_come_from_its_desktops_and_a_restart_reaches_the_real_store() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let change = Change {
+        isolated: true,
+        ..Change::default()
+    };
+    e.lifecycle
+        .update_settings(&user, &agent, &change)
+        .await
+        .unwrap();
+    let key = isolated(&user, &agent);
+    let vm = e.lifecycle.ensure_running(&key).await.unwrap();
+    assert_eq!(
+        VmStore::desktop_agents(&e.store, &vm).await.unwrap(),
+        Vec::<String>::new()
+    );
+    VmStore::open_desktop(&e.store, &vm, &agent).await.unwrap();
+    assert_eq!(
+        VmStore::desktop_agents(&e.store, &vm).await.unwrap(),
+        std::slice::from_ref(&agent)
+    );
+
+    let row = e
+        .lifecycle
+        .restart_to_apply(&user, &agent, false)
+        .await
+        .unwrap();
+    assert_eq!(row.id, vm.id);
+    assert!(row.version > vm.version);
 }

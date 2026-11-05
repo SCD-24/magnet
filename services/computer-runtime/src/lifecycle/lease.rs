@@ -17,7 +17,13 @@ use super::Lifecycle;
 /// How many claim timeouts a driver call may run before it is abandoned. Above one, so a live
 /// holder's call may outlast a single lease (it renews); bounded, so a hung call cannot hold a
 /// VM (or the idle loop) forever.
-pub(super) const DEADLINE_LEASES: u32 = 3;
+pub(crate) const DEADLINE_LEASES: u32 = 3;
+// Growing a volume ends well inside the deadline of the boot it is part of, at the default lease;
+// at a shorter lease the grow is cut to fit (`grow::grow_budget`).
+const _: () = assert!(
+    crate::driver::firecracker::grow::GROW_TIMEOUT_SECS
+        < DEADLINE_LEASES as u64 * crate::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS.unsigned_abs()
+);
 
 /// Seconds of the lease margin set aside, on top of the second that whole-second claim
 /// deadlines cost, for clock skew between replicas (another replica's clock may run ahead of

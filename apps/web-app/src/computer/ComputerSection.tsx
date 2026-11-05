@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { ComputerViewState } from '@magnet/api-contract';
 import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
 import { InlineError } from '../states/InlineError';
@@ -223,14 +222,15 @@ function Expanded({ session, handle, banner }: MessagesProps & { banner: ReactNo
   );
 }
 
+/** Where the computer runs; an accepted restart shows the computer waking at once. */
 function Placement({
   body,
   handle,
-  state,
+  session,
 }: {
   body: BodyProps;
   handle: string;
-  state: ComputerViewState | undefined;
+  session: ComputerSession;
 }) {
   const common = {
     api: body.access.api,
@@ -238,9 +238,11 @@ function Placement({
     active: body.active,
     onUnauthorized: body.onUnauthorized,
   };
+  const onRestarted = (): void => session.assume('waking');
+  const state = session.control.status?.state;
   return (
     <>
-      <ComputerPlacement {...common} handle={handle} computerState={state} />
+      <ComputerPlacement {...common} {...{ handle, onRestarted }} computerState={state} />
       <ApprovedPackages {...common} />
     </>
   );
@@ -284,7 +286,7 @@ function ComputerBody(props: BodyProps) {
         onOpenSharedFiles={props.onOpenSharedFiles}
       />
       <ControlMessages session={session} handle={handle} />
-      <Placement body={props} handle={handle} state={session.control.status?.state} />
+      <Placement body={props} handle={handle} session={session} />
       {expanded && live.phase === 'live' && (
         <Expanded session={session} handle={handle} banner={banner} />
       )}

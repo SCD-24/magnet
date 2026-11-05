@@ -459,6 +459,7 @@ async fn only_the_daemons_own_answer_counts_as_a_failed_input() {
         kind: VmKind::Shared,
         agent_id: None,
         image_version: common::IMAGE.into(),
+        size: None,
     };
     let input = AgentInput {
         agent_id: AGENT.into(),

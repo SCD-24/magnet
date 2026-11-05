@@ -2,13 +2,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComputerSettings, ComputerStatus, OwnComputer } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerApi } from '../computerApi';
+import { settingsFixture } from './computerFixtures';
 import { ComputerPlacement } from './ComputerPlacement';
 
 const SETTLE_TICKS = 6;
 
-function settings(over: Partial<ComputerSettings> = {}): ComputerSettings {
-  return { isolated: false, shared_enabled: false, version: 0, ...over };
-}
+const settings = settingsFixture;
 
 function status(own?: OwnComputer): ComputerStatus {
   return { state: 'asleep', eta_seconds: 0, lock_version: 0, ...(own && { own_computer: own }) };

@@ -8,9 +8,10 @@ use tokio::time::{sleep_until, timeout_at, Instant};
 use tonic::{Code, Status};
 
 use super::lease::{Fault, Leased};
+use super::size::SizedBoot;
 use super::{vm_not_ready, Lifecycle};
 use crate::desktop::PackageDriver;
-use crate::driver::{DriverErrorKind, Restored};
+use crate::driver::{DriverErrorKind, Restored, VmSpec};
 use crate::machine::VmState;
 use crate::packages::OfferCheck;
 use crate::store::{Pending, VmKey, VmOp, VmRow};
@@ -24,6 +25,17 @@ fn transient(e: &Status) -> bool {
     matches!(
         (e.code(), e.message()),
         (Code::Unavailable, "vm_busy") | (Code::Aborted, "concurrent_update")
+    )
+}
+
+/// Whether `fault` can only come from a cold boot at the size it asked for.
+fn fault_names_size(fault: &Fault) -> bool {
+    let Fault::Driver(e) = fault else {
+        return false;
+    };
+    matches!(
+        e.kind(),
+        DriverErrorKind::HostMemoryInsufficient | DriverErrorKind::WorkspaceGrowFailed
     )
 }
 
@@ -56,12 +68,19 @@ impl Lifecycle {
     /// cold-booted forgets the VM's program owners here, before anything can act on them, whatever
     /// `ready` then did: the next attempt finds the new guest and reports no cold boot. A start or
     /// reset does so once it settles. Only while the row is still the one this holder last saw
-    /// ([`Self::forget_programs`]): a holder that stalled past a takeover forgets nothing.
+    /// ([`Self::forget_programs`]): a holder that stalled past a takeover forgets nothing. Anything
+    /// that may cold-boot reads the VM's size right before the call, and a real cold boot records
+    /// how it went ([`Self::note_cold_boot`]). A resume or a snapshot restore keeps its old size.
     async fn bring_up_staged(&self, claimed: VmRow, how: BringUp) -> (Leased, bool) {
-        let spec = claimed.spec();
+        let row = claimed.clone();
+        let mut spec = claimed.spec();
+        let mut sized = None;
         let mut driven = false;
         let mut restored = Restored::Guest;
         let up = async {
+            if !matches!(how, BringUp::Resume) {
+                (spec, sized) = self.sized_spec(&row, spec.clone()).await?;
+            }
             match how {
                 BringUp::Start => self.driver.start(&spec).await?,
                 BringUp::Reset => self.driver.reset(&spec).await?,
@@ -72,14 +91,36 @@ impl Lifecycle {
             driven = true;
             self.desktops.ready(&spec).await
         };
-        let leased = self.leased(claimed, up).await;
+        let mut leased = self.leased(claimed, up).await;
         if restored == Restored::ColdBoot {
             self.forget_programs(&leased.row).await;
         }
+        let cold = matches!(how, BringUp::Start | BringUp::Reset) || restored == Restored::ColdBoot;
+        leased = self.note_cold_boot(leased, cold, sized, &spec).await;
         if leased.done.is_ok() && !matches!(how, BringUp::Resume) {
             self.offer_packages(&leased.row);
         }
         (leased, driven)
+    }
+
+    /// Records how a bring-up went for the size it asked for: what a `cold` boot booted at, or why
+    /// it failed. A failure before the driver reported a cold boot counts only when it names the
+    /// size itself: a restore that fails may have nothing to do with it.
+    async fn note_cold_boot(
+        &self,
+        mut leased: Leased,
+        cold: bool,
+        sized: Option<SizedBoot>,
+        spec: &VmSpec,
+    ) -> Leased {
+        match &leased.done {
+            Ok(()) if cold => leased.row = self.note_booted(leased.row, sized, spec).await,
+            Err(fault) if cold || fault_names_size(fault) => {
+                self.note_failed_boot(&leased.row, sized, fault).await;
+            }
+            _ => {}
+        }
+        leased
     }
 
     /// Checks `row`, just brought up by a cold boot or a restore (which may cold-boot), for

@@ -187,6 +187,34 @@ fn firecracker_requires_its_vars() {
     assert!(err.0.starts_with("FIRECRACKER_"), "{}", err.0);
 }
 
+/// A grow fits the boot's lease deadline with the daemon's wait and the other steps after it, so
+/// it stops itself first, failing as a grow, before the lease would drop it.
+#[test]
+fn the_grow_budget_fits_the_configured_claim_timeout() {
+    let grow_timeout = |claim: &'static str| {
+        let mut vars = FIRECRACKER_VARS.to_vec();
+        vars.push(("FIRECRACKER_ARCHIVE_DIR", "/var/lib/fc-archive"));
+        vars.push(("VM_CLAIM_TIMEOUT_SECS", claim));
+        let cfg = parse(&vars).unwrap();
+        let DriverConfig::Firecracker(fc) = cfg.vm_driver else {
+            panic!("expected the firecracker driver");
+        };
+        (fc.grow_timeout(), cfg.vm_ready_timeout)
+    };
+    let (default, _) = grow_timeout("300");
+    assert_eq!(
+        default,
+        Duration::from_secs(240),
+        "the cap at the default lease"
+    );
+    let (grow, ready) = grow_timeout("60");
+    let deadline = Duration::from_mins(3);
+    let reserve = Duration::from_secs(30);
+    assert_eq!(Some(grow), deadline.checked_sub(ready + reserve));
+    let (tiny, _) = grow_timeout("12");
+    assert_eq!(tiny, Duration::ZERO, "no room: a grow fails at once");
+}
+
 #[test]
 fn a_firecracker_validation_error_names_its_key() {
     let mut vars = FIRECRACKER_VARS.to_vec();

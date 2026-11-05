@@ -70,6 +70,7 @@ async fn a_shared_flag_change_during_an_inflight_pause_is_busy_and_the_pause_set
         isolated: true,
         shared_enabled: true,
         expected_version: 0,
+        ..Change::default()
     };
     f.lifecycle
         .update_settings(USER, AGENT, &change)

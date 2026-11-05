@@ -3,8 +3,12 @@ import type { ComputerViewState, OwnComputer } from '@magnet/api-contract';
 import type { ComputerApi } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import { SkeletonRows } from '../states/Skeleton';
+import { ComputerRestart } from './ComputerRestart';
+import { ComputerSize } from './ComputerSize';
 import { OwnComputerNotice, useOwnDelete, type OwnDeleteControl } from './OwnComputerNotice';
+import { useComputerRestart, useRestartRefresh, type RestartControl } from './useComputerRestart';
 import { useComputerSettings, type ComputerSettingsControl } from './useComputerSettings';
+import { sizePending } from './sizeRange';
 import { useComputerStatus } from './useComputerStatus';
 
 /** Props of ComputerPlacement. */
@@ -17,6 +21,8 @@ export interface ComputerPlacementProps {
   active: boolean;
   /** The computer's state when known: decides whether a save waits for the next wake. */
   computerState?: ComputerViewState | undefined;
+  /** Called once a restart was accepted, to show the computer as waking. */
+  onRestarted?: (() => void) | undefined;
   onUnauthorized: () => void;
 }
 
@@ -120,6 +126,7 @@ function Fields({ settings, handle, agentId }: FieldsProps) {
         onChange={() => edit({ isolated: true })}
       />
       {draft.isolated && <SharedFilesOption settings={settings} handle={handle} />}
+      {draft.isolated && <ComputerSize settings={settings} />}
     </div>
   );
 }
@@ -152,7 +159,7 @@ function SaveActions({ settings }: { settings: ComputerSettingsControl }) {
       <button
         type="submit"
         className="button button-primary"
-        disabled={saving}
+        disabled={saving || settings.invalid}
         aria-busy={saving ? 'true' : undefined}
       >
         {saving ? 'Saving…' : 'Save'}
@@ -169,7 +176,11 @@ function statusText(
   if (settings.conflicted) return CONFLICT_TEXT;
   if (!settings.justSaved) return '';
   if (state && RUNNING.has(state)) {
-    return `Saved. Applies the next time ${handle}'s computer wakes up.`;
+    const size =
+      settings.saved && sizePending(settings.saved)
+        ? ' The new size applies when it restarts.'
+        : '';
+    return `Saved. Applies the next time ${handle}'s computer wakes up.${size}`;
   }
   return 'Saved.';
 }
@@ -230,19 +241,20 @@ function SaveError({ settings }: { settings: ComputerSettingsControl }) {
   );
 }
 
-function PlacementStatus({ settings, handle, state, owned }: Omit<FormProps, 'agentId'>) {
+function PlacementStatus({ settings, handle, state, owned, restart }: Omit<FormProps, 'agentId'>) {
   const text = settings.conflicted
     ? CONFLICT_TEXT
-    : owned.message || statusText(settings, handle, state);
+    : owned.message || restart.message || statusText(settings, handle, state);
   return <StatusLine text={text} warning={settings.conflicted} statusRef={owned.statusRef} />;
 }
 
 interface FormProps extends FieldsProps {
   state: ComputerViewState | undefined;
   owned: OwnDeleteControl;
+  restart: RestartControl;
 }
 
-function PlacementForm({ settings, handle, agentId, state, owned }: FormProps) {
+function PlacementForm({ settings, handle, agentId, state, owned, restart }: FormProps) {
   const { dirty, saving } = settings;
   const formRef = useRef<HTMLFormElement>(null);
   useKeepFocus(formRef, dirty, saving);
@@ -261,7 +273,7 @@ function PlacementForm({ settings, handle, agentId, state, owned }: FormProps) {
       <Group settings={settings} handle={handle} agentId={agentId} />
       <SaveError settings={settings} />
       <SaveActions settings={settings} />
-      <PlacementStatus {...{ settings, handle, state, owned }} />
+      <PlacementStatus {...{ settings, handle, state, owned, restart }} />
     </form>
   );
 }
@@ -271,10 +283,24 @@ function Body(props: FormProps) {
   if (phase === 'error') {
     return <InlineError message={"Couldn't load computer settings."} onRetry={retry} />;
   }
-  if (phase === 'ready') return <PlacementForm {...props} />;
+  if (phase === 'ready') {
+    return (
+      <>
+        <PlacementForm {...props} />
+        <ComputerRestart settings={props.settings} restart={props.restart} />
+      </>
+    );
+  }
   return (
     <SkeletonRows count={2} label="Loading computer settings…" className="placement-skeleton" />
   );
+}
+
+/** The restart control; an accepted restart arms one settings read for when the computer is back. */
+function useRestart(props: ComputerPlacementProps, onSettled: () => void) {
+  const { api, agentId, computerState, onRestarted, onUnauthorized } = props;
+  const accepted = useRestartRefresh(computerState, onSettled, onRestarted);
+  return useComputerRestart({ api, agentId, onSettled, onRestarted: accepted, onUnauthorized });
 }
 
 /**
@@ -286,9 +312,10 @@ function Body(props: FormProps) {
  * @returns the placement block, or nothing when the agent has no settings.
  */
 export function ComputerPlacement(props: ComputerPlacementProps) {
-  const { api, agentId, handle, active, computerState, onUnauthorized } = props;
-  const raw = useComputerSettings({ api, agentId, enabled: active, onUnauthorized });
-  const { own, owned, settings } = useOwnComputer(props, raw);
+  const { agentId, handle, active, computerState, onUnauthorized } = props;
+  const raw = useComputerSettings({ api: props.api, agentId, enabled: active, onUnauthorized });
+  const restart = useRestart(props, raw.refresh);
+  const { own, owned, settings } = useOwnComputer(props, raw, restart);
   if (settings.phase === 'absent') return null;
   return (
     <div className="computer-placement" data-testid="computer-placement">
@@ -298,10 +325,26 @@ export function ComputerPlacement(props: ComputerPlacementProps) {
         agentId={agentId}
         state={computerState}
         owned={owned}
+        restart={restart}
       />
       <LeftoverOwn settings={settings} own={own} owned={owned} />
     </div>
   );
+}
+
+/** The settings control whose edit and save first forget the last delete and restart messages. */
+function useForgetting(raw: ComputerSettingsControl, ...forget: (() => void)[]) {
+  return {
+    ...raw,
+    edit: (change: Parameters<typeof raw.edit>[0]) => {
+      forget.forEach((f) => f());
+      raw.edit(change);
+    },
+    save: () => {
+      forget.forEach((f) => f());
+      raw.save();
+    },
+  };
 }
 
 /**
@@ -309,25 +352,18 @@ export function ComputerPlacement(props: ComputerPlacementProps) {
  * edit or save forgets the delete message, and a saved placement reads the status again at once
  * rather than waiting for the 30 s poll of asleep or offline.
  */
-function useOwnComputer(props: ComputerPlacementProps, raw: ComputerSettingsControl) {
+function useOwnComputer(
+  props: ComputerPlacementProps,
+  raw: ComputerSettingsControl,
+  restart: RestartControl,
+) {
   const { api, agentId, handle, active, onUnauthorized } = props;
   const polled = useComputerStatus({ api, agentId, enabled: active, onUnauthorized });
   const own = polled.status?.own_computer;
   const present = own !== undefined;
   const refresh = polled.refresh;
   const owned = useOwnDelete({ api, agentId, handle, present, refresh, onUnauthorized });
-  const { clearMessage } = owned;
-  const settings = {
-    ...raw,
-    edit: (change: Parameters<typeof raw.edit>[0]) => {
-      clearMessage();
-      raw.edit(change);
-    },
-    save: () => {
-      clearMessage();
-      raw.save();
-    },
-  };
+  const settings = useForgetting(raw, owned.clearMessage, restart.clear);
   useEffect(() => {
     if (raw.justSaved) refresh();
   }, [raw.justSaved, refresh]);

@@ -21,6 +21,7 @@ pub(super) fn spec(id: &str) -> VmSpec {
         kind: VmKind::Shared,
         agent_id: None,
         image_version: "base-1".into(),
+        size: None,
     }
 }
 

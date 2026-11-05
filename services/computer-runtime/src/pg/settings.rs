@@ -6,17 +6,41 @@ use sqlx::postgres::PgRow;
 use sqlx::Row;
 
 use crate::settings::{Change, Settings, SettingsStore, EVENT_TYPE as SETTINGS_EVENT_TYPE};
+use crate::size::{SizeFailure, SizeRequest};
 use crate::store::StoreError;
 
 use super::{backend, code_of, PgStore, Tx, EVENT_SOURCE, INSUFFICIENT_PRIVILEGE};
 
-const SETTINGS_COLUMNS: &str = "isolated, shared_enabled, version";
+const SETTINGS_COLUMNS: &str =
+    "isolated, shared_enabled, version, vcpus, mem_mib, workspace_gib, size_failure";
+
+/// A nullable int column holding a size, which the columns' checks keep positive.
+fn size_of(r: &PgRow, column: &str) -> Result<Option<u32>, sqlx::Error> {
+    let value: Option<i32> = r.try_get(column)?;
+    value
+        .map(|v| u32::try_from(v).map_err(|e| sqlx::Error::Decode(format!("{column}: {e}").into())))
+        .transpose()
+}
+
+/// A size as its nullable int column; a value too large for it was refused long before.
+fn column_of(value: Option<u32>) -> Option<i32> {
+    value.map(|v| i32::try_from(v).unwrap_or(i32::MAX))
+}
 
 fn settings_of(r: &PgRow) -> Result<Settings, sqlx::Error> {
     Ok(Settings {
         isolated: r.try_get("isolated")?,
         shared_enabled: r.try_get("shared_enabled")?,
         version: r.try_get("version")?,
+        size: SizeRequest {
+            vcpus: size_of(r, "vcpus")?,
+            mem_mib: size_of(r, "mem_mib")?,
+            workspace_gib: size_of(r, "workspace_gib")?,
+        },
+        size_failure: r
+            .try_get::<Option<String>, _>("size_failure")?
+            .as_deref()
+            .and_then(SizeFailure::parse),
     })
 }
 
@@ -33,6 +57,9 @@ async fn insert_settings_event(
         "isolated": saved.isolated,
         "shared_enabled": saved.shared_enabled,
         "version": saved.version,
+        "vcpus": saved.size.vcpus,
+        "mem_mib": saved.size.mem_mib,
+        "workspace_gib": saved.size.workspace_gib,
     });
     sqlx::query(
         "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
@@ -85,7 +112,8 @@ impl SettingsStore for PgStore {
         let res = if change.expected_version == 0 {
             let sql = format!(
                 "INSERT INTO computer.agent_settings (user_id, agent_id, isolated, shared_enabled, \
-                 updated_at) VALUES ($1::text, $2::text, $3, $4, to_timestamp($5::bigint)) \
+                 updated_at, vcpus, mem_mib, workspace_gib) \
+                 VALUES ($1::text, $2::text, $3, $4, to_timestamp($5::bigint), $6, $7, $8) \
                  ON CONFLICT (user_id, agent_id) DO NOTHING RETURNING {SETTINGS_COLUMNS}"
             );
             sqlx::query(&sql)
@@ -94,12 +122,18 @@ impl SettingsStore for PgStore {
                 .bind(change.isolated)
                 .bind(change.shared_enabled)
                 .bind(now)
+                .bind(column_of(change.size.vcpus))
+                .bind(column_of(change.size.mem_mib))
+                .bind(column_of(change.size.workspace_gib))
                 .fetch_optional(&mut *tx)
                 .await
         } else {
             let sql = format!(
                 "UPDATE computer.agent_settings SET isolated = $3, shared_enabled = $4, \
-                 version = version + 1, updated_at = to_timestamp($5::bigint) \
+                 version = version + 1, updated_at = to_timestamp($5::bigint), vcpus = $7, \
+                 mem_mib = $8, workspace_gib = $9, size_failure = CASE \
+                 WHEN (vcpus, mem_mib, workspace_gib) IS NOT DISTINCT FROM ($7::int, $8::int, $9::int) \
+                 THEN size_failure END \
                  WHERE user_id = $1::text AND agent_id = $2::text AND version = $6 \
                  RETURNING {SETTINGS_COLUMNS}"
             );
@@ -110,6 +144,9 @@ impl SettingsStore for PgStore {
                 .bind(change.shared_enabled)
                 .bind(now)
                 .bind(change.expected_version)
+                .bind(column_of(change.size.vcpus))
+                .bind(column_of(change.size.mem_mib))
+                .bind(column_of(change.size.workspace_gib))
                 .fetch_optional(&mut *tx)
                 .await
         };
@@ -131,5 +168,25 @@ impl SettingsStore for PgStore {
             .map_err(|e| backend(&e))?;
         tx.commit().await.map_err(|e| backend(&e))?;
         Ok(Some(settings))
+    }
+
+    async fn set_size_failure(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        failure: Option<SizeFailure>,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        sqlx::query(
+            "UPDATE computer.agent_settings SET size_failure = $3 \
+             WHERE user_id = $1::text AND agent_id = $2::text",
+        )
+        .bind(user_id)
+        .bind(agent_id)
+        .bind(failure.map(SizeFailure::as_str))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))
     }
 }

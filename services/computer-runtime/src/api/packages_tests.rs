@@ -159,6 +159,7 @@ async fn an_isolated_agent_without_a_vm_lists_no_offer_and_is_not_shared() {
         isolated: true,
         shared_enabled: false,
         expected_version: 0,
+        ..Change::default()
     };
     f.lc.update_settings(USER, AGENT, &isolated).await.unwrap();
     let list = f.svc.package_list(USER, AGENT).await.unwrap();

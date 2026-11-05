@@ -39,6 +39,7 @@ pub fn spec<R: Rig>(rig: &R) -> VmSpec {
         kind: VmKind::Shared,
         agent_id: None,
         image_version: rig.image(),
+        size: None,
     }
 }
 

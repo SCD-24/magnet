@@ -1,6 +1,5 @@
-//! VM state operations of the orchestrator: start, wake, sleep, reset, and their settling.
-
-use std::time::Duration;
+//! VM state operations of the orchestrator: start, wake, sleep, and their settling (reset is in
+//! the `reset` module).
 
 use tonic::Status;
 
@@ -11,9 +10,6 @@ use super::fence::Settle;
 use super::lease::{Fault, Leased};
 use super::ready::BringUp;
 use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS, REASON_TIMEOUT};
-
-/// How long `reset` waits before re-reading a VM that was busy or moved on.
-const RESET_BACKOFF: Duration = Duration::from_millis(200);
 
 impl Lifecycle {
     /// Creates the VM if there is none, or wakes it from PAUSED, HIBERNATED or ARCHIVED (a
@@ -184,7 +180,7 @@ impl Lifecycle {
     /// Cold-boots the start- or reset-claimed `claimed` ([`Self::bring_up`]), first recording on
     /// its row the digest of the image it boots from. A digest that cannot be recorded is
     /// logged and the boot goes ahead: the next ensure then finds the VM stale and resets it.
-    async fn cold_boot(&self, claimed: VmRow, how: BringUp) -> Leased {
+    pub(super) async fn cold_boot(&self, claimed: VmRow, how: BringUp) -> Leased {
         let digest = self.current_digest(&claimed).await;
         let claimed = if claimed.image_digest == digest {
             claimed
@@ -313,51 +309,8 @@ impl Lifecycle {
         }
     }
 
-    /// Rebuilds the VM from its image (any state to STARTING); the /shared volume is kept.
-    /// A live claim excludes the reset like any other driver call: it re-reads up to
-    /// `MAX_ATTEMPTS` times, `RESET_BACKOFF` apart, then answers `UNAVAILABLE` (`vm_busy`). An
-    /// expired claim is taken over (its holder is dead or hung); the call that held it is fenced
-    /// when it returns (see the module doc).
-    pub async fn reset(&self, key: &VmKey) -> Result<VmRow, Status> {
-        self.reset_unless_moved(key, None).await
-    }
-
-    /// [`Self::reset`], except that with `Some(version)` the reset is skipped, returning the row
-    /// as it is, once the row's version is no longer `version`: another call already moved the
-    /// VM (a renewal reset another ensure ran while this one backed off), so the judgement that
-    /// made this reset necessary is stale.
-    pub async fn reset_unless_moved(
-        &self,
-        key: &VmKey,
-        version: Option<i32>,
-    ) -> Result<VmRow, Status> {
-        let wants_shared = self.wants_shared(key).await?;
-        let mut busy = false;
-        for attempt in 0..MAX_ATTEMPTS {
-            if attempt > 0 {
-                tokio::time::sleep(RESET_BACKOFF).await;
-            }
-            let row = self.status(key).await?;
-            let to = next(Some(row.state), Transition::Reset)?;
-            if row.pending.is_some_and(|p| p.live(self.clock.now_secs())) {
-                busy = true;
-                continue;
-            }
-            busy = false;
-            if version.is_some_and(|v| v != row.version) {
-                return Ok(row);
-            }
-            let Some(starting) = self.claim_reset(row, to, wants_shared).await? else {
-                continue;
-            };
-            let rebuilt = self.cold_boot(starting, BringUp::Reset).await;
-            return self.complete_start(rebuilt).await;
-        }
-        Err(if busy { vm_busy() } else { conflict() })
-    }
-
     /// Claims `row` for a reset to `to`; `None` when the row moved since it was read.
-    async fn claim_reset(
+    pub(super) async fn claim_reset(
         &self,
         mut row: VmRow,
         to: VmState,
@@ -447,7 +400,7 @@ impl Lifecycle {
     /// Finishes a start or reset: STARTING to RUNNING, or STARTING to FAILED on a driver error
     /// (`driver_timeout` past the deadline, `diverged` when the lease could not be held).
     /// `ABORTED` when the row moved on during the call.
-    async fn complete_start(&self, driven: Leased) -> Result<VmRow, Status> {
+    pub(super) async fn complete_start(&self, driven: Leased) -> Result<VmRow, Status> {
         let Leased {
             row: starting,
             unseen,

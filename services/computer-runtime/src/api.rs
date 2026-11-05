@@ -7,6 +7,7 @@ mod auth;
 mod delete;
 mod execute;
 mod packages;
+mod settings;
 mod shared;
 mod stream;
 
@@ -23,8 +24,9 @@ use guard_proto::computer::v1::{
     GetStatusRequest, GetStatusResponse, ListPackagesRequest, ListPackagesResponse,
     ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest,
     OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest,
-    RequestControlRequest, ResetRequest, ResetResponse, SharedFileResponse, SleepRequest,
-    SleepResponse, UpdateComputerSettingsRequest,
+    RequestControlRequest, ResetRequest, ResetResponse, RestartToApplyRequest,
+    RestartToApplyResponse, SharedFileResponse, SleepRequest, SleepResponse,
+    UpdateComputerSettingsRequest,
 };
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::ReceiverStream;
@@ -35,7 +37,6 @@ use crate::control::{Action, ControlState, LockRow};
 use crate::files::FileActions;
 use crate::lifecycle::Lifecycle;
 use crate::machine::RestorePath;
-use crate::settings::{Change, Settings};
 use crate::shared::SharedFiles;
 use crate::store::VmRow;
 
@@ -92,14 +93,6 @@ impl ComputerService {
     #[must_use]
     pub fn into_server(self) -> ComputerServer<Self> {
         ComputerServer::new(self)
-    }
-}
-
-fn settings_of(s: Settings) -> ComputerSettings {
-    ComputerSettings {
-        isolated: s.isolated,
-        shared_enabled: s.shared_enabled,
-        version: s.version,
     }
 }
 
@@ -162,35 +155,14 @@ impl Computer for ComputerService {
         &self,
         request: Request<GetComputerSettingsRequest>,
     ) -> Result<Response<ComputerSettings>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let s = self.lifecycle.settings(&r.user_id, &r.agent_id).await?;
-        Ok(Response::new(settings_of(s)))
+        self.get_settings_of(request).await
     }
 
     async fn update_computer_settings(
         &self,
         request: Request<UpdateComputerSettingsRequest>,
     ) -> Result<Response<ComputerSettings>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        if r.expected_version < 0 {
-            return Err(Status::invalid_argument(
-                "expected_version must not be negative",
-            ));
-        }
-        let change = Change {
-            isolated: r.isolated,
-            shared_enabled: r.shared_enabled,
-            expected_version: r.expected_version,
-        };
-        let s = self
-            .lifecycle
-            .update_settings(&r.user_id, &r.agent_id, &change)
-            .await?;
-        Ok(Response::new(settings_of(s)))
+        self.update_settings_of(request).await
     }
 
     async fn get_status(
@@ -396,5 +368,12 @@ impl Computer for ComputerService {
             version: row.version,
             vm_id: row.id,
         }))
+    }
+
+    async fn restart_to_apply(
+        &self,
+        request: Request<RestartToApplyRequest>,
+    ) -> Result<Response<RestartToApplyResponse>, Status> {
+        self.restart_to_apply_of(request).await
     }
 }

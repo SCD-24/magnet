@@ -7,6 +7,7 @@ async fn configure(e: &Env, isolated: bool, shared_enabled: bool) {
         isolated,
         shared_enabled,
         expected_version: 0,
+        ..Change::default()
     };
     e.settings.save(USER, AGENT, &change, T0).await.unwrap();
 }

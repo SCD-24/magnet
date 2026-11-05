@@ -25,6 +25,7 @@ pub enum Role {
     Shared,
     Isolated,
     Flip,
+    Large,
 }
 
 impl Role {
@@ -33,13 +34,14 @@ impl Role {
             Self::Shared => "SHARED",
             Self::Isolated => "ISOLATED",
             Self::Flip => "FLIP",
+            Self::Large => "LARGE",
         }
     }
 
     pub fn kind(self) -> PbKind {
         match self {
             Self::Shared => PbKind::Shared,
-            Self::Isolated | Self::Flip => PbKind::Isolated,
+            Self::Isolated | Self::Flip | Self::Large => PbKind::Isolated,
         }
     }
 }

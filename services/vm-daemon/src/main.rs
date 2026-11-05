@@ -57,10 +57,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         transport::start_sync(&tls, transport, shutdown);
         let manager = Arc::new(DesktopManager::new(
             Arc::new(SystemHost),
-            DesktopConfig {
+            vm_daemon::desktop::scale_to_guest(DesktopConfig {
                 transport,
                 ..DesktopConfig::default()
-            },
+            }),
         ));
         let keys = Arc::new(TrustedKeys::new(trusted_root()));
         let desktop = DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new()));

@@ -39,6 +39,7 @@ async fn save_shared(f: &Fixture, shared_enabled: bool, expected_version: i32) {
                 isolated: true,
                 shared_enabled,
                 expected_version,
+                ..Change::default()
             },
         )
         .await

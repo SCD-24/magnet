@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use tonic::Status;
 
 use crate::machine::VmKind;
+use crate::size::{SizeFailure, SizeRequest};
 use crate::store::{StoreError, VmKey};
 
 /// Event appended with every settings change.
@@ -19,6 +20,12 @@ pub struct Settings {
     pub shared_enabled: bool,
     /// Optimistic-concurrency version; 0 while nothing was ever saved.
     pub version: i32,
+    /// The size of an isolated VM. A shared VM always uses the defaults. CPU and memory apply at
+    /// the next cold boot only; nothing resets a VM because this changed.
+    pub size: SizeRequest,
+    /// Why the last cold boot at `size` failed. While set, boots fall back
+    /// ([`crate::size::boot_size`]). Saving a new size or asking for a restart clears it.
+    pub size_failure: Option<SizeFailure>,
 }
 
 impl Settings {
@@ -27,6 +34,12 @@ impl Settings {
         isolated: false,
         shared_enabled: false,
         version: 0,
+        size: SizeRequest {
+            vcpus: None,
+            mem_mib: None,
+            workspace_gib: None,
+        },
+        size_failure: None,
     };
 }
 
@@ -62,7 +75,7 @@ impl Placement {
 }
 
 /// A requested settings change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Change {
     /// The new `isolated`.
     pub isolated: bool,
@@ -70,6 +83,8 @@ pub struct Change {
     pub shared_enabled: bool,
     /// The version the caller saw: 0 creates, `n` replaces only version `n`.
     pub expected_version: i32,
+    /// The new size; an unset value is cleared.
+    pub size: SizeRequest,
 }
 
 /// One `computer.settings_changed` event, as appended with every saved change.
@@ -101,6 +116,15 @@ pub trait SettingsStore: Send + Sync {
         change: &Change,
         now: i64,
     ) -> Result<Option<Settings>, StoreError>;
+
+    /// Records why a cold boot at the stored size failed (`None` clears it), without a new version
+    /// or event, as the user changed nothing. A no-op when the agent saved no settings.
+    async fn set_size_failure(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        failure: Option<SizeFailure>,
+    ) -> Result<(), StoreError>;
 }
 
 /// The status of a stale `expected_version`.
@@ -138,6 +162,23 @@ impl SettingsStore for MemSettings {
             .map_err(|e| StoreError::Backend(e.to_string()))?;
         Ok(apply(&mut g, user_id, agent_id, *change))
     }
+
+    async fn set_size_failure(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        failure: Option<SizeFailure>,
+    ) -> Result<(), StoreError> {
+        let mut g = self
+            .0
+            .lock()
+            .map_err(|e| StoreError::Backend(e.to_string()))?;
+        let key = (user_id.to_string(), agent_id.to_string());
+        if let Some(settings) = g.get_mut(&key) {
+            settings.size_failure = failure;
+        }
+        Ok(())
+    }
 }
 
 /// The compare-and-set shared by the in-memory stores.
@@ -148,14 +189,16 @@ pub(crate) fn apply(
     change: Change,
 ) -> Option<Settings> {
     let key = (user_id.to_string(), agent_id.to_string());
-    let current = map.get(&key).map_or(0, |s| s.version);
-    if current != change.expected_version {
+    let held = map.get(&key).copied().unwrap_or(Settings::DEFAULT);
+    if held.version != change.expected_version {
         return None;
     }
     let saved = Settings {
         isolated: change.isolated,
         shared_enabled: change.shared_enabled,
-        version: current + 1,
+        version: held.version + 1,
+        size: change.size,
+        size_failure: held.size_failure.filter(|_| held.size == change.size),
     };
     map.insert(key, saved);
     Some(saved)
@@ -181,6 +224,7 @@ mod tests {
             isolated: true,
             shared_enabled: false,
             version: 3,
+            ..Settings::DEFAULT
         };
         let p = Placement::resolve(USER, AGENT, s);
         assert_eq!(p.key.kind, VmKind::Isolated);
@@ -194,6 +238,7 @@ mod tests {
             isolated: true,
             shared_enabled: true,
             expected_version,
+            ..Change::default()
         };
         assert_eq!(store.get(USER, AGENT).await.unwrap(), Settings::DEFAULT);
         let first = store

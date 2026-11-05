@@ -3,6 +3,7 @@ import {
   COMPUTER_STREAM_BEARER_PROTOCOL,
   ComputerControlResponse,
   ComputerPackages,
+  ComputerRestarted,
   ComputerSettings,
   ComputerSettingsSaved,
   ComputerStatus,
@@ -10,6 +11,7 @@ import {
   type AnswerPackageOffer,
   type ComputerControlRequest,
   type PutComputerSettings,
+  type RestartComputer,
 } from '@magnet/api-contract';
 import { ApiError, send, type ApiConfig } from './api';
 import type { RenewResult } from './auth';
@@ -39,6 +41,12 @@ export interface ComputerApi {
     agentId: string,
     request: PutComputerSettings,
   ): Promise<ComputerSettingsSaved>;
+  /**
+   * Restarts the computer so a stored size applies. Rejects with a 409 ApiError whose `reason` is
+   * `restart_input_held`, `restart_tasks_unfinished`, `restart_programs_running`,
+   * `restart_in_progress` or `restart_conflict`, and with a 404 (`vm_not_found`) when the computer is not running.
+   */
+  restartComputer(agentId: string, request: RestartComputer): Promise<ComputerRestarted>;
   /**
    * Deletes the agent's own computer once its settings no longer use it. Resolves also when there
    * was none; rejects with a 409 ApiError while the agent uses it again and a 503 while busy.
@@ -120,6 +128,8 @@ export function computerApi(config: ApiConfig): ComputerApi {
       ComputerSettings.parse(await call(agentId, '/settings')),
     putComputerSettings: async (agentId, request) =>
       ComputerSettingsSaved.parse(await call(agentId, '/settings', request, 'PUT')),
+    restartComputer: async (agentId, request) =>
+      ComputerRestarted.parse(await call(agentId, '/restart', request, 'POST')),
     deleteOwnComputer: async (agentId) => {
       await call(agentId, '/own', undefined, 'DELETE');
     },

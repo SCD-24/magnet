@@ -2,11 +2,11 @@ import { act, renderHook } from '@testing-library/react';
 import type { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerApi } from '../computerApi';
+import { settingsFixture } from './computerFixtures';
 import { useComputerSettings } from './useComputerSettings';
 
-function settings(over: Partial<ComputerSettings> = {}): ComputerSettings {
-  return { isolated: false, shared_enabled: false, version: 0, ...over };
-}
+const settings = settingsFixture;
+const NO_SIZE = { vcpus: null, mem_mib: null, workspace_gib: null };
 
 function saved(over: Partial<ComputerSettings> = {}): ComputerSettingsSaved {
   return { ...settings(over), applies_on_next_wake: true };
@@ -54,7 +54,7 @@ describe('useComputerSettings', () => {
     expect(result.current.phase).toBe('loading');
     await flush();
     expect(result.current.phase).toBe('ready');
-    expect(result.current.draft).toEqual({ isolated: false, shared_enabled: false });
+    expect(result.current.draft).toEqual({ isolated: false, shared_enabled: false, ...NO_SIZE });
     rerender({ enabled: false });
     rerender({ enabled: true });
     await flush();
@@ -87,6 +87,7 @@ describe('useComputerSettings', () => {
       isolated: true,
       shared_enabled: false,
       expected_version: 4,
+      ...NO_SIZE,
     });
     expect(result.current.saving).toBe(false);
     expect(result.current.justSaved).toBe(true);
@@ -147,7 +148,7 @@ describe('useComputerSettings', () => {
     expect(result.current.saving).toBe(false);
     expect(result.current.saveFailed).toBe(false);
     expect(result.current.saved).toEqual(stored);
-    expect(result.current.draft).toEqual({ isolated: true, shared_enabled: false });
+    expect(result.current.draft).toEqual({ isolated: true, shared_enabled: false, ...NO_SIZE });
     expect(result.current.dirty).toBe(false);
     putComputerSettings.mockResolvedValueOnce(saved({ isolated: true, version: 4 }));
     act(() => result.current.edit({ shared_enabled: true }));
@@ -158,6 +159,7 @@ describe('useComputerSettings', () => {
       isolated: true,
       shared_enabled: true,
       expected_version: 3,
+      ...NO_SIZE,
     });
   });
 
@@ -194,7 +196,7 @@ describe('useComputerSettings', () => {
     await flush();
     act(() => result.current.edit({ isolated: true, shared_enabled: true }));
     act(() => result.current.cancel());
-    expect(result.current.draft).toEqual({ isolated: false, shared_enabled: false });
+    expect(result.current.draft).toEqual({ isolated: false, shared_enabled: false, ...NO_SIZE });
     expect(result.current.dirty).toBe(false);
   });
 
@@ -232,5 +234,128 @@ describe('useComputerSettings', () => {
     await flush();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(result.current.saveFailed).toBe(true);
+  });
+
+  describe('size', () => {
+    const OWN = { isolated: true, version: 2, vcpus: 4, mem_mib: 4096, workspace_gib: 20 };
+
+    async function ready(first = settings(OWN)) {
+      const fake = fakeApi();
+      fake.getComputerSettings.mockResolvedValue(first);
+      const hook = renderHook(() =>
+        useComputerSettings({ api: fake.api, agentId: 'a', enabled: true }),
+      );
+      await flush();
+      return { ...fake, ...hook };
+    }
+
+    it('starts the draft from the stored size and is dirty only when it differs', async () => {
+      const { result } = await ready();
+      expect(result.current.draft).toMatchObject({ vcpus: 4, mem_mib: 4096, workspace_gib: 20 });
+      act(() => result.current.edit({ vcpus: 6 }));
+      expect(result.current.dirty).toBe(true);
+      act(() => result.current.edit({ vcpus: 4 }));
+      expect(result.current.dirty).toBe(false);
+    });
+
+    it('sends the edited size, with null for a cleared field', async () => {
+      const { result, putComputerSettings } = await ready();
+      putComputerSettings.mockResolvedValue(saved({ ...OWN, version: 3 }));
+      act(() => result.current.edit({ vcpus: 6, mem_mib: null }));
+      act(() => result.current.save());
+      await flush();
+      expect(putComputerSettings.mock.calls[0]?.[1]).toMatchObject({
+        vcpus: 6,
+        mem_mib: null,
+        workspace_gib: 20,
+        expected_version: 2,
+      });
+    });
+
+    it('sends the saved size unchanged when the draft is Shared computer', async () => {
+      const { result, putComputerSettings } = await ready();
+      putComputerSettings.mockResolvedValue(saved({ ...OWN, isolated: false, version: 3 }));
+      act(() => result.current.edit({ isolated: false, vcpus: 7 }));
+      expect(result.current.dirty).toBe(true);
+      act(() => result.current.save());
+      await flush();
+      expect(putComputerSettings.mock.calls[0]?.[1]).toMatchObject({
+        isolated: false,
+        vcpus: 4,
+        mem_mib: 4096,
+        workspace_gib: 20,
+      });
+    });
+
+    it('blocks a save outside the range and does not call the server', async () => {
+      const { result, putComputerSettings } = await ready();
+      act(() => result.current.edit({ vcpus: 99 }));
+      expect(result.current.invalid).toBe(true);
+      act(() => result.current.save());
+      await flush();
+      expect(putComputerSettings).not.toHaveBeenCalled();
+      act(() => result.current.edit({ vcpus: 8, workspace_gib: 19 }));
+      expect(result.current.invalid).toBe(true);
+    });
+
+    it('keeps a size refusal apart from a retryable failure and clears it on edit', async () => {
+      const { result, putComputerSettings } = await ready();
+      putComputerSettings.mockRejectedValueOnce(
+        new ApiError(400, 'validation', 'size_above_cap', { code: 'size_above_cap' }),
+      );
+      act(() => result.current.edit({ vcpus: 8 }));
+      act(() => result.current.save());
+      await flush();
+      expect(result.current.sizeRefusal).toBe('size_above_cap');
+      expect(result.current.saveFailed).toBe(false);
+      expect(result.current.saving).toBe(false);
+      act(() => result.current.edit({ vcpus: 5 }));
+      expect(result.current.sizeRefusal).toBeNull();
+    });
+
+    it('refreshes in place without leaving the ready phase', async () => {
+      const { result, getComputerSettings } = await ready();
+      getComputerSettings.mockResolvedValueOnce(settings({ ...OWN, version: 3, agents_on_vm: 1 }));
+      act(() => result.current.refresh());
+      expect(result.current.phase).toBe('ready');
+      await flush();
+      expect(result.current.saved?.agents_on_vm).toBe(1);
+    });
+
+    it('keeps the live programs and agent count a save answer cannot know', async () => {
+      const { result, getComputerSettings, putComputerSettings } = await ready();
+      getComputerSettings.mockResolvedValueOnce(
+        settings({ ...OWN, agents_on_vm: 2, programs_running: true }),
+      );
+      act(() => result.current.refresh());
+      await flush();
+      putComputerSettings.mockResolvedValueOnce(saved({ ...OWN, version: 4, vcpus: 4 }));
+      act(() => result.current.edit({ vcpus: 4 }));
+      act(() => result.current.save());
+      await flush();
+      expect(result.current.saved).toMatchObject({
+        version: 4,
+        vcpus: 4,
+        programs_running: true,
+        agents_on_vm: 2,
+      });
+    });
+
+    it('refreshing a dirty form updates only the saved facts and keeps the draft', async () => {
+      const { result, getComputerSettings } = await ready();
+      act(() => result.current.edit({ vcpus: 5 }));
+      getComputerSettings.mockResolvedValueOnce(
+        settings({ ...OWN, version: 3, agents_on_vm: 1, programs_running: true, vcpus: 6 }),
+      );
+      act(() => result.current.refresh());
+      await flush();
+      expect(result.current.draft.vcpus).toBe(5);
+      expect(result.current.dirty).toBe(true);
+      expect(result.current.saved).toMatchObject({
+        version: 3,
+        agents_on_vm: 1,
+        programs_running: true,
+      });
+    });
   });
 });

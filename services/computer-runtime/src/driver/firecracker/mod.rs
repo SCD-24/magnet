@@ -31,6 +31,7 @@ pub mod api;
 pub mod archive;
 pub mod config;
 pub mod files;
+pub mod grow;
 pub mod host;
 pub mod ident;
 pub mod identity;
@@ -40,6 +41,7 @@ pub mod process;
 pub mod relay;
 pub mod relay_tls;
 pub mod renewal;
+pub mod size;
 pub mod vsock;
 
 mod adopt;
@@ -259,6 +261,17 @@ impl VmDriver for FirecrackerDriver {
             return Ok(false);
         }
         Ok(archive::complete(&self.cfg, &vm.id)?.is_some_and(|m| m.has_snapshot))
+    }
+    fn size_limits(&self) -> crate::size::SizeLimits {
+        self.cfg.size_limits()
+    }
+    /// Reads the volume's superblock; needs no lock, and `None` while there is no local volume.
+    async fn workspace_gib(&self, vm: &VmSpec) -> Result<Option<u32>, DriverError> {
+        let volume = self.layout(vm)?.workspace();
+        if !volume.exists() {
+            return Ok(None);
+        }
+        grow::filesystem_gib(&volume)
     }
 }
 

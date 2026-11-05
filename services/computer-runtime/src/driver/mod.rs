@@ -8,6 +8,7 @@ use async_trait::async_trait;
 
 use crate::config::DriverConfig;
 use crate::machine::VmKind;
+use crate::size::{BootSize, SizeLimits};
 
 mod fake;
 pub mod firecracker;
@@ -37,6 +38,11 @@ pub struct VmSpec {
     pub agent_id: Option<String>,
     /// Image the VM boots from.
     pub image_version: String,
+    /// The size of a cold boot of an isolated VM, set by the lifecycle right before the boot from
+    /// the settings it reads then. `None` boots at the deployment defaults and leaves the volume
+    /// as it is: every shared VM, and every call that is not a cold boot. A snapshot restore never
+    /// uses it. CPU and memory apply at the next cold boot only.
+    pub size: Option<BootSize>,
 }
 
 /// Builds the driver `cfg` selects. The Firecracker driver checks the host and adopts running
@@ -60,6 +66,10 @@ pub enum DriverErrorKind {
     NothingArchived,
     /// The cold tier (archive storage) is not available; retrying once it is back may succeed.
     ColdTierUnavailable,
+    /// The host has less memory available than the boot's size asks for.
+    HostMemoryInsufficient,
+    /// The workspace volume could not be grown to the boot's size; it stays usable.
+    WorkspaceGrowFailed,
 }
 
 /// A driver operation failed.
@@ -94,6 +104,24 @@ impl DriverError {
         Self {
             message: message.into(),
             kind: DriverErrorKind::ColdTierUnavailable,
+        }
+    }
+
+    /// The host lacks the memory asked for ([`DriverErrorKind::HostMemoryInsufficient`]).
+    #[must_use]
+    pub fn host_memory_insufficient(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: DriverErrorKind::HostMemoryInsufficient,
+        }
+    }
+
+    /// The volume could not be grown ([`DriverErrorKind::WorkspaceGrowFailed`]).
+    #[must_use]
+    pub fn workspace_grow_failed(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: DriverErrorKind::WorkspaceGrowFailed,
         }
     }
 
@@ -177,6 +205,15 @@ pub trait VmDriver: Send + Sync {
     /// driver that cannot tell, so callers never discard one.
     async fn has_snapshot(&self, _vm: &VmSpec) -> Result<bool, DriverError> {
         Ok(true)
+    }
+    /// The deployment's default and largest VM size, which only the driver's configuration knows.
+    fn size_limits(&self) -> SizeLimits {
+        SizeLimits::UNCONFIGURED
+    }
+    /// How large `vm`'s workspace filesystem is now, in GiB; `None` (the default) when the driver
+    /// cannot tell. Cheap: no guest call.
+    async fn workspace_gib(&self, _vm: &VmSpec) -> Result<Option<u32>, DriverError> {
+        Ok(None)
     }
 }
 

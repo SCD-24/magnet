@@ -25,7 +25,7 @@ const BODY_PADDING = 2000;
 
 interface ErrorBody {
   code: string;
-  settings?: { isolated: boolean; shared_enabled: boolean; version: number };
+  settings?: Record<string, unknown>;
 }
 
 describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)', () => {
@@ -43,6 +43,16 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     h.reset();
   });
 
+  /** The settings body the server sends for a row, with the stub's caps and booted size. */
+  const expected = (isolated: boolean, sharedEnabled: boolean, version: number, size = {}) => ({
+    ...{ isolated, shared_enabled: sharedEnabled, version },
+    ...{ vcpus: null, mem_mib: null, workspace_gib: null, ...size },
+    ...{ default_vcpus: 2, default_mem_mib: 2048, default_workspace_gib: 10 },
+    ...{ max_vcpus: 8, max_mem_mib: 16_384, max_workspace_gib: 100 },
+    ...{ booted_vcpus: null, booted_mem_mib: null, booted_workspace_gib: null },
+    ...{ size_failure_reason: null, programs_running: false, agents_on_vm: 1 },
+  });
+
   const save = (isolated: boolean, sharedEnabled: boolean, expectedVersion: number) =>
     h.putSettings('u', h.agentU1, {
       isolated,
@@ -53,11 +63,7 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
   it('GET returns the shared-VM defaults at version 0 and forwards only the ids', async () => {
     const res = await h.getSettings('u', h.agentU1);
     expect(res.status).toBe(HTTP_OK);
-    expect(ComputerSettings.parse(await res.json())).toEqual({
-      isolated: false,
-      shared_enabled: false,
-      version: 0,
-    });
+    expect(ComputerSettings.parse(await res.json())).toEqual(expected(false, false, 0));
     expect(h.calls).toEqual([
       { rpc: 'getComputerSettings', req: { userId: h.userU, agentId: h.agentU1 } },
     ]);
@@ -67,16 +73,14 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     const first = await save(true, true, 0);
     expect(first.status).toBe(HTTP_OK);
     expect(ComputerSettingsSaved.parse(await first.json())).toEqual({
-      isolated: true,
-      shared_enabled: true,
-      version: 1,
+      ...expected(true, true, 1),
       applies_on_next_wake: true,
     });
     const second = await save(false, false, 1);
     expect(ComputerSettingsSaved.parse(await second.json()).version).toBe(2);
     const read = await h.getSettings('u', h.agentU1);
-    expect(await read.json()).toEqual({ isolated: false, shared_enabled: false, version: 2 });
-    expect(h.calls[0]).toEqual({
+    expect(await read.json()).toEqual(expected(false, false, 2));
+    expect(h.calls.find((c) => c.rpc === 'updateComputerSettings')).toEqual({
       rpc: 'updateComputerSettings',
       req: {
         userId: h.userU,
@@ -92,13 +96,13 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     expect((await save(true, false, 0)).status).toBe(HTTP_OK);
     const stale = await save(false, true, 0);
     expect(stale.status).toBe(HTTP_CONFLICT);
-    const body = (await stale.json()) as ErrorBody;
-    expect(body.code).toBe('version_conflict');
-    expect(body.settings).toEqual({ isolated: true, shared_enabled: false, version: 1 });
+    const err = (await stale.json()) as ErrorBody;
+    expect(err.code).toBe('version_conflict');
+    expect(err.settings).toEqual(expected(true, false, 1));
     const ahead = await save(false, true, 5);
     expect(ahead.status).toBe(HTTP_CONFLICT);
     const read = await h.getSettings('u', h.agentU1);
-    expect(await read.json()).toEqual({ isolated: true, shared_enabled: false, version: 1 });
+    expect(await read.json()).toEqual(expected(true, false, 1));
   });
 
   it('PUT with an invalid body answers 400 and forwards nothing', async () => {
@@ -127,6 +131,31 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     expect(h.calls).toEqual([]);
   });
 
+  it('PUT carries the size to the runtime and GET reads it back', async () => {
+    const size = { vcpus: 4, mem_mib: 4096, workspace_gib: 20 };
+    const res = await h.putSettings('u', h.agentU1, {
+      ...{ isolated: true, shared_enabled: false, expected_version: 0 },
+      ...size,
+    });
+    expect(res.status).toBe(HTTP_OK);
+    expect(h.calls[0]?.req).toMatchObject({ vcpus: 4, memMib: 4096, workspaceGib: 20 });
+    const read = await h.getSettings('u', h.agentU1);
+    expect(await read.json()).toEqual(expected(true, false, 1, size));
+  });
+
+  it('POST restart forwards the confirmation, false when missing, and never a size', async () => {
+    expect((await h.restart('u', h.agentU1, { confirm_stop_programs: true })).status).toBe(HTTP_OK);
+    expect((await h.restart('u', h.agentU1, {})).status).toBe(HTTP_OK);
+    expect(h.calls.map((c) => c.req['confirmStopPrograms'])).toEqual([true, false]);
+    expect(h.unexpectedFields()).toEqual([]);
+  });
+
+  it("answers 404 to a stranger's restart without calling the runtime", async () => {
+    const res = await h.restart('v', h.agentU1, { confirm_stop_programs: true });
+    expect(res.status).toBe(HTTP_NOT_FOUND);
+    expect(h.calls).toEqual([]);
+  });
+
   it("answers 404 for another user's agent exactly as for a missing one, forwarding nothing", async () => {
     const body = { isolated: true, shared_enabled: false, expected_version: 0 };
     const read = async (agentId: string) => {
@@ -143,7 +172,7 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     expect(h.calls).toEqual([]);
     // The owner's settings were not touched by the stranger's PUT.
     const mine = await h.getSettings('u', h.agentU1);
-    expect(await mine.json()).toEqual({ isolated: false, shared_enabled: false, version: 0 });
+    expect(await mine.json()).toEqual(expected(false, false, 0));
   });
 
   it('answers 502 settings_unavailable when the runtime fails the settings RPCs', async () => {

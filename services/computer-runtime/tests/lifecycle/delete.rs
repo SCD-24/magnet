@@ -20,6 +20,7 @@ fn first(isolated: bool) -> Change {
         isolated,
         shared_enabled: false,
         expected_version: 0,
+        ..Change::default()
     }
 }
 
@@ -56,6 +57,17 @@ impl SettingsStore for FlipAfterFirstRead {
         now: i64,
     ) -> Result<Option<Settings>, StoreError> {
         self.store.save(user_id, agent_id, change, now).await
+    }
+
+    async fn set_size_failure(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        failure: Option<computer_runtime::size::SizeFailure>,
+    ) -> Result<(), StoreError> {
+        self.store
+            .set_size_failure(user_id, agent_id, failure)
+            .await
     }
 }
 

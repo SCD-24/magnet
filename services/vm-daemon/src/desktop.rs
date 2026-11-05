@@ -13,6 +13,7 @@ mod exec;
 mod home_owners;
 mod home_repair;
 mod input;
+mod limits;
 mod programs;
 mod programs_unit;
 mod session;
@@ -26,6 +27,8 @@ mod capture_tests;
 mod exec_tests;
 #[cfg(test)]
 mod input_tests;
+#[cfg(test)]
+mod limits_tests;
 #[cfg(test)]
 mod programs_access_tests;
 #[cfg(test)]
@@ -47,6 +50,7 @@ pub use capture::{
 pub use exec::{EXEC_COMMAND_MAX_BYTES, EXEC_STDERR_MAX_BYTES, EXEC_STDOUT_MAX_BYTES};
 pub(crate) use input::is_ulid;
 pub use input::{agent_id_of_user, user_name, InputOutput, CONTENT_TYPE_JSON};
+pub use limits::scale_to_guest;
 pub use programs::{
     raise_port_floor, EPHEMERAL_RANGE_SYSCTL, MAX_PROGRAMS_PER_AGENT, PORT_FLOOR_SYSCTL,
     PROGRAM_PORT_MAX, PROGRAM_PORT_MIN,

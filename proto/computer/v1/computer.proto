@@ -27,7 +27,9 @@ service Computer {
   // Saves the agent's computer settings and appends one computer.settings_changed event, in one
   // transaction. ABORTED ("version_conflict") when expected_version is stale (nothing changes);
   // PERMISSION_DENIED when the user does not own the agent. A change applies the next time the
-  // computer wakes.
+  // computer wakes. Only the Platform API may call it. A size refused answers INVALID_ARGUMENT
+  // ("size_above_cap", "size_below_default" or "workspace_cannot_shrink"); nothing is clamped. A
+  // saved size changes nothing on a running VM: CPU and memory apply at the next cold boot only.
   rpc UpdateComputerSettings(UpdateComputerSettingsRequest) returns (ComputerSettings);
   // Returns the VM state and the estimated seconds until it is RUNNING. NOT_FOUND if no VM.
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
@@ -35,6 +37,18 @@ service Computer {
   rpc Sleep(SleepRequest) returns (SleepResponse);
   // Rebuilds the VM from its image (any state to STARTING); the /shared volume is kept.
   rpc Reset(ResetRequest) returns (ResetResponse);
+  // Cold-boots the agent's VM so that its stored size applies, keeping the workspace volume. Only
+  // the Platform API may call it. Looks at every agent on the VM: its desktops, its program owners
+  // and the owner of an isolated VM. FAILED_PRECONDITION when that would hurt running work:
+  // "restart_input_held" (the user holds the input of one of them, a handoff is pending or control
+  // was requested), "restart_tasks_unfinished" (one of them has an unfinished task),
+  // "restart_programs_running" (programs run, or the daemon cannot say, and confirm_stop_programs
+  // is false). NOT_FOUND ("vm_not_found") when the VM does not exist or the agent is not on it:
+  // nothing boots. FAILED_PRECONDITION ("restart_in_progress") while the VM is already starting:
+  // nothing boots again. Also clears a recorded size failure, so the stored size is tried again.
+  // Answers the STARTING row as soon as the checks passed and the reset is claimed; the boot goes
+  // on after the answer, and GetStatus shows when it is RUNNING (or FAILED).
+  rpc RestartToApply(RestartToApplyRequest) returns (RestartToApplyResponse);
   // Deletes the agent's own isolated VM; never the user's shared VM. Only the Platform API may
   // call it; every other caller gets PERMISSION_DENIED. reason UNUSED refuses with
   // FAILED_PRECONDITION ("own_computer_in_use") while the agent's settings still have
@@ -219,6 +233,35 @@ message ComputerSettings {
   bool shared_enabled = 2;
   // Optimistic-concurrency version; 0 while nothing was ever saved.
   int32 version = 3;
+  // The size stored for an isolated VM; unset means the deployment default. A shared VM always uses
+  // the defaults. CPU and memory apply at the next cold boot only, and a snapshot restore keeps the
+  // size it was taken at. The workspace grows at a cold boot and never shrinks.
+  optional uint32 vcpus = 4;
+  optional uint32 mem_mib = 5;
+  optional uint32 workspace_gib = 6;
+  // The deployment defaults.
+  uint32 default_vcpus = 7;
+  uint32 default_mem_mib = 8;
+  uint32 default_workspace_gib = 9;
+  // The deployment caps.
+  uint32 max_vcpus = 10;
+  uint32 max_mem_mib = 11;
+  uint32 max_workspace_gib = 12;
+  // What the agent's VM last cold-booted at, when known.
+  optional uint32 booted_vcpus = 13;
+  optional uint32 booted_mem_mib = 14;
+  optional uint32 booted_workspace_gib = 15;
+  // Why the last cold boot at the stored size failed: "host_memory_insufficient",
+  // "workspace_grow_failed", "boot_failed" or "size_above_cap". While set, boots use the last booted
+  // CPU and memory (else the defaults). Cleared by saving a new size or by RestartToApply.
+  optional string size_failure_reason = 16;
+  // Whether programs run on the agent's VM, for any agent; true when the daemon cannot say. Set
+  // only by GetComputerSettings for the Platform API; any other caller gets false, as the answer
+  // asks the daemon. UpdateComputerSettings always answers false and never asks the daemon.
+  bool programs_running = 17;
+  // How many agents are on the agent's VM: its desktops, its program owners and the owner of an
+  // isolated VM. 0 when the VM does not exist.
+  uint32 agents_on_vm = 18;
 }
 
 message GetComputerSettingsRequest {
@@ -233,6 +276,12 @@ message UpdateComputerSettingsRequest {
   bool shared_enabled = 4;
   // The version the caller saw: 0 creates the settings, n replaces only version n.
   int32 expected_version = 5;
+  // The size of an isolated VM. Like isolated and shared_enabled, these replace what is stored:
+  // unset clears the value, back to the deployment default, and never shrinks a volume. CPU and
+  // memory apply at the next cold boot only.
+  optional uint32 vcpus = 6;
+  optional uint32 mem_mib = 7;
+  optional uint32 workspace_gib = 8;
 }
 
 message EnsureRunningResponse {
@@ -325,6 +374,19 @@ message ResetRequest {
 }
 
 message ResetResponse {
+  string vm_id = 1;
+  VmState state = 2;
+  int32 version = 3;
+}
+
+message RestartToApplyRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // Stop running programs too: a cold boot ends them. Without it, running programs refuse the restart.
+  bool confirm_stop_programs = 3;
+}
+
+message RestartToApplyResponse {
   string vm_id = 1;
   VmState state = 2;
   int32 version = 3;

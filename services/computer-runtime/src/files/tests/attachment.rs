@@ -134,6 +134,7 @@ async fn an_isolated_agent_without_shared_files_reads_only_what_its_message_carr
         isolated: true,
         shared_enabled: false,
         expected_version: 0,
+        ..Change::default()
     };
     e.settings.save(USER, AGENT, &change, T0).await.unwrap();
     let pin = upload(&e, b"bytes", "image/png");

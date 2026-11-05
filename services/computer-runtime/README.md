@@ -66,7 +66,10 @@ The Firecracker driver (`driver/firecracker/`):
   pidfile, log). Images are read from `<FIRECRACKER_IMAGE_DIR>/<image_version>/{rootfs.ext4,vmlinux}`.
 - **Workspace volume.** Each VM has one persistent sparse ext4 volume of `FIRECRACKER_WORKSPACE_GIB`,
   created on the first start (with the host's `mkfs.ext4`) and attached as the second drive (`/dev/vdb`, mounted at `/home`).
-  It survives pause, hibernate, restore, reset and archive.
+  It survives pause, hibernate, restore, reset and archive. A cold boot of an isolated VM with a
+  larger stored size grows it offline (`e2fsck -f -p`, extend the file, `resize2fs`), bounded by
+  `GROW_TIMEOUT` (less when `VM_CLAIM_TIMEOUT_SECS` is short, so the grow fails as a grow before
+  the lease drops the boot) and finished on the next boot after a crash; it never shrinks.
 - **Guest identity.** Every cold boot (start, reset) mints a new leaf certificate with a new key,
   signed by the issuer CA (`VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY`): SAN URI
   `spiffe://magnet.local/vm/<vm_id>`, SAN DNS `vm-daemon` (the default `VM_DAEMON_TLS_DOMAIN`),
@@ -334,6 +337,18 @@ field is reserved in the proto, so callers cannot override placement. platform-a
 REST settings routes to these RPCs and holds no write grants on `computer.agent_settings`
 (migration `0042_computer_settings_owner.sql`).
 
+An agent's isolated VM can be given a larger size within the deployment's caps
+(`UpdateComputerSettings`; only the Platform API may call it). Above a cap, below a default, or a
+workspace below the stored value is refused, never clamped. CPU and memory apply at the next cold
+boot only, read from the settings right before it; a snapshot restore keeps its old size and a
+shared VM always uses the defaults. A boot that fails at a stored size records why
+(`size_failure_reason`), and later boots use the last booted CPU and memory, else the defaults, until
+the user saves a new size or calls `RestartToApply`. `RestartToApply` cold-boots the VM, refused with
+`restart_input_held`, `restart_tasks_unfinished` or `restart_programs_running` when that would hurt
+any agent on the VM (its desktops, its program owners, the owner of an isolated VM), and with
+`restart_in_progress` while the VM is already starting. It answers once the reset is claimed; the
+boot goes on after the answer.
+
 ## Configuration
 
 | Variable                          | Default       | Purpose                                                                                                                                                                                                                                                                                                                                                                 |
@@ -365,6 +380,9 @@ REST settings routes to these RPCs and holds no write grants on `computer.agent_
 | `FIRECRACKER_VCPUS`               | 2             | Guest vCPUs, 1 to 32                                                                                                                                                                                                                                                                                                                                                    |
 | `FIRECRACKER_MEM_MIB`             | 2048          | Guest memory in MiB, at least 128                                                                                                                                                                                                                                                                                                                                       |
 | `FIRECRACKER_WORKSPACE_GIB`       | 10            | Workspace volume size in GiB, greater than zero                                                                                                                                                                                                                                                                                                                         |
+| `FIRECRACKER_MAX_VCPUS`           | 8             | Most vCPUs an isolated VM may be given, up to 32 and at least `FIRECRACKER_VCPUS` (unset: the larger of the two)                                                                                                                                                                                                                                                        |
+| `FIRECRACKER_MAX_MEM_MIB`         | 16384         | Most memory in MiB an isolated VM may be given, up to 1048576 and at least `FIRECRACKER_MEM_MIB` (unset: the larger of the two)                                                                                                                                                                                                                                         |
+| `FIRECRACKER_MAX_WORKSPACE_GIB`   | 100           | Largest workspace in GiB an isolated VM may be given, up to 16384 and at least `FIRECRACKER_WORKSPACE_GIB` (unset: the larger of the two)                                                                                                                                                                                                                               |
 | `FIRECRACKER_BOOT_ARGS`           | see note      | Kernel command line; the default has no `root=`, Firecracker adds it                                                                                                                                                                                                                                                                                                    |
 | `IDLE_PAUSE_AFTER_SECS`           | 600           | Idle time until RUNNING becomes PAUSED                                                                                                                                                                                                                                                                                                                                  |
 | `IDLE_HIBERNATE_AFTER_SECS`       | 7200          | Idle time until PAUSED becomes HIBERNATED                                                                                                                                                                                                                                                                                                                               |

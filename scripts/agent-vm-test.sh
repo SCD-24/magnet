@@ -15,10 +15,19 @@
 #   REQUIRE_AGENT_VM_IMAGE  exported as 1 by CI so a missing image fails instead of skipping.
 #   AGENT_VM_TEST_ARGS      extra arguments after `--` for the test binary (e.g. a test name).
 #
-# Three VMs boot from the image, because /shared state is per VM and some tests change it:
+# Four VMs boot from the image, because /shared state is per VM and some tests change it:
 #   SHARED    a shared VM (every agent is in group `shared`);
 #   ISOLATED  an isolated VM that never enables sharing (must have no /shared at all);
-#   FLIP      an isolated VM whose agent toggles `shared_enabled`.
+#   FLIP      an isolated VM whose agent toggles `shared_enabled`;
+#   LARGE     an isolated VM bigger than the default size, for the guest-size limits.
+# A container's /proc/meminfo shows the host, and the daemon scales its limits to its guest, so each
+# VM gets explicit limits: the default VM size (2 GiB, 2 CPUs) for ISOLATED and FLIP, and 4 GiB with
+# 2 CPUs for SHARED, which hosts most of the suite's desktops at once and runs out of memory at 2 GiB.
+# At 4 GiB half of guest memory does not exceed the 2G floor, so SHARED's desktop keeps the default 2G
+# and 200%; only its programs memory cap differs (2048M, not 768M). LARGE's memory stays under the
+# RAM of a CI runner, as the daemon takes the smaller of the two. Docker refuses more CPUs than the
+# host has, so LARGE gets 8 CPUs on a host that has them and 2 elsewhere (the CPU ceiling
+# only rises above 4 CPUs, so a smaller runner could not prove it anyway).
 # Each VM gets a throwaway CA, a vm-daemon server certificate and a computer-runtime client
 # certificate (spiffe://magnet.local/computer-runtime), plus a certificate of the wrong workload and
 # one from a foreign CA, to prove the daemon refuses them.
@@ -39,7 +48,12 @@ if [ -x "$HOME/.cargo/bin/rustup" ]; then export PATH="$HOME/.cargo/bin:$PATH"; 
 read -r -a engine <<<"${CONTAINER_ENGINE:-docker}"
 image=${AGENT_VM_IMAGE:-magnet/agent-vm:test}
 run_id=$$-$(date +%s)
-roles=(SHARED ISOLATED FLIP)
+roles=(SHARED ISOLATED FLIP LARGE)
+default_limits=(--memory=2g --cpus=2)
+shared_limits=(--memory=4g --cpus=2)
+large_cpus=2
+if [ "$(nproc)" -ge 8 ]; then large_cpus=8; fi
+large_limits=(--memory=6g "--cpus=$large_cpus")
 work=$(mktemp -d "${TMPDIR:-/tmp}/agent-vm-test.XXXXXX")
 containers=()
 
@@ -131,7 +145,10 @@ for role in "${roles[@]}"; do
   name="agent-vm-test-${role,,}-$run_id"
   containers+=("$name")
   echo "==> starting $role VM ($name)" >&2
-  "${engine[@]}" run -d --name "$name" --privileged --cgroupns=host \
+  limits=("${default_limits[@]}")
+  if [ "$role" = SHARED ]; then limits=("${shared_limits[@]}"); fi
+  if [ "$role" = LARGE ]; then limits=("${large_limits[@]}"); fi
+  "${engine[@]}" run -d --name "$name" "${limits[@]}" --privileged --cgroupns=host \
     -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
     -v "$vm_etc:/etc/magnet:ro" \
     -v "$work/keyset-root.pub:/usr/local/share/magnet/keyset-root.pub:ro" \
@@ -153,6 +170,7 @@ args=()
 if [ -n "${AGENT_VM_TEST_ARGS:-}" ]; then read -r -a args <<<"$AGENT_VM_TEST_ARGS"; fi
 env "${test_env[@]}" \
   AGENT_VM_IMAGE="$image" \
+  AGENT_VM_LARGE_CPUS="$large_cpus" \
   AGENT_VM_ENGINE="${engine[*]}" \
   AGENT_VM_TLS_DOMAIN=localhost \
   AGENT_VM_TEST_KEYSET_ROOT_SEED="$root_seed" \

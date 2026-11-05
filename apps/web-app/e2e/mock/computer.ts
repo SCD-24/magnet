@@ -117,6 +117,15 @@ function status(res: ServerResponse): void {
   });
 }
 
+/** Size fields the server sends besides the stored placement: defaults, caps, nothing booted. */
+const SIZE_FIELDS = {
+  ...{ vcpus: null, mem_mib: null, workspace_gib: null },
+  ...{ default_vcpus: 2, default_mem_mib: 2048, default_workspace_gib: 10 },
+  ...{ max_vcpus: 8, max_mem_mib: 16_384, max_workspace_gib: 100 },
+  ...{ booted_vcpus: null, booted_mem_mib: null, booted_workspace_gib: null },
+  ...{ size_failure_reason: null, programs_running: false, agents_on_vm: 0 },
+};
+
 function storedSettings(agentId: string): StoredSettings {
   return (computer.settings[agentId] ??= { isolated: false, shared_enabled: false, version: 0 });
 }
@@ -140,7 +149,7 @@ function losesSave(stored: StoredSettings, body: SettingsPut): boolean {
 async function settings(req: IncomingMessage, res: ServerResponse, agentId: string) {
   const stored = storedSettings(agentId);
   if (req.method === 'GET') {
-    sendJson(res, STATUS_OK, stored);
+    sendJson(res, STATUS_OK, { ...stored, ...SIZE_FIELDS });
     return;
   }
   const body = JSON.parse((await readBody(req)) || '{}') as SettingsPut;
@@ -149,12 +158,15 @@ async function settings(req: IncomingMessage, res: ServerResponse, agentId: stri
   computer.settingsFailure = 0;
   if (failure) sendJson(res, failure, { code: 'computer_unavailable' });
   else if (losesSave(stored, body)) {
-    sendJson(res, STATUS_CONFLICT, { code: 'version_conflict', settings: stored });
+    sendJson(res, STATUS_CONFLICT, {
+      code: 'version_conflict',
+      settings: { ...stored, ...SIZE_FIELDS },
+    });
   } else {
     stored.isolated = body.isolated;
     stored.shared_enabled = body.shared_enabled;
     stored.version += 1;
-    sendJson(res, STATUS_OK, { ...stored, applies_on_next_wake: true });
+    sendJson(res, STATUS_OK, { ...stored, ...SIZE_FIELDS, applies_on_next_wake: true });
   }
 }
 

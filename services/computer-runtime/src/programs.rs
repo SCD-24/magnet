@@ -102,6 +102,7 @@ struct MemState {
     unfinished: HashSet<String>,
     facts_fail: bool,
     writes_fail: bool,
+    owners_fail: bool,
 }
 
 /// The in-memory [`ProgramStore`]: the lifecycle's default and the tests'. Agents have no task and
@@ -152,6 +153,11 @@ impl MemPrograms {
     /// Makes marking a stop fail, or not.
     pub fn fail_writes(&self, fail: bool) {
         self.set(|s| s.writes_fail = fail);
+    }
+
+    /// Makes reading the owners on a VM fail, or not.
+    pub fn fail_owners(&self, fail: bool) {
+        self.set(|s| s.owners_fail = fail);
     }
 
     /// Every owner, ordered by VM then agent.
@@ -225,6 +231,9 @@ impl ProgramStore for MemPrograms {
 
     async fn owners(&self, vm: &VmRow) -> Result<Vec<ProgramOwner>, StoreError> {
         let s = self.state()?;
+        if s.owners_fail {
+            return Err(StoreError::Backend("owners unavailable".into()));
+        }
         let on_vm = s.owners.values().filter(|o| o.vm_id == vm.id);
         Ok(on_vm.cloned().collect())
     }

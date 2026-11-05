@@ -15,6 +15,8 @@ use super::*;
 
 #[path = "programs_lifecycle.rs"]
 mod lifecycle;
+#[path = "programs_limits.rs"]
+mod limits;
 
 /// Answers one request per connection and records its first line.
 const FAKE_PROXY: &str = r#"

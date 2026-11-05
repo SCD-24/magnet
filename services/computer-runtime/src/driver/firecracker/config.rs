@@ -6,6 +6,7 @@ use std::path::{Component, PathBuf};
 use rcgen::CertificateParams;
 
 use super::relay_tls::EgressTarget;
+use super::size::{self, SizeCaps};
 use super::vsock;
 use crate::config::ConfigError;
 
@@ -19,7 +20,7 @@ pub const DEFAULT_WORKSPACE_GIB: u32 = 10;
 /// `root=/dev/vda rw` itself for the drive marked `is_root_device` (writable).
 pub const DEFAULT_BOOT_ARGS: &str = "console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init";
 /// Most guest vCPUs Firecracker accepts.
-const MAX_VCPUS: u8 = 32;
+pub(super) const MAX_VCPUS: u8 = 32;
 /// Least guest memory in MiB.
 const MIN_MEM_MIB: u32 = 128;
 /// Longest DNS name accepted as a relay target host.
@@ -109,6 +110,8 @@ pub struct FirecrackerConfig {
     pub mem_mib: u32,
     /// Workspace volume size in GiB.
     pub workspace_gib: u32,
+    /// The most an agent's VM may be given.
+    pub caps: SizeCaps,
     /// Run each jailed VMM in its own empty network namespace (requires the jailer). The guest
     /// never has a network interface either way.
     pub network: bool,
@@ -119,6 +122,10 @@ pub struct FirecrackerConfig {
     pub relays: Box<RelayTargets>,
     /// The issuer CA for the per-VM leaf certificates. Boxed for the same reason as `relays`.
     pub issuer: Box<IssuerCa>,
+    /// Seconds a workspace grow may take: [`super::grow::GROW_TIMEOUT_SECS`] unless the
+    /// service's lease is shorter ([`super::grow::grow_budget`], set by `crate::config::Config`).
+    /// Whole seconds keep this config, and the `DriverConfig` variant carrying it, small.
+    pub grow_timeout_secs: u32,
 }
 
 impl FirecrackerConfig {
@@ -157,6 +164,7 @@ impl FirecrackerConfig {
         if workspace_gib == 0 {
             return Err(err("FIRECRACKER_WORKSPACE_GIB"));
         }
+        let caps = size::caps(&get, (vcpus, mem_mib, workspace_gib))?;
         Ok(Self {
             firecracker_bin: binary(&get, "FIRECRACKER_BIN")?,
             jailer,
@@ -166,11 +174,19 @@ impl FirecrackerConfig {
             vcpus,
             mem_mib,
             workspace_gib,
+            caps,
             network,
             boot_args: get("FIRECRACKER_BOOT_ARGS").unwrap_or_else(|| DEFAULT_BOOT_ARGS.into()),
             relays: Box::new(relays(&get)?),
             issuer: Box::new(issuer(&get)?),
+            grow_timeout_secs: u32::try_from(super::grow::GROW_TIMEOUT_SECS).unwrap_or(u32::MAX),
         })
+    }
+
+    /// How long a workspace grow may take.
+    #[must_use]
+    pub fn grow_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.grow_timeout_secs.into())
     }
 
     /// File name of the Firecracker binary; the jailer names the chroot directory after it.
@@ -183,7 +199,7 @@ impl FirecrackerConfig {
     }
 }
 
-fn err(key: &str) -> ConfigError {
+pub(super) fn err(key: &str) -> ConfigError {
     ConfigError(key.to_string())
 }
 
@@ -209,7 +225,7 @@ fn binary(get: &impl Fn(&str) -> Option<String>, key: &str) -> Result<PathBuf, C
     }
 }
 
-fn num<T: std::str::FromStr>(
+pub(super) fn num<T: std::str::FromStr>(
     get: &impl Fn(&str) -> Option<String>,
     key: &str,
     default: T,

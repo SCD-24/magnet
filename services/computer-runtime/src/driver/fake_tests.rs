@@ -12,6 +12,7 @@ fn spec(id: &str) -> VmSpec {
         kind: VmKind::Shared,
         agent_id: None,
         image_version: "img".into(),
+        size: None,
     }
 }
 

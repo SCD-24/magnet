@@ -26,6 +26,7 @@ async fn seeded_vm(e: &Env) -> (String, String, String) {
         isolated: true,
         shared_enabled: false,
         expected_version: 0,
+        ..Change::default()
     };
     e.lifecycle
         .update_settings(&user, &agent, &change)

@@ -127,5 +127,6 @@ pub fn update(
         isolated,
         shared_enabled,
         expected_version,
+        ..UpdateComputerSettingsRequest::default()
     }
 }

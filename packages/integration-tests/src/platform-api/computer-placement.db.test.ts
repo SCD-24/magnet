@@ -131,16 +131,16 @@ describe.skipIf(!databaseUrl)('computer placement (requires DATABASE_URL)', () =
     h.calls.length = 0;
     const res = await isolate(h.agentU1, true, 0);
     expect(res.status).toBe(HTTP_OK);
-    expect(await res.json()).toEqual({
+    expect(await res.json()).toMatchObject({
       isolated: true,
       shared_enabled: false,
       version: 1,
       applies_on_next_wake: true,
     });
-    // Saving wakes, moves and streams nothing; the stored settings are readable at once.
-    expect(rpcs()).toEqual(['updateComputerSettings']);
+    // Saving wakes, moves and streams nothing (it reads the stored size to keep it, then writes).
+    expect(rpcs()).toEqual(['getComputerSettings', 'updateComputerSettings']);
     const read = await h.getSettings('u', h.agentU1);
-    expect(await read.json()).toEqual({ isolated: true, shared_enabled: false, version: 1 });
+    expect(await read.json()).toMatchObject({ isolated: true, shared_enabled: false, version: 1 });
     // The next wake (the next ticket) is what lands in the new VM.
     scan();
     h.calls.length = 0;

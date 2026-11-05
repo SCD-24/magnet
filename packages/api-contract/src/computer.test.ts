@@ -3,6 +3,9 @@ import {
   COMPUTER_VIEW_TICKET_TTL_SECONDS,
   ComputerControlRequest,
   ComputerControlResponse,
+  COMPUTER_VCPUS_LIMIT,
+  PutComputerSettings,
+  RestartComputer,
   ComputerStatus,
   ComputerStreamClose,
   ComputerViewState,
@@ -77,5 +80,27 @@ describe('computer control contract', () => {
   it('lets a status say no agent computer can run on this deployment', () => {
     const s = { state: 'offline', eta_seconds: 0, lock_version: 0, available: false };
     expect(ComputerStatus.parse(s)).toEqual(s);
+  });
+
+  it('accepts a size in a PUT body, null to clear it, and none to keep it', () => {
+    const base = { isolated: true, shared_enabled: false, expected_version: 0 };
+    expect(PutComputerSettings.safeParse(base).success).toBe(true);
+    expect(PutComputerSettings.safeParse({ ...base, vcpus: null, mem_mib: 4096 }).success).toBe(
+      true,
+    );
+    for (const bad of [{ vcpus: 0 }, { mem_mib: 1.5 }, { vcpus: COMPUTER_VCPUS_LIMIT + 1 }]) {
+      expect(PutComputerSettings.safeParse({ ...base, ...bad }).success).toBe(false);
+    }
+    expect(PutComputerSettings.safeParse({ ...base, cores: 2 }).success).toBe(false);
+  });
+
+  it('parses a restart body strictly', () => {
+    expect(RestartComputer.parse({ confirm_stop_programs: true })).toEqual({
+      confirm_stop_programs: true,
+    });
+    expect(RestartComputer.safeParse({ confirm_stop_programs: 'yes' }).success).toBe(false);
+    expect(RestartComputer.safeParse({ confirm_stop_programs: true, vcpus: 4 }).success).toBe(
+      false,
+    );
   });
 });

@@ -4,6 +4,8 @@ use std::fmt;
 use std::time::Duration;
 
 use crate::driver::firecracker::config::FirecrackerConfig;
+use crate::driver::firecracker::grow::grow_budget;
+use crate::lifecycle::DEADLINE_LEASES;
 use crate::presign::S3Config;
 
 /// Env prefix for `COMPUTER_TLS_*` mTLS material.
@@ -194,6 +196,16 @@ impl Config {
             t if t < claim_timeout => t,
             _ => return Err(ConfigError("VM_READY_TIMEOUT_SECS".into())),
         };
+        let vm_ready_timeout = Duration::from_secs(ready_secs.unsigned_abs());
+        let mut vm_driver = match get("VM_DRIVER").filter(|v| !v.is_empty()).as_deref() {
+            None | Some("fake") => DriverConfig::Fake,
+            Some("firecracker") => DriverConfig::Firecracker(FirecrackerConfig::from_lookup(&get)?),
+            Some(_) => return Err(ConfigError("VM_DRIVER".into())),
+        };
+        if let DriverConfig::Firecracker(fc) = &mut vm_driver {
+            let lease = Duration::from_secs(claim_timeout.unsigned_abs());
+            fc.grow_timeout_secs = grow_budget(lease * DEADLINE_LEASES, vm_ready_timeout);
+        }
         Ok(Self {
             database_url: get("DATABASE_URL").ok_or_else(|| ConfigError("DATABASE_URL".into()))?,
             idle: IdleTimers {
@@ -212,13 +224,7 @@ impl Config {
             )?),
             image_version: get("VM_IMAGE_VERSION")
                 .unwrap_or_else(|| DEFAULT_IMAGE_VERSION.to_string()),
-            vm_driver: match get("VM_DRIVER").filter(|v| !v.is_empty()).as_deref() {
-                None | Some("fake") => DriverConfig::Fake,
-                Some("firecracker") => {
-                    DriverConfig::Firecracker(FirecrackerConfig::from_lookup(&get)?)
-                }
-                Some(_) => return Err(ConfigError("VM_DRIVER".into())),
-            },
+            vm_driver,
             vm_daemon_url_template: get("VM_DAEMON_URL_TEMPLATE").filter(|v| !v.is_empty()),
             vm_daemon_tls_domain: get("VM_DAEMON_TLS_DOMAIN")
                 .unwrap_or_else(|| DEFAULT_VM_DAEMON_TLS_DOMAIN.to_string()),
@@ -230,7 +236,7 @@ impl Config {
                 DEFAULT_FILES_AGENT_QUOTA_BYTES,
             )?,
             claim_timeout,
-            vm_ready_timeout: Duration::from_secs(ready_secs.unsigned_abs()),
+            vm_ready_timeout,
         })
     }
 }

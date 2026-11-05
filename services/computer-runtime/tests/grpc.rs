@@ -5,8 +5,8 @@ use common::grpc::{ensure, serve, status, update, AGENT2, OTHER_AGENT, OTHER_USE
 use common::{AGENT, USER};
 use computer_runtime::machine::VmKind as RowKind;
 use guard_proto::computer::v1::{
-    ComputerSettings, GetComputerSettingsRequest, ResetRequest, RestorePath, SleepRequest, VmKind,
-    VmState,
+    ComputerSettings, GetComputerSettingsRequest, ResetRequest, RestartToApplyRequest, RestorePath,
+    SleepRequest, UpdateComputerSettingsRequest, VmKind, VmState,
 };
 use tonic::Code;
 
@@ -167,6 +167,110 @@ async fn errors_map_to_grpc_codes() {
     assert_eq!(illegal.code(), Code::FailedPrecondition);
 }
 
+/// `authorize` lets the Platform API and the Agent Runtime through; only the Platform API may save
+/// settings or restart a VM.
+#[tokio::test]
+async fn only_the_platform_api_may_save_settings_or_restart_a_vm() {
+    let env = serve().await;
+    let restart = || RestartToApplyRequest {
+        user_id: USER.into(),
+        agent_id: AGENT.into(),
+        confirm_stop_programs: true,
+    };
+    for uri in [
+        "spiffe://magnet.local/agent-worker",
+        "spiffe://magnet.local/agent-runtime",
+    ] {
+        let mut c = env.client(uri);
+        let saved = c
+            .update_computer_settings(update(USER, AGENT, (true, false), 0))
+            .await
+            .unwrap_err();
+        let restarted = c.restart_to_apply(restart()).await.unwrap_err();
+        for refused in [saved, restarted] {
+            assert_eq!(
+                (refused.code(), refused.message()),
+                (Code::PermissionDenied, "caller_not_allowed"),
+                "{uri}"
+            );
+        }
+    }
+    assert_eq!(env.fixture.store.settings_events(), vec![]);
+
+    let refused = env.api().restart_to_apply(restart()).await.unwrap_err();
+    assert_eq!(refused.code(), Code::NotFound, "past the caller check");
+    assert_eq!(env.fixture.driver.calls().len(), 0);
+}
+
+#[tokio::test]
+async fn a_saved_size_comes_back_with_the_limits_and_a_refused_one_says_why() {
+    let env = serve().await;
+    let mut api = env.api();
+    let saved = api
+        .update_computer_settings(UpdateComputerSettingsRequest {
+            vcpus: Some(4),
+            workspace_gib: Some(20),
+            ..update(USER, AGENT, (true, false), 0)
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        (saved.vcpus, saved.mem_mib, saved.workspace_gib),
+        (Some(4), None, Some(20))
+    );
+    assert_eq!((saved.max_vcpus, saved.default_vcpus), (8, 2));
+    assert_eq!(saved.size_failure_reason, None);
+
+    api.ensure_running(ensure(USER, AGENT)).await.unwrap();
+    let got = api
+        .get_computer_settings(get_settings(USER, AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        (
+            got.booted_vcpus,
+            got.booted_mem_mib,
+            got.booted_workspace_gib
+        ),
+        (Some(4), Some(2048), Some(20))
+    );
+    assert_eq!((got.agents_on_vm, got.programs_running), (1, false));
+
+    let refused = api
+        .update_computer_settings(UpdateComputerSettingsRequest {
+            vcpus: Some(9),
+            ..update(USER, AGENT, (true, false), 1)
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (refused.code(), refused.message()),
+        (Code::InvalidArgument, "size_above_cap")
+    );
+
+    let restarted = api
+        .restart_to_apply(RestartToApplyRequest {
+            user_id: USER.into(),
+            agent_id: AGENT.into(),
+            confirm_stop_programs: false,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(restarted.vm_id, got_vm_id(&env));
+    assert_eq!(
+        restarted.state,
+        VmState::Starting as i32,
+        "answered once claimed"
+    );
+}
+
+fn got_vm_id(env: &common::grpc::Env) -> String {
+    env.fixture.store.rows()[0].id.clone()
+}
+
 #[tokio::test]
 async fn an_agent_that_never_saved_settings_gets_the_users_shared_vm() {
     let env = serve().await;
@@ -181,7 +285,14 @@ async fn an_agent_that_never_saved_settings_gets_the_users_shared_vm() {
         ComputerSettings {
             isolated: false,
             shared_enabled: false,
-            version: 0
+            version: 0,
+            default_vcpus: 2,
+            default_mem_mib: 2048,
+            default_workspace_gib: 10,
+            max_vcpus: 8,
+            max_mem_mib: 16_384,
+            max_workspace_gib: 100,
+            ..ComputerSettings::default()
         }
     );
     let a = api.ensure_running(ensure(USER, AGENT)).await.unwrap();

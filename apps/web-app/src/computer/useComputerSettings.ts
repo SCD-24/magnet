@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import { ComputerSettings } from '@magnet/api-contract';
+import { COMPUTER_SIZE_REFUSALS, ComputerSettings } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerApi } from '../computerApi';
+import { sizeChanged, sizeInvalid, storedSize, type SizeDraft } from './sizeRange';
 
 const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
+const HTTP_BAD_REQUEST = 400;
 
-/** What the user can change: where the computer runs and whether it can use the Shared files. */
-export interface PlacementDraft {
+/**
+ * What the user can change: where the computer runs, whether it can use the Shared files and, for
+ * its own computer, the size (null means the default).
+ */
+export interface PlacementDraft extends SizeDraft {
   isolated: boolean;
   shared_enabled: boolean;
 }
@@ -27,6 +32,8 @@ interface State {
   justSaved: boolean;
   /** Another window saved first and its settings were adopted, until the next edit or save. */
   conflicted: boolean;
+  /** The size code the server refused the last save with, until the next edit or save. */
+  sizeRefusal: string | null;
 }
 
 type Action =
@@ -39,20 +46,32 @@ type Action =
   | { type: 'saving' }
   | { type: 'saved'; settings: ComputerSettings }
   | { type: 'saveFailed' }
+  | { type: 'sizeRefused'; code: string }
   | { type: 'conflict'; settings: ComputerSettings };
 
 const INITIAL: State = {
   phase: 'idle',
   saved: null,
-  draft: { isolated: false, shared_enabled: false },
+  draft: {
+    isolated: false,
+    shared_enabled: false,
+    vcpus: null,
+    mem_mib: null,
+    workspace_gib: null,
+  },
   saving: false,
   saveFailed: false,
   justSaved: false,
   conflicted: false,
+  sizeRefusal: null,
 };
 
 function draftOf(settings: ComputerSettings): PlacementDraft {
-  return { isolated: settings.isolated, shared_enabled: settings.shared_enabled };
+  return {
+    isolated: settings.isolated,
+    shared_enabled: settings.shared_enabled,
+    ...storedSize(settings),
+  };
 }
 
 /** State right after settings arrived from the server (a load, a save or a conflict). */
@@ -66,17 +85,51 @@ function adopt(state: State, settings: ComputerSettings): State {
     saveFailed: false,
     justSaved: false,
     conflicted: false,
+    sizeRefusal: null,
   };
 }
+
+/**
+ * Settings after a save: the live facts (`programs_running`, `agents_on_vm`) only a read carries
+ * stay as last read, because the save answer never asks the computer; the rest comes from the answer.
+ */
+function afterSave(previous: ComputerSettings | null, answer: ComputerSettings): ComputerSettings {
+  if (!previous) return answer;
+  return {
+    ...answer,
+    programs_running: previous.programs_running,
+    agents_on_vm: previous.agents_on_vm,
+  };
+}
+
+/**
+ * Settings read while the user has unsaved edits or a save is in flight: only the stored facts
+ * change, so the draft stays.
+ */
+function mergeRead(state: State, read: ComputerSettings): State {
+  return { ...state, saved: read };
+}
+
+/** Whether a read must leave the user's draft and in-flight save alone. */
+function holdsDraft(state: State): boolean {
+  return state.phase === 'ready' && (state.saving || isDirty(state));
+}
+
+const CLEAR_FAILURE = { saveFailed: false, sizeRefusal: null };
 
 function reduceSave(state: State, action: Action): State {
   switch (action.type) {
     case 'saving':
-      return { ...state, saving: true, saveFailed: false, justSaved: false, conflicted: false };
+      return { ...state, saving: true, justSaved: false, conflicted: false, ...CLEAR_FAILURE };
     case 'saved':
-      return { ...adopt(state, action.settings), justSaved: true };
+      return {
+        ...adopt(state, afterSave(state.saved, action.settings)),
+        justSaved: true,
+      };
     case 'saveFailed':
       return { ...state, saving: false, saveFailed: true };
+    case 'sizeRefused':
+      return { ...state, saving: false, sizeRefusal: action.code };
     case 'conflict':
       return { ...adopt(state, action.settings), conflicted: true };
     default:
@@ -90,13 +143,13 @@ function reduceDraft(state: State, action: Action): State {
       return {
         ...state,
         draft: { ...state.draft, ...action.change },
-        saveFailed: false,
+        ...CLEAR_FAILURE,
         justSaved: false,
         conflicted: false,
       };
     case 'cancel':
       return state.saved
-        ? { ...state, draft: draftOf(state.saved), saveFailed: false, justSaved: false }
+        ? { ...state, draft: draftOf(state.saved), ...CLEAR_FAILURE, justSaved: false }
         : state;
     default:
       return reduceSave(state, action);
@@ -108,7 +161,7 @@ function reduce(state: State, action: Action): State {
     case 'loading':
       return { ...state, phase: 'loading' };
     case 'loaded':
-      return adopt(state, action.settings);
+      return holdsDraft(state) ? mergeRead(state, action.settings) : adopt(state, action.settings);
     case 'loadFailed':
       return { ...state, phase: 'error' };
     case 'loadAbsent':
@@ -141,6 +194,10 @@ export interface ComputerSettingsControl {
   saveFailed: boolean;
   /** Another window changed the settings first; their settings are now the clean state. */
   conflicted: boolean;
+  /** The size code the server refused the last save with (such as `size_above_cap`), or null. */
+  sizeRefusal: string | null;
+  /** True when the draft size is outside the allowed range, so Save is blocked. */
+  invalid: boolean;
   /** True right after a successful save, until the next edit. */
   justSaved: boolean;
   /** Changes the draft. Ignored while saving. */
@@ -151,6 +208,8 @@ export interface ComputerSettingsControl {
   save: () => void;
   /** Reads the settings again after a failed load. */
   retry: () => void;
+  /** Reads the settings again in place, keeping the form on screen. */
+  refresh: () => void;
 }
 
 function isUnauthorized(error: unknown): boolean {
@@ -183,50 +242,79 @@ function useMounted() {
   return mounted;
 }
 
-/** Reads the settings from the server; skipped results after unmount. */
+/** Reads the settings; a silent read keeps the form on screen and only reports a sign-out. */
+function useFetch(options: ComputerSettingsOptions, dispatch: Dispatch, latest: Latest) {
+  const { api, agentId } = options;
+  const mounted = useMounted();
+  return useCallback(
+    (silent: boolean): void => {
+      if (!silent) dispatch({ type: 'loading' });
+      api
+        .getComputerSettings(agentId)
+        .then((settings) => mounted.current && dispatch({ type: 'loaded', settings }))
+        .catch((error: unknown) => {
+          if (!mounted.current) return;
+          if (isUnauthorized(error)) latest.current.options.onUnauthorized?.();
+          if (!silent) dispatch({ type: isNotFound(error) ? 'loadAbsent' : 'loadFailed' });
+        });
+    },
+    [api, agentId, dispatch, latest, mounted],
+  );
+}
+
+/** Loads the settings the first time `enabled` is true; returns a reload and a silent refresh. */
 function useLoad(
   options: ComputerSettingsOptions,
   state: State,
   dispatch: Dispatch,
   latest: Latest,
 ) {
-  const { api, agentId, enabled } = options;
-  const mounted = useMounted();
-  const load = useCallback((): void => {
-    dispatch({ type: 'loading' });
-    api
-      .getComputerSettings(agentId)
-      .then((settings) => mounted.current && dispatch({ type: 'loaded', settings }))
-      .catch((error: unknown) => {
-        if (!mounted.current) return;
-        if (isUnauthorized(error)) latest.current.options.onUnauthorized?.();
-        dispatch({ type: isNotFound(error) ? 'loadAbsent' : 'loadFailed' });
-      });
-  }, [api, agentId, dispatch, latest, mounted]);
+  const fetchSettings = useFetch(options, dispatch, latest);
+  const load = useCallback(() => fetchSettings(false), [fetchSettings]);
+  const refresh = useCallback(() => fetchSettings(true), [fetchSettings]);
   const started = state.phase !== 'idle';
   useEffect(() => {
-    if (enabled && !started) load();
-  }, [enabled, started, load]);
-  return load;
+    if (options.enabled && !started) load();
+  }, [options.enabled, started, load]);
+  return { load, refresh };
+}
+
+/** The PUT body: the draft, with the saved size kept as is while the draft is Shared computer. */
+function saveBody(state: State & { saved: ComputerSettings }) {
+  const { draft, saved } = state;
+  const size = draft.isolated ? draft : storedSize(saved);
+  return {
+    isolated: draft.isolated,
+    shared_enabled: draft.shared_enabled,
+    expected_version: saved.version,
+    vcpus: size.vcpus,
+    mem_mib: size.mem_mib,
+    workspace_gib: size.workspace_gib,
+  };
+}
+
+function isSizeRefusal(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.status === HTTP_BAD_REQUEST &&
+    (COMPUTER_SIZE_REFUSALS as readonly string[]).includes(error.reason)
+  );
 }
 
 /** Saves the draft with the version seen; a 409 adopts the settings it carries as the clean state. */
 function useSave(dispatch: Dispatch, latest: Latest) {
   return useCallback(() => {
     const { state: now, options: opts } = latest.current;
-    if (now.saving || !now.saved) return;
+    if (now.saving || !now.saved || isInvalid(now)) return;
     dispatch({ type: 'saving' });
     opts.api
-      .putComputerSettings(opts.agentId, {
-        isolated: now.draft.isolated,
-        shared_enabled: now.draft.shared_enabled,
-        expected_version: now.saved.version,
-      })
+      .putComputerSettings(opts.agentId, saveBody({ ...now, saved: now.saved }))
       .then((settings) => dispatch({ type: 'saved', settings }))
       .catch((error: unknown) => {
         if (isUnauthorized(error)) opts.onUnauthorized?.();
         const stored = conflictSettings(error);
         if (stored) dispatch({ type: 'conflict', settings: stored });
+        else if (isSizeRefusal(error)) dispatch({ type: 'sizeRefused', code: error.reason });
         else dispatch({ type: 'saveFailed' });
       });
   }, [dispatch, latest]);
@@ -239,7 +327,14 @@ function useSave(dispatch: Dispatch, latest: Latest) {
 function isDirty({ saved, draft }: State): boolean {
   if (saved === null) return false;
   if (draft.isolated !== saved.isolated) return true;
-  return draft.isolated && draft.shared_enabled !== saved.shared_enabled;
+  return (
+    draft.isolated && (draft.shared_enabled !== saved.shared_enabled || sizeChanged(saved, draft))
+  );
+}
+
+/** The size inputs only exist under "Its own computer", so only then can they block a save. */
+function isInvalid({ saved, draft }: State): boolean {
+  return saved !== null && draft.isolated && sizeInvalid(saved, draft);
 }
 
 function derive(state: State) {
@@ -252,6 +347,8 @@ function derive(state: State) {
     saveFailed: state.saveFailed,
     conflicted: state.conflicted,
     justSaved: state.justSaved,
+    sizeRefusal: state.sizeRefusal,
+    invalid: isInvalid(state),
   };
 }
 
@@ -267,7 +364,7 @@ export function useComputerSettings(options: ComputerSettingsOptions): ComputerS
   const [state, dispatch] = useReducer(reduce, INITIAL);
   const latest = useRef({ options, state });
   latest.current = { options, state };
-  const load = useLoad(options, state, dispatch, latest);
+  const { load, refresh } = useLoad(options, state, dispatch, latest);
   const save = useSave(dispatch, latest);
 
   const edit = useCallback((change: Partial<PlacementDraft>) => {
@@ -278,5 +375,5 @@ export function useComputerSettings(options: ComputerSettingsOptions): ComputerS
     if (!latest.current.state.saving) dispatch({ type: 'cancel' });
   }, []);
 
-  return { ...derive(state), edit, cancel, save, retry: load };
+  return { ...derive(state), edit, cancel, save, retry: load, refresh };
 }

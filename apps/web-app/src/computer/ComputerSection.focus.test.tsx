@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComputerControlResponse } from '@magnet/api-contract';
 import type { ComputerAccess } from '../computerApi';
 import type { StreamHandlers } from '../stream';
+import { settingsFixture } from './computerFixtures';
 import { ComputerSection } from './ComputerSection';
 
 class FakeRfb extends EventTarget {
@@ -43,11 +44,7 @@ async function drive() {
       getComputerStatus: jest.fn(async () => ({ state: 'agent', eta_seconds: 5, lock_version: 1 })),
       createViewTicket: jest.fn(async () => ({ ticket: 'tk', expires_in: 60 as const })),
       setControl,
-      getComputerSettings: jest.fn(async () => ({
-        isolated: false,
-        shared_enabled: true,
-        version: 0,
-      })),
+      getComputerSettings: jest.fn(async () => settingsFixture({ shared_enabled: true })),
       listPackages: jest.fn(async () => ({ approved: [], offer: null, shared: false })),
     },
     streamUrl: 'ws://h/v1/computer/stream',

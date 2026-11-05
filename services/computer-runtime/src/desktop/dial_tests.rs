@@ -56,6 +56,7 @@ fn vm() -> VmSpec {
         kind: VmKind::Shared,
         agent_id: None,
         image_version: "base-1".to_string(),
+        size: None,
     }
 }
 

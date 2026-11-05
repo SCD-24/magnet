@@ -40,6 +40,7 @@ async fn move_to_own_vm(e: &Env<Fixture>) {
         isolated: true,
         shared_enabled: false,
         expected_version: e.lifecycle.settings(USER, AGENT).await.unwrap().version,
+        ..Change::default()
     };
     e.lifecycle
         .update_settings(USER, AGENT, &change)
@@ -237,6 +238,7 @@ async fn a_start_runs_a_pending_stop_first_or_stays_free_to_retry() {
         isolated: false,
         shared_enabled: false,
         expected_version: e.lifecycle.settings(USER, AGENT).await.unwrap().version,
+        ..Change::default()
     };
     e.lifecycle
         .update_settings(USER, AGENT, &back)

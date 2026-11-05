@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file computer/v1/computer.proto.
  */
 export const file_computer_v1_computer: GenFile = /*@__PURE__*/
-  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiRQoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCUoECAMQBFIEa2luZCJNChBDb21wdXRlclNldHRpbmdzEhAKCGlzb2xhdGVkGAEgASgIEhYKDnNoYXJlZF9lbmFibGVkGAIgASgIEg8KB3ZlcnNpb24YAyABKAUiPwoaR2V0Q29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSKGAQodVXBkYXRlQ29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIQCghpc29sYXRlZBgDIAEoCBIWCg5zaGFyZWRfZW5hYmxlZBgEIAEoCBIYChBleHBlY3RlZF92ZXJzaW9uGAUgASgFInEKFUVuc3VyZVJ1bm5pbmdSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBRITCgtldGFfc2Vjb25kcxgEIAEoBSJBChBHZXRTdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAlKBAgDEARSBGtpbmQi6QIKEUdldFN0YXR1c1Jlc3BvbnNlEg0KBXZtX2lkGAEgASgJEg8KB3VzZXJfaWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSIQoEa2luZBgEIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZBIjCgVzdGF0ZRgFIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgGIAEoBRIWCg5zaGFyZWRfZW5hYmxlZBgHIAEoCBIuCgxyZXN0b3JlX3BhdGgYCCABKA4yGC5jb21wdXRlci52MS5SZXN0b3JlUGF0aBITCgtldGFfc2Vjb25kcxgJIAEoBRImCgRsb2NrGAogASgOMhguY29tcHV0ZXIudjEuQ29udHJvbExvY2sSFAoMbG9ja192ZXJzaW9uGAsgASgFEi4KDG93bl9jb21wdXRlchgMIAEoCzIYLmNvbXB1dGVyLnYxLk93bkNvbXB1dGVyIlkKC093bkNvbXB1dGVyEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIWCg5sYXN0X2FjdGl2ZV9hdBgDIAEoAyJzChhEZWxldGVPd25Db21wdXRlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRI0CgZyZWFzb24YAyABKA4yJC5jb21wdXRlci52MS5EZWxldGVPd25Db21wdXRlclJlYXNvbiI7ChlEZWxldGVPd25Db21wdXRlclJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEg8KB2RlbGV0ZWQYAiABKAgiPQoMU2xlZXBSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAlKBAgDEARSBGtpbmQiVAoNU2xlZXBSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSI9CgxSZXNldFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCUoECAMQBFIEa2luZCJUCg1SZXNldFJlc3BvbnNlEg0KBXZtX2lkGAEgASgJEiMKBXN0YXRlGAIgASgOMhQuY29tcHV0ZXIudjEuVm1TdGF0ZRIPCgd2ZXJzaW9uGAMgASgFImcKEU9wZW5TdHJlYW1SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEZGF0YRgEIAEoDBIVCg1jb250cm9sX3Rva2VuGAUgASgJSgQIAxAEUgRraW5kIiIKEk9wZW5TdHJlYW1SZXNwb25zZRIMCgRkYXRhGAEgASgMIjYKEUdldENvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkiVAoVQWNxdWlyZUNvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBSJUChVSZWxlYXNlQ29udHJvbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIYChBleHBlY3RlZF92ZXJzaW9uGAMgASgFIjoKFVJlcXVlc3RDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJInUKD0NvbnRyb2xSZXNwb25zZRIQCghhZ2VudF9pZBgBIAEoCRImCgRsb2NrGAIgASgOMhguY29tcHV0ZXIudjEuQ29udHJvbExvY2sSFAoMbG9ja192ZXJzaW9uGAMgASgFEhIKCmV4cGlyZXNfYXQYBCABKAMi6QEKHEV4ZWN1dGVDb21wdXRlckFjdGlvblJlcXVlc3QSEwoLZGVjaXNpb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEg8KB3VzZXJfaWQYBCABKAkSEAoIYWdlbnRfaWQYBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEhcKD2V4ZWN1dGlvbl90b2tlbhgKIAEoCSLlAQoYRXhlY3V0ZUZpbGVBY3Rpb25SZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIPCgd1c2VyX2lkGAQgASgJEhAKCGFnZW50X2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAkiVQoZRXhlY3V0ZUZpbGVBY3Rpb25SZXNwb25zZRIOCgZzdGF0dXMYASABKAkSDgoGcmVzdWx0GAIgASgMEhgKEGFscmVhZHlfZXhlY3V0ZWQYAyABKAgibwodRXhlY3V0ZUNvbXB1dGVyQWN0aW9uUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEg4KBnJlc3VsdBgCIAEoDBIYChBhbHJlYWR5X2V4ZWN1dGVkGAMgASgIEhQKDGNvbnRlbnRfdHlwZRgEIAEoCSLEAQoUUHV0U2hhcmVkRmlsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgV2bV9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIMCgRwYXRoGAQgASgJEg4KBnNoYTI1NhgFIAEoCRISCgpzaXplX2J5dGVzGAYgASgDEhQKDGNvbnRlbnRfdHlwZRgHIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAggASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24iUwoVUHV0U2hhcmVkRmlsZVJlc3BvbnNlEhIKCnVwbG9hZF91cmwYASABKAkSEgoKb2JqZWN0X2tleRgCIAEoCRISCgpleHBpcmVzX2F0GAMgASgDIscBChdDb21taXRTaGFyZWRGaWxlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXZtX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEgwKBHBhdGgYBCABKAkSDgoGc2hhMjU2GAUgASgJEhIKCnNpemVfYnl0ZXMYBiABKAMSFAoMY29udGVudF90eXBlGAcgASgJEh0KEGV4cGVjdGVkX3ZlcnNpb24YCCABKAVIAIgBAUITChFfZXhwZWN0ZWRfdmVyc2lvbiKXAQoVTW92ZVNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEZnJvbRgEIAEoCRIKCgJ0bxgFIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAYgASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24ijQEKF0RlbGV0ZVNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEcGF0aBgEIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAUgASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24iawoYTGlzdFNoYXJlZENoYW5nZXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDgoGY3Vyc29yGAQgASgJEg0KBWxpbWl0GAUgASgFIpQBCgpTaGFyZWRGaWxlEgwKBHBhdGgYASABKAkSDwoHdmVyc2lvbhgCIAEoBRISCgpzaXplX2J5dGVzGAMgASgDEhQKDGNvbnRlbnRfdHlwZRgEIAEoCRIOCgZzaGEyNTYYBSABKAkSEgoKdXBkYXRlZF9ieRgGIAEoCRIZChF1cGRhdGVkX2F0X21pY3JvcxgHIAEoAyI7ChJTaGFyZWRGaWxlUmVzcG9uc2USJQoEZmlsZRgBIAEoCzIXLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGUiQQoYRGVsZXRlU2hhcmVkRmlsZVJlc3BvbnNlEiUKBGZpbGUYASABKAsyFy5jb21wdXRlci52MS5TaGFyZWRGaWxlImAKEFNoYXJlZEZpbGVDaGFuZ2USJQoEZmlsZRgBIAEoCzIXLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGUSFAoMZG93bmxvYWRfdXJsGAIgASgJEg8KB2RlbGV0ZWQYAyABKAgidAoZTGlzdFNoYXJlZENoYW5nZXNSZXNwb25zZRIuCgdjaGFuZ2VzGAEgAygLMh0uY29tcHV0ZXIudjEuU2hhcmVkRmlsZUNoYW5nZRITCgtuZXh0X2N1cnNvchgCIAEoCRISCgpleHBpcmVzX2F0GAMgASgDIjgKE0xpc3RQYWNrYWdlc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSI0Cg9BcHByb3ZlZFBhY2thZ2USDAoEbmFtZRgBIAEoCRITCgthcHByb3ZlZF9hdBgCIAEoCSIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSKJAQoFT2ZmZXISCgoCaWQYASABKAkSEAoIcGFja2FnZXMYAiADKAkSDgoGc3RhdHVzGAMgASgJEhIKCmNyZWF0ZWRfYXQYBCABKAkSEQoJaW5zdGFsbGVkGAUgAygJEisKBmZhaWxlZBgGIAMoCzIbLmNvbXB1dGVyLnYxLlBhY2thZ2VGYWlsdXJlInkKFExpc3RQYWNrYWdlc1Jlc3BvbnNlEi4KCGFwcHJvdmVkGAEgAygLMhwuY29tcHV0ZXIudjEuQXBwcm92ZWRQYWNrYWdlEiEKBW9mZmVyGAIgASgLMhIuY29tcHV0ZXIudjEuT2ZmZXISDgoGc2hhcmVkGAMgASgIImwKEkFuc3dlck9mZmVyUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhAKCG9mZmVyX2lkGAMgASgJEhEKCXJlaW5zdGFsbBgEIAMoCRIOCgZmb3JnZXQYBSADKAkiJQoTQW5zd2VyT2ZmZXJSZXNwb25zZRIOCgZzdGF0dXMYASABKAkiNQoURm9yZ2V0UGFja2FnZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJIhcKFUZvcmdldFBhY2thZ2VSZXNwb25zZSqYAQoLQ29udHJvbExvY2sSHAoYQ09OVFJPTF9MT0NLX1VOU1BFQ0lGSUVEEAASFgoSQ09OVFJPTF9MT0NLX0FHRU5UEAESFQoRQ09OVFJPTF9MT0NLX1VTRVIQAhIgChxDT05UUk9MX0xPQ0tfSEFORE9GRl9QRU5ESU5HEAMSGgoWQ09OVFJPTF9MT0NLX1JFUVVFU1RFRBAEKksKBlZtS2luZBIXChNWTV9LSU5EX1VOU1BFQ0lGSUVEEAASEgoOVk1fS0lORF9TSEFSRUQQARIUChBWTV9LSU5EX0lTT0xBVEVEEAIqqgEKB1ZtU3RhdGUSGAoUVk1fU1RBVEVfVU5TUEVDSUZJRUQQABIVChFWTV9TVEFURV9TVEFSVElORxABEhQKEFZNX1NUQVRFX1JVTk5JTkcQAhITCg9WTV9TVEFURV9QQVVTRUQQAxIXChNWTV9TVEFURV9ISUJFUk5BVEVEEAQSFQoRVk1fU1RBVEVfQVJDSElWRUQQBRITCg9WTV9TVEFURV9GQUlMRUQQBiqMAQoLUmVzdG9yZVBhdGgSHAoYUkVTVE9SRV9QQVRIX1VOU1BFQ0lGSUVEEAASFQoRUkVTVE9SRV9QQVRIX05PTkUQARIXChNSRVNUT1JFX1BBVEhfUkVTVU1FEAISGAoUUkVTVE9SRV9QQVRIX1JFU1RPUkUQAxIVChFSRVNUT1JFX1BBVEhfQ09MRBAEKpoBChdEZWxldGVPd25Db21wdXRlclJlYXNvbhIqCiZERUxFVEVfT1dOX0NPTVBVVEVSX1JFQVNPTl9VTlNQRUNJRklFRBAAEiUKIURFTEVURV9PV05fQ09NUFVURVJfUkVBU09OX1VOVVNFRBABEiwKKERFTEVURV9PV05fQ09NUFVURVJfUkVBU09OX0FHRU5UX0RFTEVURUQQAjKTDwoIQ29tcHV0ZXISVgoNRW5zdXJlUnVubmluZxIhLmNvbXB1dGVyLnYxLkVuc3VyZVJ1bm5pbmdSZXF1ZXN0GiIuY29tcHV0ZXIudjEuRW5zdXJlUnVubmluZ1Jlc3BvbnNlEl0KE0dldENvbXB1dGVyU2V0dGluZ3MSJy5jb21wdXRlci52MS5HZXRDb21wdXRlclNldHRpbmdzUmVxdWVzdBodLmNvbXB1dGVyLnYxLkNvbXB1dGVyU2V0dGluZ3MSYwoWVXBkYXRlQ29tcHV0ZXJTZXR0aW5ncxIqLmNvbXB1dGVyLnYxLlVwZGF0ZUNvbXB1dGVyU2V0dGluZ3NSZXF1ZXN0Gh0uY29tcHV0ZXIudjEuQ29tcHV0ZXJTZXR0aW5ncxJKCglHZXRTdGF0dXMSHS5jb21wdXRlci52MS5HZXRTdGF0dXNSZXF1ZXN0Gh4uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVzcG9uc2USPgoFU2xlZXASGS5jb21wdXRlci52MS5TbGVlcFJlcXVlc3QaGi5jb21wdXRlci52MS5TbGVlcFJlc3BvbnNlEj4KBVJlc2V0EhkuY29tcHV0ZXIudjEuUmVzZXRSZXF1ZXN0GhouY29tcHV0ZXIudjEuUmVzZXRSZXNwb25zZRJiChFEZWxldGVPd25Db21wdXRlchIlLmNvbXB1dGVyLnYxLkRlbGV0ZU93bkNvbXB1dGVyUmVxdWVzdBomLmNvbXB1dGVyLnYxLkRlbGV0ZU93bkNvbXB1dGVyUmVzcG9uc2USUQoKT3BlblN0cmVhbRIeLmNvbXB1dGVyLnYxLk9wZW5TdHJlYW1SZXF1ZXN0Gh8uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlc3BvbnNlKAEwARJKCgpHZXRDb250cm9sEh4uY29tcHV0ZXIudjEuR2V0Q29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USUgoOQWNxdWlyZUNvbnRyb2wSIi5jb21wdXRlci52MS5BY3F1aXJlQ29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USUgoOUmVsZWFzZUNvbnRyb2wSIi5jb21wdXRlci52MS5SZWxlYXNlQ29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USUgoOUmVxdWVzdENvbnRyb2wSIi5jb21wdXRlci52MS5SZXF1ZXN0Q29udHJvbFJlcXVlc3QaHC5jb21wdXRlci52MS5Db250cm9sUmVzcG9uc2USbgoVRXhlY3V0ZUNvbXB1dGVyQWN0aW9uEikuY29tcHV0ZXIudjEuRXhlY3V0ZUNvbXB1dGVyQWN0aW9uUmVxdWVzdBoqLmNvbXB1dGVyLnYxLkV4ZWN1dGVDb21wdXRlckFjdGlvblJlc3BvbnNlEmIKEUV4ZWN1dGVGaWxlQWN0aW9uEiUuY29tcHV0ZXIudjEuRXhlY3V0ZUZpbGVBY3Rpb25SZXF1ZXN0GiYuY29tcHV0ZXIudjEuRXhlY3V0ZUZpbGVBY3Rpb25SZXNwb25zZRJWCg1QdXRTaGFyZWRGaWxlEiEuY29tcHV0ZXIudjEuUHV0U2hhcmVkRmlsZVJlcXVlc3QaIi5jb21wdXRlci52MS5QdXRTaGFyZWRGaWxlUmVzcG9uc2USWQoQQ29tbWl0U2hhcmVkRmlsZRIkLmNvbXB1dGVyLnYxLkNvbW1pdFNoYXJlZEZpbGVSZXF1ZXN0Gh8uY29tcHV0ZXIudjEuU2hhcmVkRmlsZVJlc3BvbnNlElUKDk1vdmVTaGFyZWRGaWxlEiIuY29tcHV0ZXIudjEuTW92ZVNoYXJlZEZpbGVSZXF1ZXN0Gh8uY29tcHV0ZXIudjEuU2hhcmVkRmlsZVJlc3BvbnNlEl8KEERlbGV0ZVNoYXJlZEZpbGUSJC5jb21wdXRlci52MS5EZWxldGVTaGFyZWRGaWxlUmVxdWVzdBolLmNvbXB1dGVyLnYxLkRlbGV0ZVNoYXJlZEZpbGVSZXNwb25zZRJiChFMaXN0U2hhcmVkQ2hhbmdlcxIlLmNvbXB1dGVyLnYxLkxpc3RTaGFyZWRDaGFuZ2VzUmVxdWVzdBomLmNvbXB1dGVyLnYxLkxpc3RTaGFyZWRDaGFuZ2VzUmVzcG9uc2USUwoMTGlzdFBhY2thZ2VzEiAuY29tcHV0ZXIudjEuTGlzdFBhY2thZ2VzUmVxdWVzdBohLmNvbXB1dGVyLnYxLkxpc3RQYWNrYWdlc1Jlc3BvbnNlElAKC0Fuc3dlck9mZmVyEh8uY29tcHV0ZXIudjEuQW5zd2VyT2ZmZXJSZXF1ZXN0GiAuY29tcHV0ZXIudjEuQW5zd2VyT2ZmZXJSZXNwb25zZRJWCg1Gb3JnZXRQYWNrYWdlEiEuY29tcHV0ZXIudjEuRm9yZ2V0UGFja2FnZVJlcXVlc3QaIi5jb21wdXRlci52MS5Gb3JnZXRQYWNrYWdlUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("Chpjb21wdXRlci92MS9jb21wdXRlci5wcm90bxILY29tcHV0ZXIudjEiRQoURW5zdXJlUnVubmluZ1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCUoECAMQBFIEa2luZCLPBAoQQ29tcHV0ZXJTZXR0aW5ncxIQCghpc29sYXRlZBgBIAEoCBIWCg5zaGFyZWRfZW5hYmxlZBgCIAEoCBIPCgd2ZXJzaW9uGAMgASgFEhIKBXZjcHVzGAQgASgNSACIAQESFAoHbWVtX21pYhgFIAEoDUgBiAEBEhoKDXdvcmtzcGFjZV9naWIYBiABKA1IAogBARIVCg1kZWZhdWx0X3ZjcHVzGAcgASgNEhcKD2RlZmF1bHRfbWVtX21pYhgIIAEoDRIdChVkZWZhdWx0X3dvcmtzcGFjZV9naWIYCSABKA0SEQoJbWF4X3ZjcHVzGAogASgNEhMKC21heF9tZW1fbWliGAsgASgNEhkKEW1heF93b3Jrc3BhY2VfZ2liGAwgASgNEhkKDGJvb3RlZF92Y3B1cxgNIAEoDUgDiAEBEhsKDmJvb3RlZF9tZW1fbWliGA4gASgNSASIAQESIQoUYm9vdGVkX3dvcmtzcGFjZV9naWIYDyABKA1IBYgBARIgChNzaXplX2ZhaWx1cmVfcmVhc29uGBAgASgJSAaIAQESGAoQcHJvZ3JhbXNfcnVubmluZxgRIAEoCBIUCgxhZ2VudHNfb25fdm0YEiABKA1CCAoGX3ZjcHVzQgoKCF9tZW1fbWliQhAKDl93b3Jrc3BhY2VfZ2liQg8KDV9ib290ZWRfdmNwdXNCEQoPX2Jvb3RlZF9tZW1fbWliQhcKFV9ib290ZWRfd29ya3NwYWNlX2dpYkIWChRfc2l6ZV9mYWlsdXJlX3JlYXNvbiI/ChpHZXRDb21wdXRlclNldHRpbmdzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIvQBCh1VcGRhdGVDb21wdXRlclNldHRpbmdzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhAKCGlzb2xhdGVkGAMgASgIEhYKDnNoYXJlZF9lbmFibGVkGAQgASgIEhgKEGV4cGVjdGVkX3ZlcnNpb24YBSABKAUSEgoFdmNwdXMYBiABKA1IAIgBARIUCgdtZW1fbWliGAcgASgNSAGIAQESGgoNd29ya3NwYWNlX2dpYhgIIAEoDUgCiAEBQggKBl92Y3B1c0IKCghfbWVtX21pYkIQCg5fd29ya3NwYWNlX2dpYiJxChVFbnN1cmVSdW5uaW5nUmVzcG9uc2USDQoFdm1faWQYASABKAkSIwoFc3RhdGUYAiABKA4yFC5jb21wdXRlci52MS5WbVN0YXRlEg8KB3ZlcnNpb24YAyABKAUSEwoLZXRhX3NlY29uZHMYBCABKAUiQQoQR2V0U3RhdHVzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJSgQIAxAEUgRraW5kIukCChFHZXRTdGF0dXNSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEiEKBGtpbmQYBCABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSIwoFc3RhdGUYBSABKA4yFC5jb21wdXRlci52MS5WbVN0YXRlEg8KB3ZlcnNpb24YBiABKAUSFgoOc2hhcmVkX2VuYWJsZWQYByABKAgSLgoMcmVzdG9yZV9wYXRoGAggASgOMhguY29tcHV0ZXIudjEuUmVzdG9yZVBhdGgSEwoLZXRhX3NlY29uZHMYCSABKAUSJgoEbG9jaxgKIAEoDjIYLmNvbXB1dGVyLnYxLkNvbnRyb2xMb2NrEhQKDGxvY2tfdmVyc2lvbhgLIAEoBRIuCgxvd25fY29tcHV0ZXIYDCABKAsyGC5jb21wdXRlci52MS5Pd25Db21wdXRlciJZCgtPd25Db21wdXRlchINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSFgoObGFzdF9hY3RpdmVfYXQYAyABKAMicwoYRGVsZXRlT3duQ29tcHV0ZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSNAoGcmVhc29uGAMgASgOMiQuY29tcHV0ZXIudjEuRGVsZXRlT3duQ29tcHV0ZXJSZWFzb24iOwoZRGVsZXRlT3duQ29tcHV0ZXJSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIPCgdkZWxldGVkGAIgASgIIj0KDFNsZWVwUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJSgQIAxAEUgRraW5kIlQKDVNsZWVwUmVzcG9uc2USDQoFdm1faWQYASABKAkSIwoFc3RhdGUYAiABKA4yFC5jb21wdXRlci52MS5WbVN0YXRlEg8KB3ZlcnNpb24YAyABKAUiPQoMUmVzZXRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAlKBAgDEARSBGtpbmQiVAoNUmVzZXRSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJZChVSZXN0YXJ0VG9BcHBseVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIdChVjb25maXJtX3N0b3BfcHJvZ3JhbXMYAyABKAgiXQoWUmVzdGFydFRvQXBwbHlSZXNwb25zZRINCgV2bV9pZBgBIAEoCRIjCgVzdGF0ZRgCIAEoDjIULmNvbXB1dGVyLnYxLlZtU3RhdGUSDwoHdmVyc2lvbhgDIAEoBSJnChFPcGVuU3RyZWFtUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGRhdGEYBCABKAwSFQoNY29udHJvbF90b2tlbhgFIAEoCUoECAMQBFIEa2luZCIiChJPcGVuU3RyZWFtUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI2ChFHZXRDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIlQKFUFjcXVpcmVDb250cm9sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhgKEGV4cGVjdGVkX3ZlcnNpb24YAyABKAUiVAoVUmVsZWFzZUNvbnRyb2xSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBSI6ChVSZXF1ZXN0Q29udHJvbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJ1Cg9Db250cm9sUmVzcG9uc2USEAoIYWdlbnRfaWQYASABKAkSJgoEbG9jaxgCIAEoDjIYLmNvbXB1dGVyLnYxLkNvbnRyb2xMb2NrEhQKDGxvY2tfdmVyc2lvbhgDIAEoBRISCgpleHBpcmVzX2F0GAQgASgDIukBChxFeGVjdXRlQ29tcHV0ZXJBY3Rpb25SZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIPCgd1c2VyX2lkGAQgASgJEhAKCGFnZW50X2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAki5QEKGEV4ZWN1dGVGaWxlQWN0aW9uUmVxdWVzdBITCgtkZWNpc2lvbl9pZBgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSDwoHdXNlcl9pZBgEIAEoCRIQCghhZ2VudF9pZBgFIAEoCRIQCgh0b29sX3JlZhgGIAEoCRIRCglhcmd1bWVudHMYByABKAwSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkSFwoPZXhlY3V0aW9uX3Rva2VuGAogASgJIlUKGUV4ZWN1dGVGaWxlQWN0aW9uUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEg4KBnJlc3VsdBgCIAEoDBIYChBhbHJlYWR5X2V4ZWN1dGVkGAMgASgIIm8KHUV4ZWN1dGVDb21wdXRlckFjdGlvblJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRIOCgZyZXN1bHQYAiABKAwSGAoQYWxyZWFkeV9leGVjdXRlZBgDIAEoCBIUCgxjb250ZW50X3R5cGUYBCABKAkixAEKFFB1dFNoYXJlZEZpbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDQoFdm1faWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDAoEcGF0aBgEIAEoCRIOCgZzaGEyNTYYBSABKAkSEgoKc2l6ZV9ieXRlcxgGIAEoAxIUCgxjb250ZW50X3R5cGUYByABKAkSHQoQZXhwZWN0ZWRfdmVyc2lvbhgIIAEoBUgAiAEBQhMKEV9leHBlY3RlZF92ZXJzaW9uIlMKFVB1dFNoYXJlZEZpbGVSZXNwb25zZRISCgp1cGxvYWRfdXJsGAEgASgJEhIKCm9iamVjdF9rZXkYAiABKAkSEgoKZXhwaXJlc19hdBgDIAEoAyLHAQoXQ29tbWl0U2hhcmVkRmlsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRINCgV2bV9pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIMCgRwYXRoGAQgASgJEg4KBnNoYTI1NhgFIAEoCRISCgpzaXplX2J5dGVzGAYgASgDEhQKDGNvbnRlbnRfdHlwZRgHIAEoCRIdChBleHBlY3RlZF92ZXJzaW9uGAggASgFSACIAQFCEwoRX2V4cGVjdGVkX3ZlcnNpb24ilwEKFU1vdmVTaGFyZWRGaWxlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXZtX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEgwKBGZyb20YBCABKAkSCgoCdG8YBSABKAkSHQoQZXhwZWN0ZWRfdmVyc2lvbhgGIAEoBUgAiAEBQhMKEV9leHBlY3RlZF92ZXJzaW9uIo0BChdEZWxldGVTaGFyZWRGaWxlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXZtX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEgwKBHBhdGgYBCABKAkSHQoQZXhwZWN0ZWRfdmVyc2lvbhgFIAEoBUgAiAEBQhMKEV9leHBlY3RlZF92ZXJzaW9uImsKGExpc3RTaGFyZWRDaGFuZ2VzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXZtX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEg4KBmN1cnNvchgEIAEoCRINCgVsaW1pdBgFIAEoBSKUAQoKU2hhcmVkRmlsZRIMCgRwYXRoGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSEgoKc2l6ZV9ieXRlcxgDIAEoAxIUCgxjb250ZW50X3R5cGUYBCABKAkSDgoGc2hhMjU2GAUgASgJEhIKCnVwZGF0ZWRfYnkYBiABKAkSGQoRdXBkYXRlZF9hdF9taWNyb3MYByABKAMiOwoSU2hhcmVkRmlsZVJlc3BvbnNlEiUKBGZpbGUYASABKAsyFy5jb21wdXRlci52MS5TaGFyZWRGaWxlIkEKGERlbGV0ZVNoYXJlZEZpbGVSZXNwb25zZRIlCgRmaWxlGAEgASgLMhcuY29tcHV0ZXIudjEuU2hhcmVkRmlsZSJgChBTaGFyZWRGaWxlQ2hhbmdlEiUKBGZpbGUYASABKAsyFy5jb21wdXRlci52MS5TaGFyZWRGaWxlEhQKDGRvd25sb2FkX3VybBgCIAEoCRIPCgdkZWxldGVkGAMgASgIInQKGUxpc3RTaGFyZWRDaGFuZ2VzUmVzcG9uc2USLgoHY2hhbmdlcxgBIAMoCzIdLmNvbXB1dGVyLnYxLlNoYXJlZEZpbGVDaGFuZ2USEwoLbmV4dF9jdXJzb3IYAiABKAkSEgoKZXhwaXJlc19hdBgDIAEoAyI4ChNMaXN0UGFja2FnZXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkiNAoPQXBwcm92ZWRQYWNrYWdlEgwKBG5hbWUYASABKAkSEwoLYXBwcm92ZWRfYXQYAiABKAkiMQoOUGFja2FnZUZhaWx1cmUSDwoHcGFja2FnZRgBIAEoCRIOCgZyZWFzb24YAiABKAkiiQEKBU9mZmVyEgoKAmlkGAEgASgJEhAKCHBhY2thZ2VzGAIgAygJEg4KBnN0YXR1cxgDIAEoCRISCgpjcmVhdGVkX2F0GAQgASgJEhEKCWluc3RhbGxlZBgFIAMoCRIrCgZmYWlsZWQYBiADKAsyGy5jb21wdXRlci52MS5QYWNrYWdlRmFpbHVyZSJ5ChRMaXN0UGFja2FnZXNSZXNwb25zZRIuCghhcHByb3ZlZBgBIAMoCzIcLmNvbXB1dGVyLnYxLkFwcHJvdmVkUGFja2FnZRIhCgVvZmZlchgCIAEoCzISLmNvbXB1dGVyLnYxLk9mZmVyEg4KBnNoYXJlZBgDIAEoCCJsChJBbnN3ZXJPZmZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIQCghvZmZlcl9pZBgDIAEoCRIRCglyZWluc3RhbGwYBCADKAkSDgoGZm9yZ2V0GAUgAygJIiUKE0Fuc3dlck9mZmVyUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJIjUKFEZvcmdldFBhY2thZ2VSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCSIXChVGb3JnZXRQYWNrYWdlUmVzcG9uc2UqmAEKC0NvbnRyb2xMb2NrEhwKGENPTlRST0xfTE9DS19VTlNQRUNJRklFRBAAEhYKEkNPTlRST0xfTE9DS19BR0VOVBABEhUKEUNPTlRST0xfTE9DS19VU0VSEAISIAocQ09OVFJPTF9MT0NLX0hBTkRPRkZfUEVORElORxADEhoKFkNPTlRST0xfTE9DS19SRVFVRVNURUQQBCpLCgZWbUtpbmQSFwoTVk1fS0lORF9VTlNQRUNJRklFRBAAEhIKDlZNX0tJTkRfU0hBUkVEEAESFAoQVk1fS0lORF9JU09MQVRFRBACKqoBCgdWbVN0YXRlEhgKFFZNX1NUQVRFX1VOU1BFQ0lGSUVEEAASFQoRVk1fU1RBVEVfU1RBUlRJTkcQARIUChBWTV9TVEFURV9SVU5OSU5HEAISEwoPVk1fU1RBVEVfUEFVU0VEEAMSFwoTVk1fU1RBVEVfSElCRVJOQVRFRBAEEhUKEVZNX1NUQVRFX0FSQ0hJVkVEEAUSEwoPVk1fU1RBVEVfRkFJTEVEEAYqjAEKC1Jlc3RvcmVQYXRoEhwKGFJFU1RPUkVfUEFUSF9VTlNQRUNJRklFRBAAEhUKEVJFU1RPUkVfUEFUSF9OT05FEAESFwoTUkVTVE9SRV9QQVRIX1JFU1VNRRACEhgKFFJFU1RPUkVfUEFUSF9SRVNUT1JFEAMSFQoRUkVTVE9SRV9QQVRIX0NPTEQQBCqaAQoXRGVsZXRlT3duQ29tcHV0ZXJSZWFzb24SKgomREVMRVRFX09XTl9DT01QVVRFUl9SRUFTT05fVU5TUEVDSUZJRUQQABIlCiFERUxFVEVfT1dOX0NPTVBVVEVSX1JFQVNPTl9VTlVTRUQQARIsCihERUxFVEVfT1dOX0NPTVBVVEVSX1JFQVNPTl9BR0VOVF9ERUxFVEVEEAIy7g8KCENvbXB1dGVyElYKDUVuc3VyZVJ1bm5pbmcSIS5jb21wdXRlci52MS5FbnN1cmVSdW5uaW5nUmVxdWVzdBoiLmNvbXB1dGVyLnYxLkVuc3VyZVJ1bm5pbmdSZXNwb25zZRJdChNHZXRDb21wdXRlclNldHRpbmdzEicuY29tcHV0ZXIudjEuR2V0Q29tcHV0ZXJTZXR0aW5nc1JlcXVlc3QaHS5jb21wdXRlci52MS5Db21wdXRlclNldHRpbmdzEmMKFlVwZGF0ZUNvbXB1dGVyU2V0dGluZ3MSKi5jb21wdXRlci52MS5VcGRhdGVDb21wdXRlclNldHRpbmdzUmVxdWVzdBodLmNvbXB1dGVyLnYxLkNvbXB1dGVyU2V0dGluZ3MSSgoJR2V0U3RhdHVzEh0uY29tcHV0ZXIudjEuR2V0U3RhdHVzUmVxdWVzdBoeLmNvbXB1dGVyLnYxLkdldFN0YXR1c1Jlc3BvbnNlEj4KBVNsZWVwEhkuY29tcHV0ZXIudjEuU2xlZXBSZXF1ZXN0GhouY29tcHV0ZXIudjEuU2xlZXBSZXNwb25zZRI+CgVSZXNldBIZLmNvbXB1dGVyLnYxLlJlc2V0UmVxdWVzdBoaLmNvbXB1dGVyLnYxLlJlc2V0UmVzcG9uc2USWQoOUmVzdGFydFRvQXBwbHkSIi5jb21wdXRlci52MS5SZXN0YXJ0VG9BcHBseVJlcXVlc3QaIy5jb21wdXRlci52MS5SZXN0YXJ0VG9BcHBseVJlc3BvbnNlEmIKEURlbGV0ZU93bkNvbXB1dGVyEiUuY29tcHV0ZXIudjEuRGVsZXRlT3duQ29tcHV0ZXJSZXF1ZXN0GiYuY29tcHV0ZXIudjEuRGVsZXRlT3duQ29tcHV0ZXJSZXNwb25zZRJRCgpPcGVuU3RyZWFtEh4uY29tcHV0ZXIudjEuT3BlblN0cmVhbVJlcXVlc3QaHy5jb21wdXRlci52MS5PcGVuU3RyZWFtUmVzcG9uc2UoATABEkoKCkdldENvbnRyb2wSHi5jb21wdXRlci52MS5HZXRDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5BY3F1aXJlQ29udHJvbBIiLmNvbXB1dGVyLnYxLkFjcXVpcmVDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZWxlYXNlQ29udHJvbBIiLmNvbXB1dGVyLnYxLlJlbGVhc2VDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJSCg5SZXF1ZXN0Q29udHJvbBIiLmNvbXB1dGVyLnYxLlJlcXVlc3RDb250cm9sUmVxdWVzdBocLmNvbXB1dGVyLnYxLkNvbnRyb2xSZXNwb25zZRJuChVFeGVjdXRlQ29tcHV0ZXJBY3Rpb24SKS5jb21wdXRlci52MS5FeGVjdXRlQ29tcHV0ZXJBY3Rpb25SZXF1ZXN0GiouY29tcHV0ZXIudjEuRXhlY3V0ZUNvbXB1dGVyQWN0aW9uUmVzcG9uc2USYgoRRXhlY3V0ZUZpbGVBY3Rpb24SJS5jb21wdXRlci52MS5FeGVjdXRlRmlsZUFjdGlvblJlcXVlc3QaJi5jb21wdXRlci52MS5FeGVjdXRlRmlsZUFjdGlvblJlc3BvbnNlElYKDVB1dFNoYXJlZEZpbGUSIS5jb21wdXRlci52MS5QdXRTaGFyZWRGaWxlUmVxdWVzdBoiLmNvbXB1dGVyLnYxLlB1dFNoYXJlZEZpbGVSZXNwb25zZRJZChBDb21taXRTaGFyZWRGaWxlEiQuY29tcHV0ZXIudjEuQ29tbWl0U2hhcmVkRmlsZVJlcXVlc3QaHy5jb21wdXRlci52MS5TaGFyZWRGaWxlUmVzcG9uc2USVQoOTW92ZVNoYXJlZEZpbGUSIi5jb21wdXRlci52MS5Nb3ZlU2hhcmVkRmlsZVJlcXVlc3QaHy5jb21wdXRlci52MS5TaGFyZWRGaWxlUmVzcG9uc2USXwoQRGVsZXRlU2hhcmVkRmlsZRIkLmNvbXB1dGVyLnYxLkRlbGV0ZVNoYXJlZEZpbGVSZXF1ZXN0GiUuY29tcHV0ZXIudjEuRGVsZXRlU2hhcmVkRmlsZVJlc3BvbnNlEmIKEUxpc3RTaGFyZWRDaGFuZ2VzEiUuY29tcHV0ZXIudjEuTGlzdFNoYXJlZENoYW5nZXNSZXF1ZXN0GiYuY29tcHV0ZXIudjEuTGlzdFNoYXJlZENoYW5nZXNSZXNwb25zZRJTCgxMaXN0UGFja2FnZXMSIC5jb21wdXRlci52MS5MaXN0UGFja2FnZXNSZXF1ZXN0GiEuY29tcHV0ZXIudjEuTGlzdFBhY2thZ2VzUmVzcG9uc2USUAoLQW5zd2VyT2ZmZXISHy5jb21wdXRlci52MS5BbnN3ZXJPZmZlclJlcXVlc3QaIC5jb21wdXRlci52MS5BbnN3ZXJPZmZlclJlc3BvbnNlElYKDUZvcmdldFBhY2thZ2USIS5jb21wdXRlci52MS5Gb3JnZXRQYWNrYWdlUmVxdWVzdBoiLmNvbXB1dGVyLnYxLkZvcmdldFBhY2thZ2VSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * @generated from message computer.v1.EnsureRunningRequest
@@ -62,6 +62,102 @@ export type ComputerSettings = Message<"computer.v1.ComputerSettings"> & {
    * @generated from field: int32 version = 3;
    */
   version: number;
+
+  /**
+   * The size stored for an isolated VM; unset means the deployment default. A shared VM always uses
+   * the defaults. CPU and memory apply at the next cold boot only, and a snapshot restore keeps the
+   * size it was taken at. The workspace grows at a cold boot and never shrinks.
+   *
+   * @generated from field: optional uint32 vcpus = 4;
+   */
+  vcpus?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 mem_mib = 5;
+   */
+  memMib?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 workspace_gib = 6;
+   */
+  workspaceGib?: number | undefined;
+
+  /**
+   * The deployment defaults.
+   *
+   * @generated from field: uint32 default_vcpus = 7;
+   */
+  defaultVcpus: number;
+
+  /**
+   * @generated from field: uint32 default_mem_mib = 8;
+   */
+  defaultMemMib: number;
+
+  /**
+   * @generated from field: uint32 default_workspace_gib = 9;
+   */
+  defaultWorkspaceGib: number;
+
+  /**
+   * The deployment caps.
+   *
+   * @generated from field: uint32 max_vcpus = 10;
+   */
+  maxVcpus: number;
+
+  /**
+   * @generated from field: uint32 max_mem_mib = 11;
+   */
+  maxMemMib: number;
+
+  /**
+   * @generated from field: uint32 max_workspace_gib = 12;
+   */
+  maxWorkspaceGib: number;
+
+  /**
+   * What the agent's VM last cold-booted at, when known.
+   *
+   * @generated from field: optional uint32 booted_vcpus = 13;
+   */
+  bootedVcpus?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 booted_mem_mib = 14;
+   */
+  bootedMemMib?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 booted_workspace_gib = 15;
+   */
+  bootedWorkspaceGib?: number | undefined;
+
+  /**
+   * Why the last cold boot at the stored size failed: "host_memory_insufficient",
+   * "workspace_grow_failed", "boot_failed" or "size_above_cap". While set, boots use the last booted
+   * CPU and memory (else the defaults). Cleared by saving a new size or by RestartToApply.
+   *
+   * @generated from field: optional string size_failure_reason = 16;
+   */
+  sizeFailureReason?: string | undefined;
+
+  /**
+   * Whether programs run on the agent's VM, for any agent; true when the daemon cannot say. Set
+   * only by GetComputerSettings for the Platform API; any other caller gets false, as the answer
+   * asks the daemon. UpdateComputerSettings always answers false and never asks the daemon.
+   *
+   * @generated from field: bool programs_running = 17;
+   */
+  programsRunning: boolean;
+
+  /**
+   * How many agents are on the agent's VM: its desktops, its program owners and the owner of an
+   * isolated VM. 0 when the VM does not exist.
+   *
+   * @generated from field: uint32 agents_on_vm = 18;
+   */
+  agentsOnVm: number;
 };
 
 /**
@@ -123,6 +219,25 @@ export type UpdateComputerSettingsRequest = Message<"computer.v1.UpdateComputerS
    * @generated from field: int32 expected_version = 5;
    */
   expectedVersion: number;
+
+  /**
+   * The size of an isolated VM. Like isolated and shared_enabled, these replace what is stored:
+   * unset clears the value, back to the deployment default, and never shrinks a volume. CPU and
+   * memory apply at the next cold boot only.
+   *
+   * @generated from field: optional uint32 vcpus = 6;
+   */
+  vcpus?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 mem_mib = 7;
+   */
+  memMib?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 workspace_gib = 8;
+   */
+  workspaceGib?: number | undefined;
 };
 
 /**
@@ -456,6 +571,62 @@ export const ResetResponseSchema: GenMessage<ResetResponse> = /*@__PURE__*/
   messageDesc(file_computer_v1_computer, 13);
 
 /**
+ * @generated from message computer.v1.RestartToApplyRequest
+ */
+export type RestartToApplyRequest = Message<"computer.v1.RestartToApplyRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * Stop running programs too: a cold boot ends them. Without it, running programs refuse the restart.
+   *
+   * @generated from field: bool confirm_stop_programs = 3;
+   */
+  confirmStopPrograms: boolean;
+};
+
+/**
+ * Describes the message computer.v1.RestartToApplyRequest.
+ * Use `create(RestartToApplyRequestSchema)` to create a new message.
+ */
+export const RestartToApplyRequestSchema: GenMessage<RestartToApplyRequest> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 14);
+
+/**
+ * @generated from message computer.v1.RestartToApplyResponse
+ */
+export type RestartToApplyResponse = Message<"computer.v1.RestartToApplyResponse"> & {
+  /**
+   * @generated from field: string vm_id = 1;
+   */
+  vmId: string;
+
+  /**
+   * @generated from field: computer.v1.VmState state = 2;
+   */
+  state: VmState;
+
+  /**
+   * @generated from field: int32 version = 3;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message computer.v1.RestartToApplyResponse.
+ * Use `create(RestartToApplyResponseSchema)` to create a new message.
+ */
+export const RestartToApplyResponseSchema: GenMessage<RestartToApplyResponse> = /*@__PURE__*/
+  messageDesc(file_computer_v1_computer, 15);
+
+/**
  * @generated from message computer.v1.OpenStreamRequest
  */
 export type OpenStreamRequest = Message<"computer.v1.OpenStreamRequest"> & {
@@ -494,7 +665,7 @@ export type OpenStreamRequest = Message<"computer.v1.OpenStreamRequest"> & {
  * Use `create(OpenStreamRequestSchema)` to create a new message.
  */
 export const OpenStreamRequestSchema: GenMessage<OpenStreamRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 14);
+  messageDesc(file_computer_v1_computer, 16);
 
 /**
  * @generated from message computer.v1.OpenStreamResponse
@@ -513,7 +684,7 @@ export type OpenStreamResponse = Message<"computer.v1.OpenStreamResponse"> & {
  * Use `create(OpenStreamResponseSchema)` to create a new message.
  */
 export const OpenStreamResponseSchema: GenMessage<OpenStreamResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 15);
+  messageDesc(file_computer_v1_computer, 17);
 
 /**
  * @generated from message computer.v1.GetControlRequest
@@ -535,7 +706,7 @@ export type GetControlRequest = Message<"computer.v1.GetControlRequest"> & {
  * Use `create(GetControlRequestSchema)` to create a new message.
  */
 export const GetControlRequestSchema: GenMessage<GetControlRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 16);
+  messageDesc(file_computer_v1_computer, 18);
 
 /**
  * @generated from message computer.v1.AcquireControlRequest
@@ -564,7 +735,7 @@ export type AcquireControlRequest = Message<"computer.v1.AcquireControlRequest">
  * Use `create(AcquireControlRequestSchema)` to create a new message.
  */
 export const AcquireControlRequestSchema: GenMessage<AcquireControlRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 17);
+  messageDesc(file_computer_v1_computer, 19);
 
 /**
  * @generated from message computer.v1.ReleaseControlRequest
@@ -591,7 +762,7 @@ export type ReleaseControlRequest = Message<"computer.v1.ReleaseControlRequest">
  * Use `create(ReleaseControlRequestSchema)` to create a new message.
  */
 export const ReleaseControlRequestSchema: GenMessage<ReleaseControlRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 18);
+  messageDesc(file_computer_v1_computer, 20);
 
 /**
  * @generated from message computer.v1.RequestControlRequest
@@ -613,7 +784,7 @@ export type RequestControlRequest = Message<"computer.v1.RequestControlRequest">
  * Use `create(RequestControlRequestSchema)` to create a new message.
  */
 export const RequestControlRequestSchema: GenMessage<RequestControlRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 19);
+  messageDesc(file_computer_v1_computer, 21);
 
 /**
  * @generated from message computer.v1.ControlResponse
@@ -649,7 +820,7 @@ export type ControlResponse = Message<"computer.v1.ControlResponse"> & {
  * Use `create(ControlResponseSchema)` to create a new message.
  */
 export const ControlResponseSchema: GenMessage<ControlResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 20);
+  messageDesc(file_computer_v1_computer, 22);
 
 /**
  * @generated from message computer.v1.ExecuteComputerActionRequest
@@ -724,7 +895,7 @@ export type ExecuteComputerActionRequest = Message<"computer.v1.ExecuteComputerA
  * Use `create(ExecuteComputerActionRequestSchema)` to create a new message.
  */
 export const ExecuteComputerActionRequestSchema: GenMessage<ExecuteComputerActionRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 21);
+  messageDesc(file_computer_v1_computer, 23);
 
 /**
  * Same fields (1-10) and meaning as ExecuteComputerActionRequest, for a files@1 tool_ref.
@@ -794,7 +965,7 @@ export type ExecuteFileActionRequest = Message<"computer.v1.ExecuteFileActionReq
  * Use `create(ExecuteFileActionRequestSchema)` to create a new message.
  */
 export const ExecuteFileActionRequestSchema: GenMessage<ExecuteFileActionRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 22);
+  messageDesc(file_computer_v1_computer, 24);
 
 /**
  * @generated from message computer.v1.ExecuteFileActionResponse
@@ -828,7 +999,7 @@ export type ExecuteFileActionResponse = Message<"computer.v1.ExecuteFileActionRe
  * Use `create(ExecuteFileActionResponseSchema)` to create a new message.
  */
 export const ExecuteFileActionResponseSchema: GenMessage<ExecuteFileActionResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 23);
+  messageDesc(file_computer_v1_computer, 25);
 
 /**
  * @generated from message computer.v1.ExecuteComputerActionResponse
@@ -873,7 +1044,7 @@ export type ExecuteComputerActionResponse = Message<"computer.v1.ExecuteComputer
  * Use `create(ExecuteComputerActionResponseSchema)` to create a new message.
  */
 export const ExecuteComputerActionResponseSchema: GenMessage<ExecuteComputerActionResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 24);
+  messageDesc(file_computer_v1_computer, 26);
 
 /**
  * @generated from message computer.v1.PutSharedFileRequest
@@ -935,7 +1106,7 @@ export type PutSharedFileRequest = Message<"computer.v1.PutSharedFileRequest"> &
  * Use `create(PutSharedFileRequestSchema)` to create a new message.
  */
 export const PutSharedFileRequestSchema: GenMessage<PutSharedFileRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 25);
+  messageDesc(file_computer_v1_computer, 27);
 
 /**
  * @generated from message computer.v1.PutSharedFileResponse
@@ -968,7 +1139,7 @@ export type PutSharedFileResponse = Message<"computer.v1.PutSharedFileResponse">
  * Use `create(PutSharedFileResponseSchema)` to create a new message.
  */
 export const PutSharedFileResponseSchema: GenMessage<PutSharedFileResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 26);
+  messageDesc(file_computer_v1_computer, 28);
 
 /**
  * @generated from message computer.v1.CommitSharedFileRequest
@@ -1020,7 +1191,7 @@ export type CommitSharedFileRequest = Message<"computer.v1.CommitSharedFileReque
  * Use `create(CommitSharedFileRequestSchema)` to create a new message.
  */
 export const CommitSharedFileRequestSchema: GenMessage<CommitSharedFileRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 27);
+  messageDesc(file_computer_v1_computer, 29);
 
 /**
  * @generated from message computer.v1.MoveSharedFileRequest
@@ -1062,7 +1233,7 @@ export type MoveSharedFileRequest = Message<"computer.v1.MoveSharedFileRequest">
  * Use `create(MoveSharedFileRequestSchema)` to create a new message.
  */
 export const MoveSharedFileRequestSchema: GenMessage<MoveSharedFileRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 28);
+  messageDesc(file_computer_v1_computer, 30);
 
 /**
  * @generated from message computer.v1.DeleteSharedFileRequest
@@ -1099,7 +1270,7 @@ export type DeleteSharedFileRequest = Message<"computer.v1.DeleteSharedFileReque
  * Use `create(DeleteSharedFileRequestSchema)` to create a new message.
  */
 export const DeleteSharedFileRequestSchema: GenMessage<DeleteSharedFileRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 29);
+  messageDesc(file_computer_v1_computer, 31);
 
 /**
  * @generated from message computer.v1.ListSharedChangesRequest
@@ -1141,7 +1312,7 @@ export type ListSharedChangesRequest = Message<"computer.v1.ListSharedChangesReq
  * Use `create(ListSharedChangesRequestSchema)` to create a new message.
  */
 export const ListSharedChangesRequestSchema: GenMessage<ListSharedChangesRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 30);
+  messageDesc(file_computer_v1_computer, 32);
 
 /**
  * Metadata of one shared file.
@@ -1194,7 +1365,7 @@ export type SharedFile = Message<"computer.v1.SharedFile"> & {
  * Use `create(SharedFileSchema)` to create a new message.
  */
 export const SharedFileSchema: GenMessage<SharedFile> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 31);
+  messageDesc(file_computer_v1_computer, 33);
 
 /**
  * @generated from message computer.v1.SharedFileResponse
@@ -1211,7 +1382,7 @@ export type SharedFileResponse = Message<"computer.v1.SharedFileResponse"> & {
  * Use `create(SharedFileResponseSchema)` to create a new message.
  */
 export const SharedFileResponseSchema: GenMessage<SharedFileResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 32);
+  messageDesc(file_computer_v1_computer, 34);
 
 /**
  * @generated from message computer.v1.DeleteSharedFileResponse
@@ -1230,7 +1401,7 @@ export type DeleteSharedFileResponse = Message<"computer.v1.DeleteSharedFileResp
  * Use `create(DeleteSharedFileResponseSchema)` to create a new message.
  */
 export const DeleteSharedFileResponseSchema: GenMessage<DeleteSharedFileResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 33);
+  messageDesc(file_computer_v1_computer, 35);
 
 /**
  * @generated from message computer.v1.SharedFileChange
@@ -1263,7 +1434,7 @@ export type SharedFileChange = Message<"computer.v1.SharedFileChange"> & {
  * Use `create(SharedFileChangeSchema)` to create a new message.
  */
 export const SharedFileChangeSchema: GenMessage<SharedFileChange> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 34);
+  messageDesc(file_computer_v1_computer, 36);
 
 /**
  * @generated from message computer.v1.ListSharedChangesResponse
@@ -1295,7 +1466,7 @@ export type ListSharedChangesResponse = Message<"computer.v1.ListSharedChangesRe
  * Use `create(ListSharedChangesResponseSchema)` to create a new message.
  */
 export const ListSharedChangesResponseSchema: GenMessage<ListSharedChangesResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 35);
+  messageDesc(file_computer_v1_computer, 37);
 
 /**
  * @generated from message computer.v1.ListPackagesRequest
@@ -1317,7 +1488,7 @@ export type ListPackagesRequest = Message<"computer.v1.ListPackagesRequest"> & {
  * Use `create(ListPackagesRequestSchema)` to create a new message.
  */
 export const ListPackagesRequestSchema: GenMessage<ListPackagesRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 36);
+  messageDesc(file_computer_v1_computer, 38);
 
 /**
  * A package the user approved.
@@ -1345,7 +1516,7 @@ export type ApprovedPackage = Message<"computer.v1.ApprovedPackage"> & {
  * Use `create(ApprovedPackageSchema)` to create a new message.
  */
 export const ApprovedPackageSchema: GenMessage<ApprovedPackage> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 37);
+  messageDesc(file_computer_v1_computer, 39);
 
 /**
  * A package a reinstall did not install, and why.
@@ -1371,7 +1542,7 @@ export type PackageFailure = Message<"computer.v1.PackageFailure"> & {
  * Use `create(PackageFailureSchema)` to create a new message.
  */
 export const PackageFailureSchema: GenMessage<PackageFailure> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 38);
+  messageDesc(file_computer_v1_computer, 40);
 
 /**
  * A reinstall offer for the packages a VM came up missing.
@@ -1425,7 +1596,7 @@ export type Offer = Message<"computer.v1.Offer"> & {
  * Use `create(OfferSchema)` to create a new message.
  */
 export const OfferSchema: GenMessage<Offer> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 39);
+  messageDesc(file_computer_v1_computer, 41);
 
 /**
  * @generated from message computer.v1.ListPackagesResponse
@@ -1458,7 +1629,7 @@ export type ListPackagesResponse = Message<"computer.v1.ListPackagesResponse"> &
  * Use `create(ListPackagesResponseSchema)` to create a new message.
  */
 export const ListPackagesResponseSchema: GenMessage<ListPackagesResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 40);
+  messageDesc(file_computer_v1_computer, 42);
 
 /**
  * @generated from message computer.v1.AnswerOfferRequest
@@ -1499,7 +1670,7 @@ export type AnswerOfferRequest = Message<"computer.v1.AnswerOfferRequest"> & {
  * Use `create(AnswerOfferRequestSchema)` to create a new message.
  */
 export const AnswerOfferRequestSchema: GenMessage<AnswerOfferRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 41);
+  messageDesc(file_computer_v1_computer, 43);
 
 /**
  * @generated from message computer.v1.AnswerOfferResponse
@@ -1518,7 +1689,7 @@ export type AnswerOfferResponse = Message<"computer.v1.AnswerOfferResponse"> & {
  * Use `create(AnswerOfferResponseSchema)` to create a new message.
  */
 export const AnswerOfferResponseSchema: GenMessage<AnswerOfferResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 42);
+  messageDesc(file_computer_v1_computer, 44);
 
 /**
  * @generated from message computer.v1.ForgetPackageRequest
@@ -1542,7 +1713,7 @@ export type ForgetPackageRequest = Message<"computer.v1.ForgetPackageRequest"> &
  * Use `create(ForgetPackageRequestSchema)` to create a new message.
  */
 export const ForgetPackageRequestSchema: GenMessage<ForgetPackageRequest> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 43);
+  messageDesc(file_computer_v1_computer, 45);
 
 /**
  * @generated from message computer.v1.ForgetPackageResponse
@@ -1555,7 +1726,7 @@ export type ForgetPackageResponse = Message<"computer.v1.ForgetPackageResponse">
  * Use `create(ForgetPackageResponseSchema)` to create a new message.
  */
 export const ForgetPackageResponseSchema: GenMessage<ForgetPackageResponse> = /*@__PURE__*/
-  messageDesc(file_computer_v1_computer, 44);
+  messageDesc(file_computer_v1_computer, 46);
 
 /**
  * Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -1801,7 +1972,9 @@ export const Computer: GenService<{
    * Saves the agent's computer settings and appends one computer.settings_changed event, in one
    * transaction. ABORTED ("version_conflict") when expected_version is stale (nothing changes);
    * PERMISSION_DENIED when the user does not own the agent. A change applies the next time the
-   * computer wakes.
+   * computer wakes. Only the Platform API may call it. A size refused answers INVALID_ARGUMENT
+   * ("size_above_cap", "size_below_default" or "workspace_cannot_shrink"); nothing is clamped. A
+   * saved size changes nothing on a running VM: CPU and memory apply at the next cold boot only.
    *
    * @generated from rpc computer.v1.Computer.UpdateComputerSettings
    */
@@ -1839,6 +2012,26 @@ export const Computer: GenService<{
     methodKind: "unary";
     input: typeof ResetRequestSchema;
     output: typeof ResetResponseSchema;
+  },
+  /**
+   * Cold-boots the agent's VM so that its stored size applies, keeping the workspace volume. Only
+   * the Platform API may call it. Looks at every agent on the VM: its desktops, its program owners
+   * and the owner of an isolated VM. FAILED_PRECONDITION when that would hurt running work:
+   * "restart_input_held" (the user holds the input of one of them, a handoff is pending or control
+   * was requested), "restart_tasks_unfinished" (one of them has an unfinished task),
+   * "restart_programs_running" (programs run, or the daemon cannot say, and confirm_stop_programs
+   * is false). NOT_FOUND ("vm_not_found") when the VM does not exist or the agent is not on it:
+   * nothing boots. FAILED_PRECONDITION ("restart_in_progress") while the VM is already starting:
+   * nothing boots again. Also clears a recorded size failure, so the stored size is tried again.
+   * Answers the STARTING row as soon as the checks passed and the reset is claimed; the boot goes
+   * on after the answer, and GetStatus shows when it is RUNNING (or FAILED).
+   *
+   * @generated from rpc computer.v1.Computer.RestartToApply
+   */
+  restartToApply: {
+    methodKind: "unary";
+    input: typeof RestartToApplyRequestSchema;
+    output: typeof RestartToApplyResponseSchema;
   },
   /**
    * Deletes the agent's own isolated VM; never the user's shared VM. Only the Platform API may

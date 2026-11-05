@@ -15,6 +15,7 @@ async fn placement_follows_the_agents_settings() {
                 isolated: true,
                 shared_enabled: false,
                 expected_version: 0,
+                ..Change::default()
             },
         )
         .await

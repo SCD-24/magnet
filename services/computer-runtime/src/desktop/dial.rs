@@ -278,6 +278,7 @@ mod url_tests {
             kind: VmKind::Shared,
             agent_id: None,
             image_version: "img".into(),
+            size: None,
         };
         assert_eq!(
             dialer.url(&vm),
@@ -357,6 +358,7 @@ mod inline_tests {
             kind: VmKind::Shared,
             agent_id: None,
             image_version: "base-1".to_string(),
+            size: None,
         };
 
         let err = dialer.connect(&vm).await.unwrap_err();

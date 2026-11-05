@@ -12,6 +12,7 @@ use async_trait::async_trait;
 
 use crate::machine::{DeleteReason, VmKind, VmState};
 use crate::settings::{apply, Change, Settings, SettingsChange, SettingsStore};
+use crate::size::{SizeFailure, VmSize};
 use crate::store::{
     DesktopRow, DesktopState, IdleVm, NewVm, Pending, StateChange, StoreError, VmDeleted, VmKey,
     VmOp, VmRow, VmStore,
@@ -234,6 +235,7 @@ impl VmStore for MemStore {
             shared_enabled: new.shared_enabled,
             image_version: new.image_version.clone(),
             image_digest: None,
+            booted: None,
             last_active_at: now,
             state_changed_at: now,
             version: 1,
@@ -376,6 +378,30 @@ impl VmStore for MemStore {
         stored.image_digest = digest.map(str::to_string);
         stored.version += 1;
         Ok(Some(stored.clone()))
+    }
+
+    async fn set_booted_size(
+        &self,
+        row: &VmRow,
+        size: VmSize,
+    ) -> Result<Option<VmRow>, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let Some(stored) = g
+            .rows
+            .iter_mut()
+            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)
+        else {
+            return Ok(None);
+        };
+        stored.booted = Some(size);
+        stored.version += 1;
+        Ok(Some(stored.clone()))
+    }
+
+    async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError> {
+        let g = self.0.lock().unwrap();
+        let on_vm = g.desktops.iter().filter(|d| d.vm_id == vm.id);
+        Ok(on_vm.map(|d| d.agent_id.clone()).collect())
     }
 
     async fn touch(&self, row: &VmRow, now: i64) -> Result<(), StoreError> {
@@ -556,5 +582,19 @@ impl SettingsStore for MemStore {
             });
         }
         Ok(saved)
+    }
+
+    async fn set_size_failure(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        failure: Option<SizeFailure>,
+    ) -> Result<(), StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let key = (user_id.to_string(), agent_id.to_string());
+        if let Some(settings) = g.settings.get_mut(&key) {
+            settings.size_failure = failure;
+        }
+        Ok(())
     }
 }

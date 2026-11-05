@@ -341,6 +341,10 @@ pub(super) mod tests;
 mod hibernate_tests;
 
 #[cfg(test)]
+#[path = "size_boot_tests.rs"]
+mod size_boot_tests;
+
+#[cfg(test)]
 mod destroy_tests {
     use std::path::PathBuf;
 

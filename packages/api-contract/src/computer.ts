@@ -123,11 +123,43 @@ export type ComputerControlResponse = z.infer<typeof ComputerControlResponse>;
  */
 export const COMPUTER_SETTINGS_MAX_VERSION = 2_147_483_647;
 
+/** Largest vCPU count a client may send; the runtime's per-host cap is the real limit. */
+export const COMPUTER_VCPUS_LIMIT = 256;
+/** Largest memory (MiB) a client may send; the runtime's per-host cap is the real limit. */
+export const COMPUTER_MEM_MIB_LIMIT = 4_194_304;
+/** Largest disk (GiB) a client may send; the runtime's per-host cap is the real limit. */
+export const COMPUTER_WORKSPACE_GIB_LIMIT = 65_536;
+
+/** Why the last size change did not take effect on the running computer. */
+export const COMPUTER_SIZE_FAILURE_REASONS = [
+  'host_memory_insufficient',
+  'workspace_grow_failed',
+  'boot_failed',
+  'size_above_cap',
+] as const;
+
+/** Refusals of a size save (HTTP 400); the code is the `code` of the error body. */
+export const COMPUTER_SIZE_REFUSALS = [
+  'size_above_cap',
+  'size_below_default',
+  'workspace_cannot_shrink',
+] as const;
+
+/** Refusals of a restart (HTTP 409); the code is the `code` of the error body. */
+export const COMPUTER_RESTART_REFUSALS = [
+  'restart_input_held',
+  'restart_tasks_unfinished',
+  'restart_programs_running',
+  'restart_in_progress',
+  'restart_conflict',
+] as const;
+
 /**
  * An agent's computer settings, `GET /v1/agents/{id}/computer/settings`. By default an agent
  * works in the user's one shared VM; `isolated` gives it a VM of its own, and `shared_enabled`
  * mounts the user's /shared folder into that isolated VM (a shared VM always has it, so the flag
- * only matters while `isolated` is true). A change applies the next time the computer wakes.
+ * only matters while `isolated` is true). The placement applies the next time the computer wakes;
+ * a size applies when the computer restarts.
  */
 export const ComputerSettings = z.object({
   /** True when the agent has its own VM instead of the user's shared one. */
@@ -136,17 +168,53 @@ export const ComputerSettings = z.object({
   shared_enabled: z.boolean(),
   /** Optimistic-concurrency version; 0 while the settings were never saved (defaults). */
   version: z.number().int().min(0),
+  /** Stored vCPUs of an isolated VM; null means the default. */
+  vcpus: z.number().int().positive().nullable(),
+  /** Stored memory in MiB; null means the default. */
+  mem_mib: z.number().int().positive().nullable(),
+  /** Stored disk in GiB; null means the default. It can only grow. */
+  workspace_gib: z.number().int().positive().nullable(),
+  /** The deployment defaults (also the smallest size). */
+  default_vcpus: z.number().int().min(0),
+  default_mem_mib: z.number().int().min(0),
+  default_workspace_gib: z.number().int().min(0),
+  /** The largest sizes the deployment allows. */
+  max_vcpus: z.number().int().min(0),
+  max_mem_mib: z.number().int().min(0),
+  max_workspace_gib: z.number().int().min(0),
+  /** The size the running computer booted with; null while unknown. */
+  booted_vcpus: z.number().int().nullable(),
+  booted_mem_mib: z.number().int().nullable(),
+  booted_workspace_gib: z.number().int().nullable(),
+  /** Why the stored size is not running; null when nothing failed. */
+  size_failure_reason: z.string().nullable(),
+  /** True while the computer runs background programs a restart would stop. */
+  programs_running: z.boolean(),
+  /** Agents on the agent's VM; 0 when it has none yet. */
+  agents_on_vm: z.number().int().min(0),
 });
 /** Inferred type of {@link ComputerSettings}. */
 export type ComputerSettings = z.infer<typeof ComputerSettings>;
 
-/** Body of `PUT /v1/agents/{id}/computer/settings`. */
+/**
+ * Body of `PUT /v1/agents/{id}/computer/settings`. A size field left out keeps the stored value;
+ * `null` clears it back to the default.
+ */
 export const PutComputerSettings = z
   .object({
     isolated: z.boolean(),
     shared_enabled: z.boolean(),
     /** The `version` the client saw (0 when never saved); a stale one is refused with 409. */
     expected_version: z.number().int().min(0).max(COMPUTER_SETTINGS_MAX_VERSION),
+    vcpus: z.number().int().positive().max(COMPUTER_VCPUS_LIMIT).nullable().optional(),
+    mem_mib: z.number().int().positive().max(COMPUTER_MEM_MIB_LIMIT).nullable().optional(),
+    workspace_gib: z
+      .number()
+      .int()
+      .positive()
+      .max(COMPUTER_WORKSPACE_GIB_LIMIT)
+      .nullable()
+      .optional(),
   })
   .strict();
 /** Inferred type of {@link PutComputerSettings}. */
@@ -159,6 +227,25 @@ export const ComputerSettingsSaved = ComputerSettings.extend({
 });
 /** Inferred type of {@link ComputerSettingsSaved}. */
 export type ComputerSettingsSaved = z.infer<typeof ComputerSettingsSaved>;
+
+/** Body of `POST /v1/agents/{id}/computer/restart`. */
+export const RestartComputer = z
+  .object({
+    /** True when the user agreed that background programs stop and do not come back. */
+    confirm_stop_programs: z.boolean(),
+  })
+  .strict();
+/** Inferred type of {@link RestartComputer}. */
+export type RestartComputer = z.infer<typeof RestartComputer>;
+
+/** Response of `POST /v1/agents/{id}/computer/restart`: the computer after the restart began. */
+export const ComputerRestarted = z.object({
+  vm_id: z.string(),
+  state: z.string(),
+  version: z.number().int().min(0),
+});
+/** Inferred type of {@link ComputerRestarted}. */
+export type ComputerRestarted = z.infer<typeof ComputerRestarted>;
 
 /** Shape of a package name the runtime accepts (apt style: lowercase, digits, `+`, `.`, `-`). */
 export const PACKAGE_NAME_PATTERN = /^[a-z0-9][a-z0-9+.-]{1,62}$/;

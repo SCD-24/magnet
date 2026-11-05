@@ -260,6 +260,7 @@ async fn the_shared_flag_is_not_written_under_a_live_claim() {
         isolated: true,
         shared_enabled: true,
         expected_version: 0,
+        ..Change::default()
     };
     e.lifecycle
         .update_settings(&user, &agent, &change)

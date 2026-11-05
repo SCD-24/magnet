@@ -34,17 +34,13 @@ import {
   stubVerifier,
 } from '../../../../services/platform-api/src/test-helpers.js';
 
+import type { ComputerRpc, Settings } from './computer-settings-stub.js';
+import { ALLOWED, plain, STUB_LIMITS } from './computer-settings-stub.js';
+
 /** Which of the two seeded users makes a request: `u` owns the agents, `v` is a stranger. */
 export type Caller = 'u' | 'v';
 
-/** The Computer RPCs the stub implements (and can be told to fail). */
-export type ComputerRpc =
-  | 'getComputerSettings'
-  | 'updateComputerSettings'
-  | 'ensureRunning'
-  | 'getStatus'
-  | 'getControl'
-  | 'openStream';
+export type { ComputerRpc } from './computer-settings-stub.js';
 
 /** One request the Computer stub received: the RPC and the message fields as sent. */
 export interface StubCall {
@@ -88,6 +84,8 @@ export interface ComputerSettingsHarness {
   getSettings(user: Caller, agentId: string): Promise<Response>;
   /** PUT settings; a string body is sent as is, anything else as JSON. */
   putSettings(user: Caller, agentId: string, body: unknown): Promise<Response>;
+  /** POST a restart; a string body is sent as is, anything else as JSON, none sends no body. */
+  restart(user: Caller, agentId: string, body?: unknown): Promise<Response>;
   /** POST a view ticket. */
   ticket(user: Caller, agentId: string): Promise<Response>;
   /** GET the computer status. */
@@ -100,37 +98,12 @@ export interface ComputerSettingsHarness {
   close(): Promise<void>;
 }
 
-interface Settings {
-  isolated: boolean;
-  sharedEnabled: boolean;
-  version: number;
-}
-
 const ROLE_REGISTRY = 'registry_service';
 const ROLE_COMPUTER = 'platform_api_computer';
 const TICKET_SECRET = 'computer-settings-harness-secret';
 const HTTP_SWITCHING = 101;
 const POLL_MS = 60_000;
 const DEFAULTS: Settings = { isolated: false, sharedEnabled: false, version: 0 };
-/** Message fields a caller may send, per RPC; anything else would be a placement choice. */
-const IDS = ['userId', 'agentId'];
-const ALLOWED: Record<ComputerRpc, string[]> = {
-  getComputerSettings: IDS,
-  updateComputerSettings: [...IDS, 'isolated', 'sharedEnabled', 'expectedVersion'],
-  ensureRunning: IDS,
-  getStatus: IDS,
-  getControl: IDS,
-  openStream: [...IDS, 'data'],
-};
-
-/** The message without protobuf bookkeeping, as a plain record. */
-function plain(msg: object): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...msg };
-  delete out['$typeName'];
-  delete out['$unknown'];
-  return out;
-}
-
 /** State of the recording Computer Runtime stub. */
 function createStubState() {
   const settings = new Map<string, Settings>();
@@ -163,7 +136,7 @@ function computerRoutes(state: StubState): (router: ConnectRouter) => void {
     router.service(Computer, {
       getComputerSettings(req) {
         state.enter('getComputerSettings', req);
-        return { ...state.settingsOf(req.userId, req.agentId) };
+        return { ...state.settingsOf(req.userId, req.agentId), ...STUB_LIMITS };
       },
       updateComputerSettings(req) {
         state.enter('updateComputerSettings', req);
@@ -175,9 +148,16 @@ function computerRoutes(state: StubState): (router: ConnectRouter) => void {
           isolated: req.isolated,
           sharedEnabled: req.sharedEnabled,
           version: current.version + 1,
+          vcpus: req.vcpus,
+          memMib: req.memMib,
+          workspaceGib: req.workspaceGib,
         };
         state.settings.set(`${req.userId}/${req.agentId}`, next);
-        return next;
+        return { ...next, ...STUB_LIMITS };
+      },
+      restartToApply(req) {
+        state.enter('restartToApply', req);
+        return { vmId: state.vmOf(req.userId, req.agentId), state: VmState.STARTING, version: 2 };
       },
       ensureRunning(req) {
         state.enter('ensureRunning', req);
@@ -354,6 +334,8 @@ export async function startComputerSettingsHarness(
     getSettings: (user, agentId) => send('GET', `/v1/agents/${agentId}/computer/settings`, user),
     putSettings: (user, agentId, body) =>
       send('PUT', `/v1/agents/${agentId}/computer/settings`, user, body),
+    restart: (user, agentId, body) =>
+      send('POST', `/v1/agents/${agentId}/computer/restart`, user, body),
     ticket: (user, agentId) => send('POST', `/v1/agents/${agentId}/computer/view-ticket`, user),
     status: (user, agentId) => send('GET', `/v1/agents/${agentId}/computer`, user),
     async openStream(user, ticket, agentId) {

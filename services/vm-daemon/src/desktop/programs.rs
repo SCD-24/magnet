@@ -52,7 +52,9 @@ pub const EPHEMERAL_RANGE_SYSCTL: &str = "/proc/sys/net/ipv4/ip_local_port_range
 const EPHEMERAL_PORT_RANGE: &str = "49000 60999";
 const EPHEMERAL_PORT_MIN: u16 = 49_000;
 /// Default `MemoryMax` of an agent's programs together. The per-unit default of 2G equals the
-/// whole guest, so one program could OOM it.
+/// whole guest, so one program could OOM it. This is the value on a guest of 2 GiB or less;
+/// `limits::scale_to_guest` raises it on a bigger guest. Like every limit it is a ceiling, not
+/// a reservation.
 pub(super) const DEFAULT_PROGRAM_MEMORY_MAX: &str = "768M";
 
 /// The daemon's default health port (`DEFAULT_PORT` in main.rs).

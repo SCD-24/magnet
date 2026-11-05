@@ -6,6 +6,7 @@ import type {
 } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerAccess } from '../computerApi';
+import { settingsFixture } from './computerFixtures';
 import { COMPUTER_DOCS_URL, ComputerSection } from './ComputerSection';
 import { SLEEP_POLL_MS } from './statusPoller';
 import { HIDDEN_DISCONNECT_MS } from './useLiveView';
@@ -69,11 +70,7 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
     expires_in: 60 as const,
   }));
   const setControl = jest.fn<Promise<ComputerControlResponse>, [string, unknown]>();
-  const getComputerSettings = jest.fn(async () => ({
-    isolated: false,
-    shared_enabled: true,
-    version: 0,
-  }));
+  const getComputerSettings = jest.fn(async () => settingsFixture({ shared_enabled: true }));
   const putComputerSettings = jest.fn();
   const access: ComputerAccess = {
     api: {
@@ -82,6 +79,7 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
       setControl,
       getComputerSettings,
       putComputerSettings,
+      restartComputer: jest.fn(),
       deleteOwnComputer: jest.fn(),
       listPackages: jest.fn(async () => ({ approved: [], offer: null, shared: false })),
       answerOffer: jest.fn(),

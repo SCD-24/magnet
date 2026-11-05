@@ -156,6 +156,7 @@ fn change(isolated: bool, shared_enabled: bool, expected_version: i32) -> Change
         isolated,
         shared_enabled,
         expected_version,
+        ..Change::default()
     }
 }
 
@@ -217,7 +218,8 @@ async fn no_row_means_defaults_and_versions_chain_with_conflicts_keeping_current
         Settings {
             isolated: true,
             shared_enabled: false,
-            version: 1
+            version: 1,
+            ..Settings::DEFAULT
         }
     );
     let v2 = e
@@ -269,6 +271,9 @@ async fn each_save_appends_exactly_one_system_event_and_a_conflict_none() {
             "isolated": true,
             "shared_enabled": false,
             "version": 1,
+            "vcpus": null,
+            "mem_mib": null,
+            "workspace_gib": null,
         })
     );
 
@@ -295,6 +300,9 @@ async fn each_save_appends_exactly_one_system_event_and_a_conflict_none() {
             "isolated": false,
             "shared_enabled": true,
             "version": 2,
+            "vcpus": null,
+            "mem_mib": null,
+            "workspace_gib": null,
         })
     );
 }
@@ -774,6 +782,15 @@ impl SettingsStore for BrokenSettings {
         _: &Change,
         _: i64,
     ) -> Result<Option<Settings>, StoreError> {
+        Err(StoreError::Backend("settings down".into()))
+    }
+
+    async fn set_size_failure(
+        &self,
+        _: &str,
+        _: &str,
+        _: Option<computer_runtime::size::SizeFailure>,
+    ) -> Result<(), StoreError> {
         Err(StoreError::Backend("settings down".into()))
     }
 }

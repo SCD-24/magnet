@@ -80,9 +80,16 @@ mod programs;
 mod ready;
 mod reconcile;
 mod renew;
+mod reset;
+mod restart;
+mod size;
 mod state;
 
 use desktop::DaemonGate;
+
+pub(crate) use lease::DEADLINE_LEASES;
+
+pub use restart::SettingsView;
 
 /// How many times a call re-reads after losing a race before giving up.
 const MAX_ATTEMPTS: usize = 5;
@@ -237,13 +244,23 @@ impl Lifecycle {
     /// `PERMISSION_DENIED` when `user_id` does not own the agent. `shared_enabled` is honoured
     /// at once by shared-folder calls and `GetStatus`; the VM row and the desktop mount follow
     /// at the next wake or `ensure_desktop`. A placement change marks the agent's programs on the
-    /// VM it left for stopping: the next idle scan or wake stops them.
+    /// VM it left for stopping: the next idle scan or wake stops them. A size outside the
+    /// deployment's limits answers `INVALID_ARGUMENT` ([`crate::size::validate`]). A saved size
+    /// resets nothing: CPU and memory apply at the next cold boot only.
     pub async fn update_settings(
         &self,
         user_id: &str,
         agent_id: &str,
         change: &Change,
     ) -> Result<Settings, Status> {
+        if change.size.is_set() {
+            let held = self.settings.get(user_id, agent_id).await?;
+            if held.version != change.expected_version {
+                return Err(version_conflict());
+            }
+            let limits = self.driver.size_limits();
+            crate::size::validate(&change.size, &held.size, &limits)?;
+        }
         let now = self.clock.now_secs();
         let saved = self
             .settings

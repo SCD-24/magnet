@@ -12,6 +12,8 @@ mod programs;
 mod ready;
 mod renewal;
 mod reset;
+mod restart;
+mod size;
 mod wake_sleep;
 
 use common::{Fixture, TimedFixture};

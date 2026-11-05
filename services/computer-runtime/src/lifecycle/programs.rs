@@ -171,7 +171,7 @@ impl Lifecycle {
     /// as yes and the row stays for the next scan; the hold it causes ends with the owner's
     /// unfinished task, because that is read first. Epoch-guarded: a start recorded since keeps
     /// the row.
-    async fn still_has_programs(&self, vm: &VmRow, owner: &ProgramOwner) -> bool {
+    pub(super) async fn still_has_programs(&self, vm: &VmRow, owner: &ProgramOwner) -> bool {
         if owner.start_in_flight(self.clock.now_secs()) {
             return true;
         }

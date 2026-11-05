@@ -8,6 +8,7 @@ use tonic::Status;
 
 use crate::driver::VmSpec;
 use crate::machine::{DeleteReason, VmKind, VmState};
+use crate::size::VmSize;
 
 mod deleted;
 
@@ -113,6 +114,9 @@ pub struct VmRow {
     /// Digest of the image the VM last cold-booted from ([`crate::driver::VmDriver::image_digest`]);
     /// `None` when that image had none, or the VM has not cold-booted since digests were recorded.
     pub image_digest: Option<String>,
+    /// The size the VM last cold-booted at; `None` until a cold boot recorded one. A snapshot
+    /// restore leaves it, as the guest keeps the size it was taken at.
+    pub booted: Option<VmSize>,
     /// Unix seconds of the last activity.
     pub last_active_at: i64,
     /// Unix seconds of the last state change (for a FAILED VM: when it failed).
@@ -134,6 +138,7 @@ impl VmRow {
             kind: self.kind,
             agent_id: self.agent_id.clone(),
             image_version: self.image_version.clone(),
+            size: None,
         }
     }
 
@@ -362,6 +367,15 @@ pub trait VmStore: Send + Sync {
         row: &VmRow,
         digest: Option<&str>,
     ) -> Result<Option<VmRow>, StoreError>;
+
+    /// Records on the VM row the size it just cold-booted at, if its stored `version` still equals
+    /// `row.version`, bumping the version. Written under the caller's own claim. `Ok(None)` when
+    /// another writer got there first. Appends no event.
+    async fn set_booted_size(&self, row: &VmRow, size: VmSize)
+        -> Result<Option<VmRow>, StoreError>;
+
+    /// The agents with a `computer.desktop` row on `vm`, in any desktop state.
+    async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError>;
 
     /// Records activity on a VM without changing its state, bumping its version so a racing
     /// stale-row writer loses. A no-op while a claim is held (live or expired).

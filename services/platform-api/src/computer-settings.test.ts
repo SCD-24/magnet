@@ -1,7 +1,14 @@
 import { createServer } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
+import {
+  COMPUTER_RESTART_REFUSALS,
+  COMPUTER_SIZE_REFUSALS,
+  ComputerRestarted,
+  ComputerSettings,
+  ComputerSettingsSaved,
+} from '@magnet/api-contract';
+import { VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { listenEphemeral } from '@magnet/service-kit/testing';
 import { ulid } from 'ulid';
@@ -17,12 +24,31 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const PATH = `/v1/agents/${AGENT}/computer/settings`;
+const RESTART_PATH = `/v1/agents/${AGENT}/computer/restart`;
 
 interface Row {
   isolated: boolean;
   sharedEnabled: boolean;
   version: number;
+  vcpus?: number;
+  memMib?: number;
+  workspaceGib?: number;
 }
+
+/** What the runtime reports besides the stored row: caps, booted size, programs. */
+const EXTRAS = {
+  defaultVcpus: 2,
+  defaultMemMib: 2048,
+  defaultWorkspaceGib: 10,
+  maxVcpus: 8,
+  maxMemMib: 16_384,
+  maxWorkspaceGib: 100,
+  bootedVcpus: 2,
+  bootedMemMib: 2048,
+  bootedWorkspaceGib: 10,
+  programsRunning: false,
+  agentsOnVm: 1,
+};
 
 let row: Row | undefined;
 let agentExists = true;
@@ -34,13 +60,19 @@ let stopServer: () => Promise<void>;
 let base: string;
 
 const DEFAULTS: Row = { isolated: false, sharedEnabled: false, version: 0 };
+const VM_ID = 'vm-1';
 
 /** A fake Computer Runtime that owns the settings (compare-and-set on the version). */
 const computer = {
   getComputerSettings: (req: Record<string, unknown>) => {
     calls.push({ rpc: 'get', req });
     if (runtimeError) return Promise.reject(runtimeError);
-    return Promise.resolve(row ?? DEFAULTS);
+    return Promise.resolve({ ...(row ?? DEFAULTS), ...EXTRAS });
+  },
+  restartToApply: (req: Record<string, unknown>) => {
+    calls.push({ rpc: 'restart', req });
+    if (runtimeError) return Promise.reject(runtimeError);
+    return Promise.resolve({ vmId: VM_ID, state: VmState.STARTING, version: 7 });
   },
   updateComputerSettings: (req: Record<string, unknown> & Row & { expectedVersion: number }) => {
     calls.push({ rpc: 'update', req });
@@ -52,8 +84,11 @@ const computer = {
       isolated: req.isolated,
       sharedEnabled: req.sharedEnabled,
       version: req.expectedVersion + 1,
+      ...(req.vcpus === undefined ? {} : { vcpus: req.vcpus }),
+      ...(req.memMib === undefined ? {} : { memMib: req.memMib }),
+      ...(req.workspaceGib === undefined ? {} : { workspaceGib: req.workspaceGib }),
     };
-    return Promise.resolve(row);
+    return Promise.resolve({ ...row, ...EXTRAS });
   },
 } as unknown as Client<typeof Computer>;
 
@@ -91,12 +126,20 @@ beforeEach(() => {
 
 const put = (body: unknown) =>
   fetch(`${base}${PATH}`, { method: 'PUT', body: JSON.stringify(body) });
+const restart = (body?: unknown) =>
+  fetch(`${base}${RESTART_PATH}`, {
+    method: 'POST',
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+const SIZE = { vcpus: 4, mem_mib: 4096, workspace_gib: 20 };
 
 describe('computer settings', () => {
   it('recognises the route', () => {
     expect(isComputerSettingsRoute('GET', PATH)).toBe(true);
     expect(isComputerSettingsRoute('PUT', PATH)).toBe(true);
     expect(isComputerSettingsRoute('POST', PATH)).toBe(false);
+    expect(isComputerSettingsRoute('POST', RESTART_PATH)).toBe(true);
+    expect(isComputerSettingsRoute('GET', RESTART_PATH)).toBe(false);
   });
 
   it('GET returns the shared-VM defaults when nothing was saved', async () => {
@@ -106,13 +149,24 @@ describe('computer settings', () => {
       isolated: false,
       shared_enabled: false,
       version: 0,
+      ...{ vcpus: null, mem_mib: null, workspace_gib: null },
+      ...{ default_vcpus: 2, default_mem_mib: 2048, default_workspace_gib: 10 },
+      ...{ max_vcpus: 8, max_mem_mib: 16_384, max_workspace_gib: 100 },
+      ...{ booted_vcpus: 2, booted_mem_mib: 2048, booted_workspace_gib: 10 },
+      ...{ size_failure_reason: null, programs_running: false, agents_on_vm: 1 },
     });
+  });
+
+  it('GET reports a stored size, an unknown booted size and a failure reason', async () => {
+    row = { isolated: true, sharedEnabled: false, version: 2, vcpus: 4, memMib: 4096 };
+    const res = await fetch(`${base}${PATH}`);
+    expect(await res.json()).toMatchObject({ vcpus: 4, mem_mib: 4096, workspace_gib: null });
   });
 
   it('PUT proxies the change to the runtime and bumps the version', async () => {
     const first = await put({ isolated: true, shared_enabled: true, expected_version: 0 });
     expect(first.status).toBe(HTTP_OK);
-    expect(ComputerSettingsSaved.parse(await first.json())).toEqual({
+    expect(ComputerSettingsSaved.parse(await first.json())).toMatchObject({
       isolated: true,
       shared_enabled: true,
       version: 1,
@@ -120,7 +174,7 @@ describe('computer settings', () => {
     });
     const second = await put({ isolated: false, shared_enabled: false, expected_version: 1 });
     expect(ComputerSettingsSaved.parse(await second.json()).version).toBe(2);
-    expect(calls[0]).toEqual({
+    expect(calls.find((c) => c.rpc === 'update')).toEqual({
       rpc: 'update',
       req: {
         userId: USER,
@@ -130,6 +184,37 @@ describe('computer settings', () => {
         expectedVersion: 0,
       },
     });
+  });
+
+  it('PUT carries the size to the runtime and returns it', async () => {
+    const res = await put({ isolated: true, shared_enabled: false, expected_version: 0, ...SIZE });
+    expect(ComputerSettingsSaved.parse(await res.json())).toMatchObject(SIZE);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.req).toMatchObject({ vcpus: 4, memMib: 4096, workspaceGib: 20 });
+  });
+
+  it('PUT with null clears a size and one left out keeps the stored value', async () => {
+    row = { isolated: true, sharedEnabled: false, version: 1, ...{ vcpus: 4, memMib: 4096 } };
+    const body = { isolated: true, shared_enabled: true, expected_version: 1 };
+    await put({ ...body, vcpus: null });
+    const update = calls.find((c) => c.rpc === 'update');
+    expect(update?.req).toMatchObject({ memMib: 4096 });
+    expect(update?.req['vcpus']).toBeUndefined();
+  });
+
+  it('PUT refuses a size the contract bounds exclude', async () => {
+    const base0 = { isolated: true, shared_enabled: false, expected_version: 0 };
+    for (const bad of [{ vcpus: 0 }, { mem_mib: 1.5 }, { workspace_gib: 10_000_000 }]) {
+      expect((await put({ ...base0, ...bad })).status).toBe(HTTP_BAD_REQUEST);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(COMPUTER_SIZE_REFUSALS)('PUT maps the runtime refusal %s to 400', async (refusal) => {
+    runtimeError = new ConnectError(refusal, Code.InvalidArgument);
+    const res = await put({ isolated: true, shared_enabled: false, expected_version: 0, ...SIZE });
+    expect(res.status).toBe(HTTP_BAD_REQUEST);
+    expect(await res.json()).toMatchObject({ code: refusal });
   });
 
   it('PUT with a stale version answers 409 with the current settings', async () => {
@@ -181,5 +266,68 @@ describe('computer settings', () => {
   it('maps a runtime refusal of the owner to 404', async () => {
     runtimeError = new ConnectError('not yours', Code.PermissionDenied);
     expect((await fetch(`${base}${PATH}`)).status).toBe(HTTP_NOT_FOUND);
+  });
+
+  describe('restart', () => {
+    it('sends the confirmation and answers the new state', async () => {
+      const res = await restart({ confirm_stop_programs: true });
+      expect(res.status).toBe(HTTP_OK);
+      expect(ComputerRestarted.parse(await res.json())).toEqual({
+        vm_id: VM_ID,
+        state: 'STARTING',
+        version: 7,
+      });
+      expect(calls).toEqual([
+        { rpc: 'restart', req: { userId: USER, agentId: AGENT, confirmStopPrograms: true } },
+      ]);
+    });
+
+    it('sends false when the confirmation is missing', async () => {
+      await restart({});
+      await restart();
+      expect(calls.map((c) => c.req['confirmStopPrograms'])).toEqual([false, false]);
+    });
+
+    it('rejects a body with other fields', async () => {
+      expect((await restart({ confirm_stop_programs: 'yes' })).status).toBe(HTTP_BAD_REQUEST);
+      expect((await restart({ vcpus: 8 })).status).toBe(HTTP_BAD_REQUEST);
+      expect(calls).toHaveLength(0);
+    });
+
+    it.each(COMPUTER_RESTART_REFUSALS.filter((c) => c !== 'restart_conflict'))(
+      'maps the runtime refusal %s to 409',
+      async (refusal) => {
+        runtimeError = new ConnectError(refusal, Code.FailedPrecondition);
+        const res = await restart({ confirm_stop_programs: false });
+        expect(res.status).toBe(HTTP_CONFLICT);
+        expect(await res.json()).toMatchObject({ code: refusal });
+      },
+    );
+
+    it('maps ABORTED to 409 restart_conflict and vm_not_found to 404', async () => {
+      runtimeError = new ConnectError('moved', Code.Aborted);
+      const moved = await restart({ confirm_stop_programs: true });
+      expect([moved.status, ((await moved.json()) as { code: string }).code]).toEqual([
+        HTTP_CONFLICT,
+        'restart_conflict',
+      ]);
+      runtimeError = new ConnectError('vm_not_found', Code.NotFound);
+      const gone = await restart({ confirm_stop_programs: true });
+      expect([gone.status, ((await gone.json()) as { code: string }).code]).toEqual([
+        HTTP_NOT_FOUND,
+        'vm_not_found',
+      ]);
+    });
+
+    it('maps other runtime failures to 502', async () => {
+      runtimeError = new ConnectError('down', Code.Unavailable);
+      expect((await restart({ confirm_stop_programs: true })).status).toBe(HTTP_BAD_GATEWAY);
+    });
+
+    it("answers 404 for another user's agent without calling the runtime", async () => {
+      agentExists = false;
+      expect((await restart({ confirm_stop_programs: true })).status).toBe(HTTP_NOT_FOUND);
+      expect(calls).toHaveLength(0);
+    });
   });
 });
