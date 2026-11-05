@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::exec::{AGENT_BIN_DIR, SYSTEMD_DEFAULT_PATH};
 use super::programs::{
     raise_port_floor, MAX_PROGRAMS_PER_AGENT, PROGRAM_PORT_MAX, PROGRAM_PORT_MIN,
 };
@@ -120,6 +121,7 @@ fn the_unit_has_the_limits_and_none_of_the_desktop_access() {
         "--no-new-privs".into(),
         "CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP".into(),
         format!("Environment=USER={USER} LOGNAME={USER}"),
+        format!("Environment=PATH={home}/{AGENT_BIN_DIR}:{SYSTEMD_DEFAULT_PATH}"),
         "MemoryMax=768M".into(),
         "MemorySwapMax=0".into(),
         "OOMScoreAdjust=500".into(),

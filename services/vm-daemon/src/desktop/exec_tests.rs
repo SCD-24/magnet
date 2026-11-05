@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use super::capture::RESULT_MAX_BYTES;
 use super::exec::{
-    exec_result, EXEC_COMMAND_MAX_BYTES, EXEC_STDERR_MAX_BYTES, EXEC_STDOUT_MAX_BYTES,
-    EXEC_UNIT_GRACE_S,
+    exec_result, AGENT_BIN_DIR, EXEC_COMMAND_MAX_BYTES, EXEC_STDERR_MAX_BYTES,
+    EXEC_STDOUT_MAX_BYTES, EXEC_UNIT_GRACE_S, SYSTEMD_DEFAULT_PATH,
 };
 use super::input::{InputOutput, CONTENT_TYPE_JSON};
 use super::session::{DesktopConfig, DesktopManager};
@@ -20,6 +20,10 @@ use token_verify::input::{EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};
 fn json_of(out: &InputOutput) -> serde_json::Value {
     assert_eq!(out.content_type, CONTENT_TYPE_JSON);
     serde_json::from_slice(&out.result).unwrap()
+}
+
+fn expected_path(home: &str) -> String {
+    format!("Environment=PATH={home}/{AGENT_BIN_DIR}:{SYSTEMD_DEFAULT_PATH}")
 }
 
 const EXEC_UNIT: &str = "systemd-run --unit=magnet-exec-";
@@ -71,6 +75,7 @@ async fn exec_runs_sh_c_as_the_agent_in_a_sandboxed_unit_in_its_home() {
         format!("BindPaths={}", m.home(USER)),
         "RestrictAddressFamilies=AF_UNIX".into(),
         "Environment=DISPLAY=:3".into(),
+        expected_path(&m.home(USER)),
         format!("Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority"),
         format!("RuntimeMaxSec={}", 30 + EXEC_UNIT_GRACE_S),
     ] {
@@ -316,4 +321,18 @@ async fn desktop_and_exec_units_get_the_vm_ca_environment_only_when_given() {
         .contains(&ca[0]));
     let plain = m.sandbox_props_with(USER, false, Vec::new());
     assert!(!plain.iter().any(|p| p.contains("NODE_EXTRA_CA_CERTS")));
+}
+
+#[test]
+fn the_agent_bin_dir_leads_a_path_that_keeps_every_systemd_default_directory() {
+    let m = manager(&healthy_host());
+    let path = m
+        .exec_unit("01arz3ndektsv4rrffq69g5faw", "u", 3, "true", 30, false)
+        .args
+        .into_iter()
+        .find(|a| a.starts_with("Environment=PATH="))
+        .unwrap();
+    let dirs: Vec<&str> = path["Environment=PATH=".len()..].split(':').collect();
+    assert_eq!(dirs[0], format!("{}/{AGENT_BIN_DIR}", m.home(USER)));
+    assert_eq!(dirs[1..].join(":"), SYSTEMD_DEFAULT_PATH);
 }

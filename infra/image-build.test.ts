@@ -252,6 +252,11 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(packages).toEqual(expect.arrayContaining(['openbox', 'xterm']));
     expect(session).toMatch(/^openbox &$/m);
   });
+
+  it('ships the X core fonts that xterm loads by default', () => {
+    const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
+    expect(packages).toContain('xfonts-base');
+  });
   it('never bakes /shared into the image (the daemon provisions it per VM policy)', () => {
     expect(text).not.toMatch(/(?:mkdir|install)[^\n]*\/shared\b/);
     expect(text).not.toMatch(/^(?:VOLUME|COPY)\b[^\n]*\/shared\b/m);

@@ -22,6 +22,11 @@ pub const EXEC_STDERR_MAX_BYTES: usize = 64 * 1024;
 /// Seconds the `exec` unit's `RuntimeMaxSec` allows beyond the daemon's own timeout: a backstop
 /// in case the daemon dies before it stops the unit.
 pub(super) const EXEC_UNIT_GRACE_S: i64 = 5;
+/// Where tools the agent installs for itself land, relative to its home; first on its `PATH`.
+pub(super) const AGENT_BIN_DIR: &str = ".local/bin";
+/// systemd's default `PATH` for units, which the units' own `Environment=PATH` would replace.
+pub(super) const SYSTEMD_DEFAULT_PATH: &str =
+    "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// The JSON result of an `exec`.
 pub(super) fn exec_result(out: &crate::host::Limited) -> Vec<u8> {
@@ -283,6 +288,7 @@ impl DesktopManager {
             format!("CPUQuota={}", self.cfg.cpu_quota),
             format!("TasksMax={}", self.cfg.tasks_max),
             format!("Environment=HOME={home}"),
+            format!("Environment=PATH={home}/{AGENT_BIN_DIR}:{SYSTEMD_DEFAULT_PATH}"),
             // The session script creates the cookie here; exec units connect with it.
             format!("Environment=XAUTHORITY={}", self.xauthority(user)),
         ];

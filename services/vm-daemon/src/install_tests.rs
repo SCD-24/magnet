@@ -369,6 +369,28 @@ async fn agent_input_dispatches_install_after_its_display_and_control_checks() {
 }
 
 #[test]
+fn the_root_unit_never_gets_the_agents_local_bin_on_its_path() {
+    let ca = names(&["Environment=NODE_EXTRA_CA_CERTS=/ca.crt"]);
+    for ca_env in [&[][..], &ca[..]] {
+        let cmd = install_unit("magnet-install-1", &names(&["jq"]), ca_env);
+        let path_entries: Vec<&String> = cmd
+            .args
+            .iter()
+            .filter(|a| a.starts_with("Environment=PATH="))
+            .collect();
+        assert!(
+            path_entries.iter().all(|a| !a.contains(".local/bin")),
+            "{path_entries:?}"
+        );
+        assert!(
+            !cmd.args.iter().any(|a| a.contains(".local/bin")),
+            "{:?}",
+            cmd.args
+        );
+    }
+}
+
+#[test]
 fn the_vm_ca_environment_is_added_to_the_unit_only_when_given() {
     let packages = names(&["jq"]);
     let ca = names(&["Environment=NODE_EXTRA_CA_CERTS=/ca.crt"]);
