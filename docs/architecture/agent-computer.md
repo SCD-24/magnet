@@ -1,6 +1,6 @@
 # Agent computer: live view, user takeover and the shared folder
 
-Status: accepted (decision by Glenn, Oct 16 2026). Tracks #95. Owner: Magnet Architect. Updated Oct 23 2026 to match what has merged.
+Status: accepted (decision by Glenn, Oct 16 2026). Tracks #95. Owner: Magnet Architect. Updated Nov 5 2026 to match what has merged.
 
 ## 1. Summary
 
@@ -17,7 +17,7 @@ The user watches an agent's desktop in the Computer tab through a **stream gatew
 | Lifecycle state machine | built (#127) behind a fake driver | `services/computer-runtime/src/lifecycle/`, `idle.rs`, `driver.rs`; `0028_computer_vm.sql` |
 | Per-agent desktops | built (#128) | `services/vm-daemon/src/desktop.rs`, `shared.rs` |
 | Live view tickets and gateway | built (#129, #195) | `services/platform-api/src/computer.ts`, `computer-stream.ts`; `0041_computer_live_view.sql` |
-| Control lock | built (#130), including the Policy Guard block. Take-over follow-ups built (#194): lock changes pushed to open streams, input only from the tab that took over, agent input refused by vm-daemon while the user holds the lock | `services/computer-runtime/src/control.rs`, `services/platform-api/src/computer-control.ts`, `computer-control-feed.ts`; `0034_control_lock.sql`, `0046_computer_view_session_input.sql` |
+| Control lock | built (#130), including the Policy Guard block. Take-over follow-ups built (#194): lock changes pushed to open streams, input only from the tab that took over, agent input refused by vm-daemon while the user holds the lock, except `list_programs`, `program_logs` and `stop_program` | `services/computer-runtime/src/control.rs`, `services/platform-api/src/computer-control.ts`, `computer-control-feed.ts`; `0034_control_lock.sql`, `0046_computer_view_session_input.sql` |
 | Shared VM by default, per-agent `isolated`/`shared_enabled` | built (#180). Placement is resolved inside computer-runtime (#224) | `computer.agent_settings` (`0037_computer_agent_settings.sql`), `Placement::resolve` in `services/computer-runtime/src/settings.rs` |
 | Agent writes to `/shared` | built (#181) | `PutSharedFile` / `CommitSharedFile` / `MoveSharedFile` / `DeleteSharedFile` / `ListSharedChanges` in `proto/computer/v1/computer.proto` |
 | In-VM `/shared` sync | built (#183) | `services/vm-daemon/src/sync.rs` |
@@ -40,7 +40,9 @@ From #95, Design's take-over comment, QA's criteria and Glenn's decision:
 6. All egress goes through one controlled exit point (the Egress Proxy).
 7. No user can ever reach another user's VM, desktop, stream or `/shared`.
 8. Live view: only the owning user can watch, and only the selected agent's desktop is shown.
-9. Control lock: one driver at a time. The agent issues no input while the user drives, and every handoff is logged.
+9. Control lock: one driver at a time. The agent issues no input while the user drives, and every handoff is logged. For background programs this holds by construction (§5): no display, no unix sockets and their own PID namespace. It stays open in two places:
+   - `exec`: an `exec` already running when the user takes over continues until its timeout (600 s at most). It runs on the desktop's display with the desktop's X cookie (`DISPLAY`, `XAUTHORITY` in `services/vm-daemon/src/desktop/exec.rs`), so it can reach the desktop. Unlike a program, it has no isolation from the display.
+   - Shared VM: "held" means the held agent. On a shared VM another agent's action runs `ensure_running`, which can renew or reset the VM and so end the held agent's desktop and programs.
 10. Idle sleep and wake keep files and logins intact.
 11. Isolated-VM option: no `/shared` unless the user grants it explicitly.
 
@@ -77,9 +79,9 @@ There is one `computer.vm` row per VM (`kind = shared | isolated`). Each VM is o
 
 - **starting:** boot from the base image, then mount the user's persistent disk (`/home/*` and the browser profiles). `/shared` is synced as described in §6.
 - **running:** at least one agent desktop is active, the user is watching, or a task holds a computer lease.
-- **paused:** a memory snapshot is held and nothing executes. Resuming takes about 1–3 s.
+- **paused:** the VMM keeps the guest suspended in memory and nothing executes. No snapshot is written. Resuming takes about 1–3 s.
 - **hibernated:** memory and disk are written to object storage and the VM is fully stopped. Restoring takes about 5–20 s.
-- **archived:** only the disk snapshot is kept. The next wake is a cold boot.
+- **archived:** the workspace volume and any hibernation snapshot are moved to cold storage. The next wake brings them back, restores the snapshot if there is one and its identity is not due for renewal, and cold-boots from the image otherwise.
 - **failed:** a terminal error. The user sees "offline" and can reset.
 
 **What wakes a VM:**
@@ -90,7 +92,7 @@ There is one `computer.vm` row per VM (`kind = shared | isolated`). Each VM is o
 
 Uploading to `/shared` does **not** wake the VM, because files are stored platform-side (§6).
 
-**Idle** means no input from an agent or the user, no open stream and no active lease for N minutes. The default is 10 minutes. Idle detection lives in computer-runtime, not in the VM.
+**Idle** means no input from an agent or the user, no open stream and no active lease for N minutes. The default is 10 minutes. Idle detection lives in computer-runtime, not in the VM. One exception: a running VM is not paused while the owner of a background program on it has an unfinished task and the daemon reports a running program (§5).
 
 Every state change appends a `computer.state_changed` event (trust `system`, source `computer-runtime`). The Computer tab shows these states directly: asleep, waking (with an estimate taken from the restore path), agent driving, you driving, offline.
 
@@ -109,6 +111,14 @@ There is one Linux user per agent (`agent-<agent_id_lowercase>`, uid ≥ 20000),
 - Desktops run in separate systemd slices with memory and CPU limits, `ProtectHome=tmpfs` except for their own home, `PrivateTmp=yes`, and `NoNewPrivileges=yes`. No agent user has sudo.
 - vm-daemon is the only process that runs as root. It accepts calls only from computer-runtime, which sends an agent action only after Policy Guard has allowed it, and it runs each action as the target agent's user.
 - We looked at a container per agent inside the VM. Systemd slices give the same separation at lower cost, and keep `/shared` a plain bind mount. That leaves containers as a fallback if hardening turns out to need them.
+
+**Background programs.** An agent can run long-running commands (servers, daemons) that outlive the call that started them, through the `start_program`, `list_programs`, `program_logs` and `stop_program` actions of `computer@1` (`services/vm-daemon/src/desktop/programs.rs`, `programs_unit.rs`).
+- **Unit:** each program is a transient systemd unit in its own PID namespace, in the child slice `magnet_agent_<id>-programs.slice`. It has no display, cannot create unix sockets, holds no capabilities and has `NoNewPrivs`. It does keep the agent's uid, so it can read and write the home, the browser profile included.
+- **Limits:** at most 5 programs per agent, finished ones included (a start evicts finished ones); `MemoryMax` 768M by default for all of an agent's programs together, no swap; `TasksMax` 128 per unit; the name is at most 32 characters and the command at most 4,096. Output goes to a log in `~/.magnet-programs`, capped at 4 MiB per file with one older file kept.
+- **Ports:** a program listens on loopback ports 41000–48999. vm-daemon sets `net.ipv4.ip_unprivileged_port_start` to 41000, which puts a floor under every agent's binds, and moves the VM-wide ephemeral range (`net.ipv4.ip_local_port_range`) to 49000–60999 first, because the kernel refuses a floor above the range. `start_program` is refused unless both read back. Only the floor is enforced: a program can still bind above 48999 or on a non-loopback address. Loopback is not per-user, so agents on a shared VM can reach each other's program ports.
+- **Owner rows:** before a start reaches the daemon, computer-runtime records the agent in `computer.vm_program_owner` (`0102_program_owners.sql`; one row per VM and agent). The idle loop reads the rows to keep a VM awake (§4) and to stop programs when the agent is deleted, archived or placed on another VM. A row can outlive its programs; the idle scan asks the daemon and drops it when none runs.
+- **Stops:** computer-runtime stops an agent's programs itself (agent deleted or archived, placement changed) with the daemon RPC `StopAgentPrograms`, and asks `ListAgentPrograms` whether any still run (`proto/vmdaemon/v1/desktop.proto`). Neither takes a Guard token, because no action is in hand and the agent may no longer exist, and only the computer-runtime peer may call them (`services/vm-daemon/src/api.rs`).
+- **Sleep and boot:** pause and hibernate freeze programs. A cold boot ends them and leaves their logs in the home.
 
 ## 6. `/shared`: layout, permissions and audit
 
@@ -172,15 +182,15 @@ There is one lock per agent desktop, stored in `computer.control_lock` (`0034_co
 ```
 
 - **REST:** `POST /v1/agents/{id}/computer/control` with `{action, lock_version, viewer_id?}` (`services/platform-api/src/computer-control.ts`). Every change bumps the version, and a stale `lock_version` returns 409 `lock_conflict`.
-- **The agent pauses while the user holds the lock.** The task workflow waits for the `computer.control_released` signal (`services/agent-runtime/src/workflows/control-wait.ts`, `control-subscriber.ts`). Policy Guard also blocks computer tools with `control_held_by_user` while the lock is `user` or `handoff_pending` (§9). If the user takes the lock between the Guard's allow and the execution, computer-runtime's `control_held_by_user` refusal parks the action the same way (`awaitControl` in `services/agent-worker/src/activities/tools.ts`). computer-runtime forwards agent input to vm-daemon as `AgentInput` (`perform` in `services/computer-runtime/src/lifecycle/mod.rs`), and vm-daemon refuses it with `control_held_by_user` while the lock pushed with `SetControl` is held by the user.
+- **The agent pauses while the user holds the lock.** The task workflow waits for the `computer.control_released` signal (`services/agent-runtime/src/workflows/control-wait.ts`, `control-subscriber.ts`). Policy Guard also blocks computer tools with `control_held_by_user` while the lock is `user` or `handoff_pending` (§9), except `list_programs`, `program_logs` and `stop_program`, which pass the hold (`CONTROL_FREE_ACTIONS` in `services/policy-guard/src/eval/hard.rs`). computer-runtime and vm-daemon share that list as `CONTROL_FREE_KINDS` (`crates/token-verify/src/input.rs`). During a hold these three never wake, renew or reset the VM (`running_as_is` in `services/computer-runtime/src/lifecycle/action.rs`), and an expired guest identity fails the daemon call instead. If the user takes the lock between the Guard's allow and the execution, computer-runtime's `control_held_by_user` refusal parks the action the same way (`awaitControl` in `services/agent-worker/src/activities/tools.ts`). computer-runtime forwards agent input to vm-daemon as `AgentInput` (`perform` in `services/computer-runtime/src/lifecycle/mod.rs`), and vm-daemon refuses it with `control_held_by_user` while the lock pushed with `SetControl` is held by the user.
 - **Audit:** every transition appends one `computer.control_changed` event.
 - **Live view (#194):** lock changes reach open streams by push, through a Postgres LISTEN/NOTIFY feed (`services/platform-api/src/computer-control-feed.ts`). With the feed wired, the gateway re-checks only every 15 s as a safety net; without a feed it re-reads the lock every 3 s (`COMPUTER_POLL_INTERVAL_MS` in `computer-stream.ts`). A `take_over` that carries the tab's `viewer_id` records that tab as the only input holder (`0046_computer_view_session_input.sql`); a second tab's `take_over` gets 409 and stays view-only.
 
 ## 9. Policy Guard and audit integration
 
 - Computer tool actions (browser, shell, file): the agent worker asks Policy Guard to decide (allow, deny or approval). Only after an allow does the agent worker call computer-runtime (`ExecuteComputerAction` for `computer@…`, `ExecuteFileAction` for `files@…`, via `services/agent-worker/src/computer/client.ts`), and computer-runtime is the only caller of vm-daemon. agent-runtime has no Computer client. **Policy Guard never calls the VM**, the same way the runtime performs storage writes elsewhere only after guard approval.
-- **Built, in Policy Guard:** for `computer@…` tools, Decide reads `computer.control_lock` (`services/policy-guard/src/store/control.rs`) and blocks at the hard stage with `control_held_by_user` while the user drives, without asking the user (`src/eval/hard.rs`).
-- **Built, in computer-runtime:** it never trusts the caller. It first reads the agent's input lock (`execute_action` in `services/computer-runtime/src/lifecycle/mod.rs`). Then, in one transaction, it re-reads the Guard's decision (`decision_id`), requires an unexpired ALLOW (TTL `COMPUTER_DECISION_TTL_SECS`, default 60 s) whose user, agent, task, request and tool_ref match, whose Action Hash equals the one recomputed from the request, and which was not executed before, and claims it. A user-held lock seen in that earlier read also refuses. Refusals are `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`. The lock is not re-read inside the claim transaction; the VM daemon checks it again when the input arrives and refuses with `control_held_by_user`. A replay of an executed decision answers `already_executed` with the recorded summary and appends nothing.
+- **Built, in Policy Guard:** for `computer@…` tools, Decide reads `computer.control_lock` (`services/policy-guard/src/store/control.rs`) and blocks at the hard stage with `control_held_by_user` while the user drives, without asking the user (`src/eval/hard.rs`). `list_programs`, `program_logs` and `stop_program` skip only this check; the grant, destination, spend and approval checks still run.
+- **Built, in computer-runtime:** it never trusts the caller. It first reads the agent's input lock (`execute_action` in `services/computer-runtime/src/lifecycle/mod.rs`). Then, in one transaction, it re-reads the Guard's decision (`decision_id`), requires an unexpired ALLOW (TTL `COMPUTER_DECISION_TTL_SECS`, default 60 s) whose user, agent, task, request and tool_ref match, whose Action Hash equals the one recomputed from the request, and which was not executed before, and claims it. A user-held lock seen in that earlier read also refuses, except for the three control-free actions (§8). Refusals are `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`. The lock is not re-read inside the claim transaction; the VM daemon checks it again when the input arrives and refuses with `control_held_by_user`. A replay of an executed decision answers `already_executed` with the recorded summary and appends nothing.
 - **Audit of actions:** a refusal at the claim appends `computer.action_refused` with its reason. After a claim, the call appends `computer.action_executed` (for a file action, also on an expected `{"error": code}` failure), or `computer.action_refused` with reason `execution_failed` when the action could not be carried out (for example `vm_not_running`, `input_rejected` or the daemon's lock refusal). Events never carry the arguments. Checks that run before the claim append nothing: `PERMISSION_DENIED` for a caller other than agent-worker, `INVALID_ARGUMENT` for an id that is not a ULID, `arguments_not_canonical_json` or `unsupported_action`, and `UNAVAILABLE` with `actions_unavailable` or `files_unavailable`.
 - **Planned (D1/D1b), not built:** Policy Guard will issue a signed Ed25519 Execution Token stating the agent, the Action Hash, the destination, the credential handle and an expiry. The agent worker carries it to computer-runtime, which verifies it (D1). The VM daemon verifies it again on its own, since it needs only the public keys (D1b). Today the decision re-check above is the gate.
 - User actions in the live view are **not** proposed to the guard. They are the user acting directly. We record the takeover and hand-back, but not keystrokes.
